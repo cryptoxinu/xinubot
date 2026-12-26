@@ -119,8 +119,9 @@ test('memory.correction: the next turn of every conversation has the new value, 
     partner: { ...ROLE, value: 'partner at Fennel Capital' },
     broker: { ...ROLE, value: 'broker at Beta Bank', updates: row('partner at Fennel Capital') },
   });
-  const [one, other] = [x.chat(), x.chat()];
+  const [one, other, brief] = [x.chat(), x.chat(), x.chat()];
   await x.tell(one, 'Ilse Brandt is a partner at Fennel Capital.');
+  await x.tell(brief, 'Hello, shall we write to her?');
   assert.match(await x.tell(other, 'Hello, shall we plan the week?'), /partner at Fennel Capital/);
   await x.tell(one, 'Ilse Brandt is a broker at Beta Bank now.');
   assert.deepEqual(
@@ -136,6 +137,11 @@ test('memory.correction: the next turn of every conversation has the new value, 
   assert.match(x.recalled(), /"broker at Beta Bank"/);
   await x.tell(other, 'And what about the garden?');
   assert.doesNotMatch(x.recalled(), /broker/, 'said once is enough');
+  // Nothing is searched for a word of thanks, and it goes on with the old one all the same.
+  await x.tell(brief, 'Go ahead');
+  assert.match(x.recalled(), /"broker at Beta Bank"/);
+  await x.tell(brief, 'Thanks!');
+  assert.equal(x.recalled(), '', 'said once is enough here too');
 
   // Of a sensitive thing the old line goes, and the new one is not written there.
   x.put({ [sheet]: '- Orla Quist has peanuts for lunch.\n- The office opens at nine.\n' });
@@ -148,6 +154,70 @@ test('memory.correction: the next turn of every conversation has the new value, 
   await x.tell(one, 'Orla Quist has a peanut allergy, I was wrong.');
   assert.equal(x.rows().at(-1)?.value, 'a peanut allergy');
   assert.equal(x.file(sheet), '- The office opens at nine.\n');
+});
+
+test('recall.round: a talk of long ago does not bring back what was corrected since, however short it is', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = finds({
+    'is VP': { ...ROLE, value: 'VP' },
+    'is CEO': { ...ROLE, value: 'CEO', updates: row('VP') },
+  });
+  const old = x.chat();
+  await x.tell(old, 'Ilse Brandt is VP and looks after the cobalt lighthouse.');
+  await x.tell(x.chat(), 'Ilse Brandt is CEO now.');
+  assert.deepEqual(
+    x.rows().map((r) => [r.value, r.over]),
+    [
+      ['VP', true],
+      ['CEO', false],
+    ],
+  );
+  await x.away(30 * 60 * MINUTE);
+  await x.tell(old, 'Who looks after the cobalt lighthouse?');
+  assert.match(x.recalled(), /"CEO"/);
+  assert.doesNotMatch(x.recalled(), /VP/);
+});
+
+test('recall.given_up: a turn waits 150 ms, and what is found later changes nothing', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  x.writer = finds({
+    peanuts: { predicate: 'allergic_to', value: 'peanuts', sensitive: true },
+    partner: { ...ROLE, value: 'partner at Fennel Capital' },
+    broker: { ...ROLE, value: 'broker at Beta Bank', updates: row('partner at Fennel Capital') },
+  });
+  await x.tell(x.chat(), 'I am allergic to peanuts.');
+  await x.tell(x.chat(), 'Ilse Brandt is a partner at Fennel Capital.');
+  const thread = x.chat({ bot: 'ada' });
+  await x.tell(thread, 'Hello, shall we plan the week?');
+  await x.tell(x.chat(), 'Ilse Brandt is a broker at Beta Bank now.');
+  // The disk does not give what this conversation began with, which is read to see what of it is no longer so.
+  const [reached, held] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
+  const blobs = x.port('blobs');
+  const open = blobs.open.bind(blobs);
+  async function* late(sha256: string): AsyncGenerator<Uint8Array> {
+    reached.resolve(undefined);
+    await held.promise;
+    yield* open(sha256);
+  }
+  t.mock.method(blobs, 'open', (sha256: string) =>
+    /memory\/turn\.ts/.test(new Error().stack ?? '') ? late(sha256) : open(sha256),
+  );
+  const answers = (): number => x.asked.filter((r) => r.output === undefined).length;
+  const logged = (): number => x.count('SELECT count(*) FROM recall_log');
+  const [asked, lines] = [answers(), logged()];
+  const told = x.tell(thread, 'What am I allergic to?');
+  await reached.promise;
+  await x.wait(150);
+  const inTime = answers() - asked;
+  await x.wait(5_000);
+  const request = await told;
+  held.resolve(undefined);
+  await x.wait(1);
+  assert.deepEqual(x.rows("value = 'peanuts'")[0]?.known, ['primary'], 'nobody was told');
+  assert.equal(logged(), lines, 'nothing was shown');
+  assert.match(request, /<recall unavailable\/>/);
+  assert.equal(inTime, 1, 'the bot is asked after 150 ms');
 });
 
 test('recall.quiet: thanks and small talk bring nothing, and a private chat leaves nothing', async (t) => {

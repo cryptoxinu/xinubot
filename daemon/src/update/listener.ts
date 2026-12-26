@@ -10,7 +10,7 @@ import { type DataDir, dataDir } from '../store/datadir.ts';
 import { UpdateFiles, type UpdateJournal } from './journal.ts';
 import { isTaken } from './service.ts';
 import { cloneFile } from './folders.ts';
-import { type SnapshotNote, isReadable, snapshotNote } from './snapshot.ts';
+import { type SnapshotNote, isReadable, keepSnapshotOf, snapshotNote } from './snapshot.ts';
 
 /**
  * A newer build has changed the database and did not come up, so this one, which runs again, cannot read it. Nothing is
@@ -29,7 +29,7 @@ export const OPEN_WHILE_WAITING: ReadonlySet<RouteId> = new Set<RouteId>([
   ...(['POST /hello', 'GET /update', 'POST /update/back', 'POST /update/again'] as const),
 ]);
 
-/** Null: this is a start like any other. It only reads. */
+/** Null: this is a start like any other. It changes nothing but where a copy lies. */
 export function waitsFor(root: string): Waits | null {
   const files = new UpdateFiles(root);
   // Also the newer build that was good, and fell and fell after that.
@@ -41,6 +41,8 @@ export function waitsFor(root: string): Waits | null {
   const { database } = dataDir(root);
   if (isReadable(database) !== false) return null;
   if (new RestoreFiles(root).journal() !== null) return null;
+  // The newer build fell while it got yet another one ready, and has laid the copy of this one beside its own.
+  if (files.journal()?.step === 'preparing') keepSnapshotOf(root, journal.from);
   const note = snapshotNote(root);
   if (note === null || isReadable(snapshotOf(root).database) !== true) return null;
   return { root, database, journal, note };

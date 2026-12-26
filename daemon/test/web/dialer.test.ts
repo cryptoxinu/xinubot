@@ -55,19 +55,28 @@ test('dialer.rebinding', async (t) => {
   }
   // An address of this Mac's own network, which looks public.
   x.net.near = [{ address: '45.20.0.77', prefix: 24 }];
-  await assert.rejects(x.dialer.connect('turns.example', 443, FETCH), codeIs('policy_blocked'));
+  x.net.names.set('near.example', ['45.20.0.77']);
+  await assert.rejects(x.dialer.connect('near.example', 443, FETCH), codeIs('policy_blocked'));
+  const { host, reason } = x.lines().at(-1) ?? {};
+  assert.deepEqual([host, reason], ['near.example', 'own_network']);
   assert.equal(secret.got(), 0);
   assert.equal(x.net.opened.length, 1);
 });
 
 test('dialer.never_asked', async (t) => {
   const x = lab(t);
-  for (const host of ['localhost', '127.1', 'printer.local', '169.254.169.254', '[::1]', 'a b'])
+  const hosts = ['localhost', '127.1', 'printer.local', '169.254.169.254', '[::1]', 'a b'];
+  const ports = [0, -1, 70_000, 1.5];
+  for (const host of hosts)
     await assert.rejects(x.dialer.connect(host, 443, FETCH), codeIs('policy_blocked'), host);
-  for (const port of [0, -1, 70_000, 1.5])
+  for (const port of ports)
     await assert.rejects(x.dialer.connect('site.example', port, FETCH), codeIs('policy_blocked'));
   assert.deepEqual([x.net.asked, x.net.opened], [[], []]);
-  assert.ok(x.lines().every((l) => l['decision'] === 'refuse'));
+  // Each of them has its line in the log.
+  assert.deepEqual(
+    x.lines().map((l) => l['decision']),
+    [...hosts, ...ports].map(() => 'refuse'),
+  );
   await assert.rejects(x.dialer.connect('nowhere.example', 443, FETCH), codeIs('tool_failed'));
   assert.equal(x.lines().at(-1)?.['reason'], 'unknown_name');
 });

@@ -75,13 +75,16 @@ public struct Identity: Codable, Sendable, Equatable {
 
   public var pairing: PairingId { keys.pairing }
 
+  /// Every name under which this device keeps keys.
+  public var allKeys: [KeyRef] { [keys, earlier?.keys].compactMap(\.self) }
+
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
 }
 
 /// What is left of a pairing that a restored Mac took over: enough to ask the earlier Mac whether it still works, and
-/// to pause it. It signs with the device key, which went along. Its approval key is gone, so nothing can be approved
-/// there.
+/// to pause it. It signs with the device key by which that Mac knows this device. Its approval key is gone, so nothing can
+/// be approved there.
 public struct EarlierPairing: Codable, Sendable, Equatable {
   public let place: HostPlace
   public let daemonPub: String
@@ -91,6 +94,8 @@ public struct EarlierPairing: Codable, Sendable, Equatable {
   public let linkSecret: Data?
   /// When the restored Mac took over.
   public let since: Millis
+  /// Where that device key lies since this device got new ones. Nil while it is the present one.
+  public var keys: KeyRef?
 
   public init(_ identity: Identity, linkSecret: Data?, since: Millis) {
     place = identity.place

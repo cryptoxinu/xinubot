@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import Look
@@ -78,6 +79,20 @@ import Testing
     let next = Pose.still(.done)
     #expect(before.towards(next, 0) == before)
     #expect(before.towards(next, 1) == next)
+  }
+
+  /// With Reduce Motion the new pose is there at once. A small avatar, or one that saves power, still goes to it.
+  @Test(arguments: [true, false]) func whoWantsLessMovementSeesNoTurn(holds: Bool) {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    var stance = Stance()
+    stance.turns(from: .idle, at: start, step: 60, moves: false, holds: holds)
+    func pose(_ time: Double) -> Pose {
+      stance.pose(.working, at: start + time, step: 60, moves: false)
+    }
+    #expect((pose(0) == .still(.working)) == holds)
+    #expect((pose(Stance.change / 4) == .still(.working)) == holds)
+    #expect(stance.isChanging != holds)
+    #expect(pose(Stance.change) == .still(.working))
   }
 }
 

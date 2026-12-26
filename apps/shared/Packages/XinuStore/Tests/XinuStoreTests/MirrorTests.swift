@@ -207,9 +207,12 @@ import XinuProtocol
     #expect(try await store.thread(thread).run?.until == nil)
   }
 
-  /// What long work wrote down for itself is no news in the list.
+  /// What long work wrote down for itself is no news in the list, and keeps no notice of what was read.
   @Test func aCheckpointIsNoNewMessage() async throws {
-    try await store.replace(with: snapshot())
+    let read = OwnerStateEntry(
+      key: "read:\(thread)", rev: 1, stateSeq: 1, deviceId: "dev_2", at: 1,
+      value: .object(["seq": .integer(1)]))
+    try await store.replace(with: snapshot(state: [read]))
     _ = try await store.apply([said(1)])
     var lists = store.observeRoster().makeAsyncIterator()
     let before = try #require(await lists.next()?.threads.first { $0.id == thread })
@@ -222,7 +225,8 @@ import XinuProtocol
     var after = store.observeRoster().makeAsyncIterator()
     let now = try #require(await after.next()?.threads.first { $0.id == thread })
     #expect(now.last?.id == before.last?.id)
-    #expect(now.unread == before.unread)
+    #expect(!before.unread && !now.unread)
+    #expect(try await store.read(among: [thread]) == [thread])
   }
 
   /// A long thread brings the notes of its page only.

@@ -97,6 +97,22 @@ describe('view.honest_age: what a bot says of the age of its facts', () => {
     assert.equal(view.asOf, at('2027-03-09T00:00:00Z'));
   });
 
+  it('is the time on the wall, also on the two days when the clocks change', () => {
+    const zone = 'America/Los_Angeles';
+    const asOf = (now: string, row: object, more: object = {}): string => {
+      const raw = viewOf([{ type: 'list', id: 'prices', rows: [{ title: 'Flour', ...row }] }], more);
+      const { view, faults } = checkView(raw, context({ now: at(now), today: now.slice(0, 10), zone }));
+      assert.deepEqual(faults, []);
+      return new Date(view?.asOf ?? 0).toISOString();
+    };
+    const [spring, autumn] = ['2027-03-14T18:00:00Z', '2027-11-07T19:00:00Z'];
+    assert.equal(asOf(spring, { readAt: '2027-03-14T09:00' }), '2027-03-14T16:00:00.000Z');
+    assert.equal(asOf(autumn, { readAt: '2027-11-07T09:00' }), '2027-11-07T17:00:00.000Z');
+    assert.equal(asOf(spring, { readAt: '2027-03-14T09:00-07:00' }), '2027-03-14T16:00:00.000Z');
+    // The evening before was in the other time.
+    assert.equal(asOf(spring, {}, { aside: 'as of 23:10' }), '2027-03-14T07:10:00.000Z');
+  });
+
   it('refuses a `readAt` that code cannot read', () => {
     const rows = [{ title: 'Flour', readAt: 'last week' }];
     const { faults } = checkView(viewOf([{ type: 'list', id: 'prices', rows }]), context());

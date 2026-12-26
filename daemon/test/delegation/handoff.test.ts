@@ -76,6 +76,11 @@ test('handoff.cross_space: the own words of the owner go over unasked, and anyth
     x.decide(asks.id, 'once');
     await x.quiet();
     assert.equal(x.tasks().length, before + 1, name);
+    // The bot reads what the owner has said yes to, each thing once.
+    const read = x.requests('home/task').at(-1) ?? '';
+    for (const word of Object.values(args).filter((a) => a !== 'last'))
+      assert.equal(read.split(word).length - 1, 1, `${name}: ${read}`);
+    assert.doesNotMatch(read, /Forwarded message/, name);
     assert.deepEqual(
       x.tasks().find(
         (k) =>
@@ -166,6 +171,8 @@ test('handoff.no_notes: what the owner was not shown does not go over with a tas
       ?.body.notes.map((n) => n.text),
     ['It is heavy.'],
   );
+  const [read = ''] = x.requests('research/task');
+  for (const word of ['Box', 'Bring the box.', 'It is heavy.']) assert.ok(read.includes(word), read);
 });
 
 test('handoff.badge: a task that is done asks nothing of the owner, in the same space or in another', async (t) => {

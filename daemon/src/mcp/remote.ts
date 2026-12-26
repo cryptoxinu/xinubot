@@ -153,7 +153,9 @@ export class RemoteLine implements Line {
     const { http, address, server, runId } = this.#p;
     const headers = await this.#headers(r, version);
     let url = new URL(address);
-    for (let n = 0; ; n++) {
+    const asked = new Set<string>();
+    for (;;) {
+      asked.add(url.href);
       let stands = false;
       const reader = new BodyReader(on, this.#p.key);
       try {
@@ -174,28 +176,32 @@ export class RemoteLine implements Line {
         if (status === 403 && /\binsufficient_scope\b/.test(asks))
           throw new Challenge('more_access_needed', asks);
         if (status >= 300 && status < 400) {
-          url = this.#sameOrigin(h.location, url, status, n);
+          url = this.#sameOrigin(h.location, url, status, asked);
           continue;
         }
         reader.end(status);
         return got;
       } catch (e) {
         if (stands || e instanceof NotSent || !(e instanceof XinuError)) throw e;
+        const details = { ...e.details, reason: e.details?.['reason'] ?? 'server_unreachable' };
+        // An address before this one has got all of the question, and nobody knows what was done with it there.
+        if (asked.size > 1) throw new XinuError('tool_failed', e.message, details);
         // Nothing of the question has left this Mac.
-        throw new NotSent(e.code, e.message, {
-          ...e.details,
-          reason: e.details?.['reason'] ?? 'server_unreachable',
-        });
+        throw new NotSent(e.code, e.message, details);
       }
     }
   }
 
-  /** Only where the method and the body stay as they are, and only on the origin that the owner has signed. */
-  #sameOrigin(location: string | undefined, from: URL, status: number, n: number): URL {
-    const to = URL.parse(location ?? '', from);
-    if (to === null || to.origin !== this.#origin || (status !== 307 && status !== 308) || n >= MAX_REDIRECTS)
+  /**
+   * Only where the method and the body stay as they are, and only on the origin that the owner has signed. An address that
+   * is not named, or that has had this question, does not get it again: it may have done what was asked.
+   */
+  #sameOrigin(location: string | undefined, from: URL, status: number, asked: ReadonlySet<string>): URL {
+    const to = location === undefined ? null : URL.parse(location, from);
+    if (to !== null) to.hash = '';
+    const isSame = to?.origin === this.#origin && (status === 307 || status === 308);
+    if (to === null || !isSame || asked.has(to.href) || asked.size > MAX_REDIRECTS)
       throw new Elsewhere(to, from, this.#p.key);
-    to.hash = '';
     return to;
   }
 

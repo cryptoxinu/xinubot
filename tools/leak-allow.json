@@ -368,6 +368,22 @@
     ]
   },
   {
+    "rule": "private-host",
+    "path": "apps/shared/Packages/XinuKit/Sources/XinuKit/Rules/Fitting.swift",
+    "reason": "The name of a field in code, `does` with `local`, renamed since",
+    "commits": [
+      "c3578c887744652fd4e257072c601d745838398a",
+      "2a7e6ce577a75a7e433f7eb141067d44f9466500",
+      "cfa200599c39c94775d78092222782b6bca003b5"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "apps/shared/Packages/XinuKit/Tests/XinuKitTests/RegionTests.swift",
+    "reason": "An invented address in a test of numbers that stay as they are, replaced since",
+    "commits": ["2a7e6ce577a75a7e433f7eb141067d44f9466500"]
+  },
+  {
     "rule": "private-ip",
     "path": "daemon/test/mcp/remote.test.ts",
     "reason": "Addresses that every private network has, which no connector may reach",
