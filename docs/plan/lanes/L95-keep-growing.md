@@ -77,7 +77,7 @@ releases/<version>/recipes.json        path and digest of every file of recipes/
 releases/<version>/made-from.json      commit, and the digests of daemon/src, proto/schema and recipes/
 ```
 
-**Commands.** `pnpm release` (the next step of the usual release), `pnpm release repair <commit>...`,
+**Commands.** `pnpm release` (the next step of the usual release), `pnpm release anew` (a new number, when one with a tag cannot be built), `pnpm release repair <commit>...`,
 `pnpm release withdraw <version>`, `pnpm release state`. `pnpm kept make <version> <commit>`, `pnpm kept try [<version>]`,
 `pnpm kept say <version> <folder>`, `pnpm try`,
 `pnpm check:released`, `pnpm check:kept`, `pnpm check:guide`. No option skips a check.
@@ -87,8 +87,8 @@ releases/<version>/made-from.json      commit, and the digests of daemon/src, pr
 `testflight.yml` gains the input `tag`. `upkeep.yml` (L95c), once a month and by hand.
 
 **Protocol.** `x-since: <n>` on a field, a member of a union or a route of `proto/schema`, `x-valuesSince: { value: n }` for
-the values of a list (L95a). `GET /update` gains `news[]`
-(L95a) and `waits[]`, `bots[]` and `upkeep` (L95b, L95c). `POST /bots/{id}/shipped/{version}/undo`, `GET /features`,
+the values of a list (L95a). `GET /update` gains
+`news[]`, `waits[]`, `bots[]` and `upkeep` (L95b, L95c). `POST /bots/{id}/shipped/{version}/undo`, `GET /features`,
 `POST /features/{id}` and the event `features.changed` (L95b). `POST /update/start` gains `when: 'now' | 'tonight'` (L95c).
 `07-contracts.md` takes these names with the slice that builds them.
 
@@ -111,7 +111,7 @@ since every word in them is ours or a switch:
 | 2 | **Steps.** (1) The checks of rule 3 on the tip of `main`. (2) `prove.yml` makes the kept installation and the other files of `releases/<version>/` from that commit. (3) One commit with them and the joined notes, as a pull request to `main`. (4) When `ci`, `mac` and `prove` are green: the tag `mac-v<version>`. (5) `release-mac.yml` at the tag, `testflight.yml` on `main` with the tag. (6) The owner approves. (7) `release-check` of L33, rule 19, on what was signed. (8) The offer. |
 | 3 | **It refuses with the reason and the next step,** and lists all reasons at once: the commit is not on `main` or not green; no note since the last release; a break that rules 12 to 15 name; a feature whose end has passed (rule 34); an advisory without an exception; an environment or a secret that is missing, by name; a release under way; the last one still a draft; a file under `releases/` that is missing or changed. |
 | 4 | **One version for all parts:** Xinu Host, daemon, phone, Mac chat app and relay. It is the tag and stands in no source file. The build number stays the run number of each workflow. A part that is not built yet, or failed, goes out later under the same version, and the act says so. For the relay it says "changed" or "not changed" since the last release. The middle number goes up for a release, the last one for a repair. |
-| 5 | **Notes.** A lane that changes what the owner sees or a bot can do adds one file under `releases/next/`: for whom (`owner`, a starter bot, a skill) and one to three sentences. Files never collide between lanes. `check:released` refuses the id of a lane or a rule, a file name, a word of our code, a sentence over 20 words and a dash. No model writes or sorts them. The act joins them, the newest first, in at most 4,000 characters, moves them to the version and puts them into `release.json` and into the app itself. So the page can say what came with every version that was skipped. |
+| 5 | **Notes.** A lane that changes what the owner sees or a bot can do adds one file under `releases/next/`: for whom (`owner`, a starter bot, a skill) and one to three sentences. Files never collide between lanes. `check:released` refuses the id of a lane or a rule, a file name, a word of our code, a sentence over 20 words and a dash. No model writes or sorts them. The act joins them, the newest first, in at most 4,000 characters, moves them to the version, and `release.json` gets them, followed by those of the versions before as far as there is room. So the page says what came with every version that was skipped. A branch that brings nothing says `for: none` with the reason. |
 | 6 | **Repair.** `repair <commit>...` starts at the tag that is offered now, takes only these commits, which must be on `main` already, and raises the last number. It refuses a migration, a change of `proto/schema`, of a right or of `recipes/`: such a repair is a usual release. All other checks and approvals are the same; only the notes shrink to one sentence. |
 | 7 | **The offer is part of the act.** The job `offer` runs last, when every line of `release-check` has passed, and waits for the owner's approval in GitHub's page or app. It then publishes the draft as the latest release. It reads the answer back the way an installed Xinu Host does, from `releases/latest/download/release.json`, and fails when another version answers. |
 | 8 | **A draft is never called released.** Until then every answer of the command begins with "Still a draft. No Mac is offered [version] yet." and names what it waits for. When a release is offered it says so and what comes last: the owner's tap in the app. The command approves nothing by itself, it prints the link. |
@@ -192,7 +192,7 @@ since every word in them is ours or a switch:
 ## Files
 
 ```
-tools/src/release/{main,state,steps,refuse,notes,repair}.ts   tools/src/released/
+tools/src/release/{main,act,state,steps,facts,remote,tree,keep,notes,repair}.ts   tools/src/released/
 tools/src/guide.ts  tools/src/upkeep/  releases/  proto/breaks.json  .github/workflows/{prove,upkeep}.yml
 daemon/test/kept/{installation,tries,said,main,empty,parts/}.ts  daemon/test/guide/  tools/test/{release,released,guide,upkeep}/
 docs/MAINTAIN.md
