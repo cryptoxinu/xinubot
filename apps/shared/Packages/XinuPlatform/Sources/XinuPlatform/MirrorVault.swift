@@ -19,9 +19,19 @@ public protocol MirrorVault: Sendable {
   var persistent: Bool { get }
   /// The place of this pairing's store. Two pairings never share one.
   func open(_ pairing: PairingId) throws -> StoreLocation
+  /// Gives the store of one pairing to another, in one step. When there is none left to give, it was given before.
+  func move(_ pairing: PairingId, to other: PairingId) throws
   func lock()
   /// Removes the stores of all pairings, or throws.
   func destroy() throws
+}
+
+extension FileManager {
+  /// A folder takes another name in one step, or has it already.
+  public func give(_ folder: URL, to other: URL) throws {
+    guard fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+    try moveItem(at: folder, to: other)
+  }
 }
 
 /// Keeps everything in memory. For previews, tests and a volume that is not encrypted.
@@ -29,6 +39,7 @@ public struct MemoryVault: MirrorVault {
   public init() {}
   public var persistent: Bool { false }
   public func open(_ pairing: PairingId) -> StoreLocation { .memory }
+  public func move(_ pairing: PairingId, to other: PairingId) {}
   public func lock() {}
   public func destroy() {}
 }

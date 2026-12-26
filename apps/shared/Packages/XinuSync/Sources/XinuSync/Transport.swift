@@ -11,6 +11,8 @@ public struct WireRequest: Sendable {
   public let body: WireBody
   /// Of a larger answer nothing but its head is loaded, and the call throws `AnswerTooLarge`. Nil takes any.
   public var largestAnswer: Int?
+  /// Hears how many bytes of the body have left, each time some have. Only a way that sends piece by piece tells it.
+  public var sent: (@Sendable (Int) -> Void)?
 
   public init(method: String, path: String, headers: [String: String], body: WireBody) {
     self.method = method
@@ -192,6 +194,8 @@ public struct URLSessionTransport: Transport {
       switch request.body {
       case .file(let url, _):
         (body, response) = try await session.upload(for: outgoing, fromFile: url)
+      case .slice:
+        (body, response) = try await session.upload(for: outgoing, from: request.body.bytes())
       case .data(let data):
         if !data.isEmpty { outgoing.httpBody = data }
         if let limit = request.largestAnswer {
