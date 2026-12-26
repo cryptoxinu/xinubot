@@ -76,7 +76,7 @@ test('daemon.sheet_online: an account that only reads is enough, and what others
   sheet.file.others = [];
   await d.taps(d.notice('sheet_held').id, 'go_on');
   await until('the card', () => d.notices('sheet_review').length > 0, SOON_MS);
-  assert.match(d.notice('sheet_review').text, /^• Firm 4: stage from “lead” to “passed”$/m);
+  assert.match(d.notice('sheet_review').text, /^• Firm 4, Person 4: stage from “lead” to “passed”$/m);
   assert.equal((await stages()).get('Firm 4'), 'lead');
   await d.taps(d.notice('sheet_review').id, 'use_now');
   await isIn('passed');

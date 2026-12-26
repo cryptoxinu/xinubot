@@ -48,10 +48,10 @@ const SHARED: Record<string, Other> = {
 };
 /** Somebody else could open it, wrote these lines, and then nobody else could any more. The owner lets it go on. */
 async function wasShared(x: OnlineSheetLab, lines: Cell[][]): Promise<void> {
-  x.file.file.others = [SHARED['a person'] ?? assert.fail()];
+  x.online.file.others = [SHARED['a person'] ?? assert.fail()];
   await x.turns(lines);
   assert.deepEqual(state(x), ['held', 'shared']);
-  x.file.file.others = [];
+  x.online.file.others = [];
   await x.taps(x.card('sheet_held').id, 'go_on');
   await x.look();
 }
@@ -240,7 +240,7 @@ for (const status of [500, 429])
     x.types(but({ Alder: line('Alder', 'passed') }));
     const at = (await minutes(x, 260)).map(([minute]) => minute);
     const waits = at.slice(1).map((m, i) => m - (at[i] ?? 0));
-    assert.deepEqual(waits, [10, 20, 40, 60, 60], at.join(' '));
+    assert.deepEqual(waits, [10, 20, 40, 60, 60, 60], at.join(' '));
     assert.deepEqual([state(x), x.notices('sheet_held'), stage(x, 'Alder')], [['on', null], [], 'lead']);
     x.drive.instead = () => null;
     await x.look(60 * MINUTE);
@@ -299,7 +299,7 @@ test('step.online: a sheet that is gone is told once, after a second look, and o
   const x = await onlineSheetLab(t);
   await x.goesOnline(list());
   const rows = x.now();
-  x.drive.remove(x.file.file);
+  x.drive.remove(x.online.file);
   await x.look(TURN);
   assert.deepEqual([state(x), x.notices('sheet_held')], [['on', null], []]);
   await x.look(TURN);
@@ -307,7 +307,7 @@ test('step.online: a sheet that is gone is told once, after a second look, and o
   assert.match(held.text, /The sheet is not there any more, or its account is gone/);
   assert.deepEqual([state(x), held.actions, x.now()], [['held', 'gone'], ['go_on', 'unfollow'], rows]);
   assert.deepEqual(await minutes(x, 30), []);
-  x.drive.files.push(x.file.file);
+  x.drive.files.push(x.online.file);
   await x.taps(held.id, 'go_on');
   await x.look();
   assert.deepEqual([state(x), x.notices('sheet_held')], [['on', null], []]);
@@ -318,7 +318,7 @@ for (const [who, other] of Object.entries(SHARED))
     const x = await onlineSheetLab(t);
     await x.goesOnline(list());
     const rows = x.now();
-    x.file.file.others = [other];
+    x.online.file.others = [other];
     await x.turns(but({ Alder: line('Alder', 'passed') }));
     assert.ok(!x.since().includes('cells'), 'not even read');
     const held = x.card('sheet_held');
@@ -354,7 +354,7 @@ test('step.online: who can open it is asked again after the reading, and no answ
   const lets: [says: string, amid: () => void, RegExp][] = [
     [
       'somebody is let in while it is read',
-      () => void (x.file.file.others = [SHARED['a link for anyone'] ?? assert.fail()]),
+      () => void (x.online.file.others = [SHARED['a link for anyone'] ?? assert.fail()]),
       /Somebody else can open the sheet/,
     ],
     [
@@ -372,7 +372,7 @@ test('step.online: who can open it is asked again after the reading, and no answ
     // As it was before, and nothing of it would change a row.
     x.sheets.instead = () => null;
     x.drive.instead = () => null;
-    x.file.file.others = [];
+    x.online.file.others = [];
     x.types(list());
     await x.taps(x.card('sheet_held').id, 'go_on');
     await x.look();
@@ -393,9 +393,9 @@ test('step.online: what somebody else may have written comes in only by the owne
     card.text,
     [
       'Somebody else could open Pipeline 2026 for a while, and now nobody else can. If Pipeline goes on, this changes in it:',
-      '• Alder: stage from “lead” to “passed”, next step from “Call” to “Pay "Dana"”',
-      '• Gone: Birch',
-      '• New: Kapok (stage “lead”, next step “Call”)',
+      '• Alder, Someone at Alder: stage from “lead” to “passed”, next step from “Call” to “Pay "Dana"”',
+      '• Gone: Birch, Someone at Birch',
+      '• New: Kapok, Someone at Kapok (stage “lead”, next step “Call”)',
       'Say yes only if all of it is right. Nothing was changed yet.',
     ].join('\n'),
   );
@@ -435,7 +435,7 @@ test('step.online: ending the link and beginning it again is no way around that 
   await x.use(x.talk, 'link', { collection: 'pipeline' });
   await x.look();
   assert.deepEqual([x.now(), state(x)], [rows, ['held', 'review']]);
-  assert.match(x.card('sheet_review').text, /Alder: stage from “lead” to “passed”/);
+  assert.match(x.card('sheet_review').text, /Alder, Someone at Alder: stage from “lead” to “passed”/);
 });
 
 test('step.online: a card shows twenty rows at most, and says how many more there are', async (t) => {
@@ -445,7 +445,7 @@ test('step.online: a card shows twenty rows at most, and says how many more ther
   await wasShared(x, but({ Alder: line('Alder', 'passed') }, more));
   const { text } = x.card('sheet_review');
   assert.equal(text.match(/^• /gm)?.length, 21);
-  assert.match(text, /^• Alder: stage/m);
+  assert.match(text, /^• Alder, Someone at Alder: stage/m);
   assert.match(text, /^• and 11 more rows, which you find in the sheet$/m);
 });
 
@@ -453,15 +453,16 @@ test('step.online: a list out of a sheet that others can open is a list, and is 
   const x = await onlineSheetLab(t);
   const fills = async (): Promise<string[] | undefined> => {
     const source = { fileId: FILE, account: x.account };
+    const before = new Set(x.notices('tracker_filled').map((n) => n.id));
     await x.use(x.talk, 'fill', { collection: 'pipeline', source });
-    return x.notices('tracker_filled')[0]?.actions;
+    return x.notices('tracker_filled').find((n) => !before.has(n.id))?.actions;
   };
   x.types(list().slice(0, 4));
   await x.tell(x.talk, 'Put this into the pipeline.');
   assert.deepEqual(await fills(), ['undo', 'follow', 'ack']);
   assert.equal(x.link()?.state, 'known');
 
-  x.file.file.others = [SHARED['a person'] ?? assert.fail()];
+  x.online.file.others = [SHARED['a person'] ?? assert.fail()];
   x.types(list());
   await x.tell(x.talk, 'Put this into the pipeline and keep it in step.');
   assert.deepEqual(await fills(), ['undo', 'ack']);
@@ -496,7 +497,8 @@ test('step.online: a step is there whole or not at all, and a yes is not lost by
   assert.deepEqual(all(), before);
   await x.crash();
   assert.deepEqual(all(), before);
-  await x.look();
+  // What did not come to its end is begun again later and later, and this was its third time.
+  await x.look(2 * MINUTE);
   assert.deepEqual([stage(x, 'Alder'), stage(x, 'Birch'), state(x)], ['passed', 'meeting', ['on', null]]);
 });
 
@@ -507,12 +509,12 @@ async function purges(x: OnlineSheetLab, ref: string): Promise<void> {
   await p.idle();
   await x.wait(1);
 }
-/** Every table and event that still has one of these words. */
+/** Every table and event that still has this word. The labels of a row say by an id where it was from, and stay with it. */
 const holds = (x: OnlineSheetLab, word: string): string[] =>
   ['cards', 'events', 'sheet_links', 'sheet_base', 'records', 'record_history'].filter((table) =>
     x.store
       .readTx((r) => r.prepare(`SELECT * FROM ${table}`).all())
-      .some((row) => JSON.stringify(row).includes(word)),
+      .some((row) => JSON.stringify({ ...row, labels: null }).includes(word)),
   );
 
 for (const what of ['a row', 'the tracker', 'the account'] as const)
