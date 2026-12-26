@@ -4,7 +4,6 @@ import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
 import { rowsIn } from './one-row.ts';
 import { Report } from './report.ts';
-import { withRowIds } from './row-ids.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
 import { inWords } from './spoken.ts';
 import { cleaned } from './words.ts';
@@ -150,10 +149,12 @@ export function cutToLimits(view: View, report: Report): View {
   });
   const { maxItems: most = Infinity } = nodeOf('View').properties?.['blocks'] ?? {};
   if (blocks.length <= most) return { ...view, blocks };
-  const keeps = (b: Block, i: number): boolean =>
-    i < most - 1 || b.id === view.lead || (b.type === 'text' && b.kind === 'warning');
-  const gone = blocks.filter((b, i) => !keeps(b, i));
-  if (gone.some((b) => used.has(b.id)) || blocks.length - gone.length >= most) {
+  // What is never cut has its place first, and the others stand in their order as far as there is room.
+  const isHeld = (b: Block): boolean =>
+    b.id === view.lead || (b.type === 'text' && b.kind === 'warning') || rowsIn(b).some(isKept);
+  const room = most - 1 - blocks.filter(isHeld).length;
+  const gone = blocks.filter((b) => !isHeld(b)).slice(Math.max(0, room));
+  if (gone.some((b) => used.has(b.id)) || room < 0) {
     report.fault('blocks', 'too_many', `a view has ${blocks.length} blocks and may have ${most}`);
     return { ...view, blocks };
   }
@@ -163,6 +164,9 @@ export function cutToLimits(view: View, report: Report): View {
   const cut = without({ ...view, blocks }, new Set(gone.map((b) => b.id)));
   return { ...cut, blocks: [...cut.blocks, { type: 'text', id: 'not_shown', text }] };
 }
+
+/** A row that no limit takes away. */
+const isKept = (row: JsonObject): boolean => row['keep'] === true || row['state'] === 'not_checked';
 
 /** The blocks whose rows something else counts, draws or filters. */
 function namedRows(view: View): string[] {
@@ -186,7 +190,7 @@ const LEADS = [...FIRST_LEADS, 'chart', 'table', 'list', 'timeline', 'calendar',
 /** The last hand of code on a view without a fault. */
 export function composed(given: View, ctx: CheckContext, report: Report): View {
   let view = ctx.by === 'bot' ? withoutPlainPicks(given, report) : given;
-  view = withRowIds(oneMain(view, report), report);
+  view = oneMain(view, report);
   const fixed = ctx.by === 'engine' ? view.fixed : fixedNotes(view, ctx, report);
   view = {
     ...omit(view, 'fixed'),

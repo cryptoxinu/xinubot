@@ -10,6 +10,7 @@ import { type DeriveFault, derive } from './derive.ts';
 import { standsOn } from './operands.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
+import { withRowIds } from './row-ids.ts';
 import { type LeftOut, NO_TITLE, Salvage } from './salvage.ts';
 import { checkSliders } from './readers.ts';
 import { type Fault, type Mend, Report, type Typed, blockOf, isQuestion } from './report.ts';
@@ -200,6 +201,8 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   view = withForms(view, ctx, report);
   if (ctx.by === 'bot') view = withTotalRows(view, report);
   view = inOrder(view, report);
+  // A figure may filter by the id of a row: it is worked out with the names that the rows keep.
+  view = withRowIds(view, report);
   const derived = derive(view, {}, ctx.today);
   for (const f of derived.faults) explain(f, view, bad, report);
   const { view: known, gone } = withoutUnknown(derived.view, out);
