@@ -65,6 +65,15 @@ import XinuSeal
     }
   }
 
+  /// `rooms.no_kit`: the owner's devices are the app's own page. No bot draws a switch of the house.
+  @Test func roomsLinkNothingThatBotsDrawWith() throws {
+    let graph = try Self.graph()
+    #expect(Self.reached(from: "XinuFeatures", in: graph).contains("XinuRooms"))
+    let reached = Self.reached(from: "XinuRooms", in: graph)
+    #expect(reached.contains("Look"))
+    #expect(reached.isDisjoint(with: ["XinuKit", "XinuCards", "XinuFeatures"]))
+  }
+
   @Test func theWordsBesideTheMarkAreReadable() {
     for (seal, grounds) in [
       (SealTint.light, [0xFFFFFF] as [UInt32]), (SealTint.dark, [0x101010, 0x1F1F1F]),

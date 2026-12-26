@@ -28,11 +28,11 @@ function vaultPoint(key: Uint8Array): string {
 const keys = await Promise.all(
   PATTERNS.map(async ([name, at]) => {
     const key = Uint8Array.from({ length: 32 }, (_, i) => at(i));
-    const { ageIdentity, macKey, fingerprint } = await deriveBundle(key);
+    const { ageIdentity, macKey, fingerprint, exportPub } = await deriveBundle(key);
     return {
       ...{ name, bytes: Buffer.from(key).toString('hex'), text: writeKey(key) },
       ...{ identity: parts(ageIdentity), recipient: await identityToRecipient(ageIdentity) },
-      ...{ mac: parts(macKey), fingerprint, vaultPoint: vaultPoint(key) },
+      ...{ mac: parts(macKey), fingerprint, vaultPoint: vaultPoint(key), exportPub },
     };
   }),
 );
@@ -48,6 +48,7 @@ const typed = [
     text: first.text.replaceAll('0', 'O').replaceAll('1', 'l'),
     same: first.text,
   },
+  { name: 'as the picture says it', text: `xinu-recovery:${first.text}`, same: first.text },
   { name: 'one character is another', text: other(last.text[0]) + last.text.slice(1), same: null },
   {
     name: 'the last check character is another',

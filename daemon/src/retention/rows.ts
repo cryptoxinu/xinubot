@@ -2,7 +2,7 @@ import { purgeRows } from '../audit/purge.ts';
 import { othersFirst } from '../clock.ts';
 import type { Row } from '../store/index.ts';
 import { letGoIn } from '../store/purge.ts';
-import type { Night } from './night.ts';
+import { type Night, agedBefore } from './night.ts';
 import { held } from './runs.ts';
 
 const SLICE = 200;
@@ -64,6 +64,19 @@ export async function expireAudit(n: Night): Promise<void> {
     after = Number(rows.at(-1)?.['n']);
     await othersFirst();
   }
+}
+
+const PLAN_DAYS = 90;
+/** With what a task was run (L89a). That it ran stays, as the owner is told how often it was used. */
+export function expirePlans(n: Night): void {
+  n.store().tx((t) =>
+    t
+      .prepare(
+        `UPDATE task_runs SET plan = '{}' WHERE plan <> '{}' AND created_at < ?
+           AND run_id IN (SELECT id FROM runs WHERE ended_at IS NOT NULL)`,
+      )
+      .run([agedBefore(n, PLAN_DAYS)]),
+  );
 }
 
 /** A session with its fixed texts and its digest, once a later one has carried the conversation on for as long. */
