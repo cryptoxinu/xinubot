@@ -212,6 +212,7 @@ private struct Bench {
     let code = { () async throws -> String in
       let id = try await b.begin(from: "code", fields: ["code"])
       try await b.put(id, "code", "482913")
+      _ = try await b.seal(id)
       return id
     }
     let (id, token) = try await b.login()
@@ -219,6 +220,10 @@ private struct Bench {
     let early = try await code()
     #expect(await lateCode { try await b.release(early, signed) } != nil)
     _ = try await b.release(id, signed)
+    // One that was not sealed gives nothing, also when its value is there.
+    let open = try await b.begin(from: "code", fields: ["code"])
+    try await b.put(open, "code", "482913")
+    #expect(await lateCode { try await b.release(open, signed) } == .approvalMismatch)
     // Another signature of the owner's, which released nothing.
     #expect(await lateCode { try await b.release(try await code(), try b.sign(token)) } != nil)
     b.host.clock.advance(120)
@@ -238,6 +243,7 @@ private struct Bench {
     b.host.clock.advance(300)
     let code = try await b.begin(from: "code", fields: ["code"])
     try await b.put(code, "code", "482913")
+    _ = try await b.seal(code)
     #expect(await lateCode { try await b.release(code, signed) } != nil)
   }
 
@@ -269,6 +275,16 @@ private struct Bench {
     #expect(await lateCode { try await b.keep(id, op: "op-2") } == .conflict)
     _ = try await b.desk.handle(.credStageDrop, .object(["stageId": .string(id)]))
     #expect(await lateCode { try await b.keep(id) } == .notFound)
+  }
+
+  @Test func twoThatKeepItAtOnceGetNoOthersAnswer() async throws {
+    let b = try Bench()
+    let (id, token) = try await b.login()
+    _ = try await b.release(id, try b.sign(token, keep: true))
+    let first = try await b.keep(id)
+    // Both had seen that nothing was sealed yet, and the second one comes a moment later.
+    #expect(try b.desk.stages.kept(id, "op-1", first) == first)
+    #expect(await lateCode { try b.desk.stages.kept(id, "op-2", first) } == .conflict)
   }
 
   @Test func aNewPasswordIsANewVersionOfTheSameItem() async throws {

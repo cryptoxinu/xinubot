@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { dirname, join } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
+import type { HandWork } from '../bots/hand-work.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { sizeOf } from './folders.ts';
 
@@ -25,6 +26,7 @@ export interface AsideNote {
 }
 const ID = /^\d{1,16}$/;
 const NOTE = 'aside.json';
+const HAND_WORK = 'hand-work.json';
 
 const folderOf = (root: string): string => join(root, 'previous', 'aside');
 export function asideOf(root: string, id: string): string {
@@ -32,14 +34,22 @@ export function asideOf(root: string, id: string): string {
   return join(folderOf(root), id);
 }
 
-export function writeAside(root: string, note: AsideNote): void {
-  const folder = asideOf(root, note.id);
-  const path = join(folder, NOTE);
+export const writeAside = (root: string, note: AsideNote): void => put(asideOf(root, note.id), NOTE, note);
+function put(folder: string, name: string, v: object): void {
+  const path = join(folder, name);
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   rmSync(`${path}.part`, { force: true });
-  writeFileSync(`${path}.part`, JSON.stringify(note), { flag: 'wx', mode: 0o600, flush: true });
+  writeFileSync(`${path}.part`, JSON.stringify(v), { flag: 'wx', mode: 0o600, flush: true });
   renameSync(`${path}.part`, path);
   flushFolder(folder);
+}
+
+/** What was found in the `home/` that lies in this folder, for the words to the owner. */
+export const writeHandWork = (folder: string, found: HandWork): void => put(folder, HAND_WORK, found);
+/** Null: nobody has looked. */
+export function handWorkIn(folder: string): HandWork | null {
+  const path = join(folder, HAND_WORK);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as HandWork) : null;
 }
 
 /** The newest first. One without a readable note is told all the same: it takes room, and it is the owner's. */

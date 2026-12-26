@@ -49,8 +49,10 @@ export async function excelLab(
   const cloudAccount = { id: account, space: 'work' };
   const { proof = 'holds' } = o;
   if (proof !== 'none') x.cloud.noteProof(cloudAccount, proof);
+  const book = await excel.of(file);
+  if (o.names !== undefined) book.names = o.names;
   return Object.assign(x, {
-    ...{ excel, file, cloudAccount, book: await excel.of(file), w: await x.p.atWork({ mode: 'ask' }) },
+    ...{ excel, file, cloudAccount, book, w: await x.p.atWork({ mode: 'ask' }) },
     source: { fileId: 'stock!one', account },
   });
 }

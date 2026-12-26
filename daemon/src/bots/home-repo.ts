@@ -14,6 +14,7 @@ import { commitAt, history, parentsOf, readCommit, writeCommit } from './git/com
 import { merged } from './git/lines.ts';
 import { OID, oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
+import { editsOf } from './hand-work.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
   commitsSince,
@@ -37,11 +38,12 @@ import {
   TakenNames,
   botOf,
   commonPath,
+  kindOf,
   requireLength,
   requirePath,
   spaceOf,
 } from './home-paths.ts';
-import { MESSAGE, type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
+import { MESSAGE, type MadeByHand, handCommit, keepChanges, madeByHand } from './kept-commits.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
 import { bundleOf } from './transfer.ts';
 import { NoPlainFile, type Replaced, WorkFiles } from './work-files.ts';
@@ -130,8 +132,11 @@ export interface HomeRepo {
   versions(path?: string): AsyncIterable<{ path: string; blobId: string; text: string }>;
   /** `also` runs in the transaction that puts the new history in force. */
   rebuildHistory(edit: EditVersion, also?: (t: Tx, r: Rewritten) => void): Promise<Rewritten>;
-  /** With what the owner made by hand beside it, under its names. */
-  exportAt(commit: string): Promise<Uint8Array>;
+  /**
+   * With what the owner made by hand beside it, under its names. `withEdits`: also what the files hold and nobody has
+   * answered, as one more commit made by hand.
+   */
+  exportAt(commit: string, withEdits?: boolean): Promise<Uint8Array>;
 }
 
 declare module '../host.ts' {
@@ -409,18 +414,8 @@ export class Home implements HomeRepo {
     if (head === null) return { edits: [], unusable: [], branch: null };
     const { tree } = readCommit(objects, head);
     const files = filesUnder(objects, tree);
-    const found: OutsideEdit[] = [];
-    const unusable = new Set<string>();
-    const paths = new Set([...this.#work.all(), ...files.keys()]);
-    for (const path of paths) {
-      try {
-        const oid = this.#work.oidAt(path);
-        if (oid === (files.get(path) ?? null)) continue;
-        found.push({ path, text: oid === null ? null : this.#work.text(path) });
-      } catch {
-        unusable.add(path);
-      }
-    }
+    const { edits, unusable } = editsOf(this.#work, [files]);
+    const found: OutsideEdit[] = [...edits].map(([path, text]) => ({ path, text }));
     const branch = this.#git.branch();
     const isDone = this.#isDone();
     this.#git.keepHeads(isDone);
@@ -661,8 +656,23 @@ export class Home implements HomeRepo {
       return rewrite({ store: this.#o.store(), root, work: this.#work, old: this.#git, edit, also, clock });
     });
   }
-  exportAt(commit: string): Promise<Uint8Array> {
-    return this.#inTurn(() => bundleOf(this.#git, commit));
+  exportAt(commit: string, withEdits = false): Promise<Uint8Array> {
+    return this.#inTurn(() => {
+      const made = withEdits ? this.#editsAsCommit(commit) : null;
+      return bundleOf(this.#git, commit, made === null ? undefined : this.#git.byHandWith(made));
+    });
+  }
+  #editsAsCommit(commit: string): string | null {
+    this.show();
+    const { objects } = this.#git;
+    // The files may show a later one by now.
+    const shown = [commit, this.#o.store().readTx(headOf) ?? commit];
+    const { edits } = editsOf(
+      this.#work,
+      shown.map((c) => filesUnder(objects, readCommit(objects, c).tree)),
+    );
+    const asked = new Map([...edits].filter(([path]) => kindOf(path) !== null));
+    return asked.size === 0 ? null : handCommit(objects, commit, asked);
   }
   #inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const turn = this.#queue.then(fn);

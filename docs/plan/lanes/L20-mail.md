@@ -167,7 +167,9 @@ table and no signed body is added.
 **Two switches of the owner** (R-627, point 7), for each mail account and off until the owner has signed: `mail:<account id>:sends`
 and `mail:<account id>:starts_work`. While the first is off `canSend` answers `switched_off` and a mail that has its yes stays
 here; while the second is off no automation with a trigger on that mail is saved, none of those there fires, and their rows say that
-they wait. Reading, drafts, the morning card and `readBack` ask for neither. Both end when the account may be another person's or
+they wait. The first is read again in the dispatch transaction (`Sender.mayLeave`) and right before the first byte of the mail
+(`Submission.mayGo`). The place of a watch and the keys of its firings hold which switching on they are of, so off and on again
+begins anew. Reading, drafts, the morning card and `readBack` ask for neither. Neither goes on before the address was read under the present sign-in. Both end when the account may be another person's or
 has another address (point 8), and a `notice` says so.
 
 **Modules** (R-101), neither core. `mail` (L20a) provides the port `mail` (the `MailConnector`, `sendFacts`,

@@ -35,6 +35,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'topic',
   ],
   ...['variant', 'what'],
+  // Behind a result: where a task stands, with the name that it has from the owner's words.
+  'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
 ]);
 /** Everything below them is content, by whatever name. With a point: under this parent alone. */

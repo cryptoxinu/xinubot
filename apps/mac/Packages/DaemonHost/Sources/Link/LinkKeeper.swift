@@ -384,12 +384,7 @@ public actor LinkKeeper {
     starts.append(parts.clock.now())
     self.process = process
     quiet = 0
-    var record: ProcessRecord?
-    if case .there(let facts) = parts.table.look(process.pid) {
-      let new = ProcessRecord(
-        pid: process.pid, facts, role: "link", group: true, boot: parts.table.boot())
-      if (try? parts.run.add(new)) != nil { record = new }
-    }
+    let record = parts.run.add(.link, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     let relay = parts.state.now.freeRelay
@@ -486,21 +481,6 @@ public actor LinkKeeper {
   /// It ends by itself once its channel is closed.
   private static func end(_ process: any RunningDaemon, _ clock: any HostClock) async {
     process.channel.close(.exit)
-    let ended = Task { await process.ended() }
-    for signal in [SIGTERM, SIGKILL, nil] as [Int32?] {
-      let isOver = Once<Bool>()
-      let waiting = Task {
-        _ = await ended.value
-        isOver.set(true)
-      }
-      let timer = Task {
-        if (try? await clock.sleep(seconds: orderly)) != nil { isOver.set(false) }
-      }
-      let result = await isOver.wait()
-      timer.cancel()
-      waiting.cancel()
-      if result == true { return }
-      if let signal { process.signal(signal) }
-    }
+    await process.ends([(orderly, SIGTERM), (orderly, SIGKILL), (orderly, nil)], clock)
   }
 }

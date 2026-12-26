@@ -332,6 +332,7 @@
         "space": { "type": "text", "mark": "metadata" },
         "source": { "type": "text", "mark": "metadata" },
         "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
+        "is_origin_said": { "type": "flag", "mark": "metadata" },
         "automation": { "type": "text", "optional": true, "mark": "metadata" },
         "occurrence_id": { "type": "text", "optional": true, "mark": "metadata" },
         "mode": { "type": "text", "values": ["read_only", "ask", "run_everything"], "mark": "metadata" },
@@ -1328,7 +1329,17 @@
         "route": { "type": "text", "values": ["library", "owner"], "mark": "metadata" },
         "state": {
           "type": "text",
-          "values": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"],
+          "values": [
+            "queued",
+            "running",
+            "review",
+            "stopping",
+            "done",
+            "declined",
+            "failed",
+            "cancelled",
+            "unknown"
+          ],
           "mark": "metadata"
         },
         "draft": { "type": "flag", "mark": "metadata" },
@@ -1858,6 +1869,32 @@
       },
       "primaryKey": ["id"]
     },
+    "sign_ins": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "lease_id": { "type": "text", "mark": "metadata" },
+        "document": { "type": "text", "mark": "metadata" },
+        "binding": { "type": "integer", "mark": "metadata" },
+        "generation": { "type": "integer", "mark": "metadata" },
+        "stages": { "type": "json", "mark": "metadata" },
+        "codes": { "type": "integer", "mark": "metadata" },
+        "is_to_keep": { "type": "flag", "mark": "metadata" },
+        "phase": {
+          "type": "text",
+          "values": ["waiting", "released", "sent", "code", "confirm", "over"],
+          "mark": "metadata"
+        },
+        "outcome": { "type": "text", "optional": true, "mark": "metadata" },
+        "ends_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "sheet_links": {
       "columns": {
         "space": { "type": "text", "mark": "metadata" },
@@ -1907,7 +1944,6 @@
         "kind": { "type": "text", "mark": "metadata" },
         "label": { "type": "text", "mark": "content" },
         "origin_url": { "type": "text", "optional": true, "mark": "metadata" },
-        "tier": { "type": "integer", "optional": true, "values": [0, 1, 2], "mark": "metadata" },
         "state": { "type": "text", "values": ["ok", "needs_sign_in", "removing"], "mark": "metadata" },
         "paused": { "type": "flag", "mark": "metadata" },
         "identity_key": { "type": "text", "optional": true, "mark": "metadata" },

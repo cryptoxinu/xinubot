@@ -27,7 +27,7 @@ import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './re
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import { heldBack } from './take.ts';
-import { Turns } from './turns.ts';
+import { type Tells, Turns } from './turns.ts';
 import {
   allRows,
   changeRow,
@@ -153,9 +153,10 @@ export class Connections {
   }
   /**
    * Before each request to a service that counts them: all parts of one sign-in share a queue of 60 a minute (rule 56).
+   * `tells` hears of a wait.
    */
-  turn(accountId: string, signal: AbortSignal): Promise<void> {
-    return this.#turns.next(this.#rootId(accountId), signal);
+  turn(accountId: string, signal: AbortSignal, tells?: Tells): Promise<void> {
+    return this.#turns.next(this.#rootId(accountId), signal, tells);
   }
   /** The service said "later": nothing of this sign-in goes out for so long. */
   quiet(accountId: string, ms: number): void {

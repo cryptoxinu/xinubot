@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { AutomationsAnswer, DraftCard } from '@xinu/proto';
+import type { AutomationsAnswer, DraftCard, JsonObject } from '@xinu/proto';
+import { watchFaults } from '../../src/engine/fault.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { app } from '../support/connections-journey.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { startImap } from '../support/fake-mail/imap.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
-import { mailDaemon, signIn, switchMail, tapSend } from '../support/mail-daemon.ts';
+import { askedOnceRead, mailDaemon, signIn, switchMail, tapSend } from '../support/mail-daemon.ts';
 import { UNDO_MS, says, writesToDana } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -70,13 +71,30 @@ for (const way of WAY)
 
     // A yes, and then the owner takes the switch back while the mail still waits.
     await switchMail(d, account, 'sends');
+    assert.equal(card().canSend, undefined, 'the card still says that it is switched off');
     const { actionId } = await tapSend(d, card());
     await switchMail(d, account, 'sends', false);
     await d.waited(UNDO_MS + 500);
     await until('it is the draft again', () => card().state === 'open');
-    assert.match(card().notSent ?? '', /Sending is switched off for this account/);
-    const [action] = d.rows('SELECT state, dispatched_at FROM actions WHERE id = ?', actionId);
-    assert.deepEqual([action?.['state'], action?.['dispatched_at'], gone()], ['superseded', null, 0]);
+    const isKept = (id: string): void => {
+      assert.match(card().notSent ?? '', /Sending was switched off for this account/);
+      const [action] = d.rows('SELECT state, dispatched_at FROM actions WHERE id = ?', id);
+      assert.deepEqual([action?.['state'], action?.['dispatched_at'], gone()], ['superseded', null, 0]);
+    };
+    isKept(actionId);
+
+    // Or in the moment after it was looked at once more and before it is on its way.
+    await switchMail(d, account, 'sends');
+    const { actionId: next } = await tapSend(d, card());
+    t.after(() => watchFaults(null));
+    watchFaults(async (point) => {
+      if (point !== 'before_dispatch_commit') return;
+      watchFaults(null);
+      await switchMail(d, account, 'sends', false);
+    });
+    await d.waited(UNDO_MS + 500);
+    await until('it is the draft once more', () => card().state === 'open');
+    isKept(next);
 
     await switchMail(d, account, 'sends');
     await tapSend(d, card());
@@ -144,15 +162,88 @@ for (const way of WAY)
     box.put({ at: d.host.clock.now(), subject: 'While it is on' });
     await d.waited(MINUTE + 1000);
     await until('the work has begun', () => begun() === 1);
+
+    // Off, a mail, and on again before anybody has looked.
+    await switchMail(d, account, 'starts_work', false);
+    box.put({ at: d.host.clock.now(), subject: 'Between two looks' });
+    await switchMail(d, account, 'starts_work');
+    for (let n = 0; n < 2; n += 1) {
+      const last = looked() ?? 0;
+      await d.waited(MINUTE + 1000);
+      await until('it has looked again', () => (looked() ?? 0) > last);
+    }
+    assert.equal(begun(), 1, 'a mail from between two looks started work');
+    box.put({ at: d.host.clock.now(), subject: 'And on for good' });
+    await d.waited(MINUTE + 1000);
+    await until('the next work has begun', () => begun() === 2);
     assert.equal(gone(), 0);
   });
+
+test('mail.switches_unread: nothing is switched on for an address that nobody has read under this sign-in', async (t) => {
+  const x = await mailDaemon(t, writesToDana);
+  const { d, mails, auth } = x;
+  const switches = (account: string) => ['sends', 'starts_work'].map((of) => `mail:${account}:${of}`);
+  const ask = (key: string, value: true | null) =>
+    d.phone.change('POST', '/policy/pending', { items: [{ kind: 'thing_setting', key, value }] });
+  const textOf = ({ diff }: JsonObject): string => (typeof diff === 'string' ? diff : assert.fail('no text'));
+  /** The service does not say whose mailbox it is, from when `isTime` on. */
+  const held = (isTime: () => boolean): (() => void) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    mails.before = (one) => (one.path === '/profile' && isTime() ? promise : Promise.resolve());
+    return () => {
+      mails.before = () => Promise.resolve();
+      resolve();
+    };
+  };
+  const addressOf = (id: string): unknown =>
+    d.rows("SELECT json_extract(config, '$.address') AS a FROM accounts WHERE id = ?", id)[0]?.['a'];
+
+  const { mail: account } = await x.connect('google', sam);
+  await until('the address is read', () => addressOf(account) === sam.email);
+  const shown = await ask(`mail:${account}:sends`, true);
+  assert.ok(textOf(shown).includes(sam.email));
+
+  // Nobody can say whose it was, and somebody else signs in. Once that is in force, the address is asked for.
+  const binding = (): unknown => d.rows('SELECT binding FROM accounts WHERE id = ?', account)[0]?.['binding'];
+  const was = binding();
+  let letGo = held(() => binding() !== was);
+  d.store.tx((tx) => tx.prepare('UPDATE accounts SET identity_key = NULL').run());
+  await signIn(d, auth.google, samAtWork, account);
+  assert.equal(addressOf(account), sam.email, 'the address of the one before still stands there');
+  for (const key of switches(account)) {
+    await assert.rejects(ask(key, true), /is not read yet/, key);
+    assert.ok(!textOf(await ask(key, null)).includes(sam.email), 'the sheet names somebody else');
+  }
+  // What was shown for the one before is signed by nobody for this one.
+  const sign = async (asked: JsonObject): Promise<unknown> => {
+    const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
+    const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+    return d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+  };
+  await assert.rejects(sign(shown));
+  letGo();
+  await until('the new address is read', () => addressOf(account) === samAtWork.email);
+  await assert.rejects(sign(shown), 'a sheet with the address of the one before');
+  const fresh = await ask(`mail:${account}:sends`, true);
+  assert.ok(textOf(fresh).includes(samAtWork.email));
+  await sign(fresh);
+
+  // One that was never read, or by a version that did not say when: whoever asks for the switch has it read.
+  letGo = held(() => true);
+  d.store.tx((tx) =>
+    tx.prepare("UPDATE accounts SET config = json_remove(config, '$.readUnder') WHERE id = ?").run([account]),
+  );
+  await assert.rejects(ask(`mail:${account}:starts_work`, true), /is not read yet/);
+  letGo();
+  await switchMail(d, account, 'starts_work');
+});
 
 test('mail.switches: what is signed says what it does, and names a mail account of the owner', async (t) => {
   const { d, account } = await WAYS.google(t, writesToDana);
   const asked = (key: string, value: true | false | null) =>
     d.phone.change('POST', '/policy/pending', { items: [{ kind: 'thing_setting', key, value }] });
   const said = async (key: string, value: true | null): Promise<string> => {
-    const { diff } = await asked(key, value);
+    const { diff } = await askedOnceRead(d.phone, [{ kind: 'thing_setting', key, value }]);
     return typeof diff === 'string' ? diff : assert.fail('it says nothing');
   };
   const text = await said(`mail:${account}:sends`, true);

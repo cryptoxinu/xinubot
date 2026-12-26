@@ -174,6 +174,18 @@ export type SignInFailure =
   | 'flow_changed'
   | 'needs_code'
   | 'host_locked'
+  /** The owner stopped it, or everything was paused. */
+  | 'cancelled'
+  /** Another device of the owner's took it over. */
+  | 'replaced'
+  /** Another document stands there than the one that the owner had in front of them. */
+  | 'page_changed'
+  | 'account_changed'
+  /** The form may make a new account, or a new password. */
+  | 'new_account'
+  | 'codes_spent'
+  /** The site asks for no login any more and says no name: the owner has to say that it is them. */
+  | 'to_confirm'
   | 'not_kept_yet';
 export type SignInResult =
   { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };

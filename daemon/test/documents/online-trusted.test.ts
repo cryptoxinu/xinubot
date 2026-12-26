@@ -91,6 +91,34 @@ test('online.trusted: only the values that were asked for go out, each as often,
   assert.throws(() => named('Other'), /others than those/);
 });
 
+test('online.trusted: with new rows a formula comes into them alone, or gets longer where it stands', () => {
+  // The row with the sum, as the service has to hold it right before the change goes out.
+  const held = [
+    { sheetId: 0, row: 6, left: 2, holds: ['s:Sum', 'f:=SUM(C2:C4)+\'Year 26\'!$C$3+LEN("C4")'] },
+  ];
+  const told = (step: Step, rows = held): string[] =>
+    checkSteps(
+      { steps: [insert(2), ...TEA, step], book: { ...book, rows } },
+      { do: 'plan', changes: ROWS },
+      { isSame: true, isExcel: false },
+    );
+  const sum = (to: string, row = 8, column = 3, sheetId = 0): Step => put(`f:=${to}`, row, column, sheetId);
+  const longer = `SUM(C2:C6)+'Year 26'!$C$3+LEN("C4")`;
+  assert.deepEqual(told(sum(longer)), []);
+  for (const [what, step, rows] of [
+    ['a cell without a formula', sum(longer, 8, 2)],
+    ['another row', sum(longer, 9)],
+    ['another sheet', sum(longer, 8, 3, 1)],
+    ['a row that nobody looks at', sum(longer), []],
+    ['another formula', sum(`${longer}+1`)],
+    ['another text', sum(longer.replace('"C4"', '"C6"'))],
+    ['another name of a sheet', sum(longer.replace('Year 26', 'Year 27'))],
+    ['another column', sum(longer.replace('C2:C6', 'D2:D6'))],
+    ['a formula right above the new rows', sum('C4*D4', 4, 5)],
+  ] as [string, Step, typeof held | undefined][])
+    assert.throws(() => told(step, rows), /others than those/, what);
+});
+
 test('online.trusted: rows that a condition names go as many as the owner is told, and an order is the one asked for', () => {
   const remove = [{ field: 'Item', op: 'eq' as const, value: 'Tea' }];
   const by = [

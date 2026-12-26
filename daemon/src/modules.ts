@@ -122,7 +122,7 @@ export const modules = (o: {
     // The record of being up (L85b). One that waits for the owner's word does no work, so that time counts as away.
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
-    { module: helperModule(o), whenPaused: true },
+    { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
     { module: modelsModule(o.models) },
     // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
     // chosen while a daemon waits, and no sign-in of a plan is used then.

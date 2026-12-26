@@ -54,6 +54,7 @@ import {
   readSignIn,
   uncover,
 } from './in-page.ts';
+import { CODE_WORDS } from './login-in-page.ts';
 import { FIELDS, type Line, isControl, parseOutline, pieceOfOutline, pruned, shown } from './outline.ts';
 
 /** 4,000 tokens, at three characters to one, which is less than a page of names and references needs. */
@@ -1052,7 +1053,9 @@ export class Tab {
    * button says so. `link`: it only leads there, as a page does that nobody is signed in at.
    */
   async asksToSignIn(): Promise<'form' | 'link' | null> {
-    const seen = await Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readSignIn))));
+    const seen = await Promise.all(
+      this.page.frames().map((f) => this.#soon(f.evaluate(readSignIn, CODE_WORDS.source))),
+    );
     return seen.includes('form') ? 'form' : seen.includes('link') ? 'link' : null;
   }
 

@@ -101,6 +101,7 @@ interface EffectSpec {                                   // registerEffect(spec)
   send?: true;                                           // target is a SendTarget or SiteTarget: intent, send keys,
                                                          // never retried
   precheck?(a: Action): Promise<void>;                   // live target; throws approval_mismatch, host_locked, ...
+  still?(r: Reader, a: Action): void;                    // in the dispatch transaction, before the gate: a setting of the owner; what it throws supersedes
   run?(a: Action, key: string, signal: AbortSignal): Promise<Receipt>;        // engine: required. run: what `ask_again`
   lookup?(a: Action): Promise<'applied' | 'not_applied' | 'unknown'>;         // needs. lookup: read-only, Tool.lookup
   costMicro?(a: Action): number }
@@ -221,7 +222,7 @@ function fault(point: string): void;  function defineFaultPoints(lane: string, n
 | `undo_until` of an engine's send empty or in the future; `LeaseLost`, or the action lease expired | nothing changes: the caller stops and writes nothing, and the present holder decides |
 | `approval_expired` | `expire` |
 | `StricterAnswer`; `duplicate_unresolved` | rule 31; rule 33 |
-| `stale_policy`, `superseded` (the `binding` rose), `approval_mismatch`, `bad_signature`, `stale_epoch`, `device_revoked`, or a `precheck` error | `supersede` with that reason |
+| `stale_policy`, `superseded` (the `binding` rose), `approval_mismatch`, `bad_signature`, `stale_epoch`, `device_revoked`, a `precheck` error, or what `still` throws | `supersede` with that reason |
 
 | Found at start (rule 19) | Done |
 |---|---|
