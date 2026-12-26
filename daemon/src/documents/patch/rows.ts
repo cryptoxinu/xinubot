@@ -1,4 +1,4 @@
-import { type RowsPlan, isBetween, rowAfter } from '../append.ts';
+import { type RowsPlan, isBetween, reachAfter, rowAfter } from '../append.ts';
 import { mayName } from '../edits.ts';
 import type { Format } from '../formats.ts';
 import { LIMITS, needsApp, tooLarge } from '../limits.ts';

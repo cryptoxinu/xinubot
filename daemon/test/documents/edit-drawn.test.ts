@@ -263,7 +263,10 @@ test('drawn.checked: a chart with a wrong reference or old points does not pass,
 });
 
 test('arrange.shown: each row that goes is named with its values, however many they are', async () => {
-  const rows = Array.from({ length: 700 }, (_, i): Content[] => [`N-${i}`, i % 2 === 0 ? 'old' : 'new']);
+  const rows = Array.from({ length: 700 }, (_, i): [string, string] => [
+    `N-${i}`,
+    i % 2 === 0 ? 'old' : 'new',
+  ]);
   const old = oneSheet([['No', 'State'], ...rows]);
   const x = await arranged(
     old,
