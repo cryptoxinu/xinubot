@@ -27,7 +27,8 @@ const messages = (d: WholeDaemon, threadId: string): string[] =>
 async function fork(
   d: WholeDaemon,
   messageId: string | undefined,
-  { by = d.phone, ...more }: { by?: ScriptedDevice } & JsonObject = {},
+  more: JsonObject = {},
+  by: ScriptedDevice = d.phone,
 ): Promise<ThreadRecord> {
   const body = { bot: 'primary', space: 'personal', from: messageId ?? '', ...more };
   return (await by.change('POST', '/threads', body))['thread'] as unknown as ThreadRecord;
@@ -121,10 +122,10 @@ test('fork.place: it stays with the bot, the space and the device of the old tal
   await assert.rejects(fork(d, answer, { space: 'work' }), { code: 'invalid_argument' });
   await assert.rejects(fork(d, 'msg_01JZ0000000000000000000000'), { code: 'not_found' });
   const mac = await pairAtHost(d);
-  assert.equal((await fork(d, answer, { by: mac })).privateTo, undefined);
+  assert.equal((await fork(d, answer, {}, mac)).privateTo, undefined);
 
   d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, old]));
-  await assert.rejects(fork(d, answer, { by: mac }), { code: 'not_found' });
+  await assert.rejects(fork(d, answer, {}, mac), { code: 'not_found' });
   const made = await fork(d, answer);
   assert.equal(made.privateTo, d.phone.id);
   await assert.rejects(mac.send(made.id, 'Hello'), { code: 'not_found' });
