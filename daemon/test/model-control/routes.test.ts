@@ -200,7 +200,7 @@ test('choice: a talk that holds something of another space offers no model that 
   // Only what Work has signed for may see this from now on, and that is no model at all.
   d.store.tx((tx) => d.host.port('labels').add(tx, id, { ...NONE, spaces: ['work'] }, ''));
   assert.deepEqual(await shown(), [[], undefined]);
-  await choose(d.phone, { scope: 'thread', id, choice: null });
+  await choose(d.phone, { scope: 'thread', id });
   await assert.rejects(
     choose(d.phone, { scope: 'thread', id, choice: fixed(second) }),
     refused('provider_not_allowed'),
@@ -282,7 +282,7 @@ test('undo: spare models that were added since stay, and the bot is named as one
 
   // The same for a change of this bot alone.
   await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
-  const { changeId } = await choose(d.phone, { scope: 'bot', id: 'ada', choice: null });
+  const { changeId } = await choose(d.phone, { scope: 'bot', id: 'ada' });
   assert.doesNotMatch((await file()).text, /fallback/);
   const again = await addSpare();
   await assert.rejects(undo(d.phone, changeId), refused('conflict'));

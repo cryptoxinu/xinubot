@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   MAKES_ADA,
+  SECOND,
   cards,
   lines,
   madeAda,
@@ -29,23 +30,21 @@ test('talk: a model for this talk alone, by its name, with a button that takes i
   d.script.check();
 });
 
-test('talk: a version that is said is that one, and a family alone is its newest', async (t) => {
+test('talk: a version that is said is that one, and one that nobody offers is none', async (t) => {
   const [older, newer] = ['claude-opus-5-5', 'claude-opus-5-6'];
   const d = await twoModels(
     t,
     [says('fake')],
     [
-      {
-        ...{ id: 'B', label: 'A key', slug: 'anthropic', wire: 'anthropic' },
-        ...{ model: newer, background: older },
-      },
+      { ...SECOND, model: newer },
+      { id: 'C', label: 'Key three', slug: 'third', wire: 'openai', model: older },
     ],
   );
   const id = await d.thread();
   await d.ask(id, 'Switch to opus 6.5');
   assert.deepEqual(lines(d, id), [], 'there is none of that version');
   await d.ask(id, 'Switch to opus 5.5');
-  await d.ask(id, 'Switch to opus');
+  await d.ask(id, 'Switch to opus 5.6');
   assert.deepEqual(lines(d, id), [
     `This talk uses ${older} from now on.`,
     `This talk uses ${newer} from now on.`,

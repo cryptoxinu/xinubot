@@ -57,7 +57,7 @@ test('journey: a bot that may not use the new model is shown with the one that i
   await d.ask(atWork, 'Use third for everyone');
   const [card] = cards(d, 'model_picker', atWork);
   assert.deepEqual((card?.body['change'] as { lines: string[] }).lines, [
-    'Chief of staff in work: none → third',
+    'Chief of staff in work: Automatic → third',
     'Chief of staff in personal stays with main: this space may not use it',
     'Ada gets main instead: this space may not use it',
   ]);

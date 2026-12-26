@@ -22,7 +22,7 @@ import { PlanProbe, type Step, answers, resultOk } from '../support/plan-daemon.
 import { accountId } from '../support/sign-in.ts';
 import { letIn, pairAtHost } from '../support/strangers.ts';
 import { ITS_ID, doors, picker, threeModels } from '../support/three-models.ts';
-import { SECOND, fixed, main, says, sign } from '../support/two-models.ts';
+import { SECOND, fixed, lines, main, says, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const open = async (d: WholeDaemon, door: string, body: Record<string, string | boolean> = {}) =>
@@ -577,6 +577,14 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   assert.deepEqual([by.profile, by.model], [id, model], 'the message says who gave it');
   assert.deepEqual(lanes(), ['runtime']);
   assert.equal(existsSync(loginDir(id)), true);
+
+  // A version that is said is that one, and a family alone is the newest of it.
+  const beside = await d.thread();
+  for (const words of ['Switch to opus 5.5', 'Switch to opus']) await d.ask(beside, words);
+  assert.deepEqual(lines(d, beside), [
+    'This talk uses claude-opus-5-5 from now on.',
+    'This talk uses claude-opus-5-6 from now on.',
+  ]);
 
   // At its limit the next model goes on, in the same message and in the one after it.
   assert.equal(await d.ask(talk, 'And now?'), 'succeeded', d.lines.slice(-10).join(''));

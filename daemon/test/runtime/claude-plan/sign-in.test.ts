@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../../src/models/breakers.ts';
 import type { PlanDoor } from '../../../src/models/plan-door.ts';
@@ -49,7 +49,7 @@ function lab(t: TestContext): Lab {
     runtime: 'claude',
   });
   const provider = (): string => 'anthropic';
-  const file = claudeProgram(s.dir.root);
+  const file = claudeProgram(dirname(s.dir.root));
   const program = (): Promise<string> => Promise.resolve(file);
   const logins = new PlanLogins({
     ...{ root, store, clock: s.clock, log: () => s.log, letGo: (id: string) => holds.forget(id) },
