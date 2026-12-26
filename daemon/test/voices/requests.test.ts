@@ -256,8 +256,9 @@ test('tool.found: "write Anna that I come later" finds the tool, which stands in
   assert.ok(asked.every((r) => !r.tools.some((s) => s.name === 'draft_message')));
   assert.equal(foundIn(asked[1])[0], 'draft_message', JSON.stringify(asked[1]?.messages.at(-1)));
   const [draft, ...more] = x.drafts();
-  assert.deepEqual([draft?.voice, more.length], ['work-team', 0]);
-  assert.match(draft?.text ?? '', /come later today/);
+  assert.ok(draft !== undefined && more.length === 0);
+  assert.equal(draft.voice, 'work-team');
+  assert.match(x.card(draft).body.text, /come later today/);
 });
 
 test('tool.no_channel: without a channel no search finds the tool', async (t) => {
