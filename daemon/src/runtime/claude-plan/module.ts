@@ -315,10 +315,13 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           breakers.trip(planProfile(p), 'sign_in', why);
         });
       // The next good answer clears the sign-in mark (LN-7): drop the breaker's sign-in row for this sign-in, the
-      // counterpart to the trip above, so the owner is not left looking at a stale "needs sign-in".
-      const reportSignInOk = (p: { provider: string; profile: string }): void => {
-        const profile = planProfile(p);
-        breakers.clear(profile, new Map([['sign_in', breakers.heard(profile).get('sign_in') ?? 0]]));
+      // counterpart to the trip above, so the owner is not left looking at a stale "needs sign-in". The generation to
+      // compare against is the one captured when the turn's request began (`heardSignIn`), not the one now, so a turn
+      // that started before a newer lost-login does not clear that newer card when it finishes (BR8-7).
+      const heardSignIn = (p: { provider: string; profile: string }): number =>
+        breakers.heard(planProfile(p)).get('sign_in') ?? 0;
+      const reportSignInOk = (p: { provider: string; profile: string }, heard: number): void => {
+        breakers.clear(planProfile(p), new Map([['sign_in', heard]]));
       };
       // A billing lapse holds the sign-in at the breaker (the `limit` cause, the one that keys to the profile and holds
       // it back) for the immediate turn, and — so the hold is not undone by the breaker's own timer a minute later —
@@ -360,6 +363,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           reportLimit,
           reportSignInLost,
           reportSignInOk,
+          heardSignIn,
           reportBillingLapsed,
           // The last signed-in identity each sign-in showed, kept across runs so a login swapped between runs (each a
           // fresh runtime) still lapses the plan-only billing, not only a swap within one run (LN-4).
