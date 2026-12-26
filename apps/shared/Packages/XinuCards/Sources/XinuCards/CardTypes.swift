@@ -87,6 +87,8 @@ public struct CardStatus: Sendable, Equatable {
   public var action: ActionState?
   /// Why the daemon refused the last answer.
   public var refusal: ErrorCode?
+  /// The owner said no here, and the answer of another device was first.
+  public var saidNo: Bool
   public var canApprove: Bool
   public var now: Date
 
@@ -94,7 +96,7 @@ public struct CardStatus: Sendable, Equatable {
     state: CardState = .open, outbox: OutboxState? = nil, held: String? = nil,
     heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
     action: ActionState? = nil,
-    refusal: ErrorCode? = nil,
+    refusal: ErrorCode? = nil, saidNo: Bool = false,
     canApprove: Bool = true, now: Date = Date()
   ) {
     self.state = state
@@ -105,6 +107,7 @@ public struct CardStatus: Sendable, Equatable {
     self.draft = draft
     self.action = action
     self.refusal = refusal
+    self.saidNo = saidNo
     self.canApprove = canApprove
     self.now = now
   }
@@ -209,7 +212,14 @@ extension ActionEffect {
     }
   }
 
-  var needsApprovalKey: Bool { if case .sign = self { true } else { false } }
+  /// The sheet of an approval opens without a key too: it says which device can sign (L35, rule 23).
+  var needsApprovalKey: Bool {
+    switch self {
+    case .sign(.decision): false
+    case .sign: true
+    default: false
+    }
+  }
 }
 
 /// What a module gets to draw with.

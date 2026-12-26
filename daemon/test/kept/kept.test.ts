@@ -29,6 +29,11 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   // What was given to a bot has to stay known (R-567), and of which release it was.
   { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
   { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
+  {
+    letter: 'b',
+    part: 'trackers',
+    does: "UPDATE records SET data = json_set(data, '$.status', 'draft')",
+  },
   // A task is a file and no row, so the new build itself takes it away.
   { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },
   {
@@ -115,14 +120,9 @@ test('kept: every release is opened by the build of today, and works there as it
       const whole = (seen: string[], reasons: Readonly<Record<string, string>>): string[] =>
         [...seen, ...Object.keys(reasons)].sort();
       assert.deepEqual(
-        whole(routesOf(said), { ...UNASKED, ...UNDONE }),
-        [...TYPED, ...DONE].sort(),
-        'a new route needs a call in more.ts or in a part, or a reason',
-      );
-      assert.deepEqual(
-        whole(typesOf(said), UNMADE),
-        [...EVENTS].sort(),
-        'a new event needs a part, or a reason',
+        { routes: whole(routesOf(said), { ...UNASKED, ...UNDONE }), events: whole(typesOf(said), UNMADE) },
+        { routes: [...TYPED, ...DONE].sort(), events: [...EVENTS].sort() },
+        'what is new needs a call in more.ts or a part, or a reason',
       );
       for (const [route] of Object.entries(UNASKED).filter(([, why]) => why === LATER))
         await assert.rejects(w.d.phone.call('GET', route.slice('GET '.length)), `${route} is there now`);

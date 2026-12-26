@@ -67,10 +67,11 @@ Tried by `guide.skill`.
 Tried by `guide.starter`. It is a bot that the owner can pick when they make a new one. A right that it asks for has to be
 one that it needs on its first day.
 
-1. `recipes/bots/<name>.xinu-recipe.json`: copy the nearest one and change it. Its face has a shape of its own.
-   Check: `recipe.starters`.
-2. `daemon/test/bots/starters.test.ts`: add its name, and the tools that it may use. Check: `recipe.starters`.
-3. `daemon/test/bots/recipes.test.ts`: raise the number of commits by one. Check: `recipe.starters`.
+1. `recipes/bots/<name>.xinu-recipe.json`: copy the nearest one and change it. Check: `recipe.starters`.
+2. `recipes/bots/<name>.xinu-recipe.json`: give it a face with a shape and a colour that no other starter has.
+   Check: `bot.look`.
+3. `daemon/test/bots/starters.test.ts`: add its name, and the tools that it may use. Check: `recipe.starters`.
+4. `daemon/test/bots/recipes.test.ts`: raise the number of commits by one. Check: `recipe.starters`.
 
 ### A model of a provider
 
@@ -123,7 +124,7 @@ number than all before it. There is no way down: the way back is the copy that e
 5. `daemon/src/backup/set.ts`: whether the backup takes it, and why not. Check: `set.allowlist`.
 6. `daemon/test/ledger/content-tables.test.ts`: who removes its content when the owner wants something forgotten.
    Check: `purge.content_tables`.
-7. `daemon/src/memory/purge/rows.ts`: how it is found and removed then. Check: its own test.
+7. `daemon/src/memory/purge/rows.ts`: how it is found and removed then. Check: `purge.inventory`.
 8. `daemon/test/kept/empty.ts`: why it is empty in a kept installation. Better: fill it in one of
    `daemon/test/kept/parts/`, and leave this step out. Check: `kept.every_table`.
 

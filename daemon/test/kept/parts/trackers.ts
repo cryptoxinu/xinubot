@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import type { JsonObject, RecordHistoryAnswer, RecordWritten, TrackerPage } from '@xinu/proto';
+import type { Part, World } from '../part.ts';
+import { finds, says } from '../talk.ts';
+
+const WORDS = 'We build tools for small teams.';
+const KEEPS = `Remember what we do: ${WORDS}`;
+const READS = 'How do we say what we do?';
+const TOPIC = { topic: 'company.what_we_do', variant: 'short' };
+/** One that ships as a template, and that the first row makes. */
+const PAGE = '/trackers/personal/answers';
+
+const pageOf = async ({ d }: World): Promise<TrackerPage> =>
+  (await d.phone.call('GET', PAGE)) as unknown as TrackerPage;
+const rowOf = async (w: World) => (await pageOf(w)).rows[0] ?? assert.fail('the tracker has no row');
+const historyOf = async ({ d }: World, id: string): Promise<[number, string][]> => {
+  const { revisions } = (await d.phone.call(
+    'GET',
+    `/records/${id}/history`,
+  )) as unknown as RecordHistoryAnswer;
+  return revisions.map(({ rev, change }) => [rev, change]);
+};
+async function edits({ d }: World, row: { id: string; rev: number }, values: JsonObject) {
+  const op = { type: 'upsert', recordId: row.id, rev: row.rev, values };
+  return (await d.phone.change('POST', `${PAGE}/records`, { op })) as unknown as RecordWritten;
+}
+/** The owner changes the words and takes that back. */
+async function thinksAgain(w: World): Promise<void> {
+  const { id, rev } = await edits(w, await rowOf(w), { text: 'We build rockets.' });
+  await w.d.phone.change('POST', `/records/${id}/undo`, { rev });
+}
+
+/** A row that a bot has written and the owner has approved by hand, with all that has happened to it. */
+export const trackers: Part = {
+  ...{ name: 'trackers', letter: 'b' },
+  talk: {
+    [KEEPS]: [
+      finds('tracker', 'upsert', {
+        ...{ collection: 'answers', key: TOPIC, values: { text: WORDS, kind: 'prose' } },
+      }),
+      says('I keep it as a draft.'),
+    ],
+    [READS]: [finds('tracker', 'query', { collection: 'answers' }), says('There it is.')],
+  },
+  async put(w) {
+    await w.ask(await w.thread(), KEEPS);
+    await edits(w, await rowOf(w), { status: 'approved', as_of: '2027-01-04' });
+    await thinksAgain(w);
+    const { id, data } = await rowOf(w);
+    return { id, data, history: await historyOf(w, id) };
+  },
+  async tries(w, { id, data, history }) {
+    const { trackers: all } = await w.d.phone.call('GET', '/trackers');
+    assert.deepEqual(
+      (all as { slug: string; rows: number }[]).map((x) => [x.slug, x.rows]),
+      [['answers', 1]],
+    );
+    const row = await rowOf(w);
+    assert.deepEqual([row.id, row.data], [id, data], 'the row is another one');
+    const before = history as [number, string][];
+    assert.deepEqual(
+      (await historyOf(w, row.id)).slice(-before.length),
+      before,
+      'nobody knows any more what has happened to it',
+    );
+    // A bot is given what is approved, and nothing else.
+    await w.ask(await w.thread(), READS);
+    assert.ok(w.shown().includes(`"text":"${WORDS}"`), 'a bot does not find it');
+    await thinksAgain(w);
+    assert.deepEqual((await rowOf(w)).data, data, 'Undo does not bring the words back');
+  },
+};

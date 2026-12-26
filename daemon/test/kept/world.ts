@@ -105,6 +105,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'bots',
     'core-tools',
     'documents',
+    'trackers',
     'memory',
     'connections',
     'delegation',
@@ -120,7 +121,24 @@ export async function ready(d: WholeDaemon): Promise<void> {
 /** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */
 export async function signsAgain(d: WholeDaemon): Promise<void> {
   d.signIn();
+  // The upkeep does this every ten minutes: all that the bots had is one change, which is signed once.
+  d.store.tx((t) => {
+    d.host.port('policyChanges').offerAgain(t);
+  });
+  const { pending } = (await d.phone.call('GET', '/policy')) as unknown as { pending: Asked[] };
+  const rights = pending.find((p) => p.items?.every((i) => i.kind === 'bot_permission'));
+  await confirms(d, rights ?? assert.fail('nobody asks for the rights of the bots'));
   await d.host.port('hostRules').ask();
+}
+interface Asked {
+  pendingId: string;
+  diffDigest: string;
+  policyVersion: number;
+  items?: { kind: string }[];
+}
+async function confirms(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Asked): Promise<void> {
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: authority as unknown as JsonObject });
 }
 
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
@@ -156,9 +174,7 @@ function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'hea
     },
     async sign(item) {
       const asked = await d.phone.change('POST', '/policy/pending', { items: [item] });
-      const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
-      const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
-      await d.phone.change('POST', '/policy/confirm', { authority: authority as unknown as JsonObject });
+      await confirms(d, asked as unknown as Asked);
     },
   };
 }
