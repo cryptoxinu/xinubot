@@ -32,6 +32,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "AccountId": AccountId.self,
   "FolderId": FolderId.self,
   "DocFileId": DocFileId.self,
+  "DocEditId": DocEditId.self,
   "RoomId": RoomId.self,
   "HouseLinkId": HouseLinkId.self,
   "PartId": PartId.self,

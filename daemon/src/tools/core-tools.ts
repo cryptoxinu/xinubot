@@ -102,8 +102,10 @@ export function coreToolsModule(o: {
         },
       });
       kept = keeper;
+      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
+      const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
@@ -144,8 +146,6 @@ export function coreToolsModule(o: {
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
-      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
-      const placeOf = placeFinder({ diskOf, ask });
       registerStoreAccess('files_write', async (target) => {
         const found: StoreAccess[] = [];
         const all = folders.list().sort((a, b) => b.path.length - a.path.length);
