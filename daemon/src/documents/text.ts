@@ -38,6 +38,43 @@ export interface Doc {
 export const DOC_PARTS = ['outline', 'text', 'comments', 'page', 'slide', 'form'] as const;
 export type DocPart = (typeof DOC_PARTS)[number];
 
+/** The pages of a PDF that are pictures, and how many it has. */
+export async function barePages(doc: Doc): Promise<{ pages: number[]; total: number }> {
+  if (doc.kind !== 'pdf') throw wrong(`a ${doc.kind} file has no scanned pages`);
+  const pages: number[] = [];
+  for (let i = 0; i < doc.count; i++)
+    if (isBlank((await doc.unit(i)).text) && doc.emptyFor?.(i) === undefined) pages.push(i + 1);
+  return { pages, total: doc.count };
+}
+
+/** The same document with recognised words where a page has none of its own. */
+export function withScans(doc: Doc, scans: Record<number, string> | undefined): Doc {
+  if (scans === undefined || Object.keys(scans).length === 0 || doc.kind !== 'pdf') return doc;
+  let used = 0;
+  return {
+    ...doc,
+    async unit(i) {
+      const u = await doc.unit(i);
+      const words = isBlank(u.text) ? scans[i + 1] : undefined;
+      if (words === undefined) return u;
+      used++;
+      return { ...u, text: words };
+    },
+    get doubts() {
+      const of =
+        used === 0
+          ? []
+          : [
+              'Pages that are pictures were read by recognising their letters, so single letters and figures may be wrong.',
+            ];
+      return [...doc.doubts, ...of];
+    },
+    get notes() {
+      return doc.notes;
+    },
+  };
+}
+
 /** A place in the text: the piece, and the sign in it. A model gives it back as one number. */
 const STEP = 10_000_000;
 /** Processor time after which a search through a long file rests and says where to go on. */
@@ -230,7 +267,7 @@ async function outline(doc: Doc, base: DocResult, o: ReadArgs): Promise<DocResul
       ? []
       : [
           scanned.length === looked
-            ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read.`
+            ? `None of the first ${looked} pages holds text. They are pictures, so nothing of them could be read here.`
             : `${scanned.length} of the first ${looked} pages hold no text; see scanned.`,
         ],
   );

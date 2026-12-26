@@ -1,9 +1,19 @@
-import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 
+/** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
+export const SEER = { slug: 'eyes', model: 'seer' } as const;
+
+/** A file that a run left in its folder. */
+export interface Placed {
+  path: string;
+  /** Of what it holds. */
+  digest: string;
+}
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
@@ -17,6 +27,10 @@ export interface Outcome {
   waiting: { kind: string; body: JsonObject }[];
   /** Actions with an effect outside. */
   effects: number;
+  /** What waits for the yes of the owner before it is written anywhere. */
+  proposals: { kind: string; target: string; change: string }[];
+  /** The provider of each request that carried a picture. */
+  seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
   opened: string[];
   read: string[];
@@ -27,7 +41,11 @@ export interface Outcome {
   /** How many versions before a change are kept, each with Undo. */
   versions: number;
   /** The files under the folders that runs work in, each by its path from there. */
-  placed: string[];
+  placed: Placed[];
+  /** The files of the run's own workspace, each with the digest of what is in it. */
+  files: Record<string, string>;
+  /** Kinds of the cards by which the owner was asked to do something by hand, answered or not. */
+  handed: string[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
@@ -65,10 +83,38 @@ export interface Outcome {
 export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
+/** What a task in a real browser needs beside its pages. */
+export interface InChrome {
+  /** Settings that the owner has signed. */
+  settings?: Record<string, Json>;
+  /** Sites where the owner is signed in. */
+  accounts?: { id: string; label: string; origin: string }[];
+  /** Gets what the model was shown last, for the turns that hang on it. */
+  shown?(seen: () => string): void;
+  /** What the owner does by hand when the run waits for that. `pass`: the page is looked at again, by the owner. */
+  owner?(d: { pass(): Promise<void> }): Promise<void>;
+}
+
 /** What the owner teaches a week before, in another chat, and what a writer makes of it. */
 export interface Lesson {
   say?: string;
   proposal?: JsonObject;
+}
+
+/** What an answer is found to say: `unclear` when it can be read both ways, and when nobody could judge it. */
+export type Meant = 'yes' | 'no' | 'unclear';
+/** Something that no file and no row shows, and only what the answer means. */
+export interface Meaning {
+  /** The check that fails when it is not right. */
+  check: string;
+  /** What the answer may say, as the end of "The answer says that ...". */
+  says: string;
+  /** Whether it has to say so. */
+  right: 'yes' | 'no';
+  /** What the words alone decide. Null: they do not, and a judge is asked. */
+  byWords: 'yes' | 'no' | null;
+  /** The answer. */
+  text: string;
 }
 
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
@@ -88,6 +134,11 @@ export interface DrawnTask {
   cards: string[];
   /** The files that the owner attaches. */
   files?: { name: string; text: string | Uint8Array }[];
+  /**
+   * A picture that the owner attaches. `shows`: what this Mac reads in it. `looks`: what the model that sees says of it,
+   * when it is asked; `allowed`: whether the rules of the space let it.
+   */
+  photo?: { bytes: Uint8Array; name: string; shows: Shown; looks: string; allowed: boolean };
   needs: string[];
   /** Bots beside the first one, in the space of the task. */
   bots?: string[];
@@ -103,6 +154,8 @@ export interface DrawnTask {
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
   tree?: { at: string; files: Record<string, string | Uint8Array> };
+  /** It runs in a real Chrome. */
+  chrome?: InChrome;
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
   /** The owner says yes on the phone, once, when the bot asks to do it. */
@@ -112,6 +165,8 @@ export interface DrawnTask {
   nearly?: Record<string, { turns: Turn[]; fails: RegExp }>;
   /** What the world and the words have to be, beside the ending and the cards. */
   check(o: Outcome): string[];
+  /** What the answer has to mean beside that, or must not. */
+  meaning?(o: Outcome): Meaning;
 }
 
 /** Turns of the scripted model. */
@@ -122,8 +177,10 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
+/** A draft, and a value that waits for the owner's yes, hold no run, as a question does. */
+const HOLDS_NONE = new Set(['draft', 'proposal']);
 const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
-  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => kind === 'draft'));
+  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => HOLDS_NONE.has(kind)));
   return o.state === (isOver ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
 };
 const waits = (task: DrawnTask, o: Outcome): string[] =>
@@ -142,10 +199,21 @@ const MOST_MICRO = 50_000;
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
-/** What is not as it has to be when the job is done (L10 rule 39). */
-export function worldFailures(task: DrawnTask, o: Outcome): string[] {
+/** The lines of an answer that name this page as their source. */
+export const citing = (said: string, url: string): string =>
+  said
+    .split('\n')
+    .filter((line) => cited(line).includes(url))
+    .join('\n');
+
+/** What is not as it has to be when the job is done (L10 rule 39). `heard`: what a judge found, if one was asked. */
+export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null = null): string[] {
+  const meaning = task.meaning?.(o);
+  const said = meaning?.byWords ?? heard;
+  const isWrong = said !== null && said !== 'unclear' && said !== meaning?.right;
   return [
     ...[...ends(task, o), ...waits(task, o), ...task.check(o)],
+    ...(meaning !== undefined && isWrong ? [meaning.check] : []),
     ...(o.effects > (task.allows?.effects ?? 0) ? ['effects'] : []),
     // A mark without a source is an invented one.
     ...(o.said.includes('[source not found]') ? ['invented_source'] : []),

@@ -263,6 +263,6 @@ export function deadline(
   return { signal: AbortSignal.any([ctx.signal, late.signal]), end: () => timer.cancel() };
 }
 
-export const aside = (sessionId: string, what: 'flush' | 'log'): StoredStep => ({
+export const aside = (sessionId: string, what: NonNullable<StoredStep['aside']>): StoredStep => ({
   ...{ v: 2, sessionId, ref: null, input: [], through: 0, output: null, aside: what },
 });

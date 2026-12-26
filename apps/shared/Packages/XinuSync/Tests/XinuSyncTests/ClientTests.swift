@@ -336,8 +336,32 @@ private func newClient(
     try await eventually("closed") { (try? await second.store.link()) == nil }
   }
 
+  /// What goes on behind the lock of a Mac is there once. Work for a moment is done in it, and in none beside it.
+  @Test func aWakeBehindTheLockUsesWhatIsThere() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: MemoryVault(),
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
+    var woken: [Workspace] = []
+    #expect(await device.client.wake { woken.append($0) } == false, "in front it needs none")
+    await daemon.turn { $0.unreachable = .hostSilent }
+    try await first.say("Hi")
+    await device.client.take(.locked)
+    await daemon.turn { $0.unreachable = nil }
+    await first.retry()
+    #expect(await device.client.wake { woken.append($0) })
+    #expect(woken.count == 1 && woken.first === first)
+    #expect(device.client.isLocked)
+  }
+
   /// A large file that is on its way when the time is over gets as much time again, and no more than that.
-  @Test func theTimeWaitsOnceForWhatIsOnItsWay() async throws {
+  /// The message itself does not leave before the file is there.
+  @Test(arguments: ["/blobs", "/threads"]) func theTimeWaitsOnceForWhatIsOnItsWay(
+    held: String
+  ) async throws {
     let clock = HoldingClock()
     clock.holdsNext(.seconds(5 * 60))
     let daemon = FakeDaemon()
@@ -348,8 +372,10 @@ private func newClient(
       try await workspace.store.thread(thread).thread != nil
     }
     try await eventually("the time runs") { clock.isHolding }
-    await daemon.turn { $0.holds = "/threads" }
-    try await workspace.say("Hi")
+    await daemon.turn { $0.holds = held }
+    let file = try await workspace.attach(
+      Data("notes".utf8), name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(file)], in: thread)
     try await eventually("on its way") { workspace.isSending }
     clock.holdsNext(.seconds(5 * 60))
     clock.letGo()

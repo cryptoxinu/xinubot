@@ -191,6 +191,20 @@ public final class Store: Sendable {
           CREATE TABLE permissions (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
           """)
     }
+    migrator.registerMigration("uploads") { db in
+      try db.execute(
+        sql: "CREATE TABLE uploads (sha256 TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+    }
+    migrator.registerMigration("originals") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE originals (sha256 TEXT PRIMARY KEY, copy TEXT, json TEXT NOT NULL);
+          CREATE INDEX originals_copy ON originals (copy);
+          """)
+    }
+    migrator.registerMigration("awaited") { db in
+      try db.execute(sql: "ALTER TABLE composer ADD COLUMN awaited INTEGER NOT NULL DEFAULT 0")
+    }
     // From here on a store can be sealed: a migration reads a text with `opened` and writes it with `sealed`.
     migrator.registerMigration("sealed") { db in
       try db.execute(

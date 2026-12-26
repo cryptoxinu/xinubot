@@ -20,7 +20,8 @@
 # With Xinu Host comes the reader, the model that looks for passwords and codes in what is written to a bot. It is too big
 # for a release (R-299a), so this script, and nothing else, fetches it once from where it is published and compares its
 # digest. A fetch that was cut off goes on where it stopped. --reader takes a copy from a disk, for a Mac without the
-# internet. With --no-reader Xinu Bot looks with fixed rules alone, and says so under Health.
+# internet. With --no-reader none is put there, and Xinu Bot looks with fixed rules alone and says so under Health. One that
+# is on this Mac already stays, and stays in use.
 #
 # --remove takes that program away again, with its job and its folder. The app, the reader and the data of the account stay. An account
 # that is no longer on this Mac is given by its number, which "ls /Library/LaunchDaemons" shows at the end of the name.
@@ -210,13 +211,29 @@ target="$place/$name.app"
 if [ -n "$account" ]; then
   alone "$target"
   [ ! -e "$tools" ] || held "$tools"
+  label="$(plutil -extract XinuPlaceId raw -o - "$work/mount/$name.app/Contents/Info.plist").$account"
+  # One account has one such program, and the last copy that is installed gets it.
+  other=$(word "$jobs/$label.plist" 2)
+  if [ "$other" != "$target" ] && [ -d "$other" ]; then
+    echo "install-mac: the program that puts later builds in place serves $other now, and an account has only one. It is to serve $target, and then $other gets later builds only with this script"
+  fi
 fi
 
 # --- The reader. It is there before anybody is asked for a password, as fetching it takes minutes.
 is_reader() { [ -f "$1" ] && [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$READER_SHA" ]; }
+# The disk that a path lies on or will lie on, and the kilobytes that are free there.
+disk() {
+  local path=$1
+  while [ ! -e "$path" ]; do path=$(dirname "$path"); done
+  "$DF" -Pk "$path" | awk 'NR == 2 { print $1, $4 }'
+}
+# Room on a disk with so many kilobytes free, for so many bytes and as many kilobytes to spare.
+room() { [[ $1 =~ ^[0-9]+$ ]] && [ "$1" -gt $(($2 / 1024 + $3)) ]; }
+SPARE=$((2 * 1024 * 1024))
 kept="$MODELS/$READER_SHA.gguf"
 source=
 fetch=
+rest=0
 if [ "$name" != 'Xinu Host' ]; then
   [ -z "$reader" ] || fail "$name has no reader, so it takes no --reader. Nothing was installed"
 elif [ -z "$without" ]; then
@@ -230,12 +247,27 @@ elif [ -z "$without" ]; then
     else
       fetch=1
       source="$CACHE/$READER_SHA.part"
+      # What an earlier try has fetched counts, unless it is as long as the reader and another file.
+      there=$(stat -f %z "$source" 2>/dev/null) || there=0
+      if [ "$there" -ge "$READER_SIZE" ] && ! is_reader "$source"; then there=0; fi
+      rest=$((READER_SIZE - there))
     fi
-    # One copy, as macOS shares the blocks of two files on one disk, and 2 GB to spare.
-    free=$("$DF" -Pk "$LIBRARY" | awk 'NR == 2 { print $4 }')
-    [[ $free =~ ^[0-9]+$ ]] && [ "$free" -gt $((READER_SIZE / 1024 + 2 * 1024 * 1024)) ] ||
-      fail "the reader needs $((READER_SIZE / 1000000)) MB and 2 GB to spare on the disk of macOS. Nothing was installed"
+    # On one disk macOS shares the blocks of two files, so only what is still to be fetched takes room there.
+    read -r here_is free < <(disk "$LIBRARY") || true
+    read -r source_is beside < <(disk "$source") || true
+    takes=$rest
+    if [ "$here_is" != "$source_is" ]; then
+      takes=$READER_SIZE
+      [ -z "$fetch" ] || room "$beside" "$rest" 0 ||
+        fail "the reader needs $((rest / 1000000)) MB on the disk of $CACHE. Nothing was installed"
+    fi
+    room "$free" "$takes" "$SPARE" ||
+      fail "the reader needs $((takes / 1000000)) MB and 2 GB to spare on the disk of macOS. Nothing was installed"
   fi
+elif is_reader "$kept"; then
+  echo "install-mac: the reader is on this Mac already, and it stays in use. --no-reader only leaves out putting it there"
+else
+  echo "install-mac: without the reader, as you said"
 fi
 if [ -n "$dry" ]; then
   [[ " $(id -Gn) " == *' admin '* ]] || echo "install-mac: this account is no administrator, and the real run needs one"
@@ -248,22 +280,24 @@ if [ -n "$dry" ]; then
     would "put version $version of $name at $target"
   fi
   if [ -n "$account" ]; then
-    label="$(plutil -extract XinuPlaceId raw -o - "$work/mount/$name.app/Contents/Info.plist").$account"
     would "put the program that installs later builds at $tools/$label"
     would "give it the folder $support/$label"
     would "let macOS start it as root, by $jobs/$label.plist"
   fi
-  [ -z "$fetch" ] || would "fetch $((READER_SIZE / 1000000)) MB, the reader, from $(cut -d / -f 3 <<< "$READER_URL")"
+  if [ "$rest" -gt 0 ]; then
+    what='the reader'
+    [ "$rest" -eq "$READER_SIZE" ] || what='the rest of the reader'
+    would "fetch $((rest / 1000000)) MB, $what, from $(cut -d / -f 3 <<< "$READER_URL")"
+  fi
   [ -z "$source" ] || would "put the reader at $kept"
-  [ -z "$without" ] || echo "install-mac: without the reader, as you said"
   echo "install-mac: every check passed. This was a dry run, and nothing was changed"
   exit 0
 fi
 if [ -n "$fetch" ]; then
   mkdir -p "$CACHE"
-  there=$(stat -f %z "$source" 2>/dev/null) || there=0
-  if [ "$there" -lt "$READER_SIZE" ]; then
-    echo "install-mac: fetching the reader, $((READER_SIZE / 1000000)) MB. This takes some minutes"
+  if [ "$rest" -gt 0 ]; then
+    [ "$rest" -lt "$READER_SIZE" ] || rm -f "$source"
+    echo "install-mac: fetching the reader, $((rest / 1000000)) MB. This takes some minutes"
     "$CURL" --fail --location --proto '=https' --retry 5 --continue-at - --progress-bar --output "$source" "$READER_URL" 9<&- ||
       fail "the reader could not be fetched whole. Nothing was installed. Run this again and it goes on from there, or give a copy with --reader"
   fi

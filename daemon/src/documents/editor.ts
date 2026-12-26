@@ -30,7 +30,7 @@ import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
-import type { DiffLine, SetCells, TextChange } from './edits.ts';
+import { type DiffLine, type LocalChange, type TextChange, valuesOf } from './edits.ts';
 import { type DocFile, docFile } from './files.ts';
 import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
 import { DocFault, LOCKED } from './limits.ts';
@@ -51,7 +51,7 @@ export type EditAsk =
       op: 'cells';
       path: string;
       baseTag: string;
-      changes: SetCells[];
+      changes: LocalChange[];
       separator?: Separator;
       isCopy: boolean;
       /** What the owner has said of this file, where it looks signed (R-548). */
@@ -794,7 +794,7 @@ export function textsIn(ask: EditAsk): string[] {
     if (typeof v === 'string') all.push(v);
     else if (typeof v === 'object' && v !== null) Object.values(v).forEach(walk);
   };
-  if (ask.op === 'cells') walk(ask.changes.map((c) => c.cells.map((x) => x.value)));
+  if (ask.op === 'cells') walk(ask.changes.map(valuesOf));
   else if (ask.op === 'text')
     walk('fill' in ask.change ? ask.change.fill : ask.change.edits.map((e) => e.replace));
   else if (ask.op === 'fill') walk(ask.fields);

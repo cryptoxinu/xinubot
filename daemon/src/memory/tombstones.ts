@@ -87,10 +87,15 @@ export function putTombstone(
 /**
  * What a tombstone over these ids names: the rows, the messages they come from with the round of talk around each, and
  * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
- * other round of the space in which the same was said, as it would come back from there. With a row goes the sentence
- * that it was made of, also where that one still stands for what else it says.
+ * other round and message of the space in which the same was said, as it would come back from there. With a row goes the
+ * sentence that it was made of, also where that one still stands for what else it says. `askedIn`: the message in which
+ * the owner asked for it, which may say something else too.
  */
-export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}): Match {
+export function matchOf(
+  r: Reader,
+  refs: readonly string[],
+  { said = true, askedIn }: { said?: boolean; askedIn?: string | undefined } = {},
+): Match {
   const digest = digests(r);
   const facts = r
     .prepare(
@@ -107,7 +112,9 @@ export function matchOf(r: Reader, refs: readonly string[], { said = true } = {}
     )
     .all([JSON.stringify([...refs, ...messages])])
     .map((c) => String(c['path']));
-  const again = said ? facts.flatMap((f) => roundsWith(r, f['space'], String(f['value']))) : [];
+  const again = said
+    ? facts.flatMap((f) => saidAgain(r, f['space'], String(f['value']))).filter((id) => id !== askedIn)
+    : [];
   const key = (f: Row): string =>
     keyText({
       ...{ scope: String(f['scope']), subject: String(f['subject']), predicate: String(f['predicate']) },
@@ -139,24 +146,35 @@ export function saysForgotten(r: Reader, space: string): (text: string) => boole
 const LEAST = 4;
 /** Long enough that the same words are the same thing. */
 const isKnownBy = (words: string): boolean => words.length >= (UNSPACED.test(words) ? 2 : LEAST);
-/** The rounds of a space that hold the words of a value, by the message that each begins with. */
-function roundsWith(r: Reader, space: Row[string] | undefined, value: string): string[] {
+/**
+ * Where in a space the words of a value stand: the rounds, by the message that each begins with, and the messages. A chat
+ * that has read something from outside has no rounds, and a round holds a long message only in part.
+ */
+function saidAgain(r: Reader, space: Row[string] | undefined, value: string): string[] {
   const words = plain(value);
   const unspaced = UNSPACED.test(words);
   if (!isKnownBy(words)) return [];
   const phrase = (words.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ');
   if (phrase === '') return [];
   // The index knows no words of a script without spaces, so there the text itself is looked at.
-  const where = unspaced
-    ? 'instr(c.text, $value) > 0'
-    : 'c.n IN (SELECT rowid >> 1 FROM recall_fts WHERE recall_fts MATCH $phrase AND rowid & 1 = 1)';
+  const [inRound, inMessage] = unspaced
+    ? ['instr(c.text, $value) > 0', 'instr(messages_fts.text, $value) > 0']
+    : [
+        'c.n IN (SELECT rowid >> 1 FROM recall_fts WHERE recall_fts MATCH $phrase AND rowid & 1 = 1)',
+        'messages_fts MATCH $phrase',
+      ];
   return r
     .prepare(
-      `SELECT c.path, c.text FROM chunks c WHERE c.kind = 'round' AND ($space IS NULL OR c.space = $space) AND ${where}`,
+      `SELECT c.path AS id, c.text FROM chunks c
+         WHERE c.kind = 'round' AND ($space IS NULL OR c.space = $space) AND ${inRound}
+       UNION ALL
+       SELECT m.id, messages_fts.text FROM messages_fts JOIN messages m ON m.n = messages_fts.rowid
+         JOIN threads h ON h.id = m.thread_id
+         WHERE m.role IN ('owner', 'bot') AND ($space IS NULL OR h.space = $space) AND ${inMessage}`,
     )
     .all({ space: space ?? null, ...(unspaced ? { value: value.trim() } : { phrase: `text : "${phrase}"` }) })
-    .filter((c) => holds(plain(String(c['text'])), words))
-    .map((c) => String(c['path']));
+    .filter((x) => holds(plain(String(x['text'])), words))
+    .map((x) => String(x['id']));
 }
 
 /**

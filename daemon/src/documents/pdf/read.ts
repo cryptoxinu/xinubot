@@ -20,6 +20,7 @@ import {
 } from './by-hand.ts';
 import { printed } from './captions.ts';
 import { drawPart } from './draw.ts';
+import { textsInOlder } from './older.ts';
 import { type PageMark, type Picture, type Rect, type StepNames, type Steps, marksOf } from './marks.ts';
 import { Ground } from './near.ts';
 import { type DrawnOver, drawnOver, typedIs } from './over.ts';
@@ -60,6 +61,7 @@ interface Pdf {
   getDestination(name: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
   isPureXfa: boolean;
+  getMetadata(): Promise<{ info: { IsXFAPresent?: boolean } }>;
   /** Lets go of what several pages have shown. */
   cleanup(): Promise<unknown>;
 }
@@ -198,11 +200,34 @@ async function opened(
         disableAutoFetch: true,
       },
     });
-    return { ...(await heard(() => loading.promise)), end: () => loading.destroy() };
+    const { got, isDamaged } = await heard(() => loading.promise);
+    let older: Promise<ReadonlyMap<string, string>> | undefined;
+    const askOlder = async (): Promise<ReadonlyMap<string, string>> => {
+      const { info } = (await heard(() => got.getMetadata())).got;
+      return info.IsXFAPresent === true ? textsInOlder(bytes) : new Map();
+    };
+    OLDER.set(got, () => (older ??= askOlder()));
+    return { got, isDamaged, end: () => loading.destroy() };
   } catch (e) {
     if (named(e) === 'PasswordException') throw locked();
     throw broken('it is no sound PDF');
   }
+}
+
+/** What the older description of an opened form (XFA) says of its texts. It is asked only where a text field holds something. */
+const OLDER = new WeakMap<Pdf, () => Promise<ReadonlyMap<string, string>>>();
+/** What lies over a page, each text field with what it holds itself. */
+async function overOf(pdf: Pdf, page: Page): Promise<{ got: Annotation[]; isDamaged: boolean }> {
+  const all = await heard(() => page.getAnnotations({ intent: 'any' }));
+  const holds = (a: Annotation): boolean =>
+    a.fieldType === 'Tx' && a.fieldName != null && typeof a.fieldValue === 'string' && a.fieldValue !== '';
+  if (!all.got.some(holds)) return all;
+  const older = await OLDER.get(pdf)?.();
+  const got = all.got.map((a) => {
+    const text = holds(a) ? older?.get(a.fieldName ?? '') : undefined;
+    return text === undefined ? a : { ...a, fieldValue: text };
+  });
+  return { ...all, got };
 }
 
 /** What stands in each field of a form, by its name. A box is `yes` or `no`. */
@@ -211,7 +236,7 @@ export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
   const values = new Map<string, string>();
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
-    for (const a of (await heard(() => page.getAnnotations({ intent: 'any' }))).got) {
+    for (const a of (await overOf(pdf, page)).got) {
       if (a.subtype !== 'Widget' || a.fieldName == null || a.pushButton === true) continue;
       const { fieldValue: v } = a;
       if (a.checkBox === true) values.set(a.fieldName, v != null && v === a.exportValue ? 'yes' : 'no');
@@ -442,7 +467,7 @@ async function partsOf(
 ): Promise<{ items: (Item | { type: string })[]; over: Annotation[]; view: Rect }> {
   const page = await pdf.getPage(n);
   const { got: texts } = await heard(() => page.getTextContent({ disableNormalization: false }));
-  const { got: over } = await heard(() => page.getAnnotations({ intent: 'any' }));
+  const { got: over } = await overOf(pdf, page);
   const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
   page.cleanup();
   return { items: texts.items, over, view: [left, bottom, right, top] };
@@ -467,7 +492,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
         page.getTextContent({ disableNormalization: false }),
       );
       if (isDamaged) damaged.add(i + 1);
-      const over = await heard(() => page.getAnnotations({ intent: 'any' }));
+      const over = await overOf(pdf, page);
       const made = withFields(texts.items, over.got);
       const { filled, empty, unread, names } = made.fields;
       if (filled + empty + unread > 0) fields.set(i, made.fields);

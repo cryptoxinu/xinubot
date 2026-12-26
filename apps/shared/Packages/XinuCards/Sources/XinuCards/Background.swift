@@ -14,6 +14,15 @@ public protocol NoticeKind {
   /// What an action asks of the daemon. It goes through the outbox, so it needs no connection when the owner taps. Nil
   /// when there is nothing to send.
   static func mutation(_ reply: NoticeReply) -> Mutation?
+  /// What this device itself does about it before the Mac knows. Returns the notices that stand in for the Mac's until
+  /// then. Nil: it does nothing, and the owner has to hear it when the answer waits.
+  static func atOnce(_ reply: NoticeReply, _ notifier: any Notifier, now: Date) async -> [String]?
+}
+
+extension NoticeKind {
+  public static func atOnce(
+    _ reply: NoticeReply, _ notifier: any Notifier, now: Date
+  ) async -> [String]? { nil }
 }
 
 /// Work for the moment in which the system wakes the app in the background, after a push or for its refresh.
@@ -109,11 +118,21 @@ public final class NoticeDesk {
       return
     }
     guard let mutation = catalog.mutation(for: reply) else { return }
+    let notifier = client.platform.notifier
+    let standIns = await catalog.atOnce(reply, notifier, now: Date())
     do {
-      if try await client.carry(mutation) { return }
-      await say(NoticeReply.waits, about: reply, client)
+      let isSent = try await client.carry(mutation)
+      guard let standIns else {
+        if !isSent { await say(NoticeReply.waits, about: reply, client) }
+        return
+      }
+      // The Mac knows of it now and speaks for itself, unless this device holds that one too.
+      if isSent, await client.wake({ await catalog.wake($0) }), !standIns.isEmpty {
+        await notifier.withdraw(standIns)
+      }
     } catch {
       // The answer is not kept anywhere, so the notice comes back, and the thing still waits in the app.
+      if let standIns { await notifier.withdraw(standIns) }
       await say(Notice.plainBody, about: reply, client)
     }
   }

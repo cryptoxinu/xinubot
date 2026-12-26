@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { ModelRef } from '../models/types.ts';
+import type { ModelRef, Skipped } from '../models/types.ts';
 import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-sources.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -91,7 +91,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           h.log.error('runtime.still_open', e),
         );
       };
-      registerRuntime('native', () => new NativeRuntime({ ...asking, chosenAt, judging }));
+      registerRuntime(
+        'native',
+        () => new NativeRuntime({ ...asking, chosenAt, judging, pictures: () => h.optional('pictures') }),
+      );
       // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
       // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
       // The lane is also chosen only when the owner has signed that this login bills the plan with paid overage
@@ -119,15 +122,17 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           policy,
         );
         if (resolved.outcome === 'ok') return resolved.now ?? null;
-        // No model resolves now. If the bot's own primary is a plan sign-in HELD at the breaker — and nothing else
-        // can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
+        // No model resolves now. If one that this talk would ask is a plan sign-in HELD at the breaker — and nothing
+        // else can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
         // on this message too, not a bare "no model can be reached now" (LN-33). Any other reason the plan cannot run
         // (space forbids, not signed) stays native.
-        const primary = h.optional('botModels')?.of(run.bot, run.space)?.primary ?? null;
         const mc = h.optional('modelControl');
-        if (primary === null || mc === null || mc.runtimeOf(primary) === null) return null;
-        const held = h.optional('claudePlan')?.planLimited(primary.profile ?? primary.provider) ?? null;
-        return held !== null ? primary : null;
+        const plan = h.optional('claudePlan');
+        const isHeld = ({ ref, why }: Skipped): boolean =>
+          (why === 'cooling' || why === 'quota') &&
+          mc?.runtimeOf(ref) != null &&
+          plan?.planLimited(ref.profile ?? ref.provider) != null;
+        return resolved.skipped.find(isHeld)?.ref ?? null;
       };
       h.provide(
         'planner',

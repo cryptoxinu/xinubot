@@ -9,6 +9,7 @@ import type { PlaceItem } from '../../ports.ts';
 import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
 import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
+import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
@@ -55,7 +56,8 @@ export async function searchBlobs(
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
-         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'`,
+         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
+           AND media_type <> '${PART_TYPE}'`,
       )
       .all([LARGEST]),
   );
@@ -181,7 +183,8 @@ export const checkpointsWith = (r: Reader, refs: readonly string[]): string[] =>
  *
  * What only waits for the sweep goes with every purge: a step that a night has shortened or let go, or a call as it stood
  * while it waited. No row names it, so nobody could say whose it is, and it can hold the item in other words. An upload
- * that the owner has not sent yet stays.
+ * that the owner has not sent yet stays. A part of one goes, as it says nothing of what it is a part of: its device brings
+ * that file again.
  */
 export function removeBlobs(
   t: Tx,
@@ -203,8 +206,9 @@ export function removeBlobs(
   for (const sha of beside) letGoIn(t, sha);
   const left = t
     .prepare(
-      `SELECT sha256 FROM blobs WHERE refs = 0 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
-         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND (media_type = '${PART_TYPE}'
+         OR NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
+         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json')))`,
     )
     .all([JSON.stringify(beside)]);
   const alone = new Set(left.map((x) => String(x['sha256'])));
@@ -353,7 +357,7 @@ export async function searchHome(
     short: readonly string[];
     taught?: TaughtBy;
     refs?: readonly string[];
-    along?: ReadonlyMap<string, readonly Said[]>;
+    along?: ReadonlyMap<string, { said: readonly Said[]; only: string | null }>;
   },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
@@ -412,8 +416,8 @@ export async function searchHome(
             .join(' '),
         );
       // Of a line that can only be of another space the owner is asked.
-      const ofFacts = (along?.get(path) ?? []).flatMap((v) => {
-        const isOf = ofSpace(path, text, v.space);
+      const ofFacts = (along?.get(path)?.said ?? []).flatMap((v) => {
+        const isOf = ofSpace(path, text, v.space, along?.get(path)?.only ?? null);
         return spansOf(lines, wordsIn([v.text])).filter(
           (s) => isOneLine(s) && isOf(lines[s.from]?.raw ?? ''),
         );

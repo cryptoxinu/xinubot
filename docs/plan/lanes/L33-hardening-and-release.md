@@ -56,7 +56,7 @@ Only these. Do not load the rest of the plan.
 interface ReleaseManifest { bundleId: string; version: string; build: number;
   commit: string; sha256: string; size: number; schemaVersion?: number; minMacos: string }  // schemaVersion: host only
 // release.json, one file on each release: { host?: ReleaseManifest; clientMac?: ReleaseManifest }
-// a missing app has no entry: clientMac until L35a has shipped, or the app whose job failed
+// a release carries both (CHANGES 1023); a missing app has no entry, as in a release from before that
 ```
 
 ```swift
@@ -95,14 +95,16 @@ aggregates only.
 |---|---|---|
 | `host_app_build`, `mac_client_build` | none | Clean checkout of the tag, locked dependencies, no cache, tests, unsigned app |
 | `host_app_questions` | none | The starts of an update, the rescue too (L86), and the questions of L12's own bars, asked of the app that was just built, signed by a certificate that is thrown away. Nothing is signed for the owner before it passes |
-| `host_app`, `mac_client`, now for signing only | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
-| `publish`, also when only one app succeeded | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+| `host_app`, for signing only, and for both apps: each job in the environment waits for an approval of its own | environment `release`, after the owner's approval | Sign from the inside out, notarise, staple, verify |
+| `publish`, only when both apps are signed | write access to releases and attestations only | `release.json`, digest, dependency list, build provenance, draft release |
+| `release_check` | none; it reads the checks of the commit | The lines of rule 19 that stand, on what was signed |
+| `offer` | write access to releases only; environment `offer`, which holds no secret, after the owner's approval | Holds the draft against what this run has signed, publishes it as the latest release and reads it back as a Mac does (R-566) |
 
 The names of the builder (`XINU_TEAM`, `XINU_PREFIX`) are secrets of the environment `release` like the seven others:
 the logs are public and show a variable as it is. The unsigned build knows neither, nor where releases lie
-(`XINU_REPOSITORY`): signing writes all three into the list of the app. A program that needs a name of the builder reads it
+(`XINU_REPOSITORY`): signing writes them into the list of each app. A program that needs a name of the builder reads it
 there, or, as `xinu-place` outside of the app, from its own signature. The job lays `Xinu-Host.dmg`, `release.json` and
-`Xinu-Host.dmg.sigstore.json` at the tag, and an installed Xinu Host fetches just these once the draft is published.
+`Xinu-Host.dmg.sigstore.json` at the tag, `Xinu-Bot.dmg` with its own proof beside them, and an installed Xinu Host fetches just these once the draft is published.
 Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed and notarised like the app.
 
 ## Behaviour
@@ -145,8 +147,10 @@ Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`
     environment. `testflight.yml` runs only by manual dispatch on `main` in the `testflight` environment. Neither has a
     schedule. No job names a self-hosted runner. Actions are pinned to a commit. Logs hold no team id, account or path.
-    The release stays a draft until its last job `offer`, after rule 19 and the owner's approval, publishes it (R-566). The registered-device phone build is made on the owner's Mac
-    and never in a workflow.
+    The release stays a draft until its last job `offer`, after rule 19 and the owner's approval, publishes it (R-566).
+    That job publishes nothing when the draft holds another file than this run has signed, or when a newer release is
+    offered already, and it can be started again at any point. The registered-device phone build is made on the owner's
+    Mac and never in a workflow.
 11. **Loss walk-through.** The app's "Print" window shows the page `docs/operations/loss-export-retirement.md` with
     `daemon.loss_list` filled in, in the order of L34's checklist, Mac clients included: loss of a phone, a Mac client,
     the host and one provider key, restore, export, retirement, and what cannot be deleted (R-276). The page is never saved, logged or put in a backup, and the app shows when it was last printed.
@@ -190,6 +194,9 @@ Beside them lies `Xinu-Install.dmg`, what an administrator installs with, signed
     list, its licences and no known high-severity fault without a dated exception; the leak check over bundles, notes
     and logs; `pnpm directory:probe` passes and the published `client.json` equals the build's (R-124); both workflows
     as rule 10 says; ST-69. One missing or failed line blocks the release.
+    So far `evals/update/release-check.ts` has the lines that need no Mac: `ci` and `mac` are green on the tag's commit;
+    `release.json` is of this tag and commit; the code of an installed Xinu Host takes the list, the proof and the image.
+    The others join it with the lanes they belong to (CHANGES 1003).
 20. **What a rollback may not undo** (R-111, SEC-172). The snapshot is older than the ledger, and the ledger is never
     rolled back. In `reconcile`, before the gateway listens and before any signature is accepted, its lines are applied:
     purges and forgets, revoked devices, approval keys dropped or replaced, and approval on the host's Mac switched off.
@@ -220,7 +227,7 @@ differ.
   tests beside
 - `daemon/src/release/rollback.ts`; tests in `daemon/test/release/`
 - `.github/workflows/release-mac.yml`, `.github/workflows/testflight.yml`
-- `scripts/release-check.sh`; `docs/operations/drills.md`
+- `evals/update/release-check.ts`, `scripts/release-check.sh`; `docs/operations/drills.md`
 - `evals/live/soak/{collect,report}.ts`, which reads what L10's host script writes
 
 ## Tests to write first

@@ -78,7 +78,7 @@ export class StepRecords {
     const { args } = call;
     try {
       const { rest, left } = without(args, forgottenBy(tools)(call.name));
-      const { value } = redactor().redactJson(rest, 'store');
+      const { value } = redactor().redactJson(rest, 'store', { thread: null });
       return { ...call, args: value, ...(left.length === 0 ? {} : { left }) };
     } catch (e) {
       log().error('tools.redact', e, { step: stepId });

@@ -188,6 +188,9 @@ async function shown(
     const { finalUrl, title, via, note, text, publishedAt, author } = x.page;
     const { piece, nextOffset } = pieceOf(text, o.offset, shares[n] ?? 0);
     if (piece !== '') texts.push(bounded(refs[n] ?? '', piece));
+    // The page may end there because no more of it is kept, so its own note stays.
+    const ended = piece === '' && o.offset > 0 ? ['the page ends before this offset'] : [];
+    const notes = [...(note === undefined ? [] : [note]), ...ended];
     return {
       ...{ status: 'ok', ref: refs[n] ?? '', url: finalUrl, title },
       ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -197,8 +200,7 @@ async function shown(
       ...(nextOffset === undefined ? {} : { nextOffset }),
       ...(x.cached ? { cached: true } : {}),
       ...(via === 'local' ? {} : { via }),
-      ...(note === undefined ? {} : { note }),
-      ...(piece === '' && o.offset > 0 ? { note: 'the page ends before this offset' } : {}),
+      ...(notes.length === 0 ? {} : { note: notes.join('; ') }),
     } satisfies Record<string, Json>;
   });
   return webResult({ pages }, texts);

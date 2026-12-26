@@ -104,7 +104,7 @@ export class DocFiles {
   }
 
   /** Whether entries of these bytes are missing, before they are read. */
-  lacks(space: string, reference: Reference, tag: string, message: string): boolean {
+  lacks(space: string, reference: Reference, tag: string, message?: string): boolean {
     if (this.#p.search() === null) return false;
     return this.#p.store().readTx((r) => {
       const row = r
@@ -114,6 +114,28 @@ export class DocFiles {
         .get([space, reference.thread ?? '', reference.place]);
       if (this.#isIndexed(row, tag) || !isThere(r, space, reference) || !mayIndex(r, reference)) return false;
       return isSaid(r, space, reference, message);
+    });
+  }
+
+  /**
+   * More is known of these bytes than when their entries were made. Gives the kept file, where it is one, as this
+   * conversation knows it: the same bytes can have another name in a private one, or in another space.
+   */
+  outdate(tag: string, at: { space: string; threadId: string }): { id: string; name: string } | null {
+    const place = `blob:${tag}`;
+    return this.#p.store().tx((t) => {
+      t.prepare('UPDATE doc_files SET indexed_tag = NULL WHERE tag = ?').run([tag]);
+      const row = t
+        .prepare(
+          `SELECT f.id, f.name, f.thread_id FROM doc_files f JOIN threads t ON t.id = ?
+           WHERE f.place = ? AND f.space = ? AND ifnull(f.thread_id, '') = iif(t.private_to IS NULL, '', t.id)`,
+        )
+        .get([at.threadId, place, at.space]);
+      if (row === undefined) return null;
+      // Its space may have let the file go while the pages were read. Then nobody makes entries of it.
+      const thread = row['thread_id'] === null ? {} : { thread: String(row['thread_id']) };
+      if (!isThere(t, at.space, { place, ...thread })) return null;
+      return { id: String(row['id']), name: String(row['name']) };
     });
   }
 
@@ -256,7 +278,7 @@ function isSaid(r: Reader, space: string, { place, thread = '' }: Reference, mes
 }
 
 /** A folder gives entries unless what the owner signed for it says no. */
-function mayIndex(r: Reader, { folder }: Reference): boolean {
+export function mayIndex(r: Reader, { folder }: Pick<Reference, 'folder'>): boolean {
   if (folder === undefined) return true;
   const row = r.prepare('SELECT body, revoked_at FROM folders WHERE id = ?').get([folder]);
   if (row === undefined || row['revoked_at'] !== null) return false;

@@ -73,7 +73,7 @@
     "browser": {
       "load": "always",
       "lane": "L17",
-      "labels": ["untrusted"],
+      "labels": ["per_result"],
       "operations": {
         "open": { "effect": "read" },
         "snapshot": { "effect": "read" },
@@ -187,6 +187,12 @@
         "create": { "effect": "by_zone" },
         "pdf": { "effect": "by_zone" }
       }
+    },
+    "look": {
+      "load": "deferred",
+      "lane": "L48b",
+      "labels": ["per_result"],
+      "operations": { "at": { "effect": "read" } }
     },
     "tracker": {
       "load": "deferred",

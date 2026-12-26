@@ -163,7 +163,9 @@ const nameOf = ({ call }: StoredCall): string => `${call.name}.${call.operation}
 
 /** The words of a call without what is known for a secret or looks like one, as many of them as there is room for. */
 function shownArgs(args: Json, clean: (v: Json) => Json): string {
-  const all = clean(args);
+  // Under this name every field is looked at, also one that no list knows.
+  const cleaned = clean({ args });
+  const all = isObject(cleaned) ? (cleaned['args'] ?? null) : null;
   if (!isObject(all)) return '';
   const shown: Record<string, Json> = {};
   for (const [name, v] of Object.entries(all))
@@ -331,7 +333,9 @@ export class Checkpoints {
     }));
     // A purge has taken it: what is left of the leg is all that there is to tell.
     const checkpoint = without(stored ?? NOTHING_KNOWN, PARTS, isForgotten);
-    const all = (await this.record(o, leg)).map((e) => withoutVolatile(withoutState(asText(e, noteOf))));
+    const all = (await this.record(o, leg)).map((e) =>
+      withoutVolatile(withoutState(asText(e, (blob) => noteOf(blob, run.threadId)))),
+    );
     const history = afterNotes(all);
     const cut = cutPoint(history, RECENT);
     // An order that is taken up again was read by the run that had it first.

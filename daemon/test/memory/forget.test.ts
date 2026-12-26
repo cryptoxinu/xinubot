@@ -164,6 +164,22 @@ test('forget.undone_stays: a tombstone left over beside its undo goes, by anothe
   assert.match(x.recalled(), /baker in Lund/);
 });
 
+test('forget.asked_in: what else the owner says while they ask for it is still found', async (t) => {
+  const x = await memoryStart(t);
+  await told(x);
+  const thread = x.chat();
+  await x.tell(thread, ASKS);
+  x.writer = (said) => (said.startsWith('Forget') ? [forget('Forget that')] : []);
+  await x.tell(thread, 'Forget that baker in Lund. The rent is due on Friday.');
+  assert.equal(x.count(TOMBSTONES), 1);
+  const [asked] = x.messages(thread).filter((m) => JSON.stringify(m).includes('The rent'));
+  assert.ok(asked !== undefined);
+  assert.equal(
+    x.count("SELECT count(*) FROM tombstones t, json_each(t.match, '$.refs') r WHERE r.value = ?", asked.id),
+    0,
+  );
+});
+
 const noteOf = (space: string): string =>
   `---\nspace: ${space}\norigin: agent\n---\n# The mill\n\nThe order goes to Portland Mill.\n`;
 const linesOf = (...spaces: string[]): string =>
@@ -261,4 +277,26 @@ test('forget.checkpoint: long work goes into its next legs without what was forg
   assert.equal(isGone(), true);
   await x.port('memoryService').unforget(undo);
   assert.equal(isGone(), false);
+});
+
+test('forget.space: a line of a journal or a correction that names no space goes only where its bot has one space', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada', ['personal']);
+  const line = '- Portland Mill called.\n';
+  const of = (bot: string): string[] => [`bots/${bot}/journal/2026-01-02.md`, `bots/${bot}/corrections.md`];
+  const all = [...of('primary'), ...of('ada')];
+  x.put(Object.fromEntries(all.map((path) => [path, `${line}- Eva called.\n`])));
+  x.writer = (said) =>
+    said.includes('Quist')
+      ? [item({ subject: 'Orla Quist', predicate: 'works_at', value: 'Portland Mill' })]
+      : [];
+  await x.tell(x.chat({ space: 'personal' }), 'Orla Quist works at Portland Mill.');
+  const [fact] = x.rows();
+  assert.equal(fact?.scope, 'space:personal');
+  await x.port('memoryService').forget([fact.id], '');
+  const rest = '- Eva called.\n';
+  assert.deepEqual(
+    all.map((path) => x.file(path)),
+    [`${line}${rest}`, `${line}${rest}`, rest, rest],
+  );
 });
