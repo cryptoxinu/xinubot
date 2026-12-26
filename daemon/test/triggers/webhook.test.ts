@@ -64,6 +64,19 @@ test('webhook.attacks: a signed call starts one tainted run, and its repeat is t
   }
 });
 
+test('webhook.accepted: a call that was taken is done, however long the daemon is away after it', async (t) => {
+  const { x, make } = await lab(t);
+  const door = await make('door');
+  x.scripts.answer = () => new Promise(() => undefined);
+  assert.equal((await door.call({ delivery: 'one' })).status, 202);
+  await rest();
+  assert.deepEqual([x.scripts.seen.length, x.states('door')], [1, ['due']], 'it is at work');
+  x.scripts.answer = () => ({ result: 'nothing' });
+  await x.b.crash(() => x.b.clock.set(10 * MINUTE));
+  await rest();
+  assert.deepEqual([x.scripts.seen.length, x.states('door')], [2, ['nothing_to_do']]);
+});
+
 test('webhook.attacks: a name that is not there, a wrong signature and an old time have one answer, and start nothing', async (t) => {
   const { x, make, newKey } = await lab(t);
   const door = await make('door');

@@ -106,7 +106,8 @@ test('daemon.triggers: "tell me when this drops under 400" is one card, one sign
   const said = await x.ask(await x.thread(), `Tell me when the price on ${LAMP} drops under 400.`);
   assert.equal(said, 'needs_owner', x.lines.slice(-8).join(''));
   const cards = () => x.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
-  assert.deepEqual([cards(), await app.all(), web.hits('example.com/lamp')], [1, [], 0]);
+  const isThere = (await app.all()).some((a) => a.slug === 'lamp');
+  assert.deepEqual([cards(), isThere, web.hits('example.com/lamp')], [1, false, 0]);
   assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
   assert.deepEqual([cards(), (await app.one('lamp')).enabled], [1, true]);
   await until('the first look', () => typeof lamp()?.['state'] === 'string');

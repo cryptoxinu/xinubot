@@ -45,7 +45,7 @@ export function triggersModule(o: {
       const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
       for (const kind of WATCHED) registerTrigger(kind, parts);
       // Somebody waits for what a call starts, so nothing makes it wait here.
-      registerTrigger('webhook', { ...parts, firedBy: 'webhook', immediate: true });
+      registerTrigger('webhook', { ...parts, firedBy: 'webhook', immediate: true, keeps: true });
       registerTriggerSource('time', timeSource({ store, clock: h.clock }));
       registerTriggerSource('bot', botSource({ store, roster }));
       const places = new OwnPlaces({ folders: () => h.optional('folders'), dataRoot: o.dir.root });

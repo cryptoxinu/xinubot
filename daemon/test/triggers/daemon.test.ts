@@ -7,6 +7,7 @@ import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
 import { idMaker } from '../../src/ids.ts';
+import { beginNow } from '../support/triggers-now.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const CARD = calls({ name: 'send_card', args: { op: 'text', markdown: 'Ada has compared them.' } });
@@ -54,10 +55,14 @@ test('daemon.triggers_killed: killed around the look, the daemon that comes next
       ends();
       x.phone.drop();
       const first = await x.asProcess({ XINU_FAULT: `${point}:1` });
+      await beginNow(x.phone);
       // The process may be gone before it has answered.
       await app.enable(ref).catch(() => undefined);
       assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
       const second = await x.asProcess();
+      await beginNow(x.phone);
+      // What had fired before the start is made up for after two minutes, or as soon as the owner asks for it.
+      if (point === 'after_watch_move') await app.run('after');
       const end = performance.now() + 60_000;
       while ((await app.one('after')).last?.state !== 'done') {
         assert.ok(performance.now() < end, second.lines().slice(-6).join('\n'));
@@ -65,7 +70,8 @@ test('daemon.triggers_killed: killed around the look, the daemon that comes next
       }
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
-      assert.equal(x.rows('SELECT id FROM occurrences').length, 1);
+      assert.equal(x.rows("SELECT id FROM occurrences WHERE trigger_key LIKE 'b:%'").length, 1);
+      assert.equal(x.rows("SELECT id FROM runs WHERE source = 'automation'").length, 1);
       assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
     });
 });

@@ -17,7 +17,7 @@ import { moved, tooLate } from './missed.ts';
 import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { isByHand, isImmediate, isOnTime } from './registries.ts';
+import { isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
 import { type Refusal, isBotThere, judge } from './right.ts';
 import {
   type Occurrence,
@@ -377,7 +377,7 @@ export class Scheduler {
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
-      if (now - dueAt > IMMEDIATE_MS) return skip('missed');
+      if (!isKept(a.trigger) && now - dueAt > IMMEDIATE_MS) return skip('missed');
     } else if (!isManual && !isOnTime(a)) {
       if (this.#isCatchUp(all)) {
         if (now < this.#since + CATCH_UP_MS) return { go: false, again: this.#since + CATCH_UP_MS };

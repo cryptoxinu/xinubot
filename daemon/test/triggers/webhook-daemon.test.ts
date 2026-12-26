@@ -8,6 +8,7 @@ import { automation } from '../support/automations.ts';
 import { HookCaller } from '../support/hook-caller.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { beginNow } from '../support/triggers-now.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const CARD = calls({ name: 'send_card', args: { op: 'text', markdown: 'The parcel is here.' } });
@@ -63,7 +64,7 @@ test('webhook.key_made: code makes the key, tells it once to the device that ask
     [{ id: called.body['occurrenceId'], trigger_key: 'h:one' }],
   );
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
-  const [run] = x.rows('SELECT attended, labels FROM runs');
+  const [run] = x.rows('SELECT r.attended, h.labels FROM runs r JOIN threads h ON h.id = r.thread_id');
   assert.equal(run?.['attended'], 0);
   assert.equal((JSON.parse(String(run['labels'])) as { untrusted: boolean }).untrusted, true);
   const asked = JSON.stringify(x.script.seen);
@@ -93,10 +94,11 @@ test('daemon.webhook_killed: killed around the call, the caller sends it again a
       await assert.rejects(parcel.call(call));
       assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
       const second = await x.asProcess();
+      await beginNow(x.phone);
       const end = performance.now() + 60_000;
       const again = async (): Promise<number> =>
         (await parcel.call(call).catch(() => ({ status: 0 }))).status;
-      // The way in opens a moment after the daemon does.
+      // The way in opens a moment after its part has begun.
       while ((await again()) !== 202) assert.ok(performance.now() < end, second.lines().slice(-6).join('\n'));
       while ((await app.one('parcel')).last?.state !== 'done') {
         assert.ok(performance.now() < end, second.lines().slice(-6).join('\n'));
