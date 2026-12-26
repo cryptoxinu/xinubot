@@ -83,6 +83,9 @@ jobs:
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
+      # What the owner is asked to do once: a real keychain takes what it packs, and keeps it closed.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: pnpm test:area owner-setup
       # The command `xinu stop` finds the Xinu Host that runs. Two of these tests need macOS, and nothing else runs them on it.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm --filter @xinu/cli test -- stop.elsewhere
