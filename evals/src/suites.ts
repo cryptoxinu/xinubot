@@ -60,7 +60,8 @@ export const JOURNEYS: readonly Journey[] = [
   },
   {
     ...{ id: 'S10', title: 'Approval while away', owner: 'L20b', phase: 3 },
-    needsTools: ['draft_message', 'mail'],
+    // What is approved there is a send, and a draft alone is none.
+    needsTools: ['draft_message.send', 'mail'],
   },
   // The taps stay within their limits on both apps, and an answer comes with no account connected.
   {

@@ -59,7 +59,7 @@ async function desk(t: TestContext): Promise<Desk> {
 }
 /** Somebody of whom the owner has said who they are. */
 const knows = ({ d }: Desk, name: string, handle: string, audience: string): void =>
-  d.store.tx((tx) =>
+  void d.store.tx((tx) =>
     tx
       .prepare(
         `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
@@ -131,7 +131,7 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const thread = { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' };
   const to = (handle: string): JsonObject => ({
     recipients: [{ handle }],
-    ...{ brief: 'the key is at the front desk', points: [], thread },
+    ...{ brief: 'the key is at the front desk', thread },
   });
   const text = "The key's at the front desk, so just ask there.";
   await x.ask('Tell Dana where the key is.', drafts(to(other)), says('I cannot write there.'));
@@ -256,8 +256,8 @@ test('samples.account: the owner has their own mails offered as examples, by the
     text: 'Words for somebody of whom nothing is known.',
   });
   const run = async (kind: string, input: JsonObject): Promise<JsonObject> => {
-    const { importId } = await d.phone.change('POST', '/imports', { kind, input });
-    const read = () => d.phone.call('GET', `/imports/${String(importId)}`);
+    const made = (await d.phone.change('POST', '/imports', { kind, input })) as { importId: string };
+    const read = () => d.phone.call('GET', `/imports/${made.importId}`);
     let seen = await read();
     for (let n = 0; n < 200 && seen['state'] === 'reading'; n += 1) {
       await new Promise((r) => setTimeout(r, 50));
