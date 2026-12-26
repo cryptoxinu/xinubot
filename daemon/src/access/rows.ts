@@ -53,6 +53,11 @@ const ON: OnRow[] = [
   op('web.search', 'web_search.search', 'read', 'L16'),
   op('web.x_search', 'web_search.x_search', 'read', 'L16'),
   op('web.fetch', 'web_fetch.fetch', 'read', 'L16'),
+  op('browse.open', 'browser.open', 'by_call', 'L17'),
+  op('browse.read', 'browser.snapshot', 'read', 'L17'),
+  op('browse.picture', 'browser.screenshot', 'read', 'L17'),
+  op('browse.save', 'browser.download', 'by_call', 'L17'),
+  op('browse.close', 'browser.close', 'read', 'L17'),
   op('weather.forecast', 'weather.forecast', 'read', 'W36'),
   op('places.find', 'places.find', 'read', 'W36'),
   op('mail.search', 'mail.search', 'read', 'L20a'),
@@ -122,6 +127,9 @@ const NEVER: NeverRow[] = [
   // They go by the mode of the bot. A lane of the house moves them to `on` once they state whose the parts are.
   { what: 'house.act', rule: 'R-477' },
   { what: 'house.scene', rule: 'R-477' },
+  // Looking something up goes on the owner's word for the task, and everything else as the mode of the bot says.
+  { what: 'browser.act', rule: 'R-540' },
+  { what: 'sign_in.sign_in', rule: 'R-154' },
   { what: 'outside_text', rule: 'R-163' },
   { what: 'earlier_copy', rule: 'R-154' },
   { what: 'failed_check', rule: 'R-154' },
