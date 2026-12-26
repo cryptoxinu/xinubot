@@ -67,6 +67,25 @@ struct BotPart: View {
   }
 }
 
+/// What runs out, each with its day and what to do.
+struct EndingsPart: View {
+  let endings: [GrowthWords.Ending]
+
+  var body: some View {
+    UpdateCard(title: "What runs out", id: "update.endings") {
+      ForEach(endings) { one in
+        VStack(alignment: .leading, spacing: Space.tight) {
+          Text(verbatim: one.name)
+          if let day = one.day { Text(verbatim: day).foregroundStyle(Tint.text2) }
+          Text(verbatim: one.action).font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        .padding(.top, one.id == endings.first?.id ? 0 : Space.s)
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+}
+
 /// A part that is on trial, with its switch for all bots and, behind a tap, for each.
 struct TrialPart: View {
   let trial: GrowthWords.Trial

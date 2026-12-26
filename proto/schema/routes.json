@@ -233,7 +233,7 @@
       }
     },
     "UpdateStatus": {
-      "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
+      "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -248,7 +248,8 @@
         "again": { "type": "string", "maxLength": 40 },
         "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } },
         "news": { "type": "array", "items": { "$ref": "#/$defs/UpdateNews" } },
-        "bots": { "type": "array", "items": { "$ref": "#/$defs/UpdateOfBot" } }
+        "bots": { "type": "array", "items": { "$ref": "#/$defs/UpdateOfBot" } },
+        "upkeep": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
     "SuccessorRequest": {

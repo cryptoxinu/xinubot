@@ -1,10 +1,11 @@
-import type { Operation, SignedOperation, UpdateStatus } from '@xinu/proto';
+import type { DateRow, Operation, SignedOperation, UpdateStatus } from '@xinu/proto';
 import { registerResumeGuard, registerSystemJob } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Http } from '../web/http.ts';
+import { type Known, agesOf, known, upkeepOf } from './ages.ts';
 import { type Releases, releasesOver } from './fetch.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
@@ -30,6 +31,8 @@ export interface UpdateOptions {
   ca?: string;
   /** For tests: made-up releases are signed by a key of the test. */
   proves?: ProvenanceCheck;
+  /** For tests: what is known of the age of this build and of what it stands on. */
+  ages?: () => Known;
   /** For tests: the bytes that are free on the disk. */
   free?: () => Promise<number>;
 }
@@ -87,6 +90,14 @@ export function updateModule(o: UpdateOptions): DaemonModule {
           return [{ component: 'update', state, ...(detail === undefined ? {} : { detail }) }];
         }),
       );
+      const ages = o.ages ?? known;
+      let its: Known | undefined;
+      h.extend('dates', (dates) =>
+        dates.register('ages', () => {
+          its ??= ages();
+          return agesIn(host, its);
+        }),
+      );
       registerResumeGuard('update', (r) => {
         if (o.waits !== null) return { reason: 'update_waits', text: 'an update waits for your word' };
         return stateIn(r)?.state === 'installing'
@@ -96,7 +107,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       mountUpdate(
         () => updates,
         () => host.settled(['update']),
-        (r) => host.optional('botUpdates')?.said(r) ?? {},
+        (r) => ({ ...host.optional('botUpdates')?.said(r), ...upkeepIn(host) }),
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
@@ -122,6 +133,16 @@ export function updateModule(o: UpdateOptions): DaemonModule {
   };
 }
 
+const agesIn = (host: Host, its: Known): DateRow[] => {
+  const now = host.clock.now();
+  return host.store.readTx((r) => agesOf(r, now, its));
+};
+/** What runs out, for the page. Nothing while nothing is near. */
+function upkeepIn(host: Host): Pick<UpdateStatus, 'upkeep'> {
+  const upkeep = upkeepOf(host.optional('dates')?.read().rows ?? [], host.clock.now());
+  return upkeep.length === 0 ? {} : { upkeep };
+}
+
 /**
  * `settled`: what the last process left has been seen to. Before that the page would show its last word, and a new journal
  * would be taken for an old one. While all is paused the gateway does not wait for this by itself.
@@ -129,7 +150,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
 function mountUpdate(
   updates: () => Updates,
   settled: () => Promise<unknown>,
-  ofBots: (r: Reader) => Pick<UpdateStatus, 'news' | 'bots'>,
+  others: (r: Reader) => Pick<UpdateStatus, 'news' | 'bots' | 'upkeep'>,
 ): void {
   const prepare = async (): Promise<void> => {
     await settled();
@@ -140,7 +161,7 @@ function mountUpdate(
       await prepare();
       updates().lookSoon();
     },
-    handle: (t) => ({ status: 200, response: { ...updates().status(t), ...ofBots(t) } }),
+    handle: (t) => ({ status: 200, response: { ...updates().status(t), ...others(t) } }),
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/start', {
     prepare,

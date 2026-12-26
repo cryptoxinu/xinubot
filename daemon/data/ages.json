@@ -1,0 +1,33 @@
+{
+  "about": "When something ends that Xinu Bot stands on, as its maker says it. No program can ask for these, so a person reads them again each month: `read` is that day, and `source` the page. A model stands here once its maker has named the day on which it goes.",
+  "node": {
+    "major": 26,
+    "ends": "2029-04-30",
+    "source": "https://github.com/nodejs/Release",
+    "read": "2026-12-26"
+  },
+  "models": [
+    {
+      "maker": "Claude",
+      "source": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+      "read": "2026-12-26",
+      "ends": [{ "on": "2027-01-22", "ids": ["claude-opus-4-5", "claude-opus-4-5-20251101"] }]
+    },
+    {
+      "maker": "OpenAI",
+      "source": "https://platform.openai.com/docs/deprecations",
+      "read": "2026-12-26",
+      "ends": [
+        { "on": "2027-01-14", "ids": ["gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20", "gpt-4o-mini", "gpt-4o-mini-2024-07-18"] },
+        { "on": "2027-01-14", "ids": ["gpt-4.1", "gpt-4.1-2025-04-14", "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14"] },
+        { "on": "2027-04-01", "ids": ["gpt-5.1", "gpt-5.1-2025-11-13", "gpt-5.3-codex", "gpt-5.4-nano", "gpt-5.4-nano-2026-03-17"] }
+      ]
+    },
+    {
+      "maker": "Google",
+      "source": "https://ai.google.dev/gemini-api/docs/deprecations",
+      "read": "2026-12-26",
+      "ends": [{ "on": "2027-05-07", "ids": ["gemini-3.1-flash-lite"] }]
+    }
+  ]
+}

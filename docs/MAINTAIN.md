@@ -220,5 +220,6 @@ Do these before anything new, and each as a change of its own.
 4. Bring up to date, with their own pages open: Node in `.node-version`, the packages in `docs/plan/dependencies.md`, the programs
    in `tools/pinned-tools.json` and `daemon/src/runtime/claude-plan/sdk-pins.json`, the trusted roots in
    `daemon/src/update/trusted-root.json`, and Xcode in `.github/workflows/`. Take no version that is younger than a week.
-5. `daemon/data/vendor-models.json`: which models have an end, which prices have changed?
+5. `daemon/data/vendor-models.json`: which prices have changed? `daemon/data/ages.json`: which models have an end now, and
+   when does this Node end? Read the page of each `source` and set its `read` to today.
 6. Make a release of this alone, and let the owner install it. Only then is it known that the whole way still works.

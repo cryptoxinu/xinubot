@@ -5,8 +5,9 @@ import type { Logger } from '../log.ts';
 import type { Store } from '../store/index.ts';
 import type { Dates } from './ports.ts';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long before a date the owner hears of it. */
-export const NOTICE_MS = 14 * 24 * 60 * 60 * 1000;
+export const NOTICE_MS = 14 * DAY_MS;
 const META_KEY = 'dates_noticed';
 const LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
@@ -48,8 +49,20 @@ export class DateList implements Dates {
 
 const nameOf = (r: DateRow): string => JSON.stringify([r.kind, r.name]);
 
-/** Comes every month and asks nothing of the owner: it stands in the list, and no notice is made of it. */
-const QUIET: ReadonlySet<string> = new Set(['relay_bill']);
+/**
+ * They ask nothing of the owner that could not wait, so no notice is made of them: the bill of each month stands in the
+ * list, and the age of the prices on the page about updates.
+ */
+const QUIET: ReadonlySet<string> = new Set(['relay_bill', 'price_list']);
+/** Nothing ends on that day, and its name says all: it is in the list once it is so. */
+const IS_SO = 'care';
+
+function noticeOf(r: DateRow, now: number): string {
+  if (r.kind === IS_SO) return `${r.name}. ${r.action}`;
+  const days = Math.max(0, Math.ceil((r.at - now) / DAY_MS));
+  const when = r.at <= now ? 'has passed' : `is in ${days} ${days === 1 ? 'day' : 'days'}`;
+  return `${r.name}: the date ${when}. ${r.action}`;
+}
 
 /** Raises one notice for each date that is near. One that moved is a new date and is announced again. */
 export function raiseNotices(o: { store: Store; dates: Dates; now: number }): number {
@@ -64,11 +77,9 @@ export function raiseNotices(o: { store: Store; dates: Dates; now: number }): nu
     const thread = noticeThread(t);
     if (thread === null) return 0;
     for (const r of due) {
-      const days = Math.max(0, Math.ceil((r.at - o.now) / (24 * 60 * 60 * 1000)));
-      const when = r.at <= o.now ? 'has passed' : `is in ${days} ${days === 1 ? 'day' : 'days'}`;
       t.putCard({
         ...{ threadId: thread, createdBy: 'engine', labels: LABELS, kind: 'notice' },
-        body: { code: 'date_near', text: `${r.name}: the date ${when}. ${r.action}`, actions: ['ack'] },
+        body: { code: 'date_near', text: noticeOf(r, o.now), actions: ['ack'] },
       });
     }
     const now: JsonObject = { ...before, ...Object.fromEntries(due.map((r) => [nameOf(r), r.at])) };

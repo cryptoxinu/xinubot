@@ -34,6 +34,9 @@ final class UpdateModel {
   private var isAtWork: Bool { stage.host.link.isLive && !look.isBusy }
   var bots: [GrowthWords.Bot] { isAtWork ? GrowthWords.bots(status) : [] }
   var trials: [GrowthWords.Trial] { isAtWork ? GrowthWords.trials(features) : [] }
+  var endings: [GrowthWords.Ending] {
+    isAtWork ? GrowthWords.endings(status, now: .now) : []
+  }
   /// What waits has the notes of all that it would bring, so what came before is told only without it.
   var news: [UpdateNews] {
     isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
@@ -150,6 +153,7 @@ struct UpdateScreen: View {
             Task { await model.turn(trial.id, on: on, for: bot) }
           }
         }
+        if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
         ForEach(look.asides) { aside in
           UpdateCard(title: aside.title, id: "update.aside") {
             Text(verbatim: aside.text)

@@ -130,6 +130,30 @@ import XinuSync
     #expect(await daemon.shippedOffers.isEmpty)
   }
 
+  // MARK: What runs out
+
+  @Test func whatRunsOutHasItsDayAndWhatToDo() async throws {
+    let (daemon, _, _, model) = try await page()
+    let (day, now) = (TimeInterval(24 * 60 * 60), Date())
+    #expect(model.endings.isEmpty)
+    await daemon.turn {
+      $0.update.upkeep = [
+        DateRow(
+          kind: "model_end", name: "A model", at: (now + 20 * day).millis, action: "Choose one."),
+        DateRow(kind: "price_list", name: "The prices", at: (now - day).millis, action: "Install."),
+        DateRow(kind: "care", name: "Nobody came", at: (now - 9 * day).millis, action: "Ask."),
+      ]
+    }
+    await model.read()
+    let endings = model.endings
+    #expect(endings.map(\.name) == ["Nobody came", "The prices", "A model"])
+    #expect(endings.map(\.action) == ["Ask.", "Install.", "Choose one."])
+    // The first one is a whole sentence with its own month in it.
+    #expect(endings.first?.day == nil)
+    #expect(endings.dropFirst().first?.day?.hasPrefix("Over since ") == true)
+    #expect(endings.last?.day?.hasPrefix("Until ") == true)
+  }
+
   // MARK: What is on trial
 
   @Test func aPartOnTrialIsSwitchedForAllOrForOne() async throws {

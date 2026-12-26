@@ -44,6 +44,7 @@ import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
+import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
@@ -80,6 +81,8 @@ export const modules = (o: {
   connections?: { directory?: unknown; document?: string };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
+  /** Only a test gives it: what is known of the things outside that end one day. */
+  ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
@@ -194,6 +197,7 @@ export const modules = (o: {
         version: () => o.link().health.appVersion,
         ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
         ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.ages === undefined ? {} : { ages: o.ages }),
         ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
         ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
       }),

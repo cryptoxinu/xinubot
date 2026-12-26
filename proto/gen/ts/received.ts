@@ -2188,7 +2188,7 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2201,6 +2201,7 @@ export interface UpdateStatus {
   aside?: UpdateAside[];
   news?: UpdateNews[];
   bots?: UpdateOfBot[];
+  upkeep?: DateRow[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */

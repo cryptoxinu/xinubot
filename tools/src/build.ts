@@ -70,14 +70,16 @@ const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
-/** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
-function currentCommit(): string {
+/** The commit the tree is at and its day, or 'uncommitted' when it holds changes or is no checkout. */
+function currentCommit(): { commit: string; at: number | null } {
   try {
     const git = (...args: string[]) =>
       execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return git('status', '--porcelain') === '' ? git('rev-parse', 'HEAD') : 'uncommitted';
+    if (git('status', '--porcelain') !== '') return { commit: 'uncommitted', at: null };
+    const [commit = '', seconds] = git('log', '-1', '--format=%H %ct').split(' ');
+    return { commit, at: Number(seconds) * 1000 };
   } catch {
-    return 'uncommitted';
+    return { commit: 'uncommitted', at: null };
   }
 }
 
@@ -86,7 +88,7 @@ export async function buildBundles(o: {
   outDir: string;
   programs?: readonly Program[];
 }): Promise<void> {
-  const commit = currentCommit();
+  const { commit, at } = currentCommit();
   const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
@@ -103,7 +105,11 @@ export async function buildBundles(o: {
         external: ['@napi-rs/canvas'],
         // What the owner runs has no named places where a test stops the process, and no simulated house.
         dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
-        define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
+        define: {
+          __XINU_BUILD_KIND__: JSON.stringify(o.kind),
+          __XINU_COMMIT__: JSON.stringify(commit),
+          __XINU_BUILT_AT__: JSON.stringify(at),
+        },
       }),
     ),
   );

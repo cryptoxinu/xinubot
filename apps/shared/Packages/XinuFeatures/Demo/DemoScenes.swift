@@ -230,6 +230,19 @@
             UpdateOfBot(
               bot: "pantry", name: "Pantry", version: "1.1.0", state: .given, at: now.millis,
               commit: "c2", offers: []),
+          ],
+          upkeep: [
+            DateRow(
+              kind: "price_list", name: "The list of models and prices",
+              at: (now - 3 * 24 * 60 * 60).millis,
+              action:
+                "From that day on it counts as old, and a cost may be wrong. Install the newest version of Xinu Bot, on the page \"Update\"."
+            ),
+            DateRow(
+              kind: "model_end", name: "The model larch-2",
+              at: (now + 27 * 24 * 60 * 60).millis,
+              action:
+                "Its maker ends it. Choose another one for your bots, on the page \"Models\"."),
           ])
         daemon.shippedOffers = [Self.newWords]
         daemon.features = [

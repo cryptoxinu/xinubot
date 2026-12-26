@@ -76,6 +76,27 @@ enum GrowthWords {
       ? "Off. What it kept is still there." : "On for \(names), and off for all others."
   }
 
+  /// Something that Xinu Bot stands on and that ends by itself.
+  struct Ending: Equatable, Identifiable {
+    let id: String
+    let name: String
+    /// None where the name says it already.
+    let day: String?
+    let action: String
+  }
+
+  /// The next one first.
+  static func endings(_ status: UpdateStatus?, now: Date) -> [Ending] {
+    (status?.upkeep ?? []).sorted { $0.at < $1.at }.map { row in
+      let at = Date(millis: row.at)
+      let day = at.formatted(date: .long, time: .omitted)
+      return Ending(
+        id: "\(row.kind).\(row.name)", name: row.name,
+        day: row.kind == "care" ? nil : at > now ? "Until \(day)" : "Over since \(day)",
+        action: row.action)
+    }
+  }
+
   /// The notes of a version, each with the bot or the skill that it is about.
   static func lines(_ news: UpdateNews) -> String {
     news.notes.map { note in
