@@ -13,6 +13,8 @@ export interface EffectFacts {
   reach?: 'own' | 'others' | 'money';
   /** The tool keeps what it takes to put everything back, before it changes anything: contents, or both places. */
   keepsEarlier?: boolean;
+  /** Rows go from a sheet at a service, or change places there. The owner sees which each time, whatever else is allowed. */
+  asksEachTime?: true;
   /** It writes a plain document, which no program runs (R-155). */
   plain?: boolean;
   /** Of a file it writes or moves. `itself`: something starts it unasked. `later`: somebody runs it. Missing: it is read. */

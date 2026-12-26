@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Host } from '../../../src/host.ts';
 import type { Called } from '../../../src/tools/types.ts';
 import { said, words } from '../../support/core-tools.ts';
 import type { AtWork } from '../../support/engine-start.ts';
@@ -26,9 +27,14 @@ export interface Lab extends OnlineLab {
 /** A sheet of Sam that only they can open, by an account where bots may edit. */
 export async function lab(
   t: TestContext,
-  o: { isShared?: boolean; use?: 'read' | 'read_write'; rows?: Typed[][] } = {},
+  o: {
+    isShared?: boolean;
+    use?: 'read' | 'read_write';
+    rows?: Typed[][];
+    wire?: (h: Host) => void;
+  } = {},
 ): Promise<Lab> {
-  const x = await onlineTools(t);
+  const x = await onlineTools(t, o.wire === undefined ? {} : { wire: o.wire });
   const account = x.account('google', { use: o.use ?? 'read_write' });
   const s = x.sheets.add({
     id: 'orders-2026',

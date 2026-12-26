@@ -31,6 +31,9 @@ const isSame = (a: readonly string[], b: readonly string[]): boolean =>
 const inRange = (page: Page, { top, bottom, left, right }: Sorted['step']): string[] =>
   printsOf(page, top, bottom, { left, right });
 
+const rowsIn = ({ top, bottom }: Sorted['step']): number[] =>
+  Array.from({ length: bottom - top + 1 }, (_, i) => top + i);
+
 function stateOf(pages: Pages, w: Watched): State {
   const page = pages.get(w.is === 'cell' ? w.spot.sheetId : w.is === 'sorted' ? w.step.sheetId : w.sheetId);
   if (page === undefined) return 'gone';
@@ -64,7 +67,7 @@ function stateOf(pages: Pages, w: Watched): State {
       const isOld = isSame(now, old);
       // The same rows are not yet the order: a service may have taken out some and then sorted none.
       const isAll = w.order === undefined && isSame(now.toSorted(), old.toSorted());
-      if (isAll && isInOrder(page, w.step, isOld)) return 'after';
+      if (isAll && isInOrder(page, rowsIn(w.step), w.step.by, isOld)) return 'after';
       return isOld || isSame(now, w.before) ? 'before' : 'other';
     }
   }

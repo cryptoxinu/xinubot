@@ -12,7 +12,7 @@ const PAPERS =
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
 const ONLINE =
-  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Undo takes the change of a sheet back where that is sure';
+  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =

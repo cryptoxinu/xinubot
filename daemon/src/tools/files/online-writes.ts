@@ -36,6 +36,8 @@ export async function onlineFacts(
     ...(sends ? {} : { reach: 'own' as const }),
     ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
+    // A copy leaves every row of the old file where it is.
+    ...(!isCopy && planned.isArranged ? { asksEachTime: true as const } : {}),
   };
 }
 
