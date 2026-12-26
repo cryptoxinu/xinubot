@@ -286,8 +286,8 @@ account before the parts count as proven:
 
 | Service | To see |
 |---|---|
-| Microsoft | Events by their address below `/me/calendars/{id}`, with their instances and the answers to them. Whether `If-Match` holds for a change and a deletion, and that an answer takes no condition. What `calendarPermissions` needs as a scope, and what an empty list means: it counts as unknown. What a second event with the same `transactionId` answers. `$filter` on `createdDateTime`. Days without a time, the names of the zones, `getSchedule`, and the fields for reminder, category and place |
-| Google | A repeated event id answers 409. Bringing a deleted event back, and reading its guests while it is deleted. A change with an offset in the hour that comes twice. The pages of the People API |
-| iCloud | The hosts, an app password, `If-Match`, how it says who else sees a calendar, its change tag, and whether it expands a rule |
+| Microsoft | Events by their address below `/me/calendars/{id}`, with their instances and the answers to them. Whether `If-Match` holds for a change and a deletion, and that an answer takes no condition. What `calendarPermissions` needs as a scope, and what an empty list means: it counts as unknown. What a second event with the same `transactionId` answers. `$filter` on `createdDateTime`. Days without a time, the names of the zones, `getSchedule`, and the fields for reminder, category and place. How long after a request that was cut off an event may still appear, and whether a deleted event answers 404 at once |
+| Google | A repeated event id answers 409. Bringing a deleted event back, and reading its guests while it is deleted. A change with an offset in the hour that comes twice. The pages of the People API, and that an empty list is left out |
+| iCloud | The hosts, an app password, `If-Match`, how it says who else sees a calendar, its change tag, and whether it expands a rule. Whether it finds an entry by its number (`UID`), whether it gives the mark (`ETag`) of what was written, and whether its answer about many cards leaves one out |
 | Other servers | Fastmail, GMX, WEB.DE, Yahoo and mailbox.org: the hosts that code knows by name |
 | All | A calendar that was published as a link and whose service does not say so. The guide tells the owner of it |

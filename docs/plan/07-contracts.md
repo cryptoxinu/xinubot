@@ -867,7 +867,12 @@ interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
-  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
+  precheck?(op: string, action: Action): Promise<void>;  // just before an allowed action goes out; throws `superseded`
+                                                         // when it would not be what was signed (R-633)
+  lookup?(op: string, action: Action): Promise<LookedUp>;                    // read-only outcome check. LookedUp:
+                                                         // 'applied', 'in_part', 'not_applied', 'unknown', or
+                                                         // { state: 'applied', ref?, keep?(t) }, or
+                                                         // { state: 'not_yet', until }: looked at again then (R-633)
   summary?(op: string, args: unknown): string;                               // progress line written by code
   forgets?: readonly string[];                           // arguments kept only while they are needed: see below
 }

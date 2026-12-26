@@ -57,12 +57,13 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 ## What was built differently
 
-The rulings R-608 and R-609 and the entries 1099 to 1103 of `CHANGES.md` win over the text below.
+The rulings R-608, R-609 and R-633 and the entries 1099 to 1104 and 1211 of `CHANGES.md` win over the text below.
 
 | Of the brief | Built |
 |---|---|
 | The field `local` of `EventTime` | It is called `at` |
 | Rule 7: a signature each time, whatever grant exists | A standing permission for exactly these people covers the next invitation; an answer to one is never covered (R-608) |
+| Rule 12: old values after a crash are `not_applied` | For ten minutes nobody knows, and it is looked at again; then it is "not done" (R-633) |
 | Rules 14 and 16: the helper's change notice; `recheck` reads the event again | A change from here asks at once, any other is found within five minutes; the event is read again in `confirm` |
 | Rule 18 and `people.same_person`: the part before `@` is compared exactly | An address is compared in small letters as a whole (R-536) |
 | Rule 19: a card with two addresses joins their rows | Only when the names can be those of one person (R-609) |
@@ -263,7 +264,7 @@ differ.
 |---|---|
 | S1 | **"Own" is read from the service (R-269, SEC-295).** Each calendar and each list the connector returns carries `audience`: `own` when the service reports no other member, no delegate and no link, `others` when it reports one, `unknown` when it cannot say. The connector fills it at every listing and reads it again at dispatch; a change between proposal and dispatch stops the write and asks. Shared and unknown are a group of other people for every rule that frees the owner's own things. |
 
-Rules 7, 9, 10 and 19 hold as R-608 and R-609 say them now.
+Rules 4, 7, 9, 10, 12 and 19 hold as R-608, R-609 and R-633 say them now.
 
 ### Apple's own calendars and contacts (R-520)
 

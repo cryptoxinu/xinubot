@@ -7789,22 +7789,27 @@ to 10.
 3. Each of them leaves a notice with "Undo". Undo writes only over what the bot wrote: when the event was changed since,
    it leaves it and says so. An event with other people has no such button, because they have heard of it. It is offered
    only where the state before comes back whole; where it does not, the change asks first (`no_way_back`) or has no
-   button. What Undo needs is kept for seven days.
+   button. What Undo needs is kept for seven days. A new event or a change whose answer was lost has no Undo, as nobody
+   knows which version is the bot's; a deletion has it, since what was there before is known.
 4. Whatever others hear of or see asks in every mode: an invitation, a change or a deletion with people in it, a calendar
    that others see, and one of which the service cannot say. "Full access" alone never covers it. A standing permission
    does: for exactly these people, or for one named calendar. That one names who sees the calendar, and holds only as
-   long as nobody more does. With it an automation may put things into a calendar.
+   long as nobody more does. With it an automation may put things into a calendar. For a calendar of which the service
+   does not say who sees it, none is offered: it could not end when somebody more does. There the owner says yes to one
+   change at a time.
 5. In every mode, and whatever stands, a signature is needed for a whole series, also for making one or for turning an
    event into one, for more than 20 events in one act, for what cannot be brought back, for a room that is booked with it,
-   and when somebody is added to an event that has a text which is hidden from bots.
+   when somebody is added to an event that has a text which is hidden from bots, and when people are in it whom the
+   service does not name.
 6. An answer to an invitation is never covered. It takes a fresh signature each time, and is refused while the owner is
    away. Where a service takes no condition with the answer, the event is read once more right before it, and the
    receipt says for which time it was given.
 7. What the owner agrees to is one thing: the event, its calendar, who sees that, its version, its scope and whether it
    can be undone. All of it is read when the card is made and again right before the act; a difference makes a new card.
 8. Whoever is added to an event gets all of it, so the card shows the whole event as they get it.
-9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them. An
-   invitation is an event that anybody can put there.
+9. Work that unanswered invitations start is limited: three times a day for one sender and ten for all of them, counted
+   over all automations together. An invitation is an event that anybody can put there. Only "yes" and "perhaps" are an
+   answer that wants it; whatever else the service says counts.
 
 Tests: `calendar.unasked`, `calendar.undo`, `calendar.floors`, `calendar.standing`, `calendar.audience`,
 `calendar.never_accepts`, `calendar.write_once`, `calendar.trigger`.
@@ -7833,11 +7838,49 @@ the telephone of a household, and joining by it would give one person the messag
    owner says which.
 8. Only people from an address book of the owner, from their own words, or whom they have written to count as known. A row
    that a text from outside has made gives nobody an easier way to the owner's mail.
-9. When an address book is forgotten, the addresses that only it had go with it, and the names and addresses in the notes
-   of each join. Whom the owner knew without it stays.
+9. When an address book is forgotten, the names and the addresses that only it had go with it, and those in the notes of
+   each join. Whom the owner or another address book knows without it stays, with what those have of them. Whoever has no
+   address left goes whole, also when the owner had said who may see what.
 
 Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
 `purge.people`, `voice.known`, `voice.retired`.
+
+**R-633. What is said of a calendar, a write or a person says what it rests on.** For L21's second look (entry 1211). Adds
+to R-608 and R-609. Most of what the two readers found had one cause: something was taken for known that was only likely.
+
+1. *What became of a write.* An event that is not there after a write without a clear answer is "not known", and it is
+   looked for until ten minutes after the write went out. A request is given up after 30 seconds, so nothing can come
+   later than that, and only then is it "not done". Until then the owner sees the card that says so, and it closes by
+   itself.
+2. *The same try has the same number.* A new event carries a number of our own at the service. When the same event is asked
+   for again within 24 hours, and nobody knows yet what became of the first try, the second one takes the number of the
+   first, so the service itself refuses a second event.
+3. *Which version is ours.* Undo and the look afterwards go by the version that the service gave for our own write. A
+   server that gives none is compared line by line; where that does not settle it, it is "not known". A server that
+   cannot look for an entry by its number leaves it so too.
+4. *Free or not.* A time is called free only when every calendar that counts was read whole, also the list of them. One
+   page, one record or one list that nobody can read makes it "not read whole", and the calendar is named.
+5. *Where a fact about a person came from.* Each address says which cards have it and which had it once, and each address
+   book how it calls them. "Had it once" is no reason to keep an address when the last book that had it is forgotten.
+6. *A book.* What was not read whole takes no address from anybody, and is asked for again after a minute even if the
+   server says that nothing was changed. What a search finds is taken from the book as it was read last, in the
+   transaction that keeps it. So a search that waited long brings nothing old back.
+7. *How many there are.* A search takes in up to 20 cards and everybody who is called the same in any book, and says how
+   many more match. So a name that two people have is never settled by the one who was found first.
+8. *Zones and rules.* A name of a zone that everybody knows counts more than the description beside it. A name that a
+   program has made up is checked against its description over five years, and where the two differ the calendar is named
+   as not read whole.
+9. *What starts work.* A calendar whose owner the service does not tell takes the owner's time and starts nothing. An
+   event that an automation made or moved starts none of those that led to it, over any number of steps.
+10. *Where a change goes.* A sheet of an automation names a calendar by its account and its number, never by its name
+    alone.
+11. Forgetting an account is not forgetting one person. Somebody whom the owner had forgotten comes back when a connected
+    book still has them and they are asked for, because the card is still there. To be rid of them for good, the card has
+    to go from the book.
+
+Tests: `calendar.write_once`, `calendar.made`, `calendar.late_change`, `calendar.whole`, `calendar.free_busy`,
+`calendar.hidden_people`, `calendar.no_way_back`, `calendar.permission`, `contacts.whole`, `contacts.order`,
+`contacts.more`, `people.forgotten`, `purge.people`, `time.zones`, `trigger.calendar`, `mandate.place`.
 
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 
