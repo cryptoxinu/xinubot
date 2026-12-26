@@ -8027,7 +8027,8 @@ link (L94, parts 1 and 2) had to settle:
    that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
    one whose disk is not in the Mac waits in silence.
 8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
-   and the owner is told once. A link that a device made which was never the owner's ends with it.
+   and the owner is told once. A link that a device made which was never the owner's ends with it. Each notice about a link names
+   the file, so all of them go with it, open or settled, also when the tracker goes long after its link (CHANGES 1196).
 9. **What starts a step** (CHANGES 1188) is an automation of the link's own, one for each, that names the link by its id.
    Its source is `registered:sheet` and not the kind `file`, for three reasons. The kind `file` writes the owner's path into
    `automation.json`, and so into the history of `home/`, where a purge of the link does not look. It begins with what comes
@@ -8577,6 +8578,30 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 *Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
 leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
+
+**R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
+Mac holds the next reminders so that they come without a network (R-165, R-448). One that was moved, done or removed on
+another device would still ring there at the old time.
+
+1. **At once.** With the change the daemon looks at what each device holds of that reminder. What is wrong is told to the
+   phone in a push without a sound, which takes the notice away and lets the app read the list anew, and to the Mac over
+   its open line.
+2. **Until it is known.** A phone says so by saying anew what it holds, a Mac by its word on the line. Without that it is
+   told again after 15 minutes, then each time after twice as long, and at once when a Mac listens again or the daemon
+   starts anew.
+3. **No reminder is lost by it.** From the moment on which a firing is wrong the daemon says it itself, also when the change
+   is taken back. Each notice of the device names the list that it comes from, so a word that comes late takes away nothing
+   that the device has set since then.
+4. **The right words in the place of the wrong ones.** Apple brings no push without a sound to an app that its owner has
+   swiped away, and may hold one back for hours on low power or when there were many. Then the phone rings at the old time.
+   Five seconds later the same notice says what is true, without a sound: that the reminder was removed or is done, or when
+   it comes next. After an hour nothing is said any more.
+5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
+   answer names what of that is over.
+
+*Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
+awake; what is held and shown), and in the apps `whatIsWrongByNowGoesHoweverItIsHeard`,
+`theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test

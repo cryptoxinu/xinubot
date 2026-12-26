@@ -26,6 +26,16 @@ public struct FiringNotice: Sendable, Equatable {
   }
 
   public var id: String { Self.id(of: firing) }
+
+  /// The firing that this one says again, or its own: `rem:atlas/r-water:g:<key>:2` says `rem:atlas/r-water:<key>` for the
+  /// second time. Whoever answers one of them has answered all.
+  public static func root(of firing: String) -> String {
+    let parts = firing.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count > 4, parts[2] == "g", Int(parts[parts.count - 1]) != nil else {
+      return firing
+    }
+    return (parts[..<2] + parts[3...].dropLast()).joined(separator: ":")
+  }
   public var route: String { "POST /reminders/\(bot)/\(slug)/state" }
 
   /// It goes with a notice, beside what a tap on it opens.
@@ -55,5 +65,25 @@ public struct FiringNotice: Sendable, Equatable {
   private static func isSlug(_ part: String) -> Bool {
     !part.isEmpty && part.count <= 64
       && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }
+  }
+}
+
+extension Notifier {
+  /// What this device says by itself and the daemon knows better.
+  func withdraw(_ held: [HeldGone]) async {
+    for old in held { await withdraw(old.ids, setBefore: old.before) }
+  }
+}
+
+extension Mutation {
+  /// "In an hour" counts from when the owner said it, however long the way to the Mac takes. An older daemon is not told.
+  func said(at now: Date) -> Mutation {
+    let isOfReminder =
+      route == "POST /reminders"
+      || (route.hasPrefix("POST /reminders/") && route.hasSuffix("/state"))
+    guard isOfReminder, body["said"] == nil else { return self }
+    return Mutation(
+      kind: kind, route: route, body: body.merging(["said": .integer(Int64(now.millis))]) { $1 },
+      expiresAt: expiresAt, threadId: threadId, cardId: cardId)
   }
 }
