@@ -21,8 +21,6 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /pair/successor': NEEDS_OTHER,
   'POST /devices/enrol': NEEDS_OTHER,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
-  'POST /accounts/{id}/oauth/start': NEEDS_OTHER,
-  'POST /accounts/{id}/oauth/finish': NEEDS_OTHER,
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,

@@ -75,14 +75,12 @@ export async function world(t: TestContext, version: string, o: Options): Promis
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
-    // The made-up services have files of their own. The mail is the one that ships.
-    without: ['cloud-files'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
     ...{ fixtures: eyes.fixtures, sees: true },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
-        ...{ told: [], mail: 'ships' },
+        ...{ told: [], mail: 'ships', files: 'ships' },
         waits: { stop: nothing, catchUp: nothing, proof: nothing },
       });
       registerConnectGuard('test', () => null);
@@ -121,6 +119,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'memory',
     'connections',
     'mail',
+    'cloud-files',
     'voices',
     'delegation',
     'web',

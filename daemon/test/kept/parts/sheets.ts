@@ -45,7 +45,9 @@ export const sheets: Part = {
   },
   tries({ d }) {
     // The table itself lay outside and is gone, so only what is known of it can be looked at.
-    const known = d.rows('SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits');
+    const known = d.rows(
+      'SELECT kind, before_tag, after_tag, is_altered, state FROM doc_edits WHERE online IS NULL',
+    );
     assert.deepEqual(
       known.map((e) => Object.values(e)),
       [['in_place', tagOf(OLD), tagOf(NEW), 1, 'settled']],

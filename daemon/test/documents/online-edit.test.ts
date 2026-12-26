@@ -137,6 +137,17 @@ test('online.shared: what somebody writes there while the owner is asked stops t
   assert.deepEqual([x.s.at('C4'), x.s.at('C3')], [12, 3]);
 });
 
+test('online.shared: an undo that would put back something else than was allowed is not carried out', async (t) => {
+  const x = await lab(t, { isShared: true });
+  const c = await x.edit(x.w, x.source, set(['C2', { n: '5' }], ['C3', { n: '12' }]));
+  asked(x, c);
+  const back = await x.undo(x.w, done(await x.answer(x.w, c)));
+  asked(x, back);
+  x.s.type('C3', 55);
+  refusedWith(await x.answer(x.w, back), 'conflict', /not what it was when this was allowed/);
+  assert.deepEqual([x.sent(), x.s.at('C2'), x.s.at('C3')], [1, 5, 55]);
+});
+
 test('online.shared: a share that is added between the check and the sending stops it', async (t) => {
   // Each time that it is asked who can open the sheet, somebody else can from then on.
   for (const at of [1, 2, 3, 4]) {
