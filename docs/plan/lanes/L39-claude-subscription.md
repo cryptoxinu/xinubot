@@ -370,7 +370,7 @@ record, while a content edit still fails the hash (`install.test` `fast_check_he
 limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 
-**EN-18 (the plan lane resumes its own run after a restart) is built and tested** (CHANGES entry pending), with a test
+**EN-18 (the plan lane resumes its own run after a restart) is built and tested** (CHANGES entry 960), with a test
 that failed first. When the engine re-drives a run after a crash with nothing new and no resumed call, the plan lane
 looks at this run's OWN last step. The check is whether that step ENDED (`reason === 'end'`), not whether its `output`
 holds anything: `#persistProgress` writes the tool calls of an unfinished turn into `output` with `ref` null and no
