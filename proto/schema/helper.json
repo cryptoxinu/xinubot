@@ -2172,6 +2172,12 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.update.forget": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.update.lay": {
       "from": "daemon",
       "changes": true,

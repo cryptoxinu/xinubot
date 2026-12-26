@@ -475,6 +475,7 @@ export class Updates {
       const text = `Version ${version} was not installed. ${WHY[why]} Nothing was changed.`;
       putNotice(t, { code: 'update_refused', text });
     });
+    this.files.dropStaging();
   }
   /** The owner has thought better of it. */
   notTonight(t: Tx): void {
@@ -485,6 +486,15 @@ export class Updates {
     rows.putNight(t, null, now);
     rows.clearState(t, now);
     this.#audit(t, { what: 'not_tonight', version: night.release.version });
+    openOf(t).afterCommit.push(() => {
+      // The word may still be on its way there, and would come after this.
+      const before = this.#work;
+      this.#begin(async () => {
+        await before;
+        this.files.dropStaging();
+        await this.#h.port('helper').call('system.update.forget', {});
+      });
+    });
   }
   #free(t: Tx): void {
     const busy = this.#work !== null || rows.isUnderWay(rows.stateIn(t));
@@ -518,11 +528,12 @@ export class Updates {
     };
     let otherwise: Why = 'not_placed';
     try {
-      files.emptyStaging();
+      // An earlier try of this night may have it already.
+      files.emptyStaging(r.sha256);
       files.write(j);
       const seen = await this.see();
       if (seen?.updater !== true) throw because('updater_missing');
-      const free = await (this.#p.free ?? (() => freeBytes(root)))();
+      const free = (await (this.#p.free ?? (() => freeBytes(root)))()) + sizeOf(files.staging);
       if (free < r.size * 2 + snapshotSize(database) * 2 + FLOOR) throw because('disk_low');
       // At once: the word lives for minutes. What counts from here on is the digest in it, however long the line takes.
       FAULT: await faultAt('before_update_ordered');
@@ -567,7 +578,7 @@ export class Updates {
     await this.#follow({ ...j, step: 'installing' }, HANDOVER_MS);
   }
 
-  /** A line that is down may be up again before the night is over. */
+  /** A line that is down may be up again before the night is over. What has come whole by then stays for that. */
   async #endOf(why: Why, version: string, night: Night | null): Promise<void> {
     const { store, clock } = this.#h;
     if (night === null || why !== 'not_reached' || clock.now() >= night.until)
@@ -576,7 +587,7 @@ export class Updates {
       rows.putNight(t, night, clock.now());
       this.#say(t, { state: 'tonight', version, from: night.from });
     });
-    this.#over();
+    this.#over('and goes on');
   }
   /** The bots worked on during the download and the backup. Nobody of them is cut off for a change that can wait. */
   async #quietIn({ until }: Night): Promise<void> {
@@ -752,12 +763,12 @@ export class Updates {
     this.#over();
   }
   /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
-  #over(): void {
+  #over(how?: 'and goes on'): void {
     if (this.files.owesPurge()) {
       dropSnapshot(this.#p.root);
       this.#wayGone();
     }
-    this.files.done('journal');
+    this.files.done('journal', how);
   }
 
   async #wentBack(j: UpdateJournal, why: Why): Promise<void> {

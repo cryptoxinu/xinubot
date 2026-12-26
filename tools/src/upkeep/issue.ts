@@ -5,8 +5,8 @@ export const TITLE = 'Upkeep';
 const OURS = 'github-actions[bot]';
 
 const code = (text: string): string => `\`${text}\``;
-const newer = ({ name, have, newest = '', on = '' }: Thing): string =>
-  `${code(name)} ${code(have)}: ${code(newest)} is out since ${on}.`;
+const newer = ({ name, have, newest = '', on }: Thing): string =>
+  `${code(name)} ${code(have)}: ${code(newest)} is ${on === undefined ? 'there' : `out since ${on}`}.`;
 
 /** Each sentence is ours. What was found stands in it as code, so that it can neither call anybody nor lead anywhere. */
 const NOW: readonly [Kind, (t: Thing) => string][] = [
@@ -22,7 +22,6 @@ const NOW: readonly [Kind, (t: Thing) => string][] = [
 ];
 const LATER: readonly [Kind, string][] = [
   ['node', 'Node'],
-  ['system', 'Machines of GitHub'],
   ['program', 'Programs that come along'],
   ['action', 'Actions'],
   ['swift', 'Swift packages'],
@@ -38,6 +37,7 @@ export function wordsOf({ day, things, unread }: List): string | null {
     const its = of(kind);
     return its.length === 0 ? [] : [`### ${title}`, '', ...its.map((t) => `- ${newer(t)}`), ''];
   });
+  const systems = of('system');
   return [
     `What Xinu Bot stands on, looked at on ${day}. This text is written anew each month, and the issue closes by itself once nothing is left.`,
     'How each of these is brought up to date stands in `docs/MAINTAIN.md` under "After a year away".',
@@ -46,6 +46,16 @@ export function wordsOf({ day, things, unread }: List): string | null {
     ...(later.length === 0
       ? []
       : ['## Can wait', '', 'Each has been out for a week at least.', '', ...later]),
+    ...(systems.length === 0
+      ? []
+      : [
+          '## Machines of GitHub',
+          '',
+          'GitHub does not say since when. Wait a week before you take one.',
+          '',
+          ...systems.map((t) => `- ${newer(t)}`),
+          '',
+        ]),
     ...(unread.length === 0
       ? []
       : [

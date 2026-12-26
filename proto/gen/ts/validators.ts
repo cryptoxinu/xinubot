@@ -131194,6 +131194,7 @@ export const helperMethods: {
   'system.update.install': { from: 'daemon', changes: true, params: validateUpdateBuildParams, result: validateDone },
   'system.update.back': { from: 'daemon', changes: true, params: validateUpdateBackParams, result: validateDone },
   'system.update.again': { from: 'daemon', changes: true, params: validateNothing, result: validateDone },
+  'system.update.forget': { from: 'daemon', changes: true, params: validateNothing, result: validateDone },
   'system.update.lay': { from: 'daemon', changes: true, params: validateUpdateLayParams, result: validateDone },
   'system.policy_known': { from: 'daemon', changes: false, params: validateNothing, result: validatePolicyKnown },
   'system.policy_seen': { from: 'daemon', changes: true, params: validatePolicyRule, result: validatePolicyVerdict },
