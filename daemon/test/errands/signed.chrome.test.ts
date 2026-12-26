@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { errandRows } from '../../src/errands/purge.ts';
 import { noChrome } from '../support/chrome-lab.ts';
-import { ANSWERS, type ErrandDay, errandDay, says } from './support/day.ts';
-import { SITE } from './support/forms.ts';
+import { ANSWERS, type ErrandDay, errandDay, leftAt, says } from './support/day.ts';
+import { HOST, SITE, THANKS } from './support/forms.ts';
 
 const skip = { skip: noChrome };
 const change =
@@ -135,5 +135,63 @@ test(
     );
     assert.match(d.story(), /invalid_argument/);
     assert.deepEqual(d.card().record?.lines ?? [], []);
+  },
+);
+
+test(
+  'release.once: a daemon that is killed while the site has the form does not send it again, and says that nobody knows',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [
+      bot.open(`${SITE}/apply`),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Submit application'),
+      says('It is sent.'),
+    ]);
+    const left: ReturnType<typeof leftAt>[] = [];
+    d.web.set(`${HOST}/apply/sent`, () => {
+      if (left.length === 0) left.push(leftAt(t, d));
+      return THANKS;
+    });
+    await d.ask(await d.thread(), `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    await d.stop();
+    assert.equal(d.web.hits('/apply/sent'), 1);
+
+    const again = left[0] ?? assert.fail('the site was never asked');
+    // It would press once more, if it could.
+    const next = await errandDay(
+      t,
+      (bot) => [bot.fill(), bot.press('submit', 'Submit application'), says('Nobody knows.')],
+      { web: d.web, again },
+    );
+    await next.comes('that nobody knows', () => next.errand()['state'] === 'unconfirmed');
+    assert.deepEqual(next.releases(), ['fill done', 'final unknown'], next.story());
+    assert.equal(next.card().step, 'unconfirmed', next.story());
+    assert.equal(d.web.hits('/apply/sent'), 1, next.story());
+  },
+);
+
+test(
+  'sheet.route: "What I sent" names a form with what became of it, and shows no line of it',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [bot.open(`${SITE}/apply`), bot.ask()]);
+    await d.ask(await d.thread(), `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    const said = (await d.phone.call('GET', '/errands')) as {
+      errands: Record<string, unknown>[];
+      more: boolean;
+    };
+    assert.equal(said.more, false);
+    assert.deepEqual(
+      said.errands.map((e) => [e['errandId'], e['site'], e['state'], e['pressed']]),
+      [[d.errand()['id'], SITE, 'waiting_owner', false]],
+    );
+    assert.doesNotMatch(JSON.stringify(said), /Robin Lark|I like birds/);
   },
 );

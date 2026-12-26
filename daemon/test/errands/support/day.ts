@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { cpSync, lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ErrandCard, ErrandValue, JsonObject } from '@xinu/proto';
 import { calls } from '../../documents/support/talk.ts';
 import { testChrome } from '../../support/browser-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
+import { HostMemory } from '../../support/host-memory.ts';
 import { until } from '../../support/model-lab.ts';
 import { mandateApp } from '../../support/mandate-app.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
+import { tempRoot } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 import { laysForms } from './forms.ts';
 
@@ -74,12 +78,39 @@ export class Bot {
 }
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
+type Again = NonNullable<NonNullable<Parameters<typeof wholeDaemon>[2]>['again']>;
+/** The data folder and the Mac as they are at this moment, which is what a cut of the power would leave. */
+export function leftAt(t: TestContext, d: ErrandDay): Again {
+  const root = tempRoot(t);
+  cpSync(d.root, root, {
+    recursive: true,
+    // The ways into a daemon that runs, the room that it holds free, and what Chrome holds on to are made anew.
+    filter: (from) => {
+      const s = lstatSync(from);
+      return !s.isSocket() && !s.isSymbolicLink() && from !== join(d.root, 'run', 'spare');
+    },
+  });
+  const { memory, secrets, vault } = d.mac;
+  return {
+    ...{ root, secrets: Object.fromEntries(secrets) },
+    mac: { memory: HostMemory.from(memory.kept()), vault },
+  };
+}
+
 /** The daemon with every part that ships, a real Chrome on invented forms, a scripted model and the owner's phone. */
-export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Promise<ErrandDay> {
-  const web = await startFixtureWeb(t);
-  laysForms(web);
+export async function errandDay(
+  t: TestContext,
+  make: (bot: Bot) => Turn[],
+  /** What a daemon that was killed has left, and the sites that it was at. */
+  after?: { web: FixtureWeb; again: Again },
+): Promise<ErrandDay> {
+  const web = after?.web ?? (await startFixtureWeb(t));
+  if (after === undefined) laysForms(web);
   const bot = new Bot();
-  const d = (await wholeDaemon(t, make(bot), { web, browser: testChrome(web) })) as ErrandDay;
+  const d = (await wholeDaemon(t, make(bot), {
+    ...{ web, browser: testChrome(web) },
+    ...(after === undefined ? {} : { again: after.again }),
+  })) as ErrandDay;
   bot.now = d;
   d.web = web;
   for (const part of ['bots', 'browser', 'trackers', 'errands'])

@@ -2,7 +2,7 @@ import type { Answer, FixtureWeb } from '../../support/fixture-web.ts';
 
 /** Invented forms on invented sites. Each lies at an address of its own, and what is sent to it is counted by the web. */
 export const SITE = 'https://www.example.com';
-const HOST = 'www.example.com';
+export const HOST = 'www.example.com';
 
 const html = (title: string, body: string): Answer => ({
   body: `<title>${title}</title><h1>${title}</h1>${body}`,
