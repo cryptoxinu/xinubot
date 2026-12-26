@@ -30,7 +30,7 @@ async function showsMenu(d: WholeDaemon, threadId: string): Promise<void> {
 
 for (const [name, by] of [
   ['a word that something stays from a guest hides all that was said before it', 0],
-  ['the same when the clock was put back before that word', -3 * HOUR],
+  ['the same when the clock was put back before that word', -HOUR],
   ['the same when the clock was put forward before that word', 3 * HOUR],
 ] as const)
   test(`guest.since: ${name}`, async (t) => {
@@ -39,6 +39,8 @@ for (const [name, by] of [
       chef: [says('Rice.'), says('For six.'), says('Yes.')],
     });
     const { d, thread } = x;
+    // The daemon takes nothing from before its own start, so there is room to go back.
+    d.setClock(3 * HOUR);
     await d.ask(thread, 'The party is on Friday.');
     await showsMenu(d, thread);
     d.setClock(by);
