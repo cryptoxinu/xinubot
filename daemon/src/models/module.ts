@@ -103,6 +103,9 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       });
       h.provide('modelClient', client);
       h.provide('prices', prices);
+      h.extend('healthParts', (parts) =>
+        parts.also(() => modelFaults(health.list(), profiles.read()), ['models']),
+      );
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));

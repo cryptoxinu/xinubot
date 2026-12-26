@@ -1,3 +1,4 @@
+import type { HealthComponent } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
@@ -39,6 +40,11 @@ export class HostRoom {
 
   get room(): Room {
     return this.#room;
+  }
+  /** Read here and not from the event, which cannot be written once the disk is full. */
+  health(): HealthComponent[] {
+    if (this.#room === 'enough') return [];
+    return [{ component: 'disk', state: STATES[this.#room], detail: WORDS[this.#room] }];
   }
   get tooBusy(): boolean {
     return this.#load >= MAX_LOAD;
@@ -100,8 +106,7 @@ export class HostRoom {
     const isNews = before === 'enough' || (this.#room === 'none' && !this.#saidNone);
     try {
       e.store.tx((t) => {
-        const state = { enough: 'ok', low: 'degraded', none: 'critical' } as const;
-        e.health.report(t, 'disk', state[this.#room], WORDS[this.#room]);
+        e.health.report(t, 'disk', STATES[this.#room], WORDS[this.#room]);
         if (isNews) putNotice(t, { code: 'disk_low', text: WORDS[this.#room] });
       });
       this.#saidNone ||= this.#room === 'none';
@@ -111,6 +116,7 @@ export class HostRoom {
   }
 }
 
+const STATES = { enough: 'ok', low: 'degraded', none: 'critical' } as const;
 const WORDS: Readonly<Record<Room, string>> = {
   enough: 'There is enough room on the disk again.',
   low: 'The disk is nearly full. Xinu Bot answers your questions, but makes no files and opens no web pages.',

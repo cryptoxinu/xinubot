@@ -7,6 +7,7 @@ import type { DeviceEnrolled } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
+import type { Pairing } from '../../src/gateway/pairing.ts';
 import { type FakeGateway, type GatewayOptions, fakeGateway } from '../support/fake-gateway.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
@@ -414,9 +415,28 @@ test('pairing.attacks: guesses are answered five times a second and do not close
   assert.equal(answers.filter((a) => a === 'dropped').length, 35);
   await g.clock.advance(1001);
   assert.equal(await guess(), 'unauthenticated');
+  const health = () => (g.host.port('pairing') as unknown as Pairing).health();
+  assert.match(health()[0]?.detail ?? '', /with a wrong code\. It was not added\./);
   await phone.pair(qr);
+  assert.deepEqual(health(), [], 'a device that was added ends it');
   // One line of the audit log for them, not one for each.
   assert.equal(g.audit.entries.filter((e) => e.body['result'] === 'wrong_code').length, 1);
+});
+
+test('pairing.health: a wrong code is told for a day, and the owner who says no is no fault', async (t) => {
+  const { g, phone } = await unpaired(t);
+  const health = () => (g.host.port('pairing') as unknown as Pairing).health().map((c) => c.state);
+  g.mac.owner = 'silent';
+  const { qr } = g.host.port('pairing').begin();
+  const { deviceId } = (await complete(phone, phone.claim(qr))).body;
+  assert.equal((await complete(phone, phone.answerPairing(String(deviceId), false))).status, 200);
+  assert.equal(g.audit.entries.filter((e) => e.body['result'] === 'declined').length, 1);
+  assert.deepEqual(health(), []);
+  const other = g.host.port('pairing').begin();
+  await complete(phone, phone.claim(other.qr, { code: phone.nonce() }));
+  assert.deepEqual(health(), ['failed']);
+  await g.clock.advance(24 * 60 * 60 * 1000);
+  assert.deepEqual(health(), []);
 });
 
 test('pairing.attacks: a paired key does not pair twice, a revoked one not at all, a used approval key never', async (t) => {

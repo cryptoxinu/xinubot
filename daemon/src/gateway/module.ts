@@ -235,6 +235,7 @@ export function gatewayModule(o: {
           ];
         }),
       );
+      host.extend('healthParts', (health) => health.also(() => pairing.health(), ['pairing']));
       host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
