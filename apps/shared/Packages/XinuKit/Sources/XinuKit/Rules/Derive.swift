@@ -670,7 +670,7 @@ extension Rules {
   }
 
   /// The one name that all of them are, or none.
-  private static func one(_ names: [String?]) -> String? {
+  static func one(_ names: [String?]) -> String? {
     names.allSatisfy { $0 == names[0] } ? (names.first ?? nil) : nil
   }
 

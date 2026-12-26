@@ -1,5 +1,5 @@
 import type { Block, TableBlock, Value, View } from '@xinu/proto';
-import { cutRows } from './cut.ts';
+import { cutRows, sayUnshown } from './cut.ts';
 import { sayLack, sayMissing, sayValue } from './derive.ts';
 import { clockOf, dayIn, dayText, isMoney } from './numbers.ts';
 import { cellIn } from './operands.ts';
@@ -186,5 +186,5 @@ function rows(
   const events = b.type !== 'calendar' || (b.events !== undefined && b.rows === undefined);
   const groups = events ? cutRows(view, b, { state: stateOf(view) }) : [];
   const lines = groups.flatMap((g) => [g.group, ...g.rows.slice(0, 12).map(say), g.line ?? '']);
-  return [b.title ?? '', ...lines, ...(b.more === undefined ? [] : [b.more])];
+  return [b.title ?? '', ...lines, ...(b.more === undefined ? [] : [b.more]), sayUnshown(view, b)];
 }

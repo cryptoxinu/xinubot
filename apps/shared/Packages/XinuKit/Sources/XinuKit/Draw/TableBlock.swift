@@ -22,8 +22,9 @@ struct TableView: View {
         action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {
+          let unshown = model.unshown(.table(block))
           if words.groups.isEmpty, words.notes.isEmpty {
-            NothingLine(hasRows: !block.rows.isEmpty)
+            if unshown == nil { NothingLine(hasRows: !block.rows.isEmpty) }
           } else if isTable, TableWords.width(spans) <= KitSize.tableSure {
             TableGrid(words: words, spans: spans)
           } else if isTable {
@@ -42,6 +43,7 @@ struct TableView: View {
               }
             }
           }
+          if let unshown { NothingLine(unshown).padding(.top, isTable ? 0 : Space.xs) }
         }
       }
     }
