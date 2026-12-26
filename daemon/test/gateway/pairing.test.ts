@@ -428,8 +428,8 @@ test('pairing.health: a wrong code is told for a day, and the owner who says no 
   const health = () => (g.host.port('pairing') as unknown as Pairing).health().map((c) => c.state);
   g.mac.owner = 'silent';
   const { qr } = g.host.port('pairing').begin();
-  const { deviceId } = (await complete(phone, phone.claim(qr))).body;
-  assert.equal((await complete(phone, phone.answerPairing(String(deviceId), false))).status, 200);
+  const { deviceId } = (await complete(phone, phone.claim(qr))).body as { deviceId: string };
+  assert.equal((await complete(phone, phone.answerPairing(deviceId, false))).status, 200);
   assert.equal(g.audit.entries.filter((e) => e.body['result'] === 'declined').length, 1);
   assert.deepEqual(health(), []);
   const other = g.host.port('pairing').begin();

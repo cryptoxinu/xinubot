@@ -11,7 +11,7 @@ import { FallbackClient } from './client.ts';
 import { control } from './control.ts';
 import { calledInEntry, checkEntry, entryWords, noteKey } from './entry.ts';
 import { Covering } from './every-model.ts';
-import { Health } from './health.ts';
+import { Health, modelFaults } from './health.ts';
 import { type ModelFacts, modelFacts } from './facts.ts';
 import { PolicyFilter } from './policy-filter.ts';
 import { PriceBook } from './prices.ts';

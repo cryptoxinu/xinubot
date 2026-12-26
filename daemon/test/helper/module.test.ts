@@ -348,8 +348,9 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
 });
 
 void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
-  const say = (h: Host, component: string, state: string): void =>
+  const say = (h: Host, component: string, state: string): void => {
     h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));
+  };
   const early: DaemonModule = {
     ...{ name: 'early', core: true, requires: [] },
     wire(h) {
