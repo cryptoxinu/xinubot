@@ -390,8 +390,9 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
   const run = mac.jobs.mac.steps[0]?.run ?? '';
   const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
-    const [PHONE, SHARED] =
-      CHANGED === 'true' && DRAFT === 'false' ? ['1/3 2/3 3/3', 'mac phone'] : ['  ', ' '];
+    const isTried = CHANGED === 'true' && DRAFT === 'false';
+    const PHONE = isTried ? '1/3 2/3 3/3' : '  ';
+    const SHARED = isTried ? 'mac phone' : ' ';
     const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE, SHARED });
     return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
   };
@@ -490,7 +491,8 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
 
   // The last step says it, so GitHub comes to it only when all others have passed.
   const last = shared.steps.at(-1);
-  assert.equal(last?.id, 'passed');
+  assert.ok(last !== undefined);
+  assert.equal(last.id, 'passed');
   assert.equal(last.if, undefined);
   assert.ok(shared.steps.every((s) => s['continue-on-error'] === undefined));
   for (const PLACE of places) {
