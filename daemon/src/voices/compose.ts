@@ -222,7 +222,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     };
   };
   const base = {
-    ...{ runId: q.runId, key: q.key, chain, policy, prefix, request, withSubject, length, kept, until },
+    ...{ runId: q.runId, threadId: q.threadId, key: q.key, chain, policy },
+    ...{ prefix, request, withSubject, length, kept, until },
     calls: { left: q.isAskedAgain === true ? MOST_CALLS + 1 : MOST_CALLS, mayRepeat: true },
   };
   /** The one revision. A call that fails is made once more where one is left; nobody has seen a second text then. */
