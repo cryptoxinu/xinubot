@@ -2,7 +2,7 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { RuleCheck, Span, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { XinuError } from '../../errors.ts';
-import { apartFromBounds, besideCheck, besideNumbers, boundIn, unclearIn } from './checks.ts';
+import { apartFromBounds, bansIn, besideCheck, besideNumbers, boundIn, unclearIn } from './checks.ts';
 import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
 import { idFor } from './names.ts';
@@ -134,9 +134,13 @@ function withoutSources(task: TaskJson, going: readonly TaskSource[]): TaskJson 
         return meant(s.text).size > 3 ? [{ n: s.n, text: s.text, from: s.from }] : [];
       }),
     ),
-    rules: task.rules.filter(
-      (r) => (r.check?.kind !== 'never_site' && r.check?.kind !== 'ask_site') || !origins.has(r.check.origin),
-    ),
+    rules: task.rules.flatMap((r) => {
+      if ((r.check?.kind !== 'never_site' && r.check?.kind !== 'ask_site') || !origins.has(r.check.origin))
+        return [r];
+      // "Never use Kestrel or Wayline" still holds for the one that stays.
+      const other = bansIn(r.words, task.sources).find((c) => 'origin' in c && !origins.has(c.origin));
+      return other === undefined ? [] : [{ ...r, check: other }];
+    }),
   };
 }
 const numbered = (steps: TaskJson['steps']): TaskJson['steps'] => steps.map((s, i) => ({ ...s, n: i + 1 }));

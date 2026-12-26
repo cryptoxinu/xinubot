@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { once } from 'node:events';
-import { type AddressInfo, type Socket, createServer } from 'node:net';
+import { type AddressInfo, Socket, connect, createServer } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { FIRST_OWN, LAST_OWN, TRY_MS, ownLine } from '../../src/web/egress/own-line.ts';
 import { blockedPorts } from '../support/blocked-ports.ts';
@@ -79,6 +79,18 @@ test('line.taken_number: one that another program has is passed over', async (t)
   const [server, other] = [await listener(t), await listener(t)];
   const n = numbers(other.port);
   const s = await ownLine('127.0.0.1', server.port, free(), { number: n.number });
+  assert.ok(n.given.length > 1 && s.localPort === n.given.at(-1));
+  s.destroy();
+});
+
+test('line.used_number: one from which a connection to the same place ended just now is passed over', async (t) => {
+  const server = await listener(t);
+  const n = numbers();
+  const refused = Object.assign(new Error('connect EADDRNOTAVAIL'), { code: 'EADDRNOTAVAIL' });
+  const s = await ownLine('127.0.0.1', server.port, free(), {
+    number: n.number,
+    open: (o) => (n.given.length === 1 ? new Socket().destroy(refused) : connect(o)),
+  });
   assert.ok(n.given.length > 1 && s.localPort === n.given.at(-1));
   s.destroy();
 });

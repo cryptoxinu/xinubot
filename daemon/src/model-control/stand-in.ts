@@ -163,7 +163,7 @@ function isSaid(
   const last = t
     .prepare(
       `SELECT run_id, created_at, json_extract(body, '$.text') AS text FROM cards
-       WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id DESC LIMIT 1`,
+       WHERE thread_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY rowid DESC LIMIT 1`,
     )
     .get([a.run.threadId, a.code]);
   if (last === undefined) return false;

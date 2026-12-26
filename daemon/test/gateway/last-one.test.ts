@@ -243,7 +243,11 @@ test('last.key: the key that it gave counts from the answer on, also where the q
         throw new XinuError('not_found', 'no such bot');
       };
       h.provide('roster', { require } as unknown as Roster);
-      h.provide('keptSecret', { tried: () => Promise.resolve(), kept: (_, name) => void kept.push(name) });
+      const none = () => Promise.resolve();
+      h.provide('keptSecret', {
+        ...{ tried: none, typed: none, found: none },
+        kept: (_, name) => void kept.push(name),
+      });
     },
   });
   const next = await letIn(p, p.phone, 'phone', 'N');

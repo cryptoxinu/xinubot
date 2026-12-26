@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { isRuled, onwardOf } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
 import type { Store } from '../../store/index.ts';
@@ -58,6 +59,18 @@ export function fetchTool(p: FetchParts): Tool {
       payload: new TextEncoder().encode(`Open ${url}`),
       address: await p.addresses.facts(ctx.threadId, url),
       ...(readerOf(ctx) === undefined ? {} : { sink: { kind: 'listed_reader', names: READER } }),
+    };
+  };
+
+  /** A site may send on to a place that a rule of the owner speaks of (R-606). Undefined where none of them holds. */
+  const mayGoFor = (ctx: ToolContext): FetchOrder['mayGo'] => {
+    const { runId, stepId, clock } = ctx;
+    if (!p.store().readTx((r) => isRuled(r, runId, clock.now()))) return undefined;
+    const by = { runId, stepId, tool: FETCH_TOOL, operation: 'fetch' };
+    return (next) => {
+      const held = p.store().readTx((r) => onwardOf(r, by, next, clock.now()));
+      if (held !== null)
+        throw new XinuError(held.code, `the site sends on to ${next.origin}, and ${held.why}`);
     };
   };
 
@@ -135,6 +148,7 @@ export function fetchTool(p: FetchParts): Tool {
       for (const url of urls) verdicts.push(urls.length === 1 ? null : await judge(url, ctx));
       const localOnly = isLocal(ctx);
       const reader = readerOf(ctx);
+      const mayGo = mayGoFor(ctx);
       const items = await Promise.all(
         urls.map(async (url, i): Promise<Item> => {
           const verdict = verdicts[i];
@@ -143,6 +157,7 @@ export function fetchTool(p: FetchParts): Tool {
             ...{ space: ctx.space, url, runId: ctx.runId, signal: ctx.signal },
             ...(maxAgeSeconds === undefined ? {} : { maxAgeMs: maxAgeSeconds * 1000 }),
             ...(reader === undefined ? {} : { reader }),
+            ...(mayGo === undefined ? {} : { mayGo }),
           });
         }),
       );

@@ -91,7 +91,7 @@ test('purge.private: what was asked for in a talk of one device is named on the 
   // None of them is a file, so nobody reads the store.
   const store = null as never;
   const seenBy = (deviceId: string): string[] =>
-    b.read((r) => refs.filter(shownTo(r, { store, deviceId, now: 0, digest: () => '' })));
+    b.read((r) => refs.filter(shownTo(r, { store, root: '', deviceId, now: 0, digest: () => '' })));
   assert.deepEqual(seenBy(b.phone.deviceId), refs);
   assert.deepEqual(seenBy('dev_another'), ['aut:primary/tide']);
 });

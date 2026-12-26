@@ -10,16 +10,15 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { jobs } from '../../src/engine/registry.ts';
 import { noteUpload } from '../../src/gateway/files.ts';
+import { digests } from '../../src/memory/tombstones.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
-import { retentionModule } from '../../src/retention/module.ts';
 import { DAY_MS } from '../../src/retention/night.ts';
-import { dataDir, filesBelow } from '../../src/store/datadir.ts';
+import { filesBelow } from '../../src/store/datadir.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import { rest } from '../support/engine-start.ts';
 import { says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { night, withNights } from '../support/nights.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { DEVICE, NO_LABELS, tempRoot } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
@@ -59,20 +58,13 @@ async function purgeIn(x: MemoryTest, message: string, folder: string): Promise<
 
 /** A bot that reads the message in its first step and tells it in its own words in the second, beside a call. */
 async function retold(t: TestContext) {
-  let root = '';
-  const own = retentionModule({
-    get dir() {
-      return dataDir(root);
-    },
-  });
   const tool = (name: string, forgets: string[]) =>
     fakeTool(name, { go: { does: () => words('Done.') } }, { forgets });
   const x = await memoryStart(t, {
     tools: [tool('desk', ['text']), tool('atlas', [])],
-    modules: [own],
+    modules: withNights,
     extend: () => ['desk', 'atlas'].forEach((name) => registerFacts(name, '*', [])),
   });
-  root = x.dir.root;
   const call = (name: string, more: Turn['events'] = []): Turn => ({
     events: [...more, { tool_call: { name, args: { op: 'go', text: 'x' } } }, { stop: 'tool_calls' }],
   });
@@ -86,18 +78,6 @@ async function retold(t: TestContext) {
   const holding = (): string[] =>
     readdirSync(x.dir.blobs).filter((f) => readFileSync(join(x.dir.blobs, f), 'latin1').includes('quokkas'));
   assert.ok(holding().length > 0);
-  const night = async (): Promise<void> => {
-    x.tx((tx) =>
-      tx
-        .prepare(
-          `INSERT INTO meta (key, value, created_at) VALUES ('retention_at', ?, 0)
-           ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-        )
-        .run([String(x.clock.now() - DAY_MS)]),
-    );
-    await jobs.get('retention')?.fn();
-    await rest();
-  };
   const named = (): Set<unknown> =>
     new Set(
       x.store
@@ -106,14 +86,14 @@ async function retold(t: TestContext) {
         )
         .map((s) => s['b']),
     );
-  return { x, thread, message, holding, night, named };
+  return { x, thread, message, holding, named };
 }
 
 test('purge.let_go: a purge after a night takes the file that the night put another one in the place of (OA-10)', async (t) => {
-  const { x, thread, message, holding, night, named } = await retold(t);
+  const { x, thread, message, holding, named } = await retold(t);
   await x.away(31 * 60_000);
   await x.tell(thread, 'Good morning.');
-  await night();
+  await night(x);
   assert.ok(
     holding().some((f) => !named().has(f)),
     'the step as it was before the night is still there',
@@ -123,9 +103,9 @@ test('purge.let_go: a purge after a night takes the file that the night put anot
 });
 
 test('purge.let_go: a purge in the days after its steps have expired takes their files (OA-10)', async (t) => {
-  const { x, message, holding, night } = await retold(t);
+  const { x, message, holding } = await retold(t);
   await x.away(70 * DAY_MS);
-  await night();
+  await night(x);
   assert.ok(holding().length > 0, 'they have a day of grace');
   await purge(x, [message]);
   assert.deepEqual(holding(), []);
@@ -287,4 +267,126 @@ test('purge.second_name: a file that has a name outside our folders as well is n
 test('purge.links: the card says that no linked file was searched (OA-15)', async (t) => {
   const { x, message } = await told(t);
   assert.ok((await x.port('purger').card([message], '')).notSearched.includes('linked_files'));
+});
+
+// -- What a search leaves out, and whom it tells what (ME-5, ME-19, ME-21, ME-22)
+
+const MIB = 1024 * 1024;
+const LINE = 'A line of a long list.\n';
+const long = (bytes: number): string => LINE.repeat(Math.ceil(bytes / LINE.length)).slice(0, bytes);
+/** A stored file that something here has, and no conversation is made of. */
+const stored = (x: MemoryTest, text: string, mediaType = 'text/plain'): string =>
+  x.tx((tx) => {
+    const blobs = x.port('blobs');
+    const { sha256 } = blobs.putIn(tx, Buffer.from(text), { mediaType, origin: 'agent', labels: NO_LABELS });
+    blobs.addRef(tx, sha256);
+    return sha256;
+  });
+/** A folder of a run, and files in it. */
+function inWorkspace(x: MemoryTest, run: string, files: Record<string, string>): (name: string) => string {
+  const folder = join(x.dir.root, 'workspaces', run);
+  mkdirSync(folder, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+  return (name) => join(folder, name);
+}
+const runIn = (x: MemoryTest, thread: string): string =>
+  x.store.readTx((r) => String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']));
+
+test('purge.long_files: a text of more than eight megabytes is searched to its end (ME-22)', async (t) => {
+  const { x, message } = await told(t);
+  const at = inWorkspace(x, 'run_1', {
+    'first.txt': `${SAID}\n${long(9 * MIB)}`,
+    'last.txt': `${long(17 * MIB)}\n${SAID}`,
+    // Its middle stands where the first piece ends.
+    'across.txt': `${long(8 * MIB - 20)}\n${SAID}\n${long(MIB)}`,
+    'other.txt': long(9 * MIB),
+  });
+  const json = stored(
+    x,
+    JSON.stringify([long(9 * MIB), 'The boathouse at quokkatown\nis for rent.']),
+    'application/json',
+  );
+  const { places } = await x.port('purger').card([message], '');
+  assert.deepEqual(places.map((p) => p.place).sort(), [
+    'blobs/',
+    ...['workspaces/', 'workspaces/', 'workspaces/'],
+  ]);
+  await purge(x, [message, ...places.map((p) => p.ref)]);
+  assert.deepEqual(
+    ['first.txt', 'last.txt', 'across.txt', 'other.txt'].map((name) => existsSync(at(name))),
+    [false, false, false, true],
+  );
+  assert.equal(existsSync(join(x.dir.blobs, json)), false);
+  assert.match(notice(x), /^Purged from this Mac\./);
+});
+
+test('purge.unread: a stored file that nobody can read is named, and a damaged one is searched as it is (ME-22)', async (t) => {
+  const { x, message } = await told(t);
+  const [closed, damaged] = [stored(x, 'Something else.'), stored(x, 'A list of names.')];
+  const step = x.store.readTx((r) =>
+    String(r.prepare('SELECT result_blob FROM steps WHERE result_blob IS NOT NULL').get()?.['result_blob']),
+  );
+  const at = (sha256: string): string => join(x.dir.blobs, sha256);
+  writeFileSync(at(damaged), HOLDS);
+  await without(
+    [
+      [at(closed), 0],
+      [at(step), 0],
+    ],
+    async () => {
+      const card = await x.port('purger').card([message], '');
+      assert.deepEqual(card.notOpened.toSorted(), [closed, step].map((sha) => `blobs/${sha}`).toSorted());
+      await purgeIn(x, message, 'blobs/');
+      // The step is of the chat where it was said, so it goes unread, and nothing speaks of it any more.
+      assert.deepEqual([closed, damaged, step].map(at).map(existsSync), [true, false, false]);
+      const text = notice(x);
+      assert.match(text, new RegExp(`could not be opened or changed.*blobs/${closed}`));
+      assert.ok(!text.includes(step));
+      assert.equal(x.count('SELECT count(*) FROM tombstones WHERE instr(match, ?) > 0', step), 0);
+    },
+  );
+});
+
+test('purge.private_files: what lies in the folder of a private talk is on no card of another device (ME-5)', async (t) => {
+  const { x, message } = await told(t);
+  const [open] = x.store.readTx((r) => r.prepare('SELECT id FROM runs').all()).map((r) => String(r['id']));
+  const secret = x.chat({ privateTo: 'dev_phone' });
+  await x.tell(secret, 'Good morning.');
+  const run = runIn(x, secret);
+  inWorkspace(x, open ?? '', { 'open.txt': `Open: ${SAID}` });
+  const at = inWorkspace(x, run, { 'secret.txt': `Secret: ${SAID}`, 'closed.txt': 'x' });
+  writeFileSync(join(x.dir.root, 'logs', 'job.txt'), `Of any talk: ${SAID}`);
+  await without([[at('closed.txt'), 0]], async () => {
+    const seenBy = async (device: string) => {
+      const { places, notOpened } = await x.port('purger').card([message], device);
+      return [places.map((p) => p.preview.split(':')[0]).sort(), notOpened];
+    };
+    assert.deepEqual(await seenBy('dev_phone'), [
+      ['Of any talk', 'Open', 'Secret'],
+      [`workspaces/${run}/closed.txt`],
+    ]);
+    assert.deepEqual(await seenBy('dev_tablet'), [['Open'], ['workspaces/']]);
+  });
+});
+
+test('purge.one_file: of two names that differ in a mark only the ticked file goes, and an older ref still finds its own (ME-19)', async (t) => {
+  const { x, message } = await told(t);
+  const names = ["Lena's list.txt", 'Lenas list.txt', 'old.txt'];
+  const at = inWorkspace(x, 'run_1', Object.fromEntries(names.map((name, i) => [name, `${i}: ${SAID}`])));
+  const { places } = await x.port('purger').card([message], '');
+  const ticked = places.find((p) => p.preview.startsWith('0:'));
+  const older = `file:${x.store.readTx(digests)('workspaces/run_1/old.txt')}`;
+  await purge(x, [message, ticked?.ref ?? '', older]);
+  assert.deepEqual(names.map(at).map(existsSync), [false, true, false]);
+});
+
+test('purge.apostrophe: a name with one is found in a file, whichever sign it is written with (ME-21)', async (t) => {
+  const x = await memoryStart(t);
+  await x.tell(x.chat(), "O'Brien rents the boathouse at quokkatown.");
+  const at = inWorkspace(x, 'run_1', {
+    'same.txt': "O'Brien rents the boathouse at quokkatown.",
+    'curly.txt': 'O’Brien rents the boathouse at quokkatown.',
+  });
+  await purgeIn(x, ids(x)[0] ?? '', 'workspaces/');
+  assert.deepEqual(['same.txt', 'curly.txt'].map(at).map(existsSync), [false, false]);
 });
