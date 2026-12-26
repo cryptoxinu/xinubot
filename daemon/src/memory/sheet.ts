@@ -7,7 +7,7 @@ import { factOf } from './ledger.ts';
 import { spoken } from './predicates.ts';
 import { Visible, numbersIn, questionOf, searches } from './retrieve/question.ts';
 import type { Stems } from './retrieve/stems.ts';
-import { HIDDEN } from './tombstones.ts';
+import { HIDDEN, between } from './tombstones.ts';
 import type { Fact, Reader } from './types.ts';
 
 const PAGE = 50;
@@ -61,11 +61,12 @@ function page(r: Reader, q: SheetQuery): JsonObject {
   };
 }
 
-/** Rows of the owner, of the space, and of its bots and their chats. */
+/** Rows of the owner, of the space, and of its bots and their chats, without those that only join two others. */
 const OF_SPACE = `(f.scope = 'owner' OR f.scope = 'space:' || $space OR (f.scope GLOB 'bot:*' AND f.space = $space
     AND ($bot IS NULL OR f.scope = 'bot:' || $bot || '@' || $space))
   OR (f.scope GLOB 'thread:*' AND f.space = $space AND EXISTS (SELECT 1 FROM threads t
     WHERE 'thread:' || t.id = f.scope AND ($bot IS NULL OR t.bot = $bot))))
+  AND NOT ${between('f')}
   AND ($bot IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) k WHERE k.value = $bot))`;
 
 function facts(

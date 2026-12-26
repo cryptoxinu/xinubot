@@ -136,7 +136,8 @@ export function sentenceOf(c: Checkpoint): string {
   const [first = 'Nothing was finished in this stretch.'] = c.Done;
   const text = first.replace(/^- /, '');
   const [one = text] = text.split(/(?<=[.!?])\s+(?=\p{Lu})/u);
-  return one.length <= LINE_CHARS ? one : `${one.slice(0, LINE_CHARS - 1).trimEnd()}…`;
+  // Between two words, so that no half of a value is left that nobody would find later.
+  return one.length <= LINE_CHARS ? one : `${one.slice(0, LINE_CHARS).replace(/\s+\S*$/, '')}…`;
 }
 
 /** The children of this run as the rows know them; no model writes this part. */
@@ -264,7 +265,9 @@ export class Checkpoints {
     const made = written ?? byCode(await contexts.calls(run.id, leg), entries);
     const children = store().readTx((r) => childrenOf(r, run.id));
     const clean = parseCheckpoint(
-      redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store').text,
+      redactor().redact(showCheckpoint({ ...made, 'Child tasks': children }), 'store', {
+        thread: run.threadId,
+      }).text,
     );
     const checkpoint = cutCheckpoint(clean ?? { ...byCode([], []), 'Child tasks': children });
     const rules = o.volatile.flatMap((p) =>

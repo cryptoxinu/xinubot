@@ -13,7 +13,7 @@ import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
 import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused, targetOf } from './outcome.ts';
-import { type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
+import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Tools } from './registry.ts';
 import type { Called, LabelStore, Operation, ToolResult, ToolWait, Unsupported } from './types.ts';
 import { askedOf, noteWish } from './wish/rows.ts';
@@ -28,8 +28,6 @@ export interface At {
   name: string;
   operation: string;
   args: Json;
-  /** The blob that the step holds now. */
-  blob: string | null;
   /** The step is of an earlier turn, or the engine has closed it already. */
   old: boolean;
   limits: CallLimits;
@@ -60,7 +58,13 @@ export class StepRecords {
 
   of(at: At): StoredCall {
     const { callId, name, operation, args } = at;
-    return { v: 1, callId, call: { name, operation, args } };
+    // The words that went into the vault meanwhile, also by this very call.
+    return this.#p
+      .redactor()
+      .withoutWithheld(
+        { v: 1, callId, call: { name, operation, args } },
+        { thread: at.ctx.run.threadId, inMemory: true },
+      );
   }
 
   /** The call once it has ended. Nothing starts from it again, so it keeps no secret and nothing that its tool forgets. */
@@ -97,7 +101,7 @@ export class StepRecords {
       const stored = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
       if (stored.result !== undefined && stored.late !== 'waiting') continue;
       const labels = JSON.parse(String(row['labels'])) as Labels;
-      this.replace(t, { stepId, blob }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
+      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
     }
   }
 
@@ -106,13 +110,15 @@ export class StepRecords {
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     at.ctx.commit((t) => this.replace(t, at, { ...this.of(at), ...lateOf(at) }, labels));
   }
-  replace(t: Tx, at: Pick<At, 'stepId' | 'blob'>, value: StoredCall, labels: Labels): void {
-    const blob = jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels });
-    if (blob.sha256 === at.blob) return;
+  replace(t: Tx, at: Pick<At, 'stepId'>, value: StoredCall, labels: Labels): void {
+    this.#swap(t, at, jsonBlob(this.#p.blobs(), value, { origin: 'agent', labels }));
+  }
+  #swap(t: Tx, { stepId }: Pick<At, 'stepId'>, blob: JsonBlob): void {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    if (blob.sha256 === now) return;
     blob.put(t);
-    if (at.blob !== null) this.#p.blobs().dropRef(t, at.blob);
-    t.prepare('UPDATE steps SET result_blob = ? WHERE id = ?').run([blob.sha256, at.stepId]);
-    at.blob = blob.sha256;
+    if (typeof now === 'string') this.#p.blobs().dropRef(t, now);
+    t.prepare('UPDATE steps SET result_blob = ? WHERE id = ?').run([blob.sha256, stepId]);
   }
 
   /** Keeps what a tool waits for, with the labels of what it has brought. A second time changes nothing. */
@@ -136,24 +142,18 @@ export class StepRecords {
    * thing written, and after a crash the call counts as answered.
    */
   together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
-    const { blob } = at;
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     let given: ToolResult | null = null;
-    try {
-      at.ctx.commit((t) => {
-        const { out, flags } = this.#cleaned(at, op, fn(t));
-        const { wait } = out;
-        const kept =
-          wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
-        const own = wait === undefined ? flags : unionLabels(labels, flags);
-        this.replace(t, at, { ...kept, ...lateOf(at) }, own);
-        this.#mark(t, at, flags);
-        given = out;
-      });
-    } catch (e) {
-      at.blob = blob;
-      throw e;
-    }
+    at.ctx.commit((t) => {
+      const { out, flags } = this.#cleaned(at, op, fn(t));
+      const { wait } = out;
+      const kept =
+        wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
+      const own = wait === undefined ? flags : unionLabels(labels, flags);
+      this.replace(t, at, { ...kept, ...lateOf(at) }, own);
+      this.#mark(t, at, flags);
+      given = out;
+    });
     if (given === null) throw new LeaseLost();
     return given;
   }
@@ -163,7 +163,7 @@ export class StepRecords {
     const { log, redactor } = this.#p;
     let out = given;
     try {
-      const { value } = redactor().redactJson(out.content, 'store');
+      const { value } = redactor().redactJson(out.content, 'store', { thread: at.ctx.run.threadId });
       out = { ...out, content: value as unknown as Outcome['content'] };
     } catch (e) {
       log().error('tools.redact', e, { step: at.stepId });
@@ -204,10 +204,7 @@ export class StepRecords {
         ...{ holder: at.stepId, threadId: at.ctx.run.threadId, files: holds },
         ...{ origin, labels: flags },
       });
-      if (blob.sha256 !== at.blob) {
-        blob.put(t);
-        if (at.blob !== null) blobs().dropRef(t, at.blob);
-      }
+      this.#swap(t, at, blob);
       this.#mark(t, at, flags);
       if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
     };
@@ -216,12 +213,11 @@ export class StepRecords {
     if (at.old)
       at.ctx.commit((t) => {
         keep(t);
-        t.prepare(
-          'UPDATE steps SET status = ?, result_blob = ?, ended_at = ifnull(ended_at, ?) WHERE id = ?',
-        ).run([status, blob.sha256, this.#p.clock.now(), at.stepId]);
+        t.prepare('UPDATE steps SET status = ?, ended_at = ifnull(ended_at, ?) WHERE id = ?').run([
+          ...[status, this.#p.clock.now(), at.stepId],
+        ]);
       });
-    else at.ctx.endStep(at.stepId, { status, resultBlob: blob.sha256 }, keep);
-    at.blob = blob.sha256;
+    else at.ctx.endStep(at.stepId, { status }, keep);
     if (holds.length > 0) at.holds = holds;
     return called(at.stepId, result);
   }

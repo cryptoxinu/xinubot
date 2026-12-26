@@ -17,6 +17,16 @@ CREATE TABLE run_legs (
   CHECK ((ended_at IS NULL) = (ended_by IS NULL)),
   CHECK (checkpoint_digest IS NULL OR ended_at IS NOT NULL)
 ) STRICT;
+-- When words go out of a checkpoint, its digest goes too: a short value could be guessed from it. That there was one stays.
+CREATE TRIGGER run_legs_reworded AFTER UPDATE OF blocks ON messages
+WHEN NEW.role = 'system' AND NEW.run_id IS NOT NULL AND NEW.blocks <> OLD.blocks
+BEGIN
+  UPDATE run_legs SET checkpoint_digest = 'gone:' || leg WHERE run_id = NEW.run_id AND checkpoint_digest IS NOT NULL;
+END;
+CREATE TRIGGER run_legs_forgotten AFTER DELETE ON messages WHEN OLD.role = 'system' AND OLD.run_id IS NOT NULL
+BEGIN
+  UPDATE run_legs SET checkpoint_digest = 'gone:' || leg WHERE run_id = OLD.run_id AND checkpoint_digest IS NOT NULL;
+END;
 
 -- The hour that the owner named for the end of this run. Unlike `deadline_at` it does not move while the run waits.
 ALTER TABLE runs ADD COLUMN until_at INTEGER;

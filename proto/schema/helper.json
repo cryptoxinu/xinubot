@@ -1196,6 +1196,10 @@
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldName" }, "maxItems": 40 },
         "sealed": { "type": "string", "maxLength": 1400000 },
+        "held": {
+          "description": "Nobody has read these words yet, so this Mac can always give them back.",
+          "type": "boolean"
+        },
         "owner": { "$ref": "#/$defs/VaultWrap" }
       }
     },
@@ -1212,7 +1216,7 @@
       }
     },
     "VaultSealItem": {
-      "description": "`said`: the owner's own words that the item stands for, to put back to the character.",
+      "description": "`said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own.",
       "type": "object",
       "additionalProperties": false,
       "required": ["item", "kind", "fields", "said", "known"],
@@ -1221,6 +1225,12 @@
         "kind": { "$ref": "entities.json#/$defs/VaultKind" },
         "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultField" }, "maxItems": 40 },
         "said": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+        "elsewhere": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+          "maxItems": 200
+        },
+        "held": { "type": "boolean" },
         "known": { "type": "array", "items": { "$ref": "#/$defs/VaultKnown" }, "maxItems": 20 }
       }
     },
@@ -1246,7 +1256,8 @@
         "ending": { "type": "string", "maxLength": 4 },
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "hostWrap": { "$ref": "#/$defs/VaultWrap" },
-        "said": { "type": "string" }
+        "said": { "type": "string" },
+        "elsewhere": { "type": "array", "items": { "type": "string" }, "maxItems": 200 }
       }
     },
     "VaultSealResult": {
@@ -1255,14 +1266,36 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealed" } } }
     },
+    "VaultSealMoreParams": {
+      "description": "The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "elsewhere"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "elsewhere": {
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+          "maxItems": 200
+        }
+      }
+    },
+    "VaultSealMoreResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["elsewhere"],
+      "properties": { "elsewhere": { "type": "array", "items": { "type": "string" }, "maxItems": 200 } }
+    },
     "VaultPutBackParams": {
-      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory.",
+      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac.",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "envelope", "said"],
       "properties": {
         "op": { "$ref": "common.json#/$defs/ClientOpId" },
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
         "said": { "type": "string", "maxLength": 1400000 }
       }
     },
@@ -1285,7 +1318,7 @@
       "properties": {
         "envelope": { "$ref": "#/$defs/VaultEnvelope" },
         "hostWrap": { "$ref": "#/$defs/VaultWrap" },
-        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 40000 }
       }
     },
     "VaultSettleParams": {
@@ -1616,6 +1649,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/VaultSealParams" },
       "result": { "$ref": "#/$defs/VaultSealResult" }
+    },
+    "vault.seal_more": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSealMoreParams" },
+      "result": { "$ref": "#/$defs/VaultSealMoreResult" }
     },
     "vault.put_back": {
       "from": "daemon",

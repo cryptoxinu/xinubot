@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { NoticeCard } from '@xinu/proto';
+import type { MessageBlock, NoticeCard } from '@xinu/proto';
 import { LegEnded, type RunContext, type RunOutcome } from '../../src/engine/types.ts';
 import { type AtWork, allRuns, atWork, queueRun, rest, until } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, type LegsTest, legsLab, legsOfRun, waits } from '../support/legs-lab.ts';
@@ -427,4 +427,28 @@ test('legs.reworded: what the owner moves into the vault leaves the lines and th
   // The rest of the card is as it was, and it still waits.
   assert.match(bodyOf(x, id).text, /^“Now a note” waits for you after 1 min\. So far: Three of the nine/);
   assert.equal(x.holds(id)[0]?.state, 'open');
+});
+
+test('legs.reworded: no digest stays of the words that went out of a checkpoint, and that there was one does', async (t) => {
+  const { x, id } = await refused(t, (x, { ctx }) => x.leg(ctx, { micro: 3 * DOLLAR }));
+  const digest = (): unknown =>
+    x.store.readTx((r) => r.prepare('SELECT checkpoint_digest FROM run_legs WHERE run_id = ?').get([id]))?.[
+      'checkpoint_digest'
+    ];
+  const { threadId } = x.run(id);
+  const blocks = (text: string): MessageBlock[] => [{ type: 'text', text, checkpoint: true }];
+  x.tx((tx) =>
+    tx.putMessage({
+      ...{ role: 'system', source: 'system', origin: 'system', threadId, runId: id },
+      blocks: blocks('The door opens with otter'),
+    }),
+  );
+  const note = x.store.readTx((r) =>
+    r.prepare("SELECT id FROM messages WHERE role = 'system' AND run_id = ? ORDER BY id DESC").get([id]),
+  );
+  const before = digest();
+  assert.equal(typeof before, 'string');
+  x.tx((tx) => tx.rewriteMessage(String(note?.['id']), blocks('The door opens with [vault: Note]')));
+  assert.equal(digest(), 'gone:1');
+  assert.notEqual(before, 'gone:1');
 });

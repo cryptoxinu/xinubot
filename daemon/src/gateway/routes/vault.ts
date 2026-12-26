@@ -24,6 +24,7 @@ import {
   forget,
   keptIn,
   keptInBlocks,
+  moved,
   mustShow,
   noteKept,
   putBack,
@@ -32,6 +33,7 @@ import {
   takeValueBack,
   useOffered,
 } from '../../vault/items.ts';
+import { standsIn, textsOf } from '../../vault/source.ts';
 import {
   inFile,
   keptInFile,
@@ -52,14 +54,17 @@ interface OwnMessage {
   id: string;
   threadId: string;
   blocks: MessageBlock[];
+  at: number;
 }
 /** A message of the owner that this device sees. */
 export function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
-  const row = r.prepare("SELECT thread_id, blocks FROM messages WHERE id = ? AND role = 'owner'").get([id]);
+  const row = r
+    .prepare("SELECT thread_id, blocks, created_at FROM messages WHERE id = ? AND role = 'owner'")
+    .get([id]);
   if (row === undefined || !new Visibility(r, deviceId).thread(String(row['thread_id'])))
     return hidden('message');
   return {
-    ...{ id, threadId: String(row['thread_id']) },
+    ...{ id, threadId: String(row['thread_id']), at: Number(row['created_at']) },
     blocks: JSON.parse(String(row['blocks'])) as MessageBlock[],
   };
 }
@@ -225,42 +230,49 @@ export function mountVault(p: Parts): void {
     r: Reader,
     body: VaultSaveRequest,
     c: CallContext,
-  ): { threadId: string; blocks: MessageBlock[] } {
+  ): { threadId: string; blocks: MessageBlock[]; at?: number } {
     if (body.message !== undefined) return body.message;
-    const m = ownMessage(r, body.messageId ?? '', c.deviceId);
-    if (m.blocks.some((b) => b.type === 'text' && b.ranges?.some((x) => x.kind === 'vault')))
-      throw new XinuError('conflict', 'This message is already in the vault.');
-    return m;
+    return ownMessage(r, body.messageId ?? '', c.deviceId);
   }
-  const save = (body: VaultSaveRequest, c: CallContext, how: object = {}): Promise<Taken> => {
-    const { threadId, blocks } = h().store.readTx((r) => meant(r, body, c));
-    return words.take(c, { threadId, blocks, op: body.clientOpId }, { ...how, whole: true });
+  /** `from`: the words that they were taken out of. */
+  type Saving = { taken: Taken; from: string };
+  const save = async (body: VaultSaveRequest, c: CallContext, how: object = {}): Promise<Saving> => {
+    const { threadId, blocks, at } = h().store.readTx((r) => meant(r, body, c));
+    const { messageId } = body;
+    const stored =
+      messageId === undefined || at === undefined
+        ? {}
+        : { stored: { source: { messageId }, at, was: textsOf(blocks).filter((text) => text !== '') } };
+    const m = { threadId, blocks, op: body.clientOpId, ...stored };
+    return { taken: await words.take(c, m, { ...how, whole: true }), from: JSON.stringify(blocks) };
   };
   mount<RouteInput<VaultSaveRequest>, Saved>('POST /vault/save', {
     prepare: ({ body }, c) => save(body, c),
-    undo: (prepared) => words.undo(prepared as Taken | undefined),
+    undo: (prepared) => words.undo((prepared as Saving | undefined)?.taken),
     again(e, { body }, c, prepared) {
-      const how = words.retry(e, prepared as Taken | undefined);
+      const how = words.retry(e, (prepared as Saving | undefined)?.taken);
       return how === null ? null : save(body, c, how);
     },
     handle(t, { body }, c, prepared) {
-      const taken = prepared as Taken;
+      const { taken, from } = prepared as Saving;
+      const { threadId, blocks } = meant(t, body, c);
+      // The reader or the model that answers has found something in it meanwhile.
+      if (JSON.stringify(blocks) !== from) moved();
       const item = taken.items[0]?.item;
+      if (item === undefined && blocks.some((b) => standsIn(b).length > 0))
+        throw new XinuError('conflict', 'This message is already in the vault.');
       if (item === undefined)
         throw new XinuError('invalid_argument', 'There are no words in this message to save.');
-      const { threadId, blocks } = meant(t, body, c);
       if (body.messageId === undefined) {
         const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);
         return { status: 200, response: { messageId, item, runId, threadId }, blind: isBlind(taken) };
       }
       const { messageId } = body;
-      // The message is the one that was sealed: only the intake and these routes change one, and neither did.
-      if (JSON.stringify(blocks) === JSON.stringify(taken.blocks)) hidden('message');
       words.write(t, spaceIn(t, threadId), taken);
       eraseWords(t, messageId, taken.blocks);
       t.rewriteMessage(messageId, taken.blocks);
       h().optional('signals')?.reworded(t, messageId);
-      words.note(t, { messageId }, threadId, taken);
+      words.note(t, { messageId }, threadId, taken, 'owner');
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { messageId, item, threadId }, blind: true };
     },

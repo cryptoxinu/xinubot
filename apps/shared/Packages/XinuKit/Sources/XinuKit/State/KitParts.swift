@@ -62,6 +62,9 @@ extension KitModel {
     }
   }
 
+  /// What a filter leaves out though nobody can tell whether it fits.
+  func unshown(_ block: Block) -> String? { Rules.sayUnshown(view, block, state: ruling) }
+
   /// Every row, in its group.
   private static func whole(_ rows: [(index: Int, row: KitRow)]) -> [CutGroup] {
     let named = rows.map { (index: $0.index, name: $0.row["group"]?.text ?? "") }

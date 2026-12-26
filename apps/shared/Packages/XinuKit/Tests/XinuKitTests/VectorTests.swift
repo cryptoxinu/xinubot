@@ -82,6 +82,8 @@ private struct Vectors: Decodable {
     let missing: [String: String]
     /// What each sum inside a row lacks, by "block.row.column".
     let lacks: [String: String]
+    /// What a filter leaves out unjudged, by block.
+    let unshown: [String: String]
   }
   struct SortCase: Decodable {
     let rows: [KitRow]
@@ -154,6 +156,7 @@ private struct Vectors: Decodable {
       let state: KitState
       let rows: [Int]
       let groups: [CutGroup]
+      let unshown: String
     }
     let view: KitView
     let cases: [Case]
@@ -237,6 +240,11 @@ struct VectorTests {
         }
       }
       #expect(lacks == c.lacks, "\(c.name)")
+      for block in view.blocks {
+        #expect(
+          Rules.sayUnshown(view, block, state: c.state) == c.unshown[block.id],
+          "\(c.name) \(block.id)")
+      }
     }
   }
 
@@ -329,6 +337,8 @@ struct VectorTests {
         let standing = Rules.standing(totals.view, bill, state: c.state)
         #expect(standing.map(\.index) == c.rows, "\(c.state)")
         #expect(Rules.cut(totals.view, bill, state: c.state) == c.groups, "\(c.state)")
+        #expect(
+          Rules.sayUnshown(totals.view, bill, state: c.state) ?? "" == c.unshown, "\(c.state)")
       }
     }
   }
