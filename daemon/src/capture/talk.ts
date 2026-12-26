@@ -10,13 +10,14 @@ import type { Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { bringBack, putAway } from '../trackers/at-rest.ts';
+import { askedOf, bringBack, putAway } from '../trackers/at-rest.ts';
 import type { Trackers } from '../trackers/module.ts';
 import { findCollection, findRow } from '../trackers/rows.ts';
 import { saidOn, wordsOf } from '../trackers/said.ts';
 import type { Collection, Values } from '../trackers/types.ts';
-import { behind, forget, remember, settled } from './behind.ts';
+import { aboutOf, behind, forget, remember, settled } from './behind.ts';
 import { type Last, correction, lastEntry } from './correct.ts';
+import { CLOSE } from './end.ts';
 import {
   entryLine,
   filled,
@@ -164,30 +165,32 @@ export class CaptureTalk {
 
   /** The owner has chosen. The sentence is read once more, as the trackers may be others by now. */
   answered(t: Tx, cardId: string): void {
-    const [, messageId = ''] = /^message:(.+)$/.exec(behind(t, cardId) ?? '') ?? [];
-    if (messageId === '') return;
+    const [about, card] = [behind(t, cardId), choiceOn(t, cardId)];
+    if (about === null) return;
+    const c = trackerOf(t, cardId);
     forget(t, cardId);
-    const card = t
-      .prepare(
-        `SELECT c.state, c.thread_id, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by
-         WHERE c.id = ?`,
-      )
-      .get([cardId]);
+    if (card === null) return;
+    const [, messageId = ''] = /^message:(.+)$/.exec(about) ?? [];
+    if (messageId !== '') this.#chosen(t, messageId, card);
+    else if (c !== null && askedOf(t, c).card === cardId) this.#kept(t, c, card);
+  }
+  /** Whether they still keep a tracker that was silent for long, or that has come to its end. */
+  #kept(t: Tx, c: Collection, { answer, threadId }: Choice): void {
+    const now = this.#p.clock.now();
+    if (answer !== CLOSE) return bringBack(t, c, now);
+    putAway(t, c, now);
+    this.#say(t, c, { code: TRACKER_STOPPED, text: stoppedLine(c), threadId });
+  }
+  #chosen(t: Tx, messageId: string, { answer, threadId }: Choice): void {
     const said = t
       .prepare(
         `SELECT m.created_at, t.space FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?`,
       )
       .get([messageId]);
-    if (card?.['state'] !== 'resolved' || card['is_owners'] !== 1 || said === undefined) return;
-    const { answer } = JSON.parse(String(card['body'])) as { answer?: string };
+    if (said === undefined) return;
     const [space, at] = [String(said['space']), Number(said['created_at'])];
     if (saidOn(t, messageId, space) === null) return;
-    const m: Said = {
-      id: messageId,
-      words: wordsOf(t, messageId),
-      threadId: String(card['thread_id']),
-      space,
-    };
+    const m: Said = { id: messageId, words: wordsOf(t, messageId), threadId, space };
     const fits = fitting(t, { ...m, at, templates: this.#p.trackers().templates() }) ?? [];
     const one = fits.find((f) => nameOf(f.c.slug) === answer);
     if (one === undefined) return;
@@ -212,17 +215,15 @@ export class CaptureTalk {
     return (t) => {
       const isStop = wish.do === 'stop';
       if (isStop) putAway(t, c, this.#p.clock.now());
-      else bringBack(t, c);
-      const text = isStop
-        ? `Stopped: ${nameOf(c.slug)}. What is there stays.`
-        : `${nameOf(c.slug)}: I write it down again.`;
+      else bringBack(t, c, this.#p.clock.now());
+      const text = isStop ? stoppedLine(c) : `${nameOf(c.slug)}: I write it down again.`;
       this.#say(t, c, { code: isStop ? TRACKER_STOPPED : TRACKER_AGAIN, text, ...m });
     };
   }
-  #say(t: Tx, c: Collection, w: { code: string; text: string; threadId: string; runId: string }): void {
+  #say(t: Tx, c: Collection, w: { code: string; text: string; threadId: string; runId?: string }): void {
     const cardId = putNotice(t, {
       ...{ code: w.code, text: w.text, actions: ['undo', 'ack'], labels: labelsOf(c) },
-      ...{ threadId: w.threadId, runId: w.runId },
+      ...{ threadId: w.threadId, ...(w.runId === undefined ? {} : { runId: w.runId }) },
     });
     if (cardId !== null) remember(t, { cardId, about: aboutOf(c), now: this.#p.clock.now() });
   }
@@ -230,8 +231,9 @@ export class CaptureTalk {
     const at = card.kind === 'notice' ? trackerOf(t, card.id) : null;
     if (action !== 'undo' || at === null || card.kind !== 'notice')
       throw new XinuError('unsupported', 'this notice has no such button');
-    if (card.body.code === TRACKER_STOPPED) bringBack(t, at);
-    else putAway(t, at, this.#p.clock.now());
+    const now = this.#p.clock.now();
+    if (card.body.code === TRACKER_STOPPED) bringBack(t, at, now);
+    else putAway(t, at, now);
     return 'final';
   };
 }
@@ -242,7 +244,23 @@ const withoutDay = ({ schema }: Collection, values: Values, day: string): Values
       ([f, v]) => v !== day || schema.fields.find((x) => x.name === f)?.type !== 'date',
     ),
   );
-const aboutOf = ({ space, slug }: Pick<Collection, 'space' | 'slug'>): string => `tracker:${space}/${slug}`;
+/** The answer that the owner gave to a question of ours, from a device of their own. */
+interface Choice {
+  answer: string;
+  threadId: string;
+}
+function choiceOn(r: Reader, cardId: string): Choice | null {
+  const card = r
+    .prepare(
+      `SELECT c.state, c.thread_id, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by
+       WHERE c.id = ?`,
+    )
+    .get([cardId]);
+  if (card?.['state'] !== 'resolved' || card['is_owners'] !== 1) return null;
+  const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
+  return { answer, threadId: String(card['thread_id']) };
+}
+const stoppedLine = ({ slug }: Collection): string => `Stopped: ${nameOf(slug)}. What is there stays.`;
 function trackerOf(r: Reader, cardId: string): Collection | null {
   const [, space = '', slug = ''] = /^tracker:([^/]+)\/(.+)$/.exec(behind(r, cardId) ?? '') ?? [];
   return slug === '' ? null : findCollection(r, space, slug);

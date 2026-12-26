@@ -1,12 +1,16 @@
+import { registerSystemJob } from '../engine/registry.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
+import { registerBriefSection } from '../scheduler/brief.ts';
 import { ownWords } from '../skills/hints.ts';
 import { NONE } from '../tools/labels.ts';
 import { settled } from './behind.ts';
+import { TrackerEnds } from './end.ts';
 import { captureHint } from './hint.ts';
 import { CaptureTalk, TRACKER_AGAIN, TRACKER_STOPPED } from './talk.ts';
+import { weeklyLines } from './trends.ts';
 
 /** What the owner tells of stands in the right tracker, with nothing to set up (L91c). */
 export function captureModule(): DaemonModule {
@@ -35,6 +39,14 @@ export function captureModule(): DaemonModule {
             }),
           ),
         ['capture'],
+      );
+      registerBriefSection('The week', (space, now) =>
+        Promise.try(() => h.store.readTx((r) => weeklyLines(r, space, now))),
+      );
+      const ends = new TrackerEnds(h.clock);
+      // Before the morning card, which stands beside what waits for the owner.
+      registerSystemJob('capture.ends', 'daily@06:40', () =>
+        Promise.try(() => h.store.tx((t) => ends.look(t))),
       );
       const answered = (ids: readonly string[]): void => {
         for (const id of ids)

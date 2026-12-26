@@ -1,6 +1,10 @@
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 
+/** What a card about a tracker is remembered by. */
+export const aboutOf = ({ space, slug }: { space: string; slug: string }): string =>
+  `tracker:${space}/${slug}`;
+
 const stream = (cardId: string): string => `card:${cardId}`;
 const OURS = 'capture:';
 

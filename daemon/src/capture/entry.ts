@@ -92,12 +92,16 @@ export function filled(
 export const nameOf = (slug: string): string =>
   slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
 /** How a row of those that ship is spoken of. */
-const SPOKEN: Readonly<Record<string, (v: Values) => string>> = {
-  'money-transactions': (v) =>
-    ((v['amount'] as { minor?: number } | null | undefined)?.minor ?? 0) < 0 ? 'Paid' : 'Got',
-  'money-accounts': () => 'Account',
-  holdings: () => 'Holding',
-};
+const SPOKEN = new Map<string, (v: Values) => string>([
+  [
+    'money-transactions',
+    (v) => (((v['amount'] as { minor?: number } | null | undefined)?.minor ?? 0) < 0 ? 'Paid' : 'Got'),
+  ],
+  ['money-accounts', () => 'Account'],
+  ['holdings', () => 'Holding'],
+]);
+/** Whether it is one of those that ship, which somebody else keeps the figures of. */
+export const isShipped = (slug: string): boolean => SPOKEN.has(slug);
 /** Of who wrote it, no word is said. */
 const SILENT: ReadonlySet<string> = new Set([MARK, 'source']);
 
@@ -119,7 +123,7 @@ export function valueWords({ schema, slug }: Collection, field: string, values: 
   if (typeof v === 'number') return unit === undefined ? String(v) : `${v} ${unit}`;
   const money = v as { minor?: number; currency?: string } | null | undefined;
   // "Paid" says already that it is less.
-  if (slug in SPOKEN && typeof money?.minor === 'number' && field === 'amount')
+  if (isShipped(slug) && typeof money?.minor === 'number' && field === 'amount')
     return shown({ ...money, minor: Math.abs(money.minor) });
   return shown(v);
 }
@@ -143,9 +147,9 @@ export function entryLine(
     ...said.map((f) => valueWords(c, f.name, data)),
     ...(day === undefined || day === '' ? [] : [dayWords(day, o.today)]),
   ].join(', ');
-  const name = SPOKEN[c.slug]?.(data) ?? nameOf(c.slug);
+  const name = SPOKEN.get(c.slug)?.(data) ?? nameOf(c.slug);
   const begun =
-    o.isFirst === true && !(c.slug in SPOKEN)
+    o.isFirst === true && !isShipped(c.slug)
       ? `Started a log: ${name}. ${upper(parts)}.`
       : `${name}: ${parts}.`;
   return `${begun}${o.was === undefined ? '' : ` It was ${o.was}.`}`;
