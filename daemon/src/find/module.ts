@@ -6,9 +6,11 @@ import { registerBotCard } from '../tools/bot-cards.ts';
 import { FIND_TOOL, findFileTool } from '../tools/find-file/index.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { validateFilesCard } from '@xinu/proto/validators';
+import { cloudSources } from './cloud-source.ts';
 import { Finder } from './finder.ts';
 import { Hands } from './hand.ts';
 import { indexSource } from './index-source.ts';
+import { mailSources } from './mail-source.ts';
 import { Picks } from './picks.ts';
 import { registerFileSource } from './sources.ts';
 
@@ -18,7 +20,7 @@ export function findModule(): DaemonModule {
   return {
     name: 'find',
     core: false,
-    requires: ['toolRegistry', 'spaceContext', 'retriever', 'roster'],
+    requires: ['toolRegistry', 'spaceContext', 'retriever', 'roster', 'blobs'],
     wire(h) {
       const store = () => h.store;
       const { clock } = h;
@@ -28,11 +30,21 @@ export function findModule(): DaemonModule {
       registerFileSource('index', (a) => [
         indexSource({ clock, store, retriever: () => h.port('retriever'), contextOf, nameOf }, a),
       ]);
+      const blobs = () => h.port('blobs');
+      const room = (): void => h.optional('quotas')?.assertRoom('files');
+      const isOn = (port: 'mail' | 'cloudFiles', module: string) => async (): Promise<boolean> =>
+        h.optional(port) !== null && (await h.need(module)) === 'ready';
+      const mail = { mail: () => h.port('mail').connector, isOn: isOn('mail', 'mail') };
+      const cloud = { cloud: () => h.port('cloudFiles'), isOn: isOn('cloudFiles', 'cloud-files') };
+      registerFileSource('mail', (a) => mailSources({ store, blobs, room, ...mail }, a));
+      registerFileSource('cloud', (a) => cloudSources({ store, room, ...cloud }, a));
       const picks = new Picks({ clock, newId: idMaker(clock) });
       const finder = new Finder({
         ...{ clock, store },
         picks: (a) => store().readTx((r) => picks.past(r, a)),
         failed: (source, error) => h.log.error('find.source', error, { source }),
+        refused: (a, account, question, why) =>
+          h.optional('refusedSearches')?.refuse(a.runId, account, question, why),
       });
       const drafts = () => h.optional('drafts');
       const mine = new Hands({

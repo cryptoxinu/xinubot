@@ -15,13 +15,27 @@ export const MOST_BYTES = 50 * 1024 * 1024;
 /** For the check and the bytes of one file. */
 export const FETCH_MS = 110_000;
 
-type Why = 'gone' | 'not_allowed' | 'changed' | 'late' | 'too_large' | 'unreachable' | 'draft_changed';
+type Why =
+  | 'gone'
+  | 'not_allowed'
+  | 'changed'
+  | 'late'
+  | 'too_large'
+  | 'only_there'
+  | 'signed_out'
+  | 'no_room'
+  | 'unreachable'
+  | 'draft_changed';
 const WORDS: Readonly<Record<Why, string>> = {
   gone: 'That file is no longer there.',
   not_allowed: 'I may no longer look where that file lies.',
   changed: 'That file has changed since I looked. Tap it again to take it as it is now.',
   late: 'That took longer than ten minutes, so please tap the file again.',
-  too_large: 'That file is larger than 50 MB, so it stays where it is.',
+  too_large: 'That file is too large to be brought here, so it stays where it is.',
+  only_there:
+    'That is no file but a sheet that exists at its service alone, so it stays there. Open it there.',
+  signed_out: 'You need to sign in again to the account where that file lies.',
+  no_room: 'There is too little room left on this Mac for that file.',
   unreachable: 'The place of that file did not answer. Tap it again to try once more.',
   draft_changed: 'The draft has changed since, so the file was not attached to it.',
 };
@@ -90,9 +104,11 @@ export class Hands {
       (key.digest !== undefined && now.digest !== undefined && now.digest !== key.digest);
     if (isOther) throw new NotHad('changed', now);
     if (now.size > MOST_BYTES) throw new NotHad('too_large');
-    const { blob, labels } = await reached(signal, () =>
-      source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }),
-    );
+    const {
+      blob,
+      labels,
+      name = key.name,
+    } = await reached(signal, () => source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }));
     // A digest of the place's own kind says nothing of ours.
     if (key.digest !== undefined && /^[0-9a-f]{64}$/.test(key.digest) && key.digest !== blob)
       throw new NotHad('changed', now);
@@ -104,16 +120,16 @@ export class Hands {
       const size = Number(
         t.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([blob])?.['size'] ?? now.size,
       );
-      const file = { name: key.name, sha256: blob, size };
+      const file = { name, sha256: blob, size };
       let draftRev: number | undefined;
       if (there.goal.kind === 'draft') draftRev = this.#attach(t, there.goal, file, labels);
       const cardId = t.putCard({
         ...{ threadId: s.threadId, runId: s.runId, createdBy: 'engine', labels, kind: 'file' },
-        body: { blob, name: key.name },
+        body: { blob, name },
       });
       picks.used(t, there, blob);
       return {
-        ...{ blob, name: key.name, size, labels, cardId },
+        ...{ blob, name, size, labels, cardId },
         ...(draftRev === undefined ? {} : { draftRev }),
       };
     });
@@ -293,8 +309,12 @@ async function reached<T>(signal: AbortSignal, work: () => Promise<T>): Promise<
     if (signal.aborted) throw e;
     if (e instanceof XinuError) {
       if (e.code === 'not_found') throw new NotHad('gone');
-      if (['policy_blocked', 'needs_sign_in', 'paused'].includes(e.code)) throw new NotHad('not_allowed');
+      if (e.code === 'needs_sign_in') throw new NotHad('signed_out');
+      if (e.code === 'policy_blocked' || e.code === 'paused') throw new NotHad('not_allowed');
+      if (e.code === 'disk_low') throw new NotHad('no_room');
       if (e.code === 'invalid_argument' && /large/.test(e.message)) throw new NotHad('too_large');
+      if (e.code === 'unsupported') throw new NotHad(/large/.test(e.message) ? 'too_large' : 'only_there');
+      if (e.code === 'conflict' && /changed/.test(e.message)) throw new NotHad('changed');
     }
     throw new NotHad('unreachable');
   }

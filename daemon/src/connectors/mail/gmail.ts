@@ -25,7 +25,17 @@ import {
   subjectOf,
   valuesOf,
 } from './headers.ts';
-import type { Body, Changes, Head, MailAttachment, MailBackend, MailQuery, Profile, Whole } from './types.ts';
+import type {
+  Body,
+  Changes,
+  Filed,
+  Head,
+  MailAttachment,
+  MailBackend,
+  MailQuery,
+  Profile,
+  Whole,
+} from './types.ts';
 
 // The Gmail API as Google publishes it. Its reading scope takes in the messages, the history and the addresses to send as.
 
@@ -38,6 +48,11 @@ const MOST_CHANGES = 2000;
 /** Of the text of one mail. */
 const MOST_TEXT = 3 * 1024 * 1024;
 const SNIPPET = 300;
+/** All of a part but its bytes, so that no text comes along. Deeper than so many parts inside of parts lies no file. */
+const DEPTH = 6;
+const PART = 'partId,mimeType,filename,headers,body(attachmentId,size)';
+const PARTS = Array.from({ length: DEPTH }).reduce<string>((inner) => `${PART},parts(${inner})`, PART);
+const FACTS = `id,threadId,labelIds,internalDate,snippet,payload(${PARTS})`;
 
 export const GMAIL: Provider = {
   origin: 'https://gmail.googleapis.com',
@@ -84,12 +99,26 @@ export class Gmail implements MailBackend {
     return this.#found(c, { q: queryOf(q) }, limit);
   }
   async #found(c: Credentials, query: Record<string, string>, limit: number): Promise<Head[]> {
+    return this.#heads(c, await this.#ids(c, query, limit));
+  }
+  async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
+    const ids = await this.#ids(c, { q: queryOf({ ...q, hasAttachment: true }) }, limit);
+    const all = await eachOf(ids, AT_ONCE, (id) => orGone(this.filed(c, id)));
+    return all.filter((m) => m !== null);
+  }
+  async filed(c: Credentials, id: string): Promise<Filed> {
+    const query = { format: 'full', fields: FACTS };
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, query);
+    const parts = partsOf(objectIn(m, 'payload'));
+    return { ...headOf(m), attachments: parts.filter((p) => !isText(p)).flatMap(listed) };
+  }
+  async #ids(c: Credentials, query: Record<string, string>, limit: number): Promise<string[]> {
     const ids: string[] = [];
     for await (const page of this.#pages(c, query, limit)) {
       ids.push(...page);
       if (ids.length >= limit) break;
     }
-    return this.#heads(c, ids.slice(0, limit));
+    return ids.slice(0, limit);
   }
   /** The ids of what a question finds, newest first. A page may be short, or empty, and still have one behind it. */
   async *#pages(c: Credentials, query: Record<string, string>, limit: number): AsyncGenerator<string[]> {
@@ -135,9 +164,7 @@ export class Gmail implements MailBackend {
   async #whole(c: Credentials, m: JsonObject): Promise<Whole> {
     const id = textIn(m, 'id');
     const parts = partsOf(objectIn(m, 'payload'));
-    const texts = parts.filter(
-      (p) => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type),
-    );
+    const texts = parts.filter(isText);
     let cut = false;
     const textOf = async (type: string): Promise<string | null> => {
       const found = texts.filter((p) => p.type === type);
@@ -345,6 +372,7 @@ interface Part {
   size: number;
   isAttached: boolean;
 }
+const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
 const MOST_PARTS = 500;
 /** All parts that hold something, from the first to the last, however they are nested. */
 function partsOf(payload: JsonObject | undefined): Part[] {

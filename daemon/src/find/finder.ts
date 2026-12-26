@@ -18,6 +18,8 @@ export interface FinderParts {
   /** What the owner has chosen in this space before. */
   picks: (a: Asker) => PastPick[];
   failed: (source: string, error: unknown) => void;
+  /** An account did not answer this question, so nobody asks it anywhere else in this task (L16). */
+  refused?: (a: Asker, account: string, question: string, why: string) => void;
   /** Only a test gives it. */
   sources?: (a: Asker) => FileSource[];
 }
@@ -55,6 +57,11 @@ export class Finder {
     const { clock, failed, picks } = this.#p;
     const sources = (this.#p.sources ?? sourcesFor)(a);
     const { hits, looked, labels } = await searchAll({ clock, failed }, sources, asked, signal);
+    for (const [i, { state }] of looked.entries()) {
+      const account = sources[i]?.account;
+      if (account !== undefined && state !== 'searched' && state !== 'not_covered')
+        this.#p.refused?.(a, account, asked.said.join(' '), state);
+    }
     const all = ranked(hits, asked, { now: clock.now(), picks: picks(a) });
     const groups = grouped(all).filter((g) => g.score >= BAR);
     const [first, second] = groups;

@@ -32,13 +32,15 @@ export function askedOf(q: FindQuery, zone: string): Asked {
   const said = sayingOf(q.words.length === 0 ? phrase : q.words.join(' '));
   const telling = said.filter((w) => !isKindWord(w));
   const words = (telling.length === 0 ? said : telling).slice(0, MOST_WORDS);
+  const written = (q.words.length === 0 ? phrase : q.words.join(' ')).match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const isMeant = (one: string): boolean => sayingOf(one).some((w) => words.includes(w));
   // A search without a word or a person would be a list of everything.
   if (words.length === 0 && who === '') invalid('words', 'or who has to say something');
   const from = q.from === undefined ? undefined : dayOf('from', q.from);
   const to = q.to === undefined ? undefined : dayOf('to', q.to);
   if (from !== undefined && to !== undefined && from > to) invalid('to', 'is before from');
   return {
-    words,
+    ...{ words, said: [...new Set(written.filter(isMeant))].slice(0, MOST_WORDS) },
     ...(phrase === '' ? {} : { phrase }),
     kinds: kinds as FileKind[],
     days: { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) },

@@ -8,6 +8,7 @@ import {
   type Provider,
   ProviderRefused,
   type Refusal,
+  eachOf,
   idIn,
   isObject,
   listIn,
@@ -26,6 +27,7 @@ import {
 } from './headers.ts';
 import type {
   Changes,
+  Filed,
   Head,
   MailAttachment,
   MailBackend,
@@ -39,6 +41,8 @@ import type {
 
 const ME = '/v1.0/me';
 const PAGE = 100;
+/** One less than Microsoft allows at one mailbox, so that a question of somebody else still finds a place. */
+const AT_ONCE = 3;
 const MOST_PAGES = 100;
 const MOST_CHANGES = 2000;
 const SNIPPET = 300;
@@ -159,6 +163,24 @@ export class Graph implements MailBackend {
     }
   }
 
+  async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
+    const heads = await this.search(c, { ...q, hasAttachment: true }, limit);
+    const all = await eachOf(heads, AT_ONCE, async (h): Promise<Filed | null> => {
+      try {
+        return { ...h, attachments: await this.#attachments(c, h.id) };
+      } catch (e) {
+        // Somebody has deleted it since it was found.
+        if (e instanceof XinuError && e.code === 'not_found') return null;
+        throw e;
+      }
+    });
+    return all.filter((m) => m !== null);
+  }
+  async filed(c: Credentials, id: string): Promise<Filed> {
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
+    const head = headOf(m, await this.#folders(c));
+    return { ...head, attachments: await this.#attachments(c, head.id) };
+  }
   async message(c: Credentials, id: string): Promise<Whole> {
     // The mail alone, and then its folders: more than four questions at once are refused for one mailbox.
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: WHOLE });

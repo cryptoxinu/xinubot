@@ -61,7 +61,7 @@ export function rankOf(hit: Found, q: Asked, { now, picks }: RankContext): Ranke
   if (last?.isNo === true) score += weights.notThisOne;
   else add(last !== undefined, weights.pickedBefore, 'picked_before');
   return {
-    ...{ hit, score: score + recent, fit: score, why: [...why] },
+    ...{ hit, score: score + recent, fit: score, isNamed: phrase || all, why: [...why] },
     ...(last === undefined || last.isNo === true ? {} : { chosenAt: last.at }),
   };
 }
@@ -107,8 +107,10 @@ export function ranked(hits: readonly Found[], q: Asked, c: RankContext): Ranked
     .filter((r) => r !== undefined)
     .sort(better);
 }
+/** A budget that speaks of the lease stands behind the lease. Only the order knows it, and not the bar. */
+const placed = (r: Ranked): number => r.score + (r.isNamed ? weights.namedBeforeTold : 0);
 /** The better first, then the newer; at the end by name, so that the same question gives the same list. */
 export const better = (a: Ranked, b: Ranked): number =>
-  b.score - a.score ||
+  placed(b) - placed(a) ||
   changedAt(b.hit) - changedAt(a.hit) ||
   (a.hit.name < b.hit.name ? -1 : a.hit.name > b.hit.name ? 1 : 0);

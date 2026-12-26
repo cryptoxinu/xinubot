@@ -151,7 +151,7 @@ export function findFileTool(p: FindToolParts): Tool {
       return await p.hands().take(s, ctx.signal, (work) => ctx.commit((t) => resultOf(work(t), s)));
     } catch (e) {
       if (!(e instanceof NotHad)) throw e;
-      const isOver = e.why === 'too_large' || e.why === 'draft_changed';
+      const isOver = ['too_large', 'only_there', 'draft_changed'].includes(e.why);
       const said = { handedOver: false, why: e.message };
       if (isOver || !askedAnew(s, e, ctx))
         return { ...plainly({ ...said, next: NEXT[e.why] ?? NEXT_OTHER }), labels: ownLabels(ctx) };
@@ -234,6 +234,7 @@ const NEXT_NONE =
 const NEXT_OTHER = 'Say so to the owner, and search again if there may be another one.';
 const NEXT: Partial<Record<NotHad['why'], string>> = {
   too_large: 'Say so to the owner, with the place where it lies.',
+  only_there: 'Say so to the owner, with the place where it lies.',
   draft_changed: 'Look at the draft as it is now, and search again with its rev if it still needs the file.',
 };
 const waitFrom = (ctx: ToolContext): NonNullable<ToolResult['wait']> => ({

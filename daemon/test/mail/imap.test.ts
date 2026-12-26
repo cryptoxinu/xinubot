@@ -259,3 +259,37 @@ cloudTest(
     assert.ok(imap.said.length - n <= 2, imap.said.slice(n).join());
   },
 );
+
+cloudTest(
+  'imap.files: the files of the mails that fit, by what the server says of them and by no part of them',
+  async ({ x, imap, box }, id) => {
+    const now = x.clock.now();
+    const data = Buffer.from('%PDF the lease');
+    const put = (subject: string, name: string, at: number, folder: 'inbox' | 'bin' = 'inbox'): void =>
+      void box.put({ subject, at, folder, files: [{ name, type: 'application/pdf', data }] });
+    put('The lease', 'Lease.pdf', now - DAY);
+    put('Lease of old', 'Lease 2020.pdf', now - 30 * DAY);
+    put('The lease again', 'Lease away.pdf', now - DAY, 'bin');
+    box.put({ subject: 'The lease', text: 'Without a file.', at: now });
+    const mail = x.mailPort.connector;
+    const a = x.account(id);
+    const before = imap.said.length;
+    const files = await inTime(x, mail.attachments(a, { text: 'lease' }, 20));
+    assert.deepEqual(
+      files.map((f) => [f.name, f.subject, f.sent]),
+      [
+        ['Lease.pdf', 'The lease', false],
+        ['Lease 2020.pdf', 'Lease of old', false],
+      ],
+    );
+    const [one] = files;
+    assert.ok(one !== undefined);
+    assert.deepEqual(await inTime(x, mail.attachment(a, one.ref, one.id)), one);
+    assert.equal(await inTime(x, mail.attachment(a, one.ref, '9')), null);
+    assert.doesNotMatch(
+      imap.said.slice(before).join('\n'),
+      /BODY\.PEEK\[[\d.]+\]/,
+      'a part of a mail was read',
+    );
+  },
+);

@@ -187,7 +187,7 @@ test('find.pick.size: one above 50 MB stays where it is, and the run is told whe
   f.answers(f.cards(chat)[0]?.id ?? '', { action: 'pick', candidate: '1-1' });
   const { value } = await f.resumes(chat, 'answer');
   const got = await f.use(chat, 'hand_over', { pickId: String(value['pickId']) });
-  assert.match(String(got.value['why']), /larger than 50 MB/);
+  assert.match(String(got.value['why']), /too large to be brought here/);
   assert.equal(got.wait, undefined);
   assert.equal(f.place.calls.includes('fetch a'), false);
 });

@@ -22,6 +22,8 @@ export interface FindQuery {
 /** A query that was looked at (`query.ts`). */
 export interface Asked {
   words: string[];
+  /** The same words as they were written, with their accents, for a service that has a search of its own. */
+  said: string[];
   phrase?: string;
   kinds: FileKind[];
   /** The days as they were written, for a service that is asked for days. */
@@ -84,6 +86,13 @@ export interface Checked {
   size: number;
 }
 
+export interface Fetched {
+  blob: string;
+  labels: Labels;
+  /** Only when what came is of another form than what lies there: a page made of a document of a service. */
+  name?: string;
+}
+
 /** One place with files, for one search. A lane that brings another place adds a source and nothing else. */
 export interface FileSource {
   /** As `mail:<account>`. */
@@ -93,11 +102,13 @@ export interface FileSource {
   space: string;
   /** What everything that it tells is marked with. */
   labels: Labels;
+  /** Of a place that is an account: its id. What it did not answer is asked nowhere else (L16). */
+  account?: string;
   search(q: Asked, o: { limit: number; signal: AbortSignal }): Promise<SourceAnswer>;
   /** Again at the pick: whether this file is still there and may still be had. */
   check(ref: string, signal: AbortSignal): Promise<Checked | 'gone' | 'not_allowed'>;
   /** The bytes, as a stored file. Only after a pick of the owner. */
-  fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<{ blob: string; labels: Labels }>;
+  fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
 }
 
 export type Why = 'name' | 'content' | 'kind' | 'date' | 'who' | 'picked_before' | 'used_before';
@@ -134,6 +145,8 @@ export interface Ranked {
   score: number;
   /** The score without what only its age brings. */
   fit: number;
+  /** Its name holds all that was asked for. */
+  isNamed: boolean;
   why: Why[];
   /** When the owner chose this very file for words like these. */
   chosenAt?: number;

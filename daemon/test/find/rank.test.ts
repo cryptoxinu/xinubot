@@ -212,3 +212,15 @@ test('find.rank.groups: versions and copies stand under the newest, and two pape
   );
   assert.ok(BAR <= weights.everyWordInName);
 });
+
+test('find.rank.named: a file that has the word in its name stands before a newer one that only speaks of it', () => {
+  const q = asked(['lease']);
+  const files = [
+    found('Budget.pdf', { matched: ['content'], holdsAll: true, dates: { changed: NOW } }),
+    found('Lease.pdf', { matched: ['name'], dates: { changed: NOW - 200 * DAY_MS } }),
+  ];
+  assert.deepEqual(
+    ranked(files, q, { now: NOW, picks: [] }).map((r) => r.hit.name),
+    ['Lease.pdf', 'Budget.pdf'],
+  );
+});

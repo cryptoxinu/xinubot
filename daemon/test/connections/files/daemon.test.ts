@@ -19,7 +19,7 @@ const HOUR = 60 * 60_000;
 const SECRET = 'the-secret-of-the-program';
 const HOSTS = ['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com'];
 
-/** What `find_file` will do with the port: it finds one file, and takes it into the workspace of its run. */
+/** The port alone, without the card of `find_file`: it finds one file, and takes it into the workspace of its run. */
 const taking = (cloud: () => CloudFiles, account: () => string): Tool => ({
   ...{ name: 'fixture_cloud', description: 'Takes a file of the owner.', load: 'always' },
   operations: {

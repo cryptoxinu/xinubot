@@ -80,7 +80,12 @@ export class FakeGmail {
       return json({ size: data.length, data: b64(data) });
     }
     const m = box.find(/^\/messages\/([^/]+)$/.exec(path)?.[1] ?? '');
-    if (m !== undefined) return json(this.#mail(m, q.get('format') ?? 'full', q.getAll('metadataHeaders')));
+    if (m !== undefined) {
+      const mail = this.#mail(m, q.get('format') ?? 'full', q.getAll('metadataHeaders'));
+      // Of the fields that somebody names, only the one with the bytes makes a difference here.
+      const fields = q.get('fields');
+      return json(fields === null || /\bdata\b/.test(fields) ? mail : withoutBytes(mail));
+    }
     const id = /^\/threads\/([^/]+)$/.exec(path)?.[1];
     const all = box.mails.filter((x) => x.thread === id);
     if (id === undefined || all.length === 0) return notFound();
@@ -200,6 +205,8 @@ export class FakeGmail {
     return { size: data.length, attachmentId };
   }
 }
+const withoutBytes = (o: JsonObject): JsonObject =>
+  JSON.parse(JSON.stringify(o, (k, v: unknown) => (k === 'data' ? undefined : v))) as JsonObject;
 function ofText(text: JsonObject, isMixed: boolean): string {
   if (isMixed) return 'multipart/mixed; boundary="b1"';
   const [own] = (text['headers'] ?? []) as { value: string }[];

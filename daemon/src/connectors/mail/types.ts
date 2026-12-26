@@ -101,6 +101,11 @@ export interface Whole extends Head {
   attachments: MailAttachment[];
 }
 
+/** A mail with the facts of its files, for whoever looks for a file. No text of it was read. */
+export interface Filed extends Head {
+  attachments: MailAttachment[];
+}
+
 /** What a provider says of the mailbox itself. */
 export interface Profile {
   address: string;
@@ -119,6 +124,10 @@ export interface MailBackend {
   profile(c: Credentials): Promise<Profile>;
   /** The newest that match, newest first. */
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]>;
+  /** The newest with a file that match, with what is known of their files. Neither a text nor a file is read. */
+  files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]>;
+  /** The same of one mail. `not_found` as for `message`. */
+  filed(c: Credentials, id: string): Promise<Filed>;
   /** `not_found` for an id that this mailbox does not hold. */
   message(c: Credentials, id: string): Promise<Whole>;
   /** All of a thread, oldest first, but for drafts; at most `limit` of the newest. */

@@ -55,7 +55,7 @@ export const found = (
   source,
 });
 export const asked = (words: string[], more: Partial<Asked> = {}): Asked => ({
-  ...{ words, kinds: [], days: {}, about: '' },
+  ...{ words, said: words, kinds: [], days: {}, about: '' },
   ...more,
 });
 

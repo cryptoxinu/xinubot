@@ -10,5 +10,6 @@
   "who": 2,
   "pickedBefore": 4,
   "usedLately": 1,
-  "notThisOne": -4
+  "notThisOne": -4,
+  "namedBeforeTold": 1
 }

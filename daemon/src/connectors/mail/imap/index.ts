@@ -17,6 +17,7 @@ import {
 import type {
   Body,
   Changes,
+  Filed,
   Head,
   MailAttachment,
   MailBackend,
@@ -185,6 +186,13 @@ const dateOf = (f: Fetched): number => {
 };
 /** The parts that are the text of the mail itself. */
 const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
+const attachedIn = (f: Fetched): MailAttachment[] =>
+  partsOf(f.get('bodystructure'))
+    .filter((p) => !isText(p))
+    .map((p) => ({
+      ...{ id: p.section, name: p.name === '' ? nameless(p.type) : p.name },
+      ...{ mediaType: p.type, size: sizeOf(p) },
+    }));
 
 function headOf(box: Placed, validity: string, f: Fetched): Head {
   const lines = linesOf(bytesIn(f, /^body\[header/));
@@ -281,26 +289,42 @@ export class Imap implements MailBackend {
     return this.#at(c, () => Promise.resolve({ address, own: [address] }));
   }
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
+    return this.#at(c, async (s, boxes) => this.#withSnippets(s, await this.#matching(s, boxes, q, limit)));
+  }
+  files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
     return this.#at(c, async (s, boxes) => {
-      const { label, hasAttachment } = q;
-      const wanted = label?.trim().toLowerCase();
-      const among = readBoxes(boxes).filter((b) => wanted === undefined || b.name.toLowerCase() === wanted);
-      const all: Head[] = [];
-      for (const box of among) {
-        const found = await this.#found(
-          s,
-          box,
-          criteriaOf(q),
-          hasAttachment === undefined ? limit : LOOKED_AT,
-        );
-        all.push(
-          ...found.filter(
-            (h) => !h.draft && !h.away && h.hasAttachment === (hasAttachment ?? h.hasAttachment),
-          ),
-        );
+      const heads = await this.#matching(s, boxes, { ...q, hasAttachment: true }, limit);
+      const out: Filed[] = [];
+      for (const [raw, inBox] of Map.groupBy(heads, (h) => placeIn(h.id).raw)) {
+        await s.examine(raw);
+        const uids = inBox.map((h) => placeIn(h.id).uid);
+        const made = new Map((await s.fetch(uids, ['UID', 'BODYSTRUCTURE'])).map((f) => [uidOf(f), f]));
+        for (const h of inBox) {
+          const f = made.get(placeIn(h.id).uid);
+          if (f !== undefined) out.push({ ...h, attachments: attachedIn(f) });
+        }
       }
-      return this.#withSnippets(s, once(newest(all)).slice(0, limit));
+      return out.sort((a, b) => b.date - a.date);
     });
+  }
+  filed(c: Credentials, id: string): Promise<Filed> {
+    return this.#at(c, async (s, boxes) => {
+      const { box, f, validity } = await this.#one(s, boxes, placeIn(id), HEAD);
+      return { ...headOf(box, validity, f), attachments: attachedIn(f) };
+    });
+  }
+  async #matching(s: Session, boxes: readonly Placed[], q: MailQuery, limit: number): Promise<Head[]> {
+    const { label, hasAttachment } = q;
+    const wanted = label?.trim().toLowerCase();
+    const among = readBoxes(boxes).filter((b) => wanted === undefined || b.name.toLowerCase() === wanted);
+    const all: Head[] = [];
+    for (const box of among) {
+      const found = await this.#found(s, box, criteriaOf(q), hasAttachment === undefined ? limit : LOOKED_AT);
+      all.push(
+        ...found.filter((h) => !h.draft && !h.away && h.hasAttachment === (hasAttachment ?? h.hasAttachment)),
+      );
+    }
+    return once(newest(all)).slice(0, limit);
   }
   /** The first words of each, for whoever looks through a list. */
   async #withSnippets(s: Session, heads: readonly Head[]): Promise<Head[]> {
@@ -359,13 +383,7 @@ export class Imap implements MailBackend {
     const html = await textOf('text/html');
     const text = html === null ? await textOf('text/plain') : null;
     const body: Body = { html, text, cut };
-    const attachments = parts
-      .filter((p) => !texts.includes(p))
-      .map((p): MailAttachment => ({
-        ...{ id: p.section, name: p.name === '' ? nameless(p.type) : p.name },
-        ...{ mediaType: p.type, size: sizeOf(p) },
-      }));
-    return { ...headOf(box, validity, f), body, attachments };
+    return { ...headOf(box, validity, f), body, attachments: attachedIn(f) };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
   async #one(

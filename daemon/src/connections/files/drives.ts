@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, createReadStream, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import type { FileRecord, Workspace } from '../../engine/workspace.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import type { BlobStore } from '../../store/blobs.ts';
 import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { reasonOf } from '../oauth.ts';
@@ -11,7 +13,7 @@ import { sourceRef } from '../registry.ts';
 import { findRow, rootOf, stateOf } from '../rows.ts';
 import type { Connections } from '../service.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../types.ts';
-import { isOnlyThere } from './google.ts';
+import { PDF, isOnlyThere, isPrinted } from './google.ts';
 import { Line, Met } from './line.ts';
 import {
   type CloudAccount,
@@ -22,6 +24,7 @@ import {
   type WhoCanOpen,
   asked,
   isFileId,
+  stateIn,
 } from './types.ts';
 
 /** The largest file that is taken, whatever is asked for (rule 55). */
@@ -35,8 +38,22 @@ export interface DrivesParts {
   http: Http;
   connections: () => Pick<Connections, 'use' | 'turn' | 'quiet' | 'reportFailure' | 'noteSync'>;
   workspace: () => Pick<Workspace, 'place' | 'labelsOf'>;
+  blobs: () => Pick<BlobStore, 'put'>;
   quarantine: string;
 }
+
+interface Brought {
+  /** The name in the quarantine, and the whole path of it. */
+  quarantine: string;
+  path: string;
+  file: CloudFile;
+  labels: Labels;
+  maxBytes: number;
+}
+const ONLY_THERE = 'this exists at the service only, and is no file to download';
+/** What a service says of a file is a text from outside. */
+const typeOf = (said: string): string =>
+  /^[a-z]+\/[a-z0-9.+-]{1,100}$/.test(said) ? said : 'application/octet-stream';
 
 const tooLarge = (maxBytes: number): XinuError =>
   new XinuError('unsupported', 'this file is larger than what is downloaded', { maxBytes });
@@ -93,27 +110,59 @@ export class Drives implements CloudFiles {
     fileId: string,
     o: { runId: string; maxBytes: number; signal?: AbortSignal },
   ): Promise<FileRecord> {
-    const { runId, signal } = o;
+    const { runId } = o;
+    return this.#bring(a, fileId, o, async ({ quarantine, file, labels }) => {
+      const relPath = await this.#p.workspace().place(runId, { quarantine, labels }, file.name);
+      return this.#p.workspace().labelsOf(runId, relPath);
+    });
+  }
+
+  keep(
+    a: CloudAccount,
+    fileId: string,
+    o: { maxBytes: number; signal?: AbortSignal },
+  ): Promise<{ blob: string; name: string; labels: Labels }> {
+    return this.#bring(a, fileId, { ...o, mayPrint: true }, async ({ path, file, labels, maxBytes }) => {
+      const mediaType = isOnlyThere(file) ? PDF : typeOf(file.mediaType);
+      const about = { mediaType, origin: 'untrusted', labels, maxBytes } as const;
+      const { sha256: blob } = await this.#p.blobs().put(createReadStream(path), about);
+      return { blob, name: isOnlyThere(file) ? `${file.name}.pdf` : file.name, labels };
+    });
+  }
+
+  /** The bytes of one version, in the quarantine for as long as `keep` works. */
+  #bring<T>(
+    a: CloudAccount,
+    fileId: string,
+    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true },
+    keep: (one: Brought) => Promise<T>,
+  ): Promise<T> {
+    const { signal, runId } = o;
     const maxBytes = Math.min(o.maxBytes, MOST_BYTES);
-    return this.#work(a, { fileId, signal, runId }, async (drive, line) => {
+    const by = { fileId, signal, ...(runId === undefined ? {} : { runId }) };
+    return this.#work(a, by, async (drive, line) => {
       const before = await drive.meta(line, fileId);
-      if (isOnlyThere(before))
-        throw new XinuError('unsupported', 'this exists at the service only, and is no file to download');
+      const isPrint = o.mayPrint === true && isPrinted(before);
+      if (isOnlyThere(before) && !isPrint) throw new XinuError('unsupported', ONLY_THERE);
       if (before.size > maxBytes) throw tooLarge(maxBytes);
       const quarantine = this.#mine + randomUUID();
       const path = join(this.#p.quarantine, quarantine);
       try {
-        await this.#take(path, (into) => drive.bytes(line, fileId, { maxBytes, into }));
+        await this.#take(path, (into) => {
+          const taking = { maxBytes, into };
+          return isPrint && drive.asPdf !== undefined
+            ? drive.asPdf(line, fileId, taking)
+            : drive.bytes(line, fileId, taking);
+        });
         // Somebody may have written to it while it was read: then the bytes are of neither version.
-        if ((await drive.meta(line, fileId)).version !== before.version)
+        if (stateIn(await drive.meta(line, fileId)) !== stateIn(before))
           throw new XinuError('conflict', 'the file was changed while it was read; nothing of it was kept');
         line.goOn();
         const labels = {
           ...{ spaces: [a.space], private: true, untrusted: true },
           privateSources: [sourceRef(a.id, fileId)],
         };
-        const relPath = await this.#p.workspace().place(runId, { quarantine, labels }, before.name);
-        return this.#p.workspace().labelsOf(runId, relPath);
+        return await keep({ quarantine, path, file: before, labels, maxBytes });
       } finally {
         rmSync(path, { force: true });
       }
