@@ -124,9 +124,9 @@ export class HelperClient implements Helper {
         reject(unanswered(m, 'timeout', `${m} got no answer`));
       });
       this.#waiting.set(id, { method: m, resolve, reject, timer });
-      // A line for the vault holds values, so nothing of it stays once it is written.
+      // A line for the vault or for a sign-in holds values, so nothing of it stays once it is written.
       this.#stream?.write(line, () => {
-        if (m.startsWith('vault.')) line.fill(0);
+        if (/^(vault|cred)\./.test(m)) line.fill(0);
       });
     });
     if (!result(answer)) throw unanswered(m, 'tool_failed', `${m} got an answer of another form`);
@@ -158,9 +158,11 @@ export class HelperClient implements Helper {
       this.#parts.push(part);
       if (end < 0) return;
       const line = Buffer.concat(this.#parts);
+      for (const read of this.#parts) read.fill(0);
       this.#parts = [];
       this.#size = 0;
       this.#line(line);
+      line.fill(0);
       rest = rest.subarray(end + 1);
     }
   }

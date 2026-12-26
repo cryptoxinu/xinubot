@@ -20,6 +20,7 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .siteFill(let fill): "Sign in to \(site(fill))"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .folder(let folder):
@@ -47,6 +48,7 @@ enum OwnerWords {
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "It doesn't heat anything"
+    case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -55,6 +57,10 @@ enum OwnerWords {
     case .rollback: "Go back"
     case .mandate: "Let it do this"
     }
+  }
+
+  private static func site(_ fill: OwnerSiteFill) -> String {
+    URL(string: fill.address)?.host(percentEncoded: false) ?? fill.address
   }
 
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
@@ -76,6 +82,11 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .siteFill(let fill):
+        [
+          ("Page", fill.address),
+          ("Keep it", fill.keep ? "In your vault, if the sign-in works" : "No"),
+        ]
       case .linkRelay(let relay):
         [
           ("Address", relay.url),

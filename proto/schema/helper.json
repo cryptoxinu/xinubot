@@ -508,20 +508,95 @@
         "devices": { "type": "array", "items": { "type": "string" } }
       }
     },
-    "CredentialEntry": {
+    "StageId": {
+      "description": "A name that the helper makes at random for one stage.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{22}$",
+      "maxLength": 22,
+      "examples": ["AAAAAAAAAAAAAAAAAAAAAA"]
+    },
+    "LoginField": { "type": "string", "enum": ["username", "password", "code"] },
+    "StageBeginParams": {
+      "description": "A login on its way from one device of the owner to one page: in the memory of the helper for 120 seconds, and nowhere else. `from`: the sheet, the masked field of the view, or a code for a sign-in that is under way.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["accountId", "fields"],
+      "required": ["deviceId", "account", "space", "address", "attempt", "from", "fields"],
       "properties": {
-        "accountId": { "$ref": "common.json#/$defs/AccountId" },
-        "fields": { "type": "array", "items": { "type": "string" } }
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "account": { "$ref": "common.json#/$defs/AccountId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "address": { "type": "string", "maxLength": 2048 },
+        "attempt": { "type": "string", "maxLength": 128 },
+        "from": { "type": "string", "enum": ["sheet", "view", "code"] },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/LoginField" }, "maxItems": 2 }
       }
     },
-    "CredentialList": {
+    "StageBegun": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["accounts"],
-      "properties": { "accounts": { "type": "array", "items": { "$ref": "#/$defs/CredentialEntry" } } }
+      "required": ["stageId"],
+      "properties": { "stageId": { "$ref": "#/$defs/StageId" } }
+    },
+    "StageName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId"],
+      "properties": { "stageId": { "$ref": "#/$defs/StageId" } }
+    },
+    "StagePutParams": {
+      "description": "At most 1024 bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId", "field", "value"],
+      "properties": {
+        "stageId": { "$ref": "#/$defs/StageId" },
+        "field": { "$ref": "#/$defs/LoginField" },
+        "value": { "type": "string", "maxLength": 1024 }
+      }
+    },
+    "StageSealed": {
+      "description": "Random, and good for this stage alone. It says nothing about a value. After it the stage takes nothing more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token"],
+      "properties": { "token": { "$ref": "common.json#/$defs/Base64Url32" } }
+    },
+    "StageReleaseParams": {
+      "description": "The owner's `site_fill`. For the code of a sign-in it is the one that has just released the password.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId", "authority"],
+      "properties": {
+        "stageId": { "$ref": "#/$defs/StageId" },
+        "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "StageReleased": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": { "fields": { "type": "array", "items": { "$ref": "#/$defs/StageValue" } } }
+    },
+    "StageValue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value"],
+      "properties": {
+        "name": { "$ref": "#/$defs/LoginField" },
+        "value": { "type": "string" }
+      }
+    },
+    "StageKeepParams": {
+      "description": "Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stageId", "op", "item"],
+      "properties": {
+        "stageId": { "$ref": "#/$defs/StageId" },
+        "op": { "type": "string", "maxLength": 128 },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "known": { "$ref": "#/$defs/VaultKnown" }
+      }
     },
     "SignedParams": {
       "description": "payload is base64 of the bytes that content.payloadSha256 covers (R-016).",
@@ -532,16 +607,6 @@
         "content": { "$ref": "signing.json#/$defs/ActionContent" },
         "payload": { "type": "string", "maxLength": 1500000 },
         "authority": { "$ref": "signing.json#/$defs/SignedAuthority" }
-      }
-    },
-    "FillResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["username", "secret", "origin"],
-      "properties": {
-        "username": { "type": "string" },
-        "secret": { "type": "string" },
-        "origin": { "type": "string" }
       }
     },
     "CodeMatch": {
@@ -1986,29 +2051,47 @@
       "params": { "$ref": "#/$defs/VaultSettleParams" },
       "result": { "$ref": "#/$defs/VaultSettleResult" }
     },
-    "cred.account_list": {
+    "cred.stage_begin": {
       "from": "daemon",
       "changes": false,
-      "params": { "$ref": "#/$defs/Nothing" },
-      "result": { "$ref": "#/$defs/CredentialList" }
+      "params": { "$ref": "#/$defs/StageBeginParams" },
+      "result": { "$ref": "#/$defs/StageBegun" }
+    },
+    "cred.stage_put": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/StagePutParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "cred.stage_seal": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/StageName" },
+      "result": { "$ref": "#/$defs/StageSealed" }
     },
     "cred.release_for_fill": {
       "from": "daemon",
       "changes": true,
-      "params": { "$ref": "#/$defs/SignedParams" },
-      "result": { "$ref": "#/$defs/FillResult" }
+      "params": { "$ref": "#/$defs/StageReleaseParams" },
+      "result": { "$ref": "#/$defs/StageReleased" }
+    },
+    "cred.stage_keep": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/StageKeepParams" },
+      "result": { "$ref": "#/$defs/VaultSealed" }
+    },
+    "cred.stage_drop": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/StageName" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "cred.otp_latest": {
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
-    },
-    "cred.vault_sync": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/Nothing" },
-      "result": { "x-json": true }
     },
     "apple.messages.search": {
       "from": "daemon",

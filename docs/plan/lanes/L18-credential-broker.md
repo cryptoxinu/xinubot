@@ -138,8 +138,8 @@ function originOf(cause: RunCause | undefined, parent?: { origin: RunOrigin }): 
 | `cred.stage_begin` | `deviceId`, `account`, `space`, `address`, `attempt`, `from` (`sheet`, `view`, `code`), `fields` (names) | `stageId`. In memory, 120 seconds |
 | `cred.stage_put` | `stageId`, `field`, `value` | Takes one field. Only from the secure entry route |
 | `cred.stage_seal` | `stageId` | `token`: 32 random bytes bound to this helper, this stage and its field names. It says nothing about a value |
-| `cred.release_for_fill` | `content`, `payload`, `authority` | The staged fields, once, to the fill module; or a typed refusal |
-| `cred.stage_keep` | `stageId`, `op`, `same?` (the envelope of the account's item) | What `vault.seal` answers for one item. The helper seals inside itself; the value does not come back |
+| `cred.release_for_fill` | `stageId`, `authority` (`OwnerSigned`) | The staged fields, once, to the fill module; or a typed refusal |
+| `cred.stage_keep` | `stageId`, `op`, `item` (a new name), `known?` (the account's item, as `vault.seal` takes it) | What `vault.seal` answers for one item. The helper seals inside itself; the value does not come back |
 | `cred.stage_drop` | `stageId` | Overwrites and forgets it |
 | `cred.otp_latest` (L18b) | `match` (`CodeMatch`), `content`, `payload`, `authority` | `code`, or `not_found`. `unsupported` in L18a |
 

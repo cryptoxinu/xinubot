@@ -967,21 +967,163 @@ public struct PolicyKnown: Codable, Sendable, Equatable {
   }
 }
 
-public struct CredentialEntry: Codable, Sendable, Equatable {
-  public var accountId: AccountId
-  public var fields: [String]
+/// A name that the helper makes at random for one stage.
+public typealias StageId = String
 
-  public init(accountId: AccountId, fields: [String]) {
-    self.accountId = accountId
+public enum LoginField: OpenEnum {
+  case username
+  case password
+  case code
+  case unknown(String)
+
+  public static let known: [Self] = [.username, .password, .code]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "username": self = .username
+    case "password": self = .password
+    case "code": self = .code
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .username: "username"
+    case .password: "password"
+    case .code: "code"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A login on its way from one device of the owner to one page: in the memory of the helper for 120 seconds, and nowhere else. `from`: the sheet, the masked field of the view, or a code for a sign-in that is under way.
+public struct StageBeginParams: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var account: AccountId
+  public var space: Slug
+  public var address: String
+  public var attempt: String
+  public var from: From
+  public var fields: [LoginField]
+
+  public init(deviceId: DeviceId, account: AccountId, space: Slug, address: String, attempt: String, from: From, fields: [LoginField]) {
+    self.deviceId = deviceId
+    self.account = account
+    self.space = space
+    self.address = address
+    self.attempt = attempt
+    self.from = from
+    self.fields = fields
+  }
+
+  public enum From: OpenEnum {
+    case sheet
+    case view
+    case code
+    case unknown(String)
+
+    public static let known: [Self] = [.sheet, .view, .code]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sheet": self = .sheet
+      case "view": self = .view
+      case "code": self = .code
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sheet: "sheet"
+      case .view: "view"
+      case .code: "code"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct StageBegun: Codable, Sendable, Equatable {
+  public var stageId: StageId
+
+  public init(stageId: StageId) {
+    self.stageId = stageId
+  }
+}
+
+public struct StageName: Codable, Sendable, Equatable {
+  public var stageId: StageId
+
+  public init(stageId: StageId) {
+    self.stageId = stageId
+  }
+}
+
+/// At most 1024 bytes.
+public struct StagePutParams: Codable, Sendable, Equatable {
+  public var stageId: StageId
+  public var field: LoginField
+  public var value: String
+
+  public init(stageId: StageId, field: LoginField, value: String) {
+    self.stageId = stageId
+    self.field = field
+    self.value = value
+  }
+}
+
+/// Random, and good for this stage alone. It says nothing about a value. After it the stage takes nothing more.
+public struct StageSealed: Codable, Sendable, Equatable {
+  public var token: Base64Url32
+
+  public init(token: Base64Url32) {
+    self.token = token
+  }
+}
+
+/// The owner's `site_fill`. For the code of a sign-in it is the one that has just released the password.
+public struct StageReleaseParams: Codable, Sendable, Equatable {
+  public var stageId: StageId
+  public var authority: OwnerSigned
+
+  public init(stageId: StageId, authority: OwnerSigned) {
+    self.stageId = stageId
+    self.authority = authority
+  }
+}
+
+public struct StageReleased: Codable, Sendable, Equatable {
+  public var fields: [StageValue]
+
+  public init(fields: [StageValue]) {
     self.fields = fields
   }
 }
 
-public struct CredentialList: Codable, Sendable, Equatable {
-  public var accounts: [CredentialEntry]
+public struct StageValue: Codable, Sendable, Equatable {
+  public var name: LoginField
+  public var value: String
 
-  public init(accounts: [CredentialEntry]) {
-    self.accounts = accounts
+  public init(name: LoginField, value: String) {
+    self.name = name
+    self.value = value
+  }
+}
+
+/// Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer.
+public struct StageKeepParams: Codable, Sendable, Equatable {
+  public var stageId: StageId
+  public var op: String
+  public var item: ItemId
+  public var known: VaultKnown?
+
+  public init(stageId: StageId, op: String, item: ItemId, known: VaultKnown? = nil) {
+    self.stageId = stageId
+    self.op = op
+    self.item = item
+    self.known = known
   }
 }
 
@@ -995,18 +1137,6 @@ public struct SignedParams: Codable, Sendable, Equatable {
     self.content = content
     self.payload = payload
     self.authority = authority
-  }
-}
-
-public struct FillResult: Codable, Sendable, Equatable {
-  public var username: String
-  public var secret: String
-  public var origin: String
-
-  public init(username: String, secret: String, origin: String) {
-    self.username = username
-    self.secret = secret
-    self.origin = origin
   }
 }
 
@@ -3140,10 +3270,13 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultSettle = "vault.settle"
-  case credAccountList = "cred.account_list"
+  case credStageBegin = "cred.stage_begin"
+  case credStagePut = "cred.stage_put"
+  case credStageSeal = "cred.stage_seal"
   case credReleaseForFill = "cred.release_for_fill"
+  case credStageKeep = "cred.stage_keep"
+  case credStageDrop = "cred.stage_drop"
   case credOtpLatest = "cred.otp_latest"
-  case credVaultSync = "cred.vault_sync"
   case appleMessagesSearch = "apple.messages.search"
   case appleMessagesHistory = "apple.messages.history"
   case appleMessagesNewSince = "apple.messages.new_since"

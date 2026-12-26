@@ -171,6 +171,15 @@ const SIGNED: Record<string, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  site_fill: {
+    ...{
+      account: 'acc_1',
+      address: 'https://site.example/login',
+      attempt: 'try-1',
+      token: 'ab',
+      keep: false,
+    },
+  },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },

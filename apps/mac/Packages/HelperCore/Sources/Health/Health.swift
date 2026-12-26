@@ -341,7 +341,6 @@ public func namespaceTitle(_ name: String) -> String {
   case "apple.notes": "Notes"
   case "apple.reminders": "Reminders"
   case "backup": "Backup folder"
-  case "cred": "Passwords for websites"
   case "desktop": "Screen and pointer"
   case "files": "Folders you choose"
   case "node": "Other Macs"

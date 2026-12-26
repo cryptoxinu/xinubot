@@ -512,6 +512,37 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerSiteFill": {
+      "description": "One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "account",
+        "address",
+        "attempt",
+        "token",
+        "keep"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "site_fill" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "account": { "type": "string", "maxLength": 128 },
+        "address": { "type": "string", "maxLength": 2048 },
+        "attempt": { "type": "string", "maxLength": 128 },
+        "token": { "type": "string", "maxLength": 64 },
+        "keep": { "type": "boolean" }
+      }
+    },
     "OwnerLinkRelay": {
       "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
       "type": "object",
@@ -775,7 +806,8 @@
         { "$ref": "#/$defs/MandateBody" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
-        { "$ref": "#/$defs/OwnerLinkRelay" }
+        { "$ref": "#/$defs/OwnerLinkRelay" },
+        { "$ref": "#/$defs/OwnerSiteFill" }
       ]
     },
     "OfferedRelay": {

@@ -340,10 +340,10 @@ private func findings(
 
   @Test func aCriticalFaultHoldsCredentialsBack() async throws {
     let host = try TestHost(posture: [.init(check: "sip", state: .fault, critical: true)])
-    try host.state.change { $0.switches = ["cred"] }
     let wire = Wire(host.service)
     try await wire.greet()
-    let answer = try await wire.call("cred.account_list", .object([:]))
+    let answer = try await wire.call(
+      "cred.stage_drop", .object(["stageId": .string(String(repeating: "A", count: 22))]))
     #expect(answer.object("error").object("data")["code"] == .string("policy_blocked"))
     await wire.close()
   }
@@ -721,8 +721,8 @@ private func findings(
     #expect(host.prompts.asked.withLock { $0 } == [.stopBackups, .stopBackups])
   }
 
-  @Test(arguments: ["cred", Switches.textGrants])
-  func someAskForLocalAuthentication(name: String) async throws {
+  @Test func textsWithoutAskingNeedLocalAuthentication() async throws {
+    let name = Switches.textGrants
     let host = try TestHost()
     host.prompts.says { false }
     #expect(try await host.service.switches.turnOn(name) == false)
