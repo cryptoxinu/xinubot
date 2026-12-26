@@ -10,6 +10,7 @@ import { DRAWN, shown } from './compose.ts';
 import { nameOf } from './operations.ts';
 import { filesOf } from './pictures.ts';
 import { readSources } from './read-sources.ts';
+import { readyViews } from './ready.ts';
 import { isWorked } from './rows.ts';
 import { viewSources } from './source-registry.ts';
 import { type StoredView, type ViewRows, readView } from './store.ts';
@@ -56,7 +57,7 @@ export class LiveViews {
     queueMicrotask(() => {
       const { store, log } = this.#p.host();
       try {
-        const touched = store.readTx((r) => standing(r).filter((v) => touchedIn(v, about).size > 0));
+        const touched = store.readTx((r) => standing(r).filter((v) => isTouched(v, about)));
         if (touched.length > 0) store.tx((t) => this.#tell(t, touched, about));
       } catch (e) {
         log.error('views.live', e);
@@ -96,11 +97,12 @@ export class LiveViews {
   async #look(id: string): Promise<Looked> {
     const { store, log } = this.#p.host();
     const before = store.readTx((r) => readView(r, id));
-    const sources = before?.whole.sources ?? [];
-    if (before === null || sources.length === 0) return ALL_READ;
+    if (before === null) return ALL_READ;
+    const { sources = [], ready } = before.whole;
+    if (sources.length === 0 && ready === undefined) return ALL_READ;
     const seen = this.#changes.get(id);
     try {
-      const read = await this.#read(before, sources);
+      const read = await this.#read(before);
       if (!('unread' in read)) {
         store.tx((t) => this.#put(t, before, read, seen));
         this.#shut.delete(id);
@@ -122,16 +124,21 @@ export class LiveViews {
   }
 
   /** All of it, or nothing: a view with new rows in one part and old ones in another says what never was (R-621). */
-  async #read(before: StoredView, sources: readonly Source[]): Promise<Read | Looked> {
+  async #read(before: StoredView): Promise<Read | Looked> {
     const { bot, space, threadId, whole: was } = before;
     const h = this.#p.host();
     const { clock, store, log } = h;
+    // What a part composes is composed again, so that it has what has come since.
+    const part = was.ready === undefined ? undefined : readyViews.get(was.ready);
+    const composed = part && (store.readTx((r) => part.make(r, before)).view as unknown as View);
+    const view = composed ?? was;
+    const { sources = [] } = view;
     const row = store.readTx((r) => r.prepare('SELECT run_id FROM cards WHERE id = ?').get([before.cardId]));
     const runId = typeof row?.['run_id'] === 'string' ? row['run_id'] : '';
     const late = new AbortController();
     const timer = clock.setTimer(READ_MS, () => late.abort());
     const call = { runId, bot, space, threadId, clock, signal: late.signal, blobs: h.port('blobs') };
-    const { answers, labels } = await readSources(h, was as unknown as Json, call, { again: true }).finally(
+    const { answers, labels } = await readSources(h, view as unknown as Json, call, { again: true }).finally(
       () => timer.cancel(),
     );
     const unread = sources.flatMap(({ id }) => {
@@ -142,25 +149,27 @@ export class LiveViews {
     const now = clock.now();
     const held = new Set(filesOf(was));
     const around = store.readTx((r) => ({ zone: ownerZone(r), name: nameOf(h, r, bot) }));
-    const { whole, faults } = checkView(asSent(was), {
+    const { whole, faults } = checkView(asSent(view), {
       ...{ id: before.id, rev: before.rev, last: false, by: 'bot', bot: { id: bot, name: around.name } },
       ...{ now, zone: around.zone, today: dayOf(now, around.zone).name, drawn: DRAWN },
       untrusted: before.untrusted || labels.untrusted,
       picture: (blob) => held.has(blob),
       rows: ({ id }) => answers.get(id) ?? null,
-      ...{ out: standsOut(was), stood: resultsOf(was), asked: () => true },
+      ...(composed === undefined ? { out: standsOut(was), stood: resultsOf(was) } : {}),
+      asked: () => true,
     });
     if (whole === undefined) {
       // Such as a field that the tracker has no more.
       const [fault] = faults;
       log.info('views.live', { view: before.id, code: fault?.code ?? '' });
-      return { unread: atFault(was, sources, fault?.path ?? '') };
+      return { unread: atFault(view, sources, fault?.path ?? '') };
     }
-    const { simple } = was;
+    const { simple, ready } = was;
+    const byCode = { ...(simple === undefined ? {} : { simple }), ...(ready === undefined ? {} : { ready }) };
     // What the bot gave itself is as old as it was.
-    const typed = was.blocks.some(isTyped) ? (was.asOf ?? now) : now;
+    const typed = composed === undefined && was.blocks.some(isTyped) ? (was.asOf ?? now) : now;
     const asOf = Math.min(whole.asOf ?? now, typed);
-    return { labels, whole: { ...whole, asOf, ...(simple === undefined ? {} : { simple }) } };
+    return { labels, whole: { ...whole, asOf, ...byCode } };
   }
 
   #put(t: Tx, before: StoredView, { whole: read, labels }: Read, seen: number | undefined): void {
@@ -207,23 +216,31 @@ interface Standing {
   bot: string;
   space: string;
   sources: Source[];
+  ready: string | null;
 }
 
 /** Every view that names a source. The condition is that of the index, word for word. */
 const standing = (r: Reader): Standing[] =>
   r
     .prepare(
-      `SELECT id, bot, space, json_extract(body, '$.sources') AS sources FROM views
+      `SELECT id, bot, space, json_extract(body, '$.sources') AS sources,
+         json_extract(body, '$.ready') AS ready FROM views
        WHERE json_type(body, '$.sources') IS NOT NULL AND removed_at IS NULL`,
     )
     .all()
     .map((v) => ({
       ...{ id: String(v['id']), bot: String(v['bot']), space: String(v['space']) },
       sources: JSON.parse(String(v['sources'])) as Source[],
+      ready: v['ready'] === null ? null : String(v['ready']),
     }));
 
 const sourcesOn = (type: EventRow['type']): string[] =>
   viewSources.keys().filter((name) => viewSources.get(name)?.changedOn.includes(type));
+
+/** Rows of a source of it have changed, or of anything else that the part which composes it looks at. */
+const isTouched = (v: Standing, events: readonly EventRow[]): boolean =>
+  touchedIn(v, events).size > 0 ||
+  (v.ready !== null && events.some((e) => readyViews.get(v.ready ?? '')?.touches(e, v) === true));
 
 /** The ids of the sources of a view whose rows one of the events is about. */
 const touchedIn = (v: Standing, events: readonly EventRow[]): ReadonlySet<string> =>

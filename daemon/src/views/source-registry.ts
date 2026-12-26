@@ -22,7 +22,9 @@ export interface Read {
   rows: Held[];
   /** Every field that a row can have, in the order of the source. */
   fields: string[];
-  /** Which of them stand where in a list, unless the query says so. */
+  /** More that a query can choose and sort by. They are shown only where they are named. */
+  also?: string[];
+  /** Which of the fields stand where in a list, unless the query says so. */
   as?: As;
   labels: Labels;
 }

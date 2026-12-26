@@ -82,17 +82,26 @@ async function readTracker(q: JsonObject, { host, space, bot }: SourceContext): 
     const schema = findCollection(r, space, collection)?.schema;
     if (schema === undefined) throw new XinuError('not_found', 'there is no such tracker in this space');
     const names = peopleIn(r, space, schema, got.rows);
+    const money = schema.fields.filter((f) => f.type === 'money').map((f) => f.name);
     return {
       rows: got.rows.map(({ id, data }): Held => ({
         id,
-        values: Object.fromEntries(schema.fields.map((f) => [f.name, cellOf(f, data[f.name], names)])),
+        values: Object.fromEntries([
+          ...money.map((f) => [currencyField(f), currencyIn(data[f])] as const),
+          ...schema.fields.map((f) => [f.name, cellOf(f, data[f.name], names)] as const),
+        ]),
       })),
       fields: schema.fields.map((f) => f.name),
+      also: money.map(currencyField),
       as: placesOf(schema),
       labels: got.labels,
     };
   });
 }
+
+/** Amounts of two currencies are never added up, so a query can choose the rows of one. */
+export const currencyField = (field: string): string => `${field}_currency`;
+const currencyIn = (v: Json | undefined): Cell => (isEmpty(v) ? null : (v as { currency: string }).currency);
 
 const WORDS = ['text', 'select', 'person', 'url'];
 /** What a row is called, when it was and what it comes to, as the types of its fields say. */

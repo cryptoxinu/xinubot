@@ -50,6 +50,8 @@ export interface Keeper {
   isOlder(now: Values, next: Values): boolean;
   /** What has to be said with a row, because it is old. */
   age(r: Reader, data: Values): string | null;
+  /** How a bot shows the owner all of it. It is said with the rows that the bot reads. */
+  readonly shows?: string;
   /** What the columns of an exported file can be called. */
   names(slug: string): string[];
   /** The rows of such a file. Throws `invalid_argument` with the check that it fails: then nothing of it is written. */

@@ -24,7 +24,8 @@ export interface OwnExample extends Example {
 
 /** One more that the owner liked: kept, or brought back. */
 export function learnFrom(t: Tx, view: StoredView, now: number): void {
-  if (view.untrusted) return;
+  // One that a part of the daemon composes teaches a bot nothing: it has made none of it.
+  if (view.untrusted || view.whole.ready !== undefined) return;
   const row = t
     .prepare(
       `SELECT m.id, m.blocks FROM cards c JOIN threads h ON h.id = c.thread_id JOIN messages m ON m.run_id = c.run_id
@@ -73,7 +74,10 @@ export function examplesOf(r: Reader, o: { bot: string; space: string }): OwnExa
 /** Its form: a few rows of each block, none where a source gives them, and nothing that code sets. */
 function asExample(view: View): JsonObject {
   const blocks = view.blocks.filter((b) => b.type !== 'left_out').map(short);
-  return { ...omit(view, 'v', 'id', 'rev', 'asOf', 'fixed', 'simple'), blocks } as unknown as JsonObject;
+  return {
+    ...omit(view, 'v', 'id', 'rev', 'asOf', 'fixed', 'simple', 'ready'),
+    blocks,
+  } as unknown as JsonObject;
 }
 
 function short(b: Block): JsonObject {

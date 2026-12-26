@@ -18,6 +18,7 @@ import { lessonJson, lessonOf } from './lesson.ts';
 import { filesOf, picturesFor } from './pictures.ts';
 import type { LiveViews } from './live.ts';
 import { type Fault, Report, type Typed } from './report.ts';
+import { askedReady } from './ready.ts';
 import { type Sources, readSources } from './read-sources.ts';
 import { omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
@@ -132,15 +133,19 @@ class BotViews {
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const clean = await this.#clean(given, ctx);
+    const asked = askedReady(given);
+    const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, ctx));
+    if (composed?.none !== undefined)
+      return said({ faults: [{ path: 'ready', code: 'missing', says: composed.none }] }, '', true);
+    const clean = await this.#clean(composed?.view ?? given, ctx);
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
     const id = this.#p.rows().newId();
     const read = await readSources(this.#p.host(), raw, ctx);
     const found = checkView(raw, await this.#around(raw, ctx, read, { id, rev: 1, last }));
-    const { whole } = found;
-    if (whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
+    if (found.whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
+    const whole: View = { ...found.whole, ...(asked === undefined ? {} : { ready: asked.name }) };
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, asPage),
       then: (card) => {
@@ -198,7 +203,8 @@ class BotViews {
     this.#sentBack.delete(`change ${ctx.runId}`);
     const answer = (now: View): ToolResult =>
       withLabels(said(answerOf(found, now, before.cardId, read)), read.labels);
-    if (sameView(before.whole, whole)) return answer(before.whole);
+    // One that a part composes stays so until its bot has changed anything in it.
+    if (sameView(omit(before.whole, 'ready'), whole)) return answer(before.whole);
     const page = this.#isPage(before);
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, page),

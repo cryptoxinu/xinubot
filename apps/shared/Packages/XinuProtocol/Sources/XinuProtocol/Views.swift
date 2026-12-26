@@ -2535,10 +2535,11 @@ public struct KitView: Codable, Sendable, Equatable {
   public var blocks: [Block]
   public var actions: [Action]?
   public var sources: [Source]?
+  public var ready: String?
   public var simple: Bool?
   public var fixed: [FixedNote]?
 
-  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, asOf: Millis? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, simple: Bool? = nil, fixed: [FixedNote]? = nil) {
+  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, asOf: Millis? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, ready: String? = nil, simple: Bool? = nil, fixed: [FixedNote]? = nil) {
     self.v = 1
     self.id = id
     self.rev = rev
@@ -2549,12 +2550,13 @@ public struct KitView: Codable, Sendable, Equatable {
     self.blocks = blocks
     self.actions = actions
     self.sources = sources
+    self.ready = ready
     self.simple = simple
     self.fixed = fixed
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, id, rev, title, aside, asOf, lead, blocks, actions, sources, simple, fixed
+    case v, id, rev, title, aside, asOf, lead, blocks, actions, sources, ready, simple, fixed
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2570,6 +2572,7 @@ public struct KitView: Codable, Sendable, Equatable {
     self.blocks = try values.decode([Block].self, forKey: .blocks)
     self.actions = try values.decodeIfPresent([Action].self, forKey: .actions)
     self.sources = try values.decodeIfPresent([Source].self, forKey: .sources)
+    self.ready = try values.decodeIfPresent(String.self, forKey: .ready)
     self.simple = try values.decodeIfPresent(Bool.self, forKey: .simple)
     self.fixed = try values.decodeIfPresent([FixedNote].self, forKey: .fixed)
   }

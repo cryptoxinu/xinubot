@@ -1099,6 +1099,11 @@
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "maxItems": 40 },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "maxItems": 24 },
         "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" }, "maxItems": 8 },
+        "ready": {
+          "description": "Set by code: the part of the daemon that composes this view, and composes it again from its rows.",
+          "type": "string",
+          "maxLength": 40
+        },
         "simple": {
           "description": "Set by code when the owner wants it simpler: a page shows what the card shows, and the rest behind one pill.",
           "type": "boolean"

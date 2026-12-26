@@ -8,6 +8,9 @@ import type { SourceRow, SourceRows } from './source-query.ts';
 type WithRows = ListBlock | TableBlock;
 type Given = JsonObject & { cells?: JsonObject };
 
+/** What a row of a table has beside its cells. */
+const OF_A_TABLE: readonly string[] = ['group', 'tag', 'readAt'];
+
 export const namesSource = (b: Block): b is WithRows & { source: string } =>
   (b.type === 'list' || b.type === 'table') && b.source !== undefined;
 
@@ -62,7 +65,7 @@ function filled(
   const { cells: said = {}, ...more } = given;
   const isTable = type === 'table';
   const held: JsonObject = Object.fromEntries(
-    Object.entries(places).filter(([k]) => !isTable || k === 'group' || k === 'tag'),
+    Object.entries(places).filter(([k]) => !isTable || OF_A_TABLE.includes(k)),
   );
   /** What the bot says of a thing that the source holds is worth nothing, also where the source has it empty. */
   const lends = (o: JsonObject, owned: (k: string) => boolean, now: JsonObject, at: string): JsonObject =>

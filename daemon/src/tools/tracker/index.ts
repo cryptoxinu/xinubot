@@ -145,6 +145,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...{ limit: Number(a['limit'] ?? 25), includeDraft: a['includeDraft'] === true },
         ...(typeof a['after'] === 'string' ? { after: a['after'] } : {}),
       });
+      const toShow = o.keepers.ifThere(slug)?.shows;
       const shows = (data: Values): Values =>
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
@@ -159,6 +160,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
+          ...(got.total === 0 || toShow === undefined ? {} : { toShow }),
         },
         got.labels,
       );

@@ -31,6 +31,21 @@ const asked = (query: JsonObject, read = RUNS): SourceRows => answered(read, que
 const ids = (r: SourceRows): string[] => r.rows.map((x) => x.id);
 
 describe('view.sources: what a query can say', () => {
+  it('chooses by a field that is shown only where it is named, and says of when a row is', () => {
+    const some = reads(run('2027-03-10', 'Blue', 8, '4 EUR'), run('2027-03-02', 'Red', 5.5, '2 USD'));
+    const read: Read = {
+      ...some,
+      also: ['cost_currency'],
+      rows: some.rows.map((r, i) => ({
+        ...r,
+        values: { ...r.values, cost_currency: i === 0 ? 'EUR' : 'USD' },
+      })),
+    };
+    const one = asked({ where: { field: 'cost_currency', is: 'USD' }, as: { readAt: 'date' } }, read);
+    assert.deepEqual([ids(one), one.fields, one.rows[0]?.readAt], [['r2'], FIELDS, '2027-03-02']);
+    assert.deepEqual(asked({ fields: ['cost_currency'] }, read).fields, ['cost_currency']);
+  });
+
   it('chooses by up to five tests, by days up to today, and in the order that is asked for', () => {
     assert.deepEqual(ids(asked({})), ['r1', 'r2', 'r3', 'r4']);
     assert.deepEqual(ids(asked({ where: { field: 'Shoe', is: 'blue' } })), ['r1', 'r3']);

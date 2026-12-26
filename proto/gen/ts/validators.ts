@@ -23094,7 +23094,7 @@ return errors === 0;
 }
 
 const checkView = validate455;
-const schema193 = {"type":"object","additionalProperties":false,"required":["v","id","rev","title","blocks"],"properties":{"v":{"type":"integer","const":1},"id":{"$ref":"#/$defs/ViewId"},"rev":{"type":"integer","minimum":1,"maximum":9007199254740991},"title":{"type":"string","maxLength":80},"aside":{"$ref":"#/$defs/Value"},"asOf":{"$ref":"#/$defs/Millis"},"lead":{"$ref":"#/$defs/BlockId"},"blocks":{"type":"array","items":{"$ref":"#/$defs/Block"},"maxItems":40},"actions":{"type":"array","items":{"$ref":"#/$defs/Action"},"maxItems":24},"sources":{"type":"array","items":{"$ref":"#/$defs/Source"},"maxItems":8},"simple":{"type":"boolean"},"fixed":{"type":"array","items":{"$ref":"#/$defs/FixedNote"},"maxItems":8}}};
+const schema193 = {"type":"object","additionalProperties":false,"required":["v","id","rev","title","blocks"],"properties":{"v":{"type":"integer","const":1},"id":{"$ref":"#/$defs/ViewId"},"rev":{"type":"integer","minimum":1,"maximum":9007199254740991},"title":{"type":"string","maxLength":80},"aside":{"$ref":"#/$defs/Value"},"asOf":{"$ref":"#/$defs/Millis"},"lead":{"$ref":"#/$defs/BlockId"},"blocks":{"type":"array","items":{"$ref":"#/$defs/Block"},"maxItems":40},"actions":{"type":"array","items":{"$ref":"#/$defs/Action"},"maxItems":24},"sources":{"type":"array","items":{"$ref":"#/$defs/Source"},"maxItems":8},"ready":{"type":"string","maxLength":40},"simple":{"type":"boolean"},"fixed":{"type":"array","items":{"$ref":"#/$defs/FixedNote"},"maxItems":8}}};
 
 function validate455(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -23337,11 +23337,20 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.simple !== undefined){
+if(data.ready !== undefined){
+let data13 = data.ready;
 const _errs21 = errors;
-if(typeof data.simple !== "boolean"){
-validate455.errors = [{instancePath:instancePath+"/simple",schemaPath:"#/properties/simple/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(errors === _errs21){
+if(typeof data13 === "string"){
+if(data13.length > 40){
+validate455.errors = [{instancePath:instancePath+"/ready",schemaPath:"#/properties/ready/maxLength",keyword:"maxLength",params:{limit: 40},message:"must NOT have more than 40 characters"}];
 return false;
+}
+}
+else {
+validate455.errors = [{instancePath:instancePath+"/ready",schemaPath:"#/properties/ready/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs21 === errors;
 }
@@ -23349,25 +23358,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.fixed !== undefined){
-let data14 = data.fixed;
+if(data.simple !== undefined){
 const _errs23 = errors;
-if(errors === _errs23){
-if(Array.isArray(data14)){
-if(data14.length > 8){
+if(typeof data.simple !== "boolean"){
+validate455.errors = [{instancePath:instancePath+"/simple",schemaPath:"#/properties/simple/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs23 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.fixed !== undefined){
+let data15 = data.fixed;
+const _errs25 = errors;
+if(errors === _errs25){
+if(Array.isArray(data15)){
+if(data15.length > 8){
 validate455.errors = [{instancePath:instancePath+"/fixed",schemaPath:"#/properties/fixed/maxItems",keyword:"maxItems",params:{limit: 8},message:"must NOT have more than 8 items"}];
 return false;
 }
 else {
 var valid4 = true;
-const len3 = data14.length;
+const len3 = data15.length;
 for(let i3=0; i3<len3; i3++){
-const _errs25 = errors;
-if(!(validate454(data14[i3], {instancePath:instancePath+"/fixed/" + i3,parentData:data14,parentDataProperty:i3,rootData}))){
+const _errs27 = errors;
+if(!(validate454(data15[i3], {instancePath:instancePath+"/fixed/" + i3,parentData:data15,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate454.errors : vErrors.concat(validate454.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs25 === errors;
+var valid4 = _errs27 === errors;
 if(!valid4){
 break;
 }
@@ -23379,10 +23400,11 @@ validate455.errors = [{instancePath:instancePath+"/fixed",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs23 === errors;
+var valid0 = _errs25 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

@@ -42,6 +42,8 @@ const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_
 
 /** Says what may stand in the rows of the three trackers of money, and completes what the owner need not say (R-592). */
 export class MoneyRows implements Keeper {
+  readonly shows =
+    'send_card.page with {"view":{"ready":"money"}} shows the owner their accounts, holdings and newest payments; code fills it';
   readonly #clock: Clock;
   constructor(clock: Clock) {
     this.#clock = clock;

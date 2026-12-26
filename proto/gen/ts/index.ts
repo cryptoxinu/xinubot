@@ -1373,6 +1373,7 @@ export interface View {
   blocks: Block[];
   actions?: Action[];
   sources?: Source[];
+  ready?: string;
   simple?: boolean;
   fixed?: FixedNote[];
 }
