@@ -2181,7 +2181,8 @@ arrives as an attachment, code writes entries for memory search: the file first,
 and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
 spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
 while idle. A run that may not open a file of its space, such as a guest who was not given it (1182), finds nothing of
-its entries either, and they are not counted for it (1203).
+its entries either, and they are not counted for it (1203). For a guest the default is no: it has the files of its own
+talks and those that it was given, and no other, whichever way that one came to somebody else (1223).
 
 **R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
 owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
@@ -8397,12 +8398,15 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    of the account. What is doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone. A volume that
    is not on this Mac any more is named with what its secret is worth, and the rest goes after the owner's yes. Timetables and mail
    of the account belong to its name and lie outside of its home folder; they go too, so the next account of that name gets none.
+   So does the folder below `/private/var/folders` that macOS made for its temporary files, found by the number of the account
+   once nobody has that number any more.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
    **The setup looks at all that can stop it before the first password**, and tells all of it at once. Then it says which passwords
-   come and in which order. macOS gives an account the right to unlock the disk only for the password of somebody who has it, so
-   the setup makes the account first and asks for that right in a step of its own.
+   come and in which order, and that list is true: sudo first forgets what was typed a moment ago. macOS gives an account the
+   right to unlock the disk only for the password of somebody who has it, so the setup makes the account first and asks for that
+   right in a step of its own.
 7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
    account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
    closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
@@ -8669,8 +8673,8 @@ it is meant.
 2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
    asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
    (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either. For a
-   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none that it
-   was not given (1203).
+   file of a chat the search asks the same right as the tools that open it (`heldFile`), so a guest finds none but its
+   own and those that it was given (1203, 1223).
 3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
    without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
    finds nothing would leave the owner with nothing.
