@@ -18,10 +18,16 @@ const ORDERS = oneSheet([
 ]);
 const OLD = 'Paint the fence.\n';
 const EDITS = 'Add the gate to my plan.';
+/** Longer than a model is shown, so the talk keeps the whole beside it. The middle is what it has not seen. */
+const NOTES = Array.from({ length: 2000 }, (_, i) => `note ${i} on the board`);
+export const BOARD = NOTES.join('\n');
+const MIDDLE = 1000;
+const LOOKS = 'Read me the board, please.';
+const MORE = 'And what stands in the middle of it?';
 /** Where the plan lies is known only when its folder is there. */
 let writes: Turn = says('There is no plan yet.');
 
-/** A workbook that came with a message, and a document of the owner that a bot has changed. */
+/** A workbook that came with a message, a document of the owner that a bot has changed, and a long text of a tool. */
 export const files: Part = {
   ...{ name: 'files', letter: 'b' },
   talk: {
@@ -32,6 +38,11 @@ export const files: Part = {
         },
       },
       says('It is in.'),
+    ],
+    [LOOKS]: [uses('post', { op: 'board' }), says('It is long.')],
+    [MORE]: [
+      uses('files', { op: 'read', path: sha256Hex(Buffer.from(BOARD)), offset: MIDDLE, limit: 3 }),
+      says('A few notes.'),
     ],
   },
   async put(w) {
@@ -56,9 +67,12 @@ export const files: Part = {
     writes = uses('files_write', change);
     await w.ask(await w.thread(), EDITS);
     assert.match(readFileSync(path, 'utf8'), /gate/);
-    return { blob: sha256Hex(ORDERS) };
+    const board = await w.thread();
+    await w.ask(board, LOOKS);
+    return { blob: sha256Hex(ORDERS), board };
   },
-  async tries({ d }, { blob }) {
+  async tries(w, { blob, board }) {
+    const { d } = w;
     const answer = await d.phone.raw('GET', `/blobs/${blob as string}`);
     assert.ok(answer.bytes.equals(ORDERS), 'a file of the owner is another one');
     const [file] = d.rows("SELECT id FROM doc_files WHERE kind = 'xlsx'");
@@ -67,5 +81,10 @@ export const files: Part = {
     assert.equal(kept?.['n'], 1, 'the earlier version of a document is gone');
     const { folders } = await d.phone.call('GET', '/policy');
     assert.match(JSON.stringify(folders), /papers/, 'the folder is not listed');
+    await w.ask(board as string, MORE);
+    assert.ok(
+      w.shown().includes(NOTES[MIDDLE] ?? ''),
+      'a talk does not find the whole of a long text any more',
+    );
   },
 };

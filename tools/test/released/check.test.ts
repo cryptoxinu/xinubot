@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { brotliCompressSync } from 'node:zlib';
@@ -11,10 +20,14 @@ import { openKeep, packFolder, readKeep } from '../../src/released/xkeep.ts';
 import { scratchDir } from '../helpers.ts';
 
 /** What the check reads of the repository, with one release of the commit as it is. */
-function released(t: TestContext): { root: string; file: (name: string) => string } {
+function released(
+  t: TestContext,
+  before?: (root: string) => void,
+): { root: string; file: (name: string) => string } {
   const root = scratchDir(t);
   for (const path of ['proto/schema', 'proto/breaks.json', 'recipes', 'daemon/src/store/migrations'])
     cpSync(join(ROOT, path), join(root, path), { recursive: true });
+  before?.(root);
   const folder = join(root, 'releases', '0.1.0');
   mkdirSync(folder, { recursive: true });
   for (const [name, bytes] of filesOfRelease(root, 'a'.repeat(40), Buffer.from('not looked into here')))
@@ -46,9 +59,11 @@ test('released.files: a release is whole and stays as it was made', (t) => {
 });
 
 test('released.migrations: what ran on a Mac stays as it is, and a new one comes after it', (t) => {
-  const { root } = released(t);
-  const folder = join(root, 'daemon/src/store/migrations');
-  writeFileSync(join(folder, '0019_late.sql'), 'SELECT 1;\n');
+  // One that was built long ago, and is merged only after a release.
+  const [, second = assert.fail()] = migrationsNow(ROOT);
+  const its = (root: string): string => join(root, 'daemon/src/store/migrations', second.name);
+  const { root } = released(t, (r) => renameSync(its(r), join(r, 'late.sql')));
+  renameSync(join(root, 'late.sql'), its(root));
   assert.deepEqual(rules(root), ['migration-too-low']);
 
   const all = migrationsNow(ROOT);

@@ -11,11 +11,13 @@ import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { oneDisk } from '../support/mac-disk.ts';
+import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import type { Talk, World } from './part.ts';
+import { BOARD } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
 import { SITE } from './parts/rules.ts';
 import { CUT } from './parts/sends.ts';
@@ -40,7 +42,10 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const operation = { effect: 'external_effect' as const, does };
   const post = fakeTool(
     'post',
-    { send: operation, note: operation, shout: operation, pin: operation, tell: operation },
+    {
+      ...{ send: operation, note: operation, shout: operation, pin: operation, tell: operation },
+      board: { effect: 'read', does: () => Promise.resolve(words(BOARD)) },
+    },
     {
       facts: (op, args) =>
         Promise.resolve(
@@ -70,7 +75,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
       m.name === 'documents'
         ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
         : m.name === 'core-tools'
-          ? coreToolsModule({ folder, volumes: oneDisk() })
+          ? coreToolsModule({ folder, volumes: oneDisk(), toTrash: trashIn(folder) })
           : m,
   });
   made.port = d.host.port('connections');
