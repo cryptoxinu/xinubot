@@ -127,6 +127,14 @@ test('legs.go_on: each reason not to go on is a wait with one card', async (t) =
     assert.deepEqual(stands(x, id), held('budget'));
     assert.deepEqual(bodyOf(x, id).raise, { limit: 'day', ceilingMicro: 6 * DOLLAR });
   });
+  await t.test('the day has nothing at all, and the run says so', async (t) => {
+    const { x, id } = await refused(t, (x, { ctx }) => {
+      x.limit('day', 2);
+      return x.leg(ctx, { micro: 2 * DOLLAR });
+    });
+    assert.deepEqual(stands(x, id), ['needs_owner', 'limit', 'budget', 'budget_spent', 1]);
+    assert.equal(x.events('run.state').at(-1)?.['reason'], 'budget_spent');
+  });
   await t.test('its time is over', async (t) => {
     const { x, id } = await refused(t, async (x, { ctx }) => {
       await x.clock.advance(8 * HOUR);

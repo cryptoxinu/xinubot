@@ -230,6 +230,14 @@ extension HouseWords {
   }
 }
 
+extension HouseAsk {
+  /// What its button does, in the words of its question: "Turn off". Nil for more than one thing, or one without a verb.
+  public var verb: String? {
+    guard steps == nil, set.count == 1, let only = set.first else { return nil }
+    return HouseWords.act(only)
+  }
+}
+
 extension HouseUndo {
   /// What "Undo" goes back to, where the owner cannot have seen it: a thing that does not tell by itself was read long
   /// before the act. "Undo goes back to what was last heard: Big lamp off, at 14:02." Nil when all of it was known.

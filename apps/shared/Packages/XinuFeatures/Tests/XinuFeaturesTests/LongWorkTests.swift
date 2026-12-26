@@ -90,7 +90,17 @@ import XinuSync
     let run = try #require(model.content.run)
     // The card has the one button that ends it, so the row has none.
     #expect(works(model).first?.isAsked == true)
-    #expect(WorkingLine.words(run) == "A spending limit is reached. It waits for you")
+    // $4.62 of $5.00 are spent, so the limit is not reached yet.
+    #expect(WorkingLine.words(run) == "Little is left of a limit, so it waits for you")
+    for (reason, words) in [
+      ("budget_spent", "A spending limit is reached. It waits for you"),
+      ("budget_closed", "It may spend no more for now. It waits for you"),
+    ] {
+      await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: reason, in: model.id)
+      try await eventually("it says how much is left") {
+        model.content.run.map { WorkingLine.words($0) } == words
+      }
+    }
     await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: "provider", in: model.id)
     try await eventually("it waits for its model") {
       model.content.run.map { WorkingLine.words($0) } == "Waits for its model and goes on by itself"

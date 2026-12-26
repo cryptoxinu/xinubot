@@ -18,6 +18,7 @@ import {
   queueRun,
   rest,
 } from '../support/engine-start.ts';
+import { CLOCK, type Refused, waitReason } from '../../src/engine/budget.ts';
 import { codeIs, randomFrom } from '../support/temp-store.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -133,6 +134,18 @@ test('budget.property', async (t) => {
     assert.equal(settledSum(x), 75);
     await w.end();
   });
+});
+
+test('budget.wait: little left, nothing left and closed are three reasons', () => {
+  const day = (o: Partial<Refused>): string =>
+    waitReason({ ok: false, limit: 'day', scope: 'day:2026-09-26', spent: 3, ceiling: 5, ...o });
+  assert.deepEqual(
+    [day({}), day({ spent: 5 }), day({ spent: 6 }), day({ mark: 80 }), day({ unsure: 'restore', spent: 5 })],
+    ['budget', 'budget_spent', 'budget_spent', 'budget_closed', 'budget_closed'],
+  );
+  // Nobody has set it yet, or the time is not known: nothing is spent, and still nothing goes out.
+  assert.equal(day({ scope: 'day', spent: 0, ceiling: 0 }), 'budget_closed');
+  assert.equal(day({ scope: CLOCK, spent: 0, ceiling: 0 }), 'budget_closed');
 });
 
 test('budget.cases', async (t) => {
@@ -340,7 +353,8 @@ test('budget.cases', async (t) => {
     const w = await atWork(x);
     assert.equal(refused(w.ctx, 51).limit, 'run');
     const waits = await w.end({ state: 'out_of_budget', limit: 'run' });
-    assert.deepEqual([waits.state, waits.needs], ['needs_owner', 'limit']);
+    // Fifty are left of it, and that is too little for this.
+    assert.deepEqual([waits.state, waits.needs, waits.stateReason], ['needs_owner', 'limit', 'budget']);
     x.limit(`run:${w.run.id}`, dollars(60));
     await rest();
     assert.equal(x.worker.seen.at(-1)?.resumed?.by, 'limit');

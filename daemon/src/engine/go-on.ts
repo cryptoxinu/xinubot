@@ -10,6 +10,7 @@ import {
   isUnset,
   offerMore,
   runLimit,
+  waitReason,
   whyClosed,
 } from './budget.ts';
 import { orderRun, runsOfOrder, takesUp } from './again.ts';
@@ -59,6 +60,12 @@ function needed(r: Reader, run: Run): number {
   if (presentLeg(r, run)?.endedBy !== undefined) return worstLeg(r, run.id);
   const refused = storedInputs(r, run.id).findLast((i) => i.kind === 'limit');
   return refused?.amountMicro ?? 0;
+}
+
+/** What the run says of the limit that it waits for. The smallest sum tells whether anything is left at all. */
+export function limitReason(e: Engine, r: Reader, run: Run): string {
+  const no = e.budget.refusal(r, run.id, Math.max(needed(r, run), 1));
+  return no === null ? 'budget' : waitReason(no);
 }
 
 /** What has become of the mandate and of the automation that a run began under. */

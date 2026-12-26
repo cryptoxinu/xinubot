@@ -635,6 +635,14 @@ export function whyClosed(no: Refused): string | null {
     ? null
     : `${LIMIT_WORDS[no.limit]} stands at ${no.mark} percent, where work of this priority stops.`;
 }
+/**
+ * The reason that a run gives while it waits for more: `budget` when something is left and too little for what comes next,
+ * `budget_spent` when nothing is, and `budget_closed` when the limit lets nothing through whatever is left.
+ */
+export function waitReason(no: Refused): 'budget' | 'budget_spent' | 'budget_closed' {
+  if (whyClosed(no) !== null) return 'budget_closed';
+  return no.spent >= no.ceiling ? 'budget_spent' : 'budget';
+}
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 /** What a refusal is about when the mandate itself no longer holds. */

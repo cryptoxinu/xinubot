@@ -326,7 +326,10 @@ struct WorkingLine: View {
     case "no_progress": return "Got no further. It waits for you"
     case "paused": return "Waits until its standing order goes on"
     case "mandate": return "Its standing order has ended. It waits for you"
-    default: return "A spending limit is reached. It waits for you"
+    case "budget": return "Little is left of a limit, so it waits for you"
+    case "budget_spent": return "A spending limit is reached. It waits for you"
+    // The amount is not why, or this device does not know it.
+    default: return "It may spend no more for now. It waits for you"
     }
   }
 

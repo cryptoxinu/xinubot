@@ -5551,7 +5551,7 @@ public struct PickerGroup: Codable, Sendable, Equatable {
   }
 }
 
-/// Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class.
+/// Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the most expensive class.
 public struct AutomaticFamily: Codable, Sendable, Equatable {
   public var id: String
   public var vendor: String
@@ -5646,7 +5646,7 @@ public struct ModelPickerAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.
+/// Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the most expensive class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.
 public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var on: [String]?
@@ -5665,7 +5665,7 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
 public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var profile: AccountId

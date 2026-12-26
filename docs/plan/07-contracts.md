@@ -489,7 +489,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `DELETE /house/devices/{id}` | Takes our controller off a device, or off a bridge by the id of its link, and forgets it |
 | `PATCH /house/parts/{id}`, `PATCH /house/rooms/{id}`, `PATCH /house/groups/{id}` | Name, room, what a plug runs, "leave alone", order, a name that no longer means it (`notCalled`, the undo of its line in "What it knows about you"); the members of a group. `words?` says what else it changed: a name that no longer means another thing, a plug that needs a signature from now on |
 | `POST /house/parts/{id}/no-heat` **K** | The owner's own word that what runs there does not heat: the part goes on and off without a signature again. The only way back from `heats` beside removing the device; a `PATCH` cannot do it |
-| `PATCH /house/candidates/{id}` | "Not mine": what was heard under this key is not shown again |
+| `PATCH /house/candidates/{id}` | "Do not offer again": what was heard under this key is not shown again |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
 
 ### What a client may count as read
@@ -616,7 +616,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `vault_catch` | deferred | internal_write: `catch` | none | L80b |
 | `tracker` | deferred | read: `list`, `query`. internal_write: `upsert`, `remove`, `define`, `fill` | per_result; private | L24 |
-| `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `runs`, `save` (a scene), `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
+| `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card that asks before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `runs`, `save` (a scene), `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
 | `schedule` | deferred | read: `list`, `guide`, `test_gate`. internal_write: `remind`, `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor unless the automation is free: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mandate` | deferred | read: `status`. internal_write: `propose`, which only stages a sheet for the owner to sign | none | L42 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
@@ -1881,7 +1881,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L86 | routes, events | `GET /update`, `POST /update/start`, `POST /update/back`, `POST /update/again`, `DELETE /update/aside/{id}`; `update.state` | Signed with an `OwnerBody` of kind `release` or `rollback` |
 | L86 | helper | `system.update.order`, `verify`, `install`, `back`, `again`, `state` | The helper checks the signed body itself (SEC-291). Built, with what CHANGES 520 to 524 and 656 to 659 say |
 | L87 | tables | `run_legs`, `wishes`; column `runs.until_at` | Built in migration 0036. Of a leg there is no word in the table: its checkpoint is a message of the thread, with `checkpoint` on its text block, and goes with it. A purge of something that a model had read before it takes the checkpoint along; its block keeps the flag |
-| L87 | events, tool, route | `run.leg`; `run.state` with `needs: limit`, a `reason` (`budget`, `deadline`, `no_progress`, `paused`, `mandate`) or `provider`, and `until?`; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes". There is no event `run.waits`: `run.state` says it (CHANGES 808) |
+| L87 | events, tool, route | `run.leg`; `run.state` with `needs: limit`, a `reason` (`budget`, `budget_spent` with nothing left, `budget_closed` when the amount is not why, `deadline`, `no_progress`, `paused`, `mandate`) or `provider`, and `until?`; tool `wish`; `GET /wishes` | One line for each leg; the list "Wishes". There is no event `run.waits`: `run.state` says it (CHANGES 808) |
 | L41a | manifest | `Step.trigger.kind = manual`; `Step.expects`; `Use.operation` with `POST`, `path`, `kind: query`; `System.feeds` | Rules 44 to 47 of L41's brief |
 | L41a | errors | `stale_result`, `empty_result` | Reasons of a failed occurrence |
 | L41a, L07 | toolchain | the environment `base` in `toolchain.json`; packages digest `base` | Asked about nowhere (R-336) |

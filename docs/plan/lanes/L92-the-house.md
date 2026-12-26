@@ -236,7 +236,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
    "speaks Matter, in another home app" and the way to share it. A bridge that is paired elsewhere is listed
    with its model text and the words of R-465, point 6; the process asks it nothing. A host that also announces
    AirPlay and a Thread border router is a home hub and no candidate. A device that is paired is not a
-   candidate. "Not mine" is kept by key.
+   candidate. "Do not offer again" is kept by key.
 8. **Text from the network** is cut to 64 characters, stripped of control characters and stored with the label
    `untrusted`.
 9. **A new device.** A candidate first seen later than an hour after the first pairing is offered to
@@ -347,7 +347,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     opened thing goes with its tile. Escape closes it before anything behind it. Every sheet of Rooms has a way out
     on the Mac and fits into a window 600 high. "Add a Device…" (`Desk.addDevice`) does nothing while the owner
     signs or before a house is known.
-99. **Touch.** Every word or pill that acts ("Undo", "Not mine", "No", "Make it", a pill inside a sentence) has
+99. **Touch.** Every word or pill that acts ("Undo", "Do not offer again", "Make it", a pill inside a sentence) has
     a touch area of at least 44 by 44 points and stands at least 12 points from the next thing that acts. The
     snapshot test measures both.
 

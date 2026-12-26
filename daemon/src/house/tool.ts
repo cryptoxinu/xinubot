@@ -109,7 +109,7 @@ export function houseTool(p: HouseToolParts): Tool {
     return targets;
   }
 
-  /** Whether the parts are listed first, with "Do it" (rule 24). */
+  /** Whether the parts are listed first, and done after a tap (rule 24). */
   function asksFirst(r: Reader, op: string, targets: readonly Target[], ctx: ToolContext): boolean {
     if (op !== 'act' || !ctx.attended || worksByMode(r, readRun(r, ctx.runId))) return false;
     if (targets.length > MOST_AT_ONCE) return true;
@@ -149,7 +149,7 @@ export function houseTool(p: HouseToolParts): Tool {
       return p.store().tx((t) => {
         talk.askFirst(t, at, targetsOf(t, op, args));
         return answer(
-          { asked: true, note: 'A card lists the parts. Nothing is done until the owner taps "Do it".' },
+          { asked: true, note: 'A card lists the parts. Nothing is done until the owner says so on it.' },
           labelsOf([]),
         );
       });

@@ -531,6 +531,7 @@ These rules keep what a bot sends apart from what the app asks. They come before
 | Cancel | Leaves a page that the owner opened. Nothing is done | An answer to a question of a bot |
 | Back | One step back on the same sheet; the question still waits | Leaving |
 | Decline | Refuses a suggestion; it is not made | Something that counts already |
+| Do not offer again | What was found is never suggested again, such as a device of a neighbour | An ordinary suggestion |
 | Do not go on | Leaves an act that Xinu Bot stopped, such as one at a look-alike address | An ordinary question |
 | End it | A permission that rests is over; only a new one brings it back | Work that is under way |
 | End the job, Stop | Work ends or halts; what is done stays done | Permissions |
@@ -557,7 +558,7 @@ These rules keep what a bot sends apart from what the app asks. They come before
   top, source and time, and "picked" where it is the pick.
 - **Reduce Motion, Reduce Transparency, Increase Contrast:** sections 5, 6 and 7.
 - **Targets:** 44 by 44 for a finger, 24 by 24 for a pointer. This holds for every word and every pill that
-  acts, whatever its drawn size: "Undo", "Not mine", "No", "Make it", "Check again", a pill inside a sentence. Two
+  acts, whatever its drawn size: "Undo", "Do not offer again", "Make it", "Check again", a pill inside a sentence. Two
   that stand side by side are at least 12 apart, and 20 where one of them is a plain word. A sentence with pills
   has its lines 46 apart and its pills 34 high, so the areas of two lines never meet. A row of actions is at
   least 44 high.
@@ -828,7 +829,7 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
   on `fill` with "On" or "Off" and `chevron.down` (a tap turns the routine off or on; "Held" stands there as a
   plain word), the
   sentence in 15, and "Ran today at 18:42" or "Runs tonight at 23:00" in `small` with the time in `ink` medium. A
-  habit that code has counted is offered once, at the foot, on `fillSoft`: one sentence, "No" and the soft pill
+  habit that code has counted is offered once, at the foot, on `fillSoft`: one sentence, "Do not offer again" and the soft pill
   "Make it".
 - **History:** groups by day. A row is the time in 15 `text2` with tabular figures, 42 wide, then what happened in
   15 medium and who or what did it in 13 `text2` ("You, on the iPhone", "By hand, at the door", "Evening ran"). No
@@ -837,7 +838,7 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 ### Adding
 
 - A device the server has not seen before is one card in the talk and never a notice: an icon tile of its kind, "A
-  new plug is here. Add it?", what the device calls itself as a quotation in `text2`, "Not mine" and the black pill
+  new plug is here. Add it?", what the device calls itself as a quotation in `text2`, "Do not offer again" and the black pill
   "Add".
 - **A code** is read by the camera on a screen of its own: a finder of radius 30, four corners, "Point at the code"
   and the word "Type the eleven digits". On the Mac it is typed on a plain sheet. A code and a maker's key are

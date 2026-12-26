@@ -72,7 +72,8 @@ kept whole or left out, never cut, and only after the whole text was read for se
 
 **Events.** `run.leg` `{ runId, leg, line, spentMicro, limitMicro, deadlineAt }`, the one line of progress and
 the head of its row. `run.waits` with `needs: 'limit'` and a reason
-of `budget`, `deadline`, `no_progress`, `paused` or `mandate`.
+of `budget` (something is left, too little for the next step), `budget_spent` (nothing is), `budget_closed` (the amount is
+not why), `deadline`, `no_progress`, `paused` or `mandate`. The row waits for `budget` in all three.
 
 **The answer "not yet".** `ToolResult.unsupported` carries `kind: 'not_built' | 'not_allowed' | 'needs_you' |
 'no_route'`, `what` (a fixed string from the tool's own table) and `lane?`. Tool `wish` (deferred): `list`, read.

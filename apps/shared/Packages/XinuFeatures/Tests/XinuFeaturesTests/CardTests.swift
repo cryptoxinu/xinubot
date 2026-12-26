@@ -132,6 +132,14 @@ private let makers: [String: [String]] = {
         }
       }
     }
+    func titles(_ ask: HouseAsk) -> [String] {
+      catalog.actions(samples.card(Samples.house(until: 0, ask: ask)), CardStatus())
+        .map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.askDo) == ["Not now", "Turn off"])
+    var more = Samples.askDo
+    more.set = []
+    #expect(titles(more) == ["Not now", "Do it"], "more than one thing has no word of its own")
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
     #expect(!Words.problem(NoWord()).contains("Nothing was done"))
