@@ -196,6 +196,8 @@ export async function wholeDaemon(
       free?: () => Promise<number>;
       trialMs?: number;
     };
+    /** The version of Xinu Host where no update is played. */
+    appVersion?: string;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -257,6 +259,7 @@ export async function wholeDaemon(
   const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.appVersion === undefined ? {} : { appVersion: o.appVersion }),
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
     ...(vault === undefined ? {} : { vault }),

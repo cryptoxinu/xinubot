@@ -26,7 +26,7 @@ export const TYPED: readonly string[] = Object.entries(routes).flatMap(([route, 
 const q = encodeURIComponent;
 
 /** One path of each route with every id that the installation has for it. */
-async function pathsOf(w: World): Promise<Record<string, string[]>> {
+async function knownPaths(w: World): Promise<Record<string, string[]>> {
   const { d } = w;
   const ids = (sql: string): string[] => d.rows(sql).map((r) => String(r['id']));
   const of = (sql: string, path: (id: string) => string): string[] => ids(sql).map(path);
@@ -46,11 +46,19 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
   };
 }
 
+/** A route with an id in it needs an entry above. Without one the daemon would be asked for the id `{id}`. */
+export function pathsOf(route: string, known: Readonly<Record<string, string[]>>): string[] {
+  const plain = route.slice('GET '.length);
+  const paths = known[route] ?? (plain.includes('{') ? undefined : [plain]);
+  if (paths === undefined) throw new Error(`no path for ${route}: say in said.ts where its ids are`);
+  return paths;
+}
+
 export async function whatIsSaid(w: World): Promise<Said[]> {
-  const paths = await pathsOf(w);
+  const known = await knownPaths(w);
   const said: Said[] = [];
   for (const route of TYPED.filter((x) => UNASKED[x] === undefined)) {
-    for (const path of paths[route] ?? [route.slice('GET '.length)]) {
+    for (const path of pathsOf(route, known)) {
       const body = await w.d.phone.call('GET', path);
       said.push({ route, body });
       const { events } = body;

@@ -14,6 +14,8 @@ export type Letter = 'b' | 'c' | 'd' | 'e';
 export interface World {
   t: TestContext;
   d: WholeDaemon;
+  /** The version of Xinu Host under which it runs: that of the release when it is made, a newer one when it is opened. */
+  version: string;
   web: FixtureWeb;
   /** A new conversation. Gives its id. */
   thread(bot?: string, space?: string): Promise<string>;

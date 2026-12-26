@@ -28,8 +28,11 @@ type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
 
 const nothing = (): Promise<void> => Promise.resolve();
 
-/** Starts the daemon as it ships, with every part's words for the model and a board on which its tool can write. */
-export async function world(t: TestContext, o: Options): Promise<World> {
+/**
+ * Starts the daemon as it ships under a Xinu Host of this version, with every part's words for the model and a board on
+ * which its tool can write.
+ */
+export async function world(t: TestContext, version: string, o: Options): Promise<World> {
   const web = await startFixtureWeb(t);
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
@@ -68,7 +71,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
-    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -89,7 +92,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
           : m,
   });
   made.port = d.host.port('connections');
-  return { t, d, web, sent, letGo: () => over.resolve(), ...hands(d) };
+  return { t, d, version, web, sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
 /** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
@@ -112,7 +115,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
 
 /** What the owner does with the phone. */
-function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'web' | 'sent' | 'letGo'> {
+function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'sent' | 'letGo'> {
   return {
     async thread(bot = 'primary', space = 'personal') {
       const { thread } = await d.phone.change('POST', '/threads', { bot, space });

@@ -13,7 +13,7 @@ import { CHANNEL_SHIPS, EMPTY, NEEDS_CHANNEL, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter, World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
-import { LATER, TYPED, UNASKED, whatIsSaid } from './said.ts';
+import { LATER, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -25,6 +25,9 @@ const ROOT = join(import.meta.dirname, '../../..');
 const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) => Promise<unknown>) }[] = [
   { letter: 'a', part: 'tables', does: 'ALTER TABLE shipped_parts ADD COLUMN more TEXT' },
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
+  // What was given to a bot has to stay known (R-567), and of which release it was.
+  { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
+  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
   // A task is a file and no row, so the new build itself takes it away.
   { letter: 'c', part: 'tasks', does: async (w) => w.d.phone.change('DELETE', await tripOf(w)) },
   {
@@ -40,7 +43,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
 async function installations(t: TestContext): Promise<{ version: string; packed: Buffer }[]> {
   const all = releasesIn(ROOT);
   const some = all.filter((_, i) => i < 2 || i === all.length - 1);
-  if (some.length === 0) return [{ version: 'today', packed: await makeInstallation(t, 'today') }];
+  if (some.length === 0) return [{ version: 'today', packed: await makeInstallation(t, '0.0.1') }];
   return some.map((version) => ({
     version,
     packed: readFileSync(join(ROOT, 'releases', version, INSTALLATION)),
@@ -107,6 +110,7 @@ test('kept: every release is opened by the build of today, and works there as it
       const events = new Set(said.flatMap((s) => ('event' in s ? [s.event['type']] : [])));
       for (const type of ['message.created', 'card.created', 'run.state'])
         assert.ok(events.has(type), `no event ${type}`);
+      assert.throws(() => pathsOf('GET /tasks/{bot}', {}), /no path for GET \/tasks\/\{bot\}/);
     },
   );
 

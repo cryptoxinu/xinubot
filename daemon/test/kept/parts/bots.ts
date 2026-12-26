@@ -15,20 +15,34 @@ const asksFor = (slug: string): string => `Make me the bot ${slug}, please.`;
 const HELLO = 'Are you there?';
 const GIVES = 'Have Ada compare the three offers.';
 
+/** What the owner asks for after the update, from a starter that is there then. */
+const LATE = 'scout';
+
 const OTHERS = starters().filter((s) => s !== FIRST);
 const wants: Record<string, JsonObject> = {
   ...Object.fromEntries(OTHERS.map((s) => [s, { slug: s, spaces: ['personal'], starter: s }])),
   [HAND]: { slug: HAND, spaces: ['personal'], name: 'Ada', soul: HANDS_SOUL },
 };
+const late: JsonObject = { slug: LATE, spaces: ['personal'], starter: OTHERS[0] ?? FIRST };
 const soulOf = async (w: World, slug: string): Promise<JsonObject> =>
   w.d.phone.call('GET', `/home/file?path=${encodeURIComponent(`bots/${slug}/SOUL.md`)}`);
+async function make(w: World, slug: string): Promise<void> {
+  const asked = await w.thread();
+  await w.ask(asked, asksFor(slug), 'needs_owner');
+  await w.decide(asked, 'once');
+}
+/** Which bots came from a starter, and of which release each was given what it has. */
+const givenTo = (w: World): { bot: string; version: string }[] =>
+  w.d
+    .rows('SELECT DISTINCT bot, version FROM shipped_parts ORDER BY bot, version')
+    .map((r) => ({ bot: String(r['bot']), version: String(r['version']) }));
 
 /** Bots from all starters and one by hand: each is there, knows who it is and answers in the old talk and in a new one. */
 export const bots: Part = {
   ...{ name: 'bots', letter: 'b' },
   talk: {
     ...Object.fromEntries(
-      Object.entries(wants).map(([slug, args]) => [
+      Object.entries({ ...wants, [LATE]: late }).map(([slug, args]) => [
         asksFor(slug),
         [finds('bot_admin', 'create', { ...args, reason: 'You asked for it' }), says('It is there.')],
       ]),
@@ -42,11 +56,14 @@ export const bots: Part = {
   },
   async put(w) {
     const { d } = w;
-    for (const slug of Object.keys(wants)) {
-      const asked = await w.thread();
-      await w.ask(asked, asksFor(slug), 'needs_owner');
-      await w.decide(asked, 'once');
-    }
+    for (const slug of Object.keys(wants)) await make(w, slug);
+    const given = givenTo(w);
+    // It is kept for good, so a wrong number is refused before.
+    assert.deepEqual(
+      given,
+      ['primary', ...OTHERS].sort().map((bot) => ({ bot, version: w.version })),
+    );
+    assert.notEqual(starter(CHANGED).profile.soul, CHANGED_SOUL);
     const { commit = '' } = await soulOf(w, CHANGED);
     await d.phone.change('POST', `/bots/${CHANGED}/files`, {
       ...{ path: 'SOUL.md', text: CHANGED_SOUL, baseCommit: commit },
@@ -57,9 +74,9 @@ export const bots: Part = {
       await w.ask(talks[slug], HELLO);
     }
     await w.ask(await w.thread(), GIVES);
-    return { talks };
+    return { talks, given };
   },
-  async tries(w, { talks }) {
+  async tries(w, { talks, given: were }) {
     const { bots: list } = await w.d.phone.call('GET', '/bots');
     const state = new Map((list as { slug: string; state: string }[]).map((b) => [b.slug, b.state]));
     const given = w.d.rows('SELECT bot, given FROM shipped_parts WHERE part = ?', 'SOUL.md');
@@ -77,9 +94,13 @@ export const bots: Part = {
         );
       }
     }
-    // What we gave is known for each bot from a starter, and for no other (R-567).
-    assert.deepEqual(given.map((g) => g['bot']).sort(), ['primary', ...OTHERS].sort());
-    assert.notEqual(starter(CHANGED).profile.soul, CHANGED_SOUL);
+    // What we gave is known for each bot from a starter of then, and for no other (R-567). There may be more starters now.
+    assert.deepEqual(givenTo(w), were);
+    await make(w, LATE);
+    assert.deepEqual(
+      givenTo(w).filter((g) => g.bot === LATE),
+      [{ bot: LATE, version: w.version }],
+    );
     const { tasks } = await w.d.phone.call('GET', '/tasks');
     const task = (tasks as { toBot: string; state: string }[]).find((x) => x.toBot === HAND);
     assert.equal(task?.state, 'done', 'what one bot gave to another');
