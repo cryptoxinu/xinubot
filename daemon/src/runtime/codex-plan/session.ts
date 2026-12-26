@@ -151,11 +151,8 @@ class CodexSession implements SubscriptionSession {
   async #begin(): Promise<Program> {
     const { account } = this.#o;
     const program = await Program.start(this.#p, { account, canCheck: true, signal: this.#stop.signal });
-    if (this.#stop.signal.aborted) {
-      await program.end();
-      throw new XinuError('provider_error', 'the session was closed');
-    }
     this.#program = program;
+    if (this.#stop.signal.aborted) throw new XinuError('provider_error', 'the session was closed');
     program.onStray = (method) => this.#breach(`request ${method}`);
     program.listen({
       notice: (method, params) => this.#notice(method, params),
@@ -315,9 +312,9 @@ class CodexSession implements SubscriptionSession {
       if (this.#turn !== null) this.#alive(this.#turn);
       this.#wake?.();
       this.#frames.end(null);
-      await this.#program?.end();
-      // One that is still on its way up ends itself when it is there.
+      // A late start also publishes its program. Only close owns the retryable shutdown.
       await this.#up.catch(() => undefined);
+      await this.#program?.end();
     })().catch((e: unknown) => {
       this.#closing = null;
       throw e;

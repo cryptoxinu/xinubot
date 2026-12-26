@@ -708,6 +708,31 @@ test('codex.reroute: another model than the owner’s is told as a new start, wh
   await x.session.close();
 });
 
+test('codex.close: a late program remains available for a second shutdown attempt', async () => {
+  const program = new FakeCodex({});
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let attempts = 0;
+  const start: StartProgram = async (options) => {
+    entered.resolve();
+    await resume.promise;
+    // This child completes startup even after cancellation.
+    const up = await program.start({ ...options, signal: new AbortController().signal });
+    return {
+      ...up,
+      end: () => (++attempts === 1 ? Promise.reject(new Error('late end failed')) : up.end()),
+    };
+  };
+  const { session } = lab({}, { start });
+  await entered.promise;
+  const first = session.close();
+  resume.resolve();
+  await assert.rejects(first, /late end failed/);
+  await session.close();
+  assert.equal(attempts, 2);
+  assert.equal(program.starts[0]?.isOver, true);
+});
+
 test('codex.close: closing while it starts leaves nothing running', async () => {
   const x = lab();
   await x.session.close();
