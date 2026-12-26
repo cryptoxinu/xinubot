@@ -539,9 +539,7 @@ export class Home implements HomeRepo {
    */
   owe(t: Tx, edits: readonly { edit: OutsideEdit; text: string }[]): void {
     const words = edits.flatMap(({ edit, text }) =>
-      edit.text === null
-        ? []
-        : [{ path: edit.path, written: oidOf('blob', Buffer.from(edit.text)), text }],
+      edit.text === null ? [] : [{ path: edit.path, written: oidOf('blob', Buffer.from(edit.text)), text }],
     );
     setOwedWords(t, [...owedWords(t), ...words], this.#o.clock.now());
   }

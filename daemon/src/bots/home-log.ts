@@ -49,8 +49,7 @@ export interface OwedWords {
   written: string;
   text: string;
 }
-export const owedWords = (r: Reader): OwedWords[] =>
-  JSON.parse(meta(r, 'home_words') ?? '[]') as OwedWords[];
+export const owedWords = (r: Reader): OwedWords[] => JSON.parse(meta(r, 'home_words') ?? '[]') as OwedWords[];
 export const setOwedWords = (t: Tx, words: readonly OwedWords[], now: number): void =>
   setMeta(t, 'home_words', words.length === 0 ? null : JSON.stringify(words), now);
 
