@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LossList } from '../../src/backup/loss-list.ts';
 import { read } from '../../src/vault/lost.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { cards, says, twoModels } from '../support/two-models.ts';
+import { vaultLab } from '../support/vault-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 test('lost.said: the forms that mean a lost device, and nothing that says more', () => {
@@ -106,4 +109,23 @@ test('lost.said: what somebody can open with a device is answered from its rows'
     await said('What can someone open with my MacBook'),
     /^“Work Mac” opens nothing of your vault\./,
   );
+});
+
+test('lost.printed: the page for a lost Mac names what that Mac can open, and never a value', async (t) => {
+  const list = new LossList();
+  const backup = fakeModule('backup', { wire: (h) => h.provide('lossList', list) });
+  const x = await vaultLab(t, { modules: [backup] });
+  await x.say(x.g.thread(), 'the wifi password at the cabin is quillmast7');
+  const [item] = x.items();
+  assert.ok(item);
+  const named = [
+    { step: 7, kind: 'vault', name: item.title, where: 'where you got it, or where it is used' },
+  ];
+  assert.deepEqual(list.list(), named, 'before the first Face ID the Mac opens it');
+  await x.setUp();
+  assert.deepEqual(list.list(), []);
+  await x.choose(item.id, 'always');
+  assert.deepEqual(list.list(), named);
+  await x.choose(item.id, 'ask', null);
+  assert.deepEqual(list.list(), []);
 });

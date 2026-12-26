@@ -29,7 +29,7 @@ import {
   throwAway,
   writeSettled,
 } from './items.ts';
-import { lostAnswer } from './lost.ts';
+import { lostAnswer, openHere } from './lost.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
 import {
   dropDevice,
@@ -411,6 +411,7 @@ export function vaultModule(): DaemonModule {
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
       registerTurnHandler('vault', 50, lostAnswer);
+      h.extend('lossList', (x) => x.source(() => h.store.readTx(openHere)));
       onBotRemoved((t, { slug }) => {
         if (withoutBot(t, slug, { clock: h.clock, audit: h.port('audit') })) later(0);
       });

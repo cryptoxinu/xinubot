@@ -1,3 +1,5 @@
+import type { LossItem } from '@xinu/proto';
+import { STEP } from '../backup/loss-list.ts';
 import { putNotice } from '../engine/health.ts';
 import type { FirstMessage, HandlerAnswer } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
@@ -100,6 +102,27 @@ function lostWords(r: Reader, found: readonly Device[], kind: Kind | null): stri
       : '';
   return `No other ${word} of yours is paired here, so there is nothing to remove.${last}`;
 }
+
+const WHERE: Readonly<Partial<Record<string, string>>> = {
+  login: 'the website of this login',
+  card: 'the bank of this card',
+};
+/**
+ * Whatever has a lock that this Mac opens, by its name and never its value: what is on "Always", and what a bot was given
+ * before the owner's first Face ID in the vault. Whoever has this Mac may have seen it.
+ */
+export const openHere = (r: Reader): LossItem[] =>
+  r
+    .prepare(
+      `SELECT kind, title FROM vault_items i WHERE state <> 'removed'
+         AND EXISTS (SELECT 1 FROM vault_versions v WHERE v.item_id = i.id AND v.host_wrap IS NOT NULL)
+       ORDER BY title, id`,
+    )
+    .all()
+    .map((i) => ({
+      ...{ step: STEP.vault, kind: 'vault', name: String(i['title']) },
+      where: WHERE[String(i['kind'])] ?? 'where you got it, or where it is used',
+    }));
 
 /**
  * Answers without a model, as nothing may be guessed here (R-445). It says what is so and leads to the page. It removes

@@ -17,6 +17,15 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
   // Before anything ends: with its end a run takes what was written to it.
   const mixed = new Set(runs.filter((id) => heardOwner(t, id, devices)));
   const ofRuns = JSON.stringify(runs);
+  // Those that a run has read. The runtime takes them out of what the next run is given.
+  const talks = Number(
+    t
+      .prepare(
+        `SELECT count(DISTINCT thread_id) AS n FROM messages WHERE role = 'owner' AND run_id IS NOT NULL
+           AND device_id IN (SELECT value FROM json_each(?))`,
+      )
+      .get([JSON.stringify(devices)])?.['n'],
+  );
   const waiting = (): Action[] =>
     actionsWhere(t, "run_id IN (SELECT value FROM json_each(?)) AND state IN ('proposed', 'approved')", [
       ofRuns,
@@ -54,6 +63,11 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
       ? []
       : ['Your own words were in the same work, so ask again for what you still want of it.']),
     ...(unread === 0 ? [] : [`Put aside: ${count(unread, 'message', 'messages')} that it had just written.`]),
+    ...(talks === 0
+      ? []
+      : [
+          `Left out from now on, in ${count(talks, 'talk', 'talks')}: what this device wrote, and every answer of the bot after that.`,
+        ]),
     ...(asked === 0
       ? []
       : [
