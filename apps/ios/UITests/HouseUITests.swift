@@ -88,10 +88,10 @@ final class HouseUITests: DemoCase {
     XCTAssertTrue(candle.wait(for: \.isSelected, toEqual: true, timeout: Self.patience))
   }
 
-  /// The app is at work for a second from each touch on, so it hears of the end of a press late. A tap still
+  /// The app is at work for a second as each of the two touches begins, so it hears of the whole press late. A tap still
   /// switches the lamp, and a hold still never does.
   func testAHoldNeverActsHoweverBusyTheAppIs() {
-    rooms("house", ["XINU_BUSY": "1"])
+    rooms("house", ["XINU_BUSY": "2"])
     tap("tile.Hall light")
     says("tile.Hall light", "Off")
     says("rooms.sentence", "4 things are on.")
