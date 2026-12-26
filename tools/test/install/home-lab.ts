@@ -22,7 +22,7 @@ export interface FakeMac {
   /** Whoever runs the script. */
   me: { admin: boolean; token: boolean };
   /** The account of the bot. `hidden`: only root learns it, from launchd. `unknown`: launchd does not say, not even to root. */
-  signedIn: false | 'seen' | 'hidden' | 'unknown';
+  signedIn: false | 'seen' | 'hidden' | 'unknown' | 'ran before' | 'seen by root';
   /** One of the two passwords for the right to unlock the disk is a wrong one. */
   wrongPassword?: boolean;
   /** Somebody only pressed Return when the new password was asked for. */
@@ -98,7 +98,10 @@ if (name === 'tmutil') {
   save();
 }
 if (name === 'pgrep') {
-  if (a.at(-1) === 'loginwindow') end(mac.signedIn === 'seen' && a[1] === '-u' && Number(a[2]) > 20000 ? 0 : 1);
+  if (a.at(-1) === 'loginwindow') {
+    const seen = mac.signedIn === 'seen' || (mac.signedIn === 'seen by root' && process.env.AS_ROOT);
+    end(seen && a[1] === '-u' && Number(a[2]) > 20000 ? 0 : 1);
+  }
   const known = a.includes('-x') ? [] : mac.running.filter((n) => String(n) === a.at(-1));
   end(known.length > 0 ? 0 : 1, a[0] === '-q' ? '' : '99 something');
 }
@@ -143,7 +146,10 @@ if (name === 'launchctl') {
   if (a[0] === 'print') {
     if (target === 'system/com.openssh.sshd') end(mac.ssh === 'off' ? 113 : 0);
     // Nobody but root learns this about another user.
-    if (target.startsWith('gui/')) end(!process.env.AS_ROOT || mac.signedIn === 'unknown' ? 125 : mac.signedIn ? 0 : 112);
+    if (target.startsWith('gui/')) {
+      if (!process.env.AS_ROOT || ['ran before', 'seen by root'].includes(mac.signedIn)) end(125);
+      end(mac.signedIn === 'unknown' ? 5 : mac.signedIn ? 0 : 112);
+    }
     end(known ? 0 : 113);
   }
   // What came from elsewhere than launchd runs on.

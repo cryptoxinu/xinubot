@@ -597,7 +597,10 @@ test('home-setup: --remove leaves a session of the account alone', mac, (t) => {
   // No answer is no "no".
   l.change((m) => (m.signedIn = 'unknown'));
   stops(l, ['--remove'], /launchd does not say whether a session of xinubot is there/);
-  l.change((m) => (m.signedIn = false));
+  // launchd says 125 with and without a session, and the loginwindow says which it is.
+  l.change((m) => (m.signedIn = 'seen by root'));
+  stops(l, ['--remove'], /Xinu Bot is signed in/);
+  l.change((m) => (m.signedIn = 'ran before'));
   mkdirSync(l.at(TCC, '..'), { recursive: true });
   writeFileSync(l.at(TCC), 'x', { mode: 0 });
   stops(l, ['--remove'], /Terminal may not see the whole disk yet/);

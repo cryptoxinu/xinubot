@@ -444,6 +444,12 @@ if [ -n "$remove" ]; then
   if [ -n "$number" ] && [ -z "$dry" ]; then
     # shellcheck disable=SC2016
     answer=$("$SUDO" /bin/sh -c '"$1" print "$2" >/dev/null 2>&1; echo "$?"' sh "$LAUNCHCTL" "gui/$number") || answer=
+    # Without a session it also says 125, once something ran for the user. Then its loginwindow decides, which root sees.
+    if [ "$answer" = 125 ]; then
+      answer=0
+      "$SUDO" "$PGREP" -q -u "$number" -x loginwindow || answer=$?
+      [ "$answer" -ne 1 ] || answer=112
+    fi
     ! is_there "${answer:-none}" "a session of $account" || fail "$person is signed in. Nothing was changed. Sign it out, or restart this Mac"
   fi
   # shellcheck disable=SC2016
