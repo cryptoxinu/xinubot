@@ -166,6 +166,25 @@ test('legs.boundary: a model that turns the work down in a later leg is named, w
   assert.match(x.messages(thread).at(-1)?.text ?? '', /turned this down\.$/);
 });
 
+test('legs.no_half: the last line of a checkpoint that reached its limit is cut in the middle, and is left out', async (t) => {
+  const cut = checkpoint('Two are read.').replace(/none$/, 'Is the sign Heron#La');
+  const { x } = await reading(t, 4, {
+    write: (_, s) =>
+      textOf(s).includes(ASKS_CHECKPOINT)
+        ? says('I am at it.')
+        : { events: [{ text: cut }, { stop: 'length' }] },
+  });
+  const thread = x.thread();
+  const id = await x.ask(thread, 'Read all five.');
+  assert.deepEqual([x.run(id).state, x.run(id).leg], ['succeeded', 3], errors(x));
+  const notes = x.messages(thread).flatMap((m) => (m.text.includes('## Done') ? [m.text] : []));
+  assert.equal(notes.length, 2);
+  for (const n of notes) {
+    assert.match(n, /- Two are read\./);
+    assert.doesNotMatch(n, /Heron/);
+  }
+});
+
 test('legs.boundary: when the model writes no checkpoint, code does', async (t) => {
   const { x } = await reading(t, 4, { write: () => says('I am at it.') });
   const thread = x.thread();

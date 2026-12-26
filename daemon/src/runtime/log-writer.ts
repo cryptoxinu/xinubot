@@ -235,10 +235,7 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
     );
     if (answer.kind !== 'answer') return null;
     o.answered(answer);
-    const lines = plainText(answer.output?.parts.map((x) => x.block) ?? []);
-    // The last line of an answer that reached its limit is cut in the middle.
-    const whole = answer.reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;
-    const notes = parseNotes(whole);
+    const notes = parseNotes(wholeLines(answer));
     return lineCount(notes) === 0 ? null : notes;
   } catch (e) {
     if (e instanceof LegEnded) throw e;
@@ -247,6 +244,12 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
   } finally {
     end();
   }
+}
+
+/** What an answer says, without its last line when that is cut in the middle because the answer reached its limit. */
+export function wholeLines({ output, reason }: { output: Entry | null; reason: string }): string {
+  const lines = plainText(output?.parts.map((x) => x.block) ?? []);
+  return reason === 'length' ? lines.slice(0, Math.max(0, lines.lastIndexOf('\n'))) : lines;
 }
 
 /** The signal of a run that also ends after a while. */

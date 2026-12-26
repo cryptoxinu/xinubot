@@ -31,7 +31,7 @@ import {
   withoutVolatile,
 } from './history.ts';
 import { MOST_OWNER_WORDS } from './limits.ts';
-import { aside, deadline, quietly, transcript } from './log-writer.ts';
+import { aside, deadline, quietly, transcript, wholeLines } from './log-writer.ts';
 import { EMPTY, HEADINGS, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { NOBODY, UNKNOWN, infoOf } from './native.ts';
 import { ownWords, stamp, wordsLine } from './notes.ts';
@@ -434,7 +434,7 @@ export class Checkpoints {
       );
       if (answer.kind !== 'answer') return null;
       answered(answer);
-      return parseCheckpoint(plainText(answer.output?.parts.map((x) => x.block) ?? []));
+      return parseCheckpoint(wholeLines(answer));
     } finally {
       end();
     }
