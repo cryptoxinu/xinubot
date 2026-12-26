@@ -823,5 +823,20 @@
     "path": "daemon/test/ledger/content-tables.test.ts",
     "from": "'L90a: all of it is content",
     "to": "'views: all of it is content"
+  },
+  {
+    "path": "daemon/test/documents-long/speed.test.ts",
+    "from": "wall decides, as rule 11 says. On",
+    "to": "wall decides. On"
+  },
+  {
+    "path": "daemon/src/runtime/claude-plan/session.ts",
+    "from": " The real program (measured,\n * spike/L39) sends",
+    "to": " The real program was measured: it\n * sends"
+  },
+  {
+    "path": "daemon/test/runtime/history.test.ts",
+    "from": "// -- S1, S6: how a session",
+    "to": "// -- How a session"
   }
 ]

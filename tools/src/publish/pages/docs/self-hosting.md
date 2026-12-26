@@ -4,14 +4,15 @@
 
 ## What is missing
 
-- **An installer.** Xinu Host starts only from the Applications folder and only when it is signed. The scripts that build,
+- **A release.** Xinu Host starts only from the Applications folder and only when it is signed. The scripts that build,
   sign and check it are here (`tools/src/host-app.ts`, `scripts/install-mac.sh`), but no release has been made with them, and
   nobody has followed them from start to end on a second Mac.
 - **The screen "Set up".** Some pages here speak of it. It is where you will enter the key of a model and your limits for
   spending. Without it the program has no model to ask.
 - **The way from the phone to the Mac.** The library that makes it is not in the build. Without it the phone reaches the
   Mac only over a private network that you run yourself, by its name there and with HTTPS.
-- **Updates** and a way back from a bad one.
+- **A trial of the updates.** The code that fetches a new version, checks where it was built and goes back when it does not
+  come up is here. It has only met releases made up by the tests.
 - **Most of the services** a real assistant needs. The table in the [README](../README.md) lists them.
 
 ## What you will need

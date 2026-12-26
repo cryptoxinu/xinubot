@@ -5,8 +5,8 @@
 An assistant for one person that runs on a Mac they own. A program on a Mac that stays on does the work and keeps the
 data, and an iPhone app is how you talk to it.
 
-**It is not ready to use.** There is no release and no installer, there is no screen yet to enter the key of a model, and
-other parts are missing. Do not give it real passwords or accounts.
+**It is not ready to use.** There is no release to install, there is no screen yet to enter the key of a model, and other
+parts are missing. Do not give it real passwords or accounts.
 
 <table>
   <tr>
@@ -48,6 +48,7 @@ has not been used every day by anybody.
 | Claude on your own Claude plan, through Anthropic's own agent program | In the code, tested against a stand-in. The step that adds such a sign-in is not built |
 | Approvals, rules for each bot, limits on spending | Works |
 | Web search and reading web pages | Works |
+| Reading Excel, Word, PowerPoint, PDF and CSV files, and questions about the tables in them | Works. Scans and changing such a file are not built |
 | Commands in a sandbox without network | Works |
 | Servers of the Model Context Protocol (MCP) | Works |
 | The vault for logins, cards and papers | Takes them in and seals them. Using one is not built |
@@ -59,7 +60,7 @@ has not been used every day by anybody.
 | Mail, calendar, Slack, texting | Not built |
 | A browser that the bot drives | Not built |
 | Work at set times, notices on the phone, voice | Not built |
-| Installer and updates | Not built |
+| Installer, and updates that you allow on the phone | The code is here. No release has been made with it |
 
 ## Try it
 
@@ -99,6 +100,7 @@ You also need a Mac that stays on, and an Apple developer account to sign the ap
 ## Privacy and security
 
 - Talks, memory and files lie on your Mac. There is no server of ours, and the program sends no usage data to us.
+- Once a week it asks GitHub whether there is a newer version. Nothing is installed without your consent.
 - What a model needs to answer goes to the company that runs that model. You choose which one each space may use, and you can
   keep a space on models of your own Mac.
 - What the bot reads on the web or in a document can try to give it orders. The rules that decide what it may do are

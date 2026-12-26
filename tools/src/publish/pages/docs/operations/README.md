@@ -2,7 +2,7 @@
 
 Checklists for running Xinu Bot, written for the person who owns it.
 
-**They are ahead of the program.** There is no installer and no release yet, so nobody can follow the first page today. Some
+**They are ahead of the program.** There is no release yet, so nobody can follow the first page today. Some
 of the steps, such as connecting mail, use parts that are not built. [Running your own](../self-hosting.md) says what is
 missing.
 

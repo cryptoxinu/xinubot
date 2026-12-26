@@ -98,8 +98,9 @@ it the tools of Xinu Bot. Every use of a tool passes the same rules.
 
 ## Tools
 
-These are built: files, shell commands, web search, reading web pages, memory, search in earlier talks, handing
-work to other bots, tasks that you teach, skills, questions and cards to you, servers of the Model Context Protocol, and things at home.
+These are built: files, reading documents and spreadsheets, shell commands, web search, reading web pages, memory,
+search in earlier talks, handing work to other bots, tasks that you teach, skills, questions and cards to you, servers
+of the Model Context Protocol, and things at home.
 For the home a development build brings a simulated house, and a release has none.
 
 These are not built: mail, calendar, texting, Slack, a browser, a schedule, and anything that writes to another person.

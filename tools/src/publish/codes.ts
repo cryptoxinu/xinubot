@@ -19,7 +19,7 @@ export interface Left {
 const LANE = 'L\\d{2}[a-k]?';
 /** Rulings and requirements; findings of audits, which begin with two letters; entries of the list of changes. */
 const RULE =
-  '(?:(?:R|SEC|ST|SH|BR|EV|GW|HS|LN|MC|OA|TK)-\\d{1,4}|(?:audit |round-[A-D] )N\\d{1,2}|OJ\\d{1,2}|L\\d{2}[a-k]?-A\\d{1,2}|(?:CHANGES|entry|entries) \\d{3}(?:(?:,| and| to|, and) \\d{3})*)';
+  '(?:(?:R|SEC|ST|SH|BR|EV|GW|HS|LN|MC|OA|TK)-\\d{1,4}|(?:audit |round-[A-D] )N\\d{1,2}|OJ\\d{1,2}|K\\d{2}-\\d{1,2}|L\\d{2}[a-k]?-A\\d{1,2}|(?:CHANGES|entry|entries) \\d{3}(?:(?:,| and| to|, and) \\d{3})*)';
 /** In a comment only: elsewhere `D12` and `E5` are cells of a table, or part of a message in a test. */
 const LOOSE = '(?:[DE]\\d{1,3}|[AFMNQSV]\\d{1,2})';
 const NUMBERS = '\\d+[a-z]?(?:(?:,| and| to| or|, and)? \\d+[a-z]?)*';
@@ -47,7 +47,7 @@ const LABEL = new RegExp(
   'g',
 );
 /** A comment that ends in codes, or holds nothing else. */
-const ONLY = new RegExp(`[ \\t]*// ${RULE}(?:, ${RULE})*$`, 'gm');
+const ONLY = new RegExp(`[ \\t]*// (?:${RULE}|${LOOSE})(?:, (?:${RULE}|${LOOSE}))*$`, 'gm');
 const LAST = new RegExp(`,(?: and)? ${RULE}(?:,(?: and)? (?:${RULE}|${PLACE}))*(?=$|[;.)]| \\|)`, 'gm');
 const QUOTED_TEST = /(['"])(?:ST|SEC)-(\d+)\1/g;
 

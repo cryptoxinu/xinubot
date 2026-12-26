@@ -53,6 +53,8 @@ somebody else wrote it. What is made from it carries the same labels. The model 
 - **Web pages** are fetched through one place in the daemon. It refuses private addresses, looks a name up once and uses
   that answer, and limits how much text the model can put into an address after it has read something private or foreign.
 - **MCP servers and accounts** that you connect get what the calls to them contain.
+- **GitHub** is asked once a week whether there is a newer version. A new one is checked for where it was built, and it is
+  installed only when you sign for it.
 - **The backup** goes to the folder you choose, sealed.
 
 ## Commands and add-ons
