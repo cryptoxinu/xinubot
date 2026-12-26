@@ -32,6 +32,7 @@ struct TryOutLook: Equatable {
         lines: [
           why,
           "A copy of your bots, made now, to try things with. It cannot send, buy or open anything, and nothing in it reaches your bots.",
+          "What you write in it is gone when you end it, and after 7 days at the latest.",
         ].compactMap(\.self),
         step: .make, limit: limit, offered: offered, warns: status.fault != nil)
     case .making:
