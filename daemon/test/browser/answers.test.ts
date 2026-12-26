@@ -70,7 +70,7 @@ async function lab(t: TestContext) {
     const action = { kind: 'click', ref: 'e1' };
     const c = await x.call(w, 'browser', { op: 'act', tab: mine.id, snapshotId: 's1', action });
     assert.equal(c.wait?.needs, 'approval', words(c));
-    const told = await x.answer(w, c).catch((e: unknown) => {
+    const told = await x.answer(w, c, o.class === 'lookup' ? 'task' : 'once').catch((e: unknown) => {
       // Nobody knows what came of it, so the engine has ended the run.
       assert.ok(e instanceof LeaseLost, String(e));
       return null;

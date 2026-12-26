@@ -258,7 +258,7 @@ export class Tab {
     const asked = page === undefined ? own : [page];
     if (asked.some((s) => !s.isOver)) return { is: 'waiting' };
     // A download that nobody asked for breaks off too, and so does a page that another one overtakes.
-    const isLost = asked.some((s) => s.status === null);
+    const isLost = asked.some((s) => s.status === null || LED_ON.has(s.status));
     if (isLost) return { is: page?.request.method() === 'GET' ? 'unseen' : 'lost' };
     if (asked.length > 0) return { is: 'taken' };
     if (forms.length === 0) return { is: this.#sent.length === 0 ? 'nothing' : 'asked' };

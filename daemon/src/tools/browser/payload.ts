@@ -2,7 +2,6 @@ import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct, ControlClass } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { ActResult } from '../../browser/types.ts';
-import { XinuError } from '../../errors.ts';
 import type { Risk } from '../../policy/types.ts';
 
 /** What the owner allows of one act: which control, where, and everything that would be sent with it (rule 23). */
@@ -137,7 +136,10 @@ export function answerOf({ sent }: Done, isApproved: boolean): string | null {
         `it was pressed${sent.status === undefined ? '' : `, and the other site that it went to answered ${sent.status}`}. ` +
         'What came of it is not known: take a snapshot to see what the site made of it, before you say that it is done'
       );
-    default:
+    case 'asked':
+    case 'nothing':
+    case 'taken':
+    case undefined:
       return null;
   }
 }
