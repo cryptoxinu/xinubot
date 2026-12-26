@@ -13,6 +13,7 @@ import type { Store } from '../../store/index.ts';
 import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
+import { lineOf } from './headers.ts';
 import { enteredIn } from './imap/index.ts';
 import { type MailConnector, configOf } from './index.ts';
 import type { MailBackend, Profile } from './types.ts';
@@ -29,35 +30,53 @@ interface Of {
   name: string;
   suite: string;
   backend: MailBackend['id'];
-  /** What is asked for. All of it only reads. */
+  read: Rights;
+  /** Asked for when the owner allows sending, and never before (rule 21). */
+  write: Rights;
+}
+interface Rights {
   scopes: readonly string[];
-  /** Each row: any of these says that this part may be read. */
+  /** Each row: any of these is enough. */
   enough: readonly (readonly string[])[];
 }
 const POLL_SECONDS = 60;
 
 const GOOGLE_MAIL: Of = {
   ...{ id: 'google_mail', name: 'Gmail', suite: 'google', backend: 'gmail' },
-  scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
-  enough: [
-    [
-      'https://www.googleapis.com/auth/gmail.readonly',
-      // Somebody may have allowed more at an earlier time, and Google then names that.
-      'https://www.googleapis.com/auth/gmail.modify',
-      'https://mail.google.com/',
+  read: {
+    scopes: ['https://www.googleapis.com/auth/gmail.readonly'],
+    enough: [
+      [
+        'https://www.googleapis.com/auth/gmail.readonly',
+        // Somebody may have allowed more at an earlier time, and Google then names that.
+        'https://www.googleapis.com/auth/gmail.modify',
+        'https://mail.google.com/',
+      ],
     ],
-  ],
+  },
+  // It reads, sends and changes labels, and cannot delete anything for good.
+  write: {
+    scopes: ['https://www.googleapis.com/auth/gmail.modify'],
+    enough: [['https://www.googleapis.com/auth/gmail.modify', 'https://mail.google.com/']],
+  },
 };
 const GRAPH = 'https://graph.microsoft.com/';
 const MICROSOFT_MAIL: Of = {
   ...{ id: 'microsoft_mail', name: 'Outlook mail', suite: 'microsoft', backend: 'graph' },
   // The second is for the addresses of the owner, without which they would be a stranger in their own mail.
-  scopes: [`${GRAPH}Mail.Read`, `${GRAPH}User.Read`],
-  enough: [
-    ['mail.read', 'mail.readwrite'],
-    ['user.read', 'user.readwrite'],
-  ],
+  read: {
+    scopes: [`${GRAPH}Mail.Read`, `${GRAPH}User.Read`],
+    enough: [
+      ['mail.read', 'mail.readwrite'],
+      ['user.read', 'user.readwrite'],
+    ],
+  },
+  write: {
+    scopes: [`${GRAPH}Mail.ReadWrite`, `${GRAPH}Mail.Send`, `${GRAPH}User.Read`],
+    enough: [['mail.readwrite'], ['mail.send'], ['user.read', 'user.readwrite']],
+  },
 };
+const ASKS = ['sends a mail', 'labels or archives a mail'];
 /** Microsoft names what it gave without its address, and in letters of its own choice. */
 const plainScope = (s: string): string =>
   s.toLowerCase().startsWith(GRAPH) ? s.slice(GRAPH.length).toLowerCase() : s.toLowerCase();
@@ -90,12 +109,17 @@ function partOf(p: DescriptorParts, of: Of): ConnectionDescriptor {
   return {
     ...{ id: of.id, name: of.name, suite: of.suite, signIn: 'oauth' },
     ...common(p, of.backend),
-    oauth: () => ({ scopes: [...of.scopes] }),
+    can: { reads: ['your mail'], asks: ASKS },
+    oauth: (_a, use) => ({ scopes: [...(use === 'read_write' ? of.write : of.read).scopes] }),
     async granted(_a, c, scopes, use) {
-      if (use !== 'read') return 'no';
-      if (scopes === null) return canRead(c);
+      // Whether it may send is seen only by sending, so without the words of the provider nobody says yes to that.
+      if (scopes === null) return use === 'read' ? canRead(c) : 'unknown';
       const given = scopes.map(plainScope);
-      return of.enough.every((any) => any.some((s) => given.includes(s))) ? 'yes' : 'no';
+      return (use === 'read_write' ? of.write : of.read).enough.every((any) =>
+        any.some((s) => given.includes(s)),
+      )
+        ? 'yes'
+        : 'no';
     },
   };
 }
@@ -130,8 +154,7 @@ function common(
   const backend = p.backends[id];
   return {
     ...{ group: 'mail', accountKind: 'mail', route: 'built_in' },
-    // Sending comes with L20b, and is then asked for by itself.
-    can: { reads: ['your mail'], asks: [] },
+    can: { reads: ['your mail'], asks: ['sends a mail'] },
     config: () => ({ backend: id, use: 'read', pollSeconds: POLL_SECONDS }),
     async proof(_a, c): Promise<Proof> {
       try {
@@ -159,18 +182,23 @@ function common(
         const now = findRow(t, a.id);
         if (now === null || now.state === 'removing') return;
         const config = ownIn(profile);
-        const { address, ownAddresses } = configOf(now);
-        if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses })) return;
+        const { address, ownAddresses, name } = configOf(now);
+        if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses, name: name ?? '' })) return;
         changeRow(t, p.clock, a.id, { config });
       });
     },
   };
 }
 /** The addresses of the owner in the one form in which code compares them (rule 7). */
-function ownIn({ address, own }: Profile): { address: string; ownAddresses: string[] } {
+function ownIn({ address, own, name = '' }: Profile): {
+  address: string;
+  ownAddresses: string[];
+  name: string;
+} {
   const form = (s: string): string | null => parseHandle('email', s)?.value ?? null;
   return {
     address: form(address) ?? address,
     ownAddresses: [...new Set(own.flatMap((s) => form(s) ?? []))].slice(0, 200),
+    name: lineOf(name, 200),
   };
 }

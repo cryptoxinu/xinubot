@@ -800,6 +800,69 @@ public struct ThreadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.
+public struct ThreadPlaceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var place: Place?
+  public var until: String?
+  public var pinned: Bool?
+
+  public init(clientOpId: ClientOpId, place: Place? = nil, until: String? = nil, pinned: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.place = place
+    self.until = until
+    self.pinned = pinned
+  }
+
+  public enum Place: OpenEnum {
+    case list
+    case away
+    case asleep
+    case unknown(String)
+
+    public static let known: [Self] = [.list, .away, .asleep]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "list": self = .list
+      case "away": self = .away
+      case "asleep": self = .asleep
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .list: "list"
+      case .away: "away"
+      case .asleep: "asleep"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ThreadFileQuery: Codable, Sendable, Equatable {
+  public var after: Int?
+
+  public init(after: Int? = nil) {
+    self.after = after
+  }
+}
+
+/// A talk as a Markdown file, one part after another. next: there is more, asked for with after.
+public struct ThreadFilePart: Codable, Sendable, Equatable {
+  public var name: String
+  public var text: String
+  public var next: Int?
+
+  public init(name: String, text: String, next: Int? = nil) {
+    self.name = name
+    self.text = text
+    self.next = next
+  }
+}
+
 public struct ThreadEventsQuery: Codable, Sendable, Equatable {
   public var before: Int?
   public var limit: Int?
@@ -6439,10 +6502,11 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
     case wrongCode
     case noRoom
     case noAnswer
+    case outside
     case failed
     case unknown(String)
 
-    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .failed]
+    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .outside, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -6451,6 +6515,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case "wrong_code": self = .wrongCode
       case "no_room": self = .noRoom
       case "no_answer": self = .noAnswer
+      case "outside": self = .outside
       case "failed": self = .failed
       default: self = .unknown(rawValue)
       }
@@ -6463,6 +6528,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case .wrongCode: "wrong_code"
       case .noRoom: "no_room"
       case .noAnswer: "no_answer"
+      case .outside: "outside"
       case .failed: "failed"
       case .unknown(let value): value
       }
@@ -6606,6 +6672,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/node", auth: .node, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/threads/{id}/events", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/threads/{id}/place", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/threads/{id}/file", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads/{id}/reset", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/threads/{id}/model", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/threads/{id}/messages", auth: .device, approvalKey: nil, mutation: true, transient: false),
