@@ -667,6 +667,38 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');
 });
 
+test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them and is no way to main', () => {
+  const { on, concurrency, jobs } = parsed(MAC) as {
+    on: { push: { branches: string[] }; pull_request: { types: string[]; branches?: string[] } };
+    concurrency: Record<string, string>;
+    jobs: Record<
+      string,
+      { name?: string; steps: { id?: string; run?: string; env?: Record<string, string> }[] }
+    >;
+  };
+  assert.deepEqual(on.push.branches, ['main', 'suite/**']);
+  assert.equal(on.pull_request.branches, undefined, 'every pull request is tried as before');
+  // Each branch has a line of its own, and a push ends no run of another.
+  assert.equal(concurrency['group'], 'mac-${{ github.ref }}');
+  // GitHub takes a check by its name, on whatever branch the same commit had it.
+  assert.equal(jobs['mac']?.name, "${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' || 'mac' }}");
+
+  // The push before it is no base: after a red suite, a push that changes a text alone would be green without a trial.
+  const compare = jobs['changes']?.steps.find((s) => s.id === 'compare');
+  assert.equal(
+    compare?.env?.['BASE'],
+    "${{ github.event.pull_request.base.sha || (github.ref == 'refs/heads/main' && github.event.before) || '' }}",
+  );
+  const said = (BASE: string): string =>
+    spawnSync('bash', ['-e', '-c', `(\n${compare.run ?? ''}\n) | cat`], {
+      env: cleanEnv({ BASE, GITHUB_OUTPUT: '/dev/null' }),
+      cwd: ROOT,
+      encoding: 'utf8',
+    }).stdout;
+  assert.equal(said('HEAD'), 'changed=false\n', 'a base without a difference');
+  assert.equal(said(''), 'changed=true\n', 'no base');
+});
+
 test('workflows.table: the real workflows pass', () => {
   assert.deepEqual(checkAll(ROOT), []);
 });
