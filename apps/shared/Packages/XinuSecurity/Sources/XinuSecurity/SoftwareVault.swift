@@ -11,6 +11,7 @@
     public struct State: Sendable {
       public var device: [KeyRef: P256.Signing.PrivateKey] = [:]
       public var approval: [KeyRef: P256.Signing.PrivateKey] = [:]
+      public var push: [KeyRef: P256.KeyAgreement.PrivateKey] = [:]
       public var link: [KeyRef: Data] = [:]
       public var continuity: [KeyRef: Data] = [:]
       /// What the next Face ID prompt does.
@@ -86,8 +87,19 @@
       }
     }
 
+    public func pushKey(_ ref: KeyRef) -> (any PushKey)? {
+      state.withLock { $0.push[ref] }.map(AgreementKey.init)
+    }
+
+    public func makePushKey(_ ref: KeyRef) -> any PushKey {
+      let key = P256.KeyAgreement.PrivateKey()
+      state.withLock { $0.push[ref] = key }
+      return AgreementKey(key)
+    }
+
     public func destroy(_ ref: KeyRef) {
       state.withLock {
+        $0.push[ref] = nil
         $0.device[ref] = nil
         $0.approval[ref] = nil
         $0.link[ref] = nil
@@ -99,6 +111,7 @@
       state.withLock {
         $0.device = $0.device.filter { $0.key == ref }
         $0.approval = $0.approval.filter { $0.key == ref }
+        $0.push = $0.push.filter { $0.key == ref }
         $0.link = $0.link.filter { $0.key == ref }
         $0.continuity = $0.continuity.filter { $0.key == ref }
       }

@@ -13,6 +13,7 @@ import {
   rememberAccount,
   signedBilling,
 } from '../../../src/runtime/claude-plan/billing.ts';
+import { type Did, noteRestored } from '../../../src/restore/restored.ts';
 import { openDataDir } from '../../../src/store/datadir.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
 import { signed } from '../../support/engine-start.ts';
@@ -229,4 +230,144 @@ test('billing.account_memory: the last signed-in identity round-trips through me
     'a blank organization is stored as absent, and the newer identity replaces the old',
   );
   store.close();
+});
+
+/**
+ * A store whose Personal Anthropic entry is signed at time `since`, carrying a `billing` statement, with an optional
+ * paid-use lapse recorded at `lapse`. Lets a test set the entry's signing time and the statement's own `billing.at`
+ * independently, to prove that re-signing the entry (a model choice) does not count as answering the plan question
+ * anew (LN-39).
+ */
+function storeAt(
+  t: TestContext,
+  o: {
+    billing: Json;
+    since: number;
+    lapse?: number;
+    restore?: { at: number; kind?: 'restore' | 'rollback' };
+  },
+): OpenedStore {
+  const root = mkdtempSync(join(tmpdir(), 'xinu-billing-ln39-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const redactor = new PatternRedactor();
+  const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
+  const store = quickStore({ dir: openDataDir(root), clock: systemClock, redactor, log });
+  t.after(() => store.close());
+  store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'Claude', 'ok', 0, 1, 1, 1, ?, 0)`,
+    ).run([ACCOUNT, JSON.stringify({ provider: { slug: 'anthropic' } })]);
+    const named = naming(o.billing, ACCOUNT);
+    const value: Json = {
+      slug: 'anthropic',
+      kind: 'model',
+      ...(named === undefined ? {} : { billing: named }),
+    };
+    signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value, at: o.since });
+    if (o.lapse !== undefined) lapseBilling(tx, ACCOUNT, o.lapse);
+    // Record the restore/way-back with the SAME writer the restore transaction uses (`noteRestored`), so the test
+    // leans on the real `restored_from` note the reader reads, not a hand-made row (L86).
+    if (o.restore !== undefined)
+      noteRestored(
+        tx,
+        { kind: o.restore.kind ?? 'rollback', set: 'a-set', startedAt: o.restore.at, at: o.restore.at },
+        NO_DID,
+      );
+  });
+  return withoutHost(store);
+}
+
+/** A restore's tally is not what these tests read; only its time is, through `restored_from`. */
+const NO_DID: Did = {
+  expired: 0,
+  unconfirmed: [],
+  devicesRevoked: 0,
+  draftsExpired: 0,
+  grantsSuspended: [],
+  automationsHeld: 0,
+  accountsToSignIn: [],
+};
+
+// LN-39 (fifth look): choosing a model re-signs the whole provider entry (a newer signing time) but copies the old
+// `billing` object, so `billing.at` is unchanged. Comparing `at`, not the entry's signing time, means a model choice is
+// never read as a fresh yes to the plan, so a paid-use pause it should not touch stays in force and the plan does not
+// quietly spend real dollars.
+test('billing.ln39: a model choice re-signs the entry but does not lift a paid-use pause', (t) => {
+  // Answered the plan question at 10, paid use lapsed at 20, then a model choice re-signed the entry at 30.
+  const store = storeAt(t, { billing: { plan: true, overage: false, at: 10 }, since: 30, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: false, overageEnabled: false },
+    'the pause stands: the plan question was last answered before the lapse',
+  );
+});
+
+test('billing.ln39: answering the plan question anew after the lapse lifts the pause', (t) => {
+  // The owner answered the plan question again at 40, after the lapse at 20: that, and only that, lifts it.
+  const store = storeAt(t, { billing: { plan: true, overage: false, at: 40 }, since: 40, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: true, overageEnabled: false },
+    'answering anew after the lapse brings the plan back',
+  );
+});
+
+test('billing.ln39: a legacy statement with no at still compares by the entry signing time', (t) => {
+  // Before the writer set `billing.at`, a statement had none: fall back to the entry's signing time so such a statement
+  // keeps the prior behaviour (re-signed at 30, after the lapse at 20, so it counts as answered anew).
+  const store = storeAt(t, { billing: { plan: true, overage: false }, since: 30, lapse: 20 });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: true, overageEnabled: false },
+    'with no at, the entry time is used as before',
+  );
+});
+
+// L86 (beside LN-39): a way-back (rollback) or a restore brings an older database into force. Its plan-only statement,
+// and any "paid use ended" note, are as old as the state restored, so a newer lapse is forgotten. If the reader still
+// read the old plan-only yes, one message could spend real dollars. After a restore no plan sign-in counts as plan-only
+// until the owner answers the plan question ANEW, strictly after the restore.
+test('billing.l86: a way-back to a plan-only statement is NOT plan-safe until the plan is answered anew', (t) => {
+  // The owner answered the plan question at 100; a way-back to that older state happened at 200. No fresh answer since.
+  const store = storeAt(t, {
+    billing: { plan: true, overage: false, at: 100 },
+    since: 100,
+    restore: { at: 200, kind: 'rollback' },
+  });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: false, overageEnabled: false },
+    'the restored plan-only yes predates the way-back, so the plan may not run on it',
+  );
+});
+
+test('billing.l86: answering the plan question anew after a restore brings the plan back', (t) => {
+  // A full restore at 200; then the owner answered the plan question again at 300. Only that lifts it.
+  const store = storeAt(t, {
+    billing: { plan: true, overage: false, at: 300 },
+    since: 300,
+    restore: { at: 200, kind: 'restore' },
+  });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: true, overageEnabled: false },
+    'a plan-only answer signed after the restore is plan-safe again',
+  );
+});
+
+test('billing.l86: the later of a lapse and a restore governs', (t) => {
+  // Answered at 100, paid use lapsed at 150, a fresh answer at 250 would have lifted the lapse — but a way-back at 300
+  // (after that answer) brought the older state back, so the plan-only yes must be given again after 300.
+  const store = storeAt(t, {
+    billing: { plan: true, overage: false, at: 250 },
+    since: 250,
+    lapse: 150,
+    restore: { at: 300, kind: 'rollback' },
+  });
+  assert.deepEqual(
+    signedBilling(() => store)(ACCOUNT),
+    { planOnly: false, overageEnabled: false },
+    'the way-back is the later bar; the answer at 250 is older than it',
+  );
 });

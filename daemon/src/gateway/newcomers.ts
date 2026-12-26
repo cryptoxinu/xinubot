@@ -9,7 +9,7 @@ import { CALLED, isHeld, requireTheirs, sayFirst } from './held.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { whatItDid } from './named.ts';
 import { openFirst } from './open-thread.ts';
-import { type Changing, type Deed, wayOf } from './under-question.ts';
+import { ASIDE, type Changing, type Deed, wayOf } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 /** A notice of this module: it always names its device. */
@@ -220,8 +220,9 @@ export class Newcomers {
     if (is === 'not_me') return this.#isNotTheirs(t, { cardId: card?.id, device: n.device }, c);
     this.vouches(t, n.device, c);
     if (card !== undefined) t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
-    this.#drop(t, (o) => o.code === ENROLLED && o.device.id === deviceId);
     this.#theirs(t, deviceId);
+    // Only now: with a question that is no card yet, the list of what the device did goes too.
+    this.#drop(t, (o) => o.code === ENROLLED && o.device.id === deviceId);
   }
 
   #drop(t: Tx, isOver: (n: Notice) => boolean): void {
@@ -264,6 +265,10 @@ export class Newcomers {
   }
 
   #theirs(t: Tx, id: string): void {
+    // Its keys no longer wait aside.
+    for (const { route, what } of deedsOf(t, [id]))
+      if (route === 'POST /secrets/{name}' && what.startsWith(ASIDE))
+        this.#h().optional('keptSecret')?.kept(t, what.slice(ASIDE.length));
     forgetDeeds(t, id);
     this.#vouch(t, id, this.#h().clock.now());
     this.#pass(t);
