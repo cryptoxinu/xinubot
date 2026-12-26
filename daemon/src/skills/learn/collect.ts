@@ -55,7 +55,7 @@ export const countRuns = (r: Reader, { bot, space }: Place, since: number): numb
 
 function runsOf(r: Reader, { bot, space }: Place, since: number): OneRun[] {
   const runs = r
-    .prepare(`SELECT r.id ${OWNERS} AND r.created_at >= ?3 ORDER BY r.created_at DESC, r.id DESC LIMIT ?4`)
+    .prepare(`SELECT r.id ${OWNERS} AND r.created_at >= ?3 ORDER BY r.rowid DESC LIMIT ?4`)
     .all([bot, space, since, MOST_RUNS])
     .reverse();
   const steps = r.prepare(
@@ -79,7 +79,7 @@ const ids = (refs: readonly string[]): string => refs.slice(-MOST_REFS).join(', 
 function corrected(r: Reader, all: readonly Correction[], digest: (s: string) => string): Finding[] {
   const before = r.prepare(
     `SELECT id FROM runs WHERE thread_id = ?1 AND parent_id IS NULL AND created_at < ?2 AND created_at >= ?3
-     ORDER BY created_at DESC, id DESC LIMIT 1`,
+     ORDER BY rowid DESC LIMIT 1`,
   );
   const loaded = r.prepare('SELECT skill FROM skill_loads WHERE run_id = ? ORDER BY skill');
   const bySkill = new Map<string, { runId: string; c: Correction }[]>();

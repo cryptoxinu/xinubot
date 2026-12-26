@@ -28,6 +28,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(b['created_at']) - Number(a['created_at'])":
       'only which name a lost file is shown by; a message and a card share no number',
   },
+  'daemon/src/bots/designer/asks.ts': {
+    'created_at >=': 'since a skill was loaded, which has a time alone, and a day at most',
+  },
   'daemon/src/bots/delegation/sources.ts': {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
@@ -144,6 +147,14 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/reminders.ts': {
     'ORDER BY c.id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/skills/learn/collect.ts': {
+    'r.created_at >=': 'so many weeks',
+    'created_at >=': 'at most an hour before; which one it is says the number',
+    'created_at <': 'before a correction; at worst a night has one hint less for a proposal',
+  },
+  'daemon/src/skills/learn/corrections.ts': {
+    'm.created_at >=': 'so many weeks',
+  },
   'daemon/src/tasks/teach/said.ts': {
     '> m.created_at': 'when a device was called theirs, which has no number',
     'created_at >': 'at most an hour before; which one it is says the number',
@@ -184,6 +195,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/web/notices.ts': {
     'created_at >=': 'once a day',
+  },
+  'evals/src/tasks/again.ts': {
+    'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
   'evals/src/tasks/play.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
