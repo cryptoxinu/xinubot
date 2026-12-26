@@ -233,11 +233,14 @@ test('sensitive_paths.job', ON_MAC, async (t) => {
   assert.equal(all.filter((p) => existsSync(p)).length, all.length, 'none was moved away');
 });
 
-/** Read-only looks at what this account really has: a refusal is the whole point, and nothing is printed. */
+/**
+ * Read-only looks at what this account really has: a refusal is the whole point, and nothing is printed. Its documents are
+ * not among them: with a hole in the sandbox macOS would ask the owner about them, and the home itself shows the hole.
+ */
 test('sensitive_paths.real', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const home = homedir();
-  const real = ['', '.ssh', 'Library/Keychains', 'Library/Messages', 'Library/Mail', '.zshrc', 'Documents'];
+  const real = ['', '.ssh', 'Library/Keychains', 'Library/Messages', 'Library/Mail', '.zshrc'];
   const r = await lab.run(
     [...real.map((p) => join(home, p)), '/Library/Keychains', '/private/etc/sudoers', '/Users', '/Volumes']
       .map((p, i) => `(ls '${p}' || cat '${p}' || stat -f %z '${p}/x') >/dev/null 2>&1 && echo ${i}`)

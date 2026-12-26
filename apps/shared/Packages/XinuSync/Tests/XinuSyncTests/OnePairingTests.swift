@@ -95,6 +95,7 @@ import XinuVerify
     #expect(await other.seen.map(\.path) == ["/pair/successor"])
     #expect(await other.seen.allSatisfy { $0.device.isEmpty })
     #expect(phone.identity == old)
+    #expect(pairing.waiting == 2 && pairing.unsent == 1, "what unpairing would take along")
 
     await pairing.goOnAsNewDevice()
     await pairing.answer(match: true)
@@ -110,6 +111,7 @@ import XinuVerify
     #expect(new.auditN == nil && new.knownDevices?.contains(old.deviceId) != true)
     #expect(await other.ledgers.allSatisfy(\.isEmpty))
     try await eventually("the words are kept") { workspace.kept.count == 3 }
+    #expect(await workspace.former.unsent() == 3, "unpairing would take them along")
     let words = workspace.kept.flatMap(\.blocks).compactMap {
       if case .text(let text) = $0 { text.text } else { nil }
     }

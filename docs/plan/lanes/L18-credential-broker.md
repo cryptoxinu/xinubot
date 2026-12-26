@@ -4,7 +4,7 @@
 |---|---|
 | Phase | 4 |
 | Size | L18a: M. L18b: S |
-| Needs | L18a: L17, L80a. L18b: L18a, L82a, L20b, L23 |
+| Needs | L18a: L17, L54, L80a. L18b: L18a, L82a, L20b, L23 |
 | Unblocks | L18a: L52a, L82a, L89e, L18b. L18b: L82b |
 | Branch | `lane/L18a-stage-and-fill`, `lane/L18b-codes` |
 
@@ -242,9 +242,11 @@ its line in `ACTS`; both routes need a device key, so `OPEN` gains none; `runs.o
     valid certificate; its scheme, host and port equal the account's `origin_url`; its path equals that of
     `loginUrl`. Query and fragment are not compared. A sub-domain, another port, `http`, a look-alike and a page of
     the right site that is not its sign-in page are `wrong_page`.
-17. **Into what.** The fields are in the top frame. The password field is of type password, visible, inside the
-    window, not covered, not transparent and at least 10 by 10 pixels, and there is exactly one. The form sends to
-    the same origin. The owner does not hold control. Any failure is `unsafe_page` or `no_form`.
+17. **Into what.** The fields are in the top frame. The password field is of type password, visible, inside the window,
+    not covered, not transparent and at least 10 by 10 pixels, and there is exactly one. The form sends to the same
+    origin. The owner does not hold control, unless this fill comes from the masked field of that same take (L54): then
+    this one signed fill runs, the bot and every other viewer stay stopped, and the take goes on. Any failure is
+    `unsafe_page` or `no_form`.
 18. **The first time,** an account has no `loginUrl`. Then the address is the page the tab is on, the sheet shows
     it whole, and the owner's `site_fill` signature over that address is what stores it (R-317, point 1).
 19. **Release.** `Effects.dispatch` commits the action; inside its effect the fill module asks for the value: from

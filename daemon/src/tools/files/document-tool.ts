@@ -3,8 +3,8 @@ import { XinuError } from '../../errors.ts';
 import type { Answer } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
-import { readEffect, readFacts, readOnce } from './outside.ts';
 import { type FileParts, bytes, facts } from './parts.ts';
+import { readEffect, readFacts, readOnce } from './reading.ts';
 
 /** A file on this Mac, or one of a cloud account. */
 interface Given {
@@ -63,7 +63,7 @@ export function documentTool(o: {
     operations: Object.fromEntries(
       Object.entries(o.schemas).map(([op, schema]) => [
         op,
-        { schema, effect, labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
+        { schema, effect, reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       ]),
     ),
     notYet: {

@@ -86,13 +86,13 @@ struct ForwarderTests {
     await withTaskGroup(of: Void.self) { group in
       for _ in 0..<20 {
         group.addTask {
-          await gate.pass {
-            await lock.take()
+          try? await gate.pass {
+            try? await lock.take()
             running.set(running.value + 1)
             most.set(max(most.value, running.value))
             lock.give()
             try? await Task.sleep(for: .milliseconds(5))
-            await lock.take()
+            try? await lock.take()
             running.set(running.value - 1)
             lock.give()
           }
