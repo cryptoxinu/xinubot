@@ -586,10 +586,16 @@ public actor SyncEngine {
   /// The ids whose notifications have no use any more.
   private static func handled(_ event: EventFrame) -> [String] {
     switch event.payload {
-    case .cardUpdated(let change) where change.card.state != .open: [change.card.id]
-    case .cardSeen(let change): [change.card.id]
+    case .cardUpdated(let change) where change.card.state != .open: notices(of: change.card)
+    case .cardSeen(let change): notices(of: change.card)
     default: []
     }
+  }
+
+  /// A reminder stands under its firing, as this device may have set it itself.
+  private static func notices(of card: CardRecord) -> [String] {
+    guard case .reminder(let body) = card.body else { return [card.id] }
+    return [card.id, FiringNotice.id(of: body.firingId)]
   }
 
   private func withdraw(_ ids: [String]) async {
@@ -600,7 +606,11 @@ public actor SyncEngine {
   /// here any notice can tell, so all of them go: what is unread is still in the inbox.
   private func forget(_ refs: [String]) async throws {
     let talks = try await store.talks(of: refs)
-    await withdraw(refs + talks.found)
+    var reminders: [String] = []
+    for id in refs {
+      if let card = try await store.card(id) { reminders += Self.notices(of: card) }
+    }
+    await withdraw(refs + talks.found + reminders)
     // The service of the system can stand still, and nothing else waits for it.
     if !talks.isWhole { Task { await withdraw(shownTalks()) } }
   }

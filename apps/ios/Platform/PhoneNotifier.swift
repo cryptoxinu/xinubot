@@ -63,6 +63,8 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
     case .at(let date):
       let wait = max(date.timeIntervalSinceNow, 1)
       try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
+    case .clock(let parts):
+      try await add(notice, UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
     case .region(let latitude, let longitude, let radius, let entering):
       // Otherwise the system takes the notice and it never comes.
       guard
@@ -82,6 +84,7 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
     content.title = notice.title
     content.body = notice.body
     content.categoryIdentifier = notice.category ?? ""
+    if notice.rings { content.sound = .default }
     if let url = notice.url { content.userInfo[Self.addressKey] = url.absoluteString }
     content.interruptionLevel =
       switch notice.level {
@@ -147,7 +150,8 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
         notice: request.identifier, category: content.categoryIdentifier,
         action: isTap ? NoticeReply.open : response.actionIdentifier,
         text: (response as? UNTextInputNotificationResponse)?.userText,
-        url: (push?.url ?? own).flatMap(URL.init), actionId: push?.actionId),
+        url: (push?.url ?? own).flatMap(URL.init), actionId: push?.actionId,
+        title: content.title, body: content.body),
       atMost: Self.answerLimit)
   }
 

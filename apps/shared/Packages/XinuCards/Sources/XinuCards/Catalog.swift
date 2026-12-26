@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -11,7 +12,9 @@ public struct Registration {
     case part(id: String, kind: CardKind, (CardRecord, CardStatus) -> [CardAction])
     case surface(id: String, @MainActor ([String: String], SurfaceContext) -> AnyView)
     case line(event: String, @MainActor (JSONObject) -> MessageLine?)
-    case notices(NoticeCategory, @MainActor (NoticeReply) -> Mutation?)
+    case notices(
+      NoticeCategory, @MainActor (NoticeReply) -> Mutation?,
+      atOnce: @MainActor (NoticeReply, any Notifier, Date) async -> [String]?)
     case wake(id: String, @Sendable (Workspace) async throws -> Void)
   }
 
@@ -35,7 +38,9 @@ public struct Registration {
   }
 
   public static func notices<N: NoticeKind>(_ kind: N.Type) -> Self {
-    Self(entry: .notices(N.category, { N.mutation($0) }))
+    Self(
+      entry: .notices(
+        N.category, { N.mutation($0) }, atOnce: { await N.atOnce($0, $1, now: $2) }))
   }
 
   public static func wake<W: WakeWork & SendableMetatype>(_ work: W.Type) -> Self {
@@ -90,7 +95,10 @@ public final class Catalog {
   private var surfaces: [String: @MainActor ([String: String], SurfaceContext) -> AnyView] = [:]
   private(set) var lineKinds: [String: @MainActor (JSONObject) -> MessageLine?] = [:]
   private var noticeKinds:
-    [(category: NoticeCategory, mutation: @MainActor (NoticeReply) -> Mutation?)] = []
+    [(
+      category: NoticeCategory, mutation: @MainActor (NoticeReply) -> Mutation?,
+      atOnce: @MainActor (NoticeReply, any Notifier, Date) async -> [String]?
+    )] = []
   private(set) var wakes: [String: @Sendable (Workspace) async throws -> Void] = [:]
   public private(set) var problems: [CatalogError] = []
 
@@ -120,11 +128,11 @@ public final class Catalog {
       } else {
         problems.append(.twoLines(event))
       }
-    case .notices(let category, let mutation):
+    case .notices(let category, let mutation, let atOnce):
       if noticeKinds.contains(where: { $0.category.id == category.id }) {
         problems.append(.twoCategories(category.id))
       } else {
-        noticeKinds.append((category, mutation))
+        noticeKinds.append((category, mutation, atOnce))
       }
     case .wake(let id, let work):
       if wakes[id] == nil { wakes[id] = work } else { problems.append(.twoWakes(id)) }
@@ -140,6 +148,11 @@ public final class Catalog {
       return nil
     }
     return kind.mutation(reply)
+  }
+
+  func atOnce(_ reply: NoticeReply, _ notifier: any Notifier, now: Date) async -> [String]? {
+    let kind = noticeKinds.first { $0.category.id == reply.category }
+    return await kind?.atOnce(reply, notifier, now)
   }
 
   /// A test build stops at a wrong list. The owner's build goes on without the second entry.
