@@ -170,7 +170,7 @@ test('daemon.house_maker: a pause and a key that counts no more stop every tap b
 
 test('daemon.house_maker: of a maker that has not answered for long nobody says that the key is wrong', async (t) => {
   const { d, id } = await connected(t);
-  const lost = (reason: string): void =>
+  const lost = (reason: string): void => {
     d.store.tx((x) =>
       x
         .prepare(
@@ -178,6 +178,7 @@ test('daemon.house_maker: of a maker that has not answered for long nobody says 
         )
         .run([reason, id]),
     );
+  };
   lost('server_unreachable');
   const line = 'LIFX does not answer. I ask it again by myself.';
   assert.equal(now(d).line, line);
