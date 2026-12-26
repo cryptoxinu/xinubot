@@ -21,23 +21,29 @@ const append = (...names: string[]): JsonObject => ({
 });
 
 test('online.moment: after a "later" the edit is planned anew, and never sent as it was', async (t) => {
-  const BUSY = { status: 429, body: '{}', headers: { 'retry-after': '30' } };
-  const busy = async (meanwhile: (x: Lab) => void): Promise<{ x: Lab; c: Called; waited: number }> => {
+  const busy = async (
+    seconds: number,
+    meanwhile: (x: Lab) => void,
+  ): Promise<{ x: Lab; c: Called; waited: number }> => {
+    const later = { status: 429, body: '{}', headers: { 'retry-after': String(seconds) } };
     const x = await lab(t);
     let [n, waited] = [0, 0];
     x.waits = (ms) => {
       if (n === 1 && waited === 0) meanwhile(x);
       waited += ms;
     };
-    x.sheets.instead = (r, when) => (r.method === 'POST' && when === 'before' && ++n === 1 ? BUSY : null);
+    x.sheets.instead = (r, when) => (r.method === 'POST' && when === 'before' && ++n === 1 ? later : null);
     const c = await x.edit(x.w, x.source, PIECES);
     return { x, c, waited };
   };
-  const moved = await busy((x) => x.s.insert(2, 1));
-  assert.equal(done(moved.c)['state'], 'done');
-  assert.deepEqual([moved.x.s.at('C4'), moved.x.s.at('C3'), moved.x.sent()], [12, 3, 2]);
-  assert.ok(moved.waited >= 30_000);
-  const typed = await busy((x) => x.s.type('C3', 77));
+  // Also after a wait so short that the reading before it would still be young enough.
+  for (const seconds of [30, 1]) {
+    const moved = await busy(seconds, (x) => x.s.insert(2, 1));
+    assert.equal(done(moved.c)['state'], 'done');
+    assert.deepEqual([moved.x.s.at('C4'), moved.x.s.at('C3'), moved.x.sent()], [12, 3, 2]);
+    assert.ok(moved.waited >= seconds * 1_000);
+  }
+  const typed = await busy(30, (x) => x.s.type('C3', 77));
   refusedWith(typed.c, 'conflict', /C3 held "10" and holds "77"/);
   assert.deepEqual([typed.x.s.at('C3'), typed.x.sent(), typed.x.edits()], [77, 1, []]);
 });
