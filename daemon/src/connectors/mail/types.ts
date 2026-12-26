@@ -184,6 +184,8 @@ export interface MailConfig {
   ownAddresses?: string[];
   /** As the provider writes it before the address of what the owner sends. */
   name?: string;
+  /** `accounts.binding` when these three were read. After another sign-in they may be those of somebody else. */
+  readUnder?: number;
   use: 'read';
   pollSeconds: number;
 }

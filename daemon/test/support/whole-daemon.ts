@@ -445,10 +445,12 @@ export async function wholeDaemon(
     by: ScriptedDevice,
     decision: 'once' | 'task',
   ): Promise<void> => {
-    const { actionId, epoch, expiresAt, policyVersion } = card;
+    const { actionId, epoch, expiresAt, policyVersion, earlier } = card;
     const said: ApprovalBody = {
       ...{ v: 1, kind: 'approval', actionId, digest, decision, expiresAt, epoch, policyVersion },
       ...{ deviceId: by.id, nonce: by.nonce() },
+      // The owner has seen on the card what may have gone before, and says yes despite it.
+      ...(earlier.length === 0 ? {} : { despite: earlier.map((e) => e.id) }),
     };
     if (by.approve === null) throw new Error('this device cannot approve');
     const key = by.approve;
