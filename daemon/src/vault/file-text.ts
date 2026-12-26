@@ -49,24 +49,25 @@ function inTracker(text: string): Found[] {
 }
 
 /**
- * A connector that a bot wrote for a maker: the label of its key stands above the sentence that says where the key is
- * deleted, and that is no value of it. Only a find that goes from the one to the other is left out, and each of the two is
- * read by itself. The place is the one that code gives them: no text of the file has such a line in it.
+ * A connector that a bot wrote for a maker: its part "key" says how the key is called, where it is deleted and how it is
+ * sent, and never holds it. The word "key" there gives nothing beside it away, so each of its four lines is read by itself.
+ * All the rest is read as one. Code writes the file, and only a part that stands as code writes it is taken for this one:
+ * no text of the file has a line in it that begins like that.
  */
 const CONNECTOR = /^house\/connectors\/own_[a-z0-9_]{1,28}\.json$/;
-const KEY_WORDS =
-  /\n {2}"key": \{\n {4}"label": ("(?:[^"\\\n]|\\.)*"),\n {4}"removeBy": ("(?:[^"\\\n]|\\.)*")/d;
+const KEY_PART =
+  /(?<=\n) {2}"key": \{\n {4}"label": "(?:[^"\\\n]|\\.)*",\n {4}"removeBy": "(?:[^"\\\n]|\\.)*",\n {4}"header": "(?:[^"\\\n]|\\.)*",\n {4}"value": "(?:[^"\\\n]|\\.)*"\n {2}\}/;
 function inConnector(text: string): Found[] {
-  const found = recognise(text);
-  const [, label, removeBy] = KEY_WORDS.exec(text)?.indices ?? [];
-  if (label === undefined || removeBy === undefined) return found;
-  const isIn = ([from, to]: [number, number], at: number): boolean => from <= at && at <= to;
-  const alone = [label, removeBy].flatMap(([from, to]) =>
-    recognise(text.slice(from, to)).map((f) => ({ ...f, start: from + f.start, end: from + f.end })),
-  );
-  const rest = found.filter((f) => !(isIn(label, f.start) && isIn(removeBy, f.end)));
-  const more = alone.filter((a) => !rest.some((f) => f.start < a.end && a.start < f.end));
-  return [...rest, ...more].sort((a, b) => a.start - b.start);
+  const part = KEY_PART.exec(text);
+  if (part === null) return recognise(text);
+  const [key] = part;
+  const end = part.index + key.length;
+  const rest = `${text.slice(0, part.index)}${key.replace(/[^\n]/g, ' ')}${text.slice(end)}`;
+  const lines = [...key.matchAll(/^ {4}.*$/gm)].flatMap((line) => {
+    const from = part.index + line.index;
+    return recognise(line[0]).map((f) => ({ ...f, start: from + f.start, end: from + f.end }));
+  });
+  return [...recognise(rest), ...lines].sort((a, b) => a.start - b.start);
 }
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
