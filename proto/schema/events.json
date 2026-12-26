@@ -40,7 +40,8 @@
       "properties": {
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
         "blockIndex": { "type": "integer", "minimum": 0 },
-        "text": { "type": "string" }
+        "text": { "type": "string" },
+        "restart": { "type": "boolean" }
       }
     },
     "MessageBlockDone": {

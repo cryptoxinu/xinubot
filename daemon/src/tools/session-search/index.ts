@@ -1,4 +1,5 @@
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
+import { runsOfOrder } from '../../engine/again.ts';
 import { Strangers } from '../../engine/in-question.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -260,7 +261,7 @@ function ofRound(
 ): Hit[] {
   const m = r
     .prepare(
-      `SELECT m.*, o.run_id AS run FROM messages o JOIN messages m ON m.run_id = o.run_id
+      `SELECT m.*, o.run_id AS run FROM messages o JOIN messages m ON m.run_id IN ${runsOfOrder('o.run_id')}
        WHERE o.id = $id AND m.role = coalesce($role, 'owner') AND ($role IS NOT NULL OR m.id = o.id)
          AND m.thread_id IN (SELECT value FROM json_each($list)) AND m.created_at >= $after AND ${SEEN}
        ORDER BY m.n DESC LIMIT 1`,

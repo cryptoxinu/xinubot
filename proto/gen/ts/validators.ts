@@ -26477,7 +26477,7 @@ return errors === 0;
 }
 
 const checkMessageDelta = validate639;
-const schema230 = {"type":"object","additionalProperties":false,"required":["messageId","blockIndex","text"],"properties":{"messageId":{"$ref":"#/$defs/MessageId"},"blockIndex":{"type":"integer","minimum":0,"maximum":9007199254740991},"text":{"type":"string"}}};
+const schema230 = {"type":"object","additionalProperties":false,"required":["messageId","blockIndex","text"],"properties":{"messageId":{"$ref":"#/$defs/MessageId"},"blockIndex":{"type":"integer","minimum":0,"maximum":9007199254740991},"text":{"type":"string"},"restart":{"type":"boolean"}}};
 
 function validate639(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -26492,7 +26492,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "messageId") || (key0 === "blockIndex")) || (key0 === "text"))){
+if(!((((key0 === "messageId") || (key0 === "blockIndex")) || (key0 === "text")) || (key0 === "restart"))){
 validate639.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -26548,6 +26548,19 @@ var valid0 = _errs5 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.restart !== undefined){
+const _errs7 = errors;
+if(typeof data.restart !== "boolean"){
+validate639.errors = [{instancePath:instancePath+"/restart",schemaPath:"#/properties/restart/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

@@ -8,7 +8,8 @@ import { fake } from '../../../daemon/test/support/temp-store.ts';
 import { liveLab } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
-import { LIVE, capOf, estimate, tasksLoad, traceLoad } from '../../src/live.ts';
+import { TASKS } from '../../src/tasks/manifest.ts';
+import { LIVE, capOf, estimate, tasksLoad, toldLoad, traceLoad } from '../../src/live.ts';
 
 async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
   const clock = new FakeClock();
@@ -74,6 +75,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
   const [one, ...others] = estimate(tasksLoad());
   assert.deepEqual([one?.provider, others], ['anthropic', []]);
   assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2, String(one?.dollars));
+  assert.equal(tasksLoad().cheap?.requests, Object.keys(TASKS).length, 'each answer may be looked at');
   assert.deepEqual(Object.keys(LIVE).sort(), [
     'cache-share',
     'memory',
@@ -83,7 +85,11 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'task-picks',
     'task-routes',
     'tasks',
+    'told',
   ]);
+  // The orders of L42e, and the cheap model that judges them.
+  const [told] = estimate(toldLoad());
+  assert.ok((told?.dollars ?? 9) > 0.5 && (told?.dollars ?? 9) < 5, String(told?.dollars));
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
   await Promise.resolve();
 });

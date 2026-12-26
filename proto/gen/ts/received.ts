@@ -1251,6 +1251,7 @@ export interface MessageDelta {
   messageId: MessageId;
   blockIndex: number;
   text: string;
+  restart?: boolean;
 }
 
 export interface MessageBlockDone {

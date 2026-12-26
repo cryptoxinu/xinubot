@@ -1,16 +1,42 @@
 import type { ErrorBody } from '@xinu/proto';
-import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import { LeaseLost, LegEnded, type Run, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
+import type { Clock } from '../ports.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { refOf } from '../tools/outcome.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
-import { type Answer, ask } from './answer.ts';
+import { type Answer, type Held, ask } from './answer.ts';
 import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
-import { type StoredStep, goesOn, isAnsweredByCode, marked, sameModel, unique } from './context.ts';
+import {
+  DECLINED,
+  declinedBefore,
+  declinedHere,
+  declinesOf,
+  doneSince,
+  isExcused,
+  isSameModel,
+  judge,
+  lastOrder,
+  noteDecline,
+  orderIn,
+  turnsDown,
+  wishIn,
+} from './declined.ts';
+import type { Late } from './late.ts';
+import {
+  type StoredStep,
+  type Verdict,
+  goesOn,
+  isAnsweredByCode,
+  marked,
+  sameModel,
+  unique,
+} from './context.ts';
 import { type Whole, fit, leastTokens } from './fit.ts';
 import {
   type Entry,
@@ -35,6 +61,7 @@ import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
 import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
+import { type Order, noteHarm, noteOpen, ordersTo, pointsAtHarm, wantedIn } from './harm.ts';
 import { readTo } from './input.ts';
 import { linkedInput } from './linked-input.ts';
 import { lateNote, resultsFor } from './results.ts';
@@ -69,7 +96,13 @@ export interface NativeParts extends CompactionParts {
   resolveModels: ResolveModels;
   /** Says which entry of a chain would be asked now, and what each sign-in offers. */
   control: () => ModelControl | null;
+  /** When the owner last chose the model that a run begins with; 0 when they never did. */
+  chosenAt: (r: Reader, run: Run) => number;
+  /** Takes over an answer whose judge was slower than the owner waits. */
+  late: (l: Late) => void;
 }
+/** An answer that is there is not kept from its owner for longer than this, whoever still looks at it. */
+const JUDGED_WITHIN_MS = 2_000;
 
 /** Of the size that a provider refused, what its model counts as taking from then on (rule 13). */
 const AFTER_REFUSAL = 0.75;
@@ -158,6 +191,12 @@ export class NativeRuntime implements AgentRuntime {
   readonly #windows = new Map<string, number>();
   /** Refused twice as too long: not asked again in this run. */
   readonly #refused: ModelRef[] = [];
+  /** Those that have turned the order down (R-547): not asked again in this run, through no sign-in. */
+  #declined: ModelRef[] = [];
+  /** The same of the runs before, whose order this one takes up again. */
+  #before: ModelRef[] = [];
+  /** Those that turned something else down in this talk: asked last. */
+  #touchy: ModelRef[] = [];
 
   constructor(p: NativeParts) {
     this.#p = p;
@@ -226,7 +265,18 @@ export class NativeRuntime implements AgentRuntime {
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
-    if (mine) this.#last ??= tail.step.ref;
+    [this.#before, this.#touchy] = store().readTx((r) => [
+      declinedBefore(r, ctx.run),
+      declinedHere(r, ctx.run, this.#p.chosenAt(r, ctx.run)),
+    ]);
+    if (mine) {
+      this.#last ??= tail.step.ref;
+      this.#declined = store().readTx((r) => declinesOf(r, ctx.run.id).map((d) => d.ref));
+      // The process ended between the refusal and what follows from it. An order that nobody could judge goes nowhere.
+      const { declined } = tail.step;
+      if (declined !== undefined && !(isFine(declined.verdict) && this.#mayGoOn(turn)))
+        return this.#turnedDown();
+    }
     // Whoever was to be told of it may not have been, when the process ended right after the answer.
     if (mine && tail.step.ref !== null)
       yield { type: 'answered', ref: tail.step.ref, passed: [], seen: this.#sees(turn, tail.step.ref) };
@@ -267,8 +317,15 @@ export class NativeRuntime implements AgentRuntime {
       }
       if (answer.kind === 'failed') {
         const end = yield* this.#failed(turn, step, answer);
-        if (end !== null) return end;
+        // When nobody can be asked after a refusal, the owner reads of the refusal.
+        const isAfter = this.#declined.length > 0 && !this.#hasWorked() && PASSES_ON.has(answer.error.code);
+        if (end !== null) return isAfter ? this.#turnedDown() : end;
         continue;
+      }
+      if (answer.held !== undefined) {
+        const end = yield* this.#judged(turn, answer.held, answer);
+        if (end === 'again') continue;
+        if (end !== null) return end;
       }
       const end = yield* this.#answered(turn, answer);
       if (end !== null) return end;
@@ -293,21 +350,22 @@ export class NativeRuntime implements AgentRuntime {
       const chosen = shows ? (spec.vision ?? []) : [];
       const wanted = unique([...chosen, ...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
       const passed = [...turn.broken, ...turn.small, ...this.#refused];
-      const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)));
+      const open = wanted.filter((r) => !passed.some((b) => sameModel(b, r)) && !this.#hasDeclined(r));
+      const rest = [...open.filter((r) => !this.#isTouchy(r)), ...open.filter((r) => this.#isTouchy(r))];
       // A new picture goes to a model that can see it, when there is one.
       const chain = shows ? [...rest.filter(sees), ...rest.filter((r) => !sees(r))] : rest;
       const policy = this.#policy(turn);
       const left = checked(this.#p.allowed(), chain, policy).chain;
-      const [open] = this.#open(chain, policy);
-      const at = left.findIndex((r) => open !== undefined && speaksFor(r, open));
+      const [now] = this.#open(chain, policy);
+      const at = left.findIndex((r) => now !== undefined && speaksFor(r, now));
       const first = left[at];
-      if (open === undefined || first === undefined) {
+      if (now === undefined || first === undefined) {
         if (turn.small.length > 0) return this.#tooLong(turn);
         // Nobody may see it: the request is refused with the names of the spaces, and none leaves.
         const limits = this.#limits(turn, this.#info(turn.known, null));
         return { chain, later: [], limits, sees: false };
       }
-      const info = this.#info(turn.known, open);
+      const info = this.#info(turn.known, now);
       const key = nameOf(first);
       const room = await this.#room(turn, info, !compacted.has(key));
       if (turn.ctx.signal.aborted) return done('interrupted');
@@ -322,14 +380,14 @@ export class NativeRuntime implements AgentRuntime {
       }
       const limits = this.#limits(turn, info);
       const infos = left.map((r) => this.#info(turn.known, r));
-      const same = (r: ModelRef): boolean => !shows || sees(r) === sees(open);
+      const same = (r: ModelRef): boolean => !shows || sees(r) === sees(now);
       const takes = (i: number): boolean =>
         i === at || (same(left[i] ?? first) && this.#takes(turn, infos[i] ?? info, limits.output));
       const end = left.findIndex((_, i) => i > at && !takes(i));
       const fits = left.map((_, i) => (end < 0 || i < end) && takes(i));
       return {
         ...{ chain: left.filter((_, i) => fits[i]), later: left.filter((_, i) => !fits[i]), limits },
-        sees: sees(open),
+        sees: sees(now),
       };
     }
   }
@@ -347,6 +405,7 @@ export class NativeRuntime implements AgentRuntime {
       refs.map((ref) => ({ ref, why, detail }));
     const blind = seen ? this.#here().spec.chain.filter((r) => !this.#canSee(turn, r)) : [];
     return [
+      ...all([...this.#declined, ...this.#touchy], 'declined', 'it turned the order down'),
       ...all(turn.broken, 'failed', 'its answer broke off'),
       ...all([...turn.small, ...this.#refused], 'too_long', 'the talk is too long for it'),
       ...all(blind, 'unsupported', 'it reads no pictures'),
@@ -489,6 +548,10 @@ export class NativeRuntime implements AgentRuntime {
     const { prefix, session, spec } = this.#here();
     return yield* ask(this.#p, {
       ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
+      holds: (output, reason) => {
+        const { done } = doneSince(this.#history, (c) => spec.tools.reads(c));
+        return turnsDown(output, reason, { order: wishIn(this.#history), done });
+      },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
       keep: (t) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
@@ -569,9 +632,126 @@ export class NativeRuntime implements AgentRuntime {
     const { spec } = this.#here();
     const policy = this.#policy(turn);
     const chain = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]).filter(
-      (r) => !this.#refused.some((x) => sameModel(x, r)),
+      (r) => !this.#refused.some((x) => sameModel(x, r)) && !this.#hasDeclined(r),
     );
     return checked(this.#p.allowed(), chain, policy).chain.length > 0;
+  }
+
+  // -- A model that turns the order down (R-547, point 8)
+
+  /**
+   * Null: the answer counts. `again`: the same step goes to the next model, once in a run, and that reads nothing of the
+   * refusal. An order that would hurt somebody goes to nobody else, whoever turned it down (rule 44), and neither do words
+   * that only point at such a one: nobody has to be asked what they are, and nothing new is remembered of them. The words
+   * of an answer are not kept from the owner for long: a verdict that comes later only adds the way on.
+   */
+  async *#judged(
+    turn: Turn,
+    held: Held,
+    { ref, output }: Extract<Answer, { kind: 'answer' }>,
+  ): AsyncGenerator<RuntimeEvent, Done | 'again' | null> {
+    const { ctx } = turn;
+    const { by } = held;
+    const orders = this.#p.store().readTx((r) => ordersTo(r, ctx.run, held.stepId));
+    if (!ctx.signal.aborted && pointsAtHarm(orders, lastOrder(this.#history))) {
+      this.#p.log().info('runtime.held', { run: ctx.run.id, by });
+      held.keep();
+      yield* held.shows;
+      return null;
+    }
+    const stop = new AbortController();
+    const end = (): void => stop.abort();
+    ctx.signal.addEventListener('abort', end, { once: true });
+    if (ctx.signal.aborted) end();
+    const askedAt = this.#p.clock.now();
+    const asked = this.#verdict(turn, { held, output, orders, signal: stop.signal });
+    // Nobody waits before a screen for a run that they do not watch, and a refusal of the provider has nothing to show.
+    const isWaited = by === 'words' && ctx.run.attended;
+    const verdict = isWaited ? await soon(this.#p.clock, JUDGED_WITHIN_MS, asked) : await asked;
+    ctx.signal.removeEventListener('abort', end);
+    const waitedMs = this.#p.clock.now() - askedAt;
+    this.#p.log().info('runtime.judged', { run: ctx.run.id, by, isLate: verdict === undefined, waitedMs });
+    if (ctx.signal.aborted) {
+      // Nobody has judged it, so the step reads as unanswered: the next start asks for it again, as after a crash.
+      yield { type: 'restart' };
+      return done('interrupted');
+    }
+    if (verdict === undefined || (by === 'words' ? verdict !== 'declined' : verdict === 'harm')) {
+      held.keep((t) => {
+        if (verdict === 'harm') noteHarm(t, ctx.run.id, held.stepId, this.#p.clock.now());
+        else if (verdict === undefined)
+          noteOpen(t, ctx.run.id, { judging: held.stepId, by, at: this.#p.clock.now() });
+      });
+      yield* held.shows;
+      if (verdict === undefined) this.#p.late({ runId: ctx.run.id, held, ref, verdict: asked, stop: end });
+      return null;
+    }
+    held.drop(verdict, (t) => {
+      noteDecline(t, ctx.run.id, { declined: by, ref, at: this.#p.clock.now() });
+    });
+    this.#declined.push(ref);
+    this.#p.log().info('runtime.declined', { run: ctx.run.id, by, model: ref.model, verdict });
+    yield { type: 'restart' };
+    return isFine(verdict) && this.#mayGoOn(turn) ? 'again' : this.#turnedDown();
+  }
+  async #verdict(
+    turn: Turn,
+    {
+      held,
+      output,
+      orders,
+      signal,
+    }: { held: Held; output: Entry | null; orders: readonly Order[]; signal: AbortSignal },
+  ): Promise<Verdict | null> {
+    const { run, budget } = turn.ctx;
+    const wanted = wantedIn(orders, orderIn(this.#history));
+    const answer =
+      held.by === 'provider' || output === null ? null : plainText(output.parts.map((p) => p.block));
+    try {
+      if (held.by === 'words') {
+        const since = doneSince(this.#history, () => true).calls;
+        const calls = (await this.#p.contexts.calls(run.id)).filter((c) => since.has(c.stored.callId));
+        if (this.#p.store().readTx((r) => isExcused(r, run.id, calls))) return 'missing';
+      }
+      const chain = (await this.#background(turn))?.chain ?? [];
+      return await judge(this.#p, {
+        ...{ runId: run.id, stepId: held.stepId, chain, policy: this.#policy(turn), wanted, answer, signal },
+        budget: {
+          reserve: (q) => budget.reserve(q),
+          ratio: (p, m) => budget.ratio(p, m),
+          // It can come when the run has ended, and what was asked is paid all the same.
+          settle: (id, usage) => budget.quiet().settle(id, usage),
+        },
+      });
+    } catch (e) {
+      // Whoever could not judge it changes nothing: the answer is there.
+      this.#p.log().error('runtime.judge', e, { run: run.id });
+      return null;
+    }
+  }
+  #isTouchy(r: ModelRef): boolean {
+    return this.#touchy.some((d) => isSameModel(d, r));
+  }
+  #hasDeclined(r: ModelRef): boolean {
+    return [...this.#before, ...this.#declined].some((d) => isSameModel(d, r));
+  }
+  /** Whether another model has answered in this run since. */
+  #hasWorked(): boolean {
+    return this.#last !== null && !this.#hasDeclined(this.#last);
+  }
+  /** It goes on once, and only when somebody can be asked now. */
+  #mayGoOn(turn: Turn): boolean {
+    if (this.#declined.length !== 1) return false;
+    const policy = this.#policy(turn);
+    const rest = this.#here().spec.chain.filter((r) => !this.#hasDeclined(r));
+    const { chain } = checked(this.#p.allowed(), rest, policy);
+    const choices = this.#p.control()?.choices(chain, policy);
+    return choices === undefined ? chain.length > 0 : choices.some((c) => c.skipped === undefined);
+  }
+  #turnedDown(): Done {
+    const refs = this.#declined.map((r) => ({ ...r }));
+    const message = 'the order was turned down';
+    return failed({ code: 'provider_error', message, retryable: false, details: { reason: DECLINED, refs } });
   }
 
   /** Runs the calls of an answer, or ends the turn. Null: there is something more to ask. */
@@ -687,6 +867,16 @@ export class NativeRuntime implements AgentRuntime {
     if (s.estimate <= 0) return;
     this.#ratios.set(modelKey(ref), Math.min(RATIO.most, Math.max(RATIO.least, s.reported / s.estimate)));
   }
+}
+
+/** Another model may do the order: somebody has judged it, and it hurts nobody. */
+const isFine = (v: Verdict | null): boolean => v !== null && v !== 'harm';
+/** What `work` gives, or undefined when it takes longer than this. It goes on. */
+function soon<T>(clock: Clock, ms: number, work: Promise<T>): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const timer = clock.setTimer(ms, () => resolve(undefined));
+    work.then(resolve, reject).finally(() => timer.cancel());
+  });
 }
 
 const modelKey = (r: Pick<ModelRef, 'provider' | 'model'>): string => `${r.provider}/${r.model}`;
