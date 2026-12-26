@@ -155,7 +155,8 @@
         id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
         state: .enrolled,
         lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
-        hostInstalled: false, presence: .offline)
+        approvalKeyId: approvalKey(of: id), hostInstalled: besideHost.contains(id),
+        presence: .offline)
     }
 
     /// The pages about the Mac. Nil for every other path.

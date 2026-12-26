@@ -395,6 +395,12 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
    Without a key the sheet offers no way to sign, only the notice to those that can; the half minute between two is kept
    in the app and again by the daemon. A signed decision that has not left goes with its card; one that is on its way is
    refused by the daemon with the name of the first.
+9. The right to approve (rules 5 to 7). A renewal is believed from two sides: the offer is signed with the device key that
+   the daemon knows, and the app takes the new approval key only when the pinned daemon names its id in `GET /devices`.
+   Try to get another key in between, to let a code live on after the app closed, and to bring a Mac to a daemon that
+   only knows the way to it: without the proof of the earlier secret nothing is sent there. The app says `hostInstalled`
+   of itself, so it is no defence against a changed app, only against an owner who does not know what the two together
+   mean.
 
 ## Defaults for open points
 | Point | Default |
