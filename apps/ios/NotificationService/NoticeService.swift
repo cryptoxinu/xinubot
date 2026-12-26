@@ -8,6 +8,9 @@ final class NoticeService: UNNotificationServiceExtension {
     _ request: UNNotificationRequest,
     withContentHandler deliver: @escaping (UNNotificationContent) -> Void
   ) {
+    // This phone may have set the same one by itself, for the case that nothing comes. It has come.
+    UNUserNotificationCenter.current().removePendingNotificationRequests(
+      withIdentifiers: [request.identifier])
     let reader = PushReader(
       identities: KeychainIdentityStore(
         service: PhoneKeychain.service, group: PhoneKeychain.shared),

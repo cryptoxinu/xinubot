@@ -1,3 +1,5 @@
+import { putNotice } from '../../engine/health.ts';
+import { onQuestion } from '../../gateway/asked.ts';
 import { onNoticeAction } from '../../gateway/mount.ts';
 import type { NoticeAct } from '../../gateway/ports.ts';
 import type { Host } from '../../host.ts';
@@ -5,9 +7,10 @@ import { registerFacts } from '../../policy/index.ts';
 import { XinuError } from '../../errors.ts';
 import { fire } from '../../scheduler/occurrences.ts';
 import { readStored } from '../../scheduler/rows.ts';
+import type { Asked } from '../../scheduler/versions.ts';
 import { whyNotNow } from '../../scheduler/view.ts';
 import { NONE } from '../labels.ts';
-import { SCHEDULE, type ScheduleParts, scheduleTool } from './index.ts';
+import { type FormKept, REMINDER_FORM, SCHEDULE, type ScheduleParts, YES, scheduleTool } from './index.ts';
 import {
   AUTOMATION_MISSED,
   AUTOMATION_REPLACED,
@@ -17,6 +20,7 @@ import {
   REMINDER_UNASKED,
   type Replaced,
   behind,
+  tellMade,
 } from './notices.ts';
 
 /** In `wire` of the scheduler: the tool, and what the buttons of its notices do. */
@@ -25,6 +29,13 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
   registerFacts(SCHEDULE, '*', []);
 
   const undo: NoticeAct = (t, card, action, c) => {
+    if (action === 'other') {
+      const words = p.words();
+      if (words === null)
+        throw new XinuError('unsupported', 'nothing here does this now', { reason: 'not_ready' });
+      words.other(t, card.id, c.deviceId);
+      return 'final';
+    }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
     const id = behind(t, card.id);
     if (id === null) throw new XinuError('conflict', 'this is too old to be taken back');
@@ -48,6 +59,22 @@ export function wireSchedule(h: Host, p: ScheduleParts): void {
     ...[AUTOMATION_STOPPED, AUTOMATION_REPLACED, AUTOMATION_STARTED],
   ])
     onNoticeAction(code, undo, { alsoSettled: true });
+
+  onQuestion(REMINDER_FORM, (t, _, { answer, kept }, c) => {
+    const { a, asked, runId, threadId } = kept as unknown as FormKept;
+    const ctx = { runId, threadId };
+    if (answer !== YES) {
+      const text = 'Nothing was set. Say when it should come.';
+      putNotice(t, { code: 'reminder_not_set', text, ...ctx, labels: asked.labels });
+      return;
+    }
+    if (a.trigger.kind === 'once' && a.trigger.at <= p.clock.now())
+      throw new XinuError('conflict', 'that time is over by now', { reason: 'too_late' });
+    // The tap is the owner's word for it.
+    const from: Asked = { ...asked, provenance: 'user', deviceId: c.deviceId };
+    tellMade(t, p.clock, p.reminders.put(t, a, from, { by: 'free' }), { ctx, labels: asked.labels });
+    p.pulse();
+  });
 
   // The version that the owner allowed, at another time than they said: this tap is their word for that.
   onNoticeAction(AUTOMATION_MISSED, (t, card, action) => {
