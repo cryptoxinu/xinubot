@@ -170,7 +170,7 @@ export async function lookAround(o: {
     ['advisories', async () => (await o.faults()).map((f) => ({ kind: 'fault', ...f }))],
     ['sigstore', () => roots(ask, have.roots)],
     ['node', () => node(ask, have.node, now)],
-    ['machines', () => machines(ask, have, now)],
+    ['machines', () => machines(ask, have)],
     ...pinned('program', have.programs),
     ...pinned('action', have.actions),
     ...pinned('swift', have.swift),
