@@ -28,14 +28,15 @@ const WORD_ONLY: Readonly<Record<string, string>> = { 'release-mac.yml': 'offer'
 
 /**
  * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
- * `upload` write the build provenance of what they signed, `publish` lays the image at a draft of the release, and `offer`
- * makes that draft the release which every Mac is offered.
+ * `upload` write the build provenance of what they signed, `publish` lays the image at a draft of the release, `offer`
+ * makes that draft the release which every Mac is offered, and `write` keeps the one issue about the upkeep.
  */
 const MAY_WRITE: readonly string[] = [
   'release-mac.yml/host_app',
   'release-mac.yml/publish',
   'release-mac.yml/offer',
   'testflight.yml/upload',
+  'upkeep.yml/write',
 ];
 /** The jobs that keep secrets and private data out of the public repository. They must stay whole. */
 const HISTORY_JOBS: Readonly<Record<string, string>> = { 'ci.yml': 'history', 'pushed.yml': 'pushed' };
@@ -80,6 +81,14 @@ function schedulesAllowed(schedule: unknown, jobs: Map_): boolean {
     weekly.every((c) => probed.includes(`github.event.schedule == '${c}'`))
   );
 }
+
+/** The look at what ages runs on one day of each month. */
+const isMonthly = (schedule: unknown): boolean =>
+  /^\d+ \d+ \d+ \* \*$/.test(
+    list(schedule)
+      .map((s) => text(map(s)['cron']))
+      .join('; '),
+  );
 
 /** Whether every image in this part of a workflow is named by its digest. */
 function imagesPinned(value: unknown): boolean {
@@ -228,8 +237,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
   const on = triggers(doc['on']);
   for (const t of Object.keys(on)) if (!TRIGGERS.includes(t)) add('forbidden-trigger', t);
   if (Object.keys(on).length === 0) add('forbidden-trigger', 'none is named');
-  if ('schedule' in on && (name !== 'evals.yml' || !schedulesAllowed(on['schedule'], jobs)))
-    add('schedule-not-allowed');
+  const isInTime =
+    name === 'upkeep.yml'
+      ? isMonthly(on['schedule'])
+      : name === 'evals.yml' && schedulesAllowed(on['schedule'], jobs);
+  if ('schedule' in on && !isInTime) add('schedule-not-allowed');
   if (JSON.stringify(doc['permissions']) !== JSON.stringify({ contents: 'read' }))
     add('permissions-not-read-only');
   for (const part of [doc, ...Object.values(jobs).map(map)]) {

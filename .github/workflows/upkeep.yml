@@ -1,0 +1,52 @@
+name: upkeep
+
+# Once a month it compares what Xinu Bot stands on with what is out, and keeps one issue about it (L95, rules 39 to 41).
+on:
+  schedule:
+    - cron: '20 5 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upkeep
+
+jobs:
+  # It reads pages from outside, so it may write nothing.
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      found: ${{ steps.look.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: look
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/src/upkeep/look.ts >> "$GITHUB_OUTPUT"
+
+  # It installs nothing, and takes only names, versions and days.
+  write:
+    needs: look
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FOUND: ${{ needs.look.outputs.found }}
+        run: node tools/src/upkeep/write.ts

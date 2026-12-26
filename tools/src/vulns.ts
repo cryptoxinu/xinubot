@@ -96,7 +96,7 @@ export function checkRelay(
 }
 
 /** Its list, from GitHub. A run there has a token, since many machines share one address and its limit. */
-async function relaysAdvisories(): Promise<string> {
+export async function relaysAdvisories(): Promise<string> {
   const token = process.env['GITHUB_TOKEN'] ?? '';
   const answer = await fetch(
     'https://api.github.com/repos/n0-computer/iroh/security-advisories?state=published&per_page=100',

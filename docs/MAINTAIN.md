@@ -211,7 +211,8 @@ data: repair the build. `pnpm kept try <version>` does the same at your desk.
 
 ## After a year away
 
-Do these before anything new, and each as a change of its own.
+Do these before anything new, and each as a change of its own. The issue "Upkeep" at GitHub has most of the list, written anew
+each month by `.github/workflows/upkeep.yml`. GitHub stops monthly runs after 60 days without a change: start it by hand under "Actions" then.
 
 1. `pnpm release state` says what is out, and whether something is half done.
 2. Set up again with `CONTRIBUTING.md` and run `pnpm check`. What is red now has aged by itself.

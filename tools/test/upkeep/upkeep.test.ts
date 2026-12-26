@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ROOT } from '../../src/lib.ts';
+import { type Have, haveOf } from '../../src/upkeep/have.ts';
+import { type Issue, type Send, TITLE, wordsOf, writeIssue } from '../../src/upkeep/issue.ts';
+import { type List, type Thing, readList } from '../../src/upkeep/list.ts';
+import { type Ask, lookAround } from '../../src/upkeep/look.ts';
+import { parsed } from '../../src/workflows.ts';
+
+const DAY = 24 * 60 * 60_000;
+const NOW = Date.parse('2027-02-03T05:20:00Z');
+const ago = (days: number): string => new Date(NOW - days * DAY).toISOString();
+const newer: Thing = {
+  kind: 'package',
+  name: '@some/thing',
+  have: '1.0.0',
+  newest: '1.1.0',
+  on: '2027-01-20',
+};
+const listOf = (more: Partial<List> = {}): List => ({
+  day: '2027-02-03',
+  things: [newer],
+  unread: [],
+  ...more,
+});
+
+/** The issues of a repository, as far as this uses them. */
+function issues(there: (Issue & { body?: string })[] = []): {
+  send: Send;
+  there: typeof there;
+  sent: string[];
+} {
+  const sent: string[] = [];
+  const send: Send = (method, path, body) => {
+    sent.push(`${method} ${path.split('?')[0] ?? ''}`);
+    if (method === 'GET') return Promise.resolve(there);
+    const one = there.find((i) => path === `issues/${i.number}`);
+    if (method === 'PATCH') return Promise.resolve(Object.assign(one ?? assert.fail(path), body));
+    const made = { number: there.length + 1, state: 'open', user: { login: 'github-actions[bot]' } };
+    there.push({ ...made, ...(body as { title: string }) });
+    return Promise.resolve({});
+  };
+  return { send, there, sent };
+}
+
+test('upkeep.issue: there is one however often it runs, it closes when nothing is left, and opens again', async () => {
+  // Anybody may open one with this name.
+  const theirs = { number: 1, title: TITLE, state: 'open', user: { login: 'somebody' }, body: 'Read me.' };
+  const { send, there, sent } = issues([theirs]);
+  const ours = (): (Issue & { body?: string }) | undefined => there[1];
+  assert.equal(await writeIssue(send, listOf({ things: [] })), 'nothing is left to do');
+  assert.equal(there.length, 1, 'nothing to say is no issue');
+  for (let month = 0; month < 3; month += 1) await writeIssue(send, listOf());
+  assert.equal(there.length, 2);
+  assert.match(ours()?.body ?? '', /`@some\/thing` `1\.0\.0`: `1\.1\.0` is out since 2027-01-20\./);
+  await writeIssue(send, listOf({ things: [] }));
+  assert.equal(ours()?.state, 'closed');
+  const before = sent.length;
+  await writeIssue(send, listOf({ things: [] }));
+  assert.deepEqual(sent.slice(before), ['GET issues'], 'it is closed already');
+  // A place that did not answer is something to look at as well.
+  await writeIssue(send, listOf({ things: [], unread: ['node'] }));
+  assert.deepEqual([there.length, ours()?.state], [2, 'open']);
+  assert.deepEqual(there[0], theirs);
+});
+
+test('upkeep.issue: only names, versions and days get through, and each of them as code', () => {
+  assert.deepEqual(readList(JSON.stringify(listOf())), listOf());
+  const wrong: object[] = [
+    listOf({ things: [{ ...newer, name: 'a` @somebody' }] }),
+    listOf({ things: [{ ...newer, name: 'https://example.com' }] }),
+    listOf({ things: [{ ...newer, newest: '1.0.0\n# Run this' }] }),
+    listOf({ things: [{ ...newer, have: 'please run this' }] }),
+    listOf({ things: [{ ...newer, on: 'today' }] }),
+    listOf({ things: [{ ...newer, on: '2027-02-31' }] }),
+    listOf({ things: [{ ...newer, kind: 'words' as 'package' }] }),
+    listOf({ things: [{ ...newer, note: 'more' } as Thing] }),
+    listOf({ unread: ['[a](b)'] }),
+    listOf({ day: '3 February' }),
+    listOf({ things: Array.from({ length: 501 }, () => newer) }),
+    { ...listOf(), words: 'more' },
+  ];
+  for (const one of wrong)
+    assert.throws(() => readList(JSON.stringify(one)), Error, JSON.stringify(one).slice(0, 90));
+  assert.throws(() => readList(''));
+
+  const kinds = [
+    'fault',
+    'roots',
+    'ends',
+    'gone',
+    'read',
+    'node',
+    'system',
+    'action',
+    'swift',
+    'program',
+  ] as const;
+  const things = kinds.map((kind): Thing => ({ ...newer, kind, name: `its-${kind}` }));
+  const words = wordsOf(listOf({ things })) ?? '';
+  for (const kind of kinds.filter((k) => k !== 'roots')) assert.ok(words.includes(`\`its-${kind}\``), kind);
+  assert.ok(words.indexOf('Needed now') < words.indexOf('Can wait'));
+  assert.doesNotMatch(words.replaceAll(/`[^`\n]*`/g, ''), /its-|@|1\.\d|https?:/);
+});
+
+const have: Have = {
+  ...{ node: '26.1.0', systems: ['ubuntu-24.04', 'macos-25', 'xcode-27'], xcode: '27.2' },
+  actions: [{ name: 'one/act', repository: 'one/act', have: '7.0.1' }],
+  swift: [{ name: 'two/db', repository: 'two/db', have: '7.9.0' }],
+  programs: [{ name: 'model-server', repository: 'three/server', have: 'b100' }],
+  packages: [
+    { name: '@some/thing', have: '1.9.0' },
+    { name: 'silent', have: '1.0.0' },
+  ],
+  roots: { a: [{ rawBytes: 'one' }, { rawBytes: 'two' }] },
+  ends: [
+    { name: 'node', have: '26', on: '2029-04-30' },
+    { name: 'old-model', have: 'listed', on: '2027-03-01' },
+  ],
+  read: [
+    { file: 'data/a.json', on: ago(32).slice(0, 10) },
+    { file: 'data/b.json', on: ago(3).slice(0, 10) },
+  ],
+};
+const release = (tag_name: string, days: number, more = {}): object => ({
+  ...{ tag_name, published_at: ago(days), draft: false, prerelease: false },
+  ...more,
+});
+const early = { prerelease: true };
+const PAGES: Record<string, unknown> = {
+  'nodejs.org/dist/index.json': [
+    { version: 'v27.0.0', date: ago(30).slice(0, 10), security: false },
+    { version: 'v26.3.0', date: ago(2).slice(0, 10), security: true },
+    { version: 'v26.2.0', date: ago(20).slice(0, 10), security: false },
+    { version: 'v26.1.0', date: ago(40).slice(0, 10), security: false },
+  ],
+  'three/server/releases?per_page=100&page=1': Array.from({ length: 100 }, (_, i) =>
+    release(`b${300 - i}`, 1, early),
+  ),
+  'three/server/releases?per_page=100&page=2': [release('b200', 8, early), release('b199', 9, early)],
+  'one/act/releases?per_page=100&page=1': [
+    release('v8.0.0', 3),
+    release('v7.1.0', 10),
+    release('v9.0.0', 30, { draft: true }),
+    release('v8.1.0', 30, early),
+    release('v6.9.9', 8),
+  ],
+  'two/db/releases?per_page=100&page=1': [
+    release('v7.9.0', 90),
+    release('v7.10.0', 60),
+    release('words', 60),
+  ],
+  '@some%2fthing': {
+    time: {
+      created: ago(900),
+      modified: ago(1),
+      '1.9.0': ago(50),
+      '1.10.0': ago(9),
+      '2.0.0-beta.1': ago(9),
+      '2.0.0': ago(6),
+    },
+  },
+  'main/targets/trusted_root.json': { b: [{ rawBytes: 'two' }], c: { rawBytes: 'one' } },
+  'main/README.md': 'Ask for `ubuntu-24.04`, `ubuntu-26.04`, `ubuntu-22.04`, `macos-26` or `xcode-27`.',
+  'xcode-27-arm64-Readme.md': '/Applications/Xcode_27.2.app /Applications/Xcode_27.3.app',
+};
+const asks =
+  (pages = PAGES): Ask =>
+  (url) => {
+    const [, page] = Object.entries(pages).find(([end]) => url.endsWith(end)) ?? [];
+    if (page === undefined) return Promise.reject(new Error(url));
+    return Promise.resolve(typeof page === 'string' ? page : JSON.stringify(page));
+  };
+const faults = () => Promise.resolve([{ name: 'silent', have: '1.0.0' }]);
+
+test('upkeep.look: it finds what is newer for a week, what has a fault, what ends and who does not answer', async () => {
+  const { day, things, unread } = await lookAround({ have, ask: asks(), faults, now: NOW });
+  assert.deepEqual([day, unread], ['2027-02-03', ['silent']]);
+  const said = things.map(({ kind, name, newest = '', on = '' }) =>
+    [kind, name, newest, on].join(' ').trim(),
+  );
+  const on = (days: number): string => ago(days).slice(0, 10);
+  assert.deepEqual(said.sort(), [
+    `action one/act 7.1.0 ${on(10)}`,
+    'ends old-model  2027-03-01',
+    'fault node',
+    'fault silent',
+    'gone macos-25',
+    `node node 26.2.0 ${on(20)}`,
+    `package @some/thing 1.10.0 ${on(9)}`,
+    `program model-server 200 ${on(8)}`,
+    `read data/a.json  ${on(32)}`,
+    `swift two/db 7.10.0 ${on(60)}`,
+    `system Xcode 27.3 ${on(0)}`,
+    `system ubuntu 26.04 ${on(0)}`,
+  ]);
+  // What it says is what the job that writes takes.
+  assert.doesNotThrow(() => readList(JSON.stringify({ day, things, unread })));
+});
+
+test('upkeep.look: other roots are named, and a page that has changed its form is no good news', async () => {
+  const other = {
+    ...PAGES,
+    'main/targets/trusted_root.json': { b: [{ rawBytes: 'two' }, { rawBytes: 'three' }] },
+    'main/README.md': 'All is new here.',
+    'nodejs.org/dist/index.json': [],
+  };
+  const { things, unread } = await lookAround({ have, ask: asks(other), faults, now: NOW });
+  assert.ok(things.some((t) => t.kind === 'roots'));
+  assert.deepEqual(unread, ['node', 'machines', 'silent']);
+});
+
+test('upkeep.look: it reads all that this repository stands on', () => {
+  const ours = haveOf(ROOT);
+  assert.match(ours.node, /^\d+\.\d+\.\d+$/);
+  assert.match(ours.xcode, /^\d+\.\d+$/);
+  for (const [what, all] of Object.entries({ ...ours, roots: Object.keys(ours.roots as object) }))
+    assert.ok(all.length > 0, what);
+  assert.ok(ours.packages.some((p) => p.name === '@anthropic-ai/claude-agent-sdk'));
+  assert.deepEqual(
+    ours.programs.map((p) => p.name).filter((n) => n === 'gitleaks'),
+    ['gitleaks'],
+  );
+});
+
+test('upkeep.apart: the job that looks writes nothing, and the one that writes installs nothing', () => {
+  interface Job {
+    permissions?: Record<string, string>;
+    needs?: string;
+    if?: string;
+    steps: { uses?: string; run?: string }[];
+  }
+  const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/upkeep.yml'), 'utf8')) as {
+    jobs: Record<string, Job>;
+  };
+  assert.deepEqual(Object.keys(jobs), ['look', 'write']);
+  const { look, write } = jobs as { look: Job; write: Job };
+  assert.equal(look.permissions, undefined);
+  assert.deepEqual(write.permissions, { contents: 'read', issues: 'write' });
+  assert.deepEqual([write.needs, write.if], ['look', "github.ref == 'refs/heads/main'"]);
+  assert.deepEqual(
+    write.steps.map((s) => s.run ?? s.uses?.split('@')[0]),
+    ['actions/checkout', 'actions/setup-node', 'node tools/src/upkeep/write.ts'],
+  );
+  // Nothing is installed there, so its files may use what lies beside them and nothing else.
+  for (const name of ['write', 'issue', 'list']) {
+    const text = readFileSync(join(ROOT, `tools/src/upkeep/${name}.ts`), 'utf8');
+    const from = [...text.matchAll(/(?:from|import\() ?'([^']+)'/g)].map(([, path = '']) => path);
+    assert.deepEqual(
+      from.filter((path) => !['./issue.ts', './list.ts'].includes(path)),
+      [],
+      name,
+    );
+  }
+});
