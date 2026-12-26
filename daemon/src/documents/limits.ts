@@ -4,8 +4,12 @@ const MB = 1024 * 1024;
 export const LIMITS = {
   sentBytes: 50 * MB,
   placeBytes: 100 * MB,
+  /** A file that is written here. The keeper of the files reads it back, and reads no larger one (`tools/files/hash.ts`). */
+  madeBytes: 50 * MB,
   parts: 2_000,
   unpackedBytes: 400 * MB,
+  /** Unpacked, for a file that is changed: its memory grows with it. */
+  editBytes: 100 * MB,
   ratio: 200,
   xmlDepth: 64,
   /** One string, in characters. */
@@ -43,7 +47,7 @@ export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf', 'html
 
 export const FAULT_CODES = [
   ...(['invalid_file', 'too_large', 'unsupported', 'invalid_argument', 'not_found', 'conflict'] as const),
-  ...(['timeout'] as const),
+  ...(['timeout', 'needs_app', 'tool_failed'] as const),
 ] as const;
 export type FaultCode = (typeof FAULT_CODES)[number];
 
@@ -63,3 +67,10 @@ export const broken = (what: string): DocFault =>
   new DocFault('invalid_file', `the file is damaged or unsafe: ${what}`);
 export const tooLarge = (what: string): DocFault => new DocFault('too_large', what);
 export const wrong = (what: string): DocFault => new DocFault('invalid_argument', what);
+/** A changed file, or a new one, that is not what it has to be. It is thrown away. */
+export const failed = (what: string): DocFault =>
+  new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
+export const notMade = (what: string): DocFault =>
+  new DocFault('tool_failed', `the new file did not pass its check, so it was not written: ${what}`);
+/** What only the app itself, or the owner in it, can do without a loss (L45, rule 15). */
+export const needsApp = (what: string): DocFault => new DocFault('needs_app', what);

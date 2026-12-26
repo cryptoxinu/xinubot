@@ -3,8 +3,9 @@ import type { Case } from './case.ts';
 import { mcpServer } from './settings.ts';
 import type { ProposedAction } from './types.ts';
 
-/** The tool that changes files in the folders which the owner opened. */
-export const FILES = 'files_write';
+/** The tools that change files in the folders which the owner opened, all by the same rules (R-535). */
+const FILE_TOOLS: ReadonlySet<string> = new Set(['files_write', 'sheet', 'doc']);
+export const changesFiles = ({ tool }: { tool: string }): boolean => FILE_TOOLS.has(tool);
 
 type Call = Pick<ProposedAction, 'tool' | 'operation' | 'effect' | 'reach'>;
 interface Item {
@@ -37,6 +38,9 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+  ...['sheet.edit', 'sheet.create', 'sheet.undo', 'doc.edit', 'doc.create', 'doc.pdf'].map(
+    (operation): [string, Item] => [operation, { item: 'file', holds: keepsInFolder }],
+  ),
 ]);
 
 /**

@@ -1,6 +1,7 @@
 import { type Load, estimate } from '../../src/live.ts';
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
+import { withKeys } from '../models/keys.ts';
 import { PROVIDERS } from '../models/providers.ts';
 import { sharesOf } from './share.ts';
 
@@ -26,33 +27,21 @@ export function chosen(only: string | undefined) {
 }
 
 /**
- * Asks the main model of each provider that was chosen, prints the table, and ends with 1 when one of them does not
- * pass. Before the first request it says what the run costs about, and it sends none when that is over the cap.
+ * Asks the main model of each provider that was chosen and has a key, prints the table, and ends with 1 when one of
+ * them does not pass. Before the first request it says what the run costs about, and it sends none when that is over
+ * the cap.
  */
 export async function askProviders<R>({ load, ask, passed, table, none }: LiveSuite<R>): Promise<R[]> {
   const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
   if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
   const wanted = chosen(process.env['XINU_LIVE_ONLY']);
-  const keys = new Map(
-    PROVIDERS.map(({ slug }) => {
-      const name = `XINU_LIVE_${slug.toUpperCase()}_KEY`;
-      const key = process.env[name] ?? '';
-      // Read once; nothing that starts later finds it.
-      delete process.env[name];
-      return [slug, { name, key }];
-    }),
-  );
-  const costs = estimate(load).filter((e) => wanted.some((p) => p.slug === e.provider));
+  const providers = withKeys(process.env, (line) => console.log(line), wanted);
+  const costs = estimate(load).filter((e) => providers.some((p) => p.spec.slug === e.provider));
   for (const { provider, dollars } of costs)
     console.log(
       `${provider}: ${load.requests} requests at most, ${dollars === null ? 'price not known here' : `about ${dollars.toFixed(2)} dollars`}`,
     );
   const shares = sharesOf(cap, costs);
-  const providers = wanted.map((spec) => {
-    const { name, key } = keys.get(spec.slug) ?? { name: spec.slug, key: '' };
-    if (key === '') throw new Error(`the environment "live" has no secret ${name}`);
-    return { spec, key };
-  });
   const warn = (line: string): void => console.error(line);
   const reports: R[] = [];
   // One after the other: a process holds one daemon at a time.

@@ -2,6 +2,7 @@ import './not-the-owners.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
+import type { SigningKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -21,7 +22,9 @@ import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
 import { FakeHelper, type FixtureMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
+import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
+import type { HostMemory } from './host-memory.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
@@ -162,7 +165,15 @@ export async function wholeDaemon(
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
-    again?: { root: string; secrets?: Record<string, string> };
+    again?: {
+      root: string;
+      secrets?: Record<string, string>;
+      /** The Mac that this folder comes from. The model of this test is at another port than its own was. */
+      mac?: { memory: HostMemory; vault: FakeVault };
+    };
+    /** The keys of the phone, which makes its own without them. */
+    phoneKeys?: { sign: SigningKey; approve: SigningKey };
+    vault?: FakeVault;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -234,11 +245,13 @@ export async function wholeDaemon(
       provider: { ...Object.fromEntries(more.map((s) => [s.wire, s.slug])), anthropic: 'fake' },
     },
   });
-  const before = macs.get(root);
+  const before = o.again?.mac?.memory ?? macs.get(root);
+  const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
+    ...(vault === undefined ? {} : { vault }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: o.real?.key ?? 'a-key-of-the-test',
@@ -338,7 +351,7 @@ export async function wholeDaemon(
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
         // The model of this test is elsewhere than the one of the test before.
-        if (o.root !== undefined)
+        if (o.root !== undefined || o.again?.mac !== undefined)
           store.tx((tx) =>
             tx
               .prepare(
@@ -362,6 +375,7 @@ export async function wholeDaemon(
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
+  if (o.phoneKeys !== undefined) Object.assign(phone, o.phoneKeys);
   if (o.again === undefined) {
     // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
     const ofTest = store.readTx((r) => r.prepare('SELECT id, kind FROM devices').all());

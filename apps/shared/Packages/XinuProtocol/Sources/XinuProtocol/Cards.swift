@@ -876,27 +876,16 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var text: String
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
+  public var opens: NoticePlace?
   public var chips: [VaultChip]?
-  public var opens: NoticeOpens?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, chips: [VaultChip]? = nil, opens: NoticeOpens? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
-    self.chips = chips
     self.opens = opens
-  }
-}
-
-/// What `open` of a notice opens, written by code and never by a model: `lost_device`, with the device where it is known, or `vault_turn_on`. An app that does not know a place opens nothing and says so.
-public struct NoticeOpens: Codable, Sendable, Equatable {
-  public var place: String
-  public var id: String?
-
-  public init(place: String, id: String? = nil) {
-    self.place = place
-    self.id = id
+    self.chips = chips
   }
 }
 
@@ -916,6 +905,46 @@ public struct SecretFormCard: Codable, Sendable, Equatable {
     self.bot = bot
     self.outside = outside
     self.saved = saved
+  }
+}
+
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b).
+public struct NoticePlace: Codable, Sendable, Equatable {
+  public var place: Place
+  public var id: String?
+  public var values: JSONObject?
+
+  public init(place: Place, id: String? = nil, values: JSONObject? = nil) {
+    self.place = place
+    self.id = id
+    self.values = values
+  }
+
+  public enum Place: OpenEnum {
+    case connectionSheet
+    case lostDevice
+    case vaultTurnOn
+    case unknown(String)
+
+    public static let known: [Self] = [.connectionSheet, .lostDevice, .vaultTurnOn]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "connection_sheet": self = .connectionSheet
+      case "lost_device": self = .lostDevice
+      case "vault_turn_on": self = .vaultTurnOn
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .connectionSheet: "connection_sheet"
+      case .lostDevice: "lost_device"
+      case .vaultTurnOn: "vault_turn_on"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

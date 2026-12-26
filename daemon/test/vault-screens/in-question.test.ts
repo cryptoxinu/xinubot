@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { NOT_ME, cardOf, isTheirs, letIn } from '../support/newcomers.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { type StoredItem, type VaultLab, vaultLab } from '../support/vault-lab.ts';
 
 const [OWN, THEIRS, LATER] = ['Trout77!x', 'Salmon88!y', 'Heron99!z'];
@@ -99,6 +99,31 @@ test('question.undo: undoing a later password of the owner never brings one of t
   const { messageId } = await x.say(thread, login(LATER));
   await x.phone.change('POST', `/vault/items/${only(x).id}/put-back`, { messageId });
   assert.deepEqual([only(x).version, only(x).versions, password(x)], [1, [1, 2], OWN]);
+});
+
+test('question.alone: with the own password put back the one of that device holds as if it had come alone, and no bot uses it unasked', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const thread = x.g.thread();
+  const { messageId } = await x.say(thread, login(OWN));
+  const { id } = only(x);
+  await x.choose(id, 'always');
+  const mac = await letIn(x, x.phone, 'mac');
+  const { messageId: its } = await x.say(thread, login(THEIRS), mac);
+  await x.phone.change('POST', `/vault/items/${id}/put-back`, { messageId });
+  assert.equal(x.text(messageId), login(OWN));
+  assert.match(x.text(its), /\[vault: /);
+  assert.deepEqual([only(x).id, only(x).version, only(x).versions], [id, 2, [2]]);
+  assert.equal((await x.open(id))['password'], THEIRS);
+  // "Always" was for the password that is gone, and Xinu Host hears so.
+  assert.equal(x.g.rows('SELECT choice FROM vault_items')[0]?.['choice'], 'ask');
+  await x.g.clock.advance(3000);
+  await until('Xinu Host has it', () => x.mac.vault.chosen.get(id)?.choice === 'ask');
+  assert.equal(x.mac.vault.chosen.get(id)?.isGone, undefined);
+  assert.equal(x.g.rows('SELECT host_wrap FROM vault_versions')[0]?.['host_wrap'], null);
+  // It is one item now that came from the device alone, and such a one the owner looks at.
+  await x.phone.answer(cardOf(x, mac), NOT_ME);
+  assert.deepEqual(only(x).versions, [2]);
 });
 
 const lastLine = (x: VaultLab): string =>

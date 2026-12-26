@@ -21,7 +21,14 @@ const STYLES =
   '<w:style w:styleId="berschrift2"><w:name w:val="heading 2"/></w:style></w:styles>';
 
 export function makeWord(
-  o: { body: string; footnotes?: string; header?: string; comments?: string; parts?: Part[] },
+  o: {
+    body: string;
+    footnotes?: string;
+    header?: string;
+    comments?: string;
+    settings?: string;
+    parts?: Part[];
+  },
   faults: ZipFaults = {},
 ): Buffer {
   const root = (tag: string, inner: string): string =>
@@ -30,6 +37,7 @@ export function makeWord(
     ['footnotes', 'footnotes', 'footnotes', o.footnotes],
     ['header1', 'header', 'hdr', o.header],
     ['comments', 'comments', 'comments', o.comments],
+    ['settings', 'settings', 'settings', o.settings],
   ];
   const there = more.filter(([, , , inner]) => inner !== undefined);
   return writeZip(

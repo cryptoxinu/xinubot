@@ -10,6 +10,7 @@ import type {
 import { systemClock } from '../../src/clock.ts';
 import { HelperClient } from '../../src/helper/client.ts';
 import type { HostAnswers } from '../../src/helper/ports.ts';
+import type { DaemonModule } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { vaultModule } from '../../src/vault/module.ts';
@@ -54,19 +55,17 @@ export interface VaultLab extends Paired, VaultOwner {
   shown(): Promise<MessageRecord[]>;
 }
 
-/** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
-export async function vaultLab(
+interface VaultPartsOptions {
+  isCopy?: boolean;
+  /** Who reads what code could not decide. Without it the build has nobody. */
+  reader?: FakeReader;
+}
+
+/** The vault, and Xinu Host as the test plays it. */
+export async function vaultParts(
   t: TestContext,
-  {
-    isCopy = false,
-    reader,
-    ...o
-  }: GatewayOptions & {
-    isCopy?: boolean;
-    /** Who reads what code could not decide. Without it the build has nobody. */
-    reader?: FakeReader;
-  } = {},
-): Promise<VaultLab> {
+  { isCopy = false, reader }: VaultPartsOptions = {},
+): Promise<{ mac: FakeHelper; lines: string[]; modules: DaemonModule[]; serve: () => void }> {
   const mac = new FakeHelper({ fixtures: {} });
   const lines: string[] = [];
   const log = createLogger({
@@ -93,8 +92,20 @@ export async function vaultLab(
     },
   });
   const vault = vaultModule({ isCopy, ...(reader === undefined ? {} : { reader: () => reader }) });
-  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vault] });
-  client.serve();
+  return { mac, lines, modules: [helper, vault], serve: () => client.serve() };
+}
+
+/** A gateway with the vault behind it, a paired phone, and Xinu Host as the test plays it. */
+export async function vaultLab(
+  t: TestContext,
+  { isCopy, reader, ...o }: GatewayOptions & VaultPartsOptions = {},
+): Promise<VaultLab> {
+  const { mac, lines, modules, serve } = await vaultParts(t, {
+    ...(isCopy === undefined ? {} : { isCopy }),
+    ...(reader === undefined ? {} : { reader }),
+  });
+  const p = await paired(t, { ...o, modules: [...(o.modules ?? []), ...modules] });
+  serve();
   const { g } = p;
   const its = vaultOwner(p.phone, mac.vault);
   const { owner } = its;

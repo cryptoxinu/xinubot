@@ -78,11 +78,11 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = ?,
-            needs_snapshot = 0
+            paused = ifnull(?, paused), needs_snapshot = 0
           """,
         arguments: [
           snapshot.seq, snapshot.stateSeq, snapshot.ledgerN, snapshot.epoch,
-          snapshot.nextExpectedAt.value, try encoded(snapshot.inbox),
+          snapshot.nextExpectedAt.value, try encoded(snapshot.inbox), snapshot.paused,
         ])
     }
   }

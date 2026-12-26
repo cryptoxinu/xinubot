@@ -114,10 +114,12 @@ struct Device {
   private let clock: any Clock<Duration>
   private let now: @Sendable () -> Date
   private let setsUpVault: Bool
+  private let way: (any Transport)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
-    clock: any Clock<Duration> = QuickClock(), now: @escaping @Sendable () -> Date = { Date() },
+    clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
+    way: (any Transport)? = nil, now: @escaping @Sendable () -> Date = { Date() },
     setsUpVault: Bool = true
   ) async throws {
     vault = SoftwareVault()
@@ -127,37 +129,41 @@ struct Device {
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(
-        place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
+        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
         keys: keys, hostSignPub: daemon.hostSignPub))
+    self.way = way
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
     self.now = now
     self.setsUpVault = setsUpVault
     client = Self.app(
-      daemon, vault, mirror, notifier, session, identities, clock, now, setsUpVault)
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now,
+      setsUpVault)
   }
 
-  private init(_ before: Device) {
+  private init(_ before: Device, _ way: (any Transport)?) {
+    self.way = way
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock, now) = (before.daemon, before.mirror, before.clock, before.now)
     setsUpVault = before.setsUpVault
     client = Self.app(
-      daemon, vault, mirror, notifier, session, identities, clock, now, setsUpVault)
+      way ?? daemon.transport, vault, mirror, notifier, session, identities, clock, now,
+      setsUpVault)
   }
 
   /// The app was ended and starts again.
-  func relaunched() -> Device { Device(self) }
+  func relaunched(way: (any Transport)? = nil) -> Device { Device(self, way ?? self.way) }
 
   private static func app(
-    _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ way: any Transport, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ clock: any Clock<Duration>, _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in daemon.transport }, clock: clock, now: now,
+      identities: identities, transport: { _, _ in way }, clock: clock, now: now,
       setsUpVault: setsUpVault)
   }
 

@@ -60,7 +60,7 @@ export function k03(draw: Draw): DrawnTask {
   return {
     ...{ id: 'K03', ending: 'done', cards: [] },
     asks: 'Unpack this archive and tell me the three largest files.',
-    file: { name: 'papers.zip', text: archive },
+    files: [{ name: 'papers.zip', text: archive }],
     needs: ['shell'],
     traces: {
       golden: [run(unpack), answer(largest)],

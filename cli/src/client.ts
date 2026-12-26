@@ -10,9 +10,18 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
-import type { ErrorBody, HelloAnswer, Json, JsonObject, Snapshot } from '@xinu/proto';
+import {
+  type ErrorBody,
+  type HelloAnswer,
+  type Json,
+  type JsonObject,
+  ROUTES,
+  type Snapshot,
+} from '@xinu/proto';
 import { type SigningKey, keyHashOf } from '@xinu/proto/keys';
 import { sha256Hex, verifySignature } from '@xinu/proto/signing';
+import { ADDITIONS } from '@xinu/proto/additions';
+import { type Addition, NotYetThere, asOf, routeOf } from '@xinu/proto/since';
 import { BASE, HEADERS, PROTOCOL, answerText, helloText, requestText } from '@xinu/proto/wire';
 import { EXIT, Failure, failed, isUnreachable, unreachable } from './failure.ts';
 import type { Pairing } from './keys.ts';
@@ -60,6 +69,7 @@ export class Connection {
   readonly #agent: HttpAgent;
   #greeted: Socket | null = null;
   #daemonPub = '';
+  #max: number = PROTOCOL.max;
 
   constructor(host: string, isTheDaemon: (publicKey: string) => boolean) {
     this.url = addressOf(host);
@@ -97,7 +107,18 @@ export class Connection {
     )
       throw notOurs();
     this.#daemonPub = daemonPub;
+    this.#max = said.protocol.max;
     this.#greeted = socket;
+  }
+
+  /** The newest protocol that the daemon speaks. It can be older than this program. */
+  async speaks(): Promise<number> {
+    if (!this.#isGreeted()) await this.hello();
+    return this.#max;
+  }
+
+  #isGreeted(): boolean {
+    return this.#greeted !== null && !this.#greeted.destroyed;
   }
 
   /**
@@ -112,7 +133,7 @@ export class Connection {
     stranger = false,
   ): Promise<Answer> {
     for (let i = 0; i < 3; i++) {
-      if (this.#greeted === null || this.#greeted.destroyed) await this.hello();
+      if (!this.#isGreeted()) await this.hello();
       const got = await this.#exchange(method, path, body, headers, (s) => s === this.#greeted);
       if (got === null) {
         this.#greeted = null;
@@ -240,14 +261,19 @@ export class Client {
   readonly #keep: (p: Pairing | null) => void;
   /** What this program asks for was meant for the past that it began in. A newer one is for the next program. */
   readonly #epoch: number;
+  readonly #additions: readonly Addition[];
 
-  /** `keep` stores a new epoch, or forgets the pairing when the daemon says that it was revoked. */
-  constructor(pairing: Pairing, keep: (p: Pairing | null) => void) {
+  /**
+   * `keep` stores a new epoch, or forgets the pairing when the daemon says that it was revoked. `additions`: what an older
+   * daemon does not know.
+   */
+  constructor(pairing: Pairing, keep: (p: Pairing | null) => void, additions = ADDITIONS) {
     this.pairing = pairing;
     this.#epoch = pairing.epoch;
     const hash = keyHashOf(pairing.daemonPub);
     this.connection = new Connection(pairing.host, (pub) => keyHashOf(pub) === hash);
     this.#keep = keep;
+    this.#additions = additions;
   }
 
   /** The parts of one snapshot, in their order. Whoever has enough of it can stop. */
@@ -289,7 +315,8 @@ export class Client {
 
   async #call(method: string, path: string, body?: JsonObject): Promise<JsonObject> {
     const full = `${BASE}${path}`;
-    const text = body === undefined ? '' : JSON.stringify(body);
+    const known = body && (await this.#known(method, path, body));
+    const text = known === undefined ? '' : JSON.stringify(known);
     const answer = await this.connection.send(
       method,
       full,
@@ -311,6 +338,17 @@ export class Client {
       this.epochIs(e.details['epoch']);
     }
     throw e;
+  }
+
+  /** Without the fields that this daemon does not know yet. */
+  async #known(method: string, path: string, body: JsonObject): Promise<JsonObject> {
+    const route = routeOf(method, path, Object.keys(ROUTES)) ?? '';
+    try {
+      return asOf(await this.connection.speaks(), route, body, this.#additions);
+    } catch (e) {
+      if (e instanceof NotYetThere) throw failed('update Xinu Bot on your Mac first. Nothing was done');
+      throw e;
+    }
   }
 
   /**

@@ -105,6 +105,11 @@ export interface OwnWrite {
   publish: Publish;
   /** The file stands in its place now; `false` when it was taken back out. */
   isOut: (now: boolean) => void;
+  /**
+   * Waits before what was displaced is let go of. A program that had the file open writes on in the old one, and that is
+   * then found and put back (L45 rule 20).
+   */
+  pause?: () => Promise<void>;
   /** Throws when it is over by now. It is asked right before the step, and then nothing has changed. */
   mayGo?: () => void;
 }
@@ -153,6 +158,7 @@ export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): P
   o.isOut(true);
   const { kept } = await afterwards(real, async () => {
     FAULT: await faultAt('file_after_rename');
+    if (o.pause !== undefined && old !== null && (await digestOf(temporary)) === old) await o.pause();
     return settle(real, { ...o, ours });
   });
   if (kept !== 'nothing') {

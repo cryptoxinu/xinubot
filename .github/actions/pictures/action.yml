@@ -1,0 +1,38 @@
+name: Pictures
+description: Sorts the pictures that the tests of this job took and keeps them for three days
+inputs:
+  part:
+    description: What this job is called among the parts, such as shared-mac or phone-1/3
+    required: true
+  results:
+    description: A result bundle whose screens are wanted too
+    default: ''
+runs:
+  using: composite
+  steps:
+    # Nothing here makes a job red. The tests have judged the pictures already, and to take them again costs a Mac an hour.
+    # What went wrong is said beside the run, and the job `pictures` names a part that did not come.
+    - id: sort
+      shell: bash
+      env:
+        PART: ${{ inputs.part }}
+        RESULTS: ${{ inputs.results }}
+      run: |
+        part="${PART//\//-of-}"
+        echo "part=$part" >> "$GITHUB_OUTPUT"
+        screens="$RUNNER_TEMP/screens"
+        if [ -n "$RESULTS" ]; then
+          xcrun xcresulttool export attachments --path "$RESULTS" --output-path "$screens" > /dev/null ||
+            echo "::warning::the screens of $part could not be taken out of $RESULTS"
+        fi
+        node tools/src/pictures.ts gather "$RUNNER_TEMP/pictures" "$screens" "$RUNNER_TEMP/sorted" "$part" ||
+          echo "::warning::the pictures of $part could not be sorted"
+    - continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: pictures-${{ steps.sort.outputs.part }}
+        path: ${{ runner.temp }}/sorted
+        # A job that is started again has the same name.
+        overwrite: true
+        retention-days: 3
+        if-no-files-found: warn

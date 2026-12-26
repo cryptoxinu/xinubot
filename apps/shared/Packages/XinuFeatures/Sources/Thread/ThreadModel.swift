@@ -45,6 +45,8 @@ public final class ThreadModel {
   /// Files that are being read and copied. The message waits for them.
   private var attaching = 0
 
+  /// The card that the owner opened. It is here however much was said after it.
+  @ObservationIgnored private let card: CardId?
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
@@ -52,8 +54,11 @@ public final class ThreadModel {
   @ObservationIgnored private var isTakingOver = false
   @ObservationIgnored private var seen: Set<CardId> = []
 
-  public init(_ id: ThreadId, workspace: Workspace, catalog: Catalog? = nil) {
+  public init(
+    _ id: ThreadId, workspace: Workspace, card: CardId? = nil, catalog: Catalog? = nil
+  ) {
     self.id = id
+    self.card = card
     self.workspace = workspace
     self.catalog = catalog ?? Catalog([])
     readComposer = { try await workspace.store.composer(id) }
@@ -94,7 +99,7 @@ public final class ThreadModel {
 
   private func follow(_ limit: Int) async {
     let contents = workspace.store.observeThread(
-      id, limit: limit, notes: catalog.lineEvents, cache: cache)
+      id, limit: limit, card: card, notes: catalog.lineEvents, cache: cache)
     for await content in contents {
       take(content)
       shownLimit = limit

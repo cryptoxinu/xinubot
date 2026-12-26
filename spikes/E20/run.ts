@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Case } from './fixtures.ts';
+import type { Case } from '../../daemon/test/fixtures/workbooks/edits.ts';
 
 const work = process.env['E20_WORK']!;
 const fixtures = join(work, 'fixtures');

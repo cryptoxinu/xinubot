@@ -621,7 +621,7 @@ export const allHeld = (r: Reader): Source[] =>
 
 /**
  * The owner said that what stood there is no secret (rule 13). Its version goes, and the item with its last one; a value
- * that was given in another place as well stays for that place.
+ * that was given in another place as well stays for that place, and so does one that was only offered beside it (R-529).
  */
 export function putBack(
   t: Tx,
@@ -648,15 +648,15 @@ export function putBack(
     else t.prepare('DELETE FROM vault_versions WHERE item_id = ? AND version = ?').run([item, version]);
   }
   const kind = its['kind'] as Kind;
-  const last = t
+  const own = t
     .prepare(
       // Never one that a device gave which the owner is asked about, nor one that is only offered.
       `SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND held_by IS NULL
          AND offered IS NOT 1`,
     )
     .get([item, Number(its['version'])])?.['n'];
-  const left = typeof last === 'number';
-  if (left) inForce(t, item, last);
+  const last = typeof own === 'number' ? own : aloneNow(t, item);
+  if (last !== null) inForce(t, item, last);
   else drop(t, item);
   t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([o.clock.now(), item]);
   o.audit.append(t, { kind: 'vault', body: { item, kind, by: o.by ?? 'owner', what: 'put_back', version } });
@@ -664,6 +664,33 @@ export function putBack(
   if (shown === null) t.append({ type: 'vault.removed', payload: { item, why: 'put_back' } });
   else
     t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
+}
+
+/**
+ * With the owner's own value gone nothing is left that one beside it could replace, so the newest of those holds, as if it
+ * had come alone. Else it would go with the item, and its message would have a stand-in for words that are nowhere. One of
+ * a device that the owner is still asked about comes last. "Always" was said for the value that is gone, so the item is at
+ * "Ask me", also at Xinu Host as soon as that is told.
+ */
+function aloneNow(t: Tx, item: string): number | null {
+  const newest = t
+    .prepare(
+      `SELECT version FROM vault_versions WHERE item_id = ?
+       ORDER BY held_by IS NOT NULL, offered IS 1, version DESC LIMIT 1`,
+    )
+    .get([item])?.['version'];
+  if (typeof newest !== 'number') return null;
+  t.prepare('UPDATE vault_versions SET offered = NULL, held_by = NULL WHERE item_id = ? AND version = ?').run(
+    [item, newest],
+  );
+  t.prepare(
+    `UPDATE vault_items SET choice = 'ask', choice_body = NULL, choice_key_id = NULL, choice_signature = NULL,
+       choice_count = choice_count + 1, choice_state = 'closing' WHERE id = ? AND choice = 'always'`,
+  ).run([item]);
+  t.prepare("UPDATE vault_takes SET how = 'new' WHERE item_id = ? AND version = ? AND how <> 'same'").run([
+    ...[item, newest],
+  ]);
+  return newest;
 }
 
 /**

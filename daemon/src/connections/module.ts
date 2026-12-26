@@ -2,6 +2,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { mountAccounts } from '../gateway/routes/accounts.ts';
 import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import { registerFacts } from '../policy/index.ts';
 import type { Store } from '../store/index.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
@@ -17,6 +18,7 @@ import { guardNames, refuseOrphans, registerConnectGuard } from './registry.ts';
 import { Removals } from './remove.ts';
 import { Access } from './renewal.ts';
 import { Connections } from './service.ts';
+import { connectionsTool } from './tool.ts';
 import { Views } from './views.ts';
 
 declare module '../host.ts' {
@@ -42,7 +44,7 @@ export function connectionsModule(o: {
   return {
     name: 'connections',
     core: false,
-    requires: ['helper', 'policy', 'guardedDialer'],
+    requires: ['helper', 'policy', 'guardedDialer', 'toolRegistry', 'labels'],
     wire(h) {
       const store = (): Store => h.store;
       const { clock } = h;
@@ -86,7 +88,15 @@ export function connectionsModule(o: {
       h.extend('purger', (p) =>
         p.onAccounts((t, ids) => h.optional('devices')?.retell(t, withoutNames(t, ids)) ?? []),
       );
-      registerSystemJob('connections.renew', 'every@1m', () => access.renewDue());
+      h.extend('toolRegistry', (r) => {
+        const labels = () => h.port('labels');
+        r.register(connectionsTool({ connections: () => port, store, labels, clock }));
+      });
+      registerFacts('connections', '*', []);
+      registerSystemJob('connections.renew', 'every@1m', () => {
+        port.endOffers();
+        return access.renewDue();
+      });
       registerSystemJob('connections.health', 'every@60m', async () => {
         await port.tidy();
         await health.lookAtQuiet();

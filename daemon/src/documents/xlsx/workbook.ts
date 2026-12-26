@@ -43,6 +43,8 @@ export interface Book {
   entries: readonly SheetEntry[];
   tables: readonly NamedTable[];
   keeps: ReadonlySet<Kept>;
+  /** Of a text file: the mark between its fields, and the bytes of a first line that only names it. */
+  fields?: { mark: string; skip: number };
   /** What was guessed about the file itself, and what is known of it. */
   doubts: readonly string[];
   notes: readonly string[];
@@ -162,8 +164,14 @@ async function readTable(p: Package, part: string, sheet: string): Promise<Named
   return made;
 }
 
-export async function openWorkbook(p: Package, main: string, today: string): Promise<Book> {
-  const facts = await readMain(p, main);
+/** `hasOwnFlag`: an edit of ours asked for the full calculation, so what the app stored before it holds still (rule 9). */
+export async function openWorkbook(
+  p: Package,
+  main: string,
+  { today, hasOwnFlag }: { today: string; hasOwnFlag: boolean },
+): Promise<Book> {
+  const said = await readMain(p, main);
+  const facts = { ...said, recalculate: said.recalculate && !hasOwnFlag };
   if (facts.sheets.length === 0) throw broken('it has no sheet');
   const parts = new Map(p.relations(main).map((r) => [r.id, r]));
   const entries = facts.sheets.map(({ name, state, rel }): SheetEntry => {

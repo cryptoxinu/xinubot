@@ -1,0 +1,249 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from '@cantoo/pdf-lib';
+import { type FieldValues, fillPdf } from '../../src/documents/pdf/change.ts';
+import { checkOnlyPages } from '../../src/documents/pdf/compare.ts';
+import { pagesOf } from '../../src/documents/pdf/pages.ts';
+import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
+import { carryOut } from '../../src/documents/work.ts';
+import { makePdf } from '../fixtures/workbooks/docs.ts';
+import { TODAY, readFile, refuses, tagOf } from './support/books.ts';
+import { madeForm, keepToLookAt } from './support/made.ts';
+
+const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
+  fillPdf(old, fields, await ownersPart(old));
+/** The change by one step and its check by the other one, as two processes do it. */
+async function filled(old: Buffer, fields: FieldValues): Promise<Buffer> {
+  const change = { op: 'fill', fields } as const;
+  const given = { name: 'a.pdf', tag: tagOf(old) };
+  const { made, stated } = await carryOut(
+    { files: { input: given }, today: TODAY, work: { is: 'write', change } },
+    () => old,
+  );
+  assert.ok(made !== undefined && stated !== undefined);
+  await carryOut(
+    { files: { input: given, next: given }, today: TODAY, work: { is: 'check', change }, stated },
+    (name) => (name === 'next' ? made : old),
+  );
+  return made;
+}
+
+describe('pdf.fill', () => {
+  it('fields are filled behind the old file, whose bytes all stay, and read back', async () => {
+    const old = await madeForm();
+    const next = await filled(old, {
+      name: 'Ana Moreau',
+      remarks: 'near the water\nif there is one',
+      member: true,
+      size: 'large',
+    });
+    keepToLookAt('form.pdf', next);
+    assert.ok(next.subarray(0, old.length).equals(old));
+    assert.deepEqual(Object.fromEntries(await valuesIn(next)), {
+      ...{
+        name: 'Ana Moreau',
+        remarks: 'near the water\nif there is one',
+        member: 'yes',
+        size: 'large',
+        town: 'Graz',
+      },
+    });
+    const { fields } = await filledIn(next, { town: 'Linz' });
+    assert.deepEqual(fields, [{ name: 'town', before: 'Graz', after: 'Linz' }]);
+  });
+  it('a choice of one and a list are set, and all else of them stays', async () => {
+    const old = await madeForm((pdf) => {
+      const [page, form] = [pdf.getPage(0), pdf.getForm()];
+      const [way, days] = [form.createRadioGroup('way'), form.createOptionList('days')];
+      way.addOptionToPage('by post', page, { x: 50, y: 400, width: 14, height: 14 });
+      way.addOptionToPage('by hand', page, { x: 90, y: 400, width: 14, height: 14 });
+      way.select('by hand');
+      days.setOptions(['Monday', 'Friday']);
+      days.addToPage(page, { x: 200, y: 380, width: 100, height: 40 });
+      form.updateFieldAppearances();
+    });
+    const now = await valuesIn(await filled(old, { way: 'by post', days: 'Friday' }));
+    assert.deepEqual([now.get('days'), now.get('town')], ['Friday', 'Graz']);
+    await refuses(filledIn(old, { way: 'by air' }), /"by post", "by hand"/);
+  });
+  it('letters beyond those of the western world stand in the field', async () => {
+    const next = await filled(await madeForm(), { name: 'Zoë Łukasz Κώστας' });
+    keepToLookAt('form-letters.pdf', next);
+    assert.equal((await valuesIn(next)).get('name'), 'Zoë Łukasz Κώστας');
+  });
+  it('a text that is longer than its field is told of', async () => {
+    const { notes } = await filledIn(await madeForm(), { remarks: 'word '.repeat(600), name: 'Ana' });
+    assert.equal(notes.length, 1);
+    assert.match(notes[0] ?? '', /"remarks" is longer/);
+  });
+  it('a field that is not there, a value that it does not take and a form without fields are refused', async () => {
+    const old = await madeForm();
+    await refuses(filledIn(old, { nme: 'x' }), /"name", "remarks"/, 'not_found');
+    await refuses(filledIn(old, { size: 'huge' }), /"small", "large"/);
+    await refuses(filledIn(old, { member: 'yes' }), /true or false/);
+    await refuses(filledIn(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
+    await refuses(filledIn(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
+  });
+  it('a form of the old kind (XFA) without any other description is refused', async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj([]));
+    const old = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
+    await refuses(filledIn(old, { name: 'x' }), /XFA/, 'unsupported');
+  });
+});
+
+describe('pdf.pages', () => {
+  it('pages of one file, in the order asked, and those of a second one behind them', async () => {
+    const a = makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'three']]]);
+    const b = makePdf([[[50, 700, 'last']]]);
+    const { bytes } = await pagesOf(a, { keep: '3, 1', add: '1' }, b);
+    const read = JSON.stringify(await readFile(bytes, { part: 'text' }));
+    assert.match(read, /three[^]*one[^]*last/);
+    assert.doesNotMatch(read, /two/);
+    await refuses(pagesOf(a, { keep: '2-9' }), /has 3/, 'not_found');
+  });
+
+  it('what starts a program, a script or a form stays behind, and links and jumps go on working', async () => {
+    const pdf = await PDFDocument.load(
+      makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'secret three']]]),
+    );
+    const [one, two, three] = pdf.getPages();
+    assert.ok(one !== undefined && two !== undefined && three !== undefined);
+    const { context } = pdf;
+    const script = { S: 'JavaScript', JS: PDFString.of('app.alert(1)') };
+    const link = (d: PDFDict): PDFRef => {
+      for (const [name, value] of Object.entries({ Type: 'Annot', Subtype: 'Link', Rect: [0, 0, 9, 9] }))
+        d.set(PDFName.of(name), context.obj(value));
+      d.set(PDFName.of('P'), one.ref);
+      return context.register(d);
+    };
+    one.node.set(PDFName.of('AA'), context.obj({ O: script }));
+    one.node.set(
+      PDFName.of('Annots'),
+      context.obj([
+        link(context.obj({ A: { S: 'Launch', F: PDFString.of('calc.exe') } })),
+        link(
+          context.obj({ A: { S: 'SubmitForm', F: { FS: 'URL', F: PDFString.of('https://example.org/x') } } }),
+        ),
+        link(context.obj({ A: script })),
+        link(context.obj({ A: { S: 'GoToR', F: PDFString.of('other.pdf'), D: [0, 'Fit'] } })),
+        link(context.obj({ A: { S: 'URI', URI: PDFString.of('file:///etc/hosts') } })),
+        link(context.obj({ A: { S: 'URI', URI: PDFString.of('https://example.org/garden'), Next: script } })),
+        link(context.obj({ A: { S: 'Named', N: 'NextPage' }, AA: { E: script } })),
+        link(context.obj({ A: { S: 'GoTo', D: [two.ref, 'XYZ', 0, 700, null] } })),
+        link(context.obj({ Dest: [three.ref, 'Fit'] })),
+        link(context.obj({ Dest: PDFString.of('second') })),
+        context.register(
+          context.obj({ Type: 'Annot', Subtype: 'Screen', Rect: [0, 0, 9, 9], A: { S: 'Rendition' } }),
+        ),
+      ]),
+    );
+    pdf.catalog.set(
+      PDFName.of('Names'),
+      context.obj({ Dests: { Kids: [{ Names: [PDFString.of('second'), { D: [two.ref, 'Fit'] }] }] } }),
+    );
+    const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+    const { bytes, notes } = await pagesOf(old, { keep: '2, 1' });
+    await checkOnlyPages(bytes);
+    assert.deepEqual(notes, [
+      'Taken out of the new file, as it starts something outside the pages: 9 actions.',
+      '1 link leads to a page that is not in the new file, and no longer does anything.',
+    ]);
+    const next = await PDFDocument.load(bytes);
+    const [second, first] = next.getPages();
+    const places = first?.node.Annots();
+    assert.ok(second !== undefined && places !== undefined);
+    const shown = places.asArray().map((_, i) => {
+      const d = places.lookup(i, PDFDict);
+      return String(d.get(PDFName.of('Dest')) ?? d.lookup(PDFName.of('A')) ?? '').replace(/\s+/g, ' ');
+    });
+    assert.deepEqual(shown.slice(0, 5), ['', '', '', '', '']);
+    assert.match(shown[5] ?? '', /example\.org\/garden/);
+    assert.match(shown[6] ?? '', /NextPage/);
+    assert.equal(shown[7], `[ ${second.ref.toString()} /XYZ 0 700 null ]`);
+    assert.equal(shown[8], '');
+    assert.equal(shown[9], `[ ${second.ref.toString()} /Fit ]`);
+    // The page that was not asked for went with its link before.
+    const objects = next.context.enumerateIndirectObjects().map(([, o]) => o);
+    assert.equal(
+      objects.filter((o) => o instanceof PDFDict && String(o.get(PDFName.of('Type'))) === '/Page').length,
+      2,
+    );
+    await refuses(checkOnlyPages(old), /a script|an action of the kind/, 'tool_failed');
+  });
+
+  it('a layer that is switched off stays so, and the answer names it', async () => {
+    for (const isAll of [false, true]) {
+      const pdf = await PDFDocument.load(
+        makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'three']]]),
+      );
+      const { context } = pdf;
+      const layer = (name: string): PDFRef =>
+        context.register(context.obj({ Type: 'OCG', Name: PDFString.of(name) }));
+      const [margin, plan, elsewhere] = [layer('margin'), layer('plan'), layer('of page three')];
+      const on = (page: number, layers: PDFRef[]): void => {
+        const names = Object.fromEntries(layers.map((ref, i) => [`L${i}`, ref]));
+        const { node } = pdf.getPage(page);
+        node.set(PDFName.of('Resources'), context.obj({ Properties: names }));
+      };
+      on(0, [margin, plan]);
+      on(1, [margin]);
+      on(2, [elsewhere]);
+      const start = isAll ? { BaseState: 'OFF', ON: [plan] } : { OFF: [margin, elsewhere] };
+      pdf.catalog.set(
+        PDFName.of('OCProperties'),
+        context.obj({
+          OCGs: [margin, plan, elsewhere],
+          D: { ...start, AS: [{ Event: 'Print', Category: ['Print'], OCGs: [plan, elsewhere] }] },
+        }),
+      );
+      const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+      const { bytes, notes } = await pagesOf(old, { keep: '2, 1' }, old);
+      await checkOnlyPages(bytes);
+      assert.match(notes.join('\n'), /Switched off .+: the layers "margin", "margin", "of page three"\./);
+      const next = await PDFDocument.load(bytes);
+      const settings = next.catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+      const nameOf = (list: PDFArray): string[] =>
+        list
+          .asArray()
+          .map((ref) => next.context.lookup(ref, PDFDict).lookup(PDFName.of('Name'), PDFString).decodeText());
+      const d = settings.lookup(PDFName.of('D'), PDFDict);
+      assert.deepEqual(nameOf(d.lookup(PDFName.of('OFF'), PDFArray)).sort(), [
+        'margin',
+        'margin',
+        'of page three',
+      ]);
+      assert.equal(d.lookup(PDFName.of('AS'), PDFArray).size(), 2);
+      // One file alone brings only the layers of its own pages.
+      const { bytes: one } = await pagesOf(old, { keep: '2' });
+      const all = (await PDFDocument.load(one)).catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+      assert.equal(all.lookup(PDFName.of('OCGs'), PDFArray).size(), 1);
+      next.catalog.delete(PDFName.of('OCProperties'));
+      const lost = Buffer.from(await next.save({ useObjectStreams: false }));
+      await refuses(checkOnlyPages(lost), /a layer is in it/, 'tool_failed');
+    }
+  });
+
+  it('a file that is attached to a page, and what a program keeps with it, stay behind', async () => {
+    const pdf = await PDFDocument.load(makePdf([[[50, 700, 'one']]]));
+    const { context } = pdf;
+    const { node } = pdf.getPage(0);
+    const file = context.register(
+      context.obj({
+        ...{ Type: 'Filespec', F: PDFString.of('invoice.exe') },
+        EF: { F: context.register(context.stream('MZ secret')) },
+      }),
+    );
+    const pin = { Type: 'Annot', Subtype: 'FileAttachment', Rect: [0, 0, 9, 9], FS: file };
+    node.set(PDFName.of('Annots'), context.obj([context.register(context.obj(pin))]));
+    node.set(PDFName.of('AF'), context.obj([file]));
+    node.set(PDFName.of('PieceInfo'), context.obj({ Drawer: { Private: PDFString.of('draft of Ana') } }));
+    const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+    const { bytes, notes } = await pagesOf(old, { keep: '1' });
+    assert.deepEqual(notes, ['Not in the new file: 1 file that was attached to a page.']);
+    assert.doesNotMatch(bytes.toString('latin1'), /invoice\.exe|MZ secret|draft of Ana|PieceInfo/);
+    await checkOnlyPages(bytes);
+    await refuses(checkOnlyPages(old), /a file is attached to it/, 'tool_failed');
+  });
+});

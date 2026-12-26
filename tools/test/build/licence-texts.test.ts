@@ -16,6 +16,8 @@ test('build: a release carries the licence text of every package in it, once', a
     'ws',
     'yaml',
     'pdfjs-dist',
+    '@cantoo/pdf-lib',
+    '@pdf-lib/fontkit',
     'web-tree-sitter',
     'tree-sitter-bash',
     '@ai-sdk/provider-utils',

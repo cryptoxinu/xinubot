@@ -1,0 +1,353 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import type { Change } from '../../src/documents/work.ts';
+import { textAt } from '../../src/tools/files/parts.ts';
+import { below, refusedWith, said, words } from '../support/core-tools.ts';
+import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeWord, para, run as text } from '../fixtures/workbooks/docs.ts';
+import { DEARER, PRICES, editTools, isDearer, made } from './support/edits.ts';
+import { asks, placeOf } from './support/hands.ts';
+import { certificate, signedBy } from './support/signed-office.ts';
+import { officeForm, signer } from './support/signed.ts';
+import { madeForm } from './support/made.ts';
+
+test('edit.workspace: a file of the run changes in its place and goes back, one that came with a message stays', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'prices.xlsx', PRICES, { origin: 'agent' });
+  const answer = made(await x.edit(w, 'prices.xlsx'));
+  assert.deepEqual([answer['state'], answer['path']], ['done', 'prices.xlsx']);
+  assert.ok(await isDearer(readFileSync(x.ws(w, 'prices.xlsx'))));
+  const back = made(await x.call(w, 'sheet', { op: 'undo', editId: answer['editId'] ?? '' }));
+  assert.equal(back['state'], 'done');
+  assert.deepEqual(readFileSync(x.ws(w, 'prices.xlsx')), PRICES);
+
+  await x.placed(w, 'in/sent.xlsx', PRICES, { origin: 'owner' });
+  const copy = made(await x.edit(w, 'in/sent.xlsx'));
+  assert.equal(copy['state'], 'copy');
+  assert.match(textAt(copy, 'why'), /came with a message/);
+  assert.deepEqual(readFileSync(x.ws(w, 'in/sent.xlsx')), PRICES);
+  assert.ok(await isDearer(readFileSync(x.ws(w, textAt(copy, 'path')))));
+  assert.equal(x.p.cards('approval').length, 0);
+});
+
+test('edit.unread: a bot that has not read the file in this conversation is sent to read it', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  const w = await x.p.atWork();
+  const baseTag = await x.read(w, x.path('prices.xlsx'));
+  await w.end();
+  const other = await x.p.atWork();
+  const c = await x.call(other, 'sheet', {
+    ...{ op: 'edit', source: { path: x.path('prices.xlsx') }, baseTag, ...DEARER },
+  });
+  refusedWith(c, 'conflict', /read the file first/);
+  // Nobody was shown what stands in it.
+  assert.doesNotMatch(words(c), /Tea|10/);
+  assert.deepEqual(x.bytes('prices.xlsx'), PRICES);
+});
+
+test('edit.status: after an edit the emptied sum has no value, and every other figure keeps its standing (rule 9)', async (t) => {
+  const x = await editTools(t);
+  const book = oneSheet([
+    ['Item', 'Price', 'Twice'],
+    ['Tea', 4, { v: 8, f: 'B2*2' }],
+    ['Bread', 6, { v: 12, f: 'B3*2' }],
+  ]);
+  x.put('papers/prices.xlsx', book);
+  const w = await x.p.atWork();
+  made(await x.edit(w, x.path('prices.xlsx')));
+  const q = said(
+    await x.call(w, 'sheet', {
+      ...{ op: 'query', source: { path: x.path('prices.xlsx') } },
+      query: { table: 'Data!A1:C3', measures: [{ fn: 'sum', column: 'Twice', as: 'all' }] },
+    }),
+  );
+  assert.equal(q['exact'], false);
+  assert.deepEqual(
+    q['rows'],
+    [[{ n: '12' }]],
+    'the one that hangs on nothing is still what the app worked out',
+  );
+  assert.match(JSON.stringify(q), /no_value/);
+  assert.doesNotMatch(JSON.stringify(q), /unverified/);
+});
+
+test('edit.refused: what cannot be kept stops the edit with one sentence, and nothing is written', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  const w = await x.p.atWork();
+  const set = (ref: string, value: JsonObject | string): JsonObject => ({
+    changes: [{ op: 'set', sheet: 'Data', cells: [{ ref, value }] }],
+  });
+  refusedWith(await x.edit(w, x.path('prices.xlsx'), set('B4', { n: '1' })), 'needs_app', /formula/);
+  refusedWith(await x.edit(w, x.path('prices.xlsx'), set('B2', '5')), 'invalid_argument', /B2/);
+  refusedWith(await x.edit(w, x.path('prices.xlsx'), set('Z99', 'far')), 'needs_app', /Z99/);
+  assert.deepEqual([x.bytes('prices.xlsx'), x.edits(), x.names()], [PRICES, [], ['prices.xlsx']]);
+});
+
+test('lookup.source: a table of one file is joined with one of another, with the labels of both', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  await x.placed(
+    w,
+    'sold.xlsx',
+    oneSheet([
+      ['Item', 'Sold'],
+      ['Tea', 3],
+      ['Bread', 2],
+    ]),
+    { origin: 'agent' },
+  );
+  x.put('papers/names.csv', 'Item;Kind\nTea;Drink\nBread;Food\n');
+  const answer = said(
+    await x.call(w, 'sheet', {
+      ...{ op: 'query', source: { path: 'sold.xlsx' } },
+      query: {
+        table: 'Data!A1:B3',
+        lookup: {
+          ...{ source: { path: x.path('names.csv') }, table: 'Sheet1!A1:B3' },
+          ...{ on: ['Item', 'Item'], take: ['Kind'] },
+        },
+        groupBy: ['Kind'],
+        measures: [{ fn: 'sum', column: 'Sold', as: 'sold' }],
+      },
+    }),
+  );
+  assert.deepEqual(answer['exact'], true, JSON.stringify(answer));
+  assert.deepEqual([...(answer['rows'] as unknown[][])].sort(), [
+    ['Drink', { n: '3' }],
+    ['Food', { n: '2' }],
+  ]);
+  const { labels } = x.labels.read(w.run.threadId);
+  assert.deepEqual([labels.private, labels.privateSources], [true, [`folder:${x.folderId}`]]);
+
+  // What stands in one file and not in the other is exact: no figure goes without its partner.
+  x.put('papers/more.csv', 'Item;Kind\nTea;Drink\nMilk;Drink\n');
+  const alone = said(
+    await x.call(w, 'sheet', {
+      ...{ op: 'query', source: { path: x.path('more.csv') } },
+      query: {
+        table: 'Sheet1!A1:B3',
+        lookup: { source: { path: 'sold.xlsx' }, table: 'Data!A1:B3', on: ['Item', 'Item'], take: ['Sold'] },
+        where: [{ field: 'Sold', op: 'empty' }],
+        columns: ['Item'],
+      },
+    }),
+  );
+  assert.deepEqual([alone['rows'], alone['exact']], [[['Milk']], true], JSON.stringify(alone));
+});
+
+test('doc.replace: a text in a letter is replaced in a copy, tracked, and the letter stays', async (t) => {
+  const x = await editTools(t);
+  const letter = makeWord({ body: para(text('Dear Sam, the rent is 900 euros.')) });
+  x.put('papers/letter.docx', letter);
+  const w = await x.p.atWork();
+  const baseTag = await x.read(w, x.path('letter.docx'), 'doc');
+  const source = { path: x.path('letter.docx') };
+  const answer = made(
+    await x.call(w, 'doc', { op: 'edit', source, baseTag, edits: [{ find: '900', replace: '950' }] }),
+  );
+  assert.equal(answer['state'], 'copy');
+  const [line] = answer['diff'] as JsonObject[];
+  assert.match(textAt(line ?? {}, 'before'), /the rent is 900 euros/);
+  assert.match(textAt(line ?? {}, 'after'), /950/);
+  assert.deepEqual(x.bytes('letter.docx'), letter);
+  const path = textAt(answer, 'path');
+  assert.match(path, /letter \(edited .*\)\.docx$/);
+  const read = below(await x.call(w, 'doc', { op: 'read', source: { path }, part: 'text' }));
+  assert.match(read, /the rent is 950 euros/);
+  refusedWith(
+    await x.call(w, 'doc', { op: 'edit', source, baseTag, edits: [{ find: 'moon', replace: 'sun' }] }),
+    'not_found',
+    /moon/,
+  );
+});
+
+test('create: new files go into a folder of the owner without a question, are read back, and write over nothing', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  const sheets = [
+    {
+      name: 'Costs',
+      columns: [{ name: 'Item' }, { name: 'Price', type: 'number', unit: 'EUR', total: 'sum' }],
+      rows: [
+        ['Tea', { n: '4.50' }],
+        ['Bread', { n: '6.25' }],
+      ],
+    },
+  ];
+  const path = x.path('costs.xlsx');
+  assert.equal(made(await x.call(w, 'sheet', { op: 'create', path, kind: 'xlsx', sheets }))['state'], 'done');
+  refusedWith(
+    await x.call(w, 'sheet', { op: 'create', path, kind: 'xlsx', sheets }),
+    'conflict',
+    /there already/,
+  );
+  const map = said(await x.call(w, 'sheet', { op: 'describe', source: { path } }));
+  assert.match(JSON.stringify(map), /"unit":"EUR"/);
+  for (const [name, args, says] of [
+    ['plan.docx', { kind: 'docx', markdown: '# The plan\n\nFirst **this**.' }, /First this/],
+    ['plan.pdf', { kind: 'pdf', markdown: '# The plan\n\nFirst **this**.' }, /First this/],
+    ['plan.pptx', { kind: 'pptx', slides: [{ title: 'The plan', bullets: ['First this'] }] }, /First this/],
+  ] as const) {
+    made(await x.call(w, 'doc', { op: 'create', path: x.path(name), ...args } as unknown as JsonObject));
+    const read = await x.call(w, 'doc', { op: 'read', source: { path: x.path(name) }, part: 'text' });
+    assert.match(below(read), says, name);
+  }
+  assert.equal(x.p.cards('approval').length, 0);
+  // Undo of new files moves them to the Trash.
+  await x.undo();
+  assert.deepEqual(x.names(), []);
+});
+
+test('create.asks: after private and outside words, an address that nobody gave brings a question', async (t) => {
+  const x = await editTools(t);
+  for (const [name, link, isAsked] of [
+    ['a.docx', 'https://shop.example/x?q=private', true],
+    ['b.docx', 'no link', false],
+  ] as const) {
+    const w = await x.p.atWork();
+    x.taint(w, { private: true, privateSources: ['mail:box'] });
+    const c = await x.call(w, 'doc', {
+      ...{ op: 'create', path: x.path(name), kind: 'docx', markdown: `See ${link}` },
+    });
+    assert.equal(c.wait?.needs, isAsked ? 'approval' : undefined, words(c));
+    if (isAsked) assert.match(JSON.stringify(x.p.card(x.actionOf(c).id).body), /shop\.example/);
+  }
+  assert.deepEqual(x.names(), ['b.docx']);
+});
+
+test('formats: other code of the daemon gets the checked bytes of a new and of a changed document', async (t) => {
+  const x = await editTools(t, { workbooksChecked: false });
+  const formats = x.p.port('formats');
+  const { signal } = new AbortController();
+  const markdown = 'Dear {{name}},\n\nthank you.';
+  const made = await formats.build({ kind: 'docx', markdown }, { isUntrusted: true, signal });
+  const change = { fill: { name: 'Robin', place: 'Graz' } };
+  const letter = { name: 'letter.docx', bytes: made.bytes };
+  const { bytes, told } = await formats.patch(letter, { op: 'text', change, isUntracked: false }, signal);
+  assert.deepEqual(told['notFound'], ['place']);
+  assert.notDeepEqual(bytes, made.bytes);
+  const w = await x.p.atWork();
+  await x.placed(w, 'letter.docx', bytes, { origin: 'agent' });
+  const read = await x.call(w, 'doc', { op: 'read', source: { path: 'letter.docx' }, part: 'text' });
+  assert.match(below(read), /Dear Robin/);
+  // The gate for workbooks of the owner holds here too.
+  const price: Change = { op: 'cells', changes: DEARER.changes, formulasAsText: false };
+  await assert.rejects(
+    formats.patch({ name: 'a.xlsx', bytes: PRICES }, price, signal),
+    /not been checked by hand/,
+  );
+});
+
+test('pdf: a form is filled into a new file and read back', async (t) => {
+  const x = await editTools(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'form.pdf', await madeForm(), { origin: 'owner' });
+  await x.call(w, 'doc', { op: 'read', source: { path: 'form.pdf' } });
+  const answer = made(
+    await x.call(w, 'doc', {
+      ...{ op: 'pdf', source: { path: 'form.pdf' }, to: 'filled.pdf', fields: { name: 'Robin Example' } },
+    }),
+  );
+  assert.deepEqual([answer['state'], answer['path']], ['done', 'filled.pdf']);
+  const read = await x.call(w, 'doc', { op: 'read', source: { path: 'filled.pdf' }, part: 'text' });
+  assert.match(below(read), /Robin Example/);
+  for (const more of [{}, { fields: { name: 'x' }, keep: '1' }])
+    refusedWith(
+      await x.call(w, 'doc', { op: 'pdf', source: { path: 'form.pdf' }, to: 'x.pdf', ...more }),
+      'invalid_argument',
+      /give `fields`/,
+    );
+});
+
+test('pdf: a form of an office is filled into a new file beside it, and the answer says what is not in it', async (t) => {
+  const x = await editTools(t);
+  const old = await officeForm(signer(t));
+  x.put('papers/form.pdf', old);
+  const w = await x.p.atWork();
+  const form = await x.call(w, 'doc', { op: 'read', source: { path: x.path('form.pdf') }, part: 'form' });
+  const name = /"([^"]*)" text: empty \(above: 1 Name of entity/.exec(below(form))?.[1] ?? '';
+  const c = await x.call(w, 'doc', {
+    ...{ op: 'pdf', source: { path: x.path('form.pdf') }, to: x.path('form filled.pdf') },
+    fields: { [name]: 'Robin Q. Example' },
+  });
+  assert.deepEqual(made(c)['notes'], [
+    'Filled in a copy. The publisher’s own signature is not in the copy.',
+    'Nothing was signed. The signature and its date are for the owner to fill in.',
+  ]);
+  // The words of the form stand beside what went in, as its names of fields say nothing.
+  assert.deepEqual(
+    [made(c)['counts'], made(c)['diff']],
+    [
+      { fields: 1 },
+      [
+        {
+          sheet: 'form',
+          ref: name,
+          before: '',
+          after: 'Robin Q. Example',
+          row: 'above: 1 Name of entity or person',
+        },
+      ],
+    ],
+  );
+  assert.deepEqual([x.names(), x.bytes('form.pdf')], [['form filled.pdf', 'form.pdf'], old]);
+  const read = await x.call(w, 'doc', {
+    op: 'read',
+    source: { path: x.path('form filled.pdf') },
+    part: 'form',
+  });
+  assert.match(below(read), new RegExp(`${RegExp.escape(name)}" text: Robin Q\\. Example`));
+});
+
+test('signed.unclear: what nobody can judge is shown to the bot as a picture beside the answer', async (t) => {
+  const x = await editTools(t);
+  const [left = 0, bottom = 0] = placeOf(1);
+  // A name in print beside the line: a signature, or the name of who is to sign.
+  const form = await asks(['Rent', 'Signature of tenant'], {}, (pdf) => {
+    pdf.getForm().removeField(pdf.getForm().getTextField('q1'));
+    pdf.getPage(0).drawText('Robin Example', { x: left, y: bottom + 4, size: 10 });
+  });
+  x.put('papers/form.pdf', form);
+  const w = await x.p.atWork();
+  await x.call(w, 'doc', { op: 'read', source: { path: x.path('form.pdf') } });
+  const c = await x.call(w, 'doc', {
+    ...{ op: 'pdf', source: { path: x.path('form.pdf') }, to: x.path('new.pdf'), fields: { q0: '9' } },
+  });
+  const notes = (made(c)['notes'] as string[]).join('\n');
+  assert.match(notes, /Nobody can tell from here.*page 1, at "Signature of tenant": "Robin Example"/);
+  assert.doesNotMatch(notes, /Nothing was signed/);
+  const pictures = c.content.filter((b) => b.type === 'image');
+  assert.equal(pictures.length, 1);
+  assert.deepEqual([pictures[0]?.mediaType, 'pictures' in made(c)], ['image/png', false]);
+});
+
+test('signed.order: only words of the owner in this run order the change of a signed file', async (t) => {
+  const x = await editTools(t);
+  const letter = signedBy(makeWord({ body: para(text('We agree.')) }), certificate(t));
+  x.put('papers/letter.docx', letter);
+  const path = x.path('letter.docx');
+  const edits = [{ find: 'agree', replace: 'disagree' }];
+  const order = async (): ReturnType<typeof x.call> => {
+    const w = await x.p.atWork();
+    const baseTag = await x.read(w, path, 'doc');
+    const c = await x.call(w, 'doc', { op: 'edit', source: { path }, baseTag, edits, signed: 'take_out' });
+    await w.end();
+    return c;
+  };
+  x.p.tx((tx) => tx.prepare("UPDATE devices SET kind = 'cli'").run([]));
+  refusedWith(
+    await order(),
+    'conflict',
+    /only when the owner asks for this change in a message of their own/,
+  );
+  assert.deepEqual(x.names(), ['letter.docx']);
+  x.p.tx((tx) => tx.prepare("UPDATE devices SET kind = 'phone'").run([]));
+  const answer = made(await order());
+  assert.match((answer['notes'] as string[]).join(), /has to be signed again by Ana Example/);
+  assert.deepEqual([answer['state'], x.bytes('letter.docx').equals(letter)], ['copy', true]);
+});

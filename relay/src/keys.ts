@@ -1,4 +1,5 @@
 import { createPublicKey, verify } from 'node:crypto';
+import { type Used, isMonth } from './meter.ts';
 
 /** What a host sends to say which keys may use the relay besides its own. */
 export interface KeyList {
@@ -8,6 +9,8 @@ export interface KeyList {
   relay: string;
   at: number;
   keys: string[];
+  /** What this relay has sent this month, as it told the host last. A relay that was restarted has forgotten it. */
+  used?: Used;
 }
 
 export const MAX_KEYS = 64;
@@ -32,6 +35,13 @@ function signedBy(host: string, body: Buffer, signature: string): boolean {
   return verify(null, Buffer.concat([Buffer.from(LIST_PREFIX), body]), key, Buffer.from(signature, 'base64'));
 }
 
+const isUsed = (u: unknown): u is Used =>
+  typeof u === 'object' &&
+  u !== null &&
+  isMonth((u as Used).month) &&
+  Number.isSafeInteger((u as Used).bytes) &&
+  (u as Used).bytes >= 0;
+
 function parse(body: Buffer): KeyList | null {
   let v: unknown;
   try {
@@ -48,7 +58,8 @@ function parse(body: Buffer): KeyList | null {
     Number.isSafeInteger(l.at) &&
     Array.isArray(l.keys) &&
     l.keys.length <= MAX_KEYS &&
-    l.keys.every((k) => typeof k === 'string' && KEY.test(k));
+    l.keys.every((k) => typeof k === 'string' && KEY.test(k)) &&
+    (l.used === undefined || isUsed(l.used));
   return fits ? (l as KeyList) : null;
 }
 
@@ -68,14 +79,14 @@ export class Admission {
     return this.#lists.has(key) || [...this.#lists.values()].some((l) => l.keys.has(key));
   }
 
-  /** Takes a list as a whole in place of the one before it. False when anything about it is wrong. */
-  take(host: string, signature: string, body: Buffer): boolean {
+  /** Takes a list as a whole in place of the one before it. Null when anything about it is wrong. */
+  take(host: string, signature: string, body: Buffer): KeyList | null {
     const known = this.#lists.get(host);
-    if (known === undefined || !signedBy(host, body, signature)) return false;
+    if (known === undefined || !signedBy(host, body, signature)) return null;
     const list = parse(body);
-    if (list === null || list.relay !== this.#relay) return false;
-    if (Math.abs(this.#now() - list.at) > MAX_SKEW_MS || list.at <= known.at) return false;
+    if (list === null || list.relay !== this.#relay) return null;
+    if (Math.abs(this.#now() - list.at) > MAX_SKEW_MS || list.at <= known.at) return null;
     this.#lists.set(host, { at: list.at, keys: new Set(list.keys) });
-    return true;
+    return list;
   }
 }

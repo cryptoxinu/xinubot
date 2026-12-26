@@ -232,7 +232,10 @@ export class Sender implements PushSender, NotifyPort {
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
-    else if (type === 'purge.applied') this.#forgotten(t, p['refs'] as string[]);
+    else if (type === 'purge.applied') {
+      this.#forgotten(t, p['refs'] as string[]);
+      this.#reworded(t, p['seqs'] as number[]);
+    }
   }
 
   /** What the owner had forgotten stands on no lock screen: the card, or the answer of the run it was said in. */
@@ -245,6 +248,27 @@ export class Sender implements PushSender, NotifyPort {
       .map((r) => `run:${String(r['run_id'])}`);
     const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
     this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+  }
+
+  /**
+   * Words went out of a card or an answer that itself stays, as those of a password that is in the vault now (R-545). What
+   * is on a screen has them still, so it goes. What waits is read anew when it goes out, unless it was read just now.
+   */
+  #reworded(t: Tx, seqs: number[]): void {
+    const about = t
+      .prepare(
+        `SELECT DISTINCT iif(card IS NULL, 'run:' || m.run_id, 'card:' || card) AS subject
+         FROM (SELECT json_extract(payload, '$.card.id') AS card,
+             ifnull(json_extract(payload, '$.message.id'), json_extract(payload, '$.messageId')) AS message
+           FROM events WHERE seq IN (SELECT value FROM json_each(?)))
+         LEFT JOIN messages m ON m.id = message AND m.role = 'bot'
+         WHERE card IS NOT NULL OR m.run_id IS NOT NULL`,
+      )
+      .all([JSON.stringify(seqs)])
+      .map((r) => String(r['subject']));
+    const where = `subject IN (SELECT value FROM json_each(?1, '$.about'))
+      AND (state <> 'waiting' OR id IN (SELECT value FROM json_each(?1, '$.going')))`;
+    this.#end(t, where, JSON.stringify({ about, going: [...this.#going] }), 'reworded');
   }
 
   #run(t: Tx, p: RunStateChanged): void {
@@ -348,13 +372,16 @@ export class Sender implements PushSender, NotifyPort {
         ...[isShown ? 'taken_back' : 'ended', reason, id],
       ]);
       const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
-      // What was forgotten may still be there when nobody knows that the newer one arrived.
-      if (isShown && !isReplaced(t, id, reason !== 'forgotten'))
-        this.#takeBack(deviceId, noticeId, reason === 'forgotten');
+      // Words that have to go may still be there when nobody knows that the newer one arrived.
+      const isSure = reason === 'forgotten' || reason === 'reworded';
+      if (isShown && !isReplaced(t, id, !isSure)) this.#takeBack(deviceId, noticeId, isSure);
     }
   }
 
-  /** `isSure`: also from an app that seems to be open. Else its stream tells it the same, at once. */
+  /**
+   * `isSure`: also from an app that seems to be open. Else its stream tells it the same, at once. Of words that went out
+   * of a card or an answer the stream names the events, and not the notice.
+   */
   #takeBack(deviceId: string, noticeId: string, isSure: boolean): void {
     if (!isSure && this.#h().port('presence').connected(deviceId)) return;
     const ids = this.#back.get(deviceId) ?? new Set<string>();

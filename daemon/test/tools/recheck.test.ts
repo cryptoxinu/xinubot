@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -153,6 +161,11 @@ test('recheck.connections_of_other_programs', ON_MAC, async (t) => {
   const server = createServer(() => undefined);
   await new Promise<void>((done) => server.listen(join(near, 'decoy-socket'), done));
   t.after(() => server.close());
+  // Outside the sandbox both looks find what the job must not.
+  const seen = (program: string, ...args: string[]): string =>
+    execFileSync(program, args, { encoding: 'utf8', maxBuffer: 2 ** 28 });
+  assert.match(seen('/usr/sbin/netstat', '-an', '-f', 'unix'), /decoy-socket/);
+  assert.match(seen('/usr/sbin/ioreg', '-l', '-w', '0'), /IOUserClientCreator/);
   const r = await lab.run('netstat -an -f unix 2>/dev/null | grep -c decoy-socket; echo end');
   assert.equal(r.text, '0\nend\n');
   // Which program uses which device.
@@ -164,6 +177,7 @@ test('recheck.connections_of_other_programs', ON_MAC, async (t) => {
 test('recheck.data_folder_in_a_mount', ON_MAC, async (t) => {
   const x = await coreTools(t);
   const data = realpathSync.native(x.p.f.dir.root);
+  assert.equal(readFileSync(join(data, 'xinu.db')).toString('latin1', 0, 6), 'SQLite');
   const id = await x.addFolder(dirname(data), 'read');
   assert.match(id, /^fld_/);
   const w = await x.p.atWork();

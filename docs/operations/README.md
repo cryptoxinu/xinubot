@@ -10,3 +10,4 @@ Checklists and drills for running the system. They are written for the owner, in
 | `vault-rehearsal.md` | Once, before the first real password goes into the vault: 45 minutes with one made-up item |
 | `connect-accounts.md` | Once, before the first Google or Microsoft 365 account is connected |
 | `local-models.md` | When a model on your own Mac should answer, and what it may read |
+| `relay.md` | When you want to know what Railway, or whoever runs a relay, can see of you |

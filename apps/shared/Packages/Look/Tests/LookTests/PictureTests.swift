@@ -128,6 +128,57 @@ import Testing
   }
 }
 
+/// What a run lays down to be looked at. The result of the check is the same with it and without it.
+@MainActor @Suite struct ShelfTests {
+  /// The names of what is laid down, by state, for a view beside a folder of pictures.
+  private func laid(_ colour: Color, in home: URL, takesAll: Bool = false) throws -> (
+    problems: [String], files: [String]
+  ) {
+    let shelf = LookPicture.Shelf(
+      folder: home.appending(path: UUID().uuidString), takesAll: takesAll)
+    let test = home.appending(path: "Tests/Some.swift").path
+    let view = colour.frame(width: 40, height: 40)
+    let problems = LookPicture.check(
+      view, "square", width: nil, size: .large, beside: test, shelf: shelf)
+    let without = LookPicture.check(
+      view, "square", width: nil, size: .large, beside: test, shelf: nil)
+    #expect(problems == without)
+    var files: [String] = []
+    for state in ["missing", "differs", "alike"] {
+      let folder = shelf.folder.appending(path: state)
+        .appending(path: String(home.path.dropFirst()))
+        .appending(path: "Tests/Pictures/\(Size.target == Size.touch ? "phone" : "mac")")
+      guard FileManager.default.fileExists(atPath: folder.path) else { continue }
+      let names = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
+      files += names.map { "\(state)/\($0)" }
+    }
+    return (problems, files)
+  }
+
+  @Test func whatIsMissingOrDiffersIsLaidDownAndStaysRed() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let first = try laid(.red, in: home)
+    #expect(first.problems.count == 2)
+    #expect(first.files == ["missing/square-dark.png", "missing/square-light.png"])
+
+    // What was laid down becomes the reference, as it does when somebody has looked at it.
+    let shelves = try FileManager.default.contentsOfDirectory(atPath: home.path)
+    let shelf = try #require(shelves.first)
+    let tests = "missing/\(home.path.dropFirst())/Tests"
+    try FileManager.default.moveItem(
+      at: home.appending(path: shelf).appending(path: tests), to: home.appending(path: "Tests"))
+    let same = try laid(.red, in: home)
+    #expect(same.problems.isEmpty && same.files.isEmpty)
+    let all = try laid(.red, in: home, takesAll: true)
+    #expect(all.problems.isEmpty)
+    #expect(all.files == ["alike/square-dark.png", "alike/square-light.png"])
+    let other = try laid(.blue, in: home)
+    #expect(other.problems.count == 2)
+    #expect(other.files == ["differs/square-dark.png", "differs/square-light.png"])
+  }
+}
+
 @MainActor @Suite struct WholePictureTests {
   private func picture(_ view: some View) -> CGImage? {
     let renderer = ImageRenderer(content: view)

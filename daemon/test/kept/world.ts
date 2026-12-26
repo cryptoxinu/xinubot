@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import type { Connections } from '../../src/connections/service.ts';
+import { registerSubjectRule } from '../../src/policy/registries.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { documentsModule } from '../../src/documents/module.ts';
+import { registerConnectGuard } from '../../src/connections/registry.ts';
+import { PlainRunner } from '../documents/support/runner.ts';
+import { registerFakes } from '../support/fake-connectors.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { oneDisk } from '../support/mac-disk.ts';
+import { trashIn } from '../support/open-folder.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
+import { answersOf } from '../support/teach-day.ts';
+import { factsOf, fakeTool, words } from '../support/tool-start.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import type { Talk, World } from './part.ts';
+import { BOARD } from './parts/files.ts';
+import { PARTS } from './parts/index.ts';
+import { SITE } from './parts/rules.ts';
+import { CUT } from './parts/sends.ts';
+import { TRIP } from './parts/tasks.ts';
+import { plays } from './talk.ts';
+
+type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
+
+const nothing = (): Promise<void> => Promise.resolve();
+
+/** Starts the daemon as it ships, with every part's words for the model and a board on which its tool can write. */
+export async function world(t: TestContext, o: Options): Promise<World> {
+  const web = await startFixtureWeb(t);
+  const sent: string[] = [];
+  const over = Promise.withResolvers<void>();
+  const does = async (args: JsonObject) => {
+    const text = args['text'] as string;
+    sent.push(text);
+    if (text === CUT) await over.promise;
+    return words('It is on the board.');
+  };
+  const operation = { effect: 'external_effect' as const, does };
+  const post = fakeTool(
+    'post',
+    {
+      ...{ send: operation, note: operation, shout: operation, pin: operation, tell: operation },
+      board: { effect: 'read', does: () => Promise.resolve(words(BOARD)) },
+    },
+    {
+      facts: (op, args) =>
+        Promise.resolve(
+          factsOf({
+            target: { to: 'the board' },
+            payload: new TextEncoder().encode((args as { text: string }).text),
+            subject: op === 'pin' ? { kind: 'site', origin: SITE } : null,
+          }),
+        ),
+    },
+  );
+  const made: { port?: Connections } = {};
+  const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
+  const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
+  const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
+  const d = await wholeDaemon(t, answers, {
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
+    rules() {
+      registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
+      registerFakes((q) => port().ask(q), {
+        told: [],
+        waits: { stop: nothing, catchUp: nothing, proof: nothing },
+      });
+      registerConnectGuard('test', () => null);
+    },
+    swap: (m, folder) =>
+      m.name === 'documents'
+        ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
+        : m.name === 'core-tools'
+          ? coreToolsModule({ folder, volumes: oneDisk(), toTrash: trashIn(folder) })
+          : m,
+  });
+  made.port = d.host.port('connections');
+  return { t, d, web, sent, letGo: () => over.resolve(), ...hands(d) };
+}
+
+/** The modules begin one after another within the first minute. A test does not wait for that, and starts those it needs. */
+export async function ready(d: WholeDaemon): Promise<void> {
+  for (const name of [
+    'bots',
+    'core-tools',
+    'documents',
+    'memory',
+    'connections',
+    'delegation',
+    'web',
+    'views',
+    'backup',
+    'push',
+  ])
+    assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
+}
+
+const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
+
+/** What the owner does with the phone. */
+function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'web' | 'sent' | 'letGo'> {
+  return {
+    async thread(bot = 'primary', space = 'personal') {
+      const { thread } = await d.phone.change('POST', '/threads', { bot, space });
+      return (thread as { id: string }).id;
+    },
+    async ask(thread, text, ends = 'succeeded') {
+      assert.equal(await d.ask(thread, text), ends, `"${text}": ${latest(d)}`);
+    },
+    shown: () => JSON.stringify(d.script.seen.findLast((s) => s.model === 'main')).replaceAll('\\', ''),
+    async decide(thread, decision, ends = 'succeeded') {
+      const [row] = d.rows(
+        `SELECT c.run_id, c.body, a.digest FROM cards c JOIN actions a ON a.id = c.action_id
+         WHERE c.kind = 'approval' AND c.state = 'open' AND c.thread_id = ?`,
+        thread,
+      );
+      assert.ok(row !== undefined, `nothing waits for the owner: ${latest(d)}`);
+      const { actionId, epoch, expiresAt, policyVersion } = JSON.parse(String(row['body'])) as ApprovalCard;
+      const said: ApprovalBody = {
+        ...{ v: 1, kind: 'approval', actionId, digest: String(row['digest']), decision, expiresAt, epoch },
+        ...{ policyVersion, deviceId: d.phone.id, nonce: d.phone.nonce() },
+      };
+      const key = d.phone.approve ?? assert.fail('this phone cannot approve');
+      const body = canonicalJson(said as unknown as JsonObject);
+      const authority = { kind: 'approval', body, keyId: key.keyId, signature: key.sign(body) };
+      await d.phone.change('POST', `/actions/${actionId}/decision`, { decision, authority });
+      assert.equal(await d.settled(String(row['run_id']), 'needs_owner'), ends, latest(d));
+    },
+    async sign(item) {
+      const asked = await d.phone.change('POST', '/policy/pending', { items: [item] });
+      const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
+      const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+      await d.phone.change('POST', '/policy/confirm', { authority: authority as unknown as JsonObject });
+    },
+  };
+}

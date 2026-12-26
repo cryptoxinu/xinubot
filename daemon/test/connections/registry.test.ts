@@ -255,5 +255,8 @@ test('spaces: a bot of another space neither sees nor uses an account', async (t
 
 test('no_model_admin: no tool makes, signs in, pauses, resumes or removes a connection', async (t) => {
   await connectionsStart(t);
-  for (const { name } of new Tools().all()) assert.doesNotMatch(name, /connect|account|sign_in|oauth/);
+  // The tool of rule 57 reads and offers. An operation more would be a way around the owner's tap.
+  for (const { name, operations } of new Tools().all())
+    if (name === 'connections') assert.deepEqual(Object.keys(operations).sort(), ['offer', 'state']);
+    else assert.doesNotMatch(name, /connect|account|sign_in|oauth/);
 });

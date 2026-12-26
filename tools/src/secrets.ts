@@ -5,6 +5,8 @@ import { basename, extname, join } from 'node:path';
 import { toolPath } from './fetch-tools.ts';
 import { type Commit, commits, readBlobs, tags, treeFiles, versions } from './git.ts';
 import { ROOT, type Finding, isMain, report } from './lib.ts';
+import { textsOfKeep } from './released/words.ts';
+import { isKeep } from './released/xkeep.ts';
 import { scannerConfig } from './secret-rules.ts';
 import { hideNames } from './show.ts';
 
@@ -80,6 +82,13 @@ export function scanPieces(pieces: readonly Piece[]): Finding[] {
   }
 }
 
+/** A file as the scanner can read it: a kept installation goes in file by file. */
+function filePieces(content: Buffer, at: Piece['at']): Piece[] {
+  const inside = isKeep(content) ? textsOfKeep(content) : null;
+  if (inside === null) return [{ content, at }];
+  return inside.map((f) => ({ content: f.text, at: { ...at, file: `${at.file}!${f.path}` }, lines: false }));
+}
+
 /** The names that travel with a commit or a tag. */
 const people = (c: Commit): string =>
   [c.authorName, c.authorEmail, c.committerName, c.committerEmail].join('\n');
@@ -140,10 +149,9 @@ export function scanSecretsInCommits(
     }),
   );
   return scanPieces([
-    ...[...first.values()].map((v) => ({
-      content: blobs.get(v.blob) ?? '',
-      at: { file: v.path, commit: v.commit },
-    })),
+    ...[...first.values()].flatMap((v) =>
+      filePieces(blobs.get(v.blob) ?? Buffer.alloc(0), { file: v.path, commit: v.commit }),
+    ),
     ...[...names.values()].map((v) => namePiece(v.path, v.commit)),
     ...messagePieces(commits(repo, revs)),
   ]).filter((f) => f.note !== undefined || !lifted.has(JSON.stringify([f.rule, f.file, f.commit])));
@@ -152,7 +160,7 @@ export function scanSecretsInCommits(
 export function scanSecretsInTree(repo: string): Finding[] {
   const files = treeFiles(repo).filter((f) => lstatSync(join(repo, f), { throwIfNoEntry: false })?.isFile());
   return scanPieces([
-    ...files.map((f) => ({ content: readFileSync(join(repo, f)), at: { file: f } })),
+    ...files.flatMap((f) => filePieces(readFileSync(join(repo, f)), { file: f })),
     ...files.map((f) => namePiece(f)),
   ]);
 }

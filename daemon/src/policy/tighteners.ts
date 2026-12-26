@@ -1,7 +1,7 @@
 import type { Case } from './case.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
-import { FILES, freeRule } from './free-list.ts';
+import { changesFiles, freeRule } from './free-list.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { isFromOutside } from '../tools/labels.ts';
 import { answerFor } from './named-sites.ts';
@@ -52,7 +52,7 @@ export function tightenersOf(c: Case, access: AccessAnswer | null = null): Tight
  * in the opened folders is no text from outside for files there; after any other, what somebody runs still asks.
  */
 const staysOwn = ({ a }: Case): boolean =>
-  a.keepsEarlier === true && (a.tool !== FILES || a.starts === undefined || !isFromOutside(a.labels));
+  a.keepsEarlier === true && (!changesFiles(a) || a.starts === undefined || !isFromOutside(a.labels));
 
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
 function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {

@@ -107,6 +107,8 @@ public protocol Transport: Sendable {
   func open(_ request: WireRequest) async throws -> any Socket
   /// The app is in front again. What was open before may be dead without a word.
   func woke()
+  /// The app is not in front any more, and nothing is asked over it until `woke`.
+  func rested()
   /// Nobody uses it any more.
   func close()
 }
@@ -114,6 +116,7 @@ public protocol Transport: Sendable {
 extension Transport {
   public var isCostly: Bool { false }
   public func woke() {}
+  public func rested() {}
   public func close() {}
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
     try await sendAndKeep(request, file)

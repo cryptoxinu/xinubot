@@ -48,6 +48,7 @@ targets:
       - package: Placer
       - package: Backup
       - package: XinuProtocol
+        products: [XinuProtocol, XinuWords]
       - target: XinuPlace
         embed: true
         codeSign: true

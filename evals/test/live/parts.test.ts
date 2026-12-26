@@ -123,10 +123,16 @@ test('live.cost_first: the cost is said before the first request, and over the c
   assert.equal(asked, 0);
   assert.equal(process.env['XINU_LIVE_ANTHROPIC_KEY'], undefined, 'a key is read once');
 });
+test('live.cost_first: of all providers only those with a key are counted, and the others are named', async (t) => {
+  const { said } = await refused(t, { XINU_LIVE_ONLY: 'all', XINU_LIVE_OPENAI_KEY: 'none' });
+  assert.equal(said.length, 2, said.join('\n'));
+  assert.equal(said[0], 'NOT ASKED, for there is no key: anthropic, google, ambient');
+  assert.match(said[1] ?? '', /^openai: 200 requests at most, about \d+\.\d\d dollars$/);
+});
 test('live.cost_first: a provider that is not chosen needs no key, and its key is not kept either', async (t) => {
   const { error, asked } = await refused(t, { XINU_LIVE_CAP_DOLLARS: '5', XINU_LIVE_OPENAI_KEY: 'none' });
   // About 6 dollars, or no key: which of the two is said first does not matter here.
-  assert.match(error, /nothing was sent|has no secret XINU_LIVE_ANTHROPIC_KEY/);
+  assert.match(error, /nothing was sent|has no key of anthropic/);
   assert.equal(asked, 0);
   assert.equal(process.env['XINU_LIVE_OPENAI_KEY'], undefined);
   assert.deepEqual(chosen('all'), PROVIDERS);

@@ -6,6 +6,8 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PAPERS =
+  'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -14,6 +16,7 @@ const WEB = 'Search the web and read pages';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
@@ -49,6 +52,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'docs.edit': PAPERS,
+  'docs.create': PAPERS,
+  'docs.pdf': PAPERS,
+  'sheets.edit': PAPERS,
+  'sheets.create': PAPERS,
+  'sheets.undo': PAPERS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -65,6 +74,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.forget': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'vault.catch':
+    'Put a password or code that you wrote in a chat into your vault, and take it out of the chat',
+  'connections.state': CONNECTIONS,
+  'connections.offer': CONNECTIONS,
   'bots.ask': TOGETHER,
   'work.spawn': TOGETHER,
   'work.check': TOGETHER,

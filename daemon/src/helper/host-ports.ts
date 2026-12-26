@@ -322,7 +322,7 @@ function answer(
   },
 ): void {
   const by = 'host';
-  const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
+  const need = <K extends 'engine' | 'pairing' | 'devices' | 'linkSwitch'>(k: K) => {
     const port = h.optional(k);
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
@@ -382,6 +382,8 @@ function answer(
     await need('engine').resume(by);
     return { ok: true };
   });
+  client.handle('daemon.link_seen', (seen) => need('linkSwitch').seen(seen));
+  client.handle('daemon.link_choose', ({ choice, rev }) => need('linkSwitch').choose(choice, rev));
   client.handle('daemon.device_list', () => ({ devices: need('devices').list() }));
   client.handle('daemon.device_revoke', ({ deviceId }) => {
     need('devices').revoke(deviceId, by);

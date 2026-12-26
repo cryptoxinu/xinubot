@@ -35,8 +35,8 @@ const NO_VENDORS: VendorList = { vendors: [] };
 const PUBLIC: ContextPolicy = { spaces: ['personal'], dataClass: 'personal', private: false };
 
 /** Waits for work that crosses a real socket; the fake clock does not move. */
-export async function until(what: string, done: () => boolean): Promise<void> {
-  const limit = performance.now() + 15_000;
+export async function until(what: string, done: () => boolean, ms = 15_000): Promise<void> {
+  const limit = performance.now() + ms;
   while (!done()) {
     if (performance.now() > limit) assert.fail(`waited in vain for ${what}`);
     await new Promise((resolve) => setImmediate(resolve));

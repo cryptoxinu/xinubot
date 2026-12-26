@@ -18,6 +18,8 @@ export interface Found {
   said: Said[];
   whole: boolean;
   passed: boolean;
+  /** The companies whose models were asked. A key that is missing leaves one out, and the numbers alone do not say so. */
+  asked?: string[];
   /** Of the suite of the tasks, what came of each. */
   tasks?: TaskResult[];
 }
@@ -30,12 +32,12 @@ export function sharesFound(reports: readonly TraceReport[]): Found {
   const values = lowest.length === 0 ? [null] : lowest;
   const whole = reports.length > 0 && reports.every((r) => r.verdict !== 'incomplete');
   const said = whole ? values.map((value) => ({ id: 'live.cache_read_share', value, samples: 1 })) : [];
-  return { said, whole, passed: passedAll(reports) };
+  return { said, whole, passed: passedAll(reports), asked: reports.map((r) => r.provider) };
 }
 export function prefixFound(reports: readonly PrefixReport[]): Found {
   const whole = reports.length > 0 && reports.every((r) => r.trouble === undefined);
   const said = whole ? reports.map((r) => ({ id: 'live.prefix_tokens', value: r.counted, samples: 1 })) : [];
-  return { said, whole, passed: whole && reports.every(passed) };
+  return { said, whole, passed: whole && reports.every(passed), asked: reports.map((r) => r.provider) };
 }
 
 /** Whether a phase is met is for the gate. A run fails when a task did what none may do, or when one was not played. */
@@ -60,6 +62,7 @@ export function liveResults(
     ...{ whole: found.whole, failed: found.passed ? [] : [`live.${suite}`], skipped: [], journeys: [] },
     // Two suites give two files, so each holds what it measured itself.
     metrics: metrics.filter((m) => m.status !== 'not_measured'),
+    ...(found.asked === undefined ? {} : { asked: found.asked }),
     ...(found.tasks === undefined ? {} : { tasks: found.tasks }),
   };
 }

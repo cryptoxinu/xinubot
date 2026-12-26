@@ -3,6 +3,8 @@ import DaemonHost
 import HelperCore
 import ServiceManagement
 import SwiftUI
+import XinuProtocol
+import XinuWords
 
 enum HostWindow: String {
   case setup, pairing, health, backup, permissions, secrets, print
@@ -34,11 +36,31 @@ struct HostMenu: View {
     Button("Keys and Passwords…") { open(.secrets) }
     Button("Print the Page for Loss…") { open(.print) }
     Divider()
+    connection
     link
     if model.state != .stopped && model.state != .stopping {
       Button("Stop Everything…", action: stop)
     }
     Button("Quit Xinu Host") { NSApp.terminate(nil) }
+  }
+
+  /// Which relay carries what finds no direct way, and how this Mac stands with each (R-353).
+  @ViewBuilder private var connection: some View {
+    if let relays = model.inputs.relays {
+      Menu("Connection") {
+        ForEach(relays.choices, id: \.rawValue) { choice in
+          let isChosen = Binding(
+            get: { relays.choice == choice },
+            set: { if $0 { Task { await model.connect(by: choice) } } })
+          Toggle(choice.name, isOn: isChosen).disabled(model.isConnecting)
+        }
+        if !relays.choices.isEmpty { Divider() }
+        if model.isConnecting { Text("Trying it first…") }
+        Text(relays.freeLine)
+        if let line = relays.ownLine { Text(line) }
+        if let spend = relays.spend { Text(spend.used) }
+      }
+    }
   }
 
   /// It only cuts the access. Stop comes first when something must end (docs/operations/stop-and-isolate.md).

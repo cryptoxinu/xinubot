@@ -200,6 +200,8 @@ export interface ConnectionDescriptor {
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
   note?: string;
+  /** Not one service but the way to any: the owner enters its address himself, and no bot offers it (rule 57). */
+  byAddress?: true;
 }
 
 export interface Suite {

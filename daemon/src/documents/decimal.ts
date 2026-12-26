@@ -56,6 +56,7 @@ export const add = (a: Decimal, b: Decimal): Decimal =>
       ? { c: a.c + b.c * ten(a.e - b.e), e: a.e }
       : { c: a.c * ten(b.e - a.e) + b.c, e: b.e };
 
+export const multiply = (a: Decimal, b: Decimal): Decimal => ({ c: a.c * b.c, e: a.e + b.e });
 export const negate = (a: Decimal): Decimal => ({ c: -a.c, e: a.e });
 export const magnitude = (a: Decimal): Decimal => (a.c < 0n ? negate(a) : a);
 
@@ -80,15 +81,19 @@ export function toDigits(a: Decimal, digits: number): Decimal {
   return a.e >= over ? { c, e: a.e - over } : { c: c * ten(over - a.e), e: 0 };
 }
 
+/** To so many places behind the point at most, half away from zero. */
+export const toPlaces = (a: Decimal, places: number): Decimal =>
+  a.e <= places ? a : { c: divided(a.c, ten(a.e - places)), e: places };
+
 /** Exact where it ends, else with 20 digits that count. */
 export function average(sum: Decimal, count: number): Decimal {
   const more = 20 + String(count).length;
   return trimmed(toDigits({ c: divided(sum.c * ten(more), BigInt(count)), e: sum.e + more }, 20));
 }
 
-/** Without zeros at the end that say nothing. */
+/** Without zeros at the end of the fraction that say nothing, and with those of a whole number. */
 function trimmed(a: Decimal): Decimal {
-  let { c, e } = a;
+  let [c, e] = a.e < 0 ? [a.c * ten(-a.e), 0] : [a.c, a.e];
   while (e > 0 && c % 10n === 0n) [c, e] = [c / 10n, e - 1];
   return { c, e };
 }

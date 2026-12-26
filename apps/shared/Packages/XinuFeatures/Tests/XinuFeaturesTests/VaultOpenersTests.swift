@@ -132,7 +132,7 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
   @Test func aNoticeOfTheVaultOpensItsPage() throws {
     let lost = NoticeCard(
       code: "vault_lost_device", text: "", actions: [.open, .ack],
-      opens: NoticeOpens(place: "lost_device", id: "dev_4"))
+      opens: NoticePlace(place: .lostDevice, id: "dev_4"))
     let actions = NoticeModule.actions(lost, CardStatus())
     guard case .open(let surface, let parameters)? = actions.first?.effect else {
       return #expect(Bool(false), "it answers instead")
@@ -141,9 +141,9 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(actions.map(\.style) == [.main, .plain])
     // A place that a later daemon names opens nothing, and the row says why.
     let later = NoticeCard(
-      code: "other", text: "", actions: [.open, .ack], opens: NoticeOpens(place: "somewhere"))
+      code: "other", text: "", actions: [.open, .ack], opens: NoticePlace(place: .unknown("later")))
     #expect(NoticeModule.actions(later, CardStatus()).map(\.id) == ["ack"])
-    #expect(NoticeModule.page(later) == nil)
+    #expect(NoticeModule.isUnknown(later) && !NoticeModule.isUnknown(lost))
     let catalog = Catalog(registrations)
     #expect(catalog.hasSurface(VaultOpeners.id) && catalog.hasSurface(VaultTurnOn.id))
   }

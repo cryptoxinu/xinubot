@@ -43,6 +43,7 @@ enum ConnectionWords {
   }
 
   static func connect(to space: Slug) -> String { "Connect for \(Words.space(space))" }
+  static let notOffered = "Your bot’s computer has no such service to connect any more."
 
   // MARK: Set-up
 

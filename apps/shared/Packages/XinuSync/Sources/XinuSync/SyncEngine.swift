@@ -59,6 +59,7 @@ public actor SyncEngine {
   /// Something new came or went over this connection, so it was worth making.
   private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
+  private var onLink: @Sendable (LinkView) async -> Void = { _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
@@ -106,6 +107,7 @@ public actor SyncEngine {
   var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
+  func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -138,6 +140,7 @@ public actor SyncEngine {
     isProven = false
     await live.endAll()
     if current != .revoked { set(.connecting) }
+    daemon.transport.rested()
   }
 
   /// Returns when no further try follows.
@@ -311,7 +314,7 @@ public actor SyncEngine {
     // What answers at this address now can be another one than before.
     isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
-    try await daemon.hello()
+    daemon.spoken.max = try await daemon.hello()
     if try await store.link().needsLedger { try await bringLedger() }
     // Reading what was missed can take long, or fail each time. Stop and Deny do not wait for it.
     isProven = true
@@ -558,6 +561,7 @@ public actor SyncEngine {
       case .systemPaused: setPaused(true)
       case .systemResumed: setPaused(false)
       case .botChanged: await readBots()
+      case .linkChanged(let change): await onLink(change.link)
       case .connectionChanged: for page in onConnections.values { page.yield() }
       case .inboxChanged(let change): await notifier.setBadge(change.badge)
       default: break
@@ -623,7 +627,8 @@ public actor SyncEngine {
     guard let socket else { return }
     let frame = StreamPresence(
       presence: presence, timeZone: TimeZone.current.identifier, kit: StreamPresence.ownKit)
-    try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
+    try await socket.send(
+      String(decoding: daemon.bytes(frame, for: "WS", "/stream"), as: UTF8.self))
   }
 
   // MARK: Outbox
@@ -644,10 +649,13 @@ public actor SyncEngine {
         let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(item.files, lane)
           let (method, path) = Self.split(item.mutation.route)
+          let body = try daemon.spoken.fit(method, path, item.mutation.body)
+          // Every try is the same bytes, also to a daemon that was updated in between.
+          if body != item.mutation.body { try await store.shorten(item.id, to: body) }
+          try await upload(item.files, lane)
           let answer = try await proven(for: lane).send(
-            method, path, Daemon.bytes(item.mutation.body), mutation: true)
+            method, path, Daemon.bytes(body), mutation: true)
           if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
             try await store.settle(item.id, .refused, error: reason)
           } else {
@@ -657,6 +665,9 @@ public actor SyncEngine {
           gotThrough = true
         } catch DaemonError.refused(let body) {
           if await refused(item, body, lane) { return }
+        } catch DaemonError.tooOld(.daemon) {
+          // It asks for something that comes with an update of the Mac. The rest does not wait for it.
+          try? await store.settle(item.id, .refused, error: .daemonTooOld)
         } catch {
           // The item stays as it is and goes again with the next connection.
           reconnect()
@@ -737,6 +748,14 @@ public actor SyncEngine {
     current.isLive || (current == .updateWaits && Self.whileWaiting.contains(route))
   }
 
+  /// Whether the Mac is new enough for this route. A screen that needs it says so in its own place.
+  func has(_ route: String) -> Bool { daemon.spoken.has(route) }
+
+  #if DEBUG
+    /// For a test, since what ships has nothing yet that is newer than its daemon.
+    func know(_ additions: [Addition]) { daemon.spoken.additions = additions }
+  #endif
+
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
   func read(_ path: String) async throws -> Data {
     guard isProven, takes("GET \(path)") else { throw TransportError.hostSilent }
@@ -764,6 +783,28 @@ public actor SyncEngine {
       "PUT", "/state/\(key.wire)", StatePut(baseRev: baseRev, value: value))
   }
 
+  /// Throws unless the paired daemon proves itself over that other way in time.
+  func greet(
+    over other: any Transport, within limit: Duration, _ clock: any Clock<Duration>
+  ) async throws {
+    let asking = Task { [daemon] in try await daemon.over(other).hello() }
+    let timer = Task {
+      if (try? await clock.sleep(for: limit)) != nil { asking.cancel() }
+    }
+    defer { timer.cancel() }
+    try await asking.value
+  }
+
+  /// One operation over a way that was greeted a moment ago. It needs nothing of the present one, which may be the
+  /// reason for it, and is sent once.
+  func now(_ mutation: Mutation, over other: any Transport) async throws -> Data {
+    let (method, path) = Self.split(mutation.route)
+    var body = mutation.body
+    body["clientOpId"] = .string(UUID().uuidString.lowercased())
+    return try await daemon.over(other).send(
+      method, path, Daemon.bytes(body), mutation: true)
+  }
+
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once. `unsent` is thrown
   /// when nothing left this device. With `waits` it also waits for a link that is being made. `times` go with it in the
@@ -789,7 +830,7 @@ public actor SyncEngine {
           body[name] = times.flatMap { daemonClock.time(at: $0.tapped + after) }
             .map { .integer(Int64($0)) }
         }
-        let bytes = try sent ?? Daemon.bytes(body)
+        let bytes = try sent ?? daemon.bytes(body, for: method, path)
         sent = bytes
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
           if let side = (error as? DaemonError)?.body?.tooOld {

@@ -17,6 +17,8 @@ public enum Place: Hashable, Sendable {
   case rooms
   case you
   case mac
+  case connection
+  case ownRelay
   case device
   case vault
   case vaultItem(ItemId)
@@ -148,6 +150,8 @@ struct PhoneShell: View {
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
+      case "connection": return .connection
+      case "relay": return .ownRelay
       case "device": return .device
       case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
       case "vault.add": return .vaultAdd
@@ -172,11 +176,10 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
-    /// "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy",
-    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>", the name of a
-    /// surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the
-    /// rules.
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
+    /// "relay", "device", "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", "setup",
+    /// "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>", the name of a surface, or
+    /// "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -223,6 +226,8 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
+    case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):

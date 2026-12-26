@@ -48,13 +48,18 @@ export class DateList implements Dates {
 
 const nameOf = (r: DateRow): string => JSON.stringify([r.kind, r.name]);
 
+/** Comes every month and asks nothing of the owner: it stands in the list, and no notice is made of it. */
+const QUIET: ReadonlySet<string> = new Set(['relay_bill']);
+
 /** Raises one notice for each date that is near. One that moved is a new date and is announced again. */
 export function raiseNotices(o: { store: Store; dates: Dates; now: number }): number {
   const { rows } = o.dates.read('announced');
   return o.store.tx((t) => {
     const stored = t.prepare('SELECT value FROM meta WHERE key = ?').get([META_KEY])?.['value'];
     const before = (typeof stored === 'string' ? JSON.parse(stored) : {}) as Record<string, number>;
-    const due = rows.filter((r) => r.at - NOTICE_MS <= o.now && before[nameOf(r)] !== r.at);
+    const due = rows.filter(
+      (r) => !QUIET.has(r.kind) && r.at - NOTICE_MS <= o.now && before[nameOf(r)] !== r.at,
+    );
     if (due.length === 0) return 0;
     const thread = noticeThread(t);
     if (thread === null) return 0;

@@ -288,7 +288,8 @@ public final class Pairing {
     let now = now
     let speaks = { (way: any Transport) in
       Daemon(
-        transport: way, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
+        transport: way, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub,
+        spoken: Spoken(max: hello.protocol.max), now: now)
     }
     let daemon = speaks(transport)
     let answer: PairCompleteAnswer = try await daemon.call(

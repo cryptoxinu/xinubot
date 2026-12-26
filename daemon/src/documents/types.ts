@@ -1,3 +1,4 @@
+import type { Separator } from './csv/read.ts';
 import type { Condition } from './query/conditions.ts';
 
 /** `n`: the decimal digits as the file holds them. Never a number of the machine. */
@@ -112,6 +113,10 @@ export interface Reading {
   dates?: DateOrder;
 }
 export interface Lookup {
+  /** Another file with the table to look in. The first one, when it is missing. */
+  source?: { path?: string; account?: string; fileId?: string };
+  /** The mark between the fields of the other file, for a CSV that is read wrong. */
+  separator?: Separator;
   table: TableRef;
   on: [string, string];
   take: string[];

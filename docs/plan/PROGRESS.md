@@ -81,7 +81,7 @@ Trial data only. No real account is connected.
 | L14 | Bots working together | done | | t3/bots-together | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | |
 | L34 | Backup, restore and the revocation ledger | open | | t3/restore-ack-2 | | | Parts 1 to 4: full suite on GitHub's Linux, 2026-12-25; 200,000 messages and 1 GB of files: longest pause 111 ms | parts 1 to 4: closed | | Parts 1 to 4 are in: the backup, the restore, the ledger and the windows of Xinu Host. In work: the owner's word after a restore. Not begun: part 5, the export. Its gate holds one full restore on a clean account before any real data |
 | L36a | Connections: registry and sign-in | done | | t3/connections | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Both suites, Google and Microsoft 365 (R-146). Open: a real account (E5) |
-| L36d | Connections: from a sentence | open | | t3/offer-connection | | | | | | After L36a. A sentence offers a service on a card (R-521) |
+| L36d | Connections: from a sentence | open | | t3/offer-connection | | | Full suite on GitHub's Linux at 71232f862, 2026-12-25: green but for one new test, whose expectation was wrong; that test, lint and types green at f4398c977, with nothing but tests and docs between. Swift not compiled yet | | | The tool, the card, the sheet with the space chosen, and the whole way on a running daemon (R-521, R-575, R-576; entries 848 to 850). The app's part is tried by the Mac suite of the train. Not audited yet. The services of L36b join through the registry |
 | L20a | Mail: read and draft | open | | helmline/l20a-mail-read-draft | | | | | | In work against a fake mail server. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
 | L15 | Importer | todo | | | | | | | | After L20a. Needs the owner's folder or zip of the earlier assistant; the adapter also one export. No form, one list to tick (R-514) |
 | L15b | Importer: old conversations as history | todo | | | | | | | | After L15. The field names are written from the owner's real folder (R-518) |
@@ -157,6 +157,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
+| L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
+| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Needs a migration number of its own: 0040 went to L95a |
+| L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents
 
@@ -207,6 +210,7 @@ Ends with the milestone "Extended".
 | L90c | Screens that bots compose: the free page | todo | | | | | | | | Needs a yes of E23; otherwise `dropped`. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
 | L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
+| L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | todo | | | | | | | | After L13b, L36a and L42c. Posts and replies as sends to the public (R-159). The auditor reads the brief before the first test is written. Whether the account is connected is question 25 of `01-product.md` |
 | L60a | The bot's Mac: the machine | open | | t3/own-mac-host-e11-l60a | | | | | | Begun beside E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |

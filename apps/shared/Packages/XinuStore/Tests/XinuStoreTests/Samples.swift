@@ -38,12 +38,14 @@ func threadRecord(_ id: String = thread, title: String = "Plans") -> ThreadRecor
 func snapshot(
   epoch: Int = 1, seq: Int = 0, ledgerN: Int = 0, missed: [MissedEntry] = [],
   threads: [ThreadRecord] = [threadRecord()], messages: [MessageRecord] = [],
-  cards: [CardRecord] = [], runs: [SnapshotRun] = [], state: [OwnerStateEntry] = []
+  cards: [CardRecord] = [], runs: [SnapshotRun] = [], state: [OwnerStateEntry] = [],
+  paused: Bool? = nil
 ) -> Snapshot {
   Snapshot(
     epoch: epoch, seq: seq, stateSeq: 0, ledgerN: ledgerN, missed: missed, nextExpectedAt: .null,
-    threads: threads, messages: messages, bots: [], inbox: InboxChanged(counts: [:], badge: 0),
-    cards: cards, runs: runs, state: state, next: .null)
+    paused: paused, threads: threads, messages: messages, bots: [],
+    inbox: InboxChanged(counts: [:], badge: 0), cards: cards, runs: runs, state: state,
+    next: .null)
 }
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }

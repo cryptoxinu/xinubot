@@ -114,6 +114,15 @@ import XinuProtocol
     #expect(try await store.thread(otherThread).run?.id == "run_2")
   }
 
+  @Test func aSnapshotSaysWhetherAllIsPaused() async throws {
+    try await store.replace(with: snapshot(seq: 5, paused: true))
+    #expect(try await store.link().paused)
+    try await store.replace(with: snapshot(seq: 6))
+    #expect(try await store.link().paused, "a daemon that does not say it changes nothing")
+    try await store.replace(with: snapshot(seq: 7, paused: false))
+    #expect(try await store.link().paused == false)
+  }
+
   @Test func eachPageOfHistoryMovesOn() async throws {
     try await store.replace(with: snapshot(seq: 300))
     #expect(try await store.firstSeq(of: thread) == nil)
@@ -232,6 +241,13 @@ import XinuProtocol
     #expect(page.cards.map(\.id) == [ulid("crd", 5), ulid("crd", 6)])
     #expect(page.drafts.map(\.draftId).sorted() == ["drf_5", "drf_6"])
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
+    // One that is opened comes along with all that belongs to it, however old it is.
+    var opened = store.observeThread(thread, limit: 2, card: ulid("crd", 1)).makeAsyncIterator()
+    let old = try #require(await opened.next())
+    #expect(old.messages == page.messages)
+    #expect(old.cards.map(\.id) == [ulid("crd", 1), ulid("crd", 5), ulid("crd", 6)])
+    #expect(old.drafts.map(\.draftId).sorted() == ["drf_1", "drf_5", "drf_6"])
+    #expect(old.actions["act_1"] == .confirmed)
   }
 
   /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That

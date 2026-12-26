@@ -14,6 +14,7 @@ import { ACTIVE } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
 import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
+import { isPaused } from './meta.ts';
 import type { Owners } from './owners.ts';
 import { Visibility, frameFor } from './private.ts';
 import { messageRecord, snapshotRun, threadRecord } from './records.ts';
@@ -113,7 +114,7 @@ export class Sync {
           stateSeq: store.stateHead(),
           ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
         },
-        ...{ nextExpectedAt: this.#next(t), inbox: store.inbox(deviceId) },
+        ...{ nextExpectedAt: this.#next(t), paused: isPaused(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
       newest: {

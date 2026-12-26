@@ -189,15 +189,6 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
-  /// The places that "Open" leads to here. The notice stays open until that page has done its work.
-  private static let pages = [
-    "vault_turn_on": (surface: VaultTurnOn.id, name: "item"),
-    "lost_device": (surface: VaultOpeners.id, name: "device"),
-  ]
-
-  static func page(_ model: NoticeCard) -> String? {
-    model.opens.flatMap { pages[$0.place]?.surface }
-  }
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -214,11 +205,9 @@ public enum NoticeModule: CardModule {
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
       }
-      if action == .open, let opens = model.opens {
-        return pages[opens.place].map { page in
-          CardAction(
-            id: action.rawValue, title: "Open", style: .main,
-            effect: .open(surface: page.surface, opens.id.map { [page.name: $0] } ?? [:]))
+      if action == .open, let place = model.opens {
+        return Self.way(to: place).map {
+          CardAction(id: action.rawValue, title: "Open", style: .main, effect: $0)
         }
       }
       if action == .open, ofConnections.contains(model.code) {
@@ -241,11 +230,33 @@ public enum NoticeModule: CardModule {
         CardAction(
           id: action.rawValue, title: $0,
           style: [.ack, .answerNow].contains(action) && !ofConnections.contains(model.code)
-            && page(model) == nil ? .main : .plain,
+            && !opensPage(model) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }
+  }
+
+  /// What the button of a notice opens. Nil for a place that this version does not know: then there is no button.
+  static func way(to place: NoticePlace) -> ActionEffect? {
+    switch place.place {
+    case .connectionSheet:
+      guard case .string(let service)? = place.values?["service"] else { return nil }
+      var parameters = ["service": service]
+      if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
+      return .open(surface: ConnectionsSurface.id, parameters)
+    // The notice stays open until that page has done its work.
+    case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
+    case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
+    case .unknown: return nil
+    }
+  }
+  static func opensPage(_ model: NoticeCard) -> Bool {
+    model.opens.flatMap(way) != nil
+  }
+  /// It says so where the button would stand.
+  static func isUnknown(_ model: NoticeCard) -> Bool {
+    model.opens.map { way(to: $0) == nil } ?? false
   }
 
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
@@ -256,19 +267,20 @@ public enum NoticeModule: CardModule {
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: Space.xs) {
           Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
-          if page(model) != nil, let chips = model.chips, !chips.isEmpty {
+          if opensPage(model), let chips = model.chips, !chips.isEmpty {
             Text(verbatim: chips.map(\.title).formatted(.list(type: .and))).exactly()
               .font(Letters.second).foregroundStyle(Tint.text2)
-          }
-          if model.opens != nil, page(model) == nil {
-            Text("This app doesn’t know the page yet. Update it to open it.")
-              .font(Letters.small).foregroundStyle(Tint.text2)
           }
         }
       }
       // What came from a file has its way back here. Of what a page is about, the names are enough.
       if model.opens == nil, let chips = model.chips, !chips.isEmpty {
         SavedFromFile(chips: chips, context: context)
+      }
+      if isUnknown(model), context.isOpen {
+        Text("This version of the app cannot open it. Update Xinu Bot on this device.")
+          .font(Letters.second).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }

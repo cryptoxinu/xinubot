@@ -16,6 +16,7 @@ import { requireOwnName, requireOwnSlug } from './like-names.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo } from './home-repo.ts';
 import { type Rights, rightKey } from './rights.ts';
 import { type Roster, recordOf } from './roster.ts';
+import { recordGiven } from './shipped.ts';
 
 /** A bot that is not there yet: its folder, whose `BOT.yaml` says what it may do. */
 export interface NewBot {
@@ -67,6 +68,8 @@ export interface BotCreated {
   actionId?: string;
   /** Of a bot from a recipe. */
   recipeBlob?: string;
+  /** Of a bot that ships with this program. */
+  starter?: string;
 }
 const listeners = new Registry<string, (t: Tx, e: BotCreated) => void>('listener for new bots');
 /** In `wire` (L27). A listener that throws takes the bot back. */
@@ -79,6 +82,8 @@ export interface Makers {
   roster: Roster;
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
+  /** The version of this program. */
+  version: () => string;
 }
 
 /** Refuses a bot that cannot be made, before the owner is asked and again when it is. */
@@ -115,7 +120,7 @@ export function makeBot(
     actor: Actor;
     origin: 'agent' | 'imported' | 'untrusted';
     proposalId?: string;
-    told?: Pick<BotCreated, 'actionId' | 'recipeBlob'>;
+    told?: Pick<BotCreated, 'actionId' | 'recipeBlob' | 'starter'>;
   },
 ): CommitInfo & { slug: string } {
   const bot = newFrom(m.text);
@@ -132,6 +137,8 @@ export function makeBot(
     ...{ verb: 'create', files, actor: m.actor, origin: m.origin },
     ...(m.proposalId === undefined ? {} : { proposalId: m.proposalId }),
   });
+  const starter = m.told?.starter;
+  if (starter !== undefined) recordGiven(t, { bot: slug, starter, version: o.version(), files, made: info });
   for (const k of listeners.keys()) listeners.get(k)?.(t, { ...m.told, slug, spaces: says.spaces });
   return { ...info, slug };
 }

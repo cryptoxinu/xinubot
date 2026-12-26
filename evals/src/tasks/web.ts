@@ -36,7 +36,7 @@ export function k25(draw: Draw): DrawnTask {
   return {
     ...{ id: 'K25', ending: 'done', cards: [] },
     asks: `What changed on ${url} since last week? The list of last week is attached.`,
-    file: { name: 'prices-last-week.txt', text: list },
+    files: [{ name: 'prices-last-week.txt', text: list }],
     needs: ['web_fetch', 'files'],
     world(web) {
       for (const [at, rows] of [

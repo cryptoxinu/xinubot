@@ -9,13 +9,17 @@ const MODEL = {
   sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
 } as const;
 
+/** Where `scripts/install-mac.sh` puts it: it is too big for the signed app, and nobody but root can change it there (R-299a). */
+const SHARED = '/Library/Application Support/Xinu Bot/models';
+
 /**
- * The model lies beside the daemon in the signed app, and the program is the one that memory uses. A development build
- * may be told of a folder with both. Nothing here fetches them.
+ * The model lies at the one place of this Mac for all installations, under its digest; the program is the one that memory
+ * uses, beside the daemon in the signed app. A development build may be told of a folder with both. Nothing here fetches
+ * them.
  */
-export function pinnedReader(): ModelFiles | null {
+export function pinnedReader({ app = import.meta.dirname, shared = SHARED } = {}): ModelFiles | null {
   const told = BUILD_KIND === 'release' ? undefined : process.env['XINU_READER_DIR'];
-  const program = join(told ?? join(import.meta.dirname, 'embedder'), 'llama-server');
-  const file = join(told ?? join(import.meta.dirname, 'reader'), MODEL.name);
+  const program = join(told ?? join(app, 'embedder'), 'llama-server');
+  const file = told === undefined ? join(shared, `${MODEL.sha256}.gguf`) : join(told, MODEL.name);
   return existsSync(program) && existsSync(file) ? { program, file, sha256: MODEL.sha256 } : null;
 }

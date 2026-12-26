@@ -110,6 +110,21 @@ test('sync.snapshot_cases: a snapshot and what came after it equal a full replay
   assert.ok(mac.applied().length < phone.applied().length);
 });
 
+test('sync.snapshot_paused: a snapshot past the pause still tells of it, and of its end', async (t) => {
+  const { phone, add } = await paired(t);
+  assert.equal((await phone.snapshot()).paused, false);
+  await phone.change('POST', '/pause');
+  assert.equal((await phone.snapshot()).paused, true);
+  assert.equal(
+    (await (await add('mac')).snapshot()).paused,
+    true,
+    'a device that was not there for the event',
+  );
+  const authority = phone.own({ kind: 'resume' }) as unknown as JsonObject;
+  await phone.change('POST', '/resume', { authority });
+  assert.equal((await phone.snapshot()).paused, false);
+});
+
 test('sync.epoch_change: the mirror goes, the outbox stays, and nothing old is sent unasked', async (t) => {
   const { g, phone } = await paired(t);
   const thread = g.thread();

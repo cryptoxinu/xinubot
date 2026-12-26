@@ -65,6 +65,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
 
   // Nothing begins before the owner says so. Then a first set under the new epoch lies there already.
   assert.equal(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], '1');
+  assert.equal(s.paused, true, 'the event is before the snapshot, so the snapshot says it');
   const now = await rested(d);
   assert.ok(
     setsIn(disk).some((x) => x.includes(`-e${told.report.epoch}-`)),

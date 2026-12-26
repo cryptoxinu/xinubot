@@ -1,4 +1,5 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
+import { NOTHING_LEFT } from '../store/purge.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 /** The conversation that a reference belongs to, or none: a private one finds its files alone. */
@@ -22,6 +23,22 @@ export const FILES_THAT_GO = `
     WHERE instr(m.blocks, w.blob) > 0 AND b.value ->> 'blob' = w.blob AND t.space = w.space AND ${OWN} = w.own
       AND m.id NOT IN ${REFS} AND t.id NOT IN ${REFS})`;
 
+/** The messages beside an edit: those of its conversation, or all where that has none. */
+const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o WHERE o.thread_id = e.thread_id))`;
+/**
+ * The edits that go with these messages and conversations: those of their runs. A run without any message, as one that a
+ * schedule has started, goes with the last message of its conversation, and with the last one of all where that has none.
+ */
+const EDITS_THAT_GO = `
+  SELECT id AS ref FROM doc_edits WHERE thread_id IN ${REFS}
+    OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS} OR thread_id IN ${REFS})
+  UNION SELECT e.id FROM doc_edits e
+  WHERE NOT EXISTS (SELECT 1 FROM messages WHERE run_id = e.run_id)
+    AND EXISTS (SELECT 1 FROM messages m WHERE (m.id IN ${REFS} OR m.thread_id IN ${REFS}) AND ${NEAR})
+    AND NOT EXISTS (
+      SELECT 1 FROM messages m WHERE m.id NOT IN ${REFS} AND m.thread_id NOT IN ${REFS} AND ${NEAR}
+        AND m.blocks <> '${NOTHING_LEFT}')`;
+
 /**
  * What a purge takes out of the documents, also while this module is off (L45, rule 14). While it is on, its own place for
  * `doc_files` takes the turn of this one, as it also stops a file that is being read just then.
@@ -38,5 +55,11 @@ export const documentRows: RowPlace[] = [
       const file = t.prepare('DELETE FROM doc_files WHERE id = ?');
       for (const key of keys) for (const s of [entries, file]) s.run([key]);
     },
+  },
+  {
+    // The lines of an edit say what stood in a file of the owner, before it and after it.
+    ...{ name: 'doc_edits.path doc_edits.diff doc_edits.earlier', table: 'doc_edits', kind: 'document' },
+    ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: EDITS_THAT_GO },
+    remove: 'DELETE FROM doc_edits WHERE id = :key',
   },
 ];

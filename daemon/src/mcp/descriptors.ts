@@ -106,7 +106,7 @@ export const listedId = (entry: string): string => `mcp.${entry}`;
 
 /** How a server that nobody knows is offered. Its row says by itself whether it wants a sign-in, a key or neither. */
 export const addressDescriptor = (hub: HubPart): ConnectionDescriptor => ({
-  ...{ ...common(hub), id: ADDRESS, name: 'Add by address' },
+  ...{ ...common(hub), id: ADDRESS, name: 'Add by address', byAddress: true },
   aliases: ['mcp', 'connector', 'server', 'add by address'],
   ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}), removeBy: REMOVE_BY },
 });

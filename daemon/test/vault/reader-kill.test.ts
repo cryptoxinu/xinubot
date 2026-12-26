@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { type DaemonProcess, startDaemon } from '../support/daemon-process.ts';
-import { until } from '../support/model-lab.ts';
 import { freePort } from '../support/program.ts';
 import { ScriptedClients } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
@@ -40,11 +39,12 @@ test('reader.kill: the daemon is killed while the reader reads, and the next one
   assert.equal((await first.ended).signal, 'SIGKILL');
 
   const second = await start('marigold');
-  let now = '';
-  const look = setInterval(() => void said().then((text) => (now = text)), 200);
-  t.after(() => clearInterval(look));
-  await until('it is put right', () => now === 'my hulu one is [vault: Hulu] and lunch was great');
-  clearInterval(look);
+  // One question after the other, so that none is on its way when the daemon ends.
+  const limit = performance.now() + 15_000;
+  while ((await said()) !== 'my hulu one is [vault: Hulu] and lunch was great') {
+    assert.ok(performance.now() < limit, 'it is put right');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
   await second.helper.call('daemon.shutdown', {});
   await second.ended;
   const places = new Map<string, Buffer | string>([

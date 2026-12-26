@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { knownFile } from '../../src/store/file-records.ts';
+import { readBlob } from '../../src/tools/stored.ts';
 import { until } from '../support/model-lab.ts';
 import { finds } from '../support/spellings.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
@@ -115,4 +117,17 @@ test('catch.purge: a question, an action that the owner allowed and a long resul
   const [action] = d.rows('SELECT state FROM actions');
   assert.equal(action?.['state'], 'confirmed', 'what was done stays known');
   assert.deepEqual(d.host.port('auditLog').verify(), { ok: true });
+
+  // The long list without the value is a file of this conversation as before, and nobody knows the old one.
+  const files = d.rows(
+    'SELECT x.sha256, b.refs FROM file_records x LEFT JOIN blobs b ON b.sha256 = x.sha256',
+  );
+  assert.deepEqual(
+    files.map((x) => x['refs']),
+    [1],
+  );
+  const sha256 = String(files[0]?.['sha256']);
+  assert.equal(d.store.readTx((r) => knownFile(r, sha256, threadId))?.origin, 'system');
+  const kept = new TextDecoder().decode(await readBlob(d.host.port('blobs'), sha256));
+  assert.match(kept, /A line of a long list\.\n\[vault: [^\]]+\]\n$/);
 });

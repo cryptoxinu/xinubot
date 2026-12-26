@@ -13,6 +13,8 @@
       public var stalls = false
       /// The relays that do not answer at all.
       public var deadRelays: Set<String> = []
+      /// These let nothing through any more, and nobody says so.
+      public var silentRelays: Set<String> = []
       /// A direct way exists, so no relay carries anything.
       public var isDirect = false
       /// A caller that never ends its handshake.
@@ -26,8 +28,12 @@
     }
     private struct State {
       var hosts: [Place: MemoryEndpoint] = [:]
+      /// All that are open, of both sides.
+      var endpoints: [MemoryEndpoint] = []
       var connections: [MemoryConnection] = []
       var dials: [LinkKey] = []
+      var dialled: [String] = []
+      var made = 0
       var carried = Data()
     }
     private let told = Mutex(Faults())
@@ -41,12 +47,16 @@
         change(&faults)
         return faults
       }
-      let (open, hosts) = state.withLock { ($0.connections, Array($0.hosts.values)) }
+      let (open, endpoints) = state.withLock { ($0.connections, $0.endpoints) }
       for one in open { one.way.set(now.isDirect) }
-      for one in hosts { one.place.set(isAlive(one.relay)) }
+      for one in endpoints { one.place.set(!now.deadRelays.contains(one.relay ?? "")) }
     }
     /// The keys that were dialled, in their order.
     public var dials: [LinkKey] { state.withLock { $0.dials } }
+    /// The relays over which they were, in the same order.
+    public var dialled: [String] { state.withLock { $0.dialled } }
+    /// So many endpoints were opened, of both sides.
+    public var endpointsMade: Int { state.withLock { $0.made } }
     /// Connections that have not ended.
     public var open: Int { state.withLock { $0.connections.count { !$0.isOver } } / 2 }
 
@@ -55,11 +65,12 @@
       for one in state.withLock({ $0.connections }) { one.line.isDead.withLock { $0 = true } }
     }
 
-    /// Every connection ends at once, as when a relay hangs up.
-    public func cut() {
+    /// Every connection ends at once, or each over this relay, as when that hangs up.
+    public func cut(_ relay: String? = nil) {
       let all = state.withLock { state in
-        defer { state.connections = [] }
-        return state.connections
+        let gone = state.connections.filter { relay == nil || $0.line.relay == relay }
+        state.connections.removeAll { one in gone.contains { $0 === one } }
+        return gone
       }
       for one in all { one.end(.lost) }
     }
@@ -69,20 +80,26 @@
     ) async throws -> any LinkEndpoint {
       guard let id = LinkKeys.publicKey(of: secret) else { throw LinkError.badKey }
       let endpoint = MemoryEndpoint(net: self, id: id, relay: relay?.url)
-      if accepts {
-        state.withLock { $0.hosts[Place(relay: relay?.url, key: id)] = endpoint }
+      state.withLock { state in
+        state.endpoints.append(endpoint)
+        state.made += 1
+        if accepts { state.hosts[Place(relay: relay?.url, key: id)] = endpoint }
       }
       return endpoint
     }
 
     fileprivate func isAlive(_ relay: String?) -> Bool {
       let faults = faults
-      return !faults.stalls && relay.map { !faults.deadRelays.contains($0) } ?? true
+      return !faults.stalls
+        && relay.map {
+          !faults.deadRelays.contains($0) && !faults.silentRelays.contains($0)
+        } ?? true
     }
 
     fileprivate func host(_ key: LinkKey, on relay: String?) -> MemoryEndpoint? {
       state.withLock { state in
         state.dials.append(key)
+        state.dialled.append(relay ?? "")
         return state.hosts[Place(relay: relay, key: key)]
       }
     }
@@ -93,11 +110,14 @@
       state.withLock { state in
         let place = Place(relay: endpoint.relay, key: endpoint.id)
         if state.hosts[place] === endpoint { state.hosts[place] = nil }
+        state.endpoints.removeAll { $0 === endpoint }
       }
     }
     /// For ever, when nothing arrives.
     fileprivate func travel(_ line: MemoryLine) async throws {
-      while faults.stalls || line.isDead.withLock({ $0 }) {
+      while faults.stalls || line.isDead.withLock({ $0 })
+        || line.relay.map(faults.silentRelays.contains) == true && !faults.isDirect
+      {
         try await Task.sleep(for: .milliseconds(20))
       }
       if faults.delay > .zero { try await Task.sleep(for: faults.delay) }
@@ -107,6 +127,8 @@
   /// What the two ends of a connection share.
   final class MemoryLine: Sendable {
     let isDead = Mutex(false)
+    let relay: String?
+    init(_ relay: String?) { self.relay = relay }
   }
 
   final class MemoryEndpoint: LinkEndpoint {
@@ -122,7 +144,7 @@
       self.net = net
       self.id = id
       self.relay = relay
-      place = Told(net.isAlive(relay))
+      place = Told(!net.faults.deadRelays.contains(relay ?? ""))
       (calls, ring) = AsyncStream.makeStream()
     }
 
@@ -140,7 +162,8 @@
         try? await Task.detached { try await Task.sleep(for: .seconds(30)) }.value
         throw LinkError.away
       }
-      let (here, there) = MemoryConnection.pair(net: net, caller: id, host: key)
+      let (here, there) = MemoryConnection.pair(
+        net: net, caller: id, host: key, relay: relay)
       net.add([here, there])
       own.withLock { $0.append(here) }
       host.own.withLock { $0.append(there) }
@@ -199,11 +222,11 @@
     private let own = Mutex<[MemoryStream]>([])
     private weak let other: MemoryConnection?
 
-    private init(net: MemoryNet, peer: LinkKey, other: MemoryConnection?) {
+    private init(net: MemoryNet, peer: LinkKey, line: MemoryLine, other: MemoryConnection?) {
       self.net = net
       self.peer = peer
       self.other = other
-      line = other?.line ?? MemoryLine()
+      self.line = line
       way = Told(net.faults.isDirect)
       (streams, ring) = AsyncStream.makeStream()
       back = Mutex(nil)
@@ -212,10 +235,11 @@
     private let back: Mutex<MemoryConnection?>
 
     static func pair(
-      net: MemoryNet, caller: LinkKey, host: LinkKey
+      net: MemoryNet, caller: LinkKey, host: LinkKey, relay: String?
     ) -> (caller: MemoryConnection, host: MemoryConnection) {
-      let here = MemoryConnection(net: net, peer: host, other: nil)
-      let there = MemoryConnection(net: net, peer: caller, other: here)
+      let line = MemoryLine(relay)
+      let here = MemoryConnection(net: net, peer: host, line: line, other: nil)
+      let there = MemoryConnection(net: net, peer: caller, line: line, other: here)
       here.back.withLock { $0 = there }
       return (here, there)
     }

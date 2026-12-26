@@ -97,16 +97,18 @@ export class Choices {
     if (failed.length > 0) throw failed[0];
   }
 
-  /** An item was removed just now. While Xinu Host does not answer, the row waits for it. */
+  /**
+   * An item was removed just now, or a value of it. While Xinu Host does not answer, the row waits for it. Where another
+   * value is left, only what the row says of the choice goes there.
+   */
   async removed(item: string): Promise<void> {
     // A repeated request, or a start since then.
-    if (
-      !this.#o
-        .store()
-        .readTx(unsettled)
-        .some((x) => x.item === item)
-    )
-      return;
+    const its = this.#o
+      .store()
+      .readTx(unsettled)
+      .find((x) => x.item === item);
+    if (its === undefined) return;
+    if (!its.isGone) return this.#o.later();
     await this.#forget(item).catch((e: unknown) => {
       this.#o.log().error('vault.forget_waits', e, { item });
       this.#o.later();
