@@ -146,9 +146,10 @@ test("files.parts: a part is nobody's file: not read, not named, not shown to a 
       (x) => x,
     );
   assert.deepEqual(await search(), []);
-  // The same bytes as a file are found by all of them, so the looks above can see.
+  // The same bytes as a file that was sent are found by all of them, so the looks above can see.
   await bring(phone, 'marzipan ', '/blobs');
   assert.equal(await reads(phone, 'marzipan '), 200);
+  await attach(phone, thread, 'marzipan ');
   assert.equal(look('marzipan ').name, shaOf('marzipan '));
   assert.equal((await search()).length, 1);
 });

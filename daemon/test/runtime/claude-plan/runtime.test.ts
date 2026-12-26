@@ -246,7 +246,7 @@ test('pictures.plan: a plan gets the copy of a picture that has to be seen, and 
   assert.equal(sent.split('"type":"image"').length, 2);
   assert.ok(sent.includes(Buffer.from('copy of board').toString('base64')));
   assert.ok(sent.includes('file card: a note') && !sent.includes('file board: a note'));
-  assert.deepEqual(said, ['board shown A board.']);
+  assert.deepEqual(said, ['board shown [store]A board.'], 'as the answer is kept');
 
   // More than one request may hold, and nobody there who reads pictures.
   const many = makeRuntime({ onTurn: () => [say('ok'), resultOk()], pictures });

@@ -5,6 +5,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
 import type { PurgePlace } from '../../src/ports.ts';
 import { forgetFiles } from '../../src/store/file-records.ts';
+import { openOf } from '../../src/store/index.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
@@ -241,7 +242,7 @@ test('index.scope: a file that its conversation let go meanwhile gets no new ent
   const thread = x.p.thread();
   const blob = await sends(thread, GUESTS, 'guests.xlsx');
   await until('its entries', () => index.whole.size === 1);
-  x.p.tx((tx) => tx.prepare('DELETE FROM file_refs WHERE thread_id = ?').run([thread]));
+  x.p.tx((tx) => openOf(tx).db.prepare('DELETE FROM file_refs WHERE thread_id = ?').run([thread]));
   host.port('docText').again(blob, { space: SPACE, threadId: thread, blobs: host.port('blobs') });
   assert.equal(rows()[0]?.['indexed_tag'], null);
 });

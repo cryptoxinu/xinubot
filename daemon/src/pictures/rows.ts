@@ -6,6 +6,7 @@ import { SWEEP_AGE_MS } from '../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { UNNAME_READS } from './purge.ts';
 import { JUDGE_VERSION, type Judged } from './secrets.ts';
 import { COPY_VERSION, PER_DAY, type PictureNote, type PicturePlace, type PictureState } from './types.ts';
 
@@ -331,11 +332,7 @@ export class PictureRows {
       const row = t.prepare('DELETE FROM picture_refs WHERE id = ? RETURNING blob').get([id]);
       if (row !== undefined) gone.add(String(row['blob']));
     }
-    // The count stays for the bound of the day. Which picture it was goes with the last one of its space.
-    const unname = t.prepare(
-      `UPDATE picture_reads SET blob = '' WHERE blob = ?1
-         AND space NOT IN (SELECT space FROM picture_refs WHERE blob = ?1)`,
-    );
+    const unname = t.prepare(UNNAME_READS);
     for (const blob of gone) {
       unname.run([blob]);
       if (t.prepare('SELECT 1 AS n FROM picture_refs WHERE blob = ?').get([blob]) === undefined)

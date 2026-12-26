@@ -3,6 +3,7 @@ import { type EntryIndex, mayIndex } from '../documents/index.ts';
 import { finderOf } from '../memory/purge/texts.ts';
 import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { PICTURES_THAT_GO } from './purge.ts';
 import { asData, type PictureRef, type PictureRows } from './rows.ts';
 
 export type PicturePlace = PurgePlace & Required<Pick<PurgePlace, 'ids' | 'read' | 'derived'>>;
@@ -121,32 +122,9 @@ export class PictureIndex {
         store().tx((t) => rows.remove(t, ids, (id) => this.drop(t, id)));
         return Promise.resolve();
       },
-      // The pictures that came with these messages, as their own conversation knows them, and all of these conversations.
-      // One that another message there still has stays. Their words and copies go with the last that knows them.
       derived: (ids) => {
-        const gone = JSON.stringify(ids);
-        const GONE = '(SELECT value FROM json_each(?1))';
-        const went = all(
-          `SELECT DISTINCT p.id, p.blob, p.space, ifnull(p.thread_id, '') AS own
-           FROM messages m JOIN threads t ON t.id = m.thread_id, json_each(m.blocks) b
-             JOIN picture_refs p ON p.blob = b.value ->> 'blob' AND p.space = t.space
-               AND ifnull(p.thread_id, '') = iif(t.private_to IS NULL, '', t.id)
-           WHERE m.id IN ${GONE}`,
-          gone,
-        );
-        const isElsewhere = (row: Record<string, unknown>): boolean =>
-          all(
-            `SELECT 1 AS n FROM messages m JOIN threads t ON t.id = m.thread_id
-             WHERE instr(m.blocks, ?2) > 0 AND t.space = ?3 AND iif(t.private_to IS NULL, '', t.id) = ?4
-               AND m.id NOT IN ${GONE} AND t.id NOT IN ${GONE} LIMIT 1`,
-            ...[gone, String(row['blob']), String(row['space']), String(row['own'])],
-          ).length > 0;
-        const found = refs([
-          ...new Set([
-            ...idsOf(went.filter((row) => !isElsewhere(row))),
-            ...idsOf(all(`SELECT id FROM picture_refs WHERE thread_id IN ${GONE}`, gone)),
-          ]),
-        ]);
+        const gone = all(PICTURES_THAT_GO, JSON.stringify(ids)).map((row) => String(row['ref']));
+        const found = refs(gone);
         return Promise.resolve({ items: found.map(itemOf), digests: [] });
       },
     };

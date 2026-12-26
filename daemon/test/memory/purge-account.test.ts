@@ -197,6 +197,71 @@ test('purge.account: an open question about a device stays, also when its card n
   assert.deepEqual(columnsWith(x), []);
 });
 
+test('purge.account: what a run has said of a picture goes too, also of one that the owner sent', async (t) => {
+  // Nobody reads pictures here, so the rows go by the purge alone, as while that module is off.
+  const { x, thread } = await begun(t);
+  const run = x.store.readTx((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']),
+  );
+  const put = (words: string): string =>
+    x.tx((tx) => {
+      const about = { mediaType: 'image/png', origin: 'owner', labels: NO_LABELS } as const;
+      const { sha256: made } = x.port('blobs').putIn(tx, Buffer.from(words), about);
+      x.port('blobs').addRef(tx, made);
+      return made;
+    });
+  const known = (n: number, blob: string, runId: string): string => {
+    const id = `pic_01JZ${String(n).padStart(22, '0')}`;
+    x.tx((tx) => {
+      tx.prepare(
+        `INSERT INTO picture_refs (id, space, blob, page, name, labels, state, description, run_id, created_at)
+         VALUES (?, 'work', ?, 0, '', ?, 'shown', ?, ?, 0)`,
+      ).run([id, blob, JSON.stringify(NO_LABELS), `The sheet for ${CANARY}.`, runId]);
+    });
+    return id;
+  };
+  const [theirs, mine] = [put('the picture of a sheet'), put('the picture of another')];
+  const copy = put('its copy');
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO blob_notes (blob, page, copy_version, copy, text, hides, confidence, coverage, careful, judged_by, created_at)
+       VALUES (?, 0, 1, ?, ?, '[]', 90, 10, 1, 'x', 0)`,
+    ).run([theirs, copy, `It says ${CANARY}.`]);
+    tx.prepare(
+      "INSERT INTO picture_reads (space, run_id, blob, page, kind, created_at) VALUES ('work', ?, ?, 0, 'turn', 0)",
+    ).run([run, theirs]);
+  });
+  known(1, theirs, run);
+  const other = known(2, mine, 'run_of_another');
+  await forgetAll(x);
+  const left = (sql: string): unknown[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare(sql)
+        .all()
+        .map((row) => Object.values(row)[0]),
+    );
+  assert.deepEqual(left('SELECT id FROM picture_refs'), [other]);
+  assert.deepEqual(left('SELECT blob FROM blob_notes'), []);
+  assert.deepEqual(left('SELECT blob FROM picture_reads'), [''], 'it still counts for the day');
+  const there = (sha: string): boolean => existsSync(join(x.dir.blobs, sha));
+  assert.deepEqual([there(theirs), there(copy), there(mine)], [true, false, true]);
+
+  // What went with a message goes with it here as well.
+  const chat = x.chat();
+  await x.tell(chat, [
+    {
+      ...{ type: 'attachment', blob: mine, name: 'another.png', mediaType: 'image/png' },
+      ...{ size: 22, inputKind: 'attached' },
+    },
+  ]);
+  const said = x.store.readTx((r) =>
+    String(r.prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner'").get([chat])?.['id']),
+  );
+  const { match } = await x.port('purger').gather([said]);
+  assert.ok(match.refs.includes(other));
+});
+
 test('purge.account: neither a recall nor a search of old talks finds it, and nothing is left to count', async (t) => {
   const { x } = await begun(t);
   plantFrom(x, ACCOUNT);
