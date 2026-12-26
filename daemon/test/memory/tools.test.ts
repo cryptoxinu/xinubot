@@ -351,7 +351,8 @@ test('tools.days: a day of the owner ends at its midnight, also when the clocks 
     }
     const facts = await call(x, thread, 'memory', 'search', { query: `${name} numbat`, asOf: day });
     const known = texts(facts.value['items'], 'text').join();
-    assert.deepEqual([known.includes('evening'), known.includes('night')], [true, false], `facts, ${name}`);
+    const holds = ['evening', 'night'].map((word) => known.includes(`${name} numbat ${word}`));
+    assert.deepEqual(holds, [true, false], `facts, ${name}`);
     const query = { query: `${name} quokka`, before: day, after: day };
     const hits = await call(x, thread, 'session_search', 'search', query);
     assert.deepEqual(texts(hits.value['hits'], 'snippet'), [`${name} quokka evening`], `chats, ${name}`);
