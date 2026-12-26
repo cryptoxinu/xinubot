@@ -1,3 +1,5 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import { type BareHour, type DayPart, type DayParts, PARTS } from './form.ts';
 import { EN } from './words.ts';
 
@@ -20,6 +22,34 @@ export const usualParts = (): DayParts => ({
   times: Object.fromEntries(PARTS.map((p) => [p, EN.parts[p].time])) as Record<DayPart, string>,
   ...{ dayAlone: {}, otherHalf: [], counts: {} },
 });
+
+/** The row of `owner_state` with the hours of the owner's day. */
+export const DAYPARTS = 'dayparts';
+const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const isTime = (x: unknown): x is string => typeof x === 'string' && TIME.test(x);
+const objectOf = (x: unknown): JsonObject =>
+  typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as JsonObject) : {};
+
+/** The hours that the owner has, each that is missing or no time from the table. */
+export function partsOf(r: Reader): DayParts {
+  const row = r.prepare('SELECT value FROM owner_state WHERE key = ?').get([DAYPARTS]);
+  const kept = objectOf(row === undefined ? null : JSON.parse(String(row['value'])));
+  const usual = usualParts();
+  const [times, alone] = [objectOf(kept['times']), objectOf(kept['dayAlone'])];
+  const { otherHalf } = kept;
+  return {
+    times: Object.fromEntries(PARTS.map((p) => [p, isTime(times[p]) ? times[p] : usual.times[p]])) as Record<
+      DayPart,
+      string
+    >,
+    dayAlone: {
+      ...(isTime(alone['work']) ? { work: alone['work'] } : {}),
+      ...(isTime(alone['personal']) ? { personal: alone['personal'] } : {}),
+    },
+    otherHalf: Array.isArray(otherHalf) ? otherHalf.filter((h) => typeof h === 'number') : [],
+    counts: objectOf(kept['counts']),
+  };
+}
 
 /** The span in which a part is still running, in minutes of its day. It moves with the time of the part. */
 export function windowOf(part: DayPart, parts: DayParts): { from: number; to: number } {
