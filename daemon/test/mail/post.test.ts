@@ -225,7 +225,16 @@ test('mail.post: SMTP that breaks before the end of the text has sent nothing, a
   assert.equal(server.taken.length, 1, 'and it was taken, once');
   // "Later" is no "never", and an answer that fits to nothing says nothing: a number that no server has, one that is too
   // long, words alone, and two answers in one.
-  const unclear = ['451 later', '354 what', '199 hm', '600 what', '999 what', '5500 what', 'no', '550-no\r\n250 yes'];
+  const unclear = [
+    '451 later',
+    '354 what',
+    '199 hm',
+    '600 what',
+    '999 what',
+    '5500 what',
+    'no',
+    '550-no\r\n250 yes',
+  ];
   for (const say of unclear) {
     server.instead.push({ when: /^the mail$/, say });
     await assert.rejects(send(smtp), nobodyKnows, say);
