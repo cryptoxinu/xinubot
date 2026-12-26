@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { JsonObject } from '@xinu/proto';
 import { jobs } from '../../../src/engine/registry.ts';
 import { ownerRoot } from '../../support/folders.ts';
 import { openFolder } from '../../support/open-folder.ts';
@@ -36,7 +35,7 @@ const linesOf = ({ d }: World): unknown[] =>
     .rows("SELECT data FROM sheet_base WHERE collection = 'plants' ORDER BY key")
     .map((r) => JSON.parse(String(r['data'])) as unknown);
 const total = async ({ d }: World): Promise<unknown> =>
-  ((await d.phone.call('GET', '/trackers/personal/plants')) as JsonObject)['total'];
+  (await d.phone.call('GET', '/trackers/personal/plants'))['total'];
 
 /** A tracker that follows a sheet, and what each line of that held at the last step. */
 export const followed: Part = {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { type Cell, HEAD, PLACE, type SheetLab, busy, locked, sheetLab } from './support.ts';
+import { PIPELINE } from '../trackers/support/lab.ts';
 
 const FIRMS = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir', 'Gorse', 'Hazel', 'Ivy', 'Juniper'];
 /** Ten firms as somebody keeps them. */
@@ -42,8 +43,8 @@ test('step.said_once: the words of the owner make the link, and pasted ones do n
   assert.equal(await x.refused(x.talk, 'link', { collection: 'pipeline' }), 'policy_blocked: not_said');
   await x.use(x.talk, 'fill', { collection: 'pipeline', source: PLACE.relPath });
   assert.equal(x.link()?.state, 'known');
-  await x.steps(but({ Alder: line('Alder', 'meeting') }));
-  assert.equal(x.now()['Alder']?.['stage'], 'lead', 'nobody has asked for more than the list');
+  await x.steps(but({ Alder: line('Alder', 'meeting', 'Visit') }));
+  assert.equal(x.now()['Alder']?.['next_step'], 'Call', 'nobody has asked for more than the list');
 
   await x.tell(x.talk, [
     { type: 'text', text: 'What does this say?', inputKind: 'typed' },
@@ -70,7 +71,7 @@ test('step.said_once: the words of the owner make the link, and pasted ones do n
 });
 
 test('step.said_once: the button under the answer of a list makes the same link', async (t) => {
-  const x = await sheetLab(t);
+  const x = await sheetLab(t, PIPELINE.replace('protected: [stage, notes]\n', ''));
   x.sheet.write(list());
   await x.tell(x.talk, 'Put this list into the pipeline.');
   await x.use(x.talk, 'fill', { collection: 'pipeline', source: PLACE.relPath });
@@ -131,6 +132,29 @@ test('step.no_model: 50 steps ask no model, and a file that nobody changed is no
   x.sheet.fault = null;
   await x.steps(but({ Cedar: line('Cedar', 'lead', 'Whole') }));
   assert.equal(x.now()['Cedar']?.['next_step'], 'Whole');
+});
+
+test('step.whose_value: the first look fills what the list had to leave empty, and nothing that was emptied here', async (t) => {
+  const x = await sheetLab(t);
+  x.sheet.write(list());
+  await x.tell(x.talk, 'Put this list into the pipeline and keep it in step.');
+  await x.use(x.talk, 'fill', { collection: 'pipeline', source: PLACE.relPath });
+  assert.equal(
+    x.now()['Alder']?.['stage'],
+    undefined,
+    'a list fills no protected field from a file in a folder',
+  );
+  await x.hand('Birch', { stage: 'passed', next_step: null });
+  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.look();
+  const { Alder, Birch } = x.now();
+  assert.deepEqual(
+    [Alder?.['stage'], Birch?.['stage'], Birch?.['next_step'], x.link()?.last?.changed],
+    ['lead', 'passed', undefined, 9],
+  );
+  assert.deepEqual(x.notices('sheet_step'), []);
+  // No row is as the list left it, so its Undo could do nothing.
+  assert.deepEqual(x.notices('tracker_filled')[0]?.actions, ['follow', 'ack']);
 });
 
 test('step.whose_value: a value of the sheet is the owner’s, names its line, and waits for no card', async (t) => {

@@ -1,4 +1,3 @@
-import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { Values } from '../trackers/types.ts';
@@ -99,6 +98,6 @@ export function putBack(t: Tx, { space, collection }: At, change: string): void 
     const was = JSON.parse(String(row['was'])) as unknown as Entry;
     // The Undo is a revision too, and it is nobody's own word.
     const rev = was.recordId === row['record_id'] && row['rev'] !== null ? Number(row['rev']) : was.rev;
-    put.run([JSON.stringify(was.data as Json), was.recordId, rev, was.isOwn ? 1 : 0, ...at]);
+    put.run([JSON.stringify(was.data), was.recordId, rev, was.isOwn ? 1 : 0, ...at]);
   }
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { JsonObject, Labels } from '@xinu/proto';
+import type { Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { FolderPlace, Looked } from '../../src/documents/files.ts';
 import { DocFault } from '../../src/documents/limits.ts';
@@ -94,6 +94,8 @@ const devices = (heard: OnDisowned[]): DaemonModule => ({
       onDisowned: (fn: OnDisowned) => void heard.push(fn),
       ...{ onRevoked: () => undefined, onVouched: () => undefined, retell: () => [] },
     } as unknown as PortMap['devices']);
+    // What the bots take back looks at the automations that are held.
+    h.provide('holds', { add: () => undefined, nameOf: () => null } as unknown as PortMap['holds']);
   },
 });
 
@@ -121,7 +123,8 @@ export interface SheetLab extends TrackerLab {
 export const HEAD = ['Company', 'Contact', 'Stage', 'Next step'];
 const MINUTE = 60_000;
 
-export async function sheetLab(t: TestContext): Promise<SheetLab> {
+/** `text`: the tracker, when it is another one. In the usual one `stage` is protected. */
+export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab> {
   let sheet: FakeSheet | null = null;
   const heard: OnDisowned[] = [];
   const its = (): FakeSheet => sheet ?? assert.fail('there is no sheet yet');
@@ -139,7 +142,7 @@ export async function sheetLab(t: TestContext): Promise<SheetLab> {
     await crash();
     await isReady();
   };
-  x.tracker('pipeline');
+  x.tracker('pipeline', text);
   x.talk = x.chat();
   x.look = async () => {
     // The time of day alone moves, so that no timer of the engine looks as well.
@@ -187,7 +190,7 @@ export async function sheetLab(t: TestContext): Promise<SheetLab> {
   x.hand = async (firm, values) => {
     const row = x.records().find((r) => r.deletedAt === null && r.data['firm'] === firm);
     assert.ok(row, firm);
-    await x.edit({ type: 'upsert', recordId: row.id, rev: row.rev, values: values as JsonObject });
+    await x.edit({ type: 'upsert', recordId: row.id, rev: row.rev, values });
   };
   return x;
 }

@@ -104,12 +104,10 @@ export function mountTrackers(o: { store: () => RecordStore; undo: () => Undo; c
   });
 
   mount<RouteInput<RecordUndoRequest>, RecordWritten>('POST /records/{id}/undo', {
-    handle: (t, { params, body }, { deviceId }) =>
-      ok(
-        o
-          .undo()
-          [body.all === true ? 'together' : 'record'](t, { id: params['id'] ?? '', rev: body.rev, deviceId }),
-      ),
+    handle(t, { params, body }, { deviceId }) {
+      const at = { id: params['id'] ?? '', rev: body.rev, deviceId };
+      return ok(body.all === true ? o.undo().together(t, at) : o.undo().record(t, at));
+    },
   });
 
   mount<RouteInput<unknown, RecordHistoryQuery>, RecordHistoryAnswer>('GET /records/{id}/history', {

@@ -61,7 +61,8 @@ function play(x: TrackerLab, t: Tx, seed: number): void {
   const pick = chance(seed);
   const word = (): Word => WORDS[pick(WORDS.length)] ?? null;
   const c = findCollection(t, 'work', 'plain') ?? assert.fail('no tracker');
-  const { sheet: writer, writeRecord } = x.port('trackers');
+  const trackers = x.port('trackers');
+  const { sheet: writer } = trackers;
   const link: Link = {
     ...{ space: 'work', collection: 'plain', state: 'on', why: null, next: 'step', file: PLACE },
     ...{ table: { sheet: 'Sheet1' }, columns: { Name: 'name', A: 'a', B: 'b' }, fills: [], seen: null },
@@ -113,7 +114,7 @@ function play(x: TrackerLab, t: Tx, seed: number): void {
     for (let k = pick(4); k > 0; k--) {
       const name = NAMES[pick(NAMES.length)] ?? '';
       const [f, v] = [(['a', 'b', 'c'] as const)[pick(3)] ?? 'a', word()];
-      writeRecord(t, {
+      trackers.writeRecord(t, {
         ...{ space: 'work', collection: 'plain', key: {}, values: { [f]: v }, origin: 'owner' },
         ...{ recordId: rows().get(name)?.id ?? '', labels: NO_LABELS, deviceId: DEVICE },
         evidence: [{ kind: 'owner', ref: DEVICE, digest: '', observedAt: 1 }],

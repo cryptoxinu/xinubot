@@ -1,4 +1,4 @@
-import type { Labels, NoticeAction } from '@xinu/proto';
+import type { Labels, NoticeAction, NoticeCard } from '@xinu/proto';
 import type { FolderPlace, Looked } from '../documents/files.ts';
 import type { WholeTable } from '../documents/query/whole.ts';
 import type { Workbooks } from '../documents/reader.ts';
@@ -336,6 +336,7 @@ export class Follower implements SheetLinks {
     const isWritten = done.added + done.changed + done.removed > 0;
     const id = isWritten ? this.#say(t, c, link, done, change) : change;
     if (id !== change) this.#rename(t, link, change, id);
+    if (isWritten) this.#listIsOver(t, link);
     const { columns, ...counts } = done;
     const last: LastStep | null = isWritten ? { ...counts, at: this.#p.clock.now(), change: id } : null;
     this.#put(t, { ...this.#on(t, link), columns, last, next: 'step', seen: w.seen, tag: w.tag });
@@ -355,6 +356,24 @@ export class Follower implements SheetLinks {
       ? `${nameOf(c.slug)} is as ${fileOf(link)} has it now: ${inWords(done)}.`
       : `${done.replacedHere === 1 ? '1 change' : `${done.replacedHere} changes`} made in ${nameOf(c.slug)} ${done.replacedHere === 1 ? 'was' : 'were'} replaced by ${fileOf(link)}.`;
     return this.#tell(t, link, { code: STEPPED, text, actions: ['undo', 'ack'] }) ?? change;
+  }
+  /** Once the steps have written over all of a list, nothing of it can be taken back, and its card says so no more. */
+  #listIsOver(t: Tx, { fills }: Link): void {
+    for (const id of fills) {
+      const left = t
+        .prepare(
+          `SELECT 1 AS n FROM record_history h JOIN records r ON r.id = h.record_id AND r.rev = h.rev
+           WHERE h.change_id = ? LIMIT 1`,
+        )
+        .get([id]);
+      const card =
+        left === undefined
+          ? t.prepare("SELECT body FROM cards WHERE id = ? AND state = 'open'").get([id])
+          : undefined;
+      if (card === undefined) continue;
+      const body = JSON.parse(String(card['body'])) as NoticeCard;
+      t.updateCard(id, { body: { ...body, actions: body.actions.filter((x) => x !== 'undo') } });
+    }
   }
   #rename(t: Tx, { space, collection }: Link, from: string, to: string): void {
     this.#p.writer().rename(t, from, to);

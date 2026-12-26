@@ -7919,8 +7919,11 @@ link (L94, parts 1 and 2) had to settle:
    taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
    `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
    own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
-2. **What the first look does.** If the file is still the version that the list came from, its values are noted and nothing is
-   written, so that what was changed here since then stays. If it is another one, it is a step.
+2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
+   what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves
+   the protected ones empty when the owner did not send the file along (L24, rule 42), and now they have said that the
+   sheet decides. If it is another version, it is a step. When nothing is left of the list as it came in, its card has no
+   "Undo" any more; the history of the rows has it.
 3. **For each cell,** the rule of L94 with two cases that it left open: an empty cell clears a value only when it was filled
    at the last step, and a cell that cannot be read changes nothing.
 4. **What the bots may still do.** They write in such a tracker as before. The next change of that cell in the sheet replaces

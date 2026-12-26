@@ -51,7 +51,8 @@ export function step(t: Tx, writer: SheetWriter, w: StepOf): Stepped | Odd {
   const read = linesOf(t, c, w.table, { columns: link.columns, base, isFresh });
   if ('shape' in read) return read;
   const run = new Step(t, writer, { ...w, base });
-  // The version that was read as the list: its values are noted, and what was changed here since then stays.
+  // The version that was read as the list: its values are noted, and what was changed here since then stays. A list leaves
+  // a protected field empty when the owner did not send the file along. Now they have said that the sheet decides.
   const isNoted = link.next === 'first' && w.tag === link.tag;
   for (const line of read.lines) {
     if (isNoted) run.note(line);
@@ -107,11 +108,21 @@ class Step {
 
   note(line: Line): void {
     const row = this.#rowOf(line, undefined);
+    const isOwn = row !== null && this.#isOwn(row, undefined);
+    const take = row === null ? {} : this.#neverSet(row, line.values);
+    const made = Object.keys(take).length === 0 ? null : this.#write(line, rowWith(row, take));
+    if (made !== null) this.counts.changed++;
     this.next.set(line.name, {
       data: full(line.values),
-      ...{ recordId: row?.id ?? null, rev: row?.rev ?? 0 },
-      isOwn: row !== null && this.#isOwn(row, undefined),
+      ...{ recordId: row?.id ?? null, rev: made?.rev ?? row?.rev ?? 0, isOwn },
     });
+  }
+  /** What the line has for fields that nobody has ever filled or emptied in the row. */
+  #neverSet(row: RowOf, values: Values): Values {
+    const set = new Set(
+      revisionsOf(this.#t, row.id).flatMap((x) => Object.keys({ ...x.before, ...x.after })),
+    );
+    return Object.fromEntries(Object.entries(full(values)).filter(([f]) => !set.has(f)));
   }
 
   line(line: Line, isFresh: boolean): void {
@@ -143,7 +154,7 @@ class Step {
       if (what === 'replace') replaced++;
     }
     if (Object.keys(take).length === 0) return put({ recordId: row.id, rev: row.rev, isOwn });
-    const made = this.#write(line, { recordId: row.id, key: {}, values: take });
+    const made = this.#write(line, rowWith(row, take));
     if (made === null) return this.#keep(line, was);
     this.counts.changed++;
     this.counts.replacedHere += replaced;
@@ -201,6 +212,10 @@ class Step {
   }
 }
 
+const rowWith = (row: RowOf | null, values: Values): { key: Values; values: Values; recordId?: string } => ({
+  ...{ key: {}, values },
+  ...(row === null ? {} : { recordId: row.id }),
+});
 /** Without what is empty. */
 const full = (values: Values): Values =>
   Object.fromEntries(Object.entries(values).filter(([, v]) => !isEmpty(v)));
