@@ -1,3 +1,4 @@
+import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
 import { test } from 'node:test';
@@ -64,7 +65,8 @@ test('route.off_never_runs: a row that is off is never chosen, and nothing exist
       ['office', false],
     ],
   );
-  for (const { app, why } of APPS) assert.deepEqual(NOT_YET[app], { kind: 'not_allowed', what: `${why}.` });
+  for (const { app, why, nearest } of APPS)
+    assert.deepEqual(NOT_YET[app], { kind: 'not_allowed', what: `${why}.`, nearest });
   const ops = Object.keys(helperMethods).filter((m) => m.startsWith('docs.'));
   assert.deepEqual(ops.sort(), ['docs.cancel', 'docs.start', 'docs.status']);
   // No field of a step names a program, a script or a path.
