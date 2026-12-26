@@ -188,7 +188,7 @@ public struct UnderTile<Content: View>: View {
   public var body: some View {
     ZStack {
       Button("Close", action: close).keyboardShortcut(.cancelAction).buttonStyle(.plain)
-        .hidden()
+        .opacity(0).accessibilityHidden(true)
       Color.clear.contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
       TilePlace(tile: tile) {
         content.frame(width: Size.House.held - 2 * Self.edge).padding(Self.edge)

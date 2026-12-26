@@ -54,11 +54,12 @@ public enum HouseModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    HouseView(card: model.body, context: context)
+    HouseView(card: model.body, place: model.card.id, context: context)
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    HouseView(card: model.body, context: context)
+    // The same card may stand in the talk behind this page.
+    HouseView(card: model.body, place: "\(model.card.id) whole", context: context)
   }
 
   /// What can be taken back now.
@@ -79,6 +80,8 @@ public enum HouseModule: CardModule {
 
 private struct HouseView: View {
   let card: HouseCard
+  /// Tells its tiles from those of the same things on other cards.
+  let place: String
   let context: CardContext
   @Environment(RoomsModel.self) private var rooms: RoomsModel?
 
@@ -103,11 +106,7 @@ private struct HouseView: View {
   @ViewBuilder private var tiles: some View {
     TileGrid(across: context.textSize.isAccessibilitySize ? 1 : 2, spacing: Space.tight) {
       ForEach(card.parts, id: \.id) { part in
-        RoomsTile(rooms?.look(of: part) ?? TileLook(part), ground: .card) {
-          rooms?.opened = part.id
-        } open: {
-          rooms?.opened = part.id
-        }
+        NamedTile(part, on: place, model: rooms)
       }
     }
     if let more = card.more, more > 0 {
