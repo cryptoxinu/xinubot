@@ -60,7 +60,8 @@ export async function planRows(book: Book, { table: ref, rows }: AppendRows): Pr
   };
   if (last + rows.length > LIMITS.rows) throw wrong('the sheet has no room for so many rows');
   const own = book.tables.find((t) => t.sheet === grid.name && isIn(t.range, last, range.left));
-  const isMoved = (own?.totalsRows ?? 0) > 0 || isFull(plan);
+  // A line of a text goes in between two others, whatever stands below.
+  const isMoved = book.fields !== undefined || (own?.totalsRows ?? 0) > 0 || isFull(plan);
   if (isMoved) checkBeside(plan);
   return { ...plan, isMoved, ...valuesOf(plan, rows) };
 }

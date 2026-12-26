@@ -30,6 +30,10 @@ export const rowsOf = (changes: readonly LocalChange[]): AppendRows | null =>
   changes.find((c) => c.op === 'append') ?? null;
 export const setsOf = (changes: readonly LocalChange[]): SetCells[] => changes.filter((c) => c.op === 'set');
 
+/** Every value that a change brings. */
+export const valuesOf = (c: LocalChange): CellValue[] =>
+  c.op === 'set' ? c.cells.map((x) => x.value) : c.rows.flatMap((r) => Object.values(r));
+
 /** Cells that one edit may name (L45, "Interfaces"). */
 export const MOST_CELLS = 2_000;
 
