@@ -341,7 +341,7 @@ async function whereIn(windows: readonly Partial<Sign>[][], known?: string): Pro
   const finder = new Finder({
     ...{ clock, drivers: [], tell: { candidate: () => undefined, heard: () => undefined } },
     signs: {
-      ...{ open: () => () => undefined, ask: () => undefined },
+      ...{ open: () => () => undefined, ask: () => Promise.resolve() },
       hear(_, tell) {
         for (const s of windows[listens] ?? [])
           tell({ type: 'wled', name: 'lamp', host: 'lamp', address: '192.0.2.20', port: 80, text: {}, ...s });
