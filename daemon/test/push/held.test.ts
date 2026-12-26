@@ -70,7 +70,8 @@ async function start(t: TestContext) {
       return isSo;
     });
   };
-  return { apple, x, mac, told, says, seen, app: automationApp(mac), phone: x.phone };
+  const pushed = (): Promise<PushBody[]> => open(apple.alerts);
+  return { apple, box, x, mac, told, says, seen, pushed, app: automationApp(mac), phone: x.phone };
 }
 
 test('push.held: moved, done or removed on another device, a closed phone hears of it at once, and again until it says so', async (t) => {
@@ -143,6 +144,57 @@ test('push.held: a phone that never said so rings at the old time, and the right
   assert.equal(words.get(at('Feed the cat')), 'Feed the cat');
   const how = apple.alerts.find((p) => p.headers['apns-collapse-id'] === at('Pay the rent'))?.payload['aps'];
   assert.equal((how as JsonObject)['interruption-level'], 'passive', 'the wrong one has rung already');
+});
+
+test('push.held: what a phone holds is made up for when it did not say that it rang, and only then', async (t) => {
+  const { x, app, phone, says, seen, pushed } = await start(t);
+  const made = new Map<string, string>();
+  for (const text of ['Water the plants', 'Feed the cat', 'Pay the rent'])
+    made.set(text, (await app.remind({ text, at: '20m' })).slug);
+  const held = await holds(phone);
+  const at = (text: string): string => noticeOfFiring(held.id(text));
+  await x.waited(20 * MINUTE + 1000);
+  const came = (): number => x.rows("SELECT id FROM cards WHERE kind = 'reminder'").length;
+  await until('they have come', () => came() === 3);
+  assert.deepEqual(
+    [...made.keys()].map((text) => x.rows('SELECT state FROM pushes WHERE notice_id = ?', at(text))),
+    [...made].map(() => [{ state: 'waiting' }]),
+    'the phone rings by itself',
+  );
+  // It shows the cat, and the rent is paid. Of the plants nobody has heard.
+  await holds(phone, { shown: [held.id('Feed the cat')] });
+  await app.reminder(made.get('Pay the rent') ?? '', { state: 'done', firingId: held.id('Pay the rent') });
+  await x.waited(2 * MINUTE);
+  await seen('the plants are made up for', async () => (await says()).has(at('Water the plants')));
+  const all = await says();
+  assert.deepEqual([all.has(at('Feed the cat')), all.has(at('Pay the rent'))], [false, false]);
+  const body = (await pushed()).find((b) => b.body === 'Water the plants');
+  assert.equal(body?.once, true, 'without a sound where it stands');
+});
+
+test('push.held: a phone whose app is gone or new is trusted no more', async (t) => {
+  const { apple, box, x, app, phone, says, seen } = await start(t);
+  await app.remind({ text: 'Water the plants', at: '20m' });
+  await app.remind({ text: 'Feed the cat', at: '10m' });
+  const trust = (): unknown[] =>
+    x.rows('SELECT DISTINCT is_backup FROM held_firings').map((r) => r['is_backup']);
+  const held = await holds(phone, {}, ['Feed the cat']);
+  assert.deepEqual(trust(), [0]);
+  apple.next.push({ status: 410, reason: 'Unregistered' });
+  await x.waited(10 * MINUTE + 1000);
+  await until('Apple knows no such app', () => trust()[0] === 1);
+
+  await holds(phone, {}, ['Feed the cat']);
+  assert.deepEqual(trust(), [0], 'what it says now counts again');
+  await phone.change('POST', '/push/register', {
+    ...{ kind: 'alert', token: 'another', environment: 'production', topic: 'bot.xinu.test' },
+    pushKey: box.pushKey,
+  });
+  assert.deepEqual(trust(), [1]);
+  await x.waited(10 * MINUTE);
+  await seen('it rings from here at once', async () =>
+    (await says()).has(noticeOfFiring(held.id('Water the plants'))),
+  );
 });
 
 test('push.held: a Mac hears of it over its open line, says that it is done, and else hears of it again', async (t) => {

@@ -4,23 +4,31 @@ import { automationApp } from '../../support/automation-app.ts';
 import type { Part, World } from '../part.ts';
 
 const TEXT = 'Look at the boiler';
+const RESTS = 'Turn the compost';
 const DAY = 24 * 60 * 60_000;
 const day = (w: World, days: number): string =>
   new Date(w.d.host.clock.now() + days * DAY).toISOString().slice(0, 10);
 
-/** What it says of itself, and what a phone would hold of it. */
+/** What the two say of themselves, and what a phone would hold of them. */
 async function seen({ d }: World): Promise<JsonObject> {
   const app = automationApp(d.phone);
-  const held = (await app.upcoming()).filter((f) => f.text === TEXT);
+  const all = await app.all();
+  const upcoming = await app.upcoming();
+  const held = upcoming.filter((f) => f.text === TEXT);
   const first = held.find((f) => f.nags === undefined);
   const told = ({ firingId, at, nags }: UpcomingFiring): JsonObject => ({ firingId, at, nags: nags ?? null });
   return {
+    states: [TEXT, RESTS].map((name) => {
+      const a = all.find((x) => x.name === name);
+      return [name, a?.enabled ?? null, a?.holds.map((h) => h.cause) ?? []];
+    }),
+    resting: upcoming.filter((f) => f.text === RESTS).length,
     first: first === undefined ? null : told(first),
     again: held.filter((f) => f.nags === first?.firingId).map(told),
   };
 }
 
-/** A reminder that says it again until it is done, with days left out and a last day. A pause is that of any other work. */
+/** A reminder that says it again until it is done, with days left out and a last day, and one that is paused. */
 export const reminders: Part = {
   ...{ name: 'reminders', letter: 'e' },
   async put(w) {
@@ -30,6 +38,8 @@ export const reminders: Part = {
       ...{ text: TEXT, every: 'day', at: '09:00', last: d.host.clock.now() + 9 * DAY },
       ...{ nag: { everyMinutes: 60, mostADay: 3 }, except: [`${day(w, 0)}/${day(w, 3)}`] },
     });
+    const { slug } = await app.remind({ text: RESTS, every: 'day', at: '10:00' });
+    await app.reminder(slug, { state: 'change', change: { pause: {} } });
     return seen(w);
   },
   async tries(w, found) {

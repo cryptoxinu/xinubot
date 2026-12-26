@@ -6439,8 +6439,8 @@ two programming languages, for sentences a model reads well.
    lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
    holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
    card shows what was understood, with "Yes" and "Change".
-3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
-   will happen, in whatever language he asked.
+3. **The line is written by code** from the typed form, in the language that the apps ship in, so what he reads is what
+   will happen, in whatever language he asked. The first app that ships in a second language brings that of his device.
 4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
    Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
    no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
@@ -8597,9 +8597,17 @@ another device would still ring there at the old time.
    it comes next. After an hour nothing is said any more.
 5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
    answer names what of that is over.
+6. **What a device holds may be lost there**, with the app or with the word that notices are allowed, and an app that is
+   closed cannot say that it rang. Two minutes after the time the daemon pushes the reminder all the same, unless it was
+   answered or the app has said that it stands there. A push of a reminder carries `once`: the device makes no sound for it
+   where a notice with its id stands already. When Apple knows the app no more, or it comes with another address, nothing
+   that it said before counts, and the daemon rings at the time.
+7. **A push of a reminder whose end nobody knows goes out once more**, as the same notice and with `once`. For everything
+   else such a push counts as sent, as before (CHANGES 664).
 
 *Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
-awake; what is held and shown), and in the apps `whatIsWrongByNowGoesHoweverItIsHeard`,
+awake; what is held and shown; what is made up for; an app that is gone or new), `PushUnclear` (a reminder), and in the apps
+`whatIsWrongByNowGoesHoweverItIsHeard`, `aReminderThatStandsThereDoesNotRingAgain`,
 `theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
