@@ -114,7 +114,7 @@ export type HouseEvent =
 /** Why a pairing or an act did not happen. The words are chosen by `xinud`, so none of a device's gets into them. */
 export type HouseFault = {
   code: ErrorCode;
-  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'not_known' | 'not_allowed';
+  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'not_known' | 'not_allowed';
 };
 export type ToHouse = { [O in HouseOp]: { id: number; op: O } & Requests[O]['params'] }[HouseOp];
 export type FromHouse =

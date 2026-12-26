@@ -89,6 +89,18 @@ export interface LocalDialer {
   /** The interface that the home stands on: what a link-local address of it carries behind the `%`. Null: it has none. */
   interface(): string | null;
 }
+/** Whether a device gave this address that may be written to behind a router of the home. */
+export type IsGiven = (address: string, port: number) => boolean;
+/**
+ * The same for the Matter driver, and for it alone: a socket of its own also reaches a private network that a router in the
+ * home announces, at the addresses that `given` says yes to (R-614).
+ */
+export interface MatterDialer extends LocalDialer {
+  udp(
+    to: 'mdns' | 'ssdp' | 'home',
+    o?: { family?: 4 | 6; port?: number; given?: IsGiven },
+  ): Promise<DatagramSocket>;
+}
 
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
 /** One way to speak to devices (R-461). What a device offers outside `abilities` it drops itself. */

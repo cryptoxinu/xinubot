@@ -6,6 +6,16 @@ export interface Home {
   prefixes: readonly string[];
   /** For link-local addresses, which mean nothing without it. Null: none of them is reached. */
   interface: string | null;
+  /** What routers in it say lies behind them. */
+  routes?: readonly Route[];
+}
+/** A network behind a router of the home, as a border router announces the one of its Thread devices (R-614). */
+export interface Route {
+  prefix: string;
+  /** The link-local address of the router, with the interface on which it was heard. */
+  router: string;
+  /** Until when it holds, by `Clock.elapsed`. The router says for how long, and it can take its word back. */
+  until: number;
 }
 /** The home of the simulated house. No device of anybody has an address in it. */
 export const LOOPBACK: Home = { prefixes: ['127.0.0.0/8', '::1/128'], interface: null };
@@ -45,4 +55,26 @@ export function isOfHome(text: string, home: Home): boolean {
     return home.interface !== null && zone === home.interface;
   if (zone !== null) return false;
   return listOf(home.prefixes).check(address, type);
+}
+
+const PRIVATE = listOf(['fc00::/7']);
+/** The size of one network. A wider prefix would be a way to many, and Thread announces none. */
+const ONE_NETWORK = '64';
+
+/**
+ * R-614: behind a router of the home. It counts for a private network of 64 bits alone, that a neighbour on the interface
+ * of the home announced, and for as long as its word holds. It says nothing of who may write there: `Given` does.
+ */
+export function isBehindHome(text: string, home: Home, now: number): boolean {
+  const read = readAddress(text);
+  if (read === null || read.family !== 6 || read.zone !== null) return false;
+  return (home.routes ?? []).some(({ prefix, router, until }) => {
+    const [net = '', bits, ...more] = prefix.split('/');
+    if (bits !== ONE_NETWORK || more.length > 0 || net.includes('%')) return false;
+    if (readAddress(net)?.family !== 6) return false;
+    const from = readAddress(router);
+    if (from === null || from.zone === null || from.zone !== home.interface) return false;
+    if (from.family !== 6 || !LINK_LOCAL.check(from.address, 'ipv6')) return false;
+    return until > now && PRIVATE.check(net, 'ipv6') && listOf([prefix]).check(read.address, 'ipv6');
+  });
 }

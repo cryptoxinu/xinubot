@@ -9,7 +9,7 @@ import { MatterDriver } from '../../../src/house/local/matter/driver.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { dialedSigns } from '../../../src/house/local/signs.ts';
 import { Things } from '../../../src/house/local/things.ts';
-import type { LocalDialer, SecretSide } from '../../../src/house/ports.ts';
+import type { MatterDialer, SecretSide } from '../../../src/house/ports.ts';
 import type { LogFields, Logger } from '../../../src/log.ts';
 import type { Clock } from '../../../src/ports.ts';
 import { tempRoot } from '../../support/temp-store.ts';
@@ -56,7 +56,7 @@ export async function runningHouse(
     clock = systemClock,
     dialer: made = (d) => d,
     plays,
-  }: { clock?: Clock; dialer?: (d: LocalDialer) => LocalDialer; plays?: Played } = {},
+  }: { clock?: Clock; dialer?: (d: MatterDialer) => MatterDialer; plays?: Played } = {},
 ): Promise<Running> {
   const dir = tempRoot(t);
   const house = await simulatedHouse();
@@ -77,7 +77,7 @@ export async function runningHouse(
   const start = async (): Promise<void> => {
     const [mine, theirs] = duplexPair();
     const dialer = made(
-      loopbackDialer({ log, hub: house.hub.port, ...(plays === undefined ? {} : { plays }) }),
+      loopbackDialer({ log, clock, hub: house.hub.port, ...(plays === undefined ? {} : { plays }) }),
     );
     const base = { clock, log };
     program = new HouseProgram({

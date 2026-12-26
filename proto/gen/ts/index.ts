@@ -4407,7 +4407,7 @@ export interface HousePairRequest {
 }
 
 export interface HousePairAnswer {
-  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed";
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "outside" | "failed";
   words: string;
 }
 

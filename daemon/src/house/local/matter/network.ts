@@ -11,8 +11,10 @@ import {
   type UdpSocket,
   type UdpSocketOptions,
 } from '@matter/general';
-import type { DatagramSocket, LocalDialer } from '../../ports.ts';
+import { XinuError } from '../../../errors.ts';
+import type { DatagramSocket, MatterDialer } from '../../ports.ts';
 import { readAddress } from '../address.ts';
+import type { Given } from './given.ts';
 
 /** The name under which matter.js knows a home whose interface has none of its own. */
 const HOME = 'home';
@@ -22,14 +24,17 @@ const MOST = { home: 1232, mdns: 1500 } as const;
 
 /**
  * The network as matter.js sees it: datagrams through `LocalDialer` and nothing else. It gets no TCP and no list of this
- * machine's interfaces, so what it could reach is what the dialer lets through.
+ * machine's interfaces, so what it could reach is what the dialer lets through. `given` says which addresses behind a router
+ * a device has given.
  */
 export class HouseNetwork extends Network {
-  readonly #dialer: LocalDialer;
+  readonly #dialer: MatterDialer;
+  readonly #given: Given;
 
-  constructor(dialer: LocalDialer) {
+  constructor(dialer: MatterDialer, given: Given) {
     super();
     this.#dialer = dialer;
+    this.#given = given;
   }
 
   /**
@@ -58,8 +63,9 @@ export class HouseNetwork extends Network {
     if (o.listeningPort === MDNS_PORT)
       return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns', this.#on());
     try {
-      const socket = await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 });
-      return asMatterSocket(socket, 'home', this.#on());
+      const [port, given] = [o.listeningPort ?? 0, this.#given];
+      const socket = await this.#dialer.udp('home', { family, port, given: given.has });
+      return asMatterSocket(socket, 'home', this.#on(), given);
     } catch (e) {
       // matter.js wants one number for both kinds of address. Told in its own words that another program has it, it
       // takes the next. Any other error ends the start, and with it the pairing.
@@ -71,7 +77,9 @@ export class HouseNetwork extends Network {
 
 const isGroup = (address: string): boolean => address === '224.0.0.251' || /^ff02::fb(%|$)/i.test(address);
 
-function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home', on: string): UdpSocket {
+const isRefusal = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_refused';
+
+function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home', on: string, given?: Given): UdpSocket {
   return {
     maxPayloadSize: MOST[to],
     port: socket.port,
@@ -92,7 +100,9 @@ function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home', on: string)
         await (to === 'mdns' && isGroup(address)
           ? socket.send(bytes)
           : socket.send(bytes, { address, port }));
+        given?.told(address, port, 'went');
       } catch (e) {
+        if (isRefusal(e)) given?.told(address, port, 'refused');
         throw new NetworkError('the datagram was not sent', { cause: e });
       }
     },

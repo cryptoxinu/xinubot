@@ -28,14 +28,18 @@ export const refusal = (kind: HouseKind): string => NOT_OPENED[kind] ?? NOT_OPEN
 export const TOO_MANY =
   'That is more than 30 changes a minute for one thing, or 120 for the house. I stopped.';
 
-export const PAIRING: Readonly<Record<'wrong_code' | 'no_room' | 'no_answer' | 'failed', string>> = {
+export const PAIRING: Readonly<
+  Record<'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'failed', string>
+> = {
   wrong_code: 'That code did not work. Open pairing mode again; a code lasts 15 minutes.',
   no_room: 'This device has no room for one more controller. Remove one in its own settings.',
   no_answer: 'The device did not answer in time. Open pairing mode again; a code lasts 15 minutes.',
+  outside:
+    'This device gives an address outside your home network, so I did not speak with it. Nothing was added.',
   failed: 'That did not work. Nothing was added.',
 };
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
-  why === 'wrong_code' || why === 'no_room' || why === 'no_answer' ? why : 'failed';
+  why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';
 export const behind = (bridge: string): string =>
   `This comes through ${bridge}. Remove it in the app of the bridge, or remove the whole bridge here.`;

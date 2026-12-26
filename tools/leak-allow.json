@@ -351,6 +351,21 @@
     "values": ["aa50484feab9d40f"]
   },
   {
+    "rule": "private-ip",
+    "path": "daemon/test/house/thread.test.ts",
+    "reason": "Invented addresses of a Thread network behind a border router, which stand for this machine in the test",
+    "values": [
+      "4669fab3f8d5d3f5",
+      "626be6a5983e4fd0",
+      "be204aa43278aabc",
+      "c81e959ace565566",
+      "d1eb2681e626e8b7",
+      "da3d53489696514f",
+      "dc6f6cdd95a6ce91",
+      "df59141cb96e0f50"
+    ]
+  },
+  {
     "rule": "private-host",
     "path": "daemon/test/house/find.test.ts",
     "reason": "The public type of a service, `_shelly._tcp`, and invented names under it, put together from parts since",
