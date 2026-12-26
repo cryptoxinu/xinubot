@@ -2,8 +2,10 @@
 import { rm } from 'node:fs/promises';
 import type { ModelsOfPlan, PlanDoor } from '../../models/plan-door.ts';
 import { maskedAddress } from '../../models/plan-door.ts';
+import { planSignInOf } from '../../models/profiles.ts';
+import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { forgetAccount, lastAccount } from './billing.ts';
+import { forgetAccount, lastAccount, loginEnded } from './billing.ts';
 import type { PlanHolds } from './holds.ts';
 import type { Installer } from './installer.ts';
 
@@ -13,6 +15,7 @@ export interface ClaudeDoorParts {
   holds: PlanHolds;
   installer: Installer;
   isReady: () => boolean;
+  clock: Clock;
   /** The folder of a sign-in; refuses a name that leads out of it. */
   loginDir: (profile: string) => string;
   /** What the owner runs to sign in. */
@@ -52,7 +55,12 @@ export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
     signOut: async (profile) => {
       given.delete(profile);
       await rm(o.loginDir(profile), { recursive: true, force: true });
-      store().tx((t) => forgetAccount(t, profile));
+      holds.forget(profile);
+      const isStaying = planSignInOf(store(), profile) !== null;
+      store().tx((t) => {
+        if (isStaying && lastAccount(t, profile) !== null) loginEnded(t, profile, o.clock.now());
+        else forgetAccount(t, profile);
+      });
     },
     models: o.models,
     room: () => null,

@@ -298,6 +298,93 @@ test('codex.limit: the refusal of the vendor is a limit too, and a lost sign-in 
   await x.session.close();
 });
 
+/** What the program tells of a failure ahead of the end of the turn, or while it tries again by itself. */
+const failing = (info: Json, willRetry: boolean): JsonObject => ({
+  error: { message: 'it failed', codexErrorInfo: info },
+  willRetry,
+});
+const LIMIT = ['system', 'rate_limit_event', 'assistant', 'result'];
+const never = (): Promise<void> => new Promise(() => undefined);
+
+test('codex.limit: a limit ends the turn at its first sign, and what comes late is not of the next turn', async () => {
+  const x = lab({
+    plays: [
+      async (t) => {
+        t.tell('error', failing('usageLimitExceeded', false));
+        await t.stopped;
+        t.end('failed', 'usageLimitExceeded');
+      },
+      (t) => t.say('Here again.'),
+    ],
+  });
+  x.session.push(words('a'));
+  assert.deepEqual(kinds(await x.turn()), LIMIT);
+  x.session.push(words('b'));
+  const next = await x.turn();
+  assert.deepEqual(kinds(next), ['stream_event', 'result']);
+  assert.equal(saidIn(next), 'Here again.');
+  await x.session.close();
+});
+
+test('codex.limit: "too many", and then the program goes or says nothing more, is a limit all the same', async () => {
+  const gone = lab({
+    plays: [
+      (t) => {
+        t.tell('error', failing('rateLimitExceeded', true));
+        t.die();
+      },
+    ],
+  });
+  gone.session.push(words('a'));
+  assert.deepEqual(kinds(await gone.turn()), LIMIT);
+  await gone.session.close();
+
+  const silent = lab({
+    plays: [
+      (t) => {
+        t.tell('error', failing('rateLimitExceeded', true));
+        return never();
+      },
+    ],
+  });
+  silent.session.push(words('a'));
+  const all = silent.turn();
+  for (let n = 0; n < 200 && silent.codex.heard === '[]'; n++) await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => setTimeout(r, 50));
+  await silent.clock.advance(61_000);
+  assert.deepEqual(kinds(await all), LIMIT);
+  await silent.session.close();
+});
+
+test('codex.limit: a program that dies when the plan is used up has met the limit', async () => {
+  const x = lab({
+    plays: [
+      (t) => {
+        t.tell('account/rateLimits/updated', limitsAt(100));
+        t.die();
+      },
+    ],
+  });
+  x.session.push(words('a'));
+  assert.deepEqual(kinds(await x.turn()), LIMIT);
+  await x.session.close();
+});
+
+test('codex.limit: "too many" that passes by itself holds nothing back', async () => {
+  const x = lab({
+    plays: [
+      (t) => {
+        t.tell('error', failing('rateLimitExceeded', true));
+        t.say('It went on.');
+      },
+    ],
+  });
+  x.session.push(words('a'));
+  const all = await x.turn();
+  assert.deepEqual(kinds(all), ['stream_event', 'result']);
+  await x.session.close();
+});
+
 test('codex.signed_out: nobody is signed in, and the owner’s words stay here', async () => {
   const x = lab({ account: null });
   x.session.push(words(SECRET));

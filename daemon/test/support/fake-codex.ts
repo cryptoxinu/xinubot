@@ -52,6 +52,8 @@ export interface Talk {
   ask(method: string, params: JsonObject): Promise<JsonObject>;
   /** One request to the model has ended. */
   used(input: number, output: number, cached?: number): void;
+  /** The program goes without another word. */
+  die(): void;
   /** Resolves when it was told to stop. */
   readonly stopped: Promise<void>;
   end(status: 'completed' | 'interrupted' | 'failed', info?: Json): void;
@@ -122,9 +124,10 @@ export class FakeCodex {
       return Promise.resolve();
     };
     signal.addEventListener('abort', () => void kill(), { once: true });
-    const it = new Process(this, account, check?.url ?? null, (m) => {
+    const send = (m: JsonObject): void => {
       if (!mine.isOver) stdout.write(`${JSON.stringify(m)}\n`);
-    });
+    };
+    const it = new Process(this, account, check?.url ?? null, { send, die: () => void kill() });
     createInterface({ input: stdin }).on('line', (line) => {
       const m = JSON.parse(line) as JsonObject;
       if (typeof m['method'] === 'string')
@@ -153,14 +156,21 @@ class Process {
   readonly #account: string;
   readonly #check: string | null;
   readonly #send: (m: JsonObject) => void;
+  readonly #die: () => void;
   readonly #threads = new Map<string, Thread>();
   readonly #answers = new Map<number, (m: JsonObject) => void>();
   readonly #stops = new Map<string, () => void>();
   #n = 0;
   #who: JsonObject | null;
 
-  constructor(all: FakeCodex, account: string, check: string | null, send: (m: JsonObject) => void) {
-    [this.#all, this.#account, this.#check, this.#send] = [all, account, check, send];
+  constructor(
+    all: FakeCodex,
+    account: string,
+    check: string | null,
+    o: { send: (m: JsonObject) => void; die: () => void },
+  ) {
+    [this.#all, this.#account, this.#check] = [all, account, check];
+    [this.#send, this.#die] = [o.send, o.die];
     this.#who = all.o.account === undefined ? PLAN_ACCOUNT : all.o.account;
   }
 
@@ -260,7 +270,7 @@ class Process {
     };
     const input = p['input'] as Json[];
     const talk: Talk = {
-      ...{ input, stopped: stop.promise, end },
+      ...{ input, stopped: stop.promise, end, die: this.#die },
       words: input.map((i) => String((i as JsonObject)['text'] ?? '')).join(''),
       say: (delta, item = 'msg') => this.#tell('item/agentMessage/delta', { ...about, itemId: item, delta }),
       tell: (method, params) => this.#tell(method, { ...about, ...params }),

@@ -27,6 +27,8 @@ export interface PlanHolds {
    * signs a plan-only statement anew. It survives a restart (LN-23, LN-4).
    */
   billingLapsed(p: PlanSignInKey, why: string): void;
+  /** Everything that holds a sign-in back, once its login is gone. */
+  forget(profile: string): void;
   limitedUntil(p: PlanSignInKey): number | null;
   /** Null: it is not lost. */
   signInLostSince(p: PlanSignInKey): number | null;
@@ -54,6 +56,7 @@ export function planHolds(o: {
       breakers.trip(of(p), 'limit', why);
       store().tx((t) => lapseBilling(t, p.profile, clock.now()));
     },
+    forget: (profile) => breakers.forget(profile),
     limitedUntil: (p) => breakers.limited(of(p)),
     signInLostSince: (p) => breakers.signInLostSince(of(p)),
   };

@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../../src/models/breakers.ts';
 import { planSignInOf } from '../../../src/models/profiles.ts';
-import { lastAccount, rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
+import { lastAccount, rememberAccount, signedBilling } from '../../../src/runtime/claude-plan/billing.ts';
 import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { SignIns } from '../../../src/runtime/codex-plan/sign-in.ts';
+import { signed } from '../../support/engine-start.ts';
 import { FakeCodex, type FakeCodexOptions, VERSION, limitsAt } from '../../support/fake-codex.ts';
 import { type TempStore, tempStore } from '../../support/temp-store.ts';
 
@@ -19,6 +20,8 @@ interface Lab extends TempStore {
   holds: ReturnType<typeof planHolds>;
   logins: string;
   remove(): void;
+  /** As Connections marks a row before it takes it away. */
+  leaving(): void;
 }
 function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise.resolve()): Lab {
   const s = tempStore(t);
@@ -47,6 +50,8 @@ function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise
   return {
     ...s,
     ...{ codex, signs, holds, logins },
+    leaving: () =>
+      s.store.tx((tx) => tx.prepare("UPDATE accounts SET state = 'removing' WHERE id = ?").run([ACCOUNT])),
     remove: () => s.store.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([ACCOUNT])),
   };
 }
@@ -175,6 +180,57 @@ test('codex.sign_out: it ends what works with the sign-in, and nothing of it sta
     x.store.readTx((r) => lastAccount(r, ACCOUNT)),
     null,
   );
+});
+
+test('codex.sign_out: a sign-in that is being taken away leaves nothing, however often it is asked', async (t) => {
+  const x = lab(t);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  const key = { provider: 'chatgpt', profile: ACCOUNT };
+  x.holds.limit(key, x.clock.now() + HOUR);
+  x.holds.signInLost(key, 'it was refused');
+  x.holds.billingLapsed(key, 'paid use');
+  x.store.tx((tx) => rememberAccount(tx, ACCOUNT, { email: 'owner@example.test' }, 1));
+  x.leaving();
+  assert.equal(x.signs.state(ACCOUNT).step, 'signed_out');
+  // The page asks, and the sweep that follows the change of the row comes at the same moment.
+  await Promise.all([x.signs.signOut(ACCOUNT), x.signs.sweep()]);
+  await x.signs.signOut(ACCOUNT);
+  assert.equal(x.codex.told.filter((c) => c.method === 'account/logout').length, 1);
+  assert.deepEqual(readdirSync(x.logins), []);
+  const left = (table: string, column: string): number =>
+    x.store.readTx(
+      (r) => r.prepare(`SELECT 1 FROM ${table} WHERE instr(${column}, ?) > 0`).all([ACCOUNT]).length,
+    );
+  assert.deepEqual([left('breakers', 'provider'), left('meta', 'key')], [0, 0]);
+});
+
+test('codex.sign_out: what was signed of the bill does not hold for whoever signs in next', async (t) => {
+  const x = lab(t);
+  const value = {
+    ...{ slug: 'chatgpt', kind: 'model', dataClasses: ['public'], trains: 'unknown' },
+    billing: { plan: true, overage: false, account: ACCOUNT },
+  };
+  const sign = (version: number): void =>
+    x.store.tx((tx) =>
+      signed(tx, {
+        ...{ kind: 'provider_entry', key: 'personal/chatgpt', value, at: x.clock.now(), version },
+      }),
+    );
+  const isSafe = (): boolean => signedBilling(() => x.store)(ACCOUNT).planOnly;
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  sign(1);
+  assert.equal(isSafe(), true);
+  await x.clock.advance(1_000);
+  await x.signs.signOut(ACCOUNT);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.equal(x.signs.state(ACCOUNT).step, 'signed_in');
+  assert.equal(isSafe(), false);
+  await x.clock.advance(1_000);
+  sign(2);
+  assert.equal(isSafe(), true);
 });
 
 test('codex.sweep: what belongs to an account that is gone is erased, and the rest stays', async (t) => {

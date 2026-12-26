@@ -355,7 +355,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       registerPlanDoor(
         claudeDoor({
           ...{ store: () => h.store, provider: subscriptionProvider, holds, installer },
-          isReady: () => status.ready(),
+          ...{ isReady: () => status.ready(), clock: h.clock },
           loginDir: (profile) => loginDir(loginAccountOf(profile, subscriptionProvider)),
           step: async (profile) => (await signInStep(profile)).step,
           models: configuredModels(() => h.store),

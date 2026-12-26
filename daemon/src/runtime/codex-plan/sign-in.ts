@@ -14,7 +14,7 @@ import type { Logger } from '../../log.ts';
 import { type PlanModel, type PlanSignIn, maskedAddress } from '../../models/plan-door.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { forgetAccount } from '../claude-plan/billing.ts';
+import { forgetAccount, loginEnded } from '../claude-plan/billing.ts';
 import type { PlanHolds, PlanSignInKey } from '../claude-plan/holds.ts';
 import { type Kept, dropKept, keptAccounts, readKept, writeKept } from './kept.ts';
 import type { Room } from './limits.ts';
@@ -30,6 +30,7 @@ const SHOWN_MS = 20_000;
 /** A list older than this is asked for anew when somebody looks at it. */
 const FRESH_MS = 6 * 60 * 60_000;
 const LIMITS_MS = 8_000;
+const PLAIN = /^[A-Za-z0-9_-]{1,64}$/;
 
 export interface SignInParts {
   program: ProgramParts;
@@ -57,6 +58,8 @@ export class SignIns {
   readonly #pending = new Map<string, Pending>();
   readonly #failed = new Map<string, string>();
   readonly #refreshing = new Set<string>();
+  /** Those that are being signed out. Whoever asks for it meanwhile waits for the same end. */
+  readonly #ending = new Map<string, Promise<void>>();
   /** Every start of the program that has not ended, by account. */
   readonly #up = new Map<string, Set<() => Promise<void>>>();
   readonly #program: ProgramParts;
@@ -85,7 +88,7 @@ export class SignIns {
 
   /** The folder of one sign-in. Its name comes from a row of ours, and is still held to be no path. */
   folder(account: string): string {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(account))
+    if (!PLAIN.test(account))
       throw new XinuError('invalid_argument', `"${account}" is not a plain account name`);
     return join(this.#p.logins, account);
   }
@@ -104,7 +107,10 @@ export class SignIns {
   }
 
   state(account: string): PlanSignIn {
-    const key = this.#keyOf(account);
+    const provider = this.#p.providerOf(account);
+    // One that is on its way out. Whoever lists the sign-ins at that moment still asks for it.
+    if (provider === null) return { step: 'signed_out' };
+    const key = { provider, profile: account };
     const pending = this.#pending.get(account);
     if (pending !== undefined) return { step: 'waiting', ...pending.shown };
     const reason = this.#failed.get(account);
@@ -119,6 +125,7 @@ export class SignIns {
 
   /** Begins it, and comes back when there is something to show, or when that takes long. */
   async begin(account: string): Promise<void> {
+    await this.#ending.get(account);
     this.#keyOf(account);
     let pending = this.#pending.get(account);
     if (pending === undefined) {
@@ -204,16 +211,23 @@ export class SignIns {
   }
 
   async cancel(account: string): Promise<void> {
-    this.#keyOf(account);
     this.#failed.delete(account);
     const pending = this.#pending.get(account);
     pending?.stop.abort();
     await pending?.done;
   }
 
-  async signOut(account: string): Promise<void> {
+  /** Also for an account that is on its way out or gone, and as often as it is asked for. */
+  signOut(account: string): Promise<void> {
+    const ending =
+      this.#ending.get(account) ??
+      this.#signOut(account, this.folder(account)).finally(() => this.#ending.delete(account));
+    this.#ending.set(account, ending);
+    return ending;
+  }
+  async #signOut(account: string, folder: string): Promise<void> {
     await this.cancel(account);
-    if (existsSync(join(this.folder(account), 'auth.json'))) {
+    if (existsSync(join(folder, 'auth.json'))) {
       // The program tells the vendor. When it cannot, the folder goes all the same.
       try {
         const program = await Program.start(this.#program, {
@@ -235,13 +249,17 @@ export class SignIns {
     this.#up.delete(account);
     this.#failed.delete(account);
     await rm(this.folder(account), { recursive: true, force: true });
+    const hadLogin = this.#kept(account) !== null;
+    const isStaying = this.#p.providerOf(account) !== null;
+    this.#p.holds.forget(account);
     this.#p.store().tx((t) => {
       dropKept(t, account);
-      forgetAccount(t, account);
+      if (hadLogin && isStaying) loginEnded(t, account, this.#p.clock.now());
+      else forgetAccount(t, account);
     });
   }
 
-  /** Erases what belongs to an account that is not there any more. */
+  /** Signs out what belongs to an account that is not there any more. */
   async sweep(): Promise<void> {
     await mkdir(this.#p.logins, { recursive: true, mode: 0o700 });
     const known = new Set([
@@ -249,7 +267,8 @@ export class SignIns {
       ...this.#p.store().readTx((r) => keptAccounts(r)),
       ...this.#pending.keys(),
     ]);
-    for (const account of known) if (this.#p.providerOf(account) === null) await this.#erase(account);
+    for (const account of known)
+      if (PLAIN.test(account) && this.#p.providerOf(account) === null) await this.signOut(account);
   }
 
   /** Ends everything that is on its way. */

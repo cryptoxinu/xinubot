@@ -75,6 +75,16 @@ export function forgetAccount(t: Tx, profile: string): void {
   t.prepare('DELETE FROM meta WHERE key IN (?, ?)').run([accountKey(profile), lapseKey(profile)]);
 }
 
+/**
+ * The owner has signed out, and the account stays. What was signed of its bill was said of the login that is gone, and
+ * whoever signs in next can be another one with another bill: so its identity is forgotten, and a plan-only statement has
+ * to be signed anew. A pause after paid use cannot be ended this way either.
+ */
+export function loginEnded(t: Tx, profile: string, now: number): void {
+  forgetAccount(t, profile);
+  lapseBilling(t, profile, now);
+}
+
 /** The last signed-in identity this account's lane saw, across runs, or null if none was ever recorded (LN-4). */
 export function lastAccount(r: Reader, profile: string): SdkAccount | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([accountKey(profile)]);

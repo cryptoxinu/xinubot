@@ -39,6 +39,8 @@ export interface SessionOptions {
 }
 
 const LIMITS_MS = 8_000;
+/** The program tries again by itself when the vendor says "too many". After so long without a sign of life it has not helped. */
+const BUSY_MS = 60_000;
 
 export function openSession(p: ProgramParts, o: SessionOptions): SubscriptionSession {
   return new CodexSession(p, o);
@@ -83,7 +85,9 @@ interface Turn {
   /** The program counts over the whole thread. */
   before: Counts;
   /** Why this side has ended it. */
-  ended: 'turns' | 'limit' | null;
+  ended: 'turns' | null;
+  /** The vendor has said "too many", and nothing has come since. Runs out after a while. */
+  busy: { cancel(): void } | null;
 }
 interface Counts {
   input: number;
@@ -108,6 +112,8 @@ class CodexSession implements SubscriptionSession {
   #turn: Turn | null = null;
   #counts: Counts = NOTHING;
   readonly #calls = new Set<string>();
+  /** The turns that ended here before the program said so. */
+  readonly #past = new Set<string>();
   #frames = new Frames();
   #isBroken = false;
   #closing: Promise<void> | null = null;
@@ -134,9 +140,12 @@ class CodexSession implements SubscriptionSession {
       notice: (method, params) => this.#notice(method, params),
       request: (id, method, params) => this.#request(id, method, params),
     });
-    void program.line.over.then((why) =>
-      this.#frames.end(why ?? new XinuError('provider_error', 'the program has ended')),
-    );
+    void program.line.over.then((why) => {
+      // It went without its last word. When a limit was what it had met, that is the reason that counts.
+      const turn = this.#turn;
+      if (turn !== null && (turn.busy !== null || this.#room()?.isSpent === true)) this.#limited(turn, false);
+      this.#frames.end(why ?? new XinuError('provider_error', 'the program has ended'));
+    });
     return program;
   }
 
@@ -230,7 +239,7 @@ class CodexSession implements SubscriptionSession {
       yield result({ is_error: true, api_error_status: 429 });
       return;
     }
-    this.#turn = { id: null, said: new Set(), rounds: 0, before: this.#counts, ended: null };
+    this.#turn = { id: null, said: new Set(), rounds: 0, before: this.#counts, ended: null, busy: null };
     const { content } = user.message;
     const input = content.map((c) =>
       c.type === 'text'
@@ -258,6 +267,7 @@ class CodexSession implements SubscriptionSession {
   close(): Promise<void> {
     this.#closing ??= (async () => {
       this.#stop.abort();
+      if (this.#turn !== null) this.#alive(this.#turn);
       this.#wake?.();
       this.#frames.end(null);
       await this.#program?.end();
@@ -278,12 +288,14 @@ class CodexSession implements SubscriptionSession {
     }
     const turn = this.#turn;
     if (turn === null) return;
+    // What a turn that this side has ended still says is not about this one.
+    const about = objectOf(params['turn'] ?? null)?.['id'] ?? params['turnId'];
+    if (typeof about === 'string') {
+      if (this.#past.has(about)) return;
+      turn.id ??= about;
+    }
+    if (method !== 'error') this.#alive(turn);
     switch (method) {
-      case 'turn/started': {
-        const id = objectOf(params['turn'])?.['id'];
-        if (typeof id === 'string') turn.id ??= id;
-        break;
-      }
       case 'item/agentMessage/delta':
         if (typeof params['delta'] === 'string') this.#say(turn, String(params['itemId']), params['delta']);
         return;
@@ -302,6 +314,14 @@ class CodexSession implements SubscriptionSession {
         turn.rounds += 1;
         this.#counts = countsOf(objectOf(params['tokenUsage'])?.['total'] ?? null);
         break;
+      case 'error': {
+        // Told ahead of the end of the turn, or while the program tries again. A limit is not waited out.
+        const failure = failureOf(objectOf(params['error'])?.['codexErrorInfo'] ?? null);
+        if (failure.isLimit) return this.#limited(turn);
+        if (failure.error === 'rate_limit')
+          turn.busy ??= this.#p.clock.setTimer(BUSY_MS, () => this.#limited(turn));
+        break;
+      }
       case 'model/rerouted':
         // Another model than the owner's would answer. The runtime holds each `init` to what was asked for.
         this.#frames.push(this.#init(String(params['toModel'])));
@@ -326,26 +346,47 @@ class CodexSession implements SubscriptionSession {
     });
   }
 
-  #over(turn: Turn, end: JsonObject): void {
+  #alive(turn: Turn): void {
+    turn.busy?.cancel();
+    turn.busy = null;
+  }
+
+  /**
+   * The plan has no more for this turn, however that was learned: from the vendor's refusal, from what the plan has left,
+   * or from a program that stopped in the middle of it. It ends here and always in the same way, so that the owner's next
+   * model is asked. What the program still says of this turn is not heard.
+   */
+  #limited(turn: Turn, isUp = true): void {
+    if (this.#turn !== turn) return;
+    this.#alive(turn);
+    this.#turn = null;
+    if (turn.id !== null) this.#past.add(turn.id);
+    this.#frames.push(limitFrame(this.#room()));
+    this.#frames.push(failedFrame('rate_limit'));
+    this.#frames.push(result({ is_error: true, api_error_status: 429, usage: this.#usageOf(turn) }));
+    if (isUp) this.#halt(turn);
+  }
+
+  #usageOf(turn: Turn): NonNullable<SdkResultMessage['usage']> {
     const now = this.#counts;
     const spent = (key: keyof Counts): number => Math.max(0, now[key] - turn.before[key]);
-    const usage = {
+    return {
       input_tokens: Math.max(0, spent('input') - spent('cached') - spent('written')),
       output_tokens: spent('output'),
       cache_read_input_tokens: spent('cached'),
       cache_creation_input_tokens: spent('written'),
     };
-    const room = this.#room();
+  }
+
+  #over(turn: Turn, end: JsonObject): void {
+    const usage = this.#usageOf(turn);
+    this.#room();
     if (turn.ended === 'turns') return this.#frames.push(result({ subtype: 'error_max_turns', usage }));
-    if (turn.ended === 'limit') {
-      this.#frames.push(limitFrame(room));
-      return this.#frames.push(result({ is_error: true, api_error_status: 429, usage }));
-    }
     if (end['status'] === 'completed') return this.#frames.push(result({ usage }));
     if (end['status'] === 'interrupted')
       return this.#frames.push(result({ subtype: 'error_during_execution', usage }));
     const failure = failureOf(objectOf(end['error'])?.['codexErrorInfo'] ?? null);
-    if (failure.isLimit) this.#frames.push(limitFrame(room));
+    if (failure.isLimit) return this.#limited(turn);
     if (failure.error !== undefined) this.#frames.push(failedFrame(failure.error));
     this.#frames.push(result({ is_error: true, api_error_status: failure.status, usage }));
   }
@@ -376,11 +417,15 @@ class CodexSession implements SubscriptionSession {
     if (turn === null || turn.id !== turnId || typeof callId !== 'string' || this.#calls.has(callId))
       return this.#breach(`call ${tool.name} out of turn`);
     this.#calls.add(callId);
+    this.#alive(turn);
     // What the model says next would be another request.
-    if (turn.rounds >= this.#o.maxTurns) return this.#end(turn, 'turns');
+    if (turn.rounds >= this.#o.maxTurns) {
+      turn.ended = 'turns';
+      return this.#halt(turn);
+    }
     const room = this.#room();
     // The vendor would go on with bought credits here. The owner has signed that this sign-in uses its plan alone.
-    if (room?.isSpent === true) return this.#end(turn, 'limit');
+    if (room?.isSpent === true) return this.#limited(turn);
     const input = objectOf(args ?? null);
     if (input === null) return line.answer(id, answer('the arguments must be one object', false));
     const said = await this.#o.canUseTool(mcpName(tool.name), input);
@@ -390,9 +435,11 @@ class CodexSession implements SubscriptionSession {
   }
 
   /** Ends the turn from this side. Its call gets no answer, so the model is not asked again. */
-  #end(turn: Turn, why: 'turns' | 'limit'): void {
-    turn.ended = why;
-    void this.interrupt().catch((e: unknown) => {
+  #halt(turn: Turn): void {
+    const program = this.#program;
+    if (program === null || turn.id === null) return;
+    const params = { threadId: this.#thread, turnId: turn.id };
+    void program.line.ask('turn/interrupt', params).catch((e: unknown) => {
       this.#p.log.error('codex_plan.interrupt', e);
       void this.close();
     });

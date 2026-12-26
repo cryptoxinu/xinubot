@@ -46,6 +46,15 @@ export class Breakers {
     return r === undefined ? null : { until: Number(r['until']), opened: Number(r['created_at']) };
   }
 
+  /** Everything that one sign-in is held back by, under whatever name it was billed. The vendor's outage is not its own. */
+  forget(profile: string): void {
+    const own = OWN.map((cause) => (cause === 'limit' ? profile : `${profile}#${cause}`));
+    this.#store().tx((t) => {
+      const drop = t.prepare("DELETE FROM breakers WHERE substr(provider, instr(provider, '/') + 1) = ?");
+      for (const key of own) drop.run([key]);
+    });
+  }
+
   /** It is shown and holds nothing back: the next good answer ends it. */
   signInLost(p: Profile): boolean {
     return this.signInLostSince(p) !== null;
