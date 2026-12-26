@@ -78,8 +78,8 @@ export interface Heard {
 export interface Requests {
   find: { params: { seconds: number }; result: { until: number } };
   pair: { params: { candidate?: string; proof: PairProof }; result: Paired };
-  /** `ref`: a device, or a link with everything on it. */
-  unpair: { params: { ref: string }; result: { answered: boolean } };
+  /** `ref`: a device, or a link with everything on it. `last`: `xinud` has no other, so no key stays after it. */
+  unpair: { params: { ref: string; last?: true }; result: { answered: boolean } };
   /** `quiet`: a lamp that is off takes the value and stays off. */
   act: {
     params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number; quiet?: true };
@@ -111,10 +111,10 @@ export type HouseEvent =
   /** Something came or went behind a bridge that is ours already. */
   | { event: 'paired'; paired: Paired };
 
-/** Why a pairing or an act did not happen. The words are chosen by `xinud`, so none of a device's gets into them. */
+/** Why a pairing or an act did not happen. `not_permitted`: macOS lets the program send nothing in the home. The words are chosen by `xinud`, so none of a device's gets into them. */
 export type HouseFault = {
   code: ErrorCode;
-  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'not_known' | 'not_allowed';
+  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'not_known' | 'not_allowed' | 'not_permitted';
 };
 export type ToHouse = { [O in HouseOp]: { id: number; op: O } & Requests[O]['params'] }[HouseOp];
 export type FromHouse =

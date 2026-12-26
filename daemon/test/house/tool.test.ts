@@ -105,6 +105,14 @@ test('house.tool: an id that is not there, a value that cannot be, and two ways 
     await assert.rejects(h.calls('act', args), codeIs('invalid_argument'));
 });
 
+test('house.tool: a search begins with the words of the owner, and in no run that he did not ask for', async (t) => {
+  const h = await chatHouse(t, some);
+  const before = h.host.starts;
+  await assert.rejects(h.calls('find', {}, { attended: false }), codeIs('policy_blocked'));
+  assert.equal(h.host.starts, before);
+  assert.ok('heard' in (await h.calls('find', {}, { said: 'what is new at home?' })).json);
+});
+
 test('house.tool: what never left is an error that did nothing, and what is silent is no receipt of a change', async (t) => {
   const h = await chatHouse(t, some);
   const said = 'turn off the kitchen lamp and be quick';

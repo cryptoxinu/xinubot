@@ -64,6 +64,7 @@ export class Things {
     const known = this.#known[owner];
     return known !== undefined && (known.link === id || Object.values<string>(known.devices).includes(id));
   }
+  isOurs = (id: string): boolean => Object.keys(this.#known).some((owner) => this.holds(owner, id));
   /** A bridge is a link by itself. */
   isBridge = (owner: string): boolean => this.#known[owner]?.link !== undefined;
   /** A thing that is removed and added again is a new one. */

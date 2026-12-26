@@ -158,6 +158,8 @@ export class MatterDriver implements HouseDriver {
   #controller: Promise<ServerNode> | null = null;
   /** Addings under way. While there is one the controller stays. */
   #adding = 0;
+  /** The owner removed the last device while one was being added. */
+  #isLeft = false;
   #forgetting: Promise<void> = Promise.resolve();
   /** The name of our fabric in what a device announces. */
   #fabric: string | null = null;
@@ -175,8 +177,6 @@ export class MatterDriver implements HouseDriver {
     const { things } = this.#o;
     const found = [things.found, this.#storage.found];
     this.damaged = (['gone', 'copy'] as const).find((f) => found.includes(f));
-    // Its ids are for devices that no key here reaches any more.
-    if (this.#storage.found === 'gone') things.clear();
     if ('fabrics' in this.#storage.space('controller').data) await this.#open();
   }
 
@@ -191,6 +191,21 @@ export class MatterDriver implements HouseDriver {
 
   async #start(): Promise<ServerNode> {
     const storage = (this.#storage ??= await MatterStorage.open(this.#o));
+    let made: ServerNode | null = null;
+    try {
+      return await this.#made(storage, (node) => (made = node));
+    } catch (e) {
+      for (const here of this.#nodes.values()) here.off();
+      this.#nodes.clear();
+      this.#fabric = null;
+      await this.#ended(made);
+      // What a half start made of it is written nowhere. The next one reads again what is kept.
+      await storage.drop();
+      this.#storage = null;
+      throw e;
+    }
+  }
+  async #made(storage: MatterStorage, isMade: (node: ServerNode) => void): Promise<ServerNode> {
     const env = new Environment('house');
     const crypto = new NodeJsStyleCrypto(nodeCrypto);
     env.set(Entropy, crypto);
@@ -211,6 +226,7 @@ export class MatterDriver implements HouseDriver {
       controller: { adminFabricLabel: LABEL, ip: true, ble: false },
       network: { port: 0 },
     });
+    isMade(node);
     given.from(node.env);
     const fabric = await (await node.env.load(FabricAuthority)).defaultFabric({ adminFabricLabel: LABEL });
     this.#fabric = fabric.globalId.toString(16).padStart(16, '0').toUpperCase();
@@ -287,12 +303,25 @@ export class MatterDriver implements HouseDriver {
       return await this.#add(code, signal);
     } finally {
       this.#adding -= 1;
-      // One that came to nothing leaves no key of ours behind either, in a house that has no device.
-      if (this.#adding === 0 && this.#nodes.size === 0) await (this.#forgetting = this.#forgotten());
+      // One that came to nothing leaves no key of ours behind either, in a house that is empty. One whose devices could
+      // not be read or started is not empty, and keeps all that it has.
+      if (this.#adding === 0 && this.#nodes.size === 0) {
+        if (this.#isLeft) await (this.#forgetting = this.#forgetFabric());
+        else if (this.#storage?.isKept === false) await (this.#forgetting = this.#unmade());
+      }
     }
   }
-  #forgotten = (): Promise<void> =>
-    this.#forgetFabric().catch((e: unknown) => this.#o.log.error('house.forget_failed', e));
+  /** Ends the controller. What is kept is not touched. */
+  async #ending(): Promise<void> {
+    const controller = await this.#controller?.catch(() => null);
+    this.#controller = null;
+    this.#fabric = null;
+    await this.#ended(controller);
+  }
+  async #unmade(): Promise<void> {
+    await this.#ending();
+    await this.#storage?.drop();
+  }
   async #add(code: Code, signal: AbortSignal): Promise<Paired> {
     const controller = await this.#open();
     let node: ClientNode;
@@ -315,16 +344,29 @@ export class MatterDriver implements HouseDriver {
     } finally {
       adding.end();
     }
+    // The ids of devices that no key here reaches any more.
+    if (this.#storage?.hasLost === true) this.#o.things.clear();
     const here = this.#adopt(node);
     const paired = (here.paired ??= this.#describe(here.id, node, here.parts, here.gone));
-    await this.#storage?.flush();
+    await this.#storage?.keep();
     this.#tellAll(here);
     return isMakerKnown ? paired : { ...paired, unknownMaker: true };
   }
 
-  async unpair(ref: string, signal: AbortSignal): Promise<boolean> {
+  async unpair(ref: string, signal: AbortSignal, isLast = false): Promise<boolean> {
+    // The start may have failed. Then nobody has looked yet at what there is.
+    const isRead = await this.#reopened().then(
+      () => true,
+      (e: unknown) => (this.#o.log.error('house.driver_failed', e, { driver: this.name }), false),
+    );
     const nodes = this.#nodesOf(ref);
-    if (nodes.length === 0) throw new HouseError('not_known');
+    if (nodes.length === 0) {
+      if (!isRead && !isLast) throw new Error('what is kept of the devices cannot be read now');
+      if (!isLast || this.#nodes.size > 0) throw new HouseError('not_known');
+      // The owner removes the last that he has, and it cannot be told so. Here nothing of it is left all the same.
+      await (this.#forgetting = this.#forgetFabric());
+      return false;
+    }
     let answered = true;
     for (const [id, here] of nodes) {
       here.off();
@@ -339,10 +381,20 @@ export class MatterDriver implements HouseDriver {
       this.#o.things.forget(id);
     }
     if (this.#nodes.size === 0 && this.#adding === 0) await (this.#forgetting = this.#forgetFabric());
-    else await this.#storage?.flush();
+    else {
+      this.#isLeft = this.#nodes.size === 0;
+      await this.#storage?.flush();
+    }
     return answered;
   }
-  holds = (ref: string): boolean => this.#nodesOf(ref).length > 0;
+  async #reopened(): Promise<void> {
+    if (this.#controller !== null || this.#adding > 0) return;
+    this.#storage ??= await MatterStorage.open(this.#o);
+    if (this.#storage.isKept) await this.#open();
+  }
+  /** Also one that a start which failed has not brought back: its key is here. */
+  holds = (ref: string): boolean =>
+    this.#nodesOf(ref).length > 0 || (this.#controller === null && this.#o.things.isOurs(ref));
   /** By the ids that were given out, not by what is known now: also one that has not spoken since a crash can be left. */
   #nodesOf(ref: string): [string, NodeHere][] {
     const { things } = this.#o;
@@ -351,12 +403,11 @@ export class MatterDriver implements HouseDriver {
   }
   /** With the last device our fabric is one of nobody: a new one is made at the next adding, and no key is kept. */
   async #forgetFabric(): Promise<void> {
-    const controller = await this.#controller?.catch(() => null);
-    this.#controller = null;
-    this.#fabric = null;
-    await this.#ended(controller);
-    await this.#storage?.forget();
-    this.#o.things.forget(FABRIC);
+    this.#isLeft = false;
+    await this.#ending();
+    const storage = (this.#storage ??= await MatterStorage.open(this.#o));
+    await storage.forget();
+    this.#o.things.clear();
   }
 
   paired = (): Paired[] => [...this.#nodes.values()].flatMap((n) => n.paired ?? []);
