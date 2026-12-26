@@ -7,6 +7,18 @@ import XinuSecurity
 import XinuStore
 import XinuVerify
 
+/// When the app closes by itself, beside the lock of the system. An iPhone locks itself soon. A Mac can stand open on a
+/// desk, so there the app does not wait for that.
+public struct LockRules: Sendable {
+  /// So long without a touch of the owner.
+  let idle: Duration?
+  /// Before the device sleeps, and not some minutes after.
+  let onSleep: Bool
+
+  public static let phone = LockRules(idle: nil, onSleep: false)
+  public static let mac = LockRules(idle: .seconds(5 * 60), onSleep: true)
+}
+
 /// The app without its screens: paired or not, locked or open, and what happens at each change. Both apps use it.
 @MainActor @Observable
 public final class Client {
@@ -39,9 +51,12 @@ public final class Client {
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let offers: OfferWays
+  @ObservationIgnored private let locks: LockRules
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
+  /// Ends when nobody touched the app for the time in `locks`.
+  @ObservationIgnored private var idling: Task<Void, Never>?
   @ObservationIgnored private var asking = false
   /// The owner ends the pairing here. The word of the Mac that it is over comes back on the way, and is no news then.
   @ObservationIgnored private var isLeaving = false
@@ -61,13 +76,14 @@ public final class Client {
   public init(
     platform: Platform, identities: any IdentityStore,
     transport: @escaping Ways, offers: OfferWays = .none,
-    clock: any Clock<Duration> = ContinuousClock(),
+    locks: LockRules = .phone, clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
     self.transport = transport
     self.offers = offers
+    self.locks = locks
     self.clock = clock
     self.now = now
   }
@@ -121,6 +137,7 @@ public final class Client {
     let transport = way(of: identity)
     let store = try store(of: identity, record)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
+    try await store.dropOldMirror(at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
       transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
@@ -136,6 +153,7 @@ public final class Client {
     }
     leftAt = nil
     phase = .open(workspace)
+    waitForTouch()
     await workspace.open()
   }
 
@@ -280,8 +298,21 @@ public final class Client {
     guard case .open(let workspace) = phase else { return }
     phase = .locked
     hasAsked = false
+    idling?.cancel()
     await workspace.close()
     platform.mirror.lock()
+  }
+
+  /// The time begins anew at each touch.
+  private func waitForTouch() {
+    idling?.cancel()
+    guard let limit = locks.idle, case .open = phase else { return }
+    idling = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: limit)) != nil, !Task.isCancelled else { return }
+      // From here on it closes the app, and that must not end with the wait.
+      self?.idling = nil
+      await self?.closeWorkspace()
+    }
   }
 
   func take(_ event: SessionEvent) async {
@@ -292,13 +323,18 @@ public final class Client {
       isCovered = true
       if case .open(let workspace) = phase { await workspace.left() }
     case .input:
+      waitForTouch()
       if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
       isAway = true
       leftAt = leftAt ?? now()
       hasAsked = false
-      if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
+      if locks.onSleep {
+        await closeWorkspace()
+      } else if case .open(let workspace) = phase, carrying == 0 {
+        await workspace.pauseSync()
+      }
     case .behind:
       if case .open(let workspace) = phase { await workspace.left() }
     case .active:
@@ -326,7 +362,10 @@ public final class Client {
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()
-      if asks { await workspace.touched() }
+      if asks {
+        waitForTouch()
+        await workspace.touched()
+      }
     case .locked where asks && !hasAsked: await unlock()
     default: break
     }

@@ -60,6 +60,8 @@ public final class Workspace {
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private let buildEnds: Date?
+  /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
+  public let keepsData: Bool
   /// What the daemon has as the address of this device since the app was opened.
   @ObservationIgnored private var registered: PushRegistration?
   @ObservationIgnored private var registering: Task<Void, Never>?
@@ -113,6 +115,7 @@ public final class Workspace {
     daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
+    keepsData = platform.mirror.persistent
     showsPreviews = identity.previews == true
     ownNotices = OwnNotices(
       notifier: platform.notifier,
@@ -602,7 +605,7 @@ public final class Workspace {
     guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
-    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
+    let data = try store.bytes(ofNew: file.url)
     try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
   }

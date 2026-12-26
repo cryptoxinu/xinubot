@@ -115,10 +115,12 @@
   /// Keeps the store in a folder of its own, so that a test can open it again.
   public struct FolderVault: MirrorVault {
     public let folder: URL
-    public init(folder: URL) { self.folder = folder }
+    /// With one the store is sealed, as on a Mac.
+    private let key: Data?
+    public init(folder: URL, key: Data? = nil) { (self.folder, self.key) = (folder, key) }
     public var persistent: Bool { true }
     public func open(_ pairing: PairingId) -> StoreLocation {
-      StoreLocation(folder: folder.appending(path: pairing))
+      StoreLocation(folder: folder.appending(path: pairing), key: key)
     }
     public func move(_ pairing: PairingId, to other: PairingId) throws {
       try FileManager.default.give(

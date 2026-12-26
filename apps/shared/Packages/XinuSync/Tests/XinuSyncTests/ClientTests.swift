@@ -162,6 +162,54 @@ private func newClient(
     try await eventually("nobody waits any more") { waiting() == 0 }
   }
 
+  /// A Mac stands open on a desk. Without a touch the app closes there by itself, and with it the store and its key.
+  @Test func aMacThatNobodyTouchesCloses() async throws {
+    let clock = HoldingClock()
+    clock.holdsNext(.seconds(5 * 60))
+    let device = try await Device(FakeDaemon(), id: "dev_1", clock: clock, locks: .mac)
+    let workspace = try await device.open()
+    try await eventually("the time runs") { clock.isHolding }
+    #expect(!device.client.isLocked)
+    clock.letGo()
+    try await eventually("locked") { device.client.isLocked }
+    try await eventually("the store is closed") {
+      (try? await workspace.store.link()) == nil
+    }
+    // It asks when the owner comes, and not before.
+    #expect(!device.client.isCovered)
+    clock.holdsNext(.seconds(5 * 60))
+    await device.client.take(.active)
+    #expect(!device.client.isLocked)
+    await device.client.take(.locked)
+  }
+
+  /// There is one such time at once, however often the owner types, and none on an iPhone or behind the lock.
+  @Test(arguments: [true, false]) func eachTouchBeginsTheTimeAnew(isMac: Bool) async throws {
+    let clock = StoppedClock()
+    let device = try await Device(
+      FakeDaemon(), id: "dev_1", clock: clock, locks: isMac ? .mac : .phone)
+    await device.client.start()
+    _ = try opened(device.client)
+    let limits = { clock.timers.count { $0 == .seconds(5 * 60) } }
+    for _ in 0..<5 { await device.client.take(.input) }
+    try await eventually("one waits") { limits() == (isMac ? 1 : 0) }
+    #expect(!device.client.isLocked)
+    await device.client.take(.locked)
+    try await eventually("none waits") { limits() == 0 }
+  }
+
+  /// An iPhone that goes behind another app asks again after some minutes. A Mac that sleeps has closed already.
+  @Test(arguments: [true, false]) func aMacClosesBeforeItSleeps(isMac: Bool) async throws {
+    let device = try await Device(
+      FakeDaemon(), id: "dev_1", clock: StoppedClock(), locks: isMac ? .mac : .phone)
+    await device.client.start()
+    await device.client.take(.sleep)
+    #expect(device.client.isLocked == isMac && device.client.isCovered)
+    await device.client.take(.wake)
+    #expect(device.client.isLocked == isMac)
+    await device.client.take(.locked)
+  }
+
   @Test func aFewMinutesAwayAskForFaceID() async throws {
     let time = Mutex(Date(millis: 1_800_000_000_000))
     let clock: @Sendable () -> Date = { time.withLock { $0 } }

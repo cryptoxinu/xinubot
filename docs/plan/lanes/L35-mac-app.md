@@ -374,11 +374,24 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 2. Pair a Mac with a daemon that lies about its key, with a stolen offer, and through Xinu Host with wrong digits.
 3. Race two devices on one card, one draft and one unsent text. Then leave one asleep for a week and restore between.
 4. Find content outside the sealed store, view logic that makes the two apps differ, and any approval without a touch.
+5. The way in before a Mac is paired (rule 4): `daemon.pairing_answer`, `OfferDesk` and `OfferService`.
+   - **Who may call it.** The daemon hears it from Xinu Host only, over the helper channel. Xinu Host hears an answer
+     over its one XPC service only, from the chat app (team, identifier and path, from the audit token) and only on a
+     connection that has an offer open. Neither side believes the caller: the answer counts by its signature.
+   - **What is signed.** A `PairingAnswer`: the device id that the daemon gave this attempt, the hash of the daemon's
+     key, and yes or no. The key is the one of the offer, for which the offer itself holds a proof.
+   - **Wrong, late or second.** Another signature is `bad_signature`, another daemon `unauthenticated`, and neither
+     changes anything. After the end of the attempt, or for an unknown device, it is `not_found`. A second one is
+     `conflict`: the first counts. A no ends the attempt at once and writes nothing. Xinu Host tells the app nothing of
+     a refusal, and the question ends with its time.
+6. The sealed store (rules 8 to 13). Try to read a word from the folder while the app is open, locked and after a crash,
+   the journal and files on their way included; open it with another key or none; exchange, cut and mix the pieces of a
+   file. What lies open by design: ids, numbers, times, kinds, states, and the references and signatures of the ledger.
 
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening |
+| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening. **Taken: the second.** GRDB has SQLCipher only for whoever keeps a fork of it (entry 1018) |
 | Reading the offer at the host | L08's XPC service in the shared application group, where each side checks the other's signature. An offer made there never carries an approval key |
 | How the app knows of a newer build | A `client.mac` component in `GET /health`; the owner installs by hand until L33 |
 | Bundle ids and team; hot-key code | A prefix read from an ignored local file, as in L08; a wrapper of our own around the system call, no dependency |

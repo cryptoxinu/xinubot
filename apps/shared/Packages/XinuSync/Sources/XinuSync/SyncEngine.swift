@@ -802,7 +802,7 @@ public actor SyncEngine {
   private func upload(_ blobs: [Sha256], _ lane: Lane) async throws {
     for blob in blobs {
       if let file = store.place(of: blob) {
-        try await proven(for: lane).upload(file.url, size: file.size, digest: blob)
+        try await proven(for: lane).upload(file, digest: blob)
       } else if let data = store.file(blob) {
         _ = try await proven(for: lane).send(
           "POST", "/blobs", data, type: "application/octet-stream")

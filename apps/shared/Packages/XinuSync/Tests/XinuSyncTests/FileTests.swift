@@ -84,6 +84,36 @@ import XinuStore
     if case .open(let later) = again.client.phase { await later.close() }
   }
 
+  /// The same way on a Mac. Neither the copy that waits nor the one that was fetched lies open there.
+  @Test func onAMacTheFilesLieSealed() async throws {
+    defer { clean() }
+    await daemon.add(thread: plainThread())
+    let vault = FolderVault(folder: folder, key: Data(repeating: 5, count: 32))
+    let device = try await Device(daemon, id: "dev_1", mirror: vault)
+    let workspace = try await device.open()
+    await daemon.turn { $0.unreachable = .noInternet }
+    let word = Data("canary-7431 ".utf8)
+    let bytes = (0..<20_000).reduce(into: Data()) { all, _ in all.append(word) }
+    func liesOpen() -> Bool {
+      let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+      // SQLite takes its journal away at any moment.
+      return (all?.allObjects as? [URL] ?? []).contains {
+        (try? Data(contentsOf: $0))?.range(of: word) != nil
+      }
+    }
+    let block = try await workspace.attach(bytes, name: "a.txt", mediaType: "text/plain")
+    try await workspace.send([.attachment(block)], in: thread)
+    #expect(kept() == [block.blob] && !liesOpen())
+    await daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("it arrives whole") { await daemon.blob(block.blob) == bytes }
+    try await eventually("the copy goes with it") { kept().isEmpty }
+    try await eventually("live") { workspace.link.isLive }
+    #expect(try await workspace.blob(block.blob) == bytes)
+    #expect(count(in: "seen") == 1 && !liesOpen())
+    await workspace.close()
+  }
+
   /// How many files of any kind lie in the folder of that name.
   private func count(in name: String) -> Int {
     let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)

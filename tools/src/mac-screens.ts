@@ -53,6 +53,7 @@ export const LOOKS: readonly Look[] = [
   { page: 'bot-access', scene: work, place: 'access.poppy' },
   { page: 'settings', scene: work, place: 'you', sizes },
   { page: 'bots-mac', scene: work, place: 'mac', sizes },
+  { page: 'open-disk', scene: work, place: 'mac', trouble: 'open-disk' },
   { page: 'connection', scene: work, place: 'connection' },
   { page: 'own-relay', scene: work, place: 'relay' },
   { page: 'this-mac', scene: work, place: 'device' },

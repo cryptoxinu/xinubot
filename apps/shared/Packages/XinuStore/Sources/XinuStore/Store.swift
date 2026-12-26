@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 import XinuPlatform
@@ -6,8 +7,10 @@ import XinuProtocol
 public enum StoreError: Error, Equatable {
   /// An event is missing between the cursor and this one. The client closes its stream and syncs.
   case hole(expected: Int, got: Int)
-  /// The location asks for a sealed database, which lane L35a adds. It is never opened unsealed instead.
-  case sealingUnavailable
+  /// The database was sealed with another key, or with none. It is never opened under this one.
+  case anotherKey
+  /// The store was closed, and its key is gone from memory.
+  case closed
   /// The database was made for another pairing. It is never opened under this one.
   case anotherPairing
 }
@@ -17,6 +20,7 @@ public enum StoreError: Error, Equatable {
 public final class Store: Sendable {
   let db: DatabaseQueue
   let files: Files
+  private let seal: Seal
 
   /// The pairing that a store belonged to until this device went on with a daemon that has another key, and who speaks for
   /// it now.
@@ -37,9 +41,14 @@ public final class Store: Sendable {
   /// the daemon proved that it is the same after a restore, what the owner wrote and what was removed stay. Otherwise
   /// only the owner's own unsent words do, to be read and copied here.
   public init(_ location: StoreLocation, of pairing: PairingId, moving: Move? = nil) throws {
-    guard location.key == nil else { throw StoreError.sealingUnavailable }
+    guard [nil, 32].contains(location.key?.count) else { throw StoreError.anotherKey }
+    let seal = Seal(location.key.map { SymmetricKey(data: $0) })
+    self.seal = seal
     var configuration = Configuration()
     configuration.prepareDatabase { db in
+      seal.add(to: db)
+      // What a statement sorts has been opened.
+      if seal.isOn { try db.execute(sql: "PRAGMA temp_store = MEMORY") }
       // What is purged must not stay readable in a freed page.
       try db.execute(sql: "PRAGMA secure_delete = ON")
     }
@@ -51,9 +60,12 @@ public final class Store: Sendable {
     } else {
       db = try DatabaseQueue(configuration: configuration)
     }
-    files = try Files(location.folder)
+    // A store without a disk keeps nothing on one. What a file on its way needs there ends with the app.
+    files = try Files(
+      location.folder, location.folder == nil ? Seal(SymmetricKey(size: .bits256)) : seal)
     try Self.migrator.migrate(db)
     try db.write { db in
+      try checkSeal(db)
       try db.execute(
         sql: "UPDATE link SET pairing = ? WHERE pairing IS NULL", arguments: [pairing])
       if let moving, try String.fetchOne(db, sql: "SELECT pairing FROM link") == moving.from {
@@ -68,6 +80,18 @@ public final class Store: Sendable {
     try dropForgottenFiles()
   }
 
+  /// The first opening leaves a mark, and every later one has to read it.
+  private func checkSeal(_ db: Database) throws {
+    let link = try Row.fetchOne(db, sql: "SELECT pairing, mark FROM link")!
+    let word = Data("xinu".utf8)
+    if seal.isOn, link["pairing"] as String? == nil {
+      return try db.execute(sql: "UPDATE link SET mark = ?", arguments: [try seal.close(word)])
+    }
+    let mark: Data? = link["mark"]
+    guard seal.isOn == (mark != nil) else { throw StoreError.anotherKey }
+    if let mark, (try? seal.open(mark)) != word { throw StoreError.anotherKey }
+  }
+
   /// Every file made in the folder later, the journal included, takes over its protection.
   private static func prepare(_ folder: URL) throws {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -78,7 +102,8 @@ public final class Store: Sendable {
   }
 
   public func close() throws {
-    files.closeViewer()
+    files.close()
+    defer { seal.forget() }
     try db.close()
   }
 
@@ -152,6 +177,15 @@ public final class Store: Sendable {
       try db.execute(
         sql: """
           CREATE TABLE permissions (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
+    // From here on a store can be sealed: a migration reads a text with `opened` and writes it with `sealed`.
+    migrator.registerMigration("sealed") { db in
+      try db.execute(
+        sql: """
+          ALTER TABLE link ADD COLUMN mark BLOB;
+          ALTER TABLE messages ADD COLUMN run_id TEXT;
+          UPDATE messages SET run_id = opened(json) ->> '$.runId';
           """)
     }
     return migrator

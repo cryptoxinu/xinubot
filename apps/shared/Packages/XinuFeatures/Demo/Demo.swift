@@ -94,6 +94,8 @@
       public static let earlierDown = Trouble(rawValue: 131072)
       /// The app stands on the Mac that Xinu Host runs on.
       public static let hostHere = Trouble(rawValue: 262144)
+      /// The disk of this Mac is not encrypted.
+      public static let openDisk = Trouble(rawValue: 524288)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -104,6 +106,7 @@
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
+        "open-disk": .openDisk,
       ]
 
       public init(_ text: String) {
@@ -141,7 +144,7 @@
     public init(
       _ scenario: Scenario = .talks, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
-      mirror: any MirrorVault = MemoryVault(), biometry: Biometry = .faceID,
+      mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
       let daemon = FakeDaemon()
@@ -173,6 +176,7 @@
       }
       // What was written here is there after the move only when it lies on the disk.
       if trouble.contains(.oldBackup) { mirror = Self.onDisk() }
+      if trouble.contains(.openDisk) { mirror = MemoryVault() }
       client = Client(
         platform: Platform(
           keys: vault,

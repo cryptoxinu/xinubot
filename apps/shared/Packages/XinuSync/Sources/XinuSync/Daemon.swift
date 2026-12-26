@@ -3,6 +3,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuSigning
+import XinuStore
 import XinuVerify
 
 public enum DaemonError: Error, Equatable {
@@ -145,9 +146,10 @@ struct Daemon: Sendable {
   }
 
   /// A file from the disk, named by the digest of its bytes.
-  func upload(_ file: URL, size: Int, digest: Sha256) async throws {
+  func upload(_ file: StoredFile, digest: Sha256) async throws {
+    let body: WireBody = file.isSealed ? .sealed(file) : .file(file.url, size: file.size)
     let (request, nonce) = try signed(
-      "POST", "/blobs", .file(file, size: size), digest: digest, type: "application/octet-stream",
+      "POST", "/blobs", body, digest: digest, type: "application/octet-stream",
       mutation: false)
     let answer = try await transport.send(request)
     try check(answer, digest: sha256Hex(answer.body), nonce)
