@@ -757,9 +757,11 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);
 }
 
-/** Whether nobody can get this answer any more. */
-const isGone = (res: ServerResponse): boolean =>
-  res.closed || res.destroyed || res.socket?.destroyed !== false;
+/**
+ * Whether nobody can get this answer any more. An answer has no socket of its own while the one before it on the same
+ * connection still leaves, so the connection is asked.
+ */
+const isGone = (res: ServerResponse): boolean => res.closed || res.destroyed || res.req.socket.destroyed;
 const hasBody = (req: IncomingMessage): boolean =>
   req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
 
