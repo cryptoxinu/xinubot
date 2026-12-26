@@ -188,6 +188,13 @@ import XinuProtocol
     #expect(plan.marks[0].point.x < plan.marks[1].point.x)
   }
 
+  @Test func thePlacesOfAStrangerGoNowhereUnasked() {
+    var view = Drawn.id(4).view
+    #expect(MapPlan.fetchesUnasked(view))
+    view.fixed = [FixedNote(kind: .untrusted, text: "Not checked")]
+    #expect(!MapPlan.fetchesUnasked(view))
+  }
+
   @Test func theWayGoesThroughEveryStop() {
     let points = [(10.0, 10.0), (12, 11), (200, 40), (60, 100)].map { CGPoint(x: $0, y: $1) }
     let line = MapPlan.softened(points)

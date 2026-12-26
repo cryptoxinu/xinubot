@@ -112,6 +112,11 @@ struct MapPlan {
     return line
   }
 
+  /// The system fetches the ground for the places that are shown. Those of a stranger go nowhere before a tap.
+  static func fetchesUnasked(_ view: KitView) -> Bool {
+    !(view.fixed ?? []).contains { $0.kind == .untrusted }
+  }
+
   /// How large the disc of a stop is.
   static func side(_ stop: Stop) -> CGFloat {
     stop.state == .now ? KitSize.stopNow : KitSize.stop

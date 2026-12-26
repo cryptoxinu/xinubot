@@ -77,10 +77,7 @@ private struct MapGround: View {
   /// The owner asked for the map of a view that nobody checked.
   @State private var isAsked = false
 
-  /// The system fetches the ground for the places that are shown. Those of a stranger go nowhere before a tap.
-  private var isUnchecked: Bool {
-    (model.view.fixed ?? []).contains { $0.kind == .untrusted }
-  }
+  private var isUnchecked: Bool { !MapPlan.fetchesUnasked(model.view) }
   /// So much of the world the map of the system does not show in one piece.
   private var isTooFar: Bool { max(plan.world.width, plan.world.height) > 0.4 }
 
