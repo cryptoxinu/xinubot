@@ -173,7 +173,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | Device key | P-256 signing, Secure Enclave, this device only | After login |
 | Approval key | P-256 signing, Secure Enclave, `privateKeyUsage` and `biometryCurrentSet`; no password, watch or other fallback | Touch ID for the enrolled fingers of this account |
 | Store key; pinned daemon key, device id, epoch, audit head | Keychain, data protection, this device only, the app's access group | After login |
-| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `link` | While the app is unlocked |
+| Store | The sandbox container: mirror, `outbox`, `ledger` (ids with their `proof`), `composer`, `half_written` (begun on a card and not sent), `link` | While the app is unlocked |
 
 ## Behaviour
 ### L35a: pairing and keys
@@ -193,9 +193,9 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 | 8 | The store is a database sealed with a 256-bit key that `MirrorVault` keeps in the Keychain. Its folder is left out of backups. The app declares an empty list of programs that may read its container, so Xinu Host and the daemon, which share its team, get no silent access. |
 | 9 | No content is in user defaults, logs, crash text, Spotlight, Handoff, saved window state or the pasteboard, except a copy the owner makes. A `file` card opens from a copy in the container, deleted when its viewer closes. |
 | 10 | On an unencrypted volume `persistent` is false: the mirror lives in memory and Health says so. |
-| 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input, the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It opens again after `authenticateOwner`. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
+| 11 | On screen lock, sleep, a switch to another account, or 5 minutes without input (they do not run while a visible window shows a bot that answers, a live picture or a talk by voice), the app covers every window, closes the quick panel and the menu-bar panel, closes the store and drops the key from memory. While locked the menu-bar item shows its mark and count only; opening it, the shortcut, the Services entry or a drop asks for `authenticateOwner` first and keeps what was handed over in memory until then. It asks for `authenticateOwner` once after its start. Coming back on an unlocked Mac asks for nothing more: the first touch opens it at the same place, with the text that was half written. What was sent or typed and has not reached the daemon is kept in the sealed store, and on an unencrypted volume in memory. The signing sheet, the pairing window and the secure form are always left out of screen capture. |
 | 12 | Unpair, or a `device_revoked` answer signed by the pinned key, runs `MirrorVault.destroy` and `KeyVault.destroy`, removes delivered notices, badge, caches and saved state. An unsigned one only stops the link. |
-| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger` and `composer` stay. |
+| 13 | After the device offline limit of contracts section 11 without a verified contact, the app drops its mirror at the next launch and syncs by snapshot. Keys, `outbox`, `ledger`, `composer` and `half_written` stay. |
 | 14 | A Mac that wakes after days syncs before it draws anything as current. Outbox items past their age are shown and not sent, a decision past its expiry is never sent, a stale read mark changes nothing, and its unsent text is offered beside the newer one. Delivered notices are checked against open cards before a new one is shown. |
 
 ### L35a: window, sidebar and composer
@@ -374,11 +374,46 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 2. Pair a Mac with a daemon that lies about its key, with a stolen offer, and through Xinu Host with wrong digits.
 3. Race two devices on one card, one draft and one unsent text. Then leave one asleep for a week and restore between.
 4. Find content outside the sealed store, view logic that makes the two apps differ, and any approval without a touch.
+5. The way in before a Mac is paired (rule 4): `daemon.pairing_answer`, `OfferDesk` and `OfferService`.
+   - **Who may call it.** The daemon hears it from Xinu Host only, over the helper channel. Xinu Host hears an answer
+     over its one XPC service only, from the chat app (team, identifier and path, from the audit token) and only on a
+     connection that has an offer open. Neither side believes the caller: the answer counts by its signature.
+   - **What is signed.** A `PairingAnswer`: the device id that the daemon gave this attempt, the hash of the daemon's
+     key, and yes or no. The key is the one of the offer, for which the offer itself holds a proof.
+   - **Wrong, late or second.** Another signature is `bad_signature`, another daemon `unauthenticated`, and neither
+     changes anything. After the end of the attempt, or for an unknown device, it is `not_found`. A second one is
+     `conflict`: the first counts. A no ends the attempt at once and writes nothing. Xinu Host tells the app nothing of
+     a refusal, and the question ends with its time.
+6. The sealed store (rules 8 to 13). Try to read a word from the folder while the app is open, locked and after a crash,
+   the journal and files on their way included; open it with another key or none; exchange, cut and mix the pieces of a
+   file. What lies open by design: ids, numbers, times, kinds, states, and the references and signatures of the ledger.
+7. The lock (rule 11). It trusts the lock of the Mac: another program of the same user could say that the screen was
+   unlocked, and gains nothing by it, for behind a locked screen nobody touches the window. Signing always asks for the
+   finger. Try to read the menus, the window list and the memory of the app while it is closed.
+8. The signing sheet between devices (rules 21 to 24). A click counts only when the window was in front for half a second,
+   and what is new on the sheet has to stand there as long; try it with a window that jumps to the front or lies over it.
+   Without a key the sheet offers no way to sign, only the notice to those that can; the half minute between two is kept
+   in the app and again by the daemon. A signed decision that has not left goes with its card; one that is on its way is
+   refused by the daemon with the name of the first.
+9. The right to approve (rules 5 to 7). A renewal is believed from two sides: the offer is signed with the device key that
+   the daemon knows, and the app takes the new approval key only when the pinned daemon names its id in `GET /devices`.
+   Try to get another key in between, to let a code live on after the app closed, and to bring a Mac to a daemon that
+   only knows the way to it: without the proof of the earlier secret nothing is sent there. The app says `hostInstalled`
+   of itself, so it is no defence against a changed app, only against an owner who does not know what the two together
+   mean.
+10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
+   signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
+   that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
+11. The line of the notices (rules 26 and 27). It is open while the app is locked, with the device key, which the system
+   gives out after the first unlock; the words are in the memory of the app for as long as it takes to hand them to the
+   system, and are left out unless the owner switched them on. Try to keep a notice on the screen after its card was
+   answered, by ending the line at each step; to learn of a talk that is private to a phone; to hold up the notices of a
+   phone with a Mac that never confirms; and to wipe a locked Mac with a word that the daemon did not sign.
 
 ## Defaults for open points
 | Point | Default |
 |---|---|
-| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening |
+| Sealing the store | SQLCipher under GRDB, if its licence and a 7-day-old release pass L00's checks; otherwise the content columns are sealed with AES-GCM and search runs after opening. **Taken: the second.** GRDB has SQLCipher only for whoever keeps a fork of it (entry 1018) |
 | Reading the offer at the host | L08's XPC service in the shared application group, where each side checks the other's signature. An offer made there never carries an approval key |
 | How the app knows of a newer build | A `client.mac` component in `GET /health`; the owner installs by hand until L33 |
 | Bundle ids and team; hot-key code | A prefix read from an ignored local file, as in L08; a wrapper of our own around the system call, no dependency |

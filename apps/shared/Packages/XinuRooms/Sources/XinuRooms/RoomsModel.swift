@@ -59,8 +59,8 @@ public final class RoomsModel {
 
   /// The thing whose sheet is open.
   public var opened: PartId?
-  /// The page of the Mac shows the opened thing itself, under its tile. Otherwise it has a sheet.
-  public internal(set) var opensOnPage = false
+  /// The card whose tile opened it, or nil for the page. In the window of the Mac it opens under that tile.
+  private(set) var openedOn: String?
   public var isAdding = false
   public var showsConnected = false
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
@@ -108,7 +108,7 @@ public final class RoomsModel {
   var time: HouseTime { HouseTime(now: now(), calendar: calendar) }
 
   /// Somebody has said what there is, now or before.
-  var isKnown: Bool { view != nil }
+  public var isKnown: Bool { view != nil }
   public var hasDevices: Bool { view?.parts.isEmpty == false }
 
   /// Every room in the owner's order, also an empty one. What has no room yet stands at the end.
@@ -367,13 +367,16 @@ public final class RoomsModel {
   /// There is a way to the server, or one that broke a moment ago and is being made again.
   private var canAct: Bool { host.link.isLive || (host.link == .connecting && !isStale) }
 
+  /// `card` names the card that the touched tile is on.
+  public func open(_ id: PartId, on card: String? = nil) { (opened, openedOn) = (id, card) }
+
   /// A tap on a tile. It switches what can be switched, and opens the thing where a tap must not act or nobody knows
   /// how it is.
   public func tap(_ id: PartId) {
     // Its last word, also when that is not of now: what is asked for is always a value.
     guard let part = told.part(id) else { return }
     if part.isGuarded {
-      opened = id
+      open(id)
       return
     }
     guard canAct else { return say(.notSent, of: id) }

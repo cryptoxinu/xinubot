@@ -10,6 +10,10 @@ const [CHALLENGE, AUTH, CONFIRMED, SEND, RECEIVED, PING, PONG] = [0, 1, 2, 5, 7,
 const SEGMENT = 1200;
 const PKCS8 = Buffer.from('302e020100300506032b657004220420', 'hex');
 
+/** The answer to the challenge, `ClientAuth`: the key and the signature behind its length. */
+export const authOf = (id: Buffer, signature: Buffer): Buffer =>
+  Buffer.concat([Buffer.from([AUTH]), id, Buffer.from([64]), signature]);
+
 export class Key {
   readonly secret: KeyObject;
   readonly id: Buffer;
@@ -48,6 +52,7 @@ export class Place {
       };
       const late = setTimeout(no, limitMs);
       socket.onerror = no;
+      // Also later, when the relay ends it.
       socket.onclose = no;
       socket.onmessage = (event) => {
         const frame = Buffer.from(event.data as ArrayBuffer);
@@ -55,7 +60,7 @@ export class Place {
         if (kind === CHALLENGE) {
           const said = Buffer.concat([frame.subarray(1), Buffer.from(called)]);
           const signature = sign(null, deriveKey(SIGNED, said), key.secret);
-          socket.send(Buffer.concat([Buffer.from([AUTH]), key.id, Buffer.from([64]), signature]));
+          socket.send(authOf(key.id, signature));
         } else if (kind === CONFIRMED) {
           clearTimeout(late);
           resolve(place);
@@ -93,7 +98,7 @@ export async function list(
   called: string,
   host: Key,
   keys: readonly Key[],
-  used?: Used,
+  more: { used?: Used; removed?: readonly Key[] } = {},
 ): Promise<{ status: number; answer: string }> {
   const body = Buffer.from(
     JSON.stringify({
@@ -102,7 +107,8 @@ export async function list(
       relay: called,
       at: Date.now(),
       keys: keys.map((k) => k.hex),
-      ...(used === undefined ? {} : { used }),
+      ...(more.used === undefined ? {} : { used: more.used }),
+      ...(more.removed === undefined ? {} : { removed: more.removed.map((k) => k.hex) }),
     }),
   );
   const signature = sign(null, Buffer.concat([Buffer.from(LIST_PREFIX), body]), host.secret);

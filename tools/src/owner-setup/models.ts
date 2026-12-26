@@ -52,6 +52,14 @@ export async function modelKey(
 
 const read = (text: string): Rooms[string] => JSON.parse(text) as Rooms[string];
 
+/**
+ * Newer keys belong to the copy of one sitting. A stop between the two deletions leaves them without it, and the next one
+ * to read them would lay ended keys over good ones. GitHub has them by then, so they go before anything is asked.
+ */
+export function dropLeftOver(o: Outside): void {
+  if (!o.keep.has() && o.newer.has()) o.newer.drop();
+}
+
 /** Reads what is kept as the owner will need it later: with the question of macOS. Newer keys take their place in it. */
 export function readKept(o: Outside): Rooms {
   o.say(
@@ -73,6 +81,7 @@ export async function models(o: Outside): Promise<void> {
     throw new Error(
       `${github.repository} has no keys yet, so there is none to replace. The setup comes first`,
     );
+  dropLeftOver(o);
 
   o.say('2 of 2  The keys of the two model companies');
   const fresh: Rooms[string] = {};

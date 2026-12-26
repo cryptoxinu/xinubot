@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { ProposalQueue } from '../../src/bots/proposals.ts';
+import { WHY, automation } from '../support/automations.ts';
+import { rest } from '../support/engine-start.ts';
+import { DAY, type SchedulerLab, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import type { Script } from '../support/scripted-worker.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+
+type Call = [tool: string, operation: string];
+const LIST: Call = ['schedule', 'list'];
+const TELL: Call = ['send_card', 'text'];
+
+async function start(t: TestContext): Promise<SchedulerLab> {
+  const lab = await schedulerLab(t);
+  await lab.make(automation({ prompt: 'Look what is new.', why: WHY }));
+  return lab;
+}
+/** A run that made these calls, and told the owner something when one of them is a card. */
+const runOf =
+  (lab: SchedulerLab, ...calls: Call[]): Script =>
+  (ctx) => {
+    ctx.commit((x) => {
+      for (const [n, [tool, operation]] of calls.entries())
+        x.prepare(
+          `INSERT INTO steps (id, run_id, n, kind, tool, operation, labels, status, started_at, created_at)
+           VALUES (?, ?, ?, 'tool', ?, ?, ?, 'done', ?, 0)`,
+        ).run([
+          lab.b.newId('stp'),
+          ctx.run.id,
+          n,
+          tool,
+          operation,
+          JSON.stringify(NO_LABELS),
+          lab.b.clock.now(),
+        ]);
+    });
+    if (calls.some(([tool]) => tool === 'send_card')) return tells()(ctx);
+    ctx.commit((x) => void ctx.takeInputs(x));
+    return { state: 'nothing_to_do' };
+  };
+const offers = ({ b }: SchedulerLab) =>
+  b
+    .cards('proposal')
+    .map((c) => ({ id: c.body['proposalId'] as string, state: c.state, says: c.body['oneLine'] as string }))
+    .filter((o) => /This can run as code|A check in code/.test(o.says));
+async function days(lab: SchedulerLab, n: number, script: (i: number) => Script): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    lab.b.worker.next.push(script(i));
+    await lab.pass(DAY, DAY / 4);
+    // The owner opens each one.
+    lab.b.tx((x) => x.prepare('UPDATE automations SET unread_count = 0').run([]));
+  }
+}
+const different = (lab: SchedulerLab) => (i: number) => runOf(lab, ...(i % 2 ? [LIST, LIST] : [LIST]), TELL);
+
+test('convert.offer: the same reads and a message ten times can run as code', async (t) => {
+  const lab = await start(t);
+  await days(lab, 9, () => runOf(lab, LIST, TELL));
+  assert.deepEqual(offers(lab), [], 'nine are too few');
+  await days(lab, 2, () => runOf(lab, LIST, TELL));
+  const [offer, ...more] = offers(lab);
+  assert.deepEqual(more, []);
+  assert.match(
+    offer?.says ?? '',
+    /can run as code, without a model\. It cost 0\.00 dollars in the last 30 days\./,
+  );
+  assert.ok(
+    lab.runs().every((r) => r.occurrence !== null),
+    'nobody was asked for it',
+  );
+
+  // "Convert" begins a turn of the owner, in words of ours.
+  const p = lab.b.port('proposals') as ProposalQueue;
+  const given = lab.b.read((r) => p.find(r, offer?.id ?? ''));
+  assert.ok(given);
+  const taken = lab.b.tx((x) =>
+    lab.b.port('automationApplier').accept(x, given, { deviceId: lab.b.phone.deviceId }),
+  );
+  assert.deepEqual(taken, {});
+  await rest();
+  const [said] = lab.b.read((r) =>
+    r.prepare("SELECT blocks, thread_id FROM messages WHERE source = 'owner'").all([]),
+  );
+  assert.match(String(said?.['blocks']), /Change your automation `shop`\. Write its work as a script/);
+  assert.equal(said?.['thread_id'], lab.stored().threadId);
+  assert.equal(lab.b.worker.seen.at(-1)?.run.attended, true);
+});
+
+test('convert.offer: eight of ten with nothing to do ask for a check, and "Not now" holds for 30 days', async (t) => {
+  const lab = await start(t);
+  await days(lab, 11, (i) => runOf(lab, ...(i % 2 ? [LIST, LIST] : [LIST]), ...(i === 4 ? [TELL] : [])));
+  const [offer] = offers(lab);
+  assert.match(offer?.says ?? '', /A check in code can look first/);
+  const p = lab.b.port('proposals') as ProposalQueue;
+  const c = { deviceId: lab.b.phone.deviceId } as Parameters<ProposalQueue['resolve']>[3];
+  lab.b.tx((x) => p.resolve(x, offer?.id ?? '', { decision: 'reject' }, c));
+  const quiet = (i: number): Script => runOf(lab, ...(i % 2 ? [LIST, LIST] : [LIST]));
+  await days(lab, 29, quiet);
+  assert.equal(offers(lab).length, 1);
+  await days(lab, 4, quiet);
+  assert.deepEqual(
+    offers(lab).map((o) => o.state === 'open'),
+    [false, true],
+  );
+  // It is about the version that ran. A new one makes it void.
+  await lab.make(automation({ prompt: 'Look what is new today.', why: WHY }));
+  assert.ok(offers(lab).every((o) => o.state !== 'open'));
+});
+
+test('convert.offer: runs that differ, and those that do more than read, are left alone', async (t) => {
+  const lab = await start(t);
+  await days(lab, 11, different(lab));
+  assert.deepEqual(offers(lab), []);
+  await days(lab, 11, () => runOf(lab, LIST, ['schedule', 'propose'], TELL));
+  assert.deepEqual(offers(lab), []);
+  await days(lab, 11, () => runOf(lab, TELL));
+  assert.deepEqual(offers(lab), [], 'writing is the work of a model');
+});

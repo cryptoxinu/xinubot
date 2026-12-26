@@ -451,14 +451,8 @@ public final class Pairing {
     var identity = Identity(
       place: claim.place, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
-    // What this device knows of the log and of the other devices holds for the Mac that it knew.
     if let current, reason != .anotherMac {
-      identity.previews = current.previews
-      identity.auditN = current.auditN
-      identity.auditHash = current.auditHash
-      identity.auditEpoch = current.auditEpoch
-      identity.auditNote = current.auditNote
-      identity.knownDevices = current.knownDevices
+      identity.keep(of: current)
     }
     identity.hostSignPub =
       claim.hostSignPub ?? (reason == .newKeys ? current?.hostSignPub : nil)

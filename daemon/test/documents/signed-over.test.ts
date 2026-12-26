@@ -73,6 +73,22 @@ describe('pdf.looks', () => {
       );
     }
   });
+  it('a field that holds a request and shows a name is told of with a picture, and stays as it is', async () => {
+    const old = await asks(words, { q1: 'Sign here' }, (pdf) => {
+      const [w] = pdf.getForm().getTextField('q1').acroField.getWidgets();
+      assert.ok(w !== undefined);
+      looks(pdf, w.dict, NAME);
+    });
+    const { next, answer } = await fill(old, { q0: '2' });
+    assert.match(notesOf(answer), /Nobody can tell from here whether somebody has signed: page 1/);
+    assert.doesNotMatch(notesOf(answer), /Nothing was signed/);
+    assert.equal((answer['pictures'] as string[]).length, 1);
+    const { pictures } = await ownersPart(next);
+    assert.deepEqual(
+      [(await valuesIn(next)).get('q1'), pictures.get('q1')],
+      ['Sign here', ['Robin Example']],
+    );
+  });
   it('a request in the look of an empty field, or its frame, is no signature', async () => {
     for (const look of ['BT /F1 8 Tf 4 4 Td (Click here to sign) Tj ET', 'q 1 w 1 1 118 14 re S Q'])
       await fill(await asks(['Amount'], {}, (pdf) => signatureField(pdf, look)), { q0: '2' });
@@ -122,6 +138,32 @@ describe('pdf.over', () => {
       assert.ok(!outOf(answer).includes('page 1'), outOf(answer));
       assert.ok(!notesOf(answer).includes('Nobody can tell'), notesOf(answer));
     }
+  });
+  it('a stamp of an office stays where it lies on the signature or its day, which go', async () => {
+    const named = (d: PDFDict, text: string): void => d.set(PDFName.of('Name'), PDFName.of(text));
+    const says = (d: PDFDict, text: string): void =>
+      d.set(PDFName.of('Contents'), PDFHexString.fromText(text));
+    const put: [string, (d: PDFDict, pdf: PDFDocument) => void][] = [
+      ['its name', (d) => named(d, 'Approved')],
+      ['its name in a program', (d) => named(d, 'SBReceived')],
+      ['its words', (d) => says(d, 'RECEIVED 12 Nov 2026')],
+      ['its look', (d, pdf) => looks(pdf, d, 'BT /F1 10 Tf 4 4 Td (PAID) Tj ET')],
+    ];
+    for (const place of [1, 2])
+      for (const [name, by] of put) {
+        const old = await asks(
+          ['Amount', 'Signature', 'Date'],
+          { q1: 'Robin Example', q2: '1.1.2026' },
+          (pdf) => by(ofOver(pdf, over(pdf, 'Stamp', placeOf(place))), pdf),
+        );
+        const { next } = await fillSigned(old, { q0: '2' });
+        const now = await valuesIn(next);
+        assert.deepEqual([now.get('q1'), now.get('q2')], ['', ''], name);
+        assert.match(await wholeOf(next), /\/Stamp\b/, `${name}, over q${place}`);
+      }
+    // The picture of a signature under a name that a program has made up is one all the same.
+    const old = await asks(words, {}, (pdf) => named(ofOver(pdf, over(pdf, 'Stamp', placeOf(1))), 'aXbYcQ'));
+    assert.doesNotMatch(await wholeOf((await fillSigned(old, { q0: '2' })).next), /\/Stamp\b/);
   });
   it('one at no place for a signature is told of with a picture, and stays also by an order', async () => {
     const old = await asks(words, {}, (pdf) => over(pdf, 'Ink', [300, 100, 420, 140]));

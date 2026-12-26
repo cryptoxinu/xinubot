@@ -3,8 +3,8 @@ import { actionDigest, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
 import { readAction, readRun } from '../engine/rows.ts';
 import type { Case } from './case.ts';
-import { checkGrant, readGrant } from './grants.ts';
 import { checkSigned } from './keys.ts';
+import { hasSite } from './mandates/match.ts';
 
 /** How far back the words of the owner are looked through. */
 const MAX_MESSAGES = 1000;
@@ -24,12 +24,12 @@ const spellings = (origin: string): [string, string] => {
 };
 
 /**
- * Whether the owner chose this site: in their own words, by a grant, or by connecting it. Only code finds that, never
- * the word of the model, of a tool or of a page. The one place where a signed errand sheet or a signed term for a site
- * will count too.
+ * Whether the owner chose this site: in their own words, by a term of the sheet under which this work stands, or by
+ * connecting it. Only code finds that, never the word of the model, of a tool or of a page. A term of another sheet names
+ * nothing here (R-153, point 5): ordinary work goes by the everyday sheet of its bot, bound work by its own alone.
  */
 export const isNamedByOwner = (c: Case, origin: string): boolean =>
-  isInWords(c, siteKey(origin)) || isGranted(c, origin) || isConnected(c, origin);
+  isInWords(c, siteKey(origin)) || hasSite(c, spellings(origin)) || isConnected(c, origin);
 
 /** The messages of the threads where this run and its task began. A program can write as a `cli` device (SH-5), and a
  * device that the owner has not called theirs names nothing for them. */
@@ -110,23 +110,6 @@ function endsAsSite(host: string): boolean {
 function keyOf(address: string | null): string | null {
   const origin = URL.parse(address ?? '')?.origin;
   return origin === undefined ? null : siteKey(origin);
-}
-
-function isGranted(c: Case, origin: string): boolean {
-  return c.t
-    .prepare(
-      `SELECT * FROM grants WHERE state = 'in_force' AND scope = 'standing' AND bot = ? AND space = ?
-         AND json_extract(subject, '$.kind') = 'site' AND json_extract(subject, '$.origin') IN (?, ?)`,
-    )
-    .all([c.run.bot, c.run.space, ...spellings(origin)])
-    .some((row) => {
-      try {
-        checkGrant(c.t, readGrant(row), c.now);
-        return true;
-      } catch {
-        return false; // one that does not check is as if it were not there
-      }
-    });
 }
 
 /** A site where the owner signed in for the bots of this space. */

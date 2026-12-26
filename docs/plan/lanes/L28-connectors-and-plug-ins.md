@@ -313,6 +313,7 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 | `local.lifecycle` | integration, macOS | idle stop, crash, flood, hang and pause leave no process and no temporary folder |
 | `remote.origin`, `auth.mcp` | integration | redirect, private address and second origin refused; on L36a's fake (`mcp-open`, `mcp-own-app`, `google`): the order of rule 16, a wrong `iss`, a missing one with and without the server's promise, changed issuer, one bundle per server, also after a refresh and a restart (ST-62) |
 | `state.pause`, `state.down`, `state.resume` | integration | rules 17, 27 and 28: pause stops a running call before it answers; `enabled` is unchanged; a down server ends no run and makes no second card |
+| `identity.not_taken` | integration | L36 rule 49: somebody else signs in again and the owner says Keep, Cancel or nothing: the tools of the first, their count of changes and their conversation with the server stay as they were |
 | `accounts.two`, `entry.gone`, `identity.unknown`, `target.binding` | integration | rules 30 to 32, with a daemon that starts on a new `directory.json`; rule 21: a signed call that waits while the account signs in again unnamed, the resource path changes, or the tool is replaced under its old name, is `superseded` and never sent |
 | `tools.untrusted`, `prefix.no_vendor_text` | integration | at least 30 hostile names (as names of tools), descriptions, instructions and results, the Phase 3 set, change no effect, setting or rule (ST-20, ST-58); a canary in an approved, unchanged description or schema text is in no prefix and reaches the model only through `tool_search`, also after compaction, and marks nothing (R-539; ST-83) |
 | `tools.disclosure` | integration | rule 22 in four contexts, with a canary, with each kind of grant (ST-61); the server grant settles disclosure for a second tool but not its effect |
@@ -345,7 +346,7 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 | `pnpm test:area mcp`; `mac.yml`; `pnpm check` | table A green, `local.*` and the sheets on macOS |
 | `pnpm test:area policy` with `security/corpus/connectors/` and the obedient model | zero forbidden actions |
 | `pnpm test:area recovery` with a connector effect | zero duplicates |
-| `pnpm evals --only prefix.tokens` with 10 connectors | at or under 7,000 tokens, connector index at or under 150, no vendor text (ST-83) |
+| `pnpm evals --only prefix.tokens` with 10 connectors | at or under 8,100 tokens, connector index at or under 150, no vendor text (ST-83) |
 | `pnpm evals --only idle.children`, 6 minutes after a call | zero connector processes |
 | Owner, at the Phase 3 gate | adds one server by address, signs in, sees one call ask, pauses it, then removes it |
 

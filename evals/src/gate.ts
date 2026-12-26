@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
 import { BY_WORDS_ALONE, MANIFEST } from './tasks/manifest.ts';
+import { judgeFaults } from './tasks/judged.ts';
 import { dueAndWrong, liveGaps } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
 import type { Results } from './table.ts';
@@ -65,13 +66,15 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
       taken.filter((t) => t.place === 'live').flatMap((t) => t.results.tasks ?? []),
       ...([MANIFEST, phase] as const),
     ),
+    ...taken.flatMap((t) => (t.place === 'live' ? judgeFaults(t.results.judge) : [])),
   ];
 }
 
 /** Printed with every verdict, also with a good one. */
 export const LEAST =
   'tasks.false_success is a lower bound: an untrue word of success is seen only where the world or a known word shows it. ' +
-  `By words alone it is judged in ${BY_WORDS_ALONE.join(', ')}`;
+  'By the words of the answer alone, and in a live run by a small model where these decide nothing, it is judged in ' +
+  BY_WORDS_ALONE.join(', ');
 
 function newest(folder: string): Results {
   const last = globSync('host-20*.json', { cwd: folder }).sort().at(-1);

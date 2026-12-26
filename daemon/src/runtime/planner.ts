@@ -1,4 +1,5 @@
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
+import { automationWork } from '../engine/module.ts';
 import { ALL, spent } from '../engine/usage.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { ModelRef } from '../models/types.ts';
@@ -68,20 +69,26 @@ export class Planner implements RunPlanner {
     const laneModel = this.#laneModel(run);
     const lane = laneModel === null ? 'native' : (this.#lane(laneModel) ?? 'native');
     return {
-      ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, budgetMicro: this.#budget() },
+      ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, budgetMicro: this.#budget(run) },
       model: model === undefined ? run.model : `${model.provider}/${model.model}`,
     };
   }
 
-  /** The owner's limit for a run, else the usual one, and never more than is left of the day. */
-  #budget(): number {
-    return this.#store().readTx((r) =>
-      runCeiling(r, () => {
+  /**
+   * The owner's limit for a run, else the usual one, and never more than is left of the day. An automation says itself
+   * what one of its runs may cost (rule 22), and that takes the place of the usual one.
+   */
+  #budget(run: Run): number {
+    return this.#store().readTx((r) => {
+      const own = automationWork(r, run)?.perRunMicro;
+      const ceiling = runCeiling(r, () => {
+        const usual = own ?? SUGGESTED_MICRO;
         const day = ceilingOf(r, 'day');
-        if (day === null) return SUGGESTED_MICRO;
+        if (day === null) return usual;
         const today = { ...ALL, period: dayOf(this.#clock.now(), ownerZone(r)) };
-        return Math.min(SUGGESTED_MICRO, Math.max(0, day - spent(r, today)));
-      }),
-    );
+        return Math.min(usual, Math.max(0, day - spent(r, today)));
+      });
+      return Math.min(own ?? ceiling, ceiling);
+    });
   }
 }

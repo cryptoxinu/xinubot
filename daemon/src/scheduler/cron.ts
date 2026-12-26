@@ -1,0 +1,204 @@
+import { XinuError } from '../errors.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** Far enough for the 29th of February over a century that has none. */
+const LONGEST_SEARCH = 366 * 9;
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/**
+ * How the hours count. `fixed`: times on the clock, each once a day. `steps`: the same, but bound to no place, so that a
+ * journey starts it anew. `hourly`: every real hour, also the one that a change of the clocks repeats.
+ */
+type Hours = 'fixed' | 'steps' | 'hourly';
+interface Cron {
+  minutes: readonly number[];
+  hours: readonly number[];
+  days: ReadonlySet<number>;
+  /** Days of `30L`: the 30th, or the last of a month that is shorter. */
+  atLatest: ReadonlySet<number>;
+  months: ReadonlySet<number>;
+  /** 0 is Sunday. */
+  weekdays: ReadonlySet<number>;
+  /** With both the day and the weekday given, either is enough, as in every cron. */
+  either: boolean;
+  kind: Hours;
+}
+export interface Due {
+  at: number;
+  /** What a clock on the wall was asked for, as `2027-03-14T02:30`; the clocks may have skipped it. */
+  wall: string;
+}
+
+const wrong = (what: string): never => {
+  throw new XinuError('invalid_argument', `the schedule is not a cron expression of five fields: ${what}`, {
+    field: 'trigger.expr',
+  });
+};
+
+function numberOf(text: string, names: readonly string[], base: number): number {
+  const named = names.indexOf(text.toLowerCase());
+  if (named >= 0) return named + base;
+  return /^\d{1,2}$/.test(text) ? Number(text) : wrong(`"${text}"`);
+}
+
+function field(
+  text: string,
+  [low, high]: readonly [number, number],
+  names: readonly string[] = [],
+): number[] {
+  const found = new Set<number>();
+  for (const part of text.split(',')) {
+    const [span = '', step, ...more] = part.split('/');
+    if (more.length > 0 || (step !== undefined && !/^[1-9]\d?$/.test(step))) return wrong(`"${part}"`);
+    const [a = '', b, ...rest] = span.split('-');
+    if (rest.length > 0) return wrong(`"${part}"`);
+    const from = span === '*' ? low : numberOf(a, names, low === 1 ? 1 : 0);
+    const last = b === undefined ? (step === undefined ? from : high) : numberOf(b, names, low === 1 ? 1 : 0);
+    const to = span === '*' ? high : last;
+    if (from < low || to > high || from > to) return wrong(`"${part}"`);
+    for (let n = from; n <= to; n += Number(step ?? 1)) found.add(n);
+  }
+  return [...found].sort((x, y) => x - y);
+}
+
+const read = new Map<string, Cron>();
+const MOST_READ = 500;
+
+export function parseCron(expr: string): Cron {
+  const known = read.get(expr);
+  if (known !== undefined) return known;
+  const parts = expr.trim().split(/\s+/);
+  const [minute = '', hour = '', day = '', month = '', weekday = ''] = parts;
+  if (parts.length !== 5) return wrong(`it has ${parts.length}`);
+  const hours = field(hour, [0, 23]);
+  const [latest, plain] = [[] as number[], [] as string[]];
+  for (const part of day.split(',')) {
+    const n = /^(\d{1,2})?[lL]$/.exec(part);
+    if (n === null) plain.push(part);
+    else latest.push(...field(n[1] ?? '31', [1, 31]));
+  }
+  const cron: Cron = {
+    ...{ minutes: field(minute, [0, 59]), hours },
+    days: new Set(plain.length === 0 ? [] : field(plain.join(','), [1, 31])),
+    atLatest: new Set(latest),
+    months: new Set(field(month, [1, 12], MONTHS)),
+    weekdays: new Set(field(weekday, [0, 7], WEEKDAYS).map((d) => d % 7)),
+    either: !day.startsWith('*') && !weekday.startsWith('*'),
+    kind: hours.length === 24 ? 'hourly' : hour.includes('/') ? 'steps' : 'fixed',
+  };
+  if (read.size >= MOST_READ) read.clear();
+  read.set(expr, cron);
+  return cron;
+}
+export const hasFixedHours = (expr: string): boolean => parseCron(expr).kind === 'fixed';
+
+function isOn(c: Cron, date: Temporal.PlainDate): boolean {
+  if (!c.months.has(date.month)) return false;
+  const last = date.day === date.daysInMonth;
+  const day = c.days.has(date.day) || [...c.atLatest].some((n) => n === date.day || (last && n > date.day));
+  const weekday = c.weekdays.has(date.dayOfWeek % 7);
+  return c.either ? day || weekday : day && weekday;
+}
+
+const two = (n: number): string => String(n).padStart(2, '0');
+const wallOf = (date: Temporal.PlainDate, hour: number, minute: number): string =>
+  `${date.toString()}T${two(hour)}:${two(minute)}`;
+
+/**
+ * When a clock in that zone shows this time. A time that the clocks skip: the first minute after the gap. One that they
+ * repeat: the first of the two. For an `hourly` schedule a whole hour that is skipped has no firing, and one that is
+ * repeated has two.
+ */
+function instants(wall: string, zone: string, kind: Hours): number[] {
+  const plain = Temporal.PlainDateTime.from(wall);
+  const [early, late] = (['earlier', 'later'] as const).map((disambiguation) =>
+    plain.toZonedDateTime(zone, { disambiguation }),
+  );
+  if (early === undefined || late === undefined) return [];
+  const apart = late.epochMilliseconds - early.epochMilliseconds;
+  if (apart === 0) return [early.epochMilliseconds];
+  const wholeHour = kind === 'hourly' && apart >= HOUR;
+  if (early.toPlainDateTime().equals(plain))
+    return wholeHour ? [early.epochMilliseconds, late.epochMilliseconds] : [early.epochMilliseconds];
+  const after = early.getTimeZoneTransition('next')?.epochMilliseconds;
+  return wholeHour || after === undefined ? [] : [after];
+}
+
+function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due> {
+  const start = date.toZonedDateTime(zone);
+  const from = start.epochMilliseconds;
+  const plain =
+    date.add({ days: 1 }).toZonedDateTime(zone).epochMilliseconds - from === DAY &&
+    start.hour === 0 &&
+    start.minute === 0;
+  const found: Due[] = [];
+  for (const hour of c.hours)
+    for (const minute of c.minutes) {
+      const wall = wallOf(date, hour, minute);
+      if (plain) yield { wall, at: from + hour * HOUR + minute * MINUTE };
+      else for (const at of instants(wall, zone, c.kind)) found.push({ wall, at });
+    }
+  // Two times that one gap swallows are one firing.
+  found.sort((a, b) => a.at - b.at || (a.wall < b.wall ? -1 : 1));
+  for (const [i, due] of found.entries()) if (due.at !== found[i - 1]?.at) yield due;
+}
+
+/** Every firing after `after`, in one go. It ends for a schedule that never comes, such as the 31st of February. */
+export function* cronAfter(expr: string, zone: string, after: number): Generator<Due> {
+  const c = parseCron(expr);
+  let last = after;
+  let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
+  // A zone that leaves out a whole day moves that day's times to the next.
+  date = date.subtract({ days: 1 });
+  for (let without = 0; without < LONGEST_SEARCH; without++, date = date.add({ days: 1 })) {
+    if (!isOn(c, date)) continue;
+    for (const due of onDate(c, date, zone)) {
+      if (due.at <= last) continue;
+      last = due.at;
+      without = 0;
+      yield due;
+    }
+  }
+}
+export function nextCron(expr: string, zone: string, after: number): Due | null {
+  const [first] = cronAfter(expr, zone, after);
+  return first ?? null;
+}
+
+/** When that time on the clock comes in this zone, for a firing that has waited while its owner travelled. */
+export const wallAt = (wall: string, zone: string): number =>
+  instants(wall, zone, 'fixed')[0] ??
+  Temporal.PlainDateTime.from(wall).toZonedDateTime(zone).epochMilliseconds;
+
+/** The shortest time between two firings, on clocks that never change. Infinity for one that fires once at most. */
+export function closest(expr: string): number {
+  const c = parseCron(expr);
+  const times = c.hours.flatMap((h) => c.minutes.map((m) => h * HOUR + m * MINUTE));
+  const [first = 0, last = 0] = [times[0], times.at(-1)];
+  let least = Infinity;
+  for (const [i, t] of times.entries()) if (i > 0) least = Math.min(least, t - (times[i - 1] ?? 0));
+  let before: number | null = null;
+  // Four years hold each way in which the days of the month and of the week can meet a leap day.
+  daysOf(c, (day) => {
+    if (before !== null) least = Math.min(least, (day - before) * DAY + first - last);
+    before = day;
+  });
+  return least;
+}
+
+/** How often it fires in a month, taken over years and rounded up. */
+export function perMonth(expr: string): number {
+  const c = parseCron(expr);
+  let days = 0;
+  daysOf(c, () => days++);
+  return Math.ceil((days * c.hours.length * c.minutes.length) / 48);
+}
+const FOUR_YEARS = 1461;
+function daysOf(c: Cron, on: (day: number) => void): void {
+  const start = Temporal.PlainDate.from('2027-01-01');
+  for (let n = 0; n < FOUR_YEARS; n++) if (isOn(c, start.add({ days: n }))) on(n);
+}

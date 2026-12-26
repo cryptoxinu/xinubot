@@ -3,6 +3,7 @@ import type { Tx } from '../store/index.ts';
 import type { Attempt, Attempts, By, Pending } from './attempt.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
+import { descriptorNow } from './registry.ts';
 import type { Removals } from './remove.ts';
 import { insertRow, partRows, rowOf, stampOf, type Stamp, stateOf } from './rows.ts';
 import type { Taking } from './take.ts';
@@ -52,7 +53,7 @@ export class Choosing {
     }
     if (claim.kind !== 'another') throw new XinuError('conflict', 'there is nothing to choose any more');
     if (choice === 'keep') {
-      await this.#attempts.giveBack(attempt.root, x);
+      await this.#attempts.cameToNothing(attempt, x);
       return { status: 'connected' };
     }
     const made = this.#p.store().tx((t) => {
@@ -64,7 +65,9 @@ export class Choosing {
     const ofNew = <T>(m: ReadonlyMap<string, T>) => new Map([...m].map(([id, v]) => [ids.get(id) ?? id, v]));
     const other = { ...attempt, by, root, rootId: root.id, parts, stamp };
     try {
-      return await this.#taking.take(other, { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses) });
+      // What the proof has read was for the row of the first, which stays as it is.
+      const its = { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses), keep: undefined };
+      return await this.#taking.take(other, its);
     } catch (e) {
       await this.#removals.forgetNew(root.id);
       throw e;
@@ -86,13 +89,18 @@ export class Choosing {
       const rest = Object.fromEntries(
         Object.entries(from.config).filter(([k]) => !['connection', 'pushedAt'].includes(k)),
       );
-      return insertRow(t, clock, {
-        ...{ id, space: from.space, kind: from.kind, label: nameOf(from), config: rest },
+      const own = descriptorNow(from)?.another?.(t);
+      const row = insertRow(t, clock, {
+        ...{ id, space: from.space, kind: from.kind, label: nameOf(from), config: own?.config ?? rest },
         connection: {
           ...{ service: c.service, inForce: 0, since: clock.now(), deadlines: [] },
           ...(c.suite === undefined ? {} : { suite: ids.get(root.id) ?? '' }),
+          // Every connector keeps its name: that of the person alone would not say what it is.
+          ...(own === undefined ? {} : { named: true }),
         },
       });
+      own?.made(t, row);
+      return row;
     });
     const [first = root, ...others] = made;
     return {

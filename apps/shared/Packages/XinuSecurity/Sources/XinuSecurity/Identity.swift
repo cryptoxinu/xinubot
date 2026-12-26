@@ -12,7 +12,7 @@ public struct Identity: Codable, Sendable, Equatable {
   public var deviceId: DeviceId
   public var epoch: Int
   /// The keys of this device id. They name the pairing too.
-  public let keys: KeyRef
+  public private(set) var keys: KeyRef
   /// The last audit entry this device saw, and the epoch in which it saw it.
   public var auditN: Int?
   public var auditHash: String?
@@ -77,6 +77,20 @@ public struct Identity: Codable, Sendable, Equatable {
   }
 
   public var pairing: PairingId { keys.pairing }
+
+  /// The same device at the same daemon, with its keys under another name.
+  public func with(keys: KeyRef) -> Identity {
+    var new = self
+    new.keys = keys
+    return new
+  }
+
+  /// What this device knows of the log and of the other devices, at a daemon that is the same one.
+  public mutating func keep(of before: Identity) {
+    previews = before.previews
+    (auditN, auditHash, auditEpoch) = (before.auditN, before.auditHash, before.auditEpoch)
+    (auditNote, knownDevices) = (before.auditNote, before.knownDevices)
+  }
 
   /// Every name under which this device keeps keys.
   public var allKeys: [KeyRef] { [keys, earlier?.keys].compactMap(\.self) }
@@ -185,6 +199,8 @@ struct KeychainItem: Sendable {
   let service: String
   let account: String
   let group: String?
+  /// From when on it can be read.
+  var access = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
   private var query: [String: Any] {
     var query: [String: Any] = [
@@ -210,7 +226,7 @@ struct KeychainItem: Sendable {
   func write(_ data: Data) throws {
     let values: [String: Any] = [
       kSecValueData as String: data,
-      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+      kSecAttrAccessible as String: access,
     ]
     var status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {

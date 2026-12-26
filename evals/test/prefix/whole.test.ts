@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { PREFIX_CAP } from '../../../daemon/src/prompt/assemble.ts';
 import type { Seen } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { budgetOf, holds } from '../../src/metrics.ts';
 import { sayMetric } from '../../src/say.ts';
@@ -45,7 +46,7 @@ test('prefix.stays: every request of a bot begins with the same bytes, in each t
   sayMetric(t, 'prefix.tools', tools);
   assert.equal(different, 0);
   assert.ok(tools <= 20, String(tools));
-  assert.ok(tokens <= 7000, String(tokens));
+  assert.ok(tokens <= PREFIX_CAP, String(tokens));
   const { gate } = budgetOf('prefix.whole_daemon') ?? assert.fail();
   assert.ok(gate !== null && holds(gate, tokens), `${tokens} tokens, and ${gate?.value} are allowed`);
   // The mark that lets the provider keep it stands at its end.

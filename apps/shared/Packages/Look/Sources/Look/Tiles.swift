@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// An icon on a pale square: the kind of a thing, never the picture of an item.
 public struct Tile: View {
@@ -82,7 +83,7 @@ public struct FileTile: View {
       .accessibilityHidden(true)
   }
 
-  private static let size = CGSize(width: 34, height: 40)
+  private static var size: CGSize { CGSize(width: Compat.grown(34), height: Compat.grown(40)) }
   private static let wider: CGFloat = 0.3
 }
 
@@ -100,7 +101,7 @@ public struct SiteIcon: View {
       .accessibilityHidden(true)
   }
 
-  private static let side: CGFloat = 18
+  private static var side: CGFloat { Compat.grown(18) }
 
   static func letter(_ host: String) -> String {
     let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
@@ -167,7 +168,7 @@ public struct PageCard<Mark: View>: View {
   }
 }
 
-/// The cards of a page, two across, or below each other at the largest text sizes.
+/// The cards of a page, two across, or below each other when the letters are too large for that.
 public struct PageCards<Content: View>: View {
   private let content: Content
   @Environment(\.dynamicTypeSize) private var textSize
@@ -175,11 +176,17 @@ public struct PageCards<Content: View>: View {
   public init(@ViewBuilder content: () -> Content) { self.content = content() }
 
   public var body: some View {
-    let column = GridItem(.flexible(), spacing: Space.ten, alignment: .top)
-    LazyVGrid(
-      columns: Array(repeating: column, count: textSize.isAccessibilitySize ? 1 : 2),
-      spacing: Space.ten
-    ) { content }
-    .padding(.horizontal, Space.l)
+    LazyVGrid(columns: columns, spacing: Space.ten) { content }.padding(.horizontal, Space.l)
   }
+
+  private var columns: [GridItem] {
+    guard Compat.isPhone else {
+      return [GridItem(.adaptive(minimum: Self.narrowest), spacing: Space.ten, alignment: .top)]
+    }
+    let column = GridItem(.flexible(), spacing: Space.ten, alignment: .top)
+    return Array(repeating: column, count: textSize.isAccessibilitySize ? 1 : 2)
+  }
+
+  /// More than a third of the widest page, so that never more than two stand beside each other.
+  private static var narrowest: CGFloat { Compat.grown(220) }
 }

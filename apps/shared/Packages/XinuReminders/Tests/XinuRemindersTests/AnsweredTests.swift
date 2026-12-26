@@ -1,0 +1,182 @@
+import Foundation
+import Testing
+import XinuCards
+import XinuPlatform
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+@testable import XinuReminders
+
+@Suite struct FiringNoticeTests {
+  /// The daemon's test in `push/reminder.test.ts` holds the same id.
+  @Test func oneFiringHasOneShortId() {
+    let firing = "rem:atlas/r-water:t:1800000000000"
+    #expect(FiringNotice.id(of: firing) == "rem_435d20c50f0ab2a7cc0c7fa222c9b08b")
+    let long = "rem:atlas/r-water:z:\(String(repeating: "x", count: 280)):1"
+    #expect(FiringNotice.id(of: long).utf8.count <= 64)
+    #expect(FiringNotice.id(of: long) != FiringNotice.id(of: firing))
+  }
+
+  @Test func itsAddressNamesTheFiringAndOpensNothingElse() throws {
+    let named = FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:c:9 & 10=+")
+    #expect(FiringNotice(named.url) == named)
+    #expect(AppLink(named.url) == nil)
+    // As the daemon writes it, beside the card that a tap opens.
+    let pushed = try #require(
+      URL(
+        string:
+          "xinubot://thread/thr_1/card/crd_1?reminder=atlas/r-water&firing=rem%3Aatlas%2Fr-water%3At%3A1"
+      ))
+    #expect(AppLink(pushed) == .card("crd_1", in: "thr_1"))
+    #expect(
+      FiringNotice(pushed)
+        == FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:t:1"))
+  }
+
+  @Test(arguments: [
+    "https://thread?reminder=atlas/r-water&firing=a", "xinubot://thread/thr_1/card/crd_1",
+    "xinubot://reminder?reminder=atlas&firing=a", "xinubot://reminder?reminder=atlas/r-water",
+    "xinubot://reminder?reminder=atlas/../x&firing=a", "xinubot://reminder?reminder=/x&firing=a",
+    "xinubot://reminder?reminder=atlas/r-water&firing=",
+  ])
+  func anythingElseNamesNone(_ address: String) throws {
+    #expect(FiringNotice(try #require(URL(string: address))) == nil)
+  }
+}
+
+@Suite struct AnsweredTests {
+  private static let zone = TimeZone(identifier: "Europe/Lisbon")!
+  private var calendar: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = Self.zone
+    return calendar
+  }
+  private func at(_ local: String) throws -> Date {
+    try #require(Answered.date(local, in: calendar))
+  }
+  private let named = FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:t:1")
+  private func reply(_ action: String) -> NoticeReply {
+    NoticeReply(
+      notice: named.id, category: "reminder", action: action, url: named.url,
+      title: "A reminder", body: "Water the plants")
+  }
+  private func said(_ body: JSONObject, at date: Date) throws -> Answered {
+    try #require(Answered(Mutation(kind: .answer, route: named.route, body: body), said: date))
+  }
+
+  @Test func aNoticeHasThreeAnswersAndNoneIsSigned() {
+    #expect(ReminderNotices.category.actions.map(\.title) == ["Done", "In an hour", "Tomorrow"])
+    #expect(ReminderNotices.category.actions.allSatisfy { $0.needsUnlock })
+    let bodies: [String: JSONObject] = [
+      "done": ["state": .string("done")],
+      "hour": ["state": .string("snooze"), "until": .string("1h")],
+      "tomorrow": ["state": .string("snooze"), "until": .string("tomorrow")],
+    ]
+    for (action, body) in bodies {
+      let mutation = ReminderNotices.mutation(reply(action))
+      #expect(mutation?.route == "POST /reminders/atlas/r-water/state")
+      #expect(mutation?.kind == .answer)
+      #expect(
+        mutation?.body == body.merging(["firingId": .string(named.firing)]) { first, _ in first })
+    }
+    #expect(ReminderNotices.mutation(reply("sign")) == nil)
+    // A push whose box does not name the firing.
+    #expect(
+      ReminderNotices.mutation(NoticeReply(notice: "x", category: "reminder", action: "done"))
+        == nil)
+  }
+
+  @Test func whatIsPutOffComesWhenTheRouteSaysSo() throws {
+    let now = try at("2027-03-27T23:30")
+    #expect(Answered.time("10m", from: now, in: calendar) == .at(now + 600))
+    #expect(Answered.time("1h", from: now, in: calendar) == .at(now + 3600))
+    // The clocks change in that night, and nine is nine.
+    for word in ["tomorrow", "2027-03-28T09:00"] {
+      guard case .clock(let nine)? = Answered.time(word, from: now, in: calendar) else {
+        Issue.record("\(word) goes with the clock of the device")
+        continue
+      }
+      #expect([nine.year, nine.month, nine.day, nine.hour, nine.minute] == [2027, 3, 28, 9, 0])
+      #expect(nine.timeZone == nil, "wherever that is by then")
+    }
+    for wrong in ["", "h", "-1h", "0m", "1x", "soon", "2027-03-28"] {
+      #expect(Answered.time(wrong, from: now, in: calendar) == nil, "\(wrong)")
+    }
+  }
+
+  @Test func anAnswerEndsItsFiringAndNoOther() throws {
+    let now = try at("2027-03-01T08:00")
+    let other = FiringNotice(bot: "atlas", slug: "r-water", firing: "rem:atlas/r-water:t:2")
+    let id = JSONValue.string(named.firing)
+    let done = try said(["state": .string("done"), "firingId": id], at: now)
+    #expect(done.ends(named) && !done.ends(other))
+    let removed = try said(["state": .string("remove")], at: now)
+    #expect(removed.ends(named) && removed.ends(other))
+    let reworded = try said(
+      ["state": .string("edit"), "firingId": id, "text": .string("Water them")], at: now)
+    #expect(!reworded.ends(named), "it comes when it would have")
+    let moved = try said(
+      ["state": .string("edit"), "firingId": id, "at": .string("2027-03-02T10:00")], at: now)
+    #expect(moved.ends(named) && moved.again(in: calendar) != nil)
+    #expect(Answered(Mutation(kind: .other, route: "POST /reminders/held"), said: now) == nil)
+    #expect(
+      Answered(
+        Mutation(
+          kind: .other, route: "POST /automations/a/b/state", body: ["state": .string("done")]),
+        said: now) == nil)
+  }
+
+  @Test func theNoticeActsBeforeTheMacKnows() async throws {
+    let (notifier, now) = (TestNotifier(), Date())
+    let later = "\(named.firing):later"
+    notifier.schedule(
+      HeldReminders.notice(named, id: named.id, "Water the plants"), .at(now + 60))
+    let first = await ReminderNotices.atOnce(reply("hour"), notifier, now: now)
+    #expect(first == [FiringNotice.id(of: later)])
+    let waits = notifier.state.withLock { $0.scheduled }
+    #expect(waits.map(\.notice.id) == [FiringNotice.id(of: later)])
+    #expect(waits.first?.time == .at(now + 3600))
+    #expect(waits.first?.notice.body == "Water the plants" && waits.first?.notice.rings == true)
+    #expect(waits.first?.notice.url == named.url, "it can be answered again")
+    // Another word on the same firing takes the place of the first.
+    #expect(await ReminderNotices.atOnce(reply("tomorrow"), notifier, now: now)?.count == 1)
+    #expect(notifier.pending().count == 1)
+    #expect(await ReminderNotices.atOnce(reply("done"), notifier, now: now) == [])
+    #expect(notifier.pending().isEmpty)
+  }
+
+  @Test func theClockOfTheDeviceCountsForATimeOfTheOwner() throws {
+    let now = try at("2027-03-01T08:00")
+    func firing(_ zone: String?, _ local: String?, _ date: Date) -> HeldReminders.Upcoming.Firing {
+      .init(
+        firingId: "f", rev: "r", bot: "atlas", slug: "r-water", at: date.millis, local: local,
+        zone: zone, text: nil)
+    }
+    let moment = now + 7200
+    #expect(
+      HeldReminders.time(of: firing("owner", "2027-03-01T18:00", moment), now: now, in: calendar)
+        == Answered.clock("2027-03-01T18:00", in: calendar))
+    #expect(
+      HeldReminders.time(
+        of: firing("Asia/Tokyo", "2027-03-01T18:00", moment), now: now, in: calendar)
+        == .at(moment))
+    // The owner flew east and that hour is over here. The moment itself is not.
+    #expect(
+      HeldReminders.time(of: firing("owner", "2027-03-01T07:00", moment), now: now, in: calendar)
+        == .at(moment))
+    #expect(
+      HeldReminders.time(of: firing("owner", "2027-03-01T07:00", now - 60), now: now, in: calendar)
+        == nil)
+    #expect(HeldReminders.time(of: firing(nil, nil, moment), now: now, in: calendar) == .at(moment))
+  }
+
+  @Test func aNoticeSaysNoMoreThanTheOwnerLetsIt() {
+    let silent = HeldReminders.notice(named, id: named.id, nil)
+    #expect(silent.title == Notice.plainTitle && silent.body == Notice.plainBody)
+    #expect(!"\(silent)".contains("plants"))
+    #expect(HeldReminders.notice(named, id: named.id, "").body == Notice.plainBody)
+    let open = HeldReminders.notice(named, id: named.id, "Water the plants")
+    #expect(open.body == "Water the plants" && open.level == .timeSensitive && open.rings)
+  }
+}

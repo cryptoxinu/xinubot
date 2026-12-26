@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "slug": "lifx",
+  "name": "LIFX",
+  "origin": "https://api.lifx.com",
+  "key": {
+    "label": "Access token",
+    "page": "https://cloud.lifx.com/settings",
+    "removeBy": "open cloud.lifx.com/settings and delete the token there.",
+    "header": "Authorization",
+    "value": "Bearer {key}"
+  },
+  "can": { "reads": ["your LIFX lamps and how they are set"], "asks": [] },
+  "things": {
+    "request": { "method": "GET", "path": "/v1/lights/all" },
+    "each": "",
+    "id": "/id",
+    "name": "/label",
+    "model": "/product/name",
+    "room": "/group/name",
+    "kind": "light",
+    "needs": ["/brightness", "/color"],
+    "answers": { "at": "/connected", "is": [true] }
+  },
+  "abilities": {
+    "power": {
+      "set": {
+        "method": "PUT",
+        "path": "/v1/lights/id:{thing}/state",
+        "body": { "power": "{value}", "duration": 0.3 }
+      },
+      "slots": { "value": { "is": { "on": "on", "off": "off" } } },
+      "answer": {
+        "at": "/results/0/status",
+        "is": { "ok": "confirmed", "timed_out": "no_answer", "offline": "no_answer" }
+      },
+      "read": { "at": "/power", "is": { "on": "on", "off": "off" } }
+    },
+    "level": {
+      "set": {
+        "method": "PUT",
+        "path": "/v1/lights/id:{thing}/state",
+        "body": { "brightness": "{value}", "duration": 0.3 }
+      },
+      "wakes": { "power": "on" },
+      "slots": { "value": { "times": 0.01 } },
+      "answer": {
+        "at": "/results/0/status",
+        "is": { "ok": "confirmed", "timed_out": "no_answer", "offline": "no_answer" }
+      },
+      "read": { "at": "/brightness", "times": 100 }
+    },
+    "colour": {
+      "has": { "at": "/product/capabilities/has_color", "is": [true] },
+      "set": {
+        "method": "PUT",
+        "path": "/v1/lights/id:{thing}/state",
+        "body": { "color": "hue:{hue} saturation:{saturation}", "duration": 0.3 }
+      },
+      "wakes": { "power": "on" },
+      "slots": { "hue": { "of": "hue" }, "saturation": { "of": "saturation", "times": 0.01 } },
+      "answer": {
+        "at": "/results/0/status",
+        "is": { "ok": "confirmed", "timed_out": "no_answer", "offline": "no_answer" }
+      },
+      "read": {
+        "fields": {
+          "hue": { "at": "/color/hue" },
+          "saturation": { "at": "/color/saturation", "times": 100 }
+        },
+        "unless": { "at": "/color/saturation", "is": [0] }
+      }
+    },
+    "white": {
+      "has": { "at": "/product/capabilities/has_variable_color_temp", "is": [true] },
+      "set": {
+        "method": "PUT",
+        "path": "/v1/lights/id:{thing}/state",
+        "body": { "color": "kelvin:{value}", "duration": 0.3 }
+      },
+      "wakes": { "power": "on" },
+      "slots": { "value": {} },
+      "answer": {
+        "at": "/results/0/status",
+        "is": { "ok": "confirmed", "timed_out": "no_answer", "offline": "no_answer" }
+      },
+      "read": { "at": "/color/kelvin", "if": { "at": "/color/saturation", "is": [0] } }
+    }
+  }
+}

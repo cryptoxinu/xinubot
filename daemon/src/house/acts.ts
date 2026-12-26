@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { whyStopped } from './accounts.ts';
 import { setReach } from './adopting.ts';
 import { classOf, isSafer } from './classes.ts';
 import {
@@ -18,6 +19,7 @@ import {
 } from './model.ts';
 import { type CutOff, type End, Results, putBack, recoverActs } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
+import type { Setting } from './settings.ts';
 import { Turns } from './turns.ts';
 import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
 import {
@@ -44,6 +46,8 @@ const LATE_MS = 10 * 60_000;
 const FOLLOWS_MS = 3_000;
 /** What a part that cannot tell by itself last said is old after this. A screen that opens has it read (rule 21). */
 const OLD_MS = 60_000;
+/** A maker that has taken an act may tell the old value of the thing for so long. */
+const SETTLES_MS = 2_000;
 /** The log of the house keeps the numbers of a part this often at most. */
 const NUMBERS_MS = 15 * 60_000;
 const STEADY: readonly Ability[] = ['power', 'lock', 'mode'];
@@ -103,8 +107,8 @@ export interface ActsOptions {
   clock: Clock;
   log: () => Logger;
   store: () => Store;
-  /** Rejects when the program is not there. */
-  send: (m: Requests['act']['params']) => Promise<Answer>;
+  /** Rejects when what speaks with the thing is not there. `also`: what is so now beside what was asked. */
+  send: (m: Requests['act']['params']) => Promise<Answer & { also?: readonly Setting[] }>;
   /** Something of a part is another than it was. For who looks at it now; what is stored is an event. */
   moved: (part: string) => void;
 }
@@ -160,7 +164,7 @@ export class Acts {
       if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
       if (!part.abilities.includes(ability) || !isAct(ability, value, part.limits))
         throw new XinuError('invalid_argument', `${part.kind} takes no such value for ${ability}`);
-      const why = this.#isOvertaken(id, o)
+      const why = this.#isOldTap(id, o)
         ? { result: 'replaced' as const, words: replaced(part.name) }
         : this.#whyNot(part, target, o);
       if (why !== null) {
@@ -203,7 +207,7 @@ export class Acts {
   }
 
   /** Of two taps the later one counts, also when the way to here turned them round. */
-  #isOvertaken(part: string, { cause, tTap }: { cause: Cause; tTap?: number }): boolean {
+  #isOldTap(part: string, { cause, tTap }: { cause: Cause; tTap?: number }): boolean {
     if (tTap === undefined) return false;
     const last = this.#taps.get(key(cause, part)) ?? -Infinity;
     if (tTap < last && last - tTap < OVERTAKEN_MS) return true;
@@ -220,7 +224,11 @@ export class Acts {
       return { result: 'refused', words: refusal(part.kind) };
     if (part.limits.tellsOnly?.includes(ability) === true)
       return { result: 'refused', words: showsOnly(part.kind) };
-    if (o.reach !== 'here') return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
+    const stopped = whyStopped(part);
+    if (stopped !== null) return { result: 'refused', words: stopped };
+    // The account of a maker is reached from anywhere.
+    if (o.reach !== 'here' && part.via === undefined)
+      return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 
@@ -238,6 +246,11 @@ export class Acts {
       });
     }
   }
+
+  /** Whether something was asked of a part since, so that what was read of it may be of before that. */
+  isOvertaken = (part: string, since: number): boolean =>
+    ![...this.#pending.values()].some((p) => p.part === part) &&
+    (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
 
   /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
   isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
@@ -293,20 +306,26 @@ export class Acts {
       t.prepare('UPDATE house_log SET t_out = ? WHERE id = ? AND t_out IS NULL').run([now, p.id]);
     });
     let result: Answer['result'];
+    let also: readonly Setting[] = [];
     try {
       const { part, ability, value, quiet } = p;
       const deadlineMs = waitOf(p.kind, ability) - REST_MS;
-      ({ result } = await this.#o.send({
+      ({ result, also = [] } = await this.#o.send({
         ...{ part, ability, value, deadlineMs },
         ...(quiet === undefined ? {} : { quiet }),
       }));
     } catch (e) {
       if (!(e instanceof XinuError) || !EXPECTED.has(e.code)) this.#o.log().error('house.act_failed', e);
-      result = 'no_answer';
+      result = e instanceof XinuError && e.code === 'house_refused' ? 'refused' : 'no_answer';
     }
     // 'sent': the device has it and has not said what it is now. Its own word settles it, or the time.
     if (result === 'sent') p.isHeard = true;
     else this.#settle(p, result);
+    const at = this.#o.clock.now();
+    if (also.length > 0)
+      this.#o.store().tx((t) => {
+        for (const s of also) this.told(t, { ...s, part: p.part, at, source: 'set' });
+      });
   }
 
   #settle(p: Pending, result: End): void {
@@ -476,6 +495,13 @@ export class Acts {
     for (const p of [...this.#pending.values()]) this.#settleIn(t, p, 'no_answer');
     this.#turns.flushAll(t);
     this.#late.clear();
+  }
+  /** The program alone is gone: what goes through the account of a maker goes on. */
+  dropHome(t: Tx): void {
+    const isHome = ({ part }: Pending): boolean => readPart(t, part)?.via === undefined;
+    for (const p of [...this.#pending.values()]) if (isHome(p)) this.#settleIn(t, p, 'no_answer');
+    this.#turns.flushAll(t);
+    for (const p of [...this.#late.values()]) if (isHome(p)) this.#late.delete(key(p.part, p.ability));
   }
   forget(t: Tx, parts: readonly string[]): void {
     for (const p of [...this.#pending.values()])

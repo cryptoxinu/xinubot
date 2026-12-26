@@ -92,7 +92,8 @@ async function world(
       const isComms = seen.head.some((h) => h.body.includes('You keep the record of what was announced.'));
       return isComms ? comms.shift()?.(record) : fundraising.shift()?.(textOf(seen));
     },
-    { spaces: ['work'], tools: [mailer], swap: withMail },
+    // Its mail is made up, so the one that ships stays away.
+    { spaces: ['work'], tools: [mailer], swap: withMail, without: ['mail'] },
   );
   asSend('mailer', 'send');
   for (const part of ['bots', 'memory', 'delegation', 'voices'])

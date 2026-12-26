@@ -123,7 +123,10 @@ extension StrangeAddress {
     case .conversation(let talk): unique((talk.recipients ?? []).flatMap(named))
     case .site(let site): all(in: site.origin)
     case .command(let command): all(in: command.prefix.joined(separator: " "))
-    case .folder, .account, .app: []
+    case .people(let people): unique(people.handles.flatMap(named))
+    case .recipients(let set): unique(set.handles.flatMap(named))
+    case .domain(let domain): unique(named(in: domain.domain))
+    case .folder, .account, .app, .job, .packages, .errand, .contactsGroup, .wroteFirst: []
     }
   }
 

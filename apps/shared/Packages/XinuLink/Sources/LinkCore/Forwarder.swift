@@ -59,6 +59,8 @@ public final class Forwarder: Sendable {
     var list: AllowList?
     var guests: [UUID: Guest] = [:]
     var counts = LinkCounts()
+    /// Revoked devices that were connected and got the daemon's word on it.
+    var told: Set<LinkKey> = []
   }
 
   private let gateway: Way
@@ -84,11 +86,14 @@ public final class Forwarder: Sendable {
   }
 
   public var counts: LinkCounts { state.withLock { $0.counts } }
+  /// The revoked devices to whom it was said, since the start.
+  public var told: Set<LinkKey> { state.withLock { $0.told } }
 
   /// Takes the whole list. Whoever is no longer on it opens no stream from now on, and is gone within a second.
   public func allow(_ list: AllowList) {
     let gone = state.withLock { state in
       state.list = list
+      state.told.formIntersection(list.gone.keys)
       return state.guests.values.filter { list.door(of: $0.key, isDialled: $0.isDialled) == nil }
     }
     hasList.set(true)
@@ -98,7 +103,9 @@ public final class Forwarder: Sendable {
       try? await clock.sleep(for: LinkLimits.lastWord)
       for guest in gone {
         // The time of a new Mac is over, which is no word on its key.
-        guest.connection.close(guest.isDialled ? .done : .notListed(word: list.gone[guest.key]))
+        let word = guest.isDialled ? nil : list.gone[guest.key]
+        guest.connection.close(guest.isDialled ? .done : .notListed(word: word))
+        if word != nil { state.withLock { _ = $0.told.insert(guest.key) } }
       }
     }
   }
@@ -174,7 +181,9 @@ public final class Forwarder: Sendable {
       guard let list = state.list, list.door(of: key, isDialled: isDialled) != nil else {
         if isDialled { return .done }
         state.counts.refused += 1
-        return .notListed(word: state.list?.gone[key])
+        guard let word = state.list?.gone[key] else { return .notListed(word: nil) }
+        state.told.insert(key)
+        return .notListed(word: word)
       }
       guard state.guests.values.count(where: { $0.key == key }) < LinkLimits.connections else {
         return .lost

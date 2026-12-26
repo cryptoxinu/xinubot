@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import GRDB
 import Synchronization
@@ -16,6 +15,8 @@ final class Files: Sendable {
   private let viewer: URL
   /// Files that are not whole yet. None outlives the store.
   private let coming: URL
+  /// A store without a disk has a key that ends with it, for what lies in the last two places.
+  private let seal: Seal
   private struct State {
     /// The own files of a store without a disk.
     var memory: [String: Data] = [:]
@@ -23,8 +24,11 @@ final class Files: Sendable {
     var fresh: Set<String> = []
   }
   private let state = Mutex(State())
+  /// So much of a file is in memory at a time.
+  private static let piece = 256 * 1024
 
-  init(_ folder: URL?) throws {
+  init(_ folder: URL?, _ seal: Seal = .none) throws {
+    self.seal = seal
     own = folder?.appending(path: "files", directoryHint: .isDirectory)
     seen = folder?.appending(path: "seen", directoryHint: .isDirectory)
     viewer = (folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
@@ -44,56 +48,44 @@ final class Files: Sendable {
     // Each place is asked once, for the file can move from the first to the second meanwhile. A lazy `compactMap` asks
     // twice, and ends the app when the second answer is another one.
     for place in [own, seen] {
-      // Not read in before somebody looks at it, however large it is.
-      if let url = url(sha, in: place),
-        let data = try? Data(contentsOf: url, options: .mappedIfSafe)
-      {
-        return data
-      }
+      if let url = url(sha, in: place), let data = try? bytes(of: url) { return data }
     }
     return nil
   }
 
-  /// Where the file lies, and its size. Nil when it is not on the disk.
-  func place(of sha: String) -> (url: URL, size: Int)? {
+  /// Nil when it is not on the disk.
+  func place(of sha: String) -> StoredFile? {
     for place in [own, seen] {
-      if let url = url(sha, in: place),
-        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-      {
-        return (url, size)
-      }
+      if let url = url(sha, in: place), let file = StoredFile(url, seal) { return file }
     }
     return nil
   }
+
+  func bytes(of url: URL) throws -> Data { try StoredFile.bytes(of: url, seal) }
 
   /// A place for a file that is on its way.
-  func new() throws -> URL {
+  func new() throws -> FileWriter {
     try FileManager.default.createDirectory(at: coming, withIntermediateDirectories: true)
-    return coming.appending(path: UUID().uuidString)
+    return try FileWriter(coming.appending(path: UUID().uuidString), seal)
   }
 
   /// Copies and hashes it in one go, a piece at a time. Nil when it is larger than that.
   func keepOwn(contentsOf source: URL, atMost most: Int) throws -> (sha: String, size: Int)? {
     let copy = try new()
-    defer { try? FileManager.default.removeItem(at: copy) }
-    try Data().write(to: copy)
-    let (from, to) = (try FileHandle(forReadingFrom: source), try FileHandle(forWritingTo: copy))
-    defer {
-      try? from.close()
-      try? to.close()
-    }
-    var (hash, size) = (SHA256(), 0)
-    while let piece = try from.read(upToCount: 256 * 1024), !piece.isEmpty {
+    defer { try? FileManager.default.removeItem(at: copy.url) }
+    let from = try FileHandle(forReadingFrom: source)
+    defer { try? from.close() }
+    var size = 0
+    while let piece = try from.read(upToCount: Self.piece), !piece.isEmpty {
       size += piece.count
       guard size <= most else { return nil }
-      hash.update(data: piece)
-      try to.write(contentsOf: piece)
+      try copy.write(piece)
     }
-    let sha = hash.finalize().map { String(format: "%02x", $0) }.joined()
+    let sha = try copy.finish().sha
     if own == nil {
-      try keepOwn(Data(contentsOf: copy), as: sha)
+      try keepOwn(bytes(of: copy.url), as: sha)
     } else if let url = url(sha, in: own) {
-      try move(copy, to: url)
+      try move(copy.url, to: url)
       state.withLock { _ = $0.fresh.insert(sha) }
     }
     return (sha, size)
@@ -114,7 +106,13 @@ final class Files: Sendable {
     if own == nil {
       state.withLock { $0.memory[sha] = data }
     } else if let url = url(sha, in: own) {
-      try data.write(to: url, options: .atomic)
+      let copy = try new()
+      defer { try? FileManager.default.removeItem(at: copy.url) }
+      for start in stride(from: 0, to: data.count, by: Self.piece) {
+        try copy.write(data.dropFirst(start).prefix(Self.piece))
+      }
+      try copy.finish()
+      try move(copy.url, to: url)
     }
     state.withLock { _ = $0.fresh.insert(sha) }
   }
@@ -142,6 +140,12 @@ final class Files: Sendable {
     let url = place.appending(path: name)
     try data.write(to: url)
     return url
+  }
+
+  /// With the store go the copies of the viewer and the key.
+  func close() {
+    closeViewer()
+    seal.forget()
   }
 
   func closeViewer() {
@@ -192,10 +196,13 @@ extension Store {
   }
 
   /// A file on the disk. Nil for one that is not here, or in a store without a disk.
-  public func place(of sha: Sha256) -> (url: URL, size: Int)? { files.place(of: sha) }
+  public func place(of sha: Sha256) -> StoredFile? { files.place(of: sha) }
 
   /// A place for a file that is on its way. Whoever asked removes what is left there.
-  public func newFile() throws -> URL { try files.new() }
+  public func newFile() throws -> FileWriter { try files.new() }
+
+  /// What was written there, once it is whole.
+  public func bytes(ofNew url: URL) throws -> Data { try files.bytes(of: url) }
 
   /// Keeps what was fetched, so that it need not be fetched again.
   public func keepSeenFile(movedFrom url: URL, as sha: Sha256) throws {
@@ -221,8 +228,8 @@ extension Store {
     try Bool.fetchOne(
       db,
       sql: """
-        SELECT EXISTS (SELECT 1 FROM outbox WHERE instr(body, ?))
-          OR EXISTS (SELECT 1 FROM composer WHERE instr(json, ?) OR instr(other, ?))
+        SELECT EXISTS (SELECT 1 FROM outbox WHERE instr(opened(body), ?))
+          OR EXISTS (SELECT 1 FROM composer WHERE instr(opened(json), ?) OR instr(opened(other), ?))
         """, arguments: [sha, sha, sha]) ?? false
   }
 

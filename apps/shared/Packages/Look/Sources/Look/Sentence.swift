@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// Words and pills that flow like a sentence and break where a line ends.
 public struct Sentence: Layout {
@@ -87,7 +88,7 @@ public struct InlinePill<Items: View>: View {
     } label: {
       InlineWords(title: title, bot: bot).room()
     }
-    .buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
+    .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id).asDrawn()
   }
 }
 
@@ -102,7 +103,7 @@ public struct InlineWords: View {
   }
 
   public var body: some View {
-    HStack(spacing: Space.xs) {
+    HStack(spacing: Compat.isPhone ? Space.xs : Space.tight) {
       if let bot { Avatar(bot, size: Size.Avatar.sentence) }
       Text(verbatim: title).font(Letters.note.medium)
       Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
@@ -113,5 +114,5 @@ public struct InlineWords: View {
     .background(Tint.fill, in: .capsule)
   }
 
-  private static var height: CGFloat { 34 }
+  private static var height: CGFloat { Compat.isPhone ? 34 : 30 }
 }

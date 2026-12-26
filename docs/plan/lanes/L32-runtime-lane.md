@@ -264,6 +264,6 @@ Each vendor passes or fails this gate by itself. One that fails is left out and 
 | Point | Default |
 |---|---|
 | Idle stop | 10 minutes |
-| Sign-in at the Mac | `xinu runtime login <vendor>`, run by the owner; it only starts the vendor's own login command |
+| Sign-in | "Set up" in the apps, or `xinu runtime login <vendor>`, by the owner; both only start the vendor's own login command (R-579) |
 | Vendor order when several passed | The owner's choice in `BOT.yaml`; none is chosen by default |
 | Model names; cold start limit | From the list the runtime reports, never hard-coded; 30 seconds, then `provider_error` |

@@ -52,6 +52,16 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   const { qr } = d.host.port('pairing').begin();
   await assert.rejects(thief.pair(qr, { rePair: { deviceId: stolen.id, epoch: stolen.epoch } }));
 
+  // Of all that the restore has revoked, one alone was removed, and before that.
+  const [{ at: restored = 0 } = {}] = JSON.parse(
+    String(d.rows("SELECT value FROM meta WHERE key = 'restored_from'")[0]?.['value']),
+  ) as { at?: number }[];
+  const removed = d.rows('SELECT id FROM devices WHERE revoked_at < ?', restored);
+  assert.deepEqual(
+    removed.map((x) => x['id']),
+    [stolen.id],
+  );
+
   // The phone is known by its key, says what it knows, and finds everything as it was.
   d.phone.sign = sign;
   await d.phone.pair(d.host.port('pairing').begin().qr, { rePair: { deviceId: phoneId, epoch: before } });

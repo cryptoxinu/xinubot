@@ -5,6 +5,7 @@ import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
 import { homeAddresses, isOutside } from './home-address.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
+import { ownLine } from './own-line.ts';
 
 export interface DialOpts extends Asker {
   signal?: AbortSignal;
@@ -22,6 +23,8 @@ export interface GuardedDialer {
 export interface NetworkParts {
   resolve(host: string): Promise<string[]>;
   open(address: string, port: number): Socket;
+  /** To a program on this Mac. */
+  openLocal(address: string, port: number, signal: AbortSignal): Promise<Socket>;
   own(): OwnNetwork[];
   /** By which addresses the internet sees this home. Asked for whoever may reach every public one, the router's own too. */
   home?(clock: Clock): Promise<string[]>;
@@ -29,6 +32,7 @@ export interface NetworkParts {
 export const realNetwork: NetworkParts = {
   resolve: async (host) => (await lookup(host, { all: true, order: 'verbatim' })).map((a) => a.address),
   open: (address, port) => connectTo({ host: address, port }),
+  openLocal: ownLine,
   own: ownNetworks,
   home: homeAddresses,
 };
@@ -62,6 +66,8 @@ export class Dialer implements GuardedDialer {
   readonly #clock: Clock;
   readonly #log: EgressLog;
   readonly #open = new Set<Socket>();
+  /** The connections to this Mac itself that do not stand yet. */
+  readonly #making = new Set<AbortController>();
   /** Counts the pauses, so that a connection begun before one does not come up after it. */
   #pauses = 0;
   /** `on`: the networks that this Mac was in when it was asked for. */
@@ -96,8 +102,11 @@ export class Dialer implements GuardedDialer {
     const over = this.#deadline(o.signal);
     const pauses = this.#pauses;
     try {
-      const addresses = isLocalEndpoint(host, port, o)
-        ? [host === 'localhost' ? '127.0.0.1' : host]
+      const isLocal = isLocalEndpoint(host, port, o);
+      const addresses = isLocal
+        ? host === 'localhost'
+          ? ['127.0.0.1', '::1']
+          : [host]
         : await this.#checked(
             host,
             over.signal,
@@ -110,7 +119,10 @@ export class Dialer implements GuardedDialer {
         const line = this.#log.open({ ...attempt, address });
         const more = i < addresses.length - 1;
         try {
-          return this.#counted(await this.#dial(address, port, over.signal, more), line);
+          const s = isLocal
+            ? await this.#dialLocal(address, port, over.signal)
+            : await this.#dial(address, port, over.signal, more);
+          return this.#counted(s, line);
         } catch (e) {
           line.end({ bytesIn: 0, bytesOut: 0 });
           last = e;
@@ -154,6 +166,7 @@ export class Dialer implements GuardedDialer {
     this.#pauses += 1;
     for (const s of this.#open) s.destroy();
     this.#open.clear();
+    for (const m of this.#making) m.abort();
   }
 
   /** One refused answer refuses the name: whoever answers for it chooses which one we would take. */
@@ -209,6 +222,27 @@ export class Dialer implements GuardedDialer {
       resolve(s);
     });
     return promise;
+  }
+
+  async #dialLocal(address: string, port: number, signal: AbortSignal): Promise<Socket> {
+    // Once it stands, the end of `signal` is no end of it, as with any other connection.
+    const making = new AbortController();
+    const stop = (): void => making.abort();
+    if (signal.aborted) throw late();
+    this.#making.add(making);
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+      const s = await this.#net.openLocal(address, port, making.signal);
+      this.#open.add(s);
+      s.once('close', () => this.#open.delete(s));
+      making.signal.throwIfAborted();
+      return s;
+    } catch {
+      throw signal.aborted ? late() : unreachable('the site does not answer');
+    } finally {
+      signal.removeEventListener('abort', stop);
+      this.#making.delete(making);
+    }
   }
 
   #counted(s: Socket, line: OpenLine): Socket {

@@ -63,15 +63,31 @@ struct SignedFact: View {
   }
 }
 
-struct SheetWarning: View {
-  let words: LocalizedStringResource
+/// The name of a part of a long sheet.
+struct SheetHeading: View {
+  let words: String
 
-  init(_ words: LocalizedStringResource) { self.words = words }
+  init(_ words: String) { self.words = words }
+
+  var body: some View {
+    Text(MarkedText.attributed(words)).exactly().font(Letters.second.semibold)
+      .fixedSize(horizontal: false, vertical: true)
+      .accessibilityAddTraits(.isHeader)
+      .padding(.top, Space.xl)
+  }
+}
+
+struct SheetWarning: View {
+  let words: Text
+
+  init(_ words: LocalizedStringResource) { self.words = Text(exactly: words) }
+  /// Words with names in them that somebody else chose. Marks and letters that hide are shown.
+  init(marked words: String) { self.words = Text(MarkedText.attributed(words)).exactly() }
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-      Text(exactly: words).fixedSize(horizontal: false, vertical: true)
+      words.fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     .font(Letters.second).foregroundStyle(Tint.danger)

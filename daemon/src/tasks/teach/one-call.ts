@@ -39,6 +39,7 @@ export async function askOnce(
   // It is asked after the turn as well, when the run has ended and no other account of it is open.
   const gate = new BudgetGate(p.budget().quiet());
   gate.step = { runId: of.runId, stepId: `task:${of.runId}` };
+  const body = p.redactor().redact(o.body, 'provider', { thread: of.threadId }).text;
   const stop = new AbortController();
   const timer = p.clock.setTimer(o.ms, () => stop.abort());
   const both = AbortSignal.any([signal, stop.signal]);
@@ -46,11 +47,10 @@ export async function askOnce(
   try {
     const answer = p.client().stream(
       {
-        ...{ chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens, cacheTtl: 'long', attempts: gate },
+        ...{ threadId: of.threadId, chain, policy, tools: [], maxOutputTokens: o.maxOutputTokens },
+        ...{ cacheTtl: 'long', attempts: gate },
         system: [{ text: o.system, cacheMark: true }],
-        messages: [
-          { role: 'user', content: [{ type: 'text', text: p.redactor().redact(o.body, 'provider').text }] },
-        ],
+        messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
         output: o.output,
       },
       both,

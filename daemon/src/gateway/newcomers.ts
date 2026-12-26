@@ -1,4 +1,12 @@
-import type { CardRecord, DeviceKind, Json, NoticeCard, RouteId, WhoseDevice } from '@xinu/proto';
+import type {
+  CardRecord,
+  DeviceKind,
+  DevicesAnswer,
+  Json,
+  NoticeCard,
+  RouteId,
+  WhoseDevice,
+} from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { noticeThread } from '../engine/health.ts';
 import type { Host } from '../host.ts';
@@ -47,7 +55,7 @@ export class Newcomers {
     this.#askAbout(t, { id, by, isNew });
     // Of one that is not asked about, or that was paired at Xinu Host, nobody has to say anything first.
     const isHeldUp = this.#isAsked(t, id) && this.#devices.find(t, id)?.letInBy != null;
-    this.#vouch(t, id, isHeldUp ? null : this.#h().clock.now());
+    this.#vouch(t, { id, at: isHeldUp ? null : this.#h().clock.now(), by });
     this.#pass(t);
     this.#tellAlone(t);
   }
@@ -73,10 +81,30 @@ export class Newcomers {
   }
 
   /** From this time on what the device says and signs is the owner's word. Null: from now on it is not. */
-  #vouch(t: Tx, id: string, at: number | null): void {
+  #vouch(t: Tx, { id, at, by }: { id: string; at: number | null; by: string }): void {
     const waited = at !== null && isHeld(t, id);
     t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, id]);
-    if (waited) this.#devices.vouchedIn(t, id);
+    if (waited) this.#devices.vouchedIn(t, id, by);
+  }
+
+  /**
+   * What the app of this device has to know before it offers something: where the owner answers for the device itself,
+   * and for which others it cannot say "It was me", each with the reason that a refusal would give (R-541). Of a question
+   * that is not put to it a device hears nothing.
+   */
+  whatWaits(
+    r: Reader,
+    c: Pick<CallContext, 'deviceId' | 'kind'>,
+  ): Pick<DevicesAnswer, 'sayFirst' | 'notByYou'> {
+    const notByYou = this.#asked(r).flatMap((n) => {
+      if (n.code !== ENROLLED || !n.device.shownTo.includes(c.deviceId)) return [];
+      const why = this.#whyNot(r, n.device, c);
+      return why === null ? [] : [{ deviceId: n.device.id, why }];
+    });
+    return {
+      ...(isHeld(r, c.deviceId) ? { sayFirst: sayFirst(r, { id: c.deviceId, kind: c.kind }) } : {}),
+      ...(notByYou.length === 0 ? {} : { notByYou }),
+    };
   }
 
   /**
@@ -220,7 +248,7 @@ export class Newcomers {
     if (is === 'not_me') return this.#isNotTheirs(t, { cardId: card?.id, device: n.device }, c);
     this.vouches(t, n.device, c);
     if (card !== undefined) t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
-    this.#theirs(t, deviceId);
+    this.#theirs(t, deviceId, c.deviceId);
     // Only now: with a question that is no card yet, the list of what the device did goes too.
     this.#drop(t, (o) => o.code === ENROLLED && o.device.id === deviceId);
   }
@@ -261,16 +289,16 @@ export class Newcomers {
   /** The owner has said that this device is theirs: its word counts, and nobody has to know what it did before. */
   isTheirs(t: Tx, card: CardRecord): void {
     if (card.kind !== 'notice' || card.body.device === undefined) return;
-    this.#theirs(t, card.body.device.id);
+    this.#theirs(t, card.body.device.id, card.resolvedBy ?? 'owner');
   }
 
-  #theirs(t: Tx, id: string): void {
+  #theirs(t: Tx, id: string, by: string): void {
     // Its keys no longer wait aside.
     for (const { route, what } of deedsOf(t, [id]))
       if (route === 'POST /secrets/{name}' && what.startsWith(ASIDE))
         this.#h().optional('keptSecret')?.kept(t, what.slice(ASIDE.length));
     forgetDeeds(t, id);
-    this.#vouch(t, id, this.#h().clock.now());
+    this.#vouch(t, { id, at: this.#h().clock.now(), by });
     this.#pass(t);
     this.#tellAlone(t);
   }
@@ -278,7 +306,7 @@ export class Newcomers {
   /** Throws unless an OK of this device settles the notice for all the others that are asked. */
   vouches(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): void {
     const why = this.#whyNot(r, about, c);
-    if (why !== null) throw new XinuError('policy_blocked', why);
+    if (why !== null) throw new XinuError('policy_blocked', why, { reason: 'not_yours_yet' });
   }
 
   /**

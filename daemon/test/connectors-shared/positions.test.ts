@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import { positionOf } from '../../src/connectors/mail/positions.ts';
 import { MOST_BACK_MS } from '../../src/connectors/mail/poller.ts';
 import type { NewItem } from '../../src/connectors/shared/message-source.ts';
-import type { MailProvider } from '../support/fake-mail/index.ts';
+import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type MailTest, mailStart } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -79,7 +79,7 @@ const both = (name: string, fn: (w: Watch, p: MailProvider) => Promise<void>): v
 
 both(
   'source.positions: nothing is asked while nobody waits, and what is there already is no news',
-  async (w) => {
+  async (w, p) => {
     const { x } = w;
     const box = x.box(sam);
     box.put({ at: x.clock.now() });
@@ -91,12 +91,7 @@ both(
     assert.deepEqual(w.ids(), []);
     const mail = box.put({
       ...{ at: x.clock.now(), subject: 'The offer', from: 'Dana <Dana.Reed@FIRM.example>', labels: ['Work'] },
-      headers: [
-        [
-          'Authentication-Results',
-          'mx.google.com; dkim=pass header.i=@firm.example; dmarc=pass header.from=firm.example',
-        ],
-      ],
+      headers: proofLines(p, 'firm.example'),
     });
     box.sent({ at: x.clock.now() });
     box.put({ at: x.clock.now(), folder: 'spam' });

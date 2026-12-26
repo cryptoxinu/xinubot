@@ -142,11 +142,14 @@ export class Views {
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
       ...(next === undefined ? {} : { next }),
       ...(sign === null ? {} : { pendingId: sign }),
+      ...(sign !== null && d?.isOldNews?.(a) === true ? { checkedLongAgo: true } : {}),
       ...(isListed ? {} : { own: this.#serviceOf(d, allRows(r)) }),
       ...(settings === null ? {} : { settings }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
-      bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
+      bots: this.#bots(r).flatMap((b) =>
+        b.spaces.includes(a.space) && d?.mayUse?.(r, a, b.slug) !== false ? [b.slug] : [],
+      ),
       ...(on === undefined ? {} : { on }),
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}
@@ -214,6 +217,10 @@ export class Views {
     ];
   }
   #serviceOf(d: ConnectionDescriptor, rows: readonly Account[]): ServiceView {
+    // The first sign-in of the owner is the one that tries it.
+    const isUntried =
+      d.isUntried === true && !rows.some((a) => isConnected(a) && stateOf(a).service === d.id);
+    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [UNTRIED] : [])];
     return {
       ...{
         id: d.id,
@@ -223,12 +230,12 @@ export class Views {
         route: d.route,
         signIn: d.signIn,
       },
-      ...{ available: true, ...setupOf(d.registration, rows), can: d.can },
+      ...{ available: d.isClosed !== true, ...setupOf(d.registration, rows), can: d.can },
       ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
       ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
       ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
       ...(d.entries === undefined ? {} : { entries: d.entries }),
-      ...(d.note === undefined ? {} : { note: d.note }),
+      ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     };
   }
 
@@ -265,6 +272,7 @@ function setupOf(
   return { setup: isDone ? 'done' : 'once', minutes: g.minutes, place: g.place, guide: viewOfGuide(g) };
 }
 
+const UNTRIED = 'Not tried by us yet, so you sign twice.';
 const isConnected = (a: Account): boolean => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0;
 
 const lastSync = (rows: readonly Account[]): number =>

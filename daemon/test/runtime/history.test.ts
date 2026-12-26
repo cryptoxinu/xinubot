@@ -3,10 +3,12 @@ import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { wasStopped } from '../../src/engine/links.ts';
+import { registerSpaceGate } from '../../src/engine/module.ts';
 import { findRun } from '../../src/engine/rows.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { Question } from '../../src/runtime/answer.ts';
 import { type Part, part } from '../../src/runtime/history.ts';
+import { askedIn, askedOf } from '../../src/runtime/input.ts';
 import type { AgentRuntime } from '../../src/runtime/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { HOST_TABLES } from '../../src/store/host-tables.ts';
@@ -689,5 +691,33 @@ test('order.clock_back: a clock that was put back before a start changes no orde
   assert.deepEqual(
     said.map((text) => /the (\w+)/.exec(text)?.[1]),
     ['first', 'second', 'third'],
+  );
+});
+
+test('order.clock_back: two messages that waited over a start are read in the order they came', async (t) => {
+  let isClosed = false;
+  const { x, thread } = await lab(t, { wire: () => registerSpaceGate('test', () => isClosed) });
+  x.clock.set(60 * 60_000);
+  isClosed = true;
+  const run = x.say(thread, 'this is the first');
+  x.clock.set(-5 * 60_000);
+  await x.crash();
+  assert.equal(x.say(thread, 'this is the second'), run);
+  x.script.add(says('both'));
+  isClosed = false;
+  x.e.notify(thread);
+  await x.settled(run);
+  assert.equal(x.run(run).state, 'succeeded', x.f.lines.slice(-8).join(''));
+  const order = (texts: readonly string[]): (string | undefined)[] =>
+    texts.flatMap((text) => [...text.matchAll(/this is the (first|second)/g)].map((m) => m[1]));
+  const wordsOf = (parts: readonly Part[]): string[] =>
+    parts.flatMap(({ block }) => (block.type === 'text' ? [block.text] : []));
+  assert.deepEqual(
+    {
+      asked: order(alone(last(x))),
+      in: order(x.store.readTx((r) => askedIn(r, run)).flatMap((m) => wordsOf(m.parts))),
+      of: order(x.store.readTx((r) => askedOf(r, run)).flatMap(wordsOf)),
+    },
+    { asked: ['first', 'second'], in: ['first', 'second'], of: ['first', 'second'] },
   );
 });

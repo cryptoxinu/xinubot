@@ -159,6 +159,35 @@ describe('pdf.ordinary', () => {
     await fill(old, { mi: 'J', born: '1980-01-01' });
     await refuses(fill(old, { day: '2026-12-01' }), /only the owner fills in/, 'needs_app');
   });
+  it('a field that is only named Date is what its captions say, and that of the signature goes with it', async () => {
+    const form = (caption: string): Promise<Buffer> =>
+      laid(
+        [
+          ['Signature', 50, 460],
+          [caption, 230, 460],
+          ['Amount', 50, 400],
+        ],
+        {
+          sign: [50, 440, 120, 'Robin Example'],
+          Date1: [230, 440, 120, '1980-05-04'],
+          amount: [50, 380, 120],
+        },
+      );
+    for (const caption of ['Date of birth', 'Delivery date']) {
+      const old = await form(caption);
+      assert.deepEqual(await namesOf(old), ['sign'], caption);
+      const { next } = await fillSigned(old, { amount: '5' });
+      const now = await valuesIn(next);
+      assert.deepEqual([now.get('sign'), now.get('Date1')], ['', '1980-05-04'], caption);
+      assert.equal(
+        (await valuesIn((await fill(next, { Date1: '1981-05-04' })).next)).get('Date1'),
+        '1981-05-04',
+      );
+    }
+    const signed = await form('Date');
+    assert.deepEqual((await namesOf(signed)).sort(), ['Date1', 'sign']);
+    assert.equal((await valuesIn((await fillSigned(signed, { amount: '5' })).next)).get('Date1'), '');
+  });
   it('a day beside a signature that stands there goes with it, and the answer says what stood in it', async () => {
     const [words, fields] = [
       [

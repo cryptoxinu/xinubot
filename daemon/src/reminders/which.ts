@@ -1,0 +1,109 @@
+import { cardRecord } from '../store/index.ts';
+import type { Reader } from '../engine/rows.ts';
+import { Visibility } from '../gateway/private.ts';
+import type { AutomationId } from '../scheduler/automation.ts';
+import type { Reminder, Reminders } from '../scheduler/reminders.ts';
+import { type Stored, findAutomation } from '../scheduler/rows.ts';
+import { REMINDER_MADE, REMINDER_UNASKED } from '../tools/schedule/notices.ts';
+import type { ReminderRef } from './form.ts';
+import { tokensOf } from './words.ts';
+
+/** A reminder that the owner has changed by a sentence, or by a tap on the line about it. */
+export const REMINDER_CHANGED = 'reminder_changed';
+const LINES: readonly string[] = [REMINDER_MADE, REMINDER_UNASKED, REMINDER_CHANGED];
+/** For so long "that" is the reminder which was made or changed here (rule 66). */
+const JUST_MS = 10 * 60_000;
+
+/** The reminder that a sentence points at. */
+export interface Meant {
+  s: Stored;
+  reminder: Reminder;
+  /** Its card stands right above and is open, so this one time is what was answered. */
+  firing?: { id: string; dueAt: number };
+}
+interface Where {
+  threadId: string;
+  bot: string;
+  space: string;
+  deviceId: string;
+  now: number;
+  zone: string;
+}
+
+/** The one that is meant, by the order of R-496. Null for none, and for several: code never picks. */
+export function meant(
+  r: Reader,
+  reminders: Pick<Reminders, 'list'>,
+  ref: ReminderRef,
+  w: Where,
+): Meant | null {
+  const above = isAbove(r, w);
+  if ('card' in ref) return null;
+  const all = seen(r, reminders, w);
+  if ('last' in ref) {
+    const found = all.find(({ s }) => s.bot === above?.id.bot && s.slug === above.id.slug);
+    if (above === null || found === undefined) return null;
+    return { ...found, ...(above.firing === undefined ? {} : { firing: above.firing }) };
+  }
+  // "The five o'clock one" may be a meeting when nobody speaks of reminders here.
+  if ('at' in ref && above === null) return null;
+  const fits = all.filter(({ reminder }) =>
+    'words' in ref ? hasAll(reminder.text, ref.words) : isAt(reminder.nextAt, ref.at, w.zone),
+  );
+  const [one, ...more] = fits;
+  if (one === undefined || more.length > 0) return null;
+  const isAnswered = above?.id.slug === one.s.slug && above.firing !== undefined;
+  return { ...one, ...(isAnswered ? { firing: above.firing } : {}) };
+}
+
+/** Those of this bot and space, not done, that this device may see. */
+function seen(r: Reader, reminders: Pick<Reminders, 'list'>, w: Where): Meant[] {
+  const visible = new Visibility(r, w.deviceId);
+  return reminders.list(r, w.bot, [w.space]).flatMap((reminder) => {
+    const s = findAutomation(r, { bot: w.bot, slug: reminder.slug });
+    const isShown = [s?.threadId, s?.originThread].every((x) => typeof x !== 'string' || visible.thread(x));
+    return s === null || !isShown ? [] : [{ s, reminder }];
+  });
+}
+
+/** The reminder that the newest card of the thread is about, when no bot has spoken of anything else since. */
+function isAbove(
+  r: Reader,
+  { threadId, now }: Where,
+): { id: AutomationId; firing?: Meant['firing'] & object } | null {
+  const row = r.prepare('SELECT * FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]);
+  if (row === undefined) return null;
+  const at = Number(row['created_at']);
+  const spoken = r
+    .prepare(
+      `SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
+         AND run_id IS NOT ? LIMIT 1`,
+    )
+    .get([threadId, at, typeof row['run_id'] === 'string' ? row['run_id'] : '']);
+  if (spoken !== undefined) return null;
+  const card = cardRecord(row);
+  if (card.kind === 'reminder') {
+    const { bot, slug, firingId, dueAt } = card.body;
+    if (card.state === 'open') return { id: { bot, slug }, firing: { id: firingId, dueAt } };
+    return now - (card.resolvedAt ?? at) > JUST_MS ? null : { id: { bot, slug } };
+  }
+  if (card.kind !== 'notice' || !LINES.includes(card.body.code) || now - at > JUST_MS) return null;
+  const kept = r.prepare('SELECT account_id FROM cursors WHERE stream = ?').get([`card:${card.id}`]);
+  const [, bot, slug] = /^aut:([^/]+)\/(.+)$/.exec(String(kept?.['account_id'] ?? '')) ?? [];
+  return bot === undefined || slug === undefined ? null : { id: { bot, slug } };
+}
+
+function hasAll(text: string, words: readonly string[]): boolean {
+  const all = new Set(tokensOf(text).map((t) => t.word));
+  return words.every((w) => all.has(w));
+}
+/** `2027-01-22`, `T17:00`, or `T05:00?` for either half of the day. */
+function isAt(at: number | null, named: string, zone: string): boolean {
+  if (at === null) return false;
+  const local = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDateTime();
+  if (!named.startsWith('T')) return local.toPlainDate().toString() === named;
+  const time = Temporal.PlainTime.from(named.replace('?', ''));
+  const minutes = (t: { hour: number; minute: number }): number => t.hour * 60 + t.minute;
+  const away = Math.abs(minutes(local) - minutes(time));
+  return away === 0 || (named.endsWith('?') && away === 720);
+}

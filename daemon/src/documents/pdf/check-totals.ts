@@ -1,5 +1,16 @@
 import type { PDFAcroField, PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
-import { type Decimal, ZERO, add, compare, format, magnitude, multiply, negate, parse } from '../decimal.ts';
+import {
+  type Decimal,
+  ZERO,
+  add,
+  compare,
+  format,
+  magnitude,
+  multiply,
+  negate,
+  parse,
+  toPlaces,
+} from '../decimal.ts';
 import { failed } from '../limits.ts';
 import type { FieldValues } from './change.ts';
 import type { Library } from './library.ts';
@@ -139,8 +150,9 @@ function isRight(way: Argument | undefined, all: readonly Decimal[], held: Decim
   const isOne = all.some((x) => isNear(held, x, PLACES));
   if (way === 'SUM') return isNear(held, sum, PLACES);
   if (way === 'PRD') return isNear(held, all.reduce(multiply), PLACES);
-  if (way === 'MIN') return isOne && all.every((x) => compare(held, x) <= 0);
-  if (way === 'MAX') return isOne && all.every((x) => compare(held, x) >= 0);
+  // What is held is rounded, so the others are looked at with as many places.
+  if (way === 'MIN') return isOne && all.every((x) => compare(held, toPlaces(x, PLACES)) <= 0);
+  if (way === 'MAX') return isOne && all.every((x) => compare(held, toPlaces(x, PLACES)) >= 0);
   const count = BigInt(all.length);
   return way === 'AVG' && isNear(multiply(held, { c: count, e: 0 }), sum, PLACES, count);
 }
@@ -166,11 +178,11 @@ function shownIn(text: string, look: Seen): Decimal | null {
   return value !== null && text.includes('%') ? { c: value.c, e: value.e + 2 } : value;
 }
 /** Whether a text shows this number in its look, but for what its last place leaves open. */
-function isShown(text: string, held: Decimal, look: Seen, slack = 1n): boolean {
+function isShown(text: string, held: Decimal, look: Seen): boolean {
   const seen = shownIn(text, look);
   if (seen === null) return false;
   const [a, b] = look.red ? [magnitude(seen), magnitude(held)] : [seen, held];
-  return isNear(a, b, look.places + (look.percent ? 2 : 0), slack);
+  return isNear(a, b, look.places + (look.percent ? 2 : 0));
 }
 
 /**
@@ -254,6 +266,9 @@ export function totalsIn(
     if (look !== null && point !== null && comma !== null) return look.mark === '.' ? point : comma;
     return point === null || comma === null ? (point ?? comma) : compare(point, comma) === 0 ? point : null;
   };
+  /** Whether each picture of the old file that shows a number shows this one. */
+  const showsIt = (name: string, value: Decimal, look: Seen): boolean =>
+    (pictures.get(name) ?? []).every((x) => !/\d/.test(x) || isShown(x.replaceAll(/\s/g, ''), value, look));
   const out: Record<string, string> = {};
   const co = next.getForm().acroForm.dict.lookup(l.PDFName.of('CO'));
   const order = new Set<PDFDict>();
@@ -278,9 +293,7 @@ export function totalsIn(
       if (value == null || f === undefined) continue;
       if (third(textOf(f)) !== Number(format(value)) && !apart.includes(n))
         throw failed(`programs for forms count "${n}" as another number, and nothing says so`);
-      const isOld = !isMoved(n) && look !== null;
-      const drawn = isOld ? (pictures.get(n) ?? []).filter((x) => /\d/.test(x)) : [];
-      if (look !== null && !drawn.every((x) => isShown(x.replaceAll(/\s/g, ''), value, look, 2n)))
+      if (look !== null && !isMoved(n) && !showsIt(n, value, look))
         throw failed(`"${n}" shows another number than it holds, and nothing says so`);
     }
     const held = parse(textOf(field));
@@ -288,8 +301,12 @@ export function totalsIn(
       throw failed(`"${name}" is not what the form works out`);
     const isRedrawn =
       drawnIn(l, old, was.get(name), pictures).join('\n') !== drawnIn(l, next, field, seen).join('\n');
-    if (!isMoved(name) && !isRedrawn) continue;
     const look = lookOf(field);
+    if (!isMoved(name) && !isRedrawn) {
+      if (look !== null && !showsIt(name, held, look))
+        throw failed(`"${name}" still shows another number than it holds`);
+      continue;
+    }
     for (const drawn of drawnIn(l, next, field, seen)) {
       const seen = look === null ? parse(drawn) : null;
       if (look === null ? seen === null || !isNear(seen, held, PLACES) : !isShown(drawn, held, look))

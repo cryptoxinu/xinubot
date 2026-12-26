@@ -534,9 +534,10 @@ function takeInputs(t: Tx, runId: string): InputEvent[] {
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
 }
 
+/** In the order in which the store took them in: an id says what the clock said, and that may have been put back. */
 function takeMessages(t: Tx, run: Run): string[] {
   const ids = t
-    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY n")
     .all([run.threadId])
     .map((r) => String(r['id']));
   t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([

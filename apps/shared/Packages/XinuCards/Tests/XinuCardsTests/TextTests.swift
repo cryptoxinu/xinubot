@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import XinuCards
@@ -109,5 +110,19 @@ import Testing
       limit: nil)
     #expect(table.numeric == [1])
     #expect(TableGrid(rows: [["2024", "2025"]], limit: nil).numeric.isEmpty)
+  }
+
+  /// A long table that is drawn asks each cell once whether it is a number, and not again for every other cell.
+  @Test func everyCellIsLookedAtOnce() {
+    let rows = [["Name", "Price"]] + (1...40).map { ["Tea \($0)", "\($0)"] }
+    var looks = 0
+    let table = TableGrid(rows: rows, limit: nil) { cell in
+      looks += 1
+      return TableGrid.isNumber(cell)
+    }
+    let picture = ImageRenderer(
+      content: table.frame(width: 393).fixedSize(horizontal: false, vertical: true))
+    #expect(picture.cgImage != nil)
+    #expect(looks == 80)
   }
 }

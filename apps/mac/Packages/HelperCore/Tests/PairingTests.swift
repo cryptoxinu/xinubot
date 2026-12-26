@@ -573,13 +573,24 @@ struct PairingCase {
   }
 }
 
+/// What the app heard while its window was open.
+private final class Heard: Sendable {
+  private let all = Mutex<[PairingOpened]>([])
+  var digits: [String] { all.withLock { $0.map(\.sixDigits) } }
+  func hear(_ opened: PairingOpened) { all.withLock { $0.append(opened) } }
+}
+
 private struct OfferCase {
   let host: TestHost
   let app = TestDevice("5")
   let secret = Data((0..<32).map { UInt8($0) })
+  static let place = LinkPlace(
+    id: String(repeating: "0a", count: 32),
+    relays: [LinkRelay(kind: .free, url: "https://relay.example.net")])
+  let heard = Heard()
 
-  init() throws {
-    host = try TestHost()
+  init(place: LinkPlace? = Self.place) throws {
+    host = try TestHost(place: { place })
     let (id, own, clock, count) = (app.id, try host.ownPub, host.clock, Counter())
     let digits = sixDigits(daemonPub: own, signPub: app.signPub)!
     host.daemon.on(.daemonPairingOffer) { _ in
@@ -607,23 +618,32 @@ private struct OfferCase {
   }
 
   func take(_ offer: PairingOffer) async -> OfferAnswer {
-    await host.service.offers.take(offer, secret: secret, daemon: host.daemon)
+    await host.service.offers.take(offer, secret: secret, daemon: host.daemon) {
+      heard.hear($0)
+    }
+  }
+  func status(_ offer: PairingOffer) throws -> PairStatus {
+    let own = try host.ownPub
+    return PairStatus(
+      deviceId: app.id, epoch: 3, daemonPub: own,
+      hostTag: try hostTag(secret, daemonKeyHash(of: own), offer.offerId), link: Self.place)
   }
   var questions: Int { host.prompts.asked.withLock { $0.count } }
   /// What the daemon was told: true with the tag.
-  var told: [Bool] { host.daemon.params(.daemonPairingConfirm).map { $0["hostTag"] != nil } }
+  var answers: [Bool] { host.daemon.params(.daemonPairingConfirm).map { $0["hostTag"] != nil } }
 }
 
 @Suite("pairing-offer") struct PairingOfferTests {
   @Test func aConfirmedOfferGivesTheTagAndNoApprovalKey() async throws {
     let c = try OfferCase()
     let offer = try c.offer()
-    let tag = try hostTag(c.secret, daemonKeyHash(of: c.host.ownPub), offer.offerId)
-    #expect(await c.take(offer) == .confirmed(hostTag: tag))
+    #expect(await c.take(offer) == .confirmed(try c.status(offer)))
+    let digits = sixDigits(daemonPub: try c.host.ownPub, signPub: c.app.signPub)!
+    #expect(c.heard.digits == [digits])
     #expect(c.host.state.now.devices[c.app.id]?.kind == "mac")
     #expect(c.host.state.now.keys.isEmpty)
     #expect(c.host.state.now.epoch == 3)
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     // Used before.
     #expect(await c.take(offer) == .refused)
     #expect(c.questions == 1)
@@ -673,8 +693,35 @@ private struct OfferCase {
         pairingId: "offer", deviceId: c.app.id, daemonPub: c.app.approvePub, sixDigits: digits,
         expiresAt: c.host.clock.millis() + 1000))
     #expect(await c.take(try c.offer()) == .refused)
-    #expect(c.questions == 0)
-    #expect(c.told == [false])
+    #expect(c.questions == 0 && c.heard.digits.isEmpty)
+    #expect(c.answers == [false])
+  }
+
+  /// The app could never call a host that has no place on the link.
+  @Test func aHostWithoutAPlaceOpensNoWindow() async throws {
+    let c = try OfferCase(place: nil)
+    #expect(await c.take(try c.offer()) == .refused)
+    #expect(c.questions == 0 && c.host.daemon.params(.daemonPairingOffer).isEmpty)
+  }
+
+  /// What the owner said in the app goes to the daemon as it was signed, and only while a window is open.
+  @Test func theAnswerOfTheAppGoesOn() async throws {
+    let c = try OfferCase()
+    let clock = c.host.clock
+    try c.host.daemon.on(.daemonPairingAnswer, Done(ok: true))
+    let answer = SignedPairing(body: "{}", signature: "s")
+    await c.host.service.offers.answered(answer)
+    #expect(c.host.daemon.params(.daemonPairingAnswer).isEmpty)
+    let question = OpenQuestion()
+    c.host.prompts.says { try await question.ask(clock) }
+    let offer = try c.offer()
+    let waiting = Task { await c.take(offer) }
+    await until { clock.waits(100_000) }
+    await c.host.service.offers.answered(answer)
+    #expect(
+      c.host.daemon.params(.daemonPairingAnswer) == [["answer": try jsonValue(answer)]])
+    waiting.cancel()
+    #expect(await waiting.value == .refused)
   }
 
   @Test func everyOtherEndIsARefusal() async throws {
@@ -704,7 +751,7 @@ private struct OfferCase {
     #expect(await c.take(try c.offer(of: TestDevice("6"))) == .refused)
     clock.advance(120)
     #expect(await answer == .refused)
-    #expect(c.told == [false, false, false, false])
+    #expect(c.answers == [false, false, false, false])
     #expect(c.host.state.now.devices.isEmpty)
   }
 
@@ -717,14 +764,13 @@ private struct OfferCase {
     async let answer = c.take(old)
     await until { clock.sleepers == 3 }
     c.host.prompts.says { true }
-    let tag = try hostTag(c.secret, daemonKeyHash(of: c.host.ownPub), new.offerId)
-    #expect(await c.take(new) == .confirmed(hostTag: tag))
+    #expect(await c.take(new) == .confirmed(try c.status(new)))
     #expect(await answer == .refused)
     #expect(question.isClosed.withLock { $0 })
     // Both have the same device id, so only the name of the attempt says which one was declined.
     let told = c.host.daemon.params(.daemonPairingConfirm)
     #expect(told.map { $0["pairingId"] } == [.string("offer-1"), .string("offer-2")])
-    #expect(c.told == [false, true])
+    #expect(c.answers == [false, true])
   }
 
   @Test func anOfferThatEndsAfterTheYesIsCancelled() async throws {
@@ -740,7 +786,7 @@ private struct OfferCase {
     await c.host.service.offers.lost(c.host.daemon)
     #expect(await answer == .refused)
     // A second answer would be the first one's to the daemon, and the new device's yes would let it in.
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty)
   }
@@ -758,7 +804,7 @@ private struct OfferCase {
     mac.lock()
     clock.advance(1)
     #expect(await answer == .refused)
-    #expect(c.told == [true])
+    #expect(c.answers == [true])
     #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("offer-1")]])
     #expect(c.host.state.now.devices.isEmpty && c.host.state.now.epoch == nil)
   }
@@ -775,7 +821,7 @@ private struct OfferCase {
     waiting.cancel()
     #expect(await waiting.value == .refused)
     #expect(question.isClosed.withLock { $0 })
-    #expect(c.told == [false])
+    #expect(c.answers == [false])
     // After the yes as well.
     c.host.prompts.says { true }
     c.host.daemon.on(.daemonPairingConfirm) { _ in

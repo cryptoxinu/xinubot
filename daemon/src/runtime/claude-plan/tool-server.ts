@@ -194,10 +194,11 @@ export function buildToolServer(
 ): { server: SdkMcpServerConfig; expected: string[] } {
   // Descriptions and parameter schemas leave for the provider, so they pass the same outbound filter as the native
   // lane's tool schemas (models/outbound.ts: redact text, redactJson parameters) — rule 11 / audit N6.
+  const whose = { thread: host.run().run.threadId, inMemory: true } as const;
   const sdkTools: SdkTool[] = tools.map((t) => ({
     name: t.name,
-    description: host.redactor.redact(t.description, 'provider').text,
-    inputSchema: host.redactor.redactJson(t.parameters, 'provider').value as JsonObject,
+    description: host.redactor.redact(t.description, 'provider', whose).text,
+    inputSchema: host.redactor.redactJson(t.parameters, 'provider', whose).value as JsonObject,
     handler: makeHandler(host, t.name),
     // Every Xinu tool reaches the gate and then the executor; none is read-only-known in advance, so it is marked
     // destructive so the host classifier cannot approve it in our place (SDK annotation note).

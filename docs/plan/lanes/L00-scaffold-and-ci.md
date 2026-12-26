@@ -102,7 +102,7 @@ a union member.
 | `evals.yml`, hosted Linux | `workflow_dispatch` | `evals`: prints "no suites yet" |
 | `live.yml`, hosted Linux | `workflow_dispatch` with the inputs `suite` and `cap_dollars` (default 2, at most 5) | `sentinel`, in environment `live` |
 | `testflight.yml`, hosted macOS | `workflow_dispatch`, `main` only | `project` without a secret, and `upload` in environment `testflight` |
-| `release-mac.yml`, hosted macOS | `workflow_dispatch`, a tag `mac-v*` only | `host_app_build` and `host_app` (L08 fills them in: Xinu Host); `mac_client_build` and `mac_client` (L35a: the Mac chat app). The two build jobs hold no secret; the two signing jobs run in environment `release`. The last four print "nothing to build yet". In the end both build, sign, notarise and attach their artefact with its digest, and one can fail without the other |
+| `release-mac.yml`, hosted macOS | `workflow_dispatch`, a tag `mac-v*` only | `host_app_build` and `host_app` (L08 fills them in: Xinu Host); `mac_client_build` and `mac_client` (L35a: the Mac chat app). The two build jobs hold no secret; the two signing jobs run in environment `release`. The last four print "nothing to build yet". In the end both build, sign, notarise and attach their artefact with its digest, and one can fail without the other. `offer`, last, in environment `offer` without a secret, publishes the draft (R-566) |
 
 The four stubs are merged to `main` now, because GitHub starts a workflow by hand only when it is on the default branch.
 The required checks on `main` are `ci` and `mac`. Each Swift job also runs `xcrun swift-format lint --strict --recursive

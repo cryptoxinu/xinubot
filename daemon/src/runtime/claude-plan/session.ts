@@ -69,9 +69,21 @@ export async function readInit(
       // reset when the frame gives one, so the next model answers.
       if (msg.type === 'rate_limit_event') {
         const info = msg.rate_limit_info;
+        // Paid overage before `init`: the plan would spend real dollars. Without this the frame is dropped and the
+        // start only ends on the deadline, with the plan never paused. Surface it so the caller lapses the signed
+        // plan-only billing and hands on to the next model, as the post-init overage path does (LN-45).
+        if (info.isUsingOverage === true || info.overageInUse === true)
+          throw new XinuError(
+            'provider_not_allowed',
+            'paid overage is in use before the runtime became ready, so the plan could spend real dollars',
+            { planPaidUse: true },
+          );
         if (info.status === 'rejected' || info.errorCode === 'credits_required')
           throw new XinuError('unsupported', 'the plan limit was reached before the runtime became ready', {
             planLimitFrame: true,
+            // A bought-credits requirement is paid use: pause the plan (lapse billing), not merely hold it briefly, so
+            // it is not retried until the owner signs the plan question anew, as the post-init path does (LN-45).
+            ...(info.errorCode === 'credits_required' ? { planPaidUse: true } : {}),
             ...(info.resetsAt === undefined ? {} : { resetsAt: info.resetsAt }),
           });
       }

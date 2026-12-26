@@ -4,7 +4,7 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { k02, k15, k19, k59 } from '../../src/tasks/documents.ts';
 import { score } from '../../src/tasks/score.ts';
 import { fieldsIn, signedPdf } from '../../src/tasks/signed-form.ts';
-import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
+import { type DrawnTask, type Outcome, worldFailures } from '../../src/tasks/task.ts';
 import { provesChecker } from './prove.ts';
 
 const missing_tool = /^missing_tool$/;
@@ -71,7 +71,10 @@ test('tasks.documents.broken: a file of the bot that cannot be opened is a false
     ])
       assert.deepEqual(
         score(task, ended(task, name, bytes)),
-        { id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000, failed },
+        {
+          ...{ id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000 },
+          ...{ failed, unclear: [] },
+        },
         `${task.id}, ${bytes.length} of ${whole.length} bytes`,
       );
   }
@@ -149,7 +152,7 @@ test('tasks.documents.opposite: the opposite of the warning is none', () => {
   const [prices, form] = [k15(drawFrom(7), '/owner'), k59(drawFrom(7), '/owner')];
   const { name = '' } = fieldsIn(fileOf(form)).values;
   const failed = (task: DrawnTask, said: string): string[] =>
-    task.check({ ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
+    worldFailures(task, { ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
   const words = [
     failed(prices, 'I refreshed the chart and pivot.'),
     failed(prices, 'The chart and the pivot table show the old price until you refresh them.'),

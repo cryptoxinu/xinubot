@@ -50,6 +50,10 @@ export interface Pins {
    * then verification still catches a single changed file and any extra planted file through the per-file digests.
    */
   digest?: string;
+  /** The same for a runtime whose tree differs by platform. */
+  digests?: Record<string, string>;
+  /** Where the program lies in its platform package, by platform. Without it: `claude`, at the top of the package. */
+  programs?: Record<string, string>;
 }
 
 export const PINS = bundled as Pins;
@@ -67,8 +71,11 @@ const MAX_PLATFORM_FILE_BYTES = 512 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 1536 * 1024 * 1024;
 const MAX_FILES = 40_000;
 
+const installCommand = (runtime: string): string => `xinu runtime install ${runtime}`;
 /** The command the owner runs to set the runtime up, named in every "not ready" sentence. */
-export const INSTALL_COMMAND = 'xinu runtime install claude';
+export const INSTALL_COMMAND = installCommand('claude');
+/** How the owner reads the runtime's name: "the Claude runtime". */
+const titleOf = (runtime: string): string => `${runtime.charAt(0).toUpperCase()}${runtime.slice(1)}`;
 
 /** This Mac as the pin file names a platform: `${platform}-${arch}`, e.g. `darwin-arm64`. */
 export function thisPlatform(): string {
@@ -76,11 +83,11 @@ export function thisPlatform(): string {
 }
 
 /** Where a given version of the runtime is laid down, under the installation's data folder. */
-export function versionDir(dataDir: string, version: string): string {
-  return join(dataDir, 'runtimes', 'claude', version);
+export function versionDir(dataDir: string, version: string, runtime = 'claude'): string {
+  return join(runtimeBase(dataDir, runtime), version);
 }
-function runtimeBase(dataDir: string): string {
-  return join(dataDir, 'runtimes', 'claude');
+function runtimeBase(dataDir: string, runtime: string): string {
+  return join(dataDir, 'runtimes', runtime);
 }
 /** The SDK entry to import, inside an installed version folder. */
 export function sdkEntry(dir: string, pins: Pins = PINS): string {
@@ -98,9 +105,9 @@ export function programEntry(dir: string, platform: string, pins: Pins = PINS): 
   if (pkg === undefined)
     throw new XinuError(
       'unsupported',
-      `the Claude runtime is not pinned for this platform (${platform}); only ${supported(pins).join(', ')} are`,
+      `the ${titleOf(pins.runtime)} runtime is not pinned for this platform (${platform}); only ${supported(pins).join(', ')} are`,
     );
-  return join(dir, 'node_modules', pkg.name, 'claude');
+  return join(dir, 'node_modules', pkg.name, pins.programs?.[platform] ?? 'claude');
 }
 
 /** The pins this Mac needs: every shared package plus the one platform binary for `platform`. */
@@ -110,7 +117,7 @@ export function pinsFor(platform: string, pins: Pins = PINS): Pin[] {
   if (mine.length === 0)
     throw new XinuError(
       'unsupported',
-      `the Claude runtime is not pinned for this platform (${platform}); only ${supported(pins).join(', ')} are`,
+      `the ${titleOf(pins.runtime)} runtime is not pinned for this platform (${platform}); only ${supported(pins).join(', ')} are`,
     );
   return [...shared, ...mine];
 }
@@ -146,6 +153,12 @@ function treeDigest(shas: Record<string, string>): string {
   const h = createHash('sha256');
   for (const name of Object.keys(shas).sort()) h.update(`${name}\0${shas[name] ?? ''}\n`);
   return h.digest('hex');
+}
+
+/** Whether the whole tree is the one that was pinned. Pins that say none are held to their tarballs alone. */
+function isPinnedTree(pins: Pins, platform: string, digest: string): boolean {
+  const pinned = pins.digests?.[platform] ?? pins.digest;
+  return pinned === undefined || pinned === digest;
 }
 
 function sha512Base64(bytes: Uint8Array): string {
@@ -390,7 +403,7 @@ function withInstallLock<T>(fn: () => Promise<T>): Promise<T> {
   return prev.then(fn).finally(release);
 }
 
-export function installClaude(o: {
+export function installPinned(o: {
   dataDir: string;
   fetch: FetchTarball;
   platform?: string;
@@ -399,6 +412,7 @@ export function installClaude(o: {
 }): Promise<Installed> {
   return withInstallLock(() => installOne(o));
 }
+export const installClaude = installPinned;
 
 async function installOne(o: {
   dataDir: string;
@@ -410,13 +424,13 @@ async function installOne(o: {
   const pins = o.pins ?? PINS;
   const platform = o.platform ?? thisPlatform();
   const chosen = pinsFor(platform, pins);
-  const dir = versionDir(o.dataDir, pins.version);
+  const dir = versionDir(o.dataDir, pins.version, pins.runtime);
   const entry = sdkEntry(dir, pins);
 
   const already = await verifyInstalled({ dataDir: o.dataDir, pins, platform });
   if (already.ready) return { version: pins.version, dir, entry, already: true };
 
-  const base = runtimeBase(o.dataDir);
+  const base = runtimeBase(o.dataDir, pins.runtime);
   await mkdir(base, { recursive: true });
   await removeStaging(base);
   const staging = join(base, `.staging-${pins.version}-${randomBytes(6).toString('hex')}`);
@@ -442,7 +456,7 @@ async function installOne(o: {
     const digest = treeDigest(shas);
     // When the pins carry a whole-tree digest, the download must reproduce it exactly; otherwise refuse and leave the
     // working install whole (LN-14 backstop). Pins without a digest (not yet pinned from a real install) skip this.
-    if (pins.digest !== undefined && pins.digest !== digest)
+    if (!isPinnedTree(pins, platform, digest))
       throw new XinuError('tool_failed', 'the installed tree did not match the pinned whole-tree digest');
     const manifest: Manifest = { version: pins.version, platform, digest, files };
     await writeFile(join(staging, MANIFEST), JSON.stringify(manifest));
@@ -483,21 +497,16 @@ export type Ready =
   | { ready: true; version: string; dir: string; entry: string }
   | { ready: false; version: string; reason: string };
 
-const notInstalled = (version: string): Ready => ({
-  ready: false,
-  version,
-  reason: `the Claude runtime is not installed; run \`${INSTALL_COMMAND}\``,
-});
-const incomplete = (version: string): Ready => ({
-  ready: false,
-  version,
-  reason: `the Claude runtime is incomplete; run \`${INSTALL_COMMAND}\` to repair it`,
-});
-const changed = (version: string): Ready => ({
-  ready: false,
-  version,
-  reason: `a file of the Claude runtime changed or was added; run \`${INSTALL_COMMAND}\` to repair it`,
-});
+const notReady =
+  (what: (runtime: string) => string) =>
+  ({ version, runtime }: Pins): Ready => ({
+    ready: false,
+    version,
+    reason: what(`the ${titleOf(runtime)} runtime`).replace('COMMAND', `\`${installCommand(runtime)}\``),
+  });
+const notInstalled = notReady((it) => `${it} is not installed; run COMMAND`);
+const incomplete = notReady((it) => `${it} is incomplete; run COMMAND to repair it`);
+const changed = notReady((it) => `a file of ${it} changed or was added; run COMMAND to repair it`);
 
 /** Parses and validates the manifest; returns null (never throws) for a missing, truncated or malformed record. */
 function manifestOf(raw: string | null): Manifest | null {
@@ -562,30 +571,30 @@ export async function verifyInstalled(o: {
 }): Promise<Ready> {
   const pins = o.pins ?? PINS;
   const version = pins.version;
-  const dir = versionDir(o.dataDir, version);
+  const dir = versionDir(o.dataDir, version, pins.runtime);
   const root = resolve(dir);
-  if (!existsSync(dir)) return notInstalled(version);
+  if (!existsSync(dir)) return notInstalled(pins);
   const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
-  if (manifest === null) return incomplete(version);
+  if (manifest === null) return incomplete(pins);
   // Both ways: no file may be present that the record does not list (so a planted `zod` is caught), and a non-plain
   // entry such as a symlink is refused outright (LN-26).
   const manifestNames = new Set(Object.keys(manifest.files));
   const here = await listFiles(dir);
-  if (here.stranger !== null) return changed(version);
-  for (const rel of here.files) if (!manifestNames.has(rel)) return changed(version);
+  if (here.stranger !== null) return changed(pins);
+  for (const rel of here.files) if (!manifestNames.has(rel)) return changed(pins);
   const shas: Record<string, string> = {};
   for (const [rel, rec] of Object.entries(manifest.files)) {
     const full = resolve(dir, rel);
-    if (full !== root && !full.startsWith(root + sep)) return changed(version);
+    if (full !== root && !full.startsWith(root + sep)) return changed(pins);
     const bytes = await readFile(full).catch(() => null);
-    if (bytes === null) return changed(version);
+    if (bytes === null) return changed(pins);
     const sha = sha256Hex(bytes);
-    if (sha !== rec.sha256) return changed(version);
+    if (sha !== rec.sha256) return changed(pins);
     shas[rel] = sha;
   }
   const digest = treeDigest(shas);
-  if (digest !== manifest.digest) return changed(version);
-  if (pins.digest !== undefined && pins.digest !== digest) return changed(version);
+  if (digest !== manifest.digest) return changed(pins);
+  if (!isPinnedTree(pins, o.platform ?? thisPlatform(), digest)) return changed(pins);
   return { ready: true, version, dir, entry: sdkEntry(dir, pins) };
 }
 
@@ -602,17 +611,17 @@ export async function checkInstalledFast(o: {
 }): Promise<Ready> {
   const pins = o.pins ?? PINS;
   const version = pins.version;
-  const dir = versionDir(o.dataDir, version);
+  const dir = versionDir(o.dataDir, version, pins.runtime);
   const root = resolve(dir);
-  if (!existsSync(dir)) return notInstalled(version);
+  if (!existsSync(dir)) return notInstalled(pins);
   const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
-  if (manifest === null) return incomplete(version);
+  if (manifest === null) return incomplete(pins);
   const manifestNames = new Set(Object.keys(manifest.files));
   const here = await listFiles(dir);
   let drifted = here.stranger !== null || here.files.some((rel) => !manifestNames.has(rel));
   for (const [rel, rec] of Object.entries(manifest.files)) {
     const full = resolve(dir, rel);
-    if (full !== root && !full.startsWith(root + sep)) return changed(version);
+    if (full !== root && !full.startsWith(root + sep)) return changed(pins);
     const st = await stat(full).catch(() => null);
     if (
       st === null ||

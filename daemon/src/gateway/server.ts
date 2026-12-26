@@ -15,6 +15,7 @@ import type {
   JsonObject,
   OwnerBody,
   OwnerSigned,
+  MandateSelection,
   RouteId,
   SignedAuthority,
   SignedPairing,
@@ -65,6 +66,8 @@ import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
+/** Two full packets, and no more than was sent. */
+const FILL = /^x{1,2400}$/;
 const HEAD_MS = 5000;
 const KEEP_ALIVE_MS = 65_000;
 const STRANGER_MS = 10_000;
@@ -302,14 +305,15 @@ export class GatewayServer {
     }
     // The body was not read and will not be, so this connection has no use any more.
     const nonce = caller?.claims.nonce;
-    this.#connections.end(req.socket, this.#raw(error, nonce));
+    this.#connections.end(req.socket, this.#raw(error, nonce, req.headers[HEADERS.fill]));
   }
 
-  #raw(error: HttpError, nonce?: string): string {
-    if (nonce === undefined) return rawAnswer(error, {});
+  #raw(error: HttpError, nonce?: string, asked?: string | string[]): string {
+    const fill = typeof asked === 'string' && FILL.test(asked) ? { [HEADERS.fill]: asked } : {};
+    if (nonce === undefined) return rawAnswer(error, fill);
     const body = hexDigest(JSON.stringify(error.body));
     const signature = signAnswer(this.#h.port('identity'), { nonce, status: error.status, body });
-    return rawAnswer(error, { [HEADERS.daemonSignature]: signature });
+    return rawAnswer(error, { ...fill, [HEADERS.daemonSignature]: signature });
   }
 
   #send(res: ServerResponse, status: number, body: Json, nonce: string | null): void {
@@ -575,6 +579,14 @@ export class GatewayServer {
     const kinds = match.route.approvalKey ?? [];
     const signed = (body['authority'] ?? body['owner']) as unknown as
       OwnerSigned | SignedAuthority | undefined;
+    // A sheet spends its nonce where it is written, once for each sheet of the request.
+    const { selections = [], selection } = body as unknown as Partial<
+      Record<'selections', MandateSelection[]> & Record<'selection', MandateSelection>
+    >;
+    for (const { sheet, terms } of selection === undefined ? selections : [selection]) {
+      store.readTx((r) => this.#p.ownerSigned.verify(r, sheet, ['mandate'], device.id));
+      for (const g of terms) this.#checkForm(g, 'grant', device.id);
+    }
     if (signed === undefined) {
       const grants = (body['grants'] ?? []) as unknown as SignedAuthority[];
       for (const g of grants) this.#checkForm(g, 'grant', device.id);
@@ -742,7 +754,7 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
-  return Array.isArray(body['grants']) && body['grants'].length > 0;
+  return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);
 }
 
 /** Whether nobody can get this answer any more. */

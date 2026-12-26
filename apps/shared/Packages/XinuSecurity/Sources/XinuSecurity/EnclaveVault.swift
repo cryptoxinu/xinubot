@@ -13,10 +13,17 @@ public struct EnclaveVault: KeyVault {
   /// The group that the notification extension reads too. Only the key of the pushes lies there.
   private let shared: String?
 
-  public init(service: String, group: String? = nil, shared: String? = nil) {
+  /// How the window of the system wants its line.
+  private let prompt: @Sendable (String) -> String
+
+  public init(
+    service: String, group: String? = nil, shared: String? = nil,
+    prompt: @escaping @Sendable (String) -> String = { $0 }
+  ) {
     self.service = service
     self.group = group
     self.shared = shared
+    self.prompt = prompt
   }
 
   /// The kinds of entries for each device id. `faces` is the enrolment that the approval key was made under.
@@ -63,7 +70,7 @@ public struct EnclaveVault: KeyVault {
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     try item(.approval, ref).write(key.dataRepresentation)
     if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
-    return EnclaveApprovalSigner(key: key, access: access)
+    return EnclaveApprovalSigner(key: key, access: access, prompt: prompt)
   }
 
   /// On this device only and after its first unlock, as every entry here.
@@ -90,6 +97,14 @@ public struct EnclaveVault: KeyVault {
     try item(.device, to).write(sealed)
   }
 
+  /// The old name keeps its entries until it is destroyed, so this can be cut off at any step.
+  public func give(_ from: KeyRef, to: KeyRef) throws {
+    guard try item(.device, from).read() != nil else { throw KeyVaultError.noKeys }
+    for part in Part.allCases {
+      if let kept = try item(part, from).read() { try item(part, to).write(kept) }
+    }
+  }
+
   public func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) {
@@ -98,16 +113,41 @@ public struct EnclaveVault: KeyVault {
     return (EnclaveDeviceSigner(key: key), try approvalSigner(ref))
   }
 
+  // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
+  // owner has read a whole sheet.
+  public func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState {
+    guard try item(.approval, ref).read() != nil else { return .missing }
+    let context = LAContext()
+    var refusal: NSError?
+    let isReady = context.canEvaluatePolicy(
+      .deviceOwnerAuthenticationWithBiometrics, error: &refusal)
+    let (made, enrolled) = (
+      try item(.faces, ref).read(), context.domainState.biometry.stateHash
+    )
+    if isReady { return made == enrolled ? .usable : .changed }
+    // Without a sensor nothing can be compared, unless it says itself that nobody is enrolled any more.
+    if (refusal as? LAError)?.code == .biometryNotEnrolled { return .changed }
+    if let made, let enrolled, made != enrolled { return .changed }
+    return .resting
+  }
+
+  public func approvalKeyId(_ ref: KeyRef) throws -> String? {
+    guard let sealed = try item(.approval, ref).read() else { return nil }
+    let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
+    return base64url(Data(SHA256.hash(data: key.publicKey.x963Representation)))
+  }
+
+  public func destroyApproval(_ ref: KeyRef) throws {
+    for part in [Part.approval, .faces] { try item(part, ref).delete() }
+  }
+
   private func approvalSigner(_ ref: KeyRef) throws -> (any ApprovalSigner)? {
-    // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
-    // owner has read a whole sheet.
-    guard let sealed = try item(.approval, ref).read(),
-      try item(.faces, ref).read() == Self.enrolledState()
+    guard try approvalState(ref) == .usable, let sealed = try item(.approval, ref).read()
     else { return nil }
     let access = try accessControl(
       kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
-    return EnclaveApprovalSigner(key: key, access: access)
+    return EnclaveApprovalSigner(key: key, access: access, prompt: prompt)
   }
 
   // The extension opens a push in its own process, where a key of the Enclave that this app made may not work. So this
@@ -166,6 +206,7 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
   let key: SecureEnclave.P256.Signing.PrivateKey
   // Immutable after it was made; Core Foundation does not say so to the compiler.
   let access: SecAccessControl
+  let prompt: @Sendable (String) -> String
   var publicKey: String { base64url(key.publicKey.x963Representation) }
   var keyId: String { base64url(Data(SHA256.hash(data: key.publicKey.x963Representation))) }
 
@@ -176,7 +217,7 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
     context.localizedFallbackTitle = ""
     do {
       _ = try await context.evaluateAccessControl(
-        access, operation: .useKeySign, localizedReason: reason)
+        access, operation: .useKeySign, localizedReason: prompt(reason))
       let open = try SecureEnclave.P256.Signing.PrivateKey(
         dataRepresentation: key.dataRepresentation, authenticationContext: context)
       return try texts.map {
@@ -185,7 +226,10 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
     } catch let error as LAError {
       switch error.code {
       case .userCancel, .appCancel, .systemCancel: throw KeyVaultError.cancelled
-      case .biometryNotEnrolled, .biometryNotAvailable: throw KeyVaultError.noBiometry
+      case .biometryNotEnrolled: throw KeyVaultError.approvalKeyDead
+      case .biometryNotAvailable, .biometryLockout: throw KeyVaultError.sensorResting
+      // A keyboard with the sensor is not paired with this Mac, or is off. An iPhone has no name for either.
+      case _ where [-12, -13].contains(error.code.rawValue): throw KeyVaultError.sensorResting
       default: throw error
       }
     }

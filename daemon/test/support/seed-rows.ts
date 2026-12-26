@@ -39,10 +39,15 @@ export function seedWork(store: OpenedStore, thread: string): void {
     accountRow(ACCOUNT.telegram, 'telegram', {}, { state: 'needs_sign_in' }),
     accountRow(ACCOUNT.going, 'mcp', {}, { state: 'removing' }),
   ]);
-  insert(store, 'cursors', [{ account_id: ACCOUNT.mail, stream: 'inbox', position: '77', created_at: 0 }]);
+  insert(store, 'cursors', [
+    { account_id: ACCOUNT.mail, stream: 'inbox', position: '77', created_at: 0 },
+    // What an automation has kept for its next look is its own.
+    { account_id: 'aut:primary/morning', stream: 'state', position: '{"last":7}', created_at: 0 },
+  ]);
   insert(store, 'breakers', [{ provider: 'fake', state: 'open', until: now, reason: 'full', created_at: 0 }]);
   const automation = {
     ...{ bot: 'primary', file_sha: 'x', version: 2, approved_version: 2, approved_digest: 'd', enabled: 1 },
+    ...{ space: 'personal', per_run_micro: 0, per_day_micro: 0 },
     ...{ priority: 'normal', provenance: 'user', unread_count: 0, failure_count: 0, budget_hits: 0 },
   };
   insert(store, 'automations', [

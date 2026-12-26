@@ -55,13 +55,16 @@ function ruleOf(sameTarget: boolean, sameThing: boolean, done: boolean): Duplica
   return sameThing ? 'dup.unresolved' : 'dup.other_text';
 }
 
-/** Whether this text would reach the fifth person within a day. Counted from what was sent, never from a counter. */
-export function reachesTooMany(
+/** Whether this text would reach the fifth person within a day. */
+export const reachesTooMany = (...of: Parameters<typeof peopleReached>): boolean =>
+  peopleReached(...of) >= SAME_TEXT_PEOPLE;
+/** How many people this text would have reached within a day. Counted from what was sent, never from a counter. */
+export function peopleReached(
   r: Reader,
   s: SendId,
   mine: readonly { account: string; handle: string }[],
   now: number,
-): boolean {
+): number {
   const rows = r
     .prepare(
       `SELECT target, target_key, facts FROM actions
@@ -79,5 +82,5 @@ export function reachesTooMany(
     if (reached.length === 0) people.add(String(row['target_key']));
     for (const p of reached) people.add(JSON.stringify([p.account, p.handle]));
   }
-  return people.size >= SAME_TEXT_PEOPLE;
+  return people.size;
 }

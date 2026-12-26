@@ -129,26 +129,23 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
   const rows = q.shown.map(
     (f) => `[${f.id}] ${f.kind} | ${f.subject} | ${shownKey(f.predicate)} | ${f.value}`,
   );
-  const body = [
+  const whole = [
     ...(q.previous.trim() === '' ? [] : [marked('assistant_said', q.previous.slice(-PREVIOUS))]),
     ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
     `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('owner_said', q.words),
   ].join('\n\n');
+  const { text: body } = p.redactor().redact(whole, 'provider', { thread: q.threadId });
   const stop = new AbortController();
   const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
   let said = '';
   try {
     const answer = p.client().stream(
       {
-        ...{ chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT, cacheTtl: 'long', attempts: gate },
+        ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT },
+        ...{ cacheTtl: 'long', attempts: gate },
         system: [{ text: SYSTEM, cacheMark: true }],
-        messages: [
-          {
-            role: 'user',
-            content: [{ type: 'text', text: p.redactor().redact(body, 'provider').text }],
-          },
-        ],
+        messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
         output: OUTPUT,
       },
       AbortSignal.any([signal, stop.signal]),

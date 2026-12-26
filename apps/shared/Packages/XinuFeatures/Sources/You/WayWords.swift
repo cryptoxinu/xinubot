@@ -20,6 +20,17 @@ struct WayWords {
     self.init(way: workspace.connection.way, isLive: workspace.link.isLive, choice: view.choice)
   }
 
+  /// How far a relay of one's own is: the title of its page, and the row of this device. It can only be tried from here
+  /// once the Mac is on it, for the Mac says whom it lets in.
+  static func trial(isOn: Bool, leads: Bool?) -> (title: String, device: String) {
+    guard isOn else { return ("Waiting for your Mac", "It is tried once your Mac is there") }
+    return switch leads {
+    case nil: ("Being tried", "Trying it")
+    case true?: ("Both ends have used it", "It gets through")
+    case false?: ("Being tried", "It does not get through")
+    }
+  }
+
   /// The way in use now. A line that is open and brings no answer is none.
   var title: String {
     guard isLive else { return "Not connected" }

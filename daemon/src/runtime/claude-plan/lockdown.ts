@@ -53,22 +53,40 @@ export const FORBIDDEN_ENV = [
 /** Variables worth carrying into the clean child env. Nothing else is passed through. */
 const CARRY_ENV = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'TERM'] as const;
 
-export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
-  if (spec.systemPrompt.length === 0) {
-    throw new XinuError('invalid_argument', 'the claude-plan prefix is empty');
-  }
+/**
+ * The environment of the vendor's program for one sign-in, whether it talks or signs somebody in: the program finds a
+ * login again only where it was made with the same settings.
+ */
+export function programEnv(
+  baseEnv: Readonly<Record<string, string | undefined>>,
+  loginDir: string,
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const k of CARRY_ENV) {
-    const v = o.baseEnv[k];
+    const v = baseEnv[k];
     if (typeof v === 'string') env[k] = v;
   }
   // Explicit, documented settings only. The login lives in this profile's own folder; the owner's ~/.claude is never read.
-  env['CLAUDE_CONFIG_DIR'] = spec.loginDir;
+  env['CLAUDE_CONFIG_DIR'] = loginDir;
   // Identify honestly in the user-agent; never a rewrite that imitates another product (D07, R-147).
   env['CLAUDE_AGENT_SDK_CLIENT_APP'] = 'xinu-bot';
   env['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'] = '1';
   env['DISABLE_AUTOUPDATER'] = '1';
   env['DISABLE_TELEMETRY'] = '1';
+  for (const k of FORBIDDEN_ENV) {
+    if (baseEnv[k] !== undefined) {
+      // The caller handed us a dirty base env; refuse rather than silently draw from a key.
+      throw new XinuError('invalid_argument', `the child environment must not carry ${k}`);
+    }
+  }
+  return env;
+}
+
+export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
+  if (spec.systemPrompt.length === 0) {
+    throw new XinuError('invalid_argument', 'the claude-plan prefix is empty');
+  }
+  const env = programEnv(o.baseEnv, spec.loginDir);
   // settingSources:[] does NOT reach auto memory or the claude.ai connectors (SDK settings docs, read 2026-12-23):
   // disable each by its own documented lever, so the child loads no owner memory file and no claude.ai MCP server.
   env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = '1';
@@ -76,12 +94,6 @@ export function lockdown(spec: PlanSpec, o: LockdownInput): TransportOptions {
   // The program reads an `@path` out of a message and expands it into a file read, past our tools and filter; this
   // documented switch turns that off, so a path the owner — or a tool's own answer — names is never opened (LN-22).
   env['CLAUDE_CODE_DISABLE_ATTACHMENTS'] = '1';
-  for (const k of FORBIDDEN_ENV) {
-    if (o.baseEnv[k] !== undefined) {
-      // The caller handed us a dirty base env; refuse rather than silently draw from a key.
-      throw new XinuError('invalid_argument', `the child environment must not carry ${k}`);
-    }
-  }
   return {
     model: spec.model,
     systemPrompt: spec.systemPrompt,

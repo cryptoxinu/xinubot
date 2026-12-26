@@ -39,6 +39,8 @@ export const GUARDED_PATHS: Readonly<Record<string, readonly string[]>> = {
     'xinu bot.app',
     'library/containers/dev.example.xinubot',
     'library/group containers/group.dev.example.xinubot',
+    // Where the command line keeps the key of its device.
+    ...['library/application support/xinubotcli', '.config/xinubot-cli'],
   ],
   sensitive_path: [
     ...['.ssh', '.gnupg', '.aws', '.azure', '.kube', '.config/gcloud', '.config/op', '.docker/config.json'],

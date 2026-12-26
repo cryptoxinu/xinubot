@@ -23,13 +23,18 @@ for await (const part of process.stdin) parts.push(part);
 const status = JSON.parse(Buffer.concat(parts).toString('utf8'));
 // This folder may be linked to one project only, and nothing else of the owner may be in it.
 const services = (status.services?.edges ?? []).map((e) => e.node);
-if (status.name !== 'xinu-relay' || services.length !== 1 || services[0].name !== 'relay') {
-  console.error('not the project xinu-relay with its one service relay: nothing was changed');
+const places = (status.environments?.edges ?? []).map((e) => e.node);
+// Nor may there be a second environment: which of them the limits are of would be a matter of their order.
+const isOurs = status.name === 'xinu-relay' && services.length === 1 && services[0].name === 'relay';
+if (!isOurs || places.length !== 1) {
+  console.error(
+    'not the project xinu-relay with its one service relay in one environment: nothing was changed',
+  );
   process.exit(1);
 }
 
 if (process.argv[2] === '--check') {
-  const place = status.environments?.edges?.[0]?.node.serviceInstances?.edges?.[0]?.node;
+  const place = places[0].serviceInstances?.edges?.[0]?.node;
   const { status: state, meta } = place?.latestDeployment ?? {};
   const used = meta?.serviceManifest?.deploy ?? {};
   const wrong = Object.keys(DEPLOY).filter((k) => JSON.stringify(used[k]) !== JSON.stringify(DEPLOY[k]));

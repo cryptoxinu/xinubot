@@ -203,15 +203,23 @@ export class TokenAddress {
 export const scopesIn = (t: Tokens | undefined): string[] | null =>
   t?.scope === undefined ? null : t.scope.split(/[\s,]+/).filter(Boolean);
 
+/** Where an issuer may say how people sign in: by RFC 8414, and by OpenID in both ways of writing a tenant. */
+export function issuerPlaces(issuer: string): string[] {
+  const { origin, pathname } = new URL(issuer);
+  const path = pathname.replace(/\/$/, '');
+  return [
+    `${origin}/.well-known/oauth-authorization-server${path}`,
+    `${origin}/.well-known/openid-configuration${path}`,
+    ...(path === '' ? [] : [`${origin}${path}/.well-known/openid-configuration`]),
+  ];
+}
 /** Addresses from the metadata of an issuer that was pinned before (RFC 8414). Another issuer in them is refused. */
 export async function discover(
   ask: AskService,
   issuer: string,
 ): Promise<{ authorize: string; token: string; register?: string }> {
-  const at = new URL(issuer);
-  const path = at.pathname.replace(/\/$/, '');
-  for (const name of ['oauth-authorization-server', 'openid-configuration']) {
-    const { status, body } = await ask({ url: `${at.origin}/.well-known/${name}${path}` });
+  for (const url of issuerPlaces(issuer)) {
+    const { status, body } = await ask({ url });
     if (status >= 500) throw new ConnectionError('server_unreachable');
     if (status !== 200 || !isObject(body)) continue;
     if (body['issuer'] !== issuer) throw new ConnectionError('issuer_changed');

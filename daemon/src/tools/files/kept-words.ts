@@ -20,6 +20,8 @@ export interface Row {
   putAside: string | null;
   /** Of what went to the Trash: the size of the copy that is kept. */
   bytes: number;
+  /** Of a move and of the Trash: which thing it is, as `thingAt` says it. Null: a row from before that was kept. */
+  thingId: string | null;
   temporary: string | null;
   oldBlob: string | null;
   newDigest: string;

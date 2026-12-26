@@ -18,7 +18,7 @@ const CHECKS: Partial<Record<CardKind, Check | null>> = {
   trip: validators.validateTripCard,
   digest: validators.validateDigestCard,
   ...{ draft: null, approval: null, challenge: null, sign_in: null },
-  ...{ proposal: null, grant_renewal: null, notice: null },
+  ...{ proposal: null, grant_renewal: null, notice: null, mandate: null, reminder: null },
 };
 const later = new Registry<CardKind, Check>('card of a bot');
 

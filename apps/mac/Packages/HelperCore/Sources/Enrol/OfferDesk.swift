@@ -3,7 +3,8 @@ import XinuProtocol
 import XinuSigning
 
 public enum OfferAnswer: Sendable, Equatable {
-  case confirmed(hostTag: String)
+  /// What the daemon says to a new device over the link, with the tag by which the app knows this host.
+  case confirmed(PairStatus)
   case refused
 }
 
@@ -19,11 +20,12 @@ public actor OfferDesk {
   private let prompts: any OwnerPrompts
   private let clock: any HostClock
   private let isLocked: @Sendable () -> Bool
+  private let place: @Sendable () throws -> LinkPlace?
   /// The offer that is being asked about, and its device.
   private struct Asking {
     let signPub: String
     let daemon: any DaemonCalling
-    let answer: Task<String?, Never>
+    let answer: Task<PairStatus?, Never>
     /// The daemon's name for it, once it has one.
     var pairingId: PairingId?
     /// What the daemon ended before it had answered with that name.
@@ -35,20 +37,23 @@ public actor OfferDesk {
 
   public init(
     state: StateBox, secrets: Secrets, prompts: any OwnerPrompts, clock: any HostClock,
-    isLocked: @escaping @Sendable () -> Bool
+    isLocked: @escaping @Sendable () -> Bool, place: @escaping @Sendable () throws -> LinkPlace?
   ) {
     self.state = state
     self.secrets = secrets
     self.prompts = prompts
     self.clock = clock
     self.isLocked = isLocked
+    self.place = place
   }
 
   /// The caller has proved that it is the chat app. Every refusal looks the same to it. One window at a time, but a
-  /// newer offer of the same app takes the place of its older one, whose window closes.
-  public func take(_ offer: PairingOffer, secret: Data, daemon: any DaemonCalling) async
-    -> OfferAnswer
-  {
+  /// newer offer of the same app takes the place of its older one, whose window closes. `tell` gives the app what it
+  /// needs for the six digits on its own side, once a window opens here.
+  public func take(
+    _ offer: PairingOffer, secret: Data, daemon: any DaemonCalling,
+    tell: @escaping @Sendable (PairingOpened) -> Void = { _ in }
+  ) async -> OfferAnswer {
     guard isGood(offer, secret) else { return .refused }
     if let before = asking {
       guard before.signPub == offer.signPub else { return .refused }
@@ -58,15 +63,23 @@ public actor OfferDesk {
       guard !Task.isCancelled, asking == nil, isGood(offer, secret) else { return .refused }
     }
     seen[offer.offerId] = offer.expiresAt
-    let answer = Task { await opened(offer, secret, daemon) }
+    let answer = Task { await opened(offer, secret, daemon, tell) }
     asking = Asking(signPub: offer.signPub, daemon: daemon, answer: answer)
     // Whoever asked may stop waiting, as when the chat app goes away.
-    let tag = await withTaskCancellationHandler {
+    let status = await withTaskCancellationHandler {
       await answer.value
     } onCancel: {
       answer.cancel()
     }
-    return tag.map { .confirmed(hostTag: $0) } ?? .refused
+    return status.map(OfferAnswer.confirmed) ?? .refused
+  }
+
+  /// What the owner said in the app. The daemon believes the signature of the offered key and nothing that is said here.
+  public func answered(_ answer: SignedPairing) async {
+    guard let daemon = asking?.daemon else { return }
+    // One that does not count changes nothing: the question ends with its time.
+    let _: Done? = try? await daemon.call(
+      .daemonPairingAnswer, PairingAnswerParams(answer: answer))
   }
 
   /// The channel to this daemon has ended, and the question with it.
@@ -86,17 +99,19 @@ public actor OfferDesk {
     _ = await asking.answer.value
   }
 
-  private func opened(_ offer: PairingOffer, _ secret: Data, _ daemon: any DaemonCalling) async
-    -> String?
-  {
+  private func opened(
+    _ offer: PairingOffer, _ secret: Data, _ daemon: any DaemonCalling,
+    _ tell: @Sendable (PairingOpened) -> Void
+  ) async -> PairStatus? {
     defer { asking = nil }
-    guard
+    // Without a place on the link the app could never call here.
+    guard let link = try? place(),
       let opened: PairingOpened = try? await daemon.call(
         .daemonPairingOffer, PairingOfferParams(offer: offer))
     else { return nil }
     if asking?.ended.contains(opened.pairingId) == true { return nil }
     asking?.pairingId = opened.pairingId
-    return await agree(offer, secret, opened, daemon)
+    return await agree(offer, secret, opened, link, daemon, tell)
   }
 
   private func isGood(_ offer: PairingOffer, _ secret: Data) -> Bool {
@@ -116,8 +131,9 @@ public actor OfferDesk {
   }
 
   private func agree(
-    _ offer: PairingOffer, _ secret: Data, _ opened: PairingOpened, _ daemon: any DaemonCalling
-  ) async -> String? {
+    _ offer: PairingOffer, _ secret: Data, _ opened: PairingOpened, _ link: LinkPlace,
+    _ daemon: any DaemonCalling, _ tell: @Sendable (PairingOpened) -> Void
+  ) async -> PairStatus? {
     var saidYes = false
     do {
       let own = base64url(try secrets.identity().publicKey.x963Representation)
@@ -130,6 +146,7 @@ public actor OfferDesk {
         name: shownName(offer.name), digits: digits,
         until: Date(timeIntervalSince1970: Double(until) / 1000))
       let left = Double(until - clock.millis()) / 1000
+      tell(opened)
       let (prompts, state, isLocked) = (prompts, state, isLocked)
       guard try await within(seconds: left, clock, { try await prompts.confirm(question) }),
         !isLocked(), clock.millis() < until, !Task.isCancelled
@@ -146,7 +163,10 @@ public actor OfferDesk {
         state.devices[opened.deviceId] = .init(
           name: offer.name, kind: "mac", signPub: offer.signPub, enrolment: known?.enrolment)
         state.epoch = state.epoch ?? first
-        return tag
+        return state.epoch.map {
+          PairStatus(
+            deviceId: opened.deviceId, epoch: $0, daemonPub: own, hostTag: tag, link: link)
+        }
       }
     } catch {
       // Without the tag it means that the owner declined, whatever the reason was. After a yes only a cancel ends it.

@@ -8,6 +8,7 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   private let middle: Middle
   private let trailing: Trailing
   private let isOverPicture: Bool
+  @Environment(\.headerLead) private var lead
   @Environment(\.dynamicTypeSize) private var textSize
 
   /// Large words that pass below the glass cannot be told from its own, so then it stands on the page. Over a picture
@@ -27,7 +28,7 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   public var body: some View {
     // Closer than the container's own distance the shapes would flow into each other at rest.
     GlassEffectContainer(spacing: Space.xs) {
-      HStack(spacing: Space.s) {
+      HStack(spacing: Compat.isPhone ? Space.s : Space.tight) {
         // What stands alone in the glass gets the frame of the whole bar for VoiceOver, and can keep it when others come.
         // So each part has a frame of its own there.
         leading.accessibilityElement(children: .contain)
@@ -38,11 +39,17 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
     }
     // The name grows downwards while its bot works, and the page below stays where it is.
     .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
-    .padding(.horizontal, Space.l).padding(.top, Size.headerTop)
+    .padding(.leading, lead).padding(.horizontal, Compat.isPhone ? Space.l : Space.m)
+    .padding(.top, Compat.isPhone ? Size.headerTop : Size.Mac.headerTop)
     .background {
       if textSize.isAccessibilitySize, !isOverPicture { Tint.canvas.ignoresSafeArea(edges: .top) }
     }
   }
+}
+
+extension EnvironmentValues {
+  /// How much of the header at its left belongs to buttons that the window draws over it.
+  @Entry public var headerLead: CGFloat = 0
 }
 
 /// The bot of a chat, or a page that it made: its face, and its name or the title of the page. While it works, the pill
@@ -74,23 +81,30 @@ public struct NamePill: View {
     let isLargest = textSize.isAccessibilitySize
     let height = isLargest ? Size.headerLargest : isLive ? Size.headerLive : Size.header
     Button(action: action) {
-      HStack(spacing: Space.s) {
-        Avatar(
-          bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
-          isHead: true)
-        VStack(alignment: .leading, spacing: 0) {
-          Text(verbatim: title ?? bot.name)
-            .font(isLive ? Letters.second.medium : Letters.message.medium)
-            .foregroundStyle(Tint.ink).nameLines()
-          if let line, !isLargest {
-            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2).lineLimit(1)
-              .transition(.opacity)
+      Group {
+        if Compat.isPhone {
+          HStack(spacing: Space.s) {
+            Avatar(
+              bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
+              isHead: true)
+            VStack(alignment: .leading, spacing: 0) {
+              Text(verbatim: title ?? bot.name)
+                .font(isLive ? Letters.second.medium : Letters.message.medium)
+                .foregroundStyle(Tint.ink).nameLines()
+              if let line, !isLargest {
+                Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2).lineLimit(1)
+                  .transition(.opacity)
+              }
+            }
           }
+          .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+          .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
+          .frame(minHeight: height)
+        } else {
+          beside
         }
       }
-      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
-      .frame(minHeight: height)
+      .lineLimit(1)
       .contentShape(.capsule)
       .floating(.pill)
     }
@@ -103,6 +117,31 @@ public struct NamePill: View {
     )
     .accessibilityHint("Opens its page")
     .accessibilityIdentifier(id)
+  }
+
+  /// On the Mac the task stands beside the name, and the pill keeps its height.
+  private var beside: some View {
+    ViewThatFits(in: .horizontal) {
+      if let line {
+        HStack(spacing: Space.paragraph) {
+          named
+          Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
+            .frame(idealWidth: Size.Mac.step, alignment: .leading)
+        }
+        .transition(.opacity)
+      }
+      named
+    }
+    .padding(.leading, Space.tight).padding(.trailing, Space.m)
+    .frame(height: Size.header)
+  }
+
+  private var named: some View {
+    HStack(spacing: Space.paragraph) {
+      Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
+      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink)
+    }
+    .layoutPriority(1)
   }
 }
 
@@ -127,16 +166,20 @@ public struct TitlePill: View {
 
   public var body: some View {
     HStack(spacing: Space.s) {
-      if let bot { Avatar(bot, size: Size.Avatar.header, isHead: true) }
-      title.font(Letters.message.medium).foregroundStyle(Tint.ink).nameLines()
+      if let bot {
+        Avatar(
+          bot, size: Compat.isPhone ? Size.Avatar.header : Size.Avatar.macHeader, isHead: true)
+      }
+      title.font(Compat.isPhone ? Letters.message.medium : Letters.row)
+        .foregroundStyle(Tint.ink).nameLines()
       if let note {
         Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
           .lineLimit(1).fixedSize()
       }
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-    .padding(.leading, bot == nil ? Corner.menu : Space.s)
-    .padding(.trailing, bot == nil ? Corner.menu : Space.l)
+    .padding(.leading, bot == nil ? side : Space.s)
+    .padding(.trailing, bot == nil ? side : Compat.isPhone ? Space.l : Space.card)
     .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
     .floating(.pill)
     .accessibilityElement(children: .ignore)
@@ -148,6 +191,10 @@ public struct TitlePill: View {
         ?? title
     )
     .accessibilityAddTraits(.isHeader)
+  }
+
+  private var side: CGFloat {
+    Compat.isPhone ? Corner.menu : Space.card
   }
 }
 
@@ -205,6 +252,7 @@ public struct Hero: View {
       Avatar(bot, state: state, size: size)
       HeroWords(title: title, line: line).padding(.top, Space.card)
     }
+    .frame(maxWidth: Compat.isPhone ? .infinity : Size.Mac.hero)
     .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
   }
 }
@@ -222,8 +270,8 @@ public struct FirstBots: View {
     }
   }
 
-  private static let side: CGFloat = 64
-  private static let middle: CGFloat = 88
+  private static var side: CGFloat { Compat.grown(64) }
+  private static var middle: CGFloat { Compat.grown(88) }
 
   private static func look(_ shape: AvatarShape) -> BotFace {
     BotFace(slug: "first", name: "", shape: shape, colour: .tomato)
@@ -260,34 +308,52 @@ public struct FlowFade: View {
     .frame(height: Self.height).allowsHitTesting(false).accessibilityHidden(true)
   }
 
-  private static let height: CGFloat = 132
+  private static var height: CGFloat { Compat.grown(132) }
 }
 
 /// "3 need you", with the bots that do.
 public struct NeedPill: View {
   private let count: Int
   private let bots: [BotFace]
+  private let isShort: Bool
   private let id: String
   private let action: () -> Void
 
-  public init(count: Int, bots: [BotFace], id: String, action: @escaping () -> Void) {
+  /// `isShort` leaves the number alone, for a sidebar whose foot has no room for the words.
+  public init(
+    count: Int, bots: [BotFace], isShort: Bool = false, id: String, action: @escaping () -> Void
+  ) {
     self.count = count
     self.bots = bots
+    self.isShort = isShort
     self.id = id
     self.action = action
   }
 
   public var body: some View {
     Button(action: action) {
-      HStack(spacing: Space.ten) {
-        AvatarStack(bots: bots, size: Size.Avatar.inbox)
-        Text(count == 1 ? "1 needs you" : "\(count) need you").font(Letters.message.medium)
-        Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
+      let words: LocalizedStringKey = count == 1 ? "1 needs you" : "\(count) need you"
+      Group {
+        if Compat.isPhone {
+          HStack(spacing: Space.ten) {
+            AvatarStack(bots: bots, size: Size.Avatar.inbox)
+            Text(words).font(Letters.message.medium)
+            Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
+          }
+          .padding(.leading, Space.ten).padding(.trailing, Corner.menu)
+          .frame(minHeight: Size.needPill)
+        } else {
+          HStack(spacing: Space.s) {
+            AvatarStack(bots: Array(bots.prefix(1)), size: Size.Avatar.inline)
+            Group { if isShort { Text(count, format: .number) } else { Text(words) } }
+              .font(Letters.detail.medium).accessibilityLabel(words)
+          }
+          .padding(.leading, Corner.tileSmall).padding(.trailing, Space.m)
+          .frame(minHeight: Size.Mac.needPill)
+        }
       }
       .foregroundStyle(Tint.onInk)
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.leading, Space.ten).padding(.trailing, Corner.menu)
-      .frame(minHeight: Size.needPill)
       .background(Tint.ink, in: .capsule)
     }
     .buttonStyle(RowStyle()).accessibilityIdentifier(id)
@@ -316,21 +382,33 @@ public struct AvatarStack: View {
   private static let overlap: CGFloat = 10 / 32
 }
 
-/// Where the owner looks for something, in the place of the header.
+/// Where the owner looks for something, in the place of the header or on a page.
 public struct SearchField: View {
+  public enum Place: Sendable { case header, page }
+
   @Binding private var text: String
   private let isTyping: FocusState<Bool>.Binding
+  private let place: Place
   private let id: String
 
   public init(
-    text: Binding<String>, isTyping: FocusState<Bool>.Binding, id: String = "roster.search.text"
+    text: Binding<String>, isTyping: FocusState<Bool>.Binding, in place: Place = .header,
+    id: String = "roster.search.text"
   ) {
     _text = text
-    self.isTyping = isTyping
-    self.id = id
+    (self.isTyping, self.place, self.id) = (isTyping, place, id)
   }
 
   public var body: some View {
+    switch place {
+    case .header: field.frame(minHeight: Size.header).floating(.field)
+    case .page:
+      field.frame(minHeight: Size.field)
+        .background(Tint.fillSoft, in: .rect(cornerRadius: Size.field / 2))
+    }
+  }
+
+  private var field: some View {
     HStack(spacing: Space.s) {
       Image(systemName: "magnifyingglass").font(Letters.fieldSymbol).foregroundStyle(Tint.text2)
         .accessibilityHidden(true)
@@ -339,8 +417,6 @@ public struct SearchField: View {
         .accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-    .padding(.horizontal, Space.card)
-    .frame(maxWidth: .infinity, minHeight: Size.header)
-    .floating(.field)
+    .padding(.horizontal, Space.card).frame(maxWidth: .infinity)
   }
 }

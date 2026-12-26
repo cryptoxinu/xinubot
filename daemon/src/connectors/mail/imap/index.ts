@@ -1,0 +1,541 @@
+import { ConnectionError } from '../../../connections/oauth.ts';
+import type { Credentials } from '../../../connections/types.ts';
+import { XinuError } from '../../../errors.ts';
+import { domainOf, parseHandle } from '../../shared/handles.ts';
+import { nameless, wordsOf } from '../gmail.ts';
+import {
+  HEAD_LINES,
+  type HeaderLine,
+  decodedAs,
+  decodedWords,
+  isAutomatic,
+  lineOf,
+  peopleIn,
+  subjectOf,
+  valuesOf,
+} from '../headers.ts';
+import type {
+  Body,
+  Changes,
+  Head,
+  MailAttachment,
+  MailBackend,
+  MailQuery,
+  Profile,
+  Whole,
+} from '../types.ts';
+import { type Part, linesOf, partsOf, sizeOf, unpacked } from './parts.ts';
+import { type Box, type Fetched, ImapNo, type Opened, Session, type SessionParts } from './session.ts';
+import type { Arg } from './wire.ts';
+
+// Any mailbox with a server of IMAP, iCloud first. The server gives neither ids that last nor threads, so both are made
+// here: an id is the mailbox, its number and that of the mail, and a thread is known by its first mail.
+
+const DAY = 24 * 60 * 60_000;
+/** Mailboxes that are looked through for one question. */
+const MOST_BOXES = 30;
+const PIECE = 200;
+const MOST_CHANGES = 2000;
+/** Of the text of one mail, as it is sent. */
+const MOST_TEXT = 3 * 1024 * 1024;
+const SNIPPET = 300;
+const SNIPPET_BYTES = 2048;
+/** Looked at for one with a file, which no server can be asked for. */
+const LOOKED_AT = 300;
+const AGAIN_MS = [1000, 3000];
+
+/** Where the mail of an address lies, for services whose address says it. All of them want a password for one program. */
+const SERVERS: Readonly<Record<string, string>> = {
+  ...{ 'icloud.com': 'imap.mail.me.com', 'me.com': 'imap.mail.me.com', 'mac.com': 'imap.mail.me.com' },
+  ...{ 'fastmail.com': 'imap.fastmail.com', 'fastmail.fm': 'imap.fastmail.com' },
+  ...{ 'yahoo.com': 'imap.mail.yahoo.com', 'aol.com': 'imap.aol.com' },
+  ...{ 'gmx.net': 'imap.gmx.net', 'gmx.de': 'imap.gmx.net', 'web.de': 'imap.web.de' },
+};
+const ICLOUD = 'imap.mail.me.com';
+
+/** What the owner has entered, in the form in which it is used. */
+export interface Entered {
+  address: string;
+  host: string;
+  password: string;
+}
+export function enteredIn(c: Pick<Credentials, 'entry'>): Entered {
+  const address = parseHandle('email', c.entry('address') ?? '')?.value;
+  const password = (c.entry('password') ?? '').trim();
+  // Nothing of it was refused by anybody: it is not whole yet.
+  if (address === undefined || password === '') throw new ConnectionError('key_missing');
+  const given = (c.entry('server') ?? '').trim().toLowerCase().replace(/\.$/, '');
+  const host = given === '' ? SERVERS[domainOf(address)] : given;
+  // What was typed stays, and the owner adds the server to it.
+  if (host === undefined || !/^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(host))
+    throw new ConnectionError('key_missing');
+  return { address, host, password };
+}
+/** Apple takes the name before the @ and, where that does not work, the whole address. */
+const namesFor = ({ address, host }: Entered): string[] =>
+  host === ICLOUD && SERVERS[domainOf(address)] === ICLOUD
+    ? [address.slice(0, address.lastIndexOf('@')), address]
+    : [address];
+
+type Role = 'inbox' | 'sent' | 'drafts' | 'bin' | 'spam' | 'all' | 'other';
+const MARKS: Readonly<Record<string, Role>> = {
+  ...{ '\\inbox': 'inbox', '\\sent': 'sent', '\\drafts': 'drafts' },
+  ...{ '\\trash': 'bin', '\\junk': 'spam', '\\all': 'all' },
+};
+/** For a server that marks none of them. */
+const NAMES: readonly [RegExp, Role][] = [
+  [/^inbox$/i, 'inbox'],
+  [
+    /^(?:sent(?: (?:messages|items|mail))?|gesendet(?:e (?:objekte|elemente))?|envoy[ée]s|enviados|inviata)$/i,
+    'sent',
+  ],
+  [/^(?:drafts?|entw[üu]rfe|brouillons|borradores|bozze)$/i, 'drafts'],
+  [
+    /^(?:trash|bin|deleted (?:messages|items)|papierkorb|gel[öo]schte (?:objekte|elemente)|corbeille|papelera|cestino)$/i,
+    'bin',
+  ],
+  [/^(?:junk(?: e-?mail)?|spam|bulk(?: mail)?|spamverdacht)$/i, 'spam'],
+];
+type Placed = Box & { role: Role };
+function placed(all: readonly Box[]): Placed[] {
+  const marked = all.map((b) => ({ ...b, role: b.marks.map((m) => MARKS[m]).find((r) => r !== undefined) }));
+  const taken = new Set(marked.map((b) => b.role));
+  return marked.map((b) => {
+    const last = b.name.split(/[/.\\]/).at(-1) ?? '';
+    const [, role = 'other'] = NAMES.find(([name, r]) => !taken.has(r) && name.test(last)) ?? [];
+    return { ...b, role: b.role ?? role };
+  });
+}
+const isRead = (b: Placed): boolean => ['inbox', 'sent', 'other'].includes(b.role);
+const ORDER: Partial<Record<Role, number>> = { inbox: 0, sent: 1 };
+/** Those in which a mail is looked for: the inbox and what was sent first. */
+const readBoxes = (all: readonly Placed[]): Placed[] =>
+  all
+    .filter(isRead)
+    .sort((a, b) => (ORDER[a.role] ?? 2) - (ORDER[b.role] ?? 2))
+    .slice(0, MOST_BOXES);
+
+// -- Ids
+
+interface Place {
+  raw: string;
+  validity: string;
+  uid: number;
+}
+const to64 = (s: string): string => Buffer.from(s).toString('base64url');
+const from64 = (s: string): string => Buffer.from(s, 'base64url').toString();
+const idOf = (p: Place): string => `${to64(p.raw)}.${p.validity}.${p.uid}`;
+const noMail = (): XinuError => new XinuError('not_found', 'there is no such mail in this account');
+function placeIn(id: string): Place {
+  const [, raw, validity, uid] = /^([\w-]{1,400})\.(\d{1,20})\.([1-9]\d{0,9})$/.exec(id) ?? [];
+  if (raw === undefined || validity === undefined || uid === undefined) throw noMail();
+  return { raw: from64(raw), validity, uid: Number(uid) };
+}
+/** What a mail program writes between two brackets, and nothing that could be read as more than that. */
+const MESSAGE_ID = /<([^<>\s"\\\p{Cc}]{1,250})>/gu;
+const idsIn = (lines: readonly HeaderLine[], name: string): string[] =>
+  valuesOf(lines, name).flatMap((v) => [...v.matchAll(MESSAGE_ID)].map((m) => m[1] ?? ''));
+/** A thread is called by its first mail: the first of `References`, or the one that is answered, or the mail itself. */
+function threadIdOf(lines: readonly HeaderLine[], id: string): string {
+  const root =
+    idsIn(lines, 'references')[0] ?? idsIn(lines, 'in-reply-to')[0] ?? idsIn(lines, 'message-id')[0];
+  return root === undefined ? `m.${id}` : `r.${to64(root)}`;
+}
+
+// -- Questions
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dayText = (at: number): string => {
+  const d = new Date(at);
+  return `${d.getUTCDate()}-${MONTHS[d.getUTCMonth()] ?? ''}-${d.getUTCFullYear()}`;
+};
+/** Servers count days in a zone of their own, so one more is asked for and the time is looked at here. */
+const sinceDay = (at: number): string => dayText(at - DAY);
+/** Two that differ in the line of the reader alone. */
+const reader = (address: string): Arg[] => ['OR', 'TO', { text: address }, 'CC', { text: address }];
+function criteriaOf(q: MailQuery): Arg[] {
+  const day = (s: string): string => dayText(Date.parse(`${s}T00:00:00Z`));
+  return [
+    ...(q.text === undefined ? [] : wordsOf(q.text).flatMap((w): Arg[] => ['TEXT', { text: w }])),
+    ...(q.from === undefined ? [] : ['FROM', { text: q.from }]),
+    ...(q.to === undefined ? [] : reader(q.to)),
+    ...(q.subject === undefined ? [] : ['SUBJECT', { text: q.subject }]),
+    ...(q.after === undefined ? [] : ['SINCE', day(q.after)]),
+    ...(q.before === undefined ? [] : ['BEFORE', day(q.before)]),
+    'UNDELETED',
+  ];
+}
+
+const HEAD_FIELDS = [...new Set([...HEAD_LINES, 'Message-ID', 'References', 'In-Reply-To'])];
+const HEAD = [
+  ...['UID', 'FLAGS', 'INTERNALDATE', 'RFC822.SIZE', 'BODYSTRUCTURE'],
+  `BODY.PEEK[HEADER.FIELDS (${HEAD_FIELDS.join(' ')})]`,
+];
+const bytesIn = (f: Fetched, of: RegExp): Buffer => {
+  for (const [name, v] of f) if (of.test(name) && Buffer.isBuffer(v)) return v;
+  return Buffer.alloc(0);
+};
+const uidOf = (f: Fetched): number => Number(f.get('uid') ?? 0);
+const dateOf = (f: Fetched): number => {
+  const v = f.get('internaldate');
+  const at = Date.parse(
+    (Buffer.isBuffer(v) ? v.toString('latin1') : '').trim().replace(/^(\d+)-(\w+)-/, '$1 $2 '),
+  );
+  return Number.isNaN(at) ? 0 : at;
+};
+/** The parts that are the text of the mail itself. */
+const isText = (p: Part): boolean => p.name === '' && !p.isAttached && /^text\/(?:plain|html)$/.test(p.type);
+
+function headOf(box: Placed, validity: string, f: Fetched): Head {
+  const lines = linesOf(bytesIn(f, /^body\[header/));
+  const flags = f.get('flags');
+  const has = (flag: string): boolean =>
+    Array.isArray(flags) && flags.some((x) => typeof x === 'string' && x.toLowerCase() === flag);
+  const people = (name: string) => valuesOf(lines, name).flatMap(peopleIn);
+  const [from = null] = people('from');
+  const id = idOf({ raw: box.raw, validity, uid: uidOf(f) });
+  const [messageId] = idsIn(lines, 'message-id');
+  const date = dateOf(f);
+  const size = f.get('rfc822.size');
+  return {
+    ...{ id, threadId: threadIdOf(lines, id), date },
+    ...{ from, fromText: lineOf(decodedWords(valuesOf(lines, 'from')[0] ?? ''), 300) },
+    ...{ to: people('to'), cc: people('cc'), replyTo: people('reply-to') },
+    ...{ subject: subjectOf(valuesOf(lines, 'subject')[0] ?? ''), snippet: '' },
+    hasAttachment: partsOf(f.get('bodystructure')).some((p) => !isText(p) && p.name !== ''),
+    ...{ sent: box.role === 'sent', draft: box.role === 'drafts' || has('\\draft') },
+    ...{ away: box.role === 'bin' || box.role === 'spam' || has('\\deleted'), labels: [box.name] },
+    automatic: isAutomatic(lines, from),
+    // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
+    authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
+    ...(messageId === undefined
+      ? {}
+      : { sameAs: `${messageId} ${date} ${typeof size === 'string' ? size : ''}` }),
+  };
+}
+
+type Work<T> = (s: Session, boxes: Placed[]) => Promise<T>;
+
+export class Imap implements MailBackend {
+  readonly id = 'imap';
+  readonly #p: SessionParts;
+
+  constructor(p: SessionParts) {
+    this.#p = p;
+  }
+
+  /** One connection for one question. A line that breaks off is tried again, for nothing here changes anything. */
+  async #at<T>(c: Credentials, work: Work<T>): Promise<T> {
+    const entered = enteredIn(c);
+    for (let n = 0; ; n += 1) {
+      let s: Session | null = null;
+      try {
+        s = await Session.open(this.#p, {
+          ...{ host: entered.host, names: namesFor(entered), password: entered.password },
+          ...(c.signal === undefined ? {} : { signal: c.signal }),
+        });
+        return await work(s, placed(await s.boxes()));
+      } catch (e) {
+        const isBroken = e instanceof XinuError && (e.code === 'timeout' || e.code === 'tool_failed');
+        if (!isBroken || c.signal?.aborted === true || e instanceof ConnectionError) throw e;
+        const wait = AGAIN_MS[n];
+        if (wait === undefined) throw new ConnectionError('server_unreachable');
+        await this.#pause(wait, c.signal);
+      } finally {
+        s?.end();
+      }
+    }
+  }
+  #pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const end = (): void => {
+        timer.cancel();
+        reject(new XinuError('tool_failed', 'it was stopped'));
+      };
+      const timer = this.#p.clock.setTimer(ms, () => {
+        signal?.removeEventListener('abort', end);
+        resolve();
+      });
+      if (signal?.aborted === true) end();
+      else signal?.addEventListener('abort', end, { once: true });
+    });
+  }
+
+  /** The newest of these, in pieces, so that no line of a question gets too long. */
+  async #heads(s: Session, box: Placed, at: Opened, uids: readonly number[]): Promise<Head[]> {
+    const out: Head[] = [];
+    for (let n = 0; n < uids.length; n += PIECE)
+      for (const f of await s.fetch(uids.slice(n, n + PIECE), HEAD)) out.push(headOf(box, at.validity, f));
+    return newest(out);
+  }
+  /** The newest that match in one mailbox. One that another program has just taken away is no error. */
+  async #found(s: Session, box: Placed, criteria: readonly Arg[], limit: number): Promise<Head[]> {
+    const at = await opened(s, box);
+    if (at === null || at.count === 0) return [];
+    return this.#heads(s, box, at, (await s.search(criteria)).slice(-limit));
+  }
+
+  profile(c: Credentials): Promise<Profile> {
+    const { address } = enteredIn(c);
+    // The server knows no other address of the owner, and says none.
+    return this.#at(c, () => Promise.resolve({ address, own: [address] }));
+  }
+  search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
+    return this.#at(c, async (s, boxes) => {
+      const { label, hasAttachment } = q;
+      const wanted = label?.trim().toLowerCase();
+      const among = readBoxes(boxes).filter((b) => wanted === undefined || b.name.toLowerCase() === wanted);
+      const all: Head[] = [];
+      for (const box of among) {
+        const found = await this.#found(
+          s,
+          box,
+          criteriaOf(q),
+          hasAttachment === undefined ? limit : LOOKED_AT,
+        );
+        all.push(
+          ...found.filter(
+            (h) => !h.draft && !h.away && h.hasAttachment === (hasAttachment ?? h.hasAttachment),
+          ),
+        );
+      }
+      return this.#withSnippets(s, once(newest(all)).slice(0, limit));
+    });
+  }
+  /** The first words of each, for whoever looks through a list. */
+  async #withSnippets(s: Session, heads: readonly Head[]): Promise<Head[]> {
+    const out: Head[] = [];
+    for (const [raw, inBox] of Map.groupBy(heads, (h) => placeIn(h.id).raw)) {
+      await s.examine(raw);
+      const uids = inBox.map((h) => placeIn(h.id).uid);
+      const made = new Map((await s.fetch(uids, ['UID', 'BODYSTRUCTURE'])).map((f) => [uidOf(f), f]));
+      const first = (h: Head): Part | undefined =>
+        partsOf(made.get(placeIn(h.id).uid)?.get('bodystructure')).find(
+          (p) => isText(p) && p.type === 'text/plain',
+        );
+      for (const [section, same] of Map.groupBy(inBox, (h) => first(h)?.section)) {
+        if (section === undefined) {
+          out.push(...same);
+          continue;
+        }
+        const got = await s.fetch(
+          same.map((h) => placeIn(h.id).uid),
+          ['UID', `BODY.PEEK[${section}]<0.${SNIPPET_BYTES}>`],
+        );
+        const texts = new Map(got.map((f) => [uidOf(f), bytesIn(f, /^body\[/)]));
+        for (const h of same) {
+          const bytes = texts.get(placeIn(h.id).uid) ?? Buffer.alloc(0);
+          const p = first(h);
+          const text = decodedAs(unpacked(bytes, p?.encoding ?? ''), p?.charset);
+          out.push({ ...h, snippet: lineOf(text, SNIPPET) });
+        }
+      }
+    }
+    return newest(out);
+  }
+
+  message(c: Credentials, id: string): Promise<Whole> {
+    const place = placeIn(id);
+    return this.#at(c, (s, boxes) => this.#whole(s, boxes, place));
+  }
+  async #whole(s: Session, boxes: readonly Placed[], place: Place): Promise<Whole> {
+    const { box, f, validity } = await this.#one(s, boxes, place, HEAD);
+    const parts = partsOf(f.get('bodystructure'));
+    const texts = parts.filter(isText);
+    let cut = false;
+    const textOf = async (type: string): Promise<string | null> => {
+      const found = texts.filter((p) => p.type === type);
+      if (found.length === 0) return null;
+      const read: string[] = [];
+      for (const p of found) {
+        if (p.octets > MOST_TEXT) {
+          cut = true;
+          continue;
+        }
+        read.push(decodedAs(await dataOf(s, place.uid, p), p.charset));
+      }
+      return read.join(type === 'text/html' ? '<br>' : '\n');
+    };
+    const html = await textOf('text/html');
+    const text = html === null ? await textOf('text/plain') : null;
+    const body: Body = { html, text, cut };
+    const attachments = parts
+      .filter((p) => !texts.includes(p))
+      .map((p): MailAttachment => ({
+        ...{ id: p.section, name: p.name === '' ? nameless(p.type) : p.name },
+        ...{ mediaType: p.type, size: sizeOf(p) },
+      }));
+    return { ...headOf(box, validity, f), body, attachments };
+  }
+  /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */
+  async #one(
+    s: Session,
+    boxes: readonly Placed[],
+    place: Place,
+    what: readonly string[],
+  ): Promise<{ box: Placed; f: Fetched; validity: string }> {
+    const box = boxes.find((b) => b.raw === place.raw);
+    const at = box === undefined ? null : await opened(s, box);
+    if (box === undefined || at?.validity !== place.validity) throw noMail();
+    const f = (await s.fetch([place.uid], what)).find((x) => uidOf(x) === place.uid);
+    if (f === undefined) throw noMail();
+    return { box, f, validity: at.validity };
+  }
+  thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+    if (id.startsWith('m.')) return this.message(c, id.slice(2)).then((w) => [w]);
+    const root = /^r\.([\w-]{1,1500})$/.exec(id)?.[1];
+    if (root === undefined || `<${from64(root)}>`.replace(MESSAGE_ID, '') !== '')
+      return Promise.reject(noMail());
+    const text = from64(root);
+    const names = (name: string): Arg[] => ['HEADER', name, { text }];
+    const criteria: Arg[] = [
+      ...['OR', ...names('Message-ID'), 'OR', ...names('References'), ...names('In-Reply-To')],
+      'UNDELETED',
+    ];
+    return this.#at(c, async (s, boxes) => {
+      const all: Head[] = [];
+      for (const box of readBoxes(boxes)) all.push(...(await this.#found(s, box, criteria, LOOKED_AT)));
+      // A server finds a part of an id as well, and a mail can name this one and belong to another thread.
+      const own = once(newest(all.filter((h) => h.threadId === id && !h.draft && !h.away)));
+      if (own.length === 0) throw noMail();
+      const out: Whole[] = [];
+      for (const h of own.slice(0, limit).toReversed())
+        try {
+          out.push(await this.#whole(s, boxes, placeIn(h.id)));
+        } catch (e) {
+          if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
+        }
+      return out;
+    });
+  }
+  attachment(c: Credentials, messageId: string, id: string, maxBytes: number): Promise<Uint8Array> {
+    const place = placeIn(messageId);
+    return this.#at(c, async (s, boxes) => {
+      const { f } = await this.#one(s, boxes, place, ['UID', 'BODYSTRUCTURE']);
+      const part = partsOf(f.get('bodystructure')).find((p) => p.section === id);
+      if (part === undefined) throw new XinuError('not_found', 'this mail has no such file');
+      const tooLarge = (): XinuError => new XinuError('unsupported', 'this file is too large');
+      if (sizeOf(part) > maxBytes) throw tooLarge();
+      const data = await dataOf(s, place.uid, part);
+      if (data.length > maxBytes) throw tooLarge();
+      return data;
+    });
+  }
+
+  async *sentHeads(c: Credentials, since: number, limit: number): AsyncGenerator<Head> {
+    yield* await this.#sent(c, [], since, limit);
+  }
+  sentTo(c: Credentials, address: string, since: number, limit: number): Promise<Head[]> {
+    return this.#sent(c, reader(address), since, limit);
+  }
+  #sent(c: Credentials, criteria: readonly Arg[], since: number, limit: number): Promise<Head[]> {
+    return this.#at(c, async (s, boxes) => {
+      const box = boxes.find((b) => b.role === 'sent');
+      if (box === undefined) return [];
+      const found = await this.#found(s, box, [...criteria, 'SINCE', sinceDay(since), 'UNDELETED'], limit);
+      return found.filter((h) => h.date >= since);
+    });
+  }
+  sentCount(c: Credentials, since: number, most: number): Promise<number> {
+    return this.#at(c, async (s, boxes) => {
+      const box = boxes.find((b) => b.role === 'sent');
+      if (box === undefined || (await opened(s, box)) === null) return 0;
+      return Math.min(most, (await s.search(['SINCE', dayText(since)])).length);
+    });
+  }
+  newestFrom(c: Credentials, address: string, since: number): Promise<Head | null> {
+    return this.#at(c, async (s, boxes) => {
+      const all: Head[] = [];
+      const criteria: Arg[] = ['FROM', { text: address }, 'SINCE', sinceDay(since), 'UNDELETED'];
+      for (const box of readBoxes(boxes))
+        if (box.role !== 'sent') all.push(...(await this.#found(s, box, criteria, 5)));
+      return newest(all).find((h) => h.from?.handle.value === address && h.date >= since) ?? null;
+    });
+  }
+  newestInInbox(c: Credentials): Promise<Head | null> {
+    return this.#at(c, async (s, boxes) => {
+      const box = inboxOf(boxes);
+      const at = await s.examine(box.raw);
+      if (at.count === 0) return null;
+      const [f] = await s.fetch('*', HEAD);
+      return f === undefined ? null : headOf(box, at.validity, f);
+    });
+  }
+  /** A mail server keeps none. */
+  signature(): Promise<null> {
+    return Promise.resolve(null);
+  }
+
+  position(c: Credentials): Promise<string> {
+    return this.#at(c, async (s, boxes) => {
+      const at = await s.examine(inboxOf(boxes).raw);
+      return `${at.validity}.${at.next ?? ((await s.search(['ALL'])).at(-1) ?? 0) + 1}`;
+    });
+  }
+  changes(c: Credentials, position: string): Promise<Changes> {
+    const [, validity, from] = /^(\d{1,20})\.(\d{1,10})$/.exec(position) ?? [];
+    if (validity === undefined || from === undefined) return Promise.resolve({ lost: true });
+    return this.#at(c, async (s, boxes): Promise<Changes> => {
+      const box = inboxOf(boxes);
+      const at = await s.examine(box.raw);
+      // The server has numbered its mails anew, and the old numbers mean nothing.
+      if (at.validity !== validity) return { lost: true };
+      const first = Number(from);
+      if (at.next !== null && at.next <= first) return { lost: false, ids: [], position };
+      // `n:*` gives the last mail also when its number is smaller.
+      const uids = (await s.search(['UID', `${first}:*`])).filter((n) => n >= first);
+      if (uids.length > MOST_CHANGES) return { lost: true };
+      const next = Math.max(first, at.next ?? 0, (uids.at(-1) ?? 0) + 1);
+      const ids = uids.map((uid) => idOf({ raw: box.raw, validity, uid }));
+      return { lost: false, ids, position: `${validity}.${next}` };
+    });
+  }
+  inboxSince(c: Credentials, since: number, limit: number): Promise<{ ids: string[]; all: boolean }> {
+    return this.#at(c, async (s, boxes) => {
+      const box = inboxOf(boxes);
+      const { validity, count } = await s.examine(box.raw);
+      const uids = count === 0 ? [] : await s.search(['SINCE', sinceDay(since)]);
+      const late: number[] = [];
+      // From the newest on, and no further than to the first that is one too many.
+      for (let end = uids.length; end > 0 && late.length <= limit; end -= PIECE) {
+        const some = uids.slice(Math.max(0, end - PIECE), end);
+        const got = await s.fetch(some, ['UID', 'INTERNALDATE']);
+        late.push(
+          ...got
+            .filter((f) => dateOf(f) >= since)
+            .map(uidOf)
+            .sort((a, b) => b - a),
+        );
+      }
+      const ids = late.slice(0, limit).map((uid) => idOf({ raw: box.raw, validity, uid }));
+      return { ids, all: late.length <= limit };
+    });
+  }
+}
+
+const newest = (all: readonly Head[]): Head[] => all.toSorted((a, b) => b.date - a.date);
+/**
+ * Whoever writes to themself has the mail twice, and the one that was sent counts. A stranger can give a mail the id of one
+ * that they got, so the id alone hides nothing.
+ */
+function once(all: readonly Head[]): Head[] {
+  const keyOf = (h: Head): string =>
+    JSON.stringify([h.sameAs?.split(' ')[0] ?? h.id, h.from?.handle.value ?? null, h.subject]);
+  const sent = new Set(all.filter((h) => h.sent).map(keyOf));
+  return all.filter((h) => h.sent || !sent.has(keyOf(h)));
+}
+const inboxOf = (boxes: readonly Placed[]): Placed =>
+  boxes.find((b) => b.role === 'inbox') ?? { raw: 'INBOX', name: 'INBOX', marks: [], role: 'inbox' };
+async function opened(s: Session, box: Placed): Promise<Opened | null> {
+  try {
+    return await s.examine(box.raw);
+  } catch (e) {
+    if (e instanceof ImapNo) return null;
+    throw e;
+  }
+}
+async function dataOf(s: Session, uid: number, p: Part): Promise<Buffer> {
+  const [f] = await s.fetch([uid], ['UID', `BODY.PEEK[${p.section}]`]);
+  if (f === undefined) throw noMail();
+  return unpacked(bytesIn(f, /^body\[/), p.encoding);
+}

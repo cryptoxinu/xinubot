@@ -376,6 +376,10 @@ function answer(
     offers.set(opened.pairingId, opened.expiresAt);
     return opened;
   });
+  client.handle('daemon.pairing_answer', ({ answer }) => {
+    need('pairing').answer(answer);
+    return { ok: true };
+  });
   client.handle('daemon.pairing_confirm', async ({ pairingId, keyId, hostTag }) => {
     const pairing = need('pairing');
     const offered = offers.has(pairingId);

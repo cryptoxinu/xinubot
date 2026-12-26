@@ -22,20 +22,23 @@ extension Store {
   }
 
   /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer. What the log did
-  /// not bring yet is left to it: each event comes in once.
-  public func backfill(_ events: [EventFrame], of thread: ThreadId) async throws {
+  /// not bring yet is left to it: each event comes in once. `isWhole`: nothing in the thread is older.
+  public func backfill(
+    _ events: [EventFrame], of thread: ThreadId, isWhole: Bool = false
+  ) async throws {
     try await db.write { db in
       // Newest first, so that a card comes in with the state it ended in.
       let last = try XinuStore.link(db).lastSeq
       for event in events.sorted(by: { $0.seq > $1.seq }) where event.seq <= last {
         try backfill(event, db)
       }
-      guard let first = events.map(\.seq).min() else { return }
+      guard let first = events.map(\.seq).min() ?? (isWhole ? last + 1 : nil) else { return }
       try db.execute(
         sql: """
-          INSERT INTO history (thread_id, first_seq) VALUES (?, ?)
-          ON CONFLICT (thread_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq)
-          """, arguments: [thread, first])
+          INSERT INTO history (thread_id, first_seq, is_whole) VALUES (?, ?, ?)
+          ON CONFLICT (thread_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq),
+            is_whole = is_whole OR excluded.is_whole
+          """, arguments: [thread, first, isWhole])
     }
   }
 
@@ -50,7 +53,7 @@ extension Store {
         let kept = ClientEntry(
           kind: .init(rawValue: entry.kind.rawValue)!, id: entry.id, refs: entry.refs,
           proof: entry.proof)
-        try keep(kept, n: entry.n, db)
+        try keepEntry(kept, n: entry.n, db)
       }
       try dropMirror(db)
       if before.epoch == 0 {
@@ -74,11 +77,12 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
-            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open')
+            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
+          DELETE FROM half_written WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           """)
       try db.execute(
         sql: """
-          UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = ?,
+          UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = sealed(?),
             paused = ifnull(?, paused), needs_snapshot = 0
           """,
         arguments: [
@@ -87,6 +91,30 @@ extension Store {
         ])
     }
   }
+
+  /// After so long without the daemon nobody knows what of this is still so. All that it can send again goes, and the
+  /// next snapshot brings it anew. What the owner wrote stays, and so does what was removed. Returns whether it went.
+  @discardableResult
+  public func dropOldMirror(at now: Millis) async throws -> Bool {
+    let isOld = try await db.write { db in
+      let link = try XinuStore.link(db)
+      guard let last = link.lastContact, now - last > Self.offlineLimit else { return false }
+      try dropMirror(db)
+      try db.execute(
+        sql: """
+          DELETE FROM views;
+          DELETE FROM house;
+          DELETE FROM permissions;
+          UPDATE link SET last_seq = 0, state_seq = 0, needs_snapshot = 1, inbox = NULL;
+          """)
+      return true
+    }
+    if isOld { try files.dropSeen() }
+    return isOld
+  }
+
+  /// "Device offline limit" in the contracts.
+  static let offlineLimit: Millis = 30 * 24 * 60 * 60 * 1000
 
   public func setBots(_ bots: [BotRecord]) async throws {
     try await db.write { db in
@@ -99,7 +127,9 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer", "views", "house", "permissions"] {
+      for table in [
+        "outbox", "ledger", "composer", "half_written", "views", "house", "permissions",
+      ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -115,10 +145,16 @@ extension Store {
 
   private func apply(_ event: EventFrame, _ db: Database) throws {
     try db.execute(
-      sql: "INSERT INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
+      sql: "INSERT INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, sealed(?))",
       arguments: [event.seq, event.threadId, event.type, try encoded(event)])
     switch event.payload {
-    case .threadCreated(let change), .threadUpdated(let change): try put(change.thread, db)
+    case .threadCreated(let change):
+      try put(change.thread, db)
+      // From here on this device hears all of it.
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO history (thread_id, first_seq, is_whole) VALUES (?, ?, 1)",
+        arguments: [change.thread.id, event.seq])
+    case .threadUpdated(let change): try put(change.thread, db)
     case .messageCreated(let change): try put(change.message, seq: event.seq, db)
     case .messageBlock(let change): try put(change, event, db)
     case .vaultSaved(let saved):
@@ -131,31 +167,32 @@ extension Store {
       }
     case .stepProgress(let step):
       try db.execute(
-        sql: "UPDATE runs SET progress = ? WHERE id = ?", arguments: [step.summary, step.runId])
+        sql: "UPDATE runs SET progress = sealed(?) WHERE id = ?",
+        arguments: [step.summary, step.runId])
     case .cardCreated(let change), .cardUpdated(let change):
       try put(change.card, seq: event.seq, db)
     case .cardSeen(let change): try put(change.card, seq: event.seq, db)
     case .approvalRequested(let change): try put(change.card, seq: event.seq, db)
     case .draftChanged(let change):
       try db.execute(
-        sql: "INSERT OR REPLACE INTO drafts (id, card_id, json) VALUES (?, ?, ?)",
+        sql: "INSERT OR REPLACE INTO drafts (id, card_id, json) VALUES (?, ?, sealed(?))",
         arguments: [change.draftId, change.cardId, try encoded(change)])
     case .actionState(let change):
       try db.execute(
         sql: "INSERT OR REPLACE INTO actions (id, state) VALUES (?, ?)",
         arguments: [change.actionId, change.state.rawValue])
       try db.execute(
-        sql: "DELETE FROM outbox WHERE state = 'accepted' AND instr(route, ?)",
+        sql: "DELETE FROM outbox WHERE state = 'accepted' AND instr(opened(route), ?)",
         arguments: [change.actionId])
     case .inboxChanged(let change):
-      try db.execute(sql: "UPDATE link SET inbox = ?", arguments: [try encoded(change)])
+      try db.execute(sql: "UPDATE link SET inbox = sealed(?)", arguments: [try encoded(change)])
     case .systemPaused: try db.execute(sql: "UPDATE link SET paused = 1")
     case .systemResumed: try db.execute(sql: "UPDATE link SET paused = 0")
     case .purgeApplied(let purge):
       try remove(refs: purge.refs, seqs: purge.seqs, db)
       try drop(reworded: purge.reworded ?? [], db)
       if let proof = purge.proof {
-        try keep(
+        try keepEntry(
           ClientEntry(kind: .purge, id: purge.tombstoneId, refs: purge.refs, proof: proof),
           n: purge.n, db)
       }
@@ -163,7 +200,7 @@ extension Store {
         sql: "UPDATE link SET ledger_n = max(ledger_n, ?)", arguments: [purge.n])
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
-      if let entry = change.entry { try keep(entry, n: 0, db) }
+      if let entry = change.entry { try keepEntry(entry, n: 0, db) }
     case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
     default: break
     }
@@ -190,7 +227,8 @@ extension Store {
     default:
       // What a module draws from, such as the line below a message.
       try db.execute(
-        sql: "INSERT OR IGNORE INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
+        sql:
+          "INSERT OR IGNORE INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, sealed(?))",
         arguments: [event.seq, event.threadId, event.type, try encoded(event)])
     }
   }
@@ -201,8 +239,8 @@ extension Store {
     let later = try String.fetchAll(
       db,
       sql: """
-        SELECT json FROM events WHERE thread_id = ? AND seq > ? AND instr(json, ?)
-          AND type IN ('message.block', 'vault.saved') ORDER BY seq
+        SELECT opened(json) FROM events WHERE thread_id = ? AND seq > ?
+          AND type IN ('message.block', 'vault.saved') AND instr(opened(json), ?) ORDER BY seq
         """, arguments: [message.threadId, event.seq, message.id])
     for json in later {
       let event = try decoded(EventFrame.self, json)
@@ -220,12 +258,13 @@ extension Store {
   private func show(_ chip: VaultChip, in message: MessageId, _ db: Database) throws {
     guard
       let row = try String.fetchOne(
-        db, sql: "SELECT json FROM messages WHERE id = ?", arguments: [message])
+        db, sql: "SELECT opened(json) FROM messages WHERE id = ?", arguments: [message])
     else { return }
     var record = try decoded(MessageRecord.self, row)
     record.chips = (record.chips ?? []).filter { $0.item != chip.item } + [chip]
     try db.execute(
-      sql: "UPDATE messages SET json = ? WHERE id = ?", arguments: [try encoded(record), message])
+      sql: "UPDATE messages SET json = sealed(?) WHERE id = ?",
+      arguments: [try encoded(record), message])
   }
 
   /// An item has another name, or it is gone and nothing here says any more what it was.
@@ -234,23 +273,26 @@ extension Store {
       chips.compactMap { $0.item == item ? chip : $0 }
     }
     for row in try String.fetchAll(
-      db, sql: "SELECT json FROM messages WHERE instr(json, ?)", arguments: [item])
+      db, sql: "SELECT opened(json) FROM messages WHERE instr(opened(json), ?)", arguments: [item])
     {
       var record = try decoded(MessageRecord.self, row)
       record.chips = record.chips.map(after)
       try db.execute(
-        sql: "UPDATE messages SET json = ? WHERE id = ?",
+        sql: "UPDATE messages SET json = sealed(?) WHERE id = ?",
         arguments: [try encoded(record), record.id])
     }
     for row in try String.fetchAll(
-      db, sql: "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, ?)", arguments: [item])
+      db,
+      sql: "SELECT opened(json) FROM cards WHERE kind = 'notice' AND instr(opened(json), ?)",
+      arguments: [item])
     {
       var card = try decoded(CardRecord.self, row)
       guard case .notice(var notice) = card.body else { continue }
       notice.chips = notice.chips.map(after)
       card.body = .notice(notice)
       try db.execute(
-        sql: "UPDATE cards SET json = ? WHERE id = ?", arguments: [try encoded(card), card.id])
+        sql: "UPDATE cards SET json = sealed(?) WHERE id = ?",
+        arguments: [try encoded(card), card.id])
     }
   }
 
@@ -258,19 +300,19 @@ extension Store {
 
   func put(_ thread: ThreadRecord, _ db: Database) throws {
     try db.execute(
-      sql: "INSERT OR REPLACE INTO threads (id, json) VALUES (?, ?)",
+      sql: "INSERT OR REPLACE INTO threads (id, json) VALUES (?, sealed(?))",
       arguments: [thread.id, try encoded(thread)])
   }
 
   func put(_ message: MessageRecord, seq: Int?, _ db: Database) throws {
     try db.execute(
       sql: """
-        INSERT OR REPLACE INTO messages (id, thread_id, position, seq, role, client_op_id, json)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT OR REPLACE INTO messages (id, thread_id, position, seq, role, client_op_id, run_id, json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, sealed(?))
         """,
       arguments: [
         message.id, message.threadId, position(message.id), seq, message.role.rawValue,
-        message.clientOpId, try encoded(message),
+        message.clientOpId, message.runId, try encoded(message),
       ])
     if let op = message.clientOpId {
       // The daemon's own copy takes the place of the one that waited here.
@@ -281,7 +323,7 @@ extension Store {
   /// A block of a message that is still being written. Its record comes at the end, or came at the start.
   private func put(_ change: MessageBlockDone, _ event: EventFrame, _ db: Database) throws {
     let row = try String.fetchOne(
-      db, sql: "SELECT json FROM messages WHERE id = ?", arguments: [change.messageId])
+      db, sql: "SELECT opened(json) FROM messages WHERE id = ?", arguments: [change.messageId])
     var message: MessageRecord
     if let row {
       message = try decoded(MessageRecord.self, row)
@@ -302,7 +344,8 @@ extension Store {
   func put(_ card: CardRecord, seq: Int?, _ db: Database) throws {
     try db.execute(
       sql: """
-        INSERT INTO cards (id, thread_id, position, seq, kind, state, json) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO cards (id, thread_id, position, seq, kind, state, json)
+        VALUES (?, ?, ?, ?, ?, ?, sealed(?))
         ON CONFLICT (id) DO UPDATE SET state = excluded.state, json = excluded.json, kind = excluded.kind
         """,
       arguments: [
@@ -310,17 +353,22 @@ extension Store {
         try encoded(card),
       ])
     if card.state != .open {
+      try db.execute(sql: "DELETE FROM half_written WHERE card_id = ?", arguments: [card.id])
       try db.execute(
         sql: "DELETE FROM outbox WHERE card_id = ? AND state = 'accepted'", arguments: [card.id])
       try db.execute(
         sql: "UPDATE outbox SET state = 'expired' WHERE card_id = ? AND state = 'held'",
+        arguments: [card.id])
+      // One that has not left yet was signed for an answer that another device gave first (L35, rule 24).
+      try db.execute(
+        sql: "DELETE FROM outbox WHERE card_id = ? AND kind = 'decision' AND state = 'queued'",
         arguments: [card.id])
     }
   }
 
   private func put(_ bot: BotRecord, _ index: Int, _ db: Database) throws {
     try db.execute(
-      sql: "INSERT OR REPLACE INTO bots (slug, position, json) VALUES (?, ?, ?)",
+      sql: "INSERT OR REPLACE INTO bots (slug, position, json) VALUES (sealed(?), ?, sealed(?))",
       arguments: [bot.slug, index, try encoded(bot)])
   }
 
@@ -329,7 +377,8 @@ extension Store {
   ) throws {
     try db.execute(
       sql: """
-        INSERT INTO runs (id, thread_id, state, needs, reason, started_at, seq) VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO runs (id, thread_id, state, needs, reason, started_at, seq)
+        VALUES (?, ?, ?, ?, sealed(?), ?, ?)
         ON CONFLICT (id) DO UPDATE SET state = excluded.state, needs = excluded.needs, reason = excluded.reason,
           seq = excluded.seq
         """,
@@ -340,7 +389,8 @@ extension Store {
     if ![.queued, .running, .needsOwner].contains(change.state) {
       // There is nothing left to stop.
       try db.execute(
-        sql: "DELETE FROM outbox WHERE kind = 'cancel' AND state != 'sending' AND instr(route, ?)",
+        sql:
+          "DELETE FROM outbox WHERE kind = 'cancel' AND state != 'sending' AND instr(opened(route), ?)",
         arguments: [change.runId])
     }
   }
@@ -357,14 +407,15 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("history", "thread_id"), ("views", "id"),
-        ("views", "thread_id"),
+        ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
+        ("history", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
-        sql: "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(json, ?)",
+        sql:
+          "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(opened(json), ?)",
         arguments: [ref, ref])
       try removeWaiting(
-        where: "thread_id = ? OR card_id = ? OR client_op_id = ? OR instr(body, ?)",
+        where: "thread_id = ? OR card_id = ? OR client_op_id = ? OR instr(opened(body), ?)",
         [ref, ref, ref, ref], db)
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",

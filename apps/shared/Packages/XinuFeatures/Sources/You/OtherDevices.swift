@@ -76,7 +76,7 @@ struct OtherDevices: View {
     return "\(rights). Last here \(Words.at(Date(millis: seen), now: workspace.now()))"
   }
 
-  private static func symbol(_ kind: DeviceKind) -> String {
+  static func symbol(_ kind: DeviceKind) -> String {
     switch kind {
     case .phone: "iphone"
     case .cli: "terminal"

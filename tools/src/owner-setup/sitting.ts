@@ -1,11 +1,11 @@
 import { X509Certificate, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
 import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
 import { KEYS, Keys, PAGE } from './keys.ts';
-import { modelKey, MODELS, ROOM, SENTINEL, readKept } from './models.ts';
+import { MODELS, ROOM, SENTINEL, dropLeftOver, modelKey, readKept } from './models.ts';
 import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
@@ -98,6 +98,16 @@ const certificateIn = (item: Item): Certificate[] => {
 const certificatesOf = async (apple: Apple): Promise<Certificate[]> =>
   (await apple.list('certificates')).flatMap(certificateIn);
 
+/** Apple's list shows a new certificate within minutes. One that is not there after this is gone, and no longer late. */
+const LATE_MS = 60 * 60_000;
+/** What Apple said to a request, beside its key and not in the folder that a person drags from. */
+const answerOf = (r: Request): string => r.keyFile.replace(/\.key$/, '.answer.json');
+function answered(r: Request): Item | undefined {
+  const file = answerOf(r);
+  if (!existsSync(file) || Date.now() - statSync(file).mtimeMs > LATE_MS) return undefined;
+  return JSON.parse(readFileSync(file, 'utf8')) as Item;
+}
+
 /** Apple gives a team this many of the certificates that only its holder can make. */
 const HOLDER_PLACES = 5;
 interface Kind extends Wanted {
@@ -155,8 +165,14 @@ async function certificate(o: Outside, apple: Apple, c: Kind): Promise<() => Pro
   let shown = 0;
   if (there === undefined)
     try {
-      const csrContent = readFileSync(request().requestFile, 'utf8');
-      const made = await apple.create('certificates', { csrContent, certificateType: c.type });
+      const mine = request();
+      let made = answered(mine);
+      if (made === undefined) {
+        const csrContent = readFileSync(mine.requestFile, 'utf8');
+        made = await apple.create('certificates', { csrContent, certificateType: c.type });
+        // The next start has to know it too, or it makes a second one while the list is late.
+        writeFileSync(answerOf(mine), JSON.stringify(made), { mode: 0o600 });
+      }
       // Apple has it now, even where its list does not show it yet. To ask a person for it too would make a second one.
       shown = n;
       there = pick(certificateIn(made));
@@ -380,6 +396,7 @@ export async function sitting(o: Outside, { isRenewal = false } = {}): Promise<v
     o.say('This was done already, and nothing was made now. Tell us if you want to renew it.');
     return;
   }
+  dropLeftOver(o);
   mkdirSync(o.folder, { recursive: true, mode: 0o700 });
   o.leaveOut(o.folder);
 

@@ -234,12 +234,16 @@ export class FakeAuth {
     return json({ ok: true });
   }
 
-  /** The account itself, as a part reads it: 401 without access, 403 without the scope that it is asked for. */
-  #read(r: Asked): Answer {
+  /** The access with which this request came, when it holds now. */
+  grantOf(r: Asked): { person: Person; scopes: string[] } | null {
     const grant = this.grants.find((g) => g.access.has(bearer(r)));
     const until = grant?.access.get(bearer(r)) ?? 0;
-    if (grant === undefined || !grant.alive || until <= this.#clock.now())
-      return json({ error: 'expired' }, 401);
+    return grant === undefined || !grant.alive || until <= this.#clock.now() ? null : grant;
+  }
+  /** The account itself, as a part reads it: 401 without access, 403 without the scope that it is asked for. */
+  #read(r: Asked): Answer {
+    const grant = this.grantOf(r);
+    if (grant === null) return json({ error: 'expired' }, 401);
     const scope = new URL(`https://api.example.com${r.path}`).searchParams.get('scope');
     if (scope !== null && !grant.scopes.includes(scope)) return json({ error: 'no scope' }, 403);
     const { id, email, newest = 'Nothing yet' } = grant.person;

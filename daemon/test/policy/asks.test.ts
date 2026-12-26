@@ -9,7 +9,7 @@ import {
   signature,
   term,
 } from '../../src/policy/asks.ts';
-import { FLOOR_CONDITIONS, floorSentence, signedAheadCovers } from '../../src/policy/floor.data.ts';
+import { FLOOR_CONDITIONS, floorSentence } from '../../src/policy/floor.data.ts';
 import { registerFloor } from '../../src/policy/index.ts';
 import type { Risk } from '../../src/policy/types.ts';
 import { post, send } from '../fakes/fixture-tools.ts';
@@ -45,13 +45,12 @@ test('cond.lists', async (t) => {
     for (const r of SIGNATURE_REASONS) assert.deepEqual(askOf(`floor.${r}`), signature(r), r);
     const both = CONDITIONS.filter((c) => (SIGNATURE_REASONS as readonly string[]).includes(c));
     assert.deepEqual(both, []);
-    // Each has words for its card, and nothing signed beforehand covers it before mandates exist.
+    // Each has words for its card.
     for (const id of [
       ...Object.keys(LISTS),
       ...[...CONDITIONS, ...SIGNATURE_REASONS].map((x) => `floor.${x}`),
     ]) {
       assert.ok(id in FLOOR_CONDITIONS, id);
-      assert.equal(signedAheadCovers(id), false, id);
     }
   });
 
@@ -67,7 +66,8 @@ test('cond.lists', async (t) => {
     const { p, judge } = await table(t, { wire });
     const d = await judge(send(post(p.slack, 'C-new')));
     assert.deepEqual(asksOf(d.rules), [term('first_contact'), term('several_people'), term('group')]);
-    assert.deepEqual([d.answer, d.floor, d.choices], ['ask', true, ['once', 'deny']]);
+    // One place in Slack can be a term that answers all three.
+    assert.deepEqual([d.answer, d.floor, d.choices], ['ask', false, ['once', 'always', 'deny']]);
   });
 
   await t.test('a rule that throws, and an answer that is none, count as unknown', async (t) => {

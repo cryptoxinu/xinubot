@@ -45,6 +45,8 @@ const AT_ONCE = 20;
 interface News {
   ids: string[];
   position: string;
+  /** The position was lost, and with it the ids of what was handed on may be others now. */
+  isAnew: boolean;
   /** What lies too far back to be read. */
   gap: { from: number; to: number } | null;
 }
@@ -163,11 +165,13 @@ export class Poller {
       const wholes = await mail.at(a, (b, c) => read(b, c, ids), under);
       this.#write(a, binding, (t) => {
         const items = wholes
+          // Known by its id, its time and its size together, and only here (rule 10).
+          .filter((w) => !news.isAnew || w.sameAs === undefined || unseen(t, id, [w.sameAs]).length > 0)
           // What the account sent itself is no news for its owner, nor is what lies in the bin by now.
           .filter((w) => !w.sent && !w.draft && !w.away)
           .map((w) => this.#itemOf(t, a, w));
         if (items.length > 0) for (const w of this.#watchers) w.found(t, items);
-        putSeen(t, id, ids, at);
+        putSeen(t, id, [...ids, ...wholes.flatMap((w) => w.sameAs ?? [])], at);
       });
     }
     this.#write(a, binding, (t) => {
@@ -180,7 +184,7 @@ export class Poller {
   }
   async #newsOf(b: MailBackend, c: Credentials, known: Position, now: number): Promise<News> {
     const changes = await b.changes(c, known.position);
-    if (!changes.lost) return { ids: changes.ids, position: changes.position, gap: null };
+    if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
     // The new position first: what comes while the list is read is in both, and is dropped as known the second time.
     const position = await b.position(c);
     const wanted = known.at - SLACK_MS;
@@ -188,7 +192,7 @@ export class Poller {
     const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
     // The oldest first, as they came.
     const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
-    return { ids: ids.toReversed(), position, gap };
+    return { ids: ids.toReversed(), position, isAnew: true, gap };
   }
 
   /** Nothing is written for an account that was paused, taken away or signed in by somebody else meanwhile. */

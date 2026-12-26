@@ -1,4 +1,4 @@
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy, markCancelled } from './fence.ts';
@@ -73,6 +73,26 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   ];
   if (stop !== null && stopped.length > 0 && !isTold) linkHooks()?.stopped(t, run.threadId);
   return stopped;
+}
+
+/** Ends every run bound to this mandate, in the transaction that stops it. What works is told after its commit. */
+export function cancelMandate(e: Engine, t: Tx, mandateId: string): void {
+  const runs = runsWhere(t, "mandate = ? AND state IN ('queued', 'running', 'needs_owner')", [mandateId]);
+  const stopped = new Map(
+    runs
+      .flatMap((run) => {
+        // One above it may have taken it along.
+        const now = findRun(t, run.id);
+        return now === null || !isActive(now.state) ? [] : cancelTree(e, t, now, 'mandate');
+      })
+      .map((s) => [s.runId, s]),
+  );
+  openOf(t).afterCommit.push(() => {
+    finishStops(e, [...stopped.values()]).catch((error: unknown) =>
+      e.log.error('engine.cancel', error, { mandate: mandateId }),
+    );
+    e.queue.pulse();
+  });
 }
 
 /** As `cancelActive`, in the caller's transaction. */

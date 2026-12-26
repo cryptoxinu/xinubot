@@ -1,0 +1,292 @@
+import type { DigestCard, DigestItem, Json, Labels } from '@xinu/proto';
+import { SPACES } from '../bots/names.ts';
+import { withDeadline } from '../clock.ts';
+import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import { readMeta } from '../gateway/meta.ts';
+import type { CardAnswer } from '../gateway/ports.ts';
+import { Registry } from '../registry.ts';
+import type { CardContent, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import type { Automation, AutomationId } from './automation.ts';
+import { awayItem } from './away.ts';
+import { RESULTS } from './delivery.ts';
+import { inForce } from './holds.ts';
+import type { Parts } from './parts.ts';
+import { type GateInput, type GateOutput, registerGate } from './registries.ts';
+import { type Occurrence, type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+/** What began so shortly before the morning card is waited for, and so long (rule 44). */
+const FRESH_MS = 30 * MINUTE_MS;
+export const WAIT_MS = 5 * MINUTE_MS;
+/** A section of another part of the daemon that has not answered by then is named as missing. */
+const SECTION_MS = 30_000;
+const MOST_ITEMS = 200;
+const SUMMARY_CHARS = 600;
+const TITLE_CHARS = 120;
+
+/** What a lane adds for one space: meetings, deadlines, mail that asks for something. Code, and no model. */
+export type BriefSection = (space: string, now: number) => Promise<DigestItem[]>;
+const registered = new Registry<string, BriefSection>('section of the morning card');
+/** In `wire`. The name stands over its items, beside the space. */
+export const registerBriefSection = (name: string, fn: BriefSection): void => registered.add(name, fn);
+
+/** What the registered sections say, asked outside of any transaction. */
+export interface Sections {
+  found: { space: string; name: string; items: DigestItem[] }[];
+  /** Those that did not answer. */
+  missing: string[];
+}
+/** The morning card as it would be now, with what is taken into it. */
+export interface Composed {
+  card: DigestCard;
+  labels: Labels;
+  /** The cards that it stands for from now on. */
+  takes: string[];
+}
+/** Port `brief`, for whoever shows the same thing at another time. It sends nothing and changes nothing. */
+export interface Brief {
+  compose(): Promise<Composed>;
+}
+declare module '../host.ts' {
+  interface PortMap {
+    brief: Brief;
+  }
+}
+
+export const BRIEF_GATE = 'brief_items';
+/** The check that every morning card has: whether there is anything in its own space for a model to write about. */
+export function registerBriefGate(p: Parts): void {
+  registerGate(BRIEF_GATE, async (i: GateInput): Promise<GateOutput> => {
+    const space = p.store().readTx((r) => findAutomation(r, { bot: i.bot, slug: i.automation })?.space) ?? '';
+    const [items, more] = [
+      p.store().readTx((r) => gatheredIn(p, r).filter((g) => g.s.space === space).length),
+      (await askSections(p, [space])).found.flatMap((x) => x.items).length,
+    ];
+    if (items + more === 0) return { wake: false };
+    // Numbers only: what was gathered stays with who gathered it (rule 45).
+    return { wake: true, context: `Gathered for the card since the last one: ${items + more}.` };
+  });
+}
+
+export async function askSections(p: Parts, spaces: readonly string[] = SPACES): Promise<Sections> {
+  const now = p.clock.now();
+  const all: Sections = { found: [], missing: [] };
+  await Promise.all(
+    spaces.flatMap((space) =>
+      registered.keys().map(async (name) => {
+        const fn = registered.get(name);
+        if (fn === undefined) return;
+        try {
+          const items = await withDeadline(p.clock, SECTION_MS, fn(space, now), () => tooLong(name));
+          if (items.length > 0) all.found.push({ space, name, items });
+        } catch (e) {
+          p.log().error('scheduler.brief_section', e);
+          all.missing.push(name);
+        }
+      }),
+    ),
+  );
+  const order = (x: { space: string; name: string }): number =>
+    SPACES.findIndex((space) => space === x.space) * registered.keys().length +
+    registered.keys().indexOf(x.name);
+  all.found.sort((a, b) => order(a) - order(b));
+  return { ...all, missing: [...new Set(all.missing)] };
+}
+const tooLong = (name: string): XinuError => new XinuError('timeout', `the section ${name} took too long`);
+
+interface Gathered {
+  s: Stored;
+  a: Automation;
+  card: { id: string; kind: string; body: Json; fallback: string | null; labels: Labels };
+}
+/** The cards that were gathered for the morning and that nobody has been told of yet, the oldest first. */
+function gatheredIn(p: Parts, r: Reader): Gathered[] {
+  return r
+    .prepare(
+      `SELECT c.id, c.kind, c.body, c.fallback, c.labels, o.bot, o.automation FROM deliveries d
+         JOIN cards c ON c.id = d.card_id JOIN occurrences o ON o.id = d.occurrence_id
+         JOIN threads h ON h.id = c.thread_id
+       WHERE c.state = 'open' AND d.seen_at IS NULL AND h.private_to IS NULL
+         AND c.kind IN (SELECT value FROM json_each(?)) AND NOT EXISTS (
+           SELECT 1 FROM attention_log l WHERE l.item_id IN (c.id, o.run_id) AND l.channel IN ('notify', 'urgent'))
+       ORDER BY d.rowid`,
+    )
+    .all([JSON.stringify(RESULTS)])
+    .flatMap((x) => {
+      const id = { bot: String(x['bot']), slug: String(x['automation']) };
+      const [s, a] = [findAutomation(r, id), inForce(p, r, id)];
+      if (s === null || a?.delivery.notify !== 'brief') return [];
+      const card = {
+        ...{ id: String(x['id']), kind: String(x['kind']), body: JSON.parse(String(x['body'])) as Json },
+        fallback: x['fallback'] === null ? null : String(x['fallback']),
+        labels: JSON.parse(String(x['labels'])) as Labels,
+      };
+      return [{ s, a, card }];
+    });
+}
+
+const cut = (text: string, most: number): string => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  return line.length <= most ? line : `${line.slice(0, most - 1)}…`;
+};
+const heading = (space: string, name: string): string =>
+  `${space.charAt(0).toUpperCase()}${space.slice(1)} · ${name}`;
+
+/**
+ * The items of a card, each named by the card that it came on, so that an answer finds the bot that gathered it. One that
+ * the owner has settled there already is left out.
+ */
+function itemsOf(r: Reader, { a, card }: Gathered, section: string): DigestItem[] {
+  if (card.kind === 'digest') {
+    const done = readMeta<Record<string, Json>>(r, `digest_done:${card.id}`, {});
+    return (card.body as unknown as DigestCard).items
+      .filter((i) => !Object.hasOwn(done, i.id))
+      .map((i) => ({ ...i, id: `${card.id}/${i.id}`, section }));
+  }
+  const { markdown, name, title } = card.body as { markdown?: string; name?: string; title?: string };
+  return [
+    {
+      ...{ id: `${card.id}/card`, title: cut(a.name, TITLE_CHARS), section },
+      summary: cut(markdown ?? card.fallback ?? title ?? name ?? 'Open it to see it.', SUMMARY_CHARS),
+      ...{ source: { kind: 'card', ref: card.id }, asksOwner: false, actions: ['open', 'dismiss'] },
+    },
+  ];
+}
+/** An item of a digest: seen, or put away. A reply is written by the bot that has the account of it (L20b). */
+export const answerDigest: CardAnswer = (_t, _card, answer) => {
+  const { action } = answer as { action?: Json };
+  if (action === 'open') return 'stays';
+  if (action === 'dismiss') return 'final';
+  if (action !== 'draft_reply') throw new XinuError('invalid_argument', 'no item is answered like that');
+  throw new XinuError('unsupported', 'no bot can write a reply yet', { kind: 'not_built', lane: 'L20b' });
+};
+
+/** Whether something that began a short while ago for the card is still at work. */
+export function isGathering(p: Parts, r: Reader, dueAt: number): boolean {
+  return occurrencesWhere(r, "state IN ('due', 'running') AND due_at > ? AND due_at <= ?", [
+    ...[dueAt - FRESH_MS, dueAt],
+  ]).some((o) => inForce(p, r, o)?.delivery.notify === 'brief');
+}
+
+/** What should have come and did not, in one line (rule 44). */
+function missingFrom(p: Parts, r: Reader, since: number, now: number, sections: Sections) {
+  const lines: string[] = sections.missing.map((name) => `“${name}” could not be read.`);
+  let labels = NONE;
+  for (const s of automationsWhere(r, 'enabled = 1')) {
+    const a = inForce(p, r, s);
+    if (a?.delivery.notify !== 'brief') continue;
+    const last = occurrencesWhere(
+      r,
+      "bot = ? AND automation = ? AND state <> 'coalesced' AND due_at > ? AND due_at <= ?",
+      [s.bot, s.slug, since, now],
+      'due_at DESC, id DESC LIMIT 1',
+    )[0];
+    const why = s.holds.length > 0 ? 'stands still' : last === undefined ? null : wentWrong(last);
+    if (why === null) continue;
+    lines.push(`“${a.name}” ${why}.`);
+    labels = unionLabels(labels, s.labels);
+  }
+  return { lines, labels };
+}
+function wentWrong(o: Occurrence): string | null {
+  if (o.state === 'failed') return 'failed';
+  if (o.state === 'skipped') return 'was not started';
+  return o.state === 'due' || o.state === 'running' ? 'is not done yet' : null;
+}
+
+/** When the last one was sent, else a day ago. */
+function lastOf(r: Reader, { bot, slug }: AutomationId, now: number): number {
+  const at = r
+    .prepare(
+      `SELECT max(d.delivered_at) AS at FROM deliveries d JOIN occurrences o ON o.id = d.occurrence_id
+       WHERE o.bot = ? AND o.automation = ? AND d.dedupe_key = o.id || ?`,
+    )
+    .get([bot, slug, MORNING])?.['at'];
+  return typeof at === 'number' ? at : now - DAY_MS;
+}
+/** Ends the key of the one delivery of a morning card, whatever its run has shown before. */
+export const MORNING = ':morning';
+
+/**
+ * Puts the card together, by code alone (rule 44): what its own run wrote, what was gathered in each space, what the other
+ * parts of the daemon add, and what is missing. No model reads any of it (rule 45).
+ */
+export function composeBrief(
+  p: Parts,
+  r: Reader,
+  morning: { s: Stored; a: Automation } | null,
+  own: readonly string[],
+  sections: Sections,
+): Composed {
+  const now = p.clock.now();
+  const from = morning === null ? now - DAY_MS : lastOf(r, morning.s, now);
+  const items: DigestItem[] = [];
+  const takes: string[] = [];
+  let labels = NONE;
+  let leftOut = 0;
+  const add = (found: readonly DigestItem[], of: Labels, card?: string): void => {
+    const fits = found.slice(0, Math.max(0, MOST_ITEMS - items.length));
+    leftOut += found.length - fits.length;
+    if (fits.length > 0) labels = unionLabels(labels, of);
+    items.push(...fits);
+    // One that did not fit whole stays where it is.
+    if (card !== undefined && fits.length === found.length) takes.push(card);
+  };
+  if (morning !== null)
+    for (const card of cardsBy(r, own))
+      add(itemsOf(r, { ...morning, card }, heading(morning.s.space, morning.a.name)), card.labels, card.id);
+  const gathered = gatheredIn(p, r);
+  for (const space of SPACES) {
+    for (const g of gathered.filter((x) => x.s.space === space))
+      add(itemsOf(r, g, heading(space, g.a.name)), g.card.labels, g.card.id);
+    for (const x of sections.found.filter((y) => y.space === space))
+      add(
+        x.items.map((i) => ({ ...i, section: heading(space, x.name) })),
+        { ...NONE, spaces: [space], private: true, untrusted: true },
+      );
+  }
+  const missing = missingFrom(p, r, from, now, sections);
+  if (missing.lines.length > 0)
+    add(
+      [
+        {
+          ...{ id: 'missing', title: 'Not everything came', summary: cut(missing.lines.join(' '), 2000) },
+          ...{ source: { kind: 'xinu', ref: 'missing' }, asksOwner: false, actions: [] },
+        },
+      ],
+      missing.labels,
+    );
+  const isQuiet = items.length === 0;
+  const away = awayItem(r);
+  if (away !== null) add([away.item], away.labels);
+  const title = isQuiet ? 'Nothing needs you' : dayWords(now, ownerZone(r));
+  return { card: { title, range: { from, to: now, gaps: [] }, leftOut, items }, labels, takes };
+}
+const dayWords = (at: number, zone: string): string =>
+  new Intl.DateTimeFormat('en-GB', {
+    ...{ weekday: 'long', day: 'numeric', month: 'long', timeZone: zone },
+  }).format(at);
+
+const cardsBy = (r: Reader, ids: readonly string[]): Gathered['card'][] =>
+  r
+    .prepare(
+      `SELECT id, kind, body, fallback, labels FROM cards
+       WHERE state = 'open' AND id IN (SELECT value FROM json_each(?)) ORDER BY id`,
+    )
+    .all([JSON.stringify(ids)])
+    .map((x) => ({
+      ...{ id: String(x['id']), kind: String(x['kind']), body: JSON.parse(String(x['body'])) as Json },
+      fallback: x['fallback'] === null ? null : String(x['fallback']),
+      labels: JSON.parse(String(x['labels'])) as Labels,
+    }));
+
+/** What it stands for is there no more by itself. */
+export function takeOver(t: Tx, takes: readonly string[]): void {
+  for (const id of takes) t.updateCard(id, { state: 'superseded' });
+}
+export const asCard = (c: Composed): CardContent => ({ kind: 'digest', body: c.card });

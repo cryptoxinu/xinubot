@@ -22,8 +22,10 @@ your Mac's key themselves. They can stop passing bytes; then the other relay tak
 | While you pair, one more public key, made from the code | The code cannot be worked out from it |
 | The name of the protocol, `xinu/1` | It stands in the first packet of a connection. It shows that the two ends are Xinu Bot |
 | At your own relay: the list of the keys that may use it, signed by your Mac, and how much was sent this month | So that it serves nobody else, and stops at your limit |
+| At your own relay, for at most 30 days: which keys belong to devices that you removed | So that such a device can still hear that it was removed, and move next to nothing else |
+| At your own relay, in memory for a day: the internet addresses from which your devices and your Mac came | So that a crowd of strangers cannot keep you out. They are written nowhere |
 
-The free relay sees the same but for the last row, when it is the one in use. With a direct way both see that your devices
+The free relay sees the same but for the last three rows, when it is the one in use. With a direct way both see that your devices
 are there and next to nothing of what they send. Notices to a locked phone go through Apple, not through a relay.
 
 ## How we know

@@ -1,13 +1,16 @@
 import { registerAccountTool } from '../../web/accounts.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { registerConnection, registerGuide, registerSuite } from '../../connections/registry.ts';
-import { googleGuide } from '../../connections/guides/google.ts';
-import { microsoftGuide } from '../../connections/guides/microsoft.ts';
-import { googleSuite } from '../../connections/suites/google.ts';
-import { microsoftSuite } from '../../connections/suites/microsoft.ts';
+import { registerConnection } from '../../connections/registry.ts';
+import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
 import type { Store } from '../../store/index.ts';
+import {
+  registerPeopleSource,
+  registerSampleSource,
+  registerTargetBuilder,
+  registerThreadSource,
+} from '../../voices/ports.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -19,6 +22,7 @@ import { MailClient } from './client.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
+import { Imap } from './imap/index.ts';
 import { MailConnector } from './index.ts';
 import { linksIn } from './links.ts';
 import { type MailWatcher, Poller } from './poller.ts';
@@ -48,7 +52,7 @@ declare module '../../host.ts' {
   }
 }
 
-/** The owner's mail at Google and Microsoft 365: read, searched and drafted from, and never changed. */
+/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and never changed. */
 export function mailModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
@@ -72,6 +76,10 @@ export function mailModule(o: {
       const backends = {
         gmail: new Gmail(new MailClient({ http, clock, provider: GMAIL })),
         graph: new Graph(new MailClient({ http, clock, provider: GRAPH }), clock),
+        imap: new Imap({
+          ...{ dialer: () => h.port('guardedDialer'), clock },
+          ...(o.ca === undefined ? {} : { ca: o.ca }),
+        }),
       };
       const connector = new MailConnector({
         ...{ clock, store, backends, mask },
@@ -81,11 +89,7 @@ export function mailModule(o: {
       const made = new Poller({ clock, store, mail: connector, log: () => h.log, knows });
       poller = made;
 
-      // The lane with the first part of a suite registers it (R-146).
-      registerSuite(googleSuite(() => h.port('connections').ask));
-      registerSuite(microsoftSuite());
-      registerGuide(googleGuide);
-      registerGuide(microsoftGuide);
+      bringSuites(() => h.port('connections').ask);
       for (const d of mailDescriptors({ clock, store, mail: connector, poller: made, backends, mask }))
         registerConnection(d);
 
@@ -101,12 +105,14 @@ export function mailModule(o: {
       registerAccountTool('mail', MAIL_TOOL);
 
       const parts = { mail: connector, store, clock, mask };
+      const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
+      const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
+      registerThreadSource('mail', threads);
+      registerTargetBuilder('mail', targets);
+      registerPeopleSource('mail', people);
+      registerSampleSource('mail', samples);
       h.provide('mail', {
-        ...{ connector, sendFacts, grantLimit, checkDigest },
-        threads: mailThreads(parts),
-        targets: mailTargets(parts),
-        people: peopleWrittenTo(parts),
-        samples: mailSamples(parts),
+        ...{ connector, sendFacts, grantLimit, checkDigest, threads, targets, people, samples },
         watch: (w) => made.watch(w),
       });
     },

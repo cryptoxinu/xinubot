@@ -58,8 +58,22 @@ struct PermissionWords: Equatable {
       "\(place.prefix(1).uppercased() + place.dropFirst()), in \(Words.space(signed.space)).",
       Self.end(grant.notAfter, isTask: signed.scope == .task, now), uses,
       signed.coversTainted ? GrantWords.sentence(.tainted) + "." : nil,
-      signed.coversDisclosure ? GrantWords.sentence(.disclosure) + "." : nil, hold,
+      signed.coversDisclosure ? GrantWords.sentence(.disclosure) + "." : nil,
+      Self.more(signed), hold,
     ].compactMap(\.self)
+  }
+
+  /// The numbers of a term, and what would be asked each time without it. Each is a sentence on a line of its own.
+  private static func more(_ signed: GrantBody) -> String? {
+    var all: [String] = []
+    if let most = signed.perDay { all.append("At most \(most) a day.") }
+    if let most = signed.sameText {
+      all.append("The same text to at most \(most) \(most == 1 ? "person" : "people") a day.")
+    }
+    for condition in signed.covers ?? [] where condition != .sameText || signed.sameText == nil {
+      all.append(GrantWords.sentence(condition) + ".")
+    }
+    return all.isEmpty ? nil : all.joined(separator: "\n")
   }
 
   /// As the sheet says it, with names in place of ids.
@@ -71,7 +85,14 @@ struct PermissionWords: Equatable {
       "in one conversation\(talk.recipients.map { " with \($0.formatted())" } ?? "")\(from)"
     case .folder: place.map { "in the folder “\($0)”" } ?? "in one folder"
     case .account: place.map { "with \($0)" } ?? "with one account"
-    case .site, .command, .app: GrantWords.subject(subject)
+    case .people(let people): "to any of \(people.handles.formatted(.list(type: .or)))\(from)"
+    case .recipients(let set): "to exactly \(set.handles.formatted())\(from)"
+    case .domain(let domain): "to anyone at \(domain.domain)\(from)"
+    case .contactsGroup(let group): "to anyone in your contacts group “\(group.group)”\(from)"
+    case .wroteFirst: "to whoever wrote to you first\(from)"
+    case .packages: "for one list of packages"
+    case .errand: "for one errand"
+    case .site, .command, .app, .job: GrantWords.subject(subject)
     }
   }
 

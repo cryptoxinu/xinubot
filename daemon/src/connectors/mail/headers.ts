@@ -153,15 +153,41 @@ function bare(value: string): string {
   return out;
 }
 
+/** Google writes its name in front of what it found, and takes away a line of a sender that has it. */
+export const saidByGoogle = (lines: readonly HeaderLine[]): string | undefined =>
+  valuesOf(lines, 'authentication-results').find((v) => /^mx\.google\.com\s*;/i.test(v.trimStart()));
+
+const AT_MICROSOFT = /\.(?:outlook|office365|exchangelabs)\.com$/i;
+/** The servers that take mail in from outside. */
+const DOOR = /\.protection\.outlook\.com$/i;
+/**
+ * Microsoft writes no name in front, so a sender can write the same line. Its own stands above the line of the server that
+ * took the mail in, as each server adds its lines on top; from there on down everything is the sender's.
+ */
+export function saidByMicrosoft(lines: readonly HeaderLine[]): string | undefined {
+  for (const { name, value } of lines) {
+    if (/^authentication-results$/i.test(name)) return value.slice(0, MOST_LINE);
+    if (!/^received$/i.test(name)) continue;
+    // "from … by …", and the name behind "from" is what the other side says of itself.
+    const by = /^\s*(?:from\s+\S+\s+)?by\s+([^\s;]+)/i.exec(bare(value.slice(0, MOST_LINE)))?.[1] ?? '';
+    if (DOOR.test(by) || !AT_MICROSOFT.test(by)) return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Whether the server that took the mail in found it to be of the domain in its From line: a pass of DMARC, or a signature of
- * that very domain (rule 11). `servers`: how that server calls itself at the front of its line; null for one that does
- * not say it. Only the uppermost line counts, for whatever stands below came in with the mail.
+ * that very domain (rule 11). `says` finds the one line that this server wrote: whatever else is there came in with the
+ * mail.
  */
-export function provedBy(lines: readonly HeaderLine[], from: Named | null, servers: RegExp | null): Proof {
+export function provedBy(
+  lines: readonly HeaderLine[],
+  from: Named | null,
+  says: (lines: readonly HeaderLine[]) => string | undefined,
+): Proof {
   if (from === null || valuesOf(lines, 'from').length > 1) return 'fail';
   const domain = domainOf(from.handle.value);
-  const line = valuesOf(lines, 'authentication-results').find((v) => servers?.test(v.trimStart()) ?? true);
+  const line = says(lines);
   if (line === undefined) return 'none';
   const parts = bare(line)
     .split(';')

@@ -8,6 +8,7 @@ import { exactTarget } from '../policy/steps.ts';
 import { type Finds, type Swap, findsOf, inTheirs, isSaid, swapped } from '../redact/withheld.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { UPLOADED, replaceFile } from '../store/file-records.ts';
+import { withForks } from '../store/forks.ts';
 import type { BlobStore, EventRow, Row, SqlDriver, Store, Tx } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import { type Source, sourceId } from './items.ts';
@@ -179,10 +180,10 @@ const leftSince = (r: Reader, since: number): string[] =>
     )
     .all([since])
     .map((x) => String(x['sha256']));
-/** The conversation, and those of its helpers: a helper may have been told. */
+/** The conversation, those that go on from it, and those of its helpers: a helper may have been told. */
 const familyOf = (r: Reader, threadId: string): string[] => [
   ...new Set([
-    threadId,
+    ...withForks(r, [threadId]),
     ...r
       .prepare(
         `SELECT DISTINCT thread_id FROM runs WHERE root_id IN (SELECT root_id FROM runs WHERE thread_id = ?)

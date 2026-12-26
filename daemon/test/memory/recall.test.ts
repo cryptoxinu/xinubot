@@ -81,8 +81,53 @@ test('recall.own: who asks for something of theirs is shown the nearest, and who
   assert.deepEqual(await asked('Who can check this paper for me?', 0.36), ['Sunniva Roe']);
   assert.deepEqual(await asked('I need somebody to check a paper', 0.36), ['Sunniva Roe']);
   assert.deepEqual(await asked('I slept badly last night', 0.36), []);
-  assert.deepEqual(await asked('Who invented paper?', 0.36), []);
   assert.deepEqual(await asked('Who can check this paper for me?', 0.2), [], 'too far for that too');
+});
+
+test('recall.asked: any question is shown the nearest row when it stands out, and never one of a crowd', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  s.keep({ subject: 'Curlew', predicate: 'berth', value: 'north quay' });
+  // To the embedder of the tests all of these say the same.
+  const alike = ['boiler', 'heating', 'warm', 'plumber'];
+  for (const subject of alike)
+    for (const value of alike) s.keep({ subject, predicate: `crowd_${value}`, value });
+  await s.embedAll();
+  const asked = async (text: string, of: string, share: number): Promise<string[]> => {
+    const [row, else_] = [s.embedder.of(of), s.embedder.of('gravel plum anchor')];
+    s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * share + (else_[i] ?? 0)))]);
+    return values(await s.find(text));
+  };
+  const berth = 'Curlew berth: north quay';
+  assert.deepEqual(await asked('Where is the ship moored?', berth, 0.36), ['north quay']);
+  assert.deepEqual(await asked('The ship was moored somewhere', berth, 0.36), [], 'who only talks');
+  assert.deepEqual(await asked('Where is the ship moored?', berth, 0.2), [], 'too far for that too');
+  const crowd = 'boiler crowd boiler: boiler';
+  assert.deepEqual(await asked('Where is the ship moored?', crowd, 0.36), [], 'one of many');
+});
+
+test('recall.meant: a trade or an animal in a message finds who does the work, the nearest few', async (t) => {
+  const s = recallLab(t);
+  filler(s, 20);
+  for (let i = 0; i < 12; i++)
+    s.keep({ subject: `Helper ${i}`, predicate: 'role', value: `sorts letters in room ${i}` });
+  // By the words alone a longer name comes last.
+  const oda = 'Oda Lind of the old mill at the end of the harbour road';
+  s.keep({ subject: oda, predicate: 'role', value: 'does our books' });
+  s.keep({ subject: 'owner', predicate: 'vet', value: 'Dr Moss on Hill Road' });
+  const any = values(await s.find('Send this to the accountant'));
+  assert.equal(any.length, 5, 'without vectors any five');
+  assert.ok(!any.includes('does our books'));
+  await s.embedAll();
+  // The nearest of the kind, though it is far from the question.
+  const row = s.embedder.of(`${oda} role: does our books`);
+  const else_ = s.embedder.of('gravel plum anchor');
+  s.embedder.answer = () => Promise.resolve([row.map((x, i) => Math.round(x * 0.2 + (else_[i] ?? 0)))]);
+  const found = values(await s.find('Send this to the accountants'));
+  assert.equal(found[0], 'does our books');
+  assert.equal(found.length, 5);
+  assert.deepEqual(values(await s.find('The puppy is ill')), ['Dr Moss on Hill Road']);
+  assert.deepEqual(values(await s.find('Send this to the countess')), [], 'no trade');
 });
 
 test('recall.common: one common word in two texts says nothing, a rare one or two together do', async (t) => {

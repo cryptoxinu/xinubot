@@ -188,7 +188,7 @@ public struct UnderTile<Content: View>: View {
   public var body: some View {
     ZStack {
       Button("Close", action: close).keyboardShortcut(.cancelAction).buttonStyle(.plain)
-        .hidden()
+        .opacity(0).accessibilityHidden(true)
       Color.clear.contentShape(.rect).onTapGesture(perform: close).accessibilityHidden(true)
       TilePlace(tile: tile) {
         content.frame(width: Size.House.held - 2 * Self.edge).padding(Self.edge)
@@ -199,7 +199,7 @@ public struct UnderTile<Content: View>: View {
     }
   }
 
-  private static var edge: CGFloat { 18 }
+  private static var edge: CGFloat { Compat.grown(18) }
 }
 
 struct TilePlace: Layout {
@@ -306,8 +306,8 @@ public struct LevelBar: View {
   }
 
   /// So much has to be dark before the number stands on it.
-  private static let foot: CGFloat = 60
-  private static let corner: CGFloat = Compat.isPhone ? 38 : 28
+  private static var foot: CGFloat { Compat.grown(60) }
+  private static var corner: CGFloat { Compat.grown(Compat.isPhone ? 38 : 28) }
 }
 
 /// Lights to pick from, in one row.
@@ -349,9 +349,9 @@ public struct LightRow: View {
   }
 
   private static let ring: CGFloat = 2
-  private static let gap: CGFloat = 3
+  private static var gap: CGFloat { Compat.grown(3) }
   /// A circle with the space to the next one: together they are what a finger hits.
-  private static let cell: CGFloat = Size.House.swatch + (Compat.isPhone ? 12 : 8)
+  private static var cell: CGFloat { Size.House.swatch + Compat.grown(Compat.isPhone ? 12 : 8) }
 }
 
 /// The number that is set, between less and more.
@@ -408,8 +408,8 @@ public struct NumberSteps: View {
     .buttonRepeatBehavior(.enabled)
   }
 
-  private static let gap: CGFloat = Compat.isPhone ? 20 : 10
-  private static let width: CGFloat = Compat.isPhone ? 132 : 96
+  private static var gap: CGFloat { Compat.grown(Compat.isPhone ? 20 : 10) }
+  private static var width: CGFloat { Compat.grown(Compat.isPhone ? 132 : 96) }
 }
 
 /// What stands where the owner would write, and leads there.

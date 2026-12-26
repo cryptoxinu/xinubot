@@ -5,7 +5,7 @@ import XinuProtocol
 extension Store {
   public func permissions() async throws -> JSONValue? {
     try await db.read { db in
-      try String.fetchOne(db, sql: "SELECT json FROM permissions").flatMap {
+      try String.fetchOne(db, sql: "SELECT opened(json) FROM permissions").flatMap {
         try? decoded(JSONValue.self, $0)
       }
     }
@@ -14,7 +14,7 @@ extension Store {
   public func keepPermissions(_ permissions: JSONValue) async throws {
     try await db.write { db in
       try db.execute(
-        sql: "INSERT OR REPLACE INTO permissions (id, json) VALUES (1, ?)",
+        sql: "INSERT OR REPLACE INTO permissions (id, json) VALUES (1, sealed(?))",
         arguments: [try encoded(permissions)])
     }
   }

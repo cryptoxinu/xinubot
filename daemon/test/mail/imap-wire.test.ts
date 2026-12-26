@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { linesOf, paramOf, partsOf, sizeOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
+import { rangesOf } from '../../src/connectors/mail/imap/session.ts';
+import {
+  type Answer,
+  Reader,
+  type Value,
+  nameOfBox,
+  piecesOf,
+  valuesIn,
+} from '../../src/connectors/mail/imap/wire.ts';
+
+/** An answer that comes in pieces of so many bytes. */
+const read = (all: string, size = all.length, most = 10_000): Promise<Answer> => {
+  const bytes = Buffer.from(all, 'latin1');
+  let at = 0;
+  const next = (): Promise<Buffer | null> => {
+    const piece = bytes.subarray(at, (at += size));
+    return Promise.resolve(piece.length === 0 ? null : piece);
+  };
+  return new Reader(next, most).answer();
+};
+const values = async (all: string): Promise<Value[]> => valuesIn(await read(`${all}\r\n`));
+const b = (s: string): Buffer => Buffer.from(s, 'latin1');
+
+test('imap.wire: an answer is the same however it is cut, and a text never becomes a mark', async () => {
+  const all =
+    '* 3 FETCH (UID 7 FLAGS (\\Seen) BODY[1]<0> {11}\r\n) OK {3}\r\nx BODY[HEADER.FIELDS (FROM TO)] NIL)\r\n';
+  for (const size of [1, 2, 7, 1000])
+    assert.deepEqual(
+      valuesIn(await read(all, size)),
+      [
+        '*',
+        '3',
+        'FETCH',
+        [
+          'UID',
+          '7',
+          'FLAGS',
+          ['\\Seen'],
+          'BODY[1]<0>',
+          b(') OK {3}\r\nx'),
+          'BODY[HEADER.FIELDS (FROM TO)]',
+          null,
+        ],
+      ],
+      `in pieces of ${size}`,
+    );
+  assert.deepEqual(await values('* LIST () "/" "a \\"b\\" \\\\ {5}"'), [
+    '*',
+    'LIST',
+    [],
+    b('/'),
+    b('a "b" \\ {5}'),
+  ]);
+  // The word NIL in a text is a text.
+  assert.deepEqual(await values('("NIL" nil)'), [[b('NIL'), null]]);
+});
+
+test('imap.wire: an answer that nobody can read ends, and is no reading without end', async () => {
+  for (const bad of ['(', '(a (b)', ')', 'a)', '"without an end', `${'('.repeat(200)}${')'.repeat(200)}`])
+    await assert.rejects(values(bad), /nobody can read/, bad);
+  await assert.rejects(read('* X {99999999999}\r\n'), /too large/);
+  await assert.rejects(read('* X {500}\r\nabc'), /broke off/);
+  await assert.rejects(read('no end of the line'), /broke off/);
+  await assert.rejects(read('x'.repeat(3_000_000), 100_000, 1e9), /nobody can read/);
+});
+
+test('imap.wire: no text of a stranger is a command', () => {
+  const said = (...args: Parameters<typeof piecesOf>[2]): string[] =>
+    piecesOf('x1', 'UID SEARCH', args).map((p) => p.toString('utf8'));
+  assert.deepEqual(said('FROM', { text: 'dana@firm.example' }), [
+    'x1 UID SEARCH FROM "dana@firm.example"\r\n',
+  ]);
+  assert.deepEqual(said('TEXT', { text: 'a "b" \\' }), ['x1 UID SEARCH TEXT "a \\"b\\" \\\\"\r\n']);
+  // A line break goes as bytes whose number is said before them, and the server takes them for nothing else.
+  const evil = 'a"\r\nx2 STORE 1 +FLAGS \\Deleted';
+  assert.deepEqual(said('TEXT', { text: evil }), [`x1 UID SEARCH TEXT {${evil.length}}\r\n`, `${evil}\r\n`]);
+  assert.deepEqual(said('TEXT', { text: 'Köln' }, 'SINCE', '1-Dec-2026'), [
+    'x1 UID SEARCH TEXT {5}\r\n',
+    'Köln SINCE 1-Dec-2026\r\n',
+  ]);
+  assert.throws(() => said({ text: 'a\0b' }));
+  assert.throws(() => said('ALL\r\nx2 LOGOUT'));
+  assert.equal(rangesOf([9, 4, 5, 6, 1, 9]), '1,4:6,9');
+});
+
+test('imap.parts: what a mail is made of, whose name may be written in each of three ways', async () => {
+  assert.equal(nameOfBox('Entw&APw-rfe &- mehr'), 'Entwürfe & mehr');
+  const of = async (s: string) => partsOf((await values(s))[0]);
+  assert.deepEqual(
+    await of('("TEXT" "plain" ("charset" "utf-8") NIL NIL "7bit" 12 1 NIL NIL NIL NIL)'),
+    [...[{ section: '1', type: 'text/plain', name: '', charset: 'utf-8', encoding: '7bit', octets: 12 }]].map(
+      (p) => ({ ...p, isAttached: false }),
+    ),
+  );
+  const text = (type: string): string =>
+    `("text" "${type}" NIL NIL NIL "quoted-printable" 9 1 NIL NIL NIL NIL)`;
+  const file = `("application" "pdf" ("name" "old.pdf") NIL NIL "base64" 7800 NIL ("attachment" ("filename*" "utf-8''Gr%C3%BC%C3%9Fe.pdf")) NIL NIL)`;
+  const mail = `("message" "rfc822" NIL NIL NIL "7bit" 900 (NIL NIL) ${text('plain')} 20 NIL ("attachment" NIL) NIL NIL)`;
+  const all = await of(
+    `((${text('plain')}${text('html')} "alternative" NIL NIL NIL)${file}${mail} "mixed" NIL NIL NIL)`,
+  );
+  assert.deepEqual(
+    all.map((p) => [p.section, p.type, p.name, p.isAttached, sizeOf(p)]),
+    [
+      ['1.1', 'text/plain', '', false, 9],
+      ['1.2', 'text/html', '', false, 9],
+      ['2', 'application/pdf', 'Grüße.pdf', true, 5700],
+      ['3', 'message/rfc822', '', true, 900],
+    ],
+  );
+  for (const odd of ['NIL', '()', '("text")', '(NIL NIL)', '((NIL) "mixed")'])
+    assert.ok((await of(odd)).length <= 1, odd);
+  const cut = new Map([
+    ['name*0*', "iso-8859-1'de'Gr%FC"],
+    ['name*1', 'n.pdf'],
+  ]);
+  assert.equal(paramOf(cut, 'name'), 'Grün.pdf');
+  assert.equal(paramOf(new Map([['name', '=?utf-8?Q?a=C3=A4?=']]), 'name'), 'aä');
+});
+
+test('imap.parts: bytes and lines as they were before they were sent', () => {
+  assert.equal(unpacked(b('R3L8\r\n3w=='), 'base64').toString('latin1'), 'Grü\xdf');
+  assert.equal(unpacked(b('a=20b=\r\nc =3D  \r\nd'), 'quoted-printable').toString(), 'a bc =\r\nd');
+  assert.equal(unpacked(b('=20'), '8bit').toString(), '=20');
+  assert.deepEqual(linesOf(b('From: a@x.example\r\nReferences: <1@x>\r\n\t<2@x>\r\nno line\r\n\r\n')), [
+    { name: 'From', value: 'a@x.example' },
+    { name: 'References', value: '<1@x> <2@x>' },
+  ]);
+});

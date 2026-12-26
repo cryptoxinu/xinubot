@@ -43,6 +43,8 @@ export interface AttentionDecision {
 
 /** The first form of the decision (CHANGES 318): at which level it goes out, that it waits, or that it stays a card. */
 export type GateAnswer = { as: 'send'; level: PushLevel } | { as: 'hold'; until?: number } | { as: 'card' };
+/** Whether it stays without a sound, whatever the gate would say. It has no way to make anything louder. */
+export type Lowers = (item: AttentionItem, asked: AttentionChannel, now: number) => boolean;
 export type PushGate = (item: AttentionItem, wanted: PushLevel, now: number) => GateAnswer;
 
 /** The one place that decides whether anything speaks. */
@@ -50,6 +52,8 @@ export interface Attention {
   offer(item: AttentionItem): AttentionDecision;
   /** In `wire`, through `Host.extend`, once: L19a puts its quiet hours and its cap in the place of the default. */
   install(gate: PushGate): void;
+  /** In `wire`, through `Host.extend`, once: what the owner has said is asked before the gate (L91a). */
+  lower(by: Lowers): void;
 }
 
 declare module '../../host.ts' {

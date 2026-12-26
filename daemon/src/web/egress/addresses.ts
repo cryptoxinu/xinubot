@@ -60,8 +60,8 @@ export function refusedAddress(ip: string, own: readonly OwnNetwork[] = []): str
 
 /**
  * The host as a browser reads it: numbers in any notation become an address, full-width signs become plain ones. Null
- * when it is none, or holds more than a host. One dot at the end goes. A name with two there, or two anywhere, is none:
- * whoever looks it up may still find the site, and no list of names would know it.
+ * when it is none, or holds more than a host. One dot at the end says the same name and goes; a name with an empty part
+ * is none.
  */
 export function hostOf(given: string): string | null {
   const text = isIP(given) === 6 ? `[${given}]` : given;

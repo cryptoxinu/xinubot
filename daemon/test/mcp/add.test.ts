@@ -82,6 +82,25 @@ test('add.who: the first sheet says which bots get the server, and all else that
   assert.doesNotMatch(diff, /Time for|Never offered|through the app/);
 });
 
+test('add.who: the page names the bots that the sheet names, and nobody else of the space', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const { id } = await x.put({ url: s.url });
+  const sheet = async (): Promise<string> =>
+    /\n {2}For: (.*)\n/.exec((await x.sheet(id))?.diff ?? '')?.[1] ?? '';
+  const page = async (): Promise<string[]> => (await x.view(id)).bots;
+  assert.deepEqual([await sheet(), await page()], ['primary', ['primary']]);
+  x.item('bot_permission', 'main.tools.allow', ['web_search', 'mcp:tasks']);
+  x.hub.settle();
+  assert.deepEqual([await sheet(), (await page()).toSorted()], ['primary, main', ['main', 'primary']]);
+  // One tool of it is enough, and another server is not it.
+  x.item('bot_permission', 'main.tools.allow', ['mcp:tasks:list_tasks']);
+  assert.deepEqual((await page()).toSorted(), ['main', 'primary']);
+  x.item('bot_permission', 'main.tools.allow', ['web_search', 'mcp:tasks-2']);
+  x.hub.settle();
+  assert.deepEqual([await sheet(), await page()], ['primary', ['primary']]);
+});
+
 test('add.who: of a program that we cannot help to its key the sheet says how it gets it', async (t) => {
   const x = await mcpStart(t);
   const program = ownerRoot(t);

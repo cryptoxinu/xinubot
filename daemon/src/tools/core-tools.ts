@@ -31,6 +31,7 @@ import { accessAt, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
 import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
+import { mandateTool } from './mandate/mandate.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
 
 export { registerDigestGaps } from './cards/digest.ts';
@@ -132,8 +133,10 @@ export function coreToolsModule(o: {
 
       const tools = [
         askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
-        filesTool(parts),
-        filesWriteTool(parts),
+        ...[filesTool(parts), filesWriteTool(parts)],
+        mandateTool({
+          ...{ store: () => h.store, mandates: () => h.port('mandates'), labels: () => h.port('labels') },
+        }),
       ];
       registerOwnKinds(parts);
       // An address in a file of the owner may stand in another one. It opens no page.
@@ -168,7 +171,7 @@ export function coreToolsModule(o: {
       onNoticeAction(
         CHANGED,
         (t, card, action) => {
-          if (action === 'raise' || action === 'go_on')
+          if (action !== 'undo' && action !== 'undo_all')
             throw new XinuError('unsupported', 'this notice has no such button');
           return keeper.undo(t, card.id, action === 'undo_all');
         },

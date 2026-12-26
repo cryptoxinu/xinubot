@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { type CoreTools, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
-import { stage, waitingGrant } from '../support/policy-changes.ts';
+import { signSheet } from '../support/mandates.ts';
+import { stage } from '../support/policy-changes.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 
 // The owner takes a folder back: at once, for whatever is at work in it, and for good until they sign again.
@@ -153,17 +154,24 @@ test('folders.permission: one for a folder that was taken back says so, and is t
   x.put('papers/plan.txt', 'the plan\n');
   const papers = join(x.owner, 'papers');
   const before = await x.addFolder(papers, 'write');
-  const item = (folderId: string): JsonObject => ({
-    ...{ kind: 'grant', tool: 'files_write', operation: 'write', bot: 'primary', space: 'work' },
-    subject: { kind: 'folder', folderId },
-  });
-  const allow = async (folderId: string): Promise<string> => {
-    await stage(x.p, item(folderId));
-    const body = waitingGrant(x.p);
-    const { deviceId } = x.p.phone;
-    const signed = { ...body, deviceId, issuedAt: x.p.clock.now(), nonce: `nonce-of-${body.grantId}` };
-    await x.p.route('POST /policy/confirm', { body: { grants: [x.p.phone.authority('grant', signed)] } });
-    return body.grantId;
+  let mandateId: string | undefined;
+  /** Signs a sheet with a term for this folder, in the place of the terms `remove`. */
+  const allow = async (folderId: string, ...remove: string[]): Promise<string> => {
+    const draft = {
+      ...{ bot: 'primary', space: 'work', remove },
+      ...(mandateId === undefined ? { everyday: true } : { mandateId }),
+      add: [{ tool: 'files_write', operation: 'write', subject: { kind: 'folder', folderId } }],
+    };
+    const offer = await x.p.route<MandateOffer>('POST /mandates/pending', {
+      body: { clientOpId: `op-${folderId}`, draft },
+    });
+    assert.equal(offer.terms.length, 1, 'one for a closed folder does not stay on a sheet');
+    const selections = [signSheet(x.p.phone, offer, { now: x.p.clock.now() })];
+    const { mandates } = await x.p.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
+      body: { clientOpId: `ok-${folderId}`, selections },
+    });
+    mandateId = mandates[0]?.mandateId;
+    return offer.terms[0]?.grant.grantId ?? '';
   };
   const shown = async (): Promise<Json[]> =>
     ((await x.p.route('GET /policy'))['grants'] as JsonObject[]).map(({ id, counts, why, folder }) => ({
@@ -181,7 +189,7 @@ test('folders.permission: one for a folder that was taken back says so, and is t
   assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
   const now = await x.addFolder(papers, 'write');
   assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers', now } }]);
-  const newer = await allow(now);
+  const newer = await allow(now, old);
   assert.deepEqual(await shown(), [{ id: newer, counts: true }], 'the old one is over');
 });
 

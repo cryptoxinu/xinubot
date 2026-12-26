@@ -51,6 +51,46 @@ struct TransportTests {
     #expect(try Data(contentsOf: none.url).isEmpty)
   }
 
+  @Test("link.offered: a Mac that shows its code asks over the connection of whoever called it")
+  func offered() async throws {
+    let secret = LinkKeys.newSecret()
+    let place = try await CalledPlace(
+      secret: secret, carrier: net, relays: [Host.relay.url], clock: FastClock())
+    let relays = [OfferedRelay(kind: .free, url: Host.relay.url)]
+    #expect(place.link == OfferedLink(id: key(secret), relays: relays))
+    // Somebody who calls and says nothing takes the turn of nobody else.
+    let stranger = LinkKeys.newSecret()
+    net.change { $0.silentCallers = [key(stranger)] }
+    let silent = try await net.endpoint(secret: stranger, relay: Host.relay, accepts: false)
+    let calling = Task { _ = try? await silent.dial(key(secret)) }
+    try await eventually("the stranger has called") { net.dials.count == 1 }
+
+    let caller = try await net.endpoint(secret: phone, relay: Host.relay, accepts: false)
+    let serving = Task {
+      let connection = try await caller.dial(key(secret))
+      let stream = try #require(await connection.next())
+      var got = Data()
+      while got.range(of: Data("\r\n\r\n".utf8)) == nil { got += try await stream.read() }
+      try await stream.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8))
+      try await stream.finish()
+      let line = String(decoding: got, as: UTF8.self).components(separatedBy: "\r\n")[0]
+      return (line, await connection.ended())
+    }
+    let way = try #require(await place.next())
+    let answer = try await way.send(request("GET", "/v1/pair/status"))
+    #expect(answer.status == 200 && answer.body == Data("ok".utf8))
+    await #expect(throws: TransportError.hostSilent) {
+      _ = try await way.open(request("GET", "/v1/stream"))
+    }
+    way.close()
+    let (line, end) = try await serving.value
+    #expect(line == "GET /v1/pair/status HTTP/1.1" && end == .done)
+    place.close()
+    #expect(await place.next() == nil)
+    await calling.value
+    for one in [silent, caller] { one.close() }
+  }
+
   @Test("link.parts: a part goes from its place in the file, and says how far it is")
   func parts() async throws {
     let host = try await host()

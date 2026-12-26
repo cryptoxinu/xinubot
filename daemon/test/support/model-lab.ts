@@ -245,7 +245,7 @@ export async function modelLab(
       );
     },
     request: (r) => ({
-      ...{ chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
+      ...{ threadId: 'thr_lab', chain: [], policy: PUBLIC, tools: [], system: [], messages: [user('hello')] },
       ...{ maxOutputTokens: 1000, cacheTtl: 'short', attempts: gate },
       ...r,
     }),

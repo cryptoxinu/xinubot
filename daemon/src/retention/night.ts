@@ -1,5 +1,6 @@
 import { COUNTED } from '../engine/nights.ts';
 import type { ActionPurge } from '../engine/types.ts';
+import { periodAt } from '../engine/periods.ts';
 import { dayStart, monthOf, ownerZone } from '../engine/zone.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -44,16 +45,17 @@ export interface Night extends NightParts {
  */
 export function nightOf(p: NightParts): Night | null {
   const now = p.clock.now();
-  const { zone, last } = p.store().readTx((r) => ({
-    zone: ownerZone(r),
-    last: Number(r.prepare('SELECT value FROM meta WHERE key = ?').get([LAST])?.['value'] ?? -Infinity),
-  }));
+  const { zone, last, month } = p.store().readTx((r) => {
+    const at = Number(r.prepare('SELECT value FROM meta WHERE key = ?').get([LAST])?.['value'] ?? -Infinity);
+    // The month as the limits count it can have begun before that of the zone the owner is in now.
+    return { zone: ownerZone(r), last: at, month: at > now ? 0 : periodAt(r, 'month', Math.max(at, 0)).from };
+  });
   if (last > now || now - last > MOST_MS) {
     noteNight(p, now);
     return null;
   }
   if (now - last < LEAST_MS) return null;
-  const before = Math.min(dayStart(now, zone, -DETAIL_DAYS), monthOf(last, zone).from);
+  const before = Math.min(dayStart(now, zone, -DETAIL_DAYS), monthOf(last, zone).from, month);
   return { ...p, now, last, zone, before };
 }
 

@@ -186,6 +186,17 @@ test('docx.fill: every mark gets its value, and those that were not found are na
   await refused(change(file, { fill: { nothing: 'x' } }), /It has: first_name, day, Sum, open/, 'not_found');
 });
 
+test('docx.fill: two names that are one take one value, and two values are sent back', async () => {
+  const file = makeWord({ body: para('Employee {{ID}}') + para('Order {{id}}') });
+  for (const fill of [
+    { ID: 'A17', id: 'P42' },
+    { id: 'P42', ID: 'A17' },
+  ])
+    await refused(change(file, { fill }), /is given twice with different values/, 'invalid_argument');
+  const made = await change(file, { fill: { ID: 'A17', id: 'A17' } });
+  assert.match(await textOf(made.bytes), /Employee A17[^]*Order A17/);
+});
+
 test('docx.replace: a table of contents and a sum that go stale are named', async () => {
   const contents = `<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText>TOC \\o "1-3"</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${run('Terms 1')}<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>`;
   const file = makeWord({ body: contents + para('The terms', 'berschrift1') + para('Words') });
@@ -362,6 +373,19 @@ test('docx.link: the words of a link are its new words, and a change over its ed
     /goes over the edge of a link\. Give a smaller piece/,
     'invalid_argument',
   );
+});
+test('docx.link: a link that is written as a simple field is one as well', async () => {
+  const simple = (instruction: string): string =>
+    `<w:p>${run('Read ')}<w:fldSimple w:instr=" ${instruction} ">${run('terms')}</w:fldSimple>${run(' today')}</w:p>`;
+  const link = simple('HYPERLINK &quot;https://example.org&quot;');
+  assert.match((await edited(link, 'terms', 'policy')).notes.join(), /p1 is a link\. Only its words are new/);
+  assert.deepEqual((await edited(link, 'today', 'now')).notes, []);
+  await refused(
+    edited(link, 'Read terms today', 'See policy today'),
+    /goes over the edge of a link/,
+    'invalid_argument',
+  );
+  await refused(edited(simple('AUTHOR'), 'terms', 'policy'), /a field/, 'needs_app');
 });
 test('docx.comment: a change over the edge of what a comment is about is sent back', async () => {
   const change_ = (find: string, replace: string): Promise<unknown> =>

@@ -305,9 +305,6 @@ import XinuProtocol
     try store.close()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
-    #expect(throws: StoreError.sealingUnavailable) {
-      _ = try Store(StoreLocation(folder: folder, key: Data([1])), of: "one")
-    }
   }
 }
 

@@ -256,6 +256,31 @@ test('pairing.attempts: a cancel or an answer for an earlier offer of the same M
   assert.equal(await answer, 'active');
 });
 
+test('pairing.at_host: the app on this Mac answers through Xinu Host, and only its own key counts', async (t) => {
+  const { g, phone } = await unpaired(t);
+  const pairing = g.host.port('pairing');
+  const clients = new ScriptedClients(t, g);
+  const [mac, other] = [clients.device('mac'), clients.device('mac')];
+  mac.daemonPub = other.daemonPub = g.identity.publicKey;
+  const opened = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  let isOver = false;
+  const said = pairing.confirmOffer(opened.pairingId, 'tag').then((a) => ((isOver = true), a));
+  assert.throws(() => pairing.answer(other.answerPairing(opened.deviceId, true)), { code: 'bad_signature' });
+  assert.throws(() => pairing.answer({ body: '{}', signature: 's' }), { code: 'invalid_argument' });
+  const { qr } = pairing.begin();
+  assert.throws(() => pairing.answer(phone.claim(qr)), { code: 'invalid_argument' });
+  await settle();
+  assert.equal(isOver, false, 'the word of the Mac alone lets nobody in');
+  pairing.answer(mac.answerPairing(opened.deviceId, true));
+  assert.equal(await said, 'active');
+  assert.throws(() => pairing.answer(mac.answerPairing(opened.deviceId, false)), { code: 'not_found' });
+
+  // A no in the app ends it, whatever is said at the Mac afterwards.
+  const second = pairing.openOffer(mac.offer({ hostInstalled: true }));
+  pairing.answer(mac.answerPairing(second.deviceId, false));
+  assert.equal(await pairing.confirmOffer(second.pairingId, 'tag'), 'declined');
+});
+
 test('pairing.cancel_by_id: nobody is asked at the Mac for an attempt that ended before', async (t) => {
   let ready = (): void => undefined;
   const asked: unknown[] = [];

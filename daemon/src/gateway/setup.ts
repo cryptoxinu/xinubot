@@ -1,4 +1,4 @@
-import type { SetupAnswer, SetupRow } from '@xinu/proto';
+import type { HealthComponent, ModelRef, SetupAnswer, SetupRow } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { ceilingOf, itemsInForce } from '../policy/signed-items.ts';
@@ -6,12 +6,22 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { SetupName, SetupRead } from './ports.ts';
 
 const ORDER: SetupName[] = [
-  ...(['host', 'pair', 'limits', 'model_key', 'ask', 'access', 'permissions'] as const),
-  ...(['backup', 'accounts', 'voices'] as const),
+  ...(['host', 'pair', 'limits', 'model_key', 'ask'] as const),
+  ...(['second_device', 'access', 'permissions', 'backup', 'accounts', 'voices'] as const),
 ];
 type Read = Omit<SetupRow, 'name'>;
 const DONE: Read = { state: 'done' };
 const next = (reason: string): Read => ({ state: 'next', reason });
+/** The way to a second device that can approve, for "Set up" and for Health. */
+const ADD_ONE = 'Add a phone, or a Mac with Touch ID. If you lose one, the other still approves.';
+const approvers = (h: Host): number => h.store.readTx((r) => h.optional('devices')?.approvers(r) ?? 0);
+/** The line of Health for as long as fewer than two devices can approve (R-333). */
+export function fewApprovers(h: Host): HealthComponent[] {
+  const count = approvers(h);
+  if (count > 1) return [];
+  const title = count === 0 ? 'No device can approve' : 'Only one device can approve';
+  return [{ component: 'second_device', title, state: 'off', detail: ADD_ONE }];
+}
 /** What can have moved a row. A signed change has no event; the device that signed it reads the rows again itself. */
 const MOVES = new Set(['device.enrolled', 'device.changed', 'run.state', 'health.changed']);
 
@@ -48,6 +58,8 @@ export function setupRows(h: Host): () => SetupRow[] {
         ? next('Ask your first question.')
         : { state: 'later', reason: 'After a model can answer.' };
     },
+    // Without a second one the owner has to go to the Mac when the first is lost (R-333).
+    second_device: () => (approvers(h) > 1 ? DONE : next(ADD_ONE)),
   };
 
   const read = (): SetupRow[] =>
@@ -83,25 +95,30 @@ export function watchSetup(h: Host, read: () => SetupRow[]): () => void {
 }
 const isOurs = (payload: unknown): boolean => (payload as { component?: unknown }).component === 'setup';
 
-/** Done when each space that the owner chose has a model that may talk there (rule 48). */
+/**
+ * Done when each space that the owner chose has a model that may talk there (rule 48): one that its entry names for it,
+ * or any of the sign-ins, as Automatic takes those that no role was given (R-563).
+ */
 function modelKey(h: Host): Read {
   const allowed = h.optional('allowedChain');
   if (allowed === null) return { state: 'later' };
+  const all = (h.optional('modelFacts')?.all() ?? []).map(({ ref }) => ref);
   const talks = h.store.readTx((r) => {
-    const bySpace = new Map<string, { provider: string; model: string }[]>();
+    const bySpace = new Map<string, ModelRef[]>();
     for (const { key, value } of itemsInForce(r, 'provider_entry')) {
       const v = value as { kind?: unknown; slug?: unknown; models?: unknown } | null;
-      if (v?.kind !== 'model' || typeof v.slug !== 'string' || !Array.isArray(v.models)) continue;
+      if (v?.kind !== 'model' || typeof v.slug !== 'string') continue;
       const space = key.slice(0, key.indexOf('/'));
       const provider = v.slug;
-      const primary = (v.models as { model?: unknown; role?: unknown }[]).flatMap((m) =>
+      const models = Array.isArray(v.models) ? (v.models as { model?: unknown; role?: unknown }[]) : [];
+      const primary = models.flatMap((m) =>
         typeof m.model === 'string' && m.role === 'primary' ? [{ provider, model: m.model }] : [],
       );
-      bySpace.set(space, [...(bySpace.get(space) ?? []), ...primary]);
+      bySpace.set(space, [...(bySpace.get(space) ?? all), ...primary]);
     }
     return bySpace;
   });
-  if (talks.size === 0) return next('Add the key of a model provider.');
+  if (talks.size === 0) return next('Sign in to a model: with a plan, or with a key.');
   const missing = [...talks].filter(([space, chain]) => {
     const dataClass = space === 'work' ? ('work' as const) : ('personal' as const);
     return allowed(chain, { spaces: [space], dataClass, private: false }).length === 0;

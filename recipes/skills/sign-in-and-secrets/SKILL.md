@@ -2,8 +2,8 @@
 name: sign-in-and-secrets
 description: Signing in to a site, and what to do with a password, code or key that turns up in a conversation.
 metadata:
-  xinu-when: 'sign in to a site; log in for me; here is my password'
-  xinu-not-for: 'sign a document or a contract; sign up; a door code; an error code; what is the wifi password; the signs of something'
+  xinu-when: 'sign in to a site; log in for me; here is my password; the page wants a user name and a password; a code came by text message; use my account on that site'
+  xinu-not-for: 'sign a document or a contract; sign up; a door code; an error code; what is the wifi password; the signs of something; the pin of a lock'
 ---
 
 # Signing in, and secrets

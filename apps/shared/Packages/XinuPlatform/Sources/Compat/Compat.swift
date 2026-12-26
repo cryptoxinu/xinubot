@@ -88,7 +88,7 @@ public enum Compat {
 
   /// A font of a text style at a size of its own, which still grows with the text size of the system.
   public static func letters(_ style: Font.TextStyle, phone: CGFloat, mac: CGFloat) -> Font {
-    let wanted = isPhone ? phone : mac
+    let wanted = isPhone ? phone : grown(mac)
     let usual = usualSize(style)
     let font = Font.system(style)
     return wanted == usual ? font : font.scaled(by: wanted / usual)
@@ -175,6 +175,33 @@ extension View {
     #endif
   }
 
+  /// The corners of the system's focus ring, which only a Mac draws.
+  @ViewBuilder public func focusShape(_ shape: some Shape) -> some View {
+    #if os(iOS)
+      self
+    #else
+      contentShape(.focusEffect, shape)
+    #endif
+  }
+
+  /// The Escape key of a Mac.
+  @ViewBuilder public func onEscape(_ act: @escaping () -> Void) -> some View {
+    #if os(iOS)
+      self
+    #else
+      onExitCommand(perform: act)
+    #endif
+  }
+
+  /// Moves the window of a Mac, as its title bar would.
+  @ViewBuilder public func dragsWindow() -> some View {
+    #if os(iOS)
+      self
+    #else
+      gesture(WindowDragGesture())
+    #endif
+  }
+
   /// A key or a password that goes to the Mac. The system neither offers to keep it nor fills one in, and no picture
   /// of the screen has it.
   @ViewBuilder public func secretEntry() -> some View {
@@ -182,6 +209,16 @@ extension View {
       plainEntry().textContentType(.oneTimeCode).keyboardType(.asciiCapable).privacySensitive()
     #else
       plainEntry().privacySensitive()
+    #endif
+  }
+
+  /// Keeps the window that shows this out of screen captures and recordings, for as long as it is there. The iPhone has no
+  /// such thing for a page.
+  @ViewBuilder public func leftOutOfCaptures() -> some View {
+    #if os(iOS)
+      self
+    #else
+      background(PrivateWindow())
     #endif
   }
 
@@ -203,14 +240,14 @@ extension View {
     #endif
   }
 
-  /// Over everything on the iPhone; a sheet of its own on the Mac.
+  /// Over everything on the iPhone; a sheet of its own on the Mac, which fits into the smallest window.
   @ViewBuilder public func cover<Item: Identifiable, Content: View>(
     item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content
   ) -> some View {
     #if os(iOS)
       fullScreenCover(item: item, content: content)
     #else
-      sheet(item: item) { content($0).frame(minWidth: 520, minHeight: 640) }
+      sheet(item: item) { content($0).frame(width: 520, height: 540) }
     #endif
   }
 }

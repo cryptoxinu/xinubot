@@ -28,10 +28,10 @@ export function endTrust(
   if (e.kind === 'host_approval') by.policy.endHostApproval(t);
   else if (e.kind === 'device')
     by.devices.endAgain(t, {
-      deviceId: e.deviceId,
+      ...{ deviceId: e.deviceId, at: e.at },
       ...(e.notMe === undefined ? {} : { notMe: e.notMe }),
     });
-  else by.devices.endAgain(t, { deviceId: e.deviceId, key: { id: e.keyId, why: e.why } });
+  else by.devices.endAgain(t, { deviceId: e.deviceId, at: e.at, key: { id: e.keyId, why: e.why } });
 }
 
 /**

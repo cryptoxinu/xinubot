@@ -31,13 +31,21 @@ public struct ApprovalGate: Sendable {
 
   public var canSign: Bool { signer != nil }
 
-  /// Signs one decision and, for `task` and `always`, the grant that was shown with it, under one Face ID.
+  public struct Decided: Sendable {
+    public let authority: SignedAuthority
+    /// Of "for this task".
+    public var grant: SignedAuthority?
+    /// Of "from now on": the sheet with its new terms.
+    public var selection: MandateSelection?
+  }
+
+  /// Signs one decision and, under the same Face ID, the grant or the sheet that was shown with it.
   public func decide(
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch>,
     despite: Bool, reason: String
-  ) async throws -> (authority: SignedAuthority, grant: SignedAuthority?) {
+  ) async throws -> Decided {
     guard let kind = ApprovalBody.Decision(rawValue: decision.rawValue),
-      approval.choices.contains(decision), covering.isSubset(of: approval.covers)
+      approval.choices.contains(decision), covering.isSubset(of: approval.switches(for: decision))
     else { throw GateError.notOffered }
     guard approval.epoch == epoch else { throw GateError.otherEpoch }
     guard approval.expiresAt > now() else { throw GateError.expired }
@@ -46,15 +54,72 @@ public struct ApprovalGate: Sendable {
       expiresAt: approval.expiresAt.millis, epoch: epoch, policyVersion: approval.policyVersion,
       deviceId: deviceId, nonce: Wire.nonce(),
       despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
-    var bodies: [SignedBody] = [.approval(body)]
-    if decision == .task || decision == .always {
-      guard let grant = approval.grant(for: decision, covering: covering) else {
+    switch decision {
+    case .task:
+      guard let grant = approval.grant(for: .task, covering: covering) else {
         throw GateError.notOffered
       }
-      bodies.append(.grant(filled(grant)))
+      let signed = try await sign([.approval(body), .grant(filled(grant))], reason: reason)
+      return Decided(authority: signed[0], grant: signed[1])
+    case .always:
+      guard let sheet = approval.selection, let term = approval.term else {
+        throw GateError.notOffered
+      }
+      var covers = sheet.covered
+      covers[term.grant.grantId] = covering
+      let bodies = try bodies(of: sheet, covering: covers)
+      let signed = try await sign([.approval(body)] + bodies, reason: reason)
+      return Decided(
+        authority: signed[0], selection: Self.selection(of: sheet, signed.dropFirst()))
+    default: return Decided(authority: try await sign([.approval(body)], reason: reason)[0])
     }
-    let signed = try await sign(bodies, reason: reason)
-    return (signed[0], signed.count > 1 ? signed[1] : nil)
+  }
+
+  /// Signs every sheet of a card, each with its new terms, under one Face ID (L42c, rule 19).
+  public func select(
+    _ sheets: [VerifiedOffer], covering: [String: Set<GrantSwitch>], reason: String
+  ) async throws -> [MandateSelection] {
+    guard !sheets.isEmpty else { throw GateError.notOffered }
+    let bodies = try sheets.map { try self.bodies(of: $0, covering: covering) }
+    var signed = try await sign(bodies.flatMap(\.self), reason: reason)[...]
+    return zip(sheets, bodies).map { sheet, own in
+      defer { signed = signed.dropFirst(own.count) }
+      return Self.selection(of: sheet, signed.prefix(own.count))
+    }
+  }
+
+  /// The new terms and then the sheet, which names every term by its digest, in the order in which they were shown.
+  private func bodies(
+    of offer: VerifiedOffer, covering: [String: Set<GrantSwitch>]
+  ) throws -> [SignedBody] {
+    guard offer.sheet.epoch == epoch else { throw GateError.otherEpoch }
+    var terms: [GrantBody] = []
+    var sheet = offer.sheet
+    sheet.grants = try offer.offer.terms.map { term in
+      if let digest = term.digest { return digest }
+      let covers = covering[term.grant.grantId] ?? term.covered
+      guard let grant = term.grant(covering: covers) else { throw GateError.notOffered }
+      let body = filled(grant)
+      terms.append(body)
+      return sha256Hex(try canonicalJson(body))
+    }
+    sheet.deviceId = deviceId
+    sheet.nonce = Wire.nonce()
+    sheet.expiresAt = now().addingTimeInterval(Self.sheetCounts).millis
+    return terms.map { .grant($0) } + [.owner(.mandate(sheet))]
+  }
+
+  /// How long a signed sheet may take to the Mac.
+  private static let sheetCounts: TimeInterval = 300
+
+  private static func selection(
+    of offer: VerifiedOffer, _ signed: ArraySlice<SignedAuthority>
+  ) -> MandateSelection {
+    let sheet = signed[signed.index(before: signed.endIndex)]
+    return MandateSelection(
+      pendingId: offer.id,
+      sheet: OwnerSigned(body: sheet.body, keyId: sheet.keyId, signature: sheet.signature),
+      terms: Array(signed.dropLast()))
   }
 
   /// Renews every grant of a renewal card under one Face ID.

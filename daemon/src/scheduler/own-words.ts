@@ -1,0 +1,187 @@
+import type { MessageBlock } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { TimeTrigger } from './automation.ts';
+import { parseCron, wallAt } from './cron.ts';
+import { zoneOf } from './missed.ts';
+import type { When } from './when.ts';
+import { placeOf } from './words.ts';
+
+/** What the owner wrote in this turn, and when. */
+export interface OwnMessage {
+  text: string;
+  at: number;
+}
+/**
+ * The messages of the owner that this run answers. Only what they typed counts: no file, no page, nothing that a program
+ * wrote as a `cli` device, and nothing from a device that they have not called theirs.
+ */
+export function ownMessages(r: Reader, runId: string): OwnMessage[] {
+  return r
+    .prepare(
+      `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
+       WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
+         AND d.is_owners = 1 ORDER BY m.id`,
+    )
+    .all([runId])
+    .map((m) => ({
+      text: (JSON.parse(String(m['blocks'])) as MessageBlock[])
+        .flatMap((b) => (b.type === 'text' ? [b.text] : []))
+        .join('\n'),
+      at: Number(m['created_at']),
+    }));
+}
+
+/** "Call my mom" comes back as "Call your mom", and is the same sentence. */
+const TURNED: Readonly<Record<string, string>> = {
+  ...{ i: 'you', me: 'you', my: 'your', mine: 'yours', myself: 'yourself', am: 'are' },
+  ...{ "i'm": "you're", "i've": "you've", "i'll": "you'll", "i'd": "you'd" },
+};
+const wordsOf = (text: string): string[] =>
+  (
+    text
+      .normalize('NFKC')
+      .toLowerCase()
+      .replaceAll('’', "'")
+      .match(/[\p{L}\p{N}]+(?:'\p{L}+)?/gu) ?? []
+  ).map((w) => TURNED[w] ?? w);
+
+const stands = (part: readonly string[], whole: readonly string[]): boolean =>
+  part.length > 0 && whole.some((_, i) => part.every((w, n) => whole[i + n] === w));
+
+/** Whether the text and the time are the owner's own (rule 50). What this does not understand is not theirs. */
+export function isOwnWish(messages: readonly OwnMessage[], text: string, when: When, owner: string): boolean {
+  return messages.some((m) => stands(wordsOf(text), wordsOf(m.text)) && saysWhen(m, when, owner));
+}
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = [
+  ...['january', 'february', 'march', 'april', 'may', 'june', 'july'],
+  ...['august', 'september', 'october', 'november', 'december'],
+];
+const NUMBERS: Readonly<Record<string, number>> = {
+  ...{
+    a: 1,
+    an: 1,
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+  },
+};
+const OFTEN = /\b(?:every|each|daily|weekly|monthly|weekdays|(?:sun|mon|tues|wednes|thurs|fri|satur)days)\b/;
+
+const local = (at: number, zone: string): Temporal.ZonedDateTime =>
+  Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
+
+function saysWhen(m: OwnMessage, { trigger: t, expiresAt, zone: named }: When, owner: string): boolean {
+  const said = m.text.normalize('NFKC').toLowerCase();
+  const zone = named ?? zoneOf(t, owner);
+  if (zone !== owner && !said.includes(placeOf(zone).toLowerCase())) return false;
+  if (expiresAt !== undefined && !saysDay(said, local(expiresAt - 1, zone), local(m.at, zone))) return false;
+  return t.kind === 'cron' ? saysOften(said, t) : saysOnce(said, t, m.at, zone);
+}
+
+function saysOnce(said: string, t: TimeTrigger & { kind: 'once' }, sentAt: number, zone: string): boolean {
+  if (OFTEN.test(said)) return false;
+  const at = t.wall === undefined ? t.at : wallAt(t.wall, zone);
+  if (distances(said).some((d) => Math.abs(sentAt + d - at) <= 2 * 60_000)) return true;
+  const [due, sent] = [local(at, zone), local(sentAt, zone)];
+  if (!saysClock(said, due.hour, due.minute)) return false;
+  return namesDay(said)
+    ? saysDay(said, due, sent)
+    : at > sentAt && due.until(sent).abs().total('hours') <= 24;
+}
+
+/** "In 20 minutes", "in two hours", "in half an hour", in milliseconds. */
+function distances(said: string): number[] {
+  const all = [...said.matchAll(/\bin (\d{1,3}|[a-z]+) (minute|min|hour|hr)s?\b/g)].map(
+    ([, n = '', unit]) => {
+      const count = NUMBERS[n] ?? Number(n);
+      return count * (unit?.startsWith('m') === true ? 60_000 : 3_600_000);
+    },
+  );
+  if (/\bin half an hour\b/.test(said)) all.push(30 * 60_000);
+  return all.filter((n) => n > 0);
+}
+
+const isMorning = /\bmorning\b/;
+const isLate = /\b(?:afternoon|evening|tonight|night)\b/;
+/** Whether a clock in the text shows this time. "At 9" alone may be either of the two. */
+function saysClock(said: string, hour: number, minute: number): boolean {
+  if (hour === 12 && minute === 0 && /\b(?:noon|midday)\b/.test(said)) return true;
+  if (hour === 0 && minute === 0 && /\bmidnight\b/.test(said)) return true;
+  const times = said.matchAll(
+    /(?<![\d:.,$€£])(at |by )?(\d{1,2})(?:[:.](\d{2}))?(?: ?([ap])\.?m\b\.?| ?(o'?clock))?(?![\d%]|:\d)/g,
+  );
+  return [...times].some(([, at, h = '', m, half, oclock]) => {
+    if (at === undefined && m === undefined && half === undefined && oclock === undefined) return false;
+    if (Number(m ?? 0) !== minute) return false;
+    const n = Number(h);
+    if (half !== undefined) return (n % 12) + (half === 'p' ? 12 : 0) === hour;
+    if (n > 12 || n === 0 || h.startsWith('0')) return n === hour;
+    if (n % 12 !== hour % 12) return false;
+    if (isMorning.test(said) && hour >= 12) return false;
+    return !(isLate.test(said) && hour < 12);
+  });
+}
+
+const DAY_WORDS = new RegExp(
+  `\\b(?:today|tonight|tomorrow|${DAYS.join('|')}|(?:${MONTHS.map((x) => `${x}|${x.slice(0, 3)}`).join('|')})\\b\\.? \\d|\\d{4}-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th))\\b|\\bin (?:\\d+|[a-z]+) (?:day|week|month)s?\\b`,
+);
+const namesDay = (said: string): boolean => DAY_WORDS.test(said) || monthDays(said).length > 0;
+
+/** "19 January", "Jan 19th", "2027-01-19": month and day. */
+function monthDays(said: string): [number, number][] {
+  const month = MONTHS.map((x) => `${x}|${x.slice(0, 3)}`).join('|');
+  const numberOf = (name = ''): number => MONTHS.findIndex((x) => x.startsWith(name.slice(0, 3))) + 1;
+  const found: [number, number][] = [];
+  for (const [, m, d] of said.matchAll(new RegExp(`\\b(${month})\\b\\.? (\\d{1,2})(?!\\d|:)`, 'g')))
+    found.push([numberOf(m), Number(d)]);
+  for (const [, d, m] of said.matchAll(
+    new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (${month})\\b`, 'g'),
+  ))
+    found.push([numberOf(m), Number(d)]);
+  for (const [, m, d] of said.matchAll(/\b\d{4}-(\d\d)-(\d\d)\b/g)) found.push([Number(m), Number(d)]);
+  return found;
+}
+
+function saysDay(said: string, due: Temporal.ZonedDateTime, sent: Temporal.ZonedDateTime): boolean {
+  const days = sent.toPlainDate().until(due.toPlainDate()).days;
+  if (/\btomorrow\b/.test(said) && days === (/\bday after tomorrow\b/.test(said) ? 2 : 1)) return true;
+  if (/\b(?:today|tonight)\b/.test(said) && days === 0) return true;
+  const day = DAYS[due.dayOfWeek % 7] ?? '';
+  if (new RegExp(`\\b${day}\\b`).test(said) && days >= 0 && days <= 14) return true;
+  if (monthDays(said).some(([m, d]) => m === due.month && d === due.day)) return true;
+  const ahead = [...said.matchAll(/\bin (\d{1,3}|[a-z]+) (day|week)s?\b/g)];
+  if (ahead.some(([, n = '', unit]) => (NUMBERS[n] ?? Number(n)) * (unit === 'week' ? 7 : 1) === days))
+    return true;
+  return new RegExp(`\\bthe ${due.day}(?:st|nd|rd|th)\\b`).test(said) && days >= 0 && days <= 31;
+}
+
+function saysOften(said: string, t: TimeTrigger & { kind: 'cron' }): boolean {
+  const [, , day = '*', month = '*', weekday = '*'] = t.expr.trim().split(/\s+/);
+  const c = parseCron(t.expr);
+  if (month !== '*' || c.kind !== 'fixed' || !OFTEN.test(said)) return false;
+  if (!c.hours.every((h) => c.minutes.every((m) => saysClock(said, h, m)))) return false;
+  if (day !== '*')
+    return (
+      weekday === '*' &&
+      /\b(?:every|each) month\b|\bmonthly\b/.test(said) &&
+      [...c.days, ...c.atLatest].every((d) => new RegExp(`\\b${d}(?:st|nd|rd|th)?\\b`).test(said))
+    );
+  const named = DAYS.flatMap((d, i) => (new RegExp(`\\b${d}s?\\b`).test(said) ? [i] : []));
+  const wanted = [...c.weekdays].sort();
+  if (wanted.length === 7)
+    return (
+      named.length === 0 &&
+      /\bdaily\b|\b(?:every|each) (?:single )?(?:day|morning|evening|night|afternoon)\b/.test(said)
+    );
+  if (wanted.join() === '1,2,3,4,5' && /\b(?:every|each) weekday\b|\bweekdays\b/.test(said)) return true;
+  return wanted.join() === named.join();
+}

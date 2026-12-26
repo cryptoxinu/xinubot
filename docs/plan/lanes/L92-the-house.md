@@ -343,6 +343,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     When the request has left and no word comes back, the page says "Not known yet" and asks again with the same
     id as soon as there is a way to the server; "Not added" is said only when the server has said so, or when
     nothing left the device. Where an app shows the code, the words name that app.
+98a. **The page of the Mac.** `RoomsModel.open(_:on:)` keeps which card's tile opened a thing, or that it was the
+    page, and `opensUnderTile` draws it under that tile in the middle of the window; only the phone has a sheet. An
+    opened thing goes with its tile. Escape closes it before anything behind it. Every sheet of Rooms has a way out
+    on the Mac and fits into a window 600 high. "Add a Device…" (`Desk.addDevice`) does nothing while the owner
+    signs or before a house is known.
 99. **Touch.** Every word or pill that acts ("Undo", "Not mine", "No", "Make it", a pill inside a sentence) has
     a touch area of at least 44 by 44 points and stands at least 12 points from the next thing that acts. The
     snapshot test measures both.
@@ -596,6 +601,11 @@ when it is proposed. An automation's run that nobody attends reaches the lock by
 that wants a key. "I have a plug of that maker" is answered from `makers.json` by code; the steps come one card at a
 time; the key is typed on the secure form; the tile appears and shows "Try it" until his first act was confirmed. A
 canary in the key is in no message, log, event or model request.
+`daemon.house_maker` (whole daemon, with a maker that answers as its public documents say): with his key on the secure
+form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
+not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that
+is killed in the middle of a tap says that nobody knows, and asks the maker anew. `house.describe.run` (unit): what a
+description asks for and how an answer is read. `house.migration`: every account is the same after its table was made anew.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).

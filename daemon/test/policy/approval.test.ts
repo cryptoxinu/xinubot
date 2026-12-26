@@ -9,6 +9,7 @@ import type { AtWork } from '../support/engine-start.ts';
 import { BOTH, type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { reasonOf, settled } from '../support/race.ts';
 import { ruleIds } from '../support/policy-table.ts';
+import { signSheet } from '../support/mandates.ts';
 import { type Signer, newNonce, newSigner } from '../support/signer.ts';
 
 const HOUR = 60 * 60_000;
@@ -277,8 +278,9 @@ test('approval.one_signature', async (t) => {
     const { p, id } = x;
     const offer = p.card(id).body;
     const a = p.action(id);
-    assert.ok(offer.grant !== undefined);
-    const mine = { deviceId: p.phone.deviceId, issuedAt: p.clock.now() };
+    const { selection } = offer;
+    assert.ok(selection !== undefined);
+    const mine = { deviceId: p.phone.deviceId };
     const decide = (t: Tx): void =>
       void p.port('decision').decide(t, {
         ...{ deviceId: p.phone.deviceId, actionId: id, decision: 'always' },
@@ -287,15 +289,15 @@ test('approval.one_signature', async (t) => {
           ...{ expiresAt: a.expiresAt, policyVersion: a.policyVersion, deviceId: mine.deviceId },
           nonce: newNonce(),
         }),
-        grant: p.phone.authority('grant', { ...offer.grant, ...mine, nonce: newNonce() }),
+        selection: signSheet(p.phone, selection, { now: p.clock.now() }),
       });
     const rows = (): number[] =>
-      ['approvals', 'grants', 'audit_log', 'events'].map((n) =>
+      ['approvals', 'grants', 'mandates', 'audit_log', 'events'].map((n) =>
         Number(p.read((r) => r.prepare(`SELECT count(*) AS n FROM ${n}`).get())?.['n']),
       );
     const before = rows();
     let breaks = 0;
-    for (let at = 1; ; at++) {
+    for (let at = 1; at < 1000; at++) {
       let writes = 0;
       const failing = (t: Tx): Tx =>
         new Proxy(t, {
@@ -316,14 +318,14 @@ test('approval.one_signature', async (t) => {
       assert.equal(p.action(id).state, 'proposed');
     }
     assert.ok(breaks >= 6, String(breaks));
-    assert.deepEqual([rows()[0], rows()[1]], [1, 1]);
+    assert.deepEqual(rows().slice(0, 3), [1, 1, 1]);
     assert.equal(p.action(id).state, 'approved');
   });
 
   await t.test('a grant that is not the one shown', async (t) => {
     const x = await asked(t);
     const { p } = x;
-    const { grant } = p.card(x.id).body;
+    const { grant } = p.card(x.id).body.selection?.terms[0] ?? {};
     assert.ok(grant?.subject.kind === 'conversation');
     const now = p.clock.now();
     const wrong: Record<string, Partial<GrantBody>> = {
@@ -389,7 +391,9 @@ test('approval.one_signature', async (t) => {
       const id = action?.id ?? '';
       const { body } = p.card(id);
       assert.deepEqual(body.covers, all);
-      p.decide(id, 'always', { grant: switches });
+      // No term may tell something private beside outside content, so this is for the task alone.
+      assert.ok(!body.choices.includes('always'));
+      p.decide(id, 'task', { grant: switches });
       const { grantId = '' } = body.grant ?? {};
       assert.deepEqual(await covers(), left, JSON.stringify(switches));
       const fired = ruleIds(await p.judge(w.ctx, call('Next'))).filter((r) => r.startsWith('tight'));

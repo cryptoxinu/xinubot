@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { ROOT, isMain } from './lib.ts';
+import { missing } from './shared-tests.ts';
 
 /**
  * The tests of the phone in parts, so that several computers share them: the screen tests start the app once for each
@@ -66,10 +67,15 @@ export function phoneParts(root: string, part: string): string[] {
   return names;
 }
 
+// With the result of its run beside the part: whether a test passed in each class. `xcodebuild` is green without one.
 if (isMain(import.meta.url)) {
-  console.log(
-    phoneParts(ROOT, process.argv[2] ?? '')
-      .map((name) => `-only-testing:${name}`)
-      .join('\n'),
-  );
+  const [part = '', file] = process.argv.slice(2);
+  const names = phoneParts(ROOT, part);
+  if (file === undefined) console.log(names.map((name) => `-only-testing:${name}`).join('\n'));
+  else {
+    const classes = names.map((name) => basename(name));
+    const none = missing(JSON.parse(readFileSync(file, 'utf8')) as Parameters<typeof missing>[0], classes);
+    if (none.length > 0) throw new Error(`no test passed in: ${none.join(', ')}`);
+    console.log(`tests passed in each of: ${classes.join(', ')}`);
+  }
 }

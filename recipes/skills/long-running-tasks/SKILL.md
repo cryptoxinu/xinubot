@@ -2,8 +2,8 @@
 name: long-running-tasks
 description: Work that takes hours or days, with steps, saved state, a deadline and early word when something blocks.
 metadata:
-  xinu-when: 'this will take many hours; work on it over several days; keep going until it is done'
-  xinu-not-for: 'how long does it take; what are my tasks; add a task; running a race; I am running late'
+  xinu-when: 'this will take many hours; work on it over several days; keep going until it is done; work through the night and report on the way; go through hundreds of documents'
+  xinu-not-for: 'how long does it take; what are my tasks; add a task; running a race; I am running late; how many hours or days something lasted; remind me every day; praise for good work'
 ---
 
 # Work that takes long

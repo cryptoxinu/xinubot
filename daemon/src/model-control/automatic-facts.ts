@@ -1,0 +1,249 @@
+import type { Labels } from '@xinu/proto';
+import { runLimit } from '../engine/budget.ts';
+import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
+import { ofTree, spent } from '../engine/usage.ts';
+import type { KnownKind, ModelFacts } from '../models/facts.ts';
+import { byVersion } from '../models/families.ts';
+import { planDoors } from '../models/plan-door.ts';
+import { type SwitchEnd, switchPolicy } from '../models/switch-policy.ts';
+import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
+import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
+import type { Clock } from '../ports.ts';
+import { type SaidTo, saidTo } from '../runtime/input.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import type { AnsweredBy } from '../store/messages.ts';
+import { unionLabels } from '../store/tx.ts';
+import { NONE } from '../tools/labels.ts';
+import { type Ask, NOTHING_SAID, askOf } from './ask.ts';
+import { type Candidate, type Facts, type Out, type WorkKind, weaker } from './automatic.ts';
+import { type Bounds, type Today, familyId, readBounds, todayOf } from './bounds.ts';
+import { labelsOf } from './check.ts';
+import { sameModel, sameRef } from './labels.ts';
+import type { Role, Where } from './types.ts';
+
+export interface FactsParts {
+  clock: Clock;
+  control: () => ModelControl | null;
+  facts: () => ModelFacts | null;
+}
+/** All that the choice for one run rests on. */
+export interface Seen {
+  facts: Facts;
+  candidates: Candidate[];
+  known: KnownKind[];
+  bounds: Bounds;
+  today: Today;
+}
+
+const strengthIn = (v: unknown): Strength | undefined => STRENGTHS.find((s) => s === v);
+
+/** Reads what Automatic decides by. Nothing of it is a model's word, and nothing of it is asked of one. */
+export function gather(
+  r: Reader,
+  o: FactsParts,
+  role: Role,
+  w: Where,
+  only?: { seesPictures?: boolean },
+): Seen | null {
+  const [control, facts] = [o.control(), o.facts()];
+  if (control === null || facts === null) return null;
+  const now = o.clock.now();
+  const run = w.runId === undefined ? null : findRun(r, w.runId);
+  const said: SaidTo =
+    w.threadId === undefined ? { own: [], labels: NONE, hasPicture: false } : saidTo(r, w.threadId, w.runId);
+  const parent = run?.parentId === undefined ? null : findRun(r, run.parentId);
+  const above = parent === null ? NONE : labelsOf(r, parent.threadId);
+  const labels = unionLabels(unionLabels(labelsOf(r, w.threadId), said.labels), above);
+  const policy = contextPolicy(labels, w.space);
+  const [bounds, known] = [readBounds(r), facts.all()];
+  const today = todayOf(r, bounds, now);
+  const kind = kindOf(role, run);
+  const limits = [
+    ...(today.dayLimit === null ? [] : [today.dayLimit - today.spent]),
+    ...(run === null || run.budgetMicro === 0 ? [] : [runLimit(r, run) - spent(r, ofTree(run.id))]),
+  ];
+  const isOwners = run === null || isOwnersTurn(run);
+  const mayUsePlans = kind === 'talk' && isOwners;
+  const candidates = candidatesOf(r, {
+    ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
+    wantsPictures: said.hasPicture || only?.seesPictures === true,
+  });
+  return {
+    ...{ known, bounds, today },
+    candidates: only?.seesPictures === true ? candidates.filter((c) => sees(known, c.ref)) : candidates,
+    facts: {
+      ...{ kind, now, isTainted: labels.untrusted, isCareful: today.isCareful },
+      ask: isOwners ? askOf(said.own) : NOTHING_SAID,
+      ...(run?.strength === undefined ? {} : { wish: run.strength }),
+      last: kind === 'talk' ? lastIn(r, w.threadId, known) : null,
+      ...(parent === null || kind !== 'part' ? {} : { above: aboveOf(r, parent, above, known) }),
+      leftMicro: limits.length === 0 ? null : Math.max(0, Math.min(...limits)),
+    },
+  };
+}
+export const askIn = (r: Reader, { threadId, runId }: Where): Ask =>
+  threadId === undefined || runId === undefined ? NOTHING_SAID : askOf(saidTo(r, threadId, runId).own);
+
+function kindOf(role: Role, run: Run | null): WorkKind {
+  if (role === 'background') return 'background';
+  if (role === 'write_out') return 'write_out';
+  if (run === null) return 'talk';
+  if (run.automation !== undefined) return 'automation';
+  if (run.link === 'spawn' || run.link === 'consult' || run.link === 'handoff') return 'part';
+  // The news of a part that has ended goes into the talk, and is told there.
+  return run.link !== undefined || run.source === 'owner' ? 'talk' : 'automation';
+}
+
+/** Who answered last in the talk. How hard the work was is known only of an answer of Automatic's own. */
+function lastIn(r: Reader, threadId: string | undefined, known: readonly KnownKind[]): Facts['last'] {
+  if (threadId === undefined) return null;
+  const row = r
+    .prepare(
+      `SELECT answered_by, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND answered_by IS NOT NULL
+       ORDER BY n DESC LIMIT 1`,
+    )
+    .get([threadId]);
+  if (row === undefined) return null;
+  const { provider, model, profile, work } = JSON.parse(String(row['answered_by'])) as AnsweredBy;
+  const ref = { provider, model, ...(profile === undefined ? {} : { profile }) };
+  const vendor = known.find((k) => sameRef(k.ref, ref))?.vendor.id ?? provider;
+  const read = r
+    .prepare(
+      `SELECT u.input + u.cached_read + u.cache_write + u.output AS n
+       FROM usage u JOIN steps s ON s.id = u.step_id JOIN runs x ON x.id = u.run_id
+       WHERE x.thread_id = ? AND s.session_id IS NOT NULL ORDER BY u.created_at DESC, u.id DESC LIMIT 1`,
+    )
+    .get([threadId]);
+  return {
+    ...{ ref, vendor, strength: strengthIn(work) ?? 'middle', at: Number(row['created_at']) },
+    tokens: Number(read?.['n'] ?? 0),
+  };
+}
+
+/** What the run that hands a part on has itself, and so may ask for. */
+function aboveOf(
+  r: Reader,
+  parent: Run,
+  labels: Labels,
+  known: readonly KnownKind[],
+): NonNullable<Facts['above']> {
+  const own: Strength = parent.tier === 'background' ? 'small' : (parent.strength ?? 'middle');
+  const mayHave = isOwnersTurn(parent) && !labels.untrusted ? 'strong' : own;
+  const row = r
+    .prepare(
+      `SELECT provider, model, profile FROM usage WHERE run_id = ? AND output > 0
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
+    )
+    .get([parent.id]);
+  const by = known.find(
+    ({ ref }) =>
+      row !== undefined &&
+      sameModel(ref, { provider: String(row['provider']), model: String(row['model']) }) &&
+      (row['profile'] === null || ref.profile === row['profile']),
+  );
+  return {
+    ...{ mayHave, strength: weaker(by?.strength ?? own, 'strong') },
+    ...{ vendor: by?.vendor.id ?? '', price: by?.price ?? null },
+  };
+}
+
+const sees = (known: readonly KnownKind[], ref: ModelRef): boolean =>
+  known.find((k) => sameRef(k.ref, ref))?.info.capabilities.includes('images') === true;
+
+/** What Automatic may take here, the preferred of each strength first, each with what stands in its way now. */
+function candidatesOf(
+  r: Reader,
+  o: {
+    control: ModelControl;
+    facts: ModelFacts;
+    known: readonly KnownKind[];
+    bounds: Bounds;
+    policy: ContextPolicy;
+    space: string;
+    mayUsePlans: boolean;
+    wantsPictures: boolean;
+  },
+): Candidate[] {
+  const { control, facts, known, bounds, policy, space } = o;
+  const inBounds = known.filter(
+    (k) =>
+      k.strength !== null &&
+      !bounds.off.has(familyId(k)) &&
+      (!k.isPlan || o.mayUsePlans) &&
+      (k.strength !== 'top' || facts.standing(k.ref, space).forAutomatic),
+  );
+  const open = inBounds.flatMap((k) => {
+    const door = planOut(control, k);
+    if (door === 'gone') return [];
+    const out = control.choices([k.ref], policy)[0]?.skipped ?? door;
+    return NEVER.has(out?.why ?? '') ? [] : [{ k, out }];
+  });
+  // Another key of a limit that is reached would go around it.
+  const held = open.filter((x) => x.out !== null).map((x) => x.k.ref);
+  const free = open.filter((x) => x.out === null).map((x) => x.k.ref);
+  const barred = control.choices([...held, ...free], policy).filter((c) => c.skipped?.why === 'limit');
+  const ends = control.profiles();
+  const endOf = (ref: ModelRef): SwitchEnd | undefined => ends.find((p) => p.profile === ref.profile);
+  const fullPlans = open.flatMap(({ k, out }) => (k.isPlan && out?.why === 'quota' ? [endOf(k.ref)] : []));
+  const goesAround = (ref: ModelRef): Out | null => {
+    const to = endOf(ref);
+    const isBarred = fullPlans.some(
+      (p) => p !== undefined && to !== undefined && switchPolicy(p, to, 'limit').policy !== 'automatic',
+    );
+    return isBarred ? { why: 'limit', detail: 'it draws on a limit that is reached' } : null;
+  };
+  const since = new Map(
+    itemsInForce(r, 'provider_entry')
+      .filter((i) => i.key.startsWith(`${space}/`))
+      .toSorted((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1))
+      .map((i, n) => [i.key.slice(space.length + 1), n]),
+  );
+  const of = (k: KnownKind): number => since.get(k.ref.provider) ?? since.size;
+  const pictures = (k: KnownKind): number =>
+    o.wantsPictures && !k.info.capabilities.includes('images') ? 1 : 0;
+  const order = open.toSorted(
+    ({ k: a }, { k: b }) =>
+      pictures(a) - pictures(b) ||
+      Number(b.isPlan) - Number(a.isPlan) ||
+      of(a) - of(b) ||
+      Number(a.family === null) - Number(b.family === null) ||
+      (a.vendor.hasFamilies ? byVersion(a.ref.model, b.ref.model) : byPrice(a, b)) ||
+      (a.ref.model < b.ref.model ? -1 : 1),
+  );
+  // Of a family only the newest: an older one is never better, and the owner can still choose it.
+  const newest = order.filter(
+    ({ k }, i) =>
+      k.family === null ||
+      order.findIndex(({ k: x }) => x.ref.profile === k.ref.profile && x.family === k.family) === i,
+  );
+  return newest.map(({ k, out }): Candidate => ({
+    ...{ ref: k.ref, vendor: k.vendor.id, strength: k.strength ?? 'top', isPlan: k.isPlan, price: k.price },
+    out: out ?? barred.find((c) => sameRef(c.ref, k.ref))?.skipped ?? goesAround(k.ref),
+  }));
+}
+/** What does not pass by itself, or is no model to talk with. */
+const NEVER: ReadonlySet<string> = new Set(['policy', 'paused', 'model', 'price', 'unsupported']);
+
+/** The cheaper first of the small ones, the dearer first of the others. */
+function byPrice(a: KnownKind, b: KnownKind): number {
+  const d = (a.price?.output ?? 0) - (b.price?.output ?? 0);
+  return a.strength === 'small' ? d : -d;
+}
+
+/** What the door of a plan says: only one that is open is used, and one that is full is told of. */
+export function planOut(control: ModelControl, k: KnownKind): Out | null | 'gone' {
+  const runtime = k.isPlan ? control.runtimeOf(k.ref) : null;
+  if (!k.isPlan) return null;
+  const door = runtime === null ? undefined : planDoors.get(runtime);
+  const profile = k.ref.profile ?? '';
+  if (door?.program().step !== 'ready') return 'gone';
+  const now = door.signIn(profile);
+  if (now.step === 'lost') return { why: 'auth', detail: 'it needs a new sign-in' };
+  if (now.step !== 'signed_in') return 'gone';
+  const room = door.room(profile);
+  if (room === null || room.usedPct < 100) return null;
+  const until = room.fullAgainAt === undefined ? {} : { until: room.fullAgainAt };
+  return { why: 'quota', detail: 'its limit is used up', ...until };
+}

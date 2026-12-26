@@ -55,8 +55,8 @@ export type RuntimeEvent =
   | { type: 'text'; index: number; text: string; done: boolean; held?: true }
   /** The present answer broke off or was turned down; what came of its text does not count and goes from every device. */
   | { type: 'restart' }
-  /** The present answer is complete and kept. The next text belongs to another one. */
-  | { type: 'answer' }
+  /** The present answer is complete and kept. The next text belongs to another one. A runtime that knows says who gave it. */
+  | ({ type: 'answer' } & Partial<WhoAnswered>)
   /**
    * Who has made the step that was just kept. `seen`: the request showed a picture. `background`: it was no step, but
    * the work beside the conversation that made room for the next one.

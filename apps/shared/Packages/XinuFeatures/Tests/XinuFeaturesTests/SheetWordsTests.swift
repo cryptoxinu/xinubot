@@ -27,6 +27,35 @@ import XinuProtocol
     #expect(ActionWords.act(content) == pill)
   }
 
+  @Test func aPurchaseSaysItsSum() {
+    let content = samples.action(
+      tool: "buy", operation: "checkout",
+      target: ["origin": .string("https://shop.example"), "total": .string("1,218.40 EUR")])
+    #expect(ActionWords.question(content) == "Pay 1,218.40 EUR?")
+    #expect(ActionWords.act(content) == "Pay 1,218.40 EUR")
+    #expect(!ActionWords.fields(content).contains { $0.id == "total" })
+  }
+
+  /// A sum that is no plain number with its currency never gets into the question. It is shown as it is.
+  @Test(arguments: [
+    "18.40", "EUR", "18.40 EUR and more", "about 18 EUR", "1٨.40 EUR", "18.40\nEUR", "",
+  ])
+  func anOddSumIsNotTheQuestion(total: String) {
+    let content = samples.action(
+      tool: "buy", operation: "checkout", target: ["total": .string(total)])
+    #expect(ActionWords.question(content) == "Pay at this shop?")
+    #expect(ActionWords.act(content) == "Pay once")
+    #expect(ActionWords.fields(content).contains { $0.id == "total" } == !total.isEmpty)
+  }
+
+  /// Only a purchase has its sum in the question. Whatever else is signed says a total among its facts.
+  @Test func aTotalThatIsNoPurchaseIsShown() {
+    let content = samples.action(
+      tool: "mcp:shop:order", operation: "order", target: ["total": .string("1,218.40 EUR")])
+    #expect(!ActionWords.question(content).contains("1,218.40"))
+    #expect(ActionWords.fields(content).contains { $0.value == "1,218.40 EUR" })
+  }
+
   @Test func thePillsOfTheHouse() {
     let removed = OwnerBody.houseRemove(
       OwnerHouseRemove(expiresAt: 0, epoch: 1, deviceId: "", nonce: ""))

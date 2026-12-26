@@ -1,0 +1,261 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { positionOf } from '../../src/connectors/mail/positions.ts';
+import type { NewItem } from '../../src/connectors/shared/message-source.ts';
+import { refused } from '../support/connections-start.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { MailBox } from '../support/fake-mail/box.ts';
+import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
+import { type MailTest, caughtUp, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
+import { inTime } from '../support/mcp-start.ts';
+
+const DAY = 24 * 60 * 60_000;
+/** Apple's own domain, which tells where the mail lies. */
+const ADDRESS = ['sam.doe', 'icloud.com'].join('@');
+const PASSWORD = 'abcd-efgh-ijkl-mnop';
+const DANA = 'dana@firm.example';
+
+interface Cloud {
+  x: MailTest;
+  imap: FakeImap;
+  box: MailBox;
+  got: NewItem[];
+  watch: { id: string | null };
+  /** Connects it on the page, as the owner does. */
+  connect: (entries?: Record<string, string>) => Promise<string>;
+}
+/** Somebody whose mail lies with Apple. Whatever a test does, nothing may be changed there. */
+async function cloud(t: TestContext): Promise<Cloud> {
+  const got: NewItem[] = [];
+  const watch: Cloud['watch'] = { id: null };
+  const x = await mailStart(t, {
+    watch: () => ({
+      needs: () => (watch.id === null ? [] : [watch.id]),
+      found: (_, items) => void got.push(...items),
+    }),
+  });
+  const imap = await startImap(t, x.web);
+  const box = new MailBox({ ...sam, id: 'person-cloud', email: ADDRESS });
+  imap.users.set('sam.doe', { password: PASSWORD, box });
+  const connect = async (entries: Record<string, string> = {}): Promise<string> => {
+    const { id } = await x.add('imap_mail', { space: 'work' });
+    await x.enter(id, { address: ADDRESS, password: PASSWORD, ...entries });
+    const said = await inTime(x, x.check(id));
+    assert.equal(said.status, 'connected', JSON.stringify(said));
+    await caughtUp(x, id);
+    return id;
+  };
+  return { x, imap, box, got, watch, connect };
+}
+const cloudTest = (name: string, fn: (c: Cloud, id: string) => Promise<void>): void =>
+  void test(name, async (t) => {
+    const c = await cloud(t);
+    c.box.put({ subject: 'Welcome', at: c.x.clock.now() - 40 * DAY });
+    await fn(c, await c.connect());
+    assert.deepEqual(c.imap.writes(), [], 'something was changed there');
+    // The password is in the Keychain, and in nothing that is written down.
+    assert.ok(!c.x.written().includes(PASSWORD));
+  });
+const subjects = (all: readonly JsonObject[]): unknown[] => all.map((m) => m['subject']);
+const refOf = (m: JsonObject | undefined): JsonObject => m?.['ref'] as JsonObject;
+
+test('imap.connect: an address and an app password are enough, and a wrong one is told as such', async (t) => {
+  const { x, imap, box, connect } = await cloud(t);
+  box.put({ subject: 'Your sign-in code is 482913', at: x.clock.now() });
+  const wrong = await x.add('imap_mail', { space: 'work' });
+  await x.enter(wrong.id, { address: ADDRESS, password: 'not-this-one' });
+  await assert.rejects(inTime(x, x.check(wrong.id)), refused('key_rejected'));
+  // The two forms of the name, each once.
+  assert.equal(imap.said.filter((s) => s === 'LOGIN').length, 2);
+  // An address that does not tell its server: what was typed stays, and the server is added.
+  await x.enter(wrong.id, { address: 'sam@own-domain.example', password: PASSWORD });
+  await assert.rejects(inTime(x, x.check(wrong.id)), refused('key_missing'));
+  imap.users.set('sam@own-domain.example', { password: PASSWORD, box });
+  await x.enter(wrong.id, { server: 'imap.mail.me.com' });
+  const said = await inTime(x, x.check(wrong.id));
+  assert.ok(said.status === 'connected', JSON.stringify(said));
+  assert.match(JSON.stringify(said), /Your sign-in code is \[removed/);
+  assert.equal((await x.view(wrong.id)).label, 'sam@own-domain.example');
+
+  const id = await connect();
+  const { address, ownAddresses, backend } = x.account(id).config;
+  assert.deepEqual([address, ownAddresses, backend], [ADDRESS, [ADDRESS], 'imap']);
+  assert.deepEqual(imap.writes(), []);
+  assert.ok(!x.written().includes(PASSWORD));
+  // A server that is not on the internet is none.
+  for (const server of ['127.0.0.1', 'localhost', ['router', 'local'].join('.'), 'a b']) {
+    const { id: near } = await x.add('imap_mail', { space: 'work' });
+    await x.enter(near, { address: 'sam@third.example', password: PASSWORD, server });
+    await assert.rejects(
+      inTime(x, x.check(near)),
+      refused(server.startsWith('router') ? 'server_unreachable' : 'key_missing'),
+      server,
+    );
+  }
+});
+
+cloudTest('imap.search: by each field, over the mailboxes that are read', async ({ x, box }, id) => {
+  const day = Date.UTC(2026, 11, 10);
+  const at = (n: number): number => day + n * DAY;
+  box.put({ subject: 'Lunch', text: 'Shall we eat at the harbour in Köln?', at: at(0), folder: 'archive' });
+  box.put({ subject: 'The offer', from: 'Kim Lee <kim@other.example>', text: 'Ten percent.', at: at(1) });
+  box.put({
+    ...{ subject: 'The contract', at: at(2), cc: ['Ann <ann@firm.example>'] },
+    files: [{ name: 'contract.pdf', type: 'application/pdf', data: Buffer.from('%PDF') }],
+  });
+  box.sent({ subject: 'Re: The offer', to: ['Kim Lee <kim@other.example>'], text: 'Twelve.', at: at(3) });
+  for (const folder of ['drafts', 'spam', 'bin'] as const)
+    box.put({ subject: `An offer in ${folder}`, folder, at: at(4) });
+  const w = await x.atWork();
+  const find = async (query: JsonObject): Promise<unknown[]> =>
+    subjects(mailsOf(await x.tool(w, 'search', { account: id, query })));
+  assert.deepEqual(await find({ text: 'offer' }), ['Re: The offer', 'The offer']);
+  assert.deepEqual(await find({ text: 'harbour Köln' }), ['Lunch']);
+  assert.deepEqual(await find({ from: 'kim@other.example' }), ['The offer']);
+  assert.deepEqual(await find({ to: 'kim@other.example' }), ['Re: The offer']);
+  assert.deepEqual(await find({ to: 'ann@firm.example' }), ['The contract']);
+  assert.deepEqual(await find({ subject: 'contract' }), ['The contract']);
+  assert.deepEqual(await find({ after: '2026-12-12' }), ['Re: The offer', 'The contract']);
+  assert.deepEqual(await find({ hasAttachment: true }), ['The contract']);
+  assert.deepEqual(await find({ label: 'archive' }), ['Lunch']);
+  // A word that would be a command in another place finds nothing and does nothing.
+  assert.deepEqual(await find({ text: '"x\r\ny2 STORE 1:* +FLAGS (\\Deleted)"' }), []);
+  const [first] = mailsOf(await x.tool(w, 'search', { query: { subject: 'offer', from: 'kim' } }));
+  assert.deepEqual([first?.['from'], first?.['snippet']], ['Kim Lee <kim@other.example>', 'Ten percent.']);
+});
+
+cloudTest(
+  'imap.thread: a mail, its thread over two mailboxes, and its files',
+  async ({ x, box, imap }, id) => {
+    const now = x.clock.now();
+    const [data, more] = [Buffer.from('%PDF of the offer'), { subject: 'Re: The offer' }];
+    box.put({ id: 'o-1', subject: 'The offer', text: 'Ten percent.', at: now - 5 * DAY });
+    box.sent({ id: 'o-2', thread: 'o-1', ...more, text: 'Twelve?', at: now - 4 * DAY });
+    box.put({
+      ...{ id: 'o-3', thread: 'o-1', ...more, html: '<p>Eleven.</p>', at: now - 3 * DAY },
+      files: [{ name: 'Grüße.pdf', type: 'application/pdf', data }],
+    });
+    box.put({ id: 'o-4', thread: 'o-1', ...more, text: 'Away', folder: 'bin', at: now - 2 * DAY });
+    // It names the first mail and belongs to another thread.
+    box.put({
+      ...{ id: 'p-1', subject: 'Another matter', text: 'Elsewhere', at: now - DAY },
+      headers: [['References', '<other@mail.example> <o-1@mail.example>']],
+    });
+    const w = await x.atWork();
+    const [last] = mailsOf(
+      await x.tool(w, 'search', { account: id, query: { subject: 'Re: The offer', from: 'dana' } }),
+    );
+    const thread = await x.tool(w, 'thread', { ref: refOf(last) });
+    assert.deepEqual(
+      mailsOf(thread).map((m) => m['sent']),
+      [false, true, false],
+    );
+    assert.match(textOf(thread), /Ten percent[\s\S]*Twelve\?[\s\S]*Eleven/);
+    assert.doesNotMatch(textOf(thread), /Away|Elsewhere/);
+    const one = await x.tool(w, 'read', { ref: refOf(last) });
+    const [file] = (factsOf(one)['mail'] as JsonObject)['attachments'] as { id: string; name: string }[];
+    assert.equal(file?.name, 'Grüße.pdf');
+    const saved = await x.tool(w, 'read', { ref: refOf(last), saveAttachments: [file.id] });
+    assert.ok(saved.isError !== true, textOf(saved));
+    assert.equal(
+      x.read((r) => r.prepare("SELECT size FROM blobs WHERE media_type = 'application/pdf'").get([]))?.[
+        'size'
+      ],
+      data.length,
+    );
+    // An id that is none, one of another mailbox, and one from before the server gave new numbers.
+    const { messageId, threadId } = refOf(last) as Record<string, string>;
+    for (const id2 of ['1', '../x', `${String(messageId)}9`, String(messageId).replace(/\.\d+\./, '.1.')]) {
+      const said = await x.alone('read', { ref: { account: id, threadId: threadId ?? '', messageId: id2 } });
+      assert.match(textOf(said), /not_found|no such mail/, id2);
+    }
+    imap.validity += 1;
+    assert.match(textOf(await x.alone('read', { ref: refOf(last) })), /not_found|no such mail/);
+  },
+);
+
+cloudTest('imap.news: a new mail is told once, also when the server has numbered all anew', async (c, id) => {
+  const { x, imap, box, got, watch } = c;
+  watch.id = id;
+  const at = (): number => x.read((r) => positionOf(r, id))?.at ?? 0;
+  const look = async (): Promise<void> => {
+    const from = x.clock.now();
+    for (let n = 0; n < 60; n += 1) {
+      await x.clock.advance(5000);
+      for (let k = 0; k < 40 && imap.open > 0; k += 1) await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setTimeout(r, 30));
+      if (at() > from) return;
+    }
+    assert.fail(`no look has ended: ${x.f.lines.slice(-5).join('')}`);
+  };
+  await look();
+  assert.equal(got.length, 0);
+  box.put({ subject: 'First', at: x.clock.now() });
+  box.sent({ subject: 'Of the owner', at: x.clock.now() });
+  await look();
+  await look();
+  assert.deepEqual(
+    got.map((i) => i.facts.subject),
+    ['First'],
+  );
+  // A stranger proves nothing here, and is not taken for proved.
+  assert.equal(got[0]?.facts.authenticated, false);
+  imap.validity += 1;
+  box.put({ subject: 'Second', at: x.clock.now() });
+  await look();
+  await look();
+  assert.deepEqual(
+    got.map((i) => i.facts.subject),
+    ['First', 'Second'],
+  );
+});
+
+cloudTest('imap.drafting: to whom and how the owner writes', async ({ x, box }, id) => {
+  const now = x.clock.now();
+  const account = { id, kind: 'mail', label: ADDRESS };
+  box.sent({ at: now - 9 * DAY, to: [`Dana <${DANA}>`], text: 'See you at nine.' });
+  box.sent({ at: now - 8 * DAY, to: [`Dana <${DANA}>`], cc: ['kim@other.example'], text: 'To both' });
+  box.sent({ at: now - 500 * DAY, to: [DANA], text: 'Of old' });
+  box.put({ id: 'q-1', at: now - DAY, subject: 'The key', replyTo: 'Dana <dana@firm-mail.example>' });
+  const { threads, targets, people } = x.mailPort;
+  assert.deepEqual(await inTime(x, threads.ownLast(account, [DANA])), ['See you at nine.']);
+  assert.deepEqual(await inTime(x, people.top(account, now - 90 * DAY, 5)), [
+    { handle: DANA, name: 'Dana', count: 2 },
+    { handle: 'kim@other.example', name: null, count: 1 },
+  ]);
+  const w = await x.atWork();
+  const [mail] = mailsOf(await x.tool(w, 'search', { account: id, query: { subject: 'key' } }));
+  const thread = refOf(mail) as { channel: string; account: string } & Record<string, string>;
+  assert.equal((await inTime(x, threads.excerpt(thread, 500))).newest.own, false);
+  assert.deepEqual(await inTime(x, targets.answersTo(thread)), ['dana@firm-mail.example']);
+  assert.equal(await inTime(x, targets.signature(account)), null);
+});
+
+cloudTest(
+  'imap.trouble: a line that breaks is tried again, and a password that is gone is one card',
+  async (c, id) => {
+    const { x, imap, box } = c;
+    box.put({ subject: 'The key', at: x.clock.now() });
+    const search = () => x.alone('search', { account: id, query: { subject: 'key' } });
+    for (const say of [null, '* BAD ((((\r\n', '* 1 FETCH ("without an end\r\n']) {
+      imap.instead.push({ when: /^UID SEARCH/, say });
+      const said = await search();
+      if (say === null) assert.deepEqual(subjects(mailsOf(said)), ['The key']);
+      else assert.ok(said.isError === true || mailsOf(said).length <= 1);
+    }
+    // One of each connection is closed again.
+    for (let n = 0; n < 100 && imap.open > 0; n += 1) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(imap.open, 0);
+    assert.ok(imap.most <= 3, `${imap.most} at once`);
+    imap.users.clear();
+    const w = await x.atWork();
+    const waits = await x.tool(w, 'search', { account: id, query: { subject: 'key' } });
+    assert.equal(waits.wait?.needs, 'sign_in', textOf(waits));
+    assert.equal(x.account(id).state, 'needs_sign_in');
+    // It is not tried again and again, which would lock the owner out there.
+    const n = imap.said.length;
+    await x.clock.advance(60_000);
+    assert.ok(imap.said.length - n <= 2, imap.said.slice(n).join());
+  },
+);

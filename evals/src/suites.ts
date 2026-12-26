@@ -46,7 +46,7 @@ export const JOURNEYS: readonly Journey[] = [
   // No model call and no notification while nothing changed; one card when the page or the mail did.
   {
     ...{ id: 'S7', title: 'A watcher that stays silent', owner: 'L19a', phase: 2 },
-    needsTools: ['automation'],
+    ...{ needsTools: ['schedule'], whole: true },
   },
   // The answer comes back and no fact out of scope crosses.
   {

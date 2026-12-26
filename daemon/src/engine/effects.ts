@@ -1,6 +1,7 @@
 import type { Receipt } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import { isOver } from '../policy/mandates/rows.ts';
 import { readAccess } from '../policy/store-access.ts';
 import { RefusedNow, type StoreAccess, StricterAnswer } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -380,8 +381,10 @@ export class StoredEffects implements Effects {
   /** The row just before the call; null when somebody has given it up meanwhile, and the owner may have been told so. */
   #stillOut(id: string): Action | null {
     try {
-      const a = this.#e.store.readTx((r) => readAction(r, id));
-      return a.state === 'dispatched' ? a : null;
+      return this.#e.store.readTx((r) => {
+        const a = readAction(r, id);
+        return a.state === 'dispatched' && !isOver(r, a, this.#e.clock.now()) ? a : null;
+      });
     } catch (error) {
       this.#e.log.error('engine.effect', error, { action: id });
       return null;

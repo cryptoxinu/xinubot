@@ -66,5 +66,7 @@ test('pick-around: each request has the line of every task, the task that is pic
   };
   await Promise.all(Array.from({ length: AT_ONCE }, chat));
   assert.deepEqual([wrong, unseen], [[], []]);
-  assert.equal(loads.size, set.requests.length);
+  // A plain reminder is made by code, so no model is asked and none of the tasks can be picked for it.
+  const unasked = set.requests.map((r) => r.say).filter((say) => !loads.has(say));
+  assert.deepEqual(unasked, ['Remind me to call the bank at three.']);
 });

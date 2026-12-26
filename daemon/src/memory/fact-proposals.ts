@@ -38,19 +38,22 @@ function isShown(r: Reader, ledger: Ledger, contradicts: string | undefined, aga
 
 /**
  * The proposal that says today what this one said: itself, or, when another fact is in force by now than the one on its
- * card, a new one with a card wherever the old one had one open.
+ * card, a new one with a card wherever the old one had one open. `scope`: where the owner wants it, if they said so. The
+ * new one is for that place.
  */
 export function upToDate(
   t: Tx,
   o: { ledger: Ledger; proposals: () => Pick<Proposals, 'renew'> },
   id: string,
+  scope?: string,
 ): string {
   const p = t
     .prepare("SELECT change, contradicts FROM proposals WHERE id = ? AND kind = 'fact' AND state = 'open'")
     .get([id]);
   const change = p === undefined ? null : (JSON.parse(String(p['change'])) as NewFact | { forget: string[] });
   if (change === null || 'forget' in change) return id;
-  const against = o.ledger.against(t, change);
+  const placed = { ...change, ...placeFor(change, scope) };
+  const against = o.ledger.against(t, placed);
   const contradicts = typeof p?.['contradicts'] === 'string' ? p['contradicts'] : undefined;
   if (against === null || isShown(t, o.ledger, contradicts, against)) return id;
   const cards = t
@@ -59,7 +62,7 @@ export function upToDate(
          AND json_extract(body, '$.proposalId') = ?`,
     )
     .all([id]);
-  const next = o.proposals().renew(t, id, against.id);
+  const next = o.proposals().renew(t, id, against.id, placed as unknown as JsonObject);
   for (const c of cards) {
     const runId = c['run_id'];
     putProposal(t, next, {
@@ -79,7 +82,7 @@ export const applierOfFacts = (
   ledger: Ledger,
   now: () => number,
   forget: (t: Tx, refs: readonly string[], reason: string) => void,
-  outOfDate: (proposalId: string) => void,
+  outOfDate: (proposalId: string, scope: string | undefined) => void,
 ): ProposalApplier => ({
   kind: 'fact',
   apply(t, p, o) {
@@ -104,7 +107,7 @@ export const applierOfFacts = (
       return {};
     }
     const isKnown = isShown(t, ledger, p.contradicts, against);
-    if (!isKnown) outOfDate(p.id);
+    if (!isKnown) outOfDate(p.id, o.scope);
     if (o.confirmReplace !== true || !isKnown)
       throw new XinuError('conflict', 'this stands against what is known', {
         ...{ reason: 'contradicts', factId: against.id, known: against.value, proposed: fact.value },

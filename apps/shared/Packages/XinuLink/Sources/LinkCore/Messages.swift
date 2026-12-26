@@ -77,12 +77,18 @@ public struct LinkReport: Codable, Sendable, Equatable {
     public var open: Int
     /// Our relay did not take the list of who may use it.
     public var refused: Bool?
+    /// It did not because of the time in the list.
+    public var clockOff: Bool?
 
-    public init(own: Bool? = nil, free: Bool? = nil, open: Int = 0, refused: Bool? = nil) {
+    public init(
+      own: Bool? = nil, free: Bool? = nil, open: Int = 0, refused: Bool? = nil,
+      clockOff: Bool? = nil
+    ) {
       self.own = own
       self.free = free
       self.open = open
       self.refused = refused
+      self.clockOff = clockOff
     }
   }
   public struct Counts: Codable, Sendable, Equatable {
@@ -117,6 +123,8 @@ public struct LinkReport: Codable, Sendable, Equatable {
   public var chosen: LinkRelay?
   /// What our relay has sent this month, whenever that says something new.
   public var month: LinkMonth?
+  /// The address of the relay that `month` is of. It may be another one by the time that this is read.
+  public var monthOf: String?
   /// Written every `pace` seconds, so that Xinu Host can tell a program that hangs from one that has nothing to say.
   public var alive: Bool?
 
@@ -124,7 +132,8 @@ public struct LinkReport: Codable, Sendable, Equatable {
 
   public init(
     ready: Ready? = nil, state: State? = nil, counts: Counts? = nil, probed: Probed? = nil,
-    dialled: Probed? = nil, chosen: LinkRelay? = nil, month: LinkMonth? = nil, alive: Bool? = nil
+    dialled: Probed? = nil, chosen: LinkRelay? = nil, month: LinkMonth? = nil,
+    monthOf: String? = nil, alive: Bool? = nil
   ) {
     self.ready = ready
     self.state = state
@@ -133,6 +142,7 @@ public struct LinkReport: Codable, Sendable, Equatable {
     self.dialled = dialled
     self.chosen = chosen
     self.month = month
+    self.monthOf = monthOf
     self.alive = alive
   }
 }

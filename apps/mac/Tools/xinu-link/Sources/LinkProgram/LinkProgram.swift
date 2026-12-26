@@ -37,8 +37,12 @@ public actor LinkProgram {
 
   /// The list goes to our relay again after so long, for it forgets everything when it is restarted.
   static let listed: Duration = .seconds(60)
+  /// A removed device has a day more to come to our relay once it was told, for the word may have been lost on its way.
+  static let again: Double = 86_400
   /// The month is reported again when so many bytes came together.
   static let news = 10_000_000
+  /// How often a relay that is no longer used is told so, a minute apart. One that is gone answers none.
+  static let goodbyes = 10
 
   private let carrier: any LinkCarrier
   private let freeRelays: [String]
@@ -50,6 +54,8 @@ public actor LinkProgram {
   private var secret: Data?
   private var forwarder: Forwarder?
   private var places: [Place] = []
+  /// Left, while somebody is still on them directly.
+  private var leaving: [Place] = []
   private var choice: Task<Void, Never>?
   private var free: [LinkRelay] = []
   private var list: LinkAdmitParams?
@@ -57,9 +63,15 @@ public actor LinkProgram {
   private var month: LinkMonth?
   private var told: LinkMonth?
   private var isRefused = false
+  private var isUntimely = false
+  /// When each removed device was first told that it was.
+  private var toldAt: [LinkKey: Date] = [:]
   /// The key of a probe that is under way. Our relay lets nobody through whom it does not know.
   private var guest: LinkKey?
+  /// The time in the last list that the relay took. One that it refused says nothing: this clock may have been wrong.
   private var lastAt = 0
+  /// A relay that is no longer used, and how often it still gets a list that lets nobody in.
+  private var former: (relay: String, tries: Int)?
   /// The newest list that goes to our relay, and whether it still waits for the one before it.
   private var sending: Task<Bool, Never>?
   private var isWaiting = false
@@ -123,6 +135,7 @@ public actor LinkProgram {
         while (try? await clock.sleep(for: Self.listed)) != nil {
           guard let self else { return }
           await self.tellRelay()
+          await self.leaveFormer()
         }
       }
     }
@@ -133,9 +146,15 @@ public actor LinkProgram {
           devices: Set(list.devices), code: list.code, offered: Set(list.offered ?? []),
           gone: Dictionary((list.gone ?? []).map { ($0.key, $0.word) }) { first, _ in first }))
       hasList = true
-      if self.list?.own?.url != list.own?.url { (month, told, isRefused) = (nil, nil, false) }
+      let before = self.list?.own?.url
+      if before != list.own?.url {
+        (month, told, isRefused, isUntimely) = (nil, nil, false, false)
+        if former?.relay == list.own?.url { former = nil }
+        if let before { former = (before, Self.goodbyes) }
+      }
       let isNews = self.list != list
       self.list = list
+      if before != list.own?.url { leaveFormer() }
       if isNews { tellRelay() }
     }
     if let relays = order.relays { free = relays }
@@ -158,26 +177,45 @@ public actor LinkProgram {
     minutes?.cancel()
     choice?.cancel()
     for dial in dials.values { dial.cancel() }
-    for place in places { place.end() }
-    places = []
+    for place in places + leaving { place.end() }
+    (places, leaving) = ([], [])
     forwarder?.end()
   }
 
   /// The free ones, and ours for as long as its month is not used up: then it counts as one that is down (R-363). A place
-  /// that stays is not touched, so nobody who came over it is cut off.
+  /// that stays is not touched, so nobody who came over it is cut off. Nor is anybody who needs no relay any more: such a
+  /// place takes nobody new, and ends with its last connection.
   private func move(_ secret: Data, _ forwarder: Forwarder) {
     let own = list?.own.flatMap { isSpent($0) ? nil : LinkRelay(kind: .own, url: $0.url) }
     let relays = free + (own.map { [$0] } ?? [])
-    for place in places where !relays.contains(place.relay) { place.end() }
+    for place in places where !relays.contains(place.relay) { leave(place) }
+    // A key has one place on each relay.
+    for place in leaving where relays.contains(place.relay) { place.end() }
+    leaving.removeAll { relays.contains($0.relay) }
     places = relays.map { relay in
       places.first { $0.relay == relay } ?? stand(on: relay, secret, forwarder)
+    }
+  }
+
+  private func leave(_ place: Place) {
+    guard place.standing.retire() else { return place.end() }
+    place.care.cancel()
+    leaving.append(place)
+    Task { [clock] in
+      var time = Duration.zero
+      while place.standing.isDirect, time < Self.moving {
+        guard (try? await clock.sleep(for: Self.look)) != nil else { break }
+        time += Self.look
+      }
+      place.end()
+      self.leaving.removeAll { $0.task == place.task }
     }
   }
 
   private func stand(on relay: LinkRelay, _ secret: Data, _ forwarder: Forwarder) -> Place {
     let (isOn, standing) = (Told(false), Standing())
     let task = Task { [carrier, clock, weak self] in
-      while !Task.isCancelled {
+      while !Task.isCancelled, !standing.isLeft {
         if let endpoint = try? await limited(
           LinkLimits.dial, clock, late: { $0.close() },
           { try await carrier.endpoint(secret: secret, relay: relay, accepts: true) })
@@ -268,24 +306,55 @@ public actor LinkProgram {
   private func sendList() async -> Bool {
     isWaiting = false
     guard let secret, let list, let own = list.own else { return false }
-    lastAt = max(Int(now().timeIntervalSince1970 * 1000), lastAt + 1)
+    let at = max(milliseconds(now()), lastAt + 1)
     // A new Mac that waits to be dialled over our relay has to be let onto it as well.
     let keys = [guest, list.code].compactMap(\.self) + (list.offered ?? []) + list.devices
     let message = RelayList(
-      relay: own.url, at: lastAt, keys: Array(keys.prefix(RelayList.most)), used: used(own))
+      relay: own.url, at: at, keys: Array(keys.prefix(RelayList.most)), removed: removed(list),
+      used: used(own))
     guard let request = message.signed(by: secret) else { return false }
     let answer = await teller.tell(request)
     // Another relay was entered meanwhile.
     guard self.list?.own?.url == own.url else { return false }
     switch answer {
     case .taken(let month):
-      isRefused = false
+      (isRefused, isUntimely, lastAt) = (false, false, at)
       take(month)
-    case .refused: isRefused = true
+    case .refused: (isRefused, isUntimely) = (true, false)
+    case .untimely: (isRefused, isUntimely) = (true, true)
     case nil: return false
     }
     tell()
-    return answer != .refused
+    return !isRefused
+  }
+
+  /// Those that still have to hear that they were removed, the last ones first. The daemon says until when at most.
+  private func removed(_ list: LinkAdmitParams) -> [LinkKey]? {
+    let (heard, time) = (forwarder?.told ?? [], now())
+    toldAt = toldAt.filter { heard.contains($0.key) }
+    for key in heard where toldAt[key] == nil { toldAt[key] = time }
+    let gone = (list.gone ?? []).filter { one in
+      guard let until = one.until, milliseconds(time) < until else { return false }
+      return toldAt[one.key].map { time.timeIntervalSince($0) < Self.again } ?? true
+    }
+    return gone.isEmpty ? nil : gone.prefix(RelayList.mostRemoved).map(\.key)
+  }
+
+  /// Else a relay that goes on running would let everybody in who was on its last list, also who is removed later.
+  private func leaveFormer() {
+    guard let secret, let (relay, tries) = former else { return }
+    former = tries > 1 ? (relay, tries - 1) : nil
+    // Later than one that is still on its way there.
+    let at = max(milliseconds(now()), lastAt + 1) + 1
+    let last = RelayList(relay: relay, at: at, keys: [], used: nil)
+    guard let request = last.signed(by: secret) else { return }
+    Task {
+      switch await self.teller.tell(request) {
+      // Refused, it does not know this host any more either.
+      case .taken, .refused: if self.former?.relay == relay { self.former = nil }
+      case .untimely, nil: break
+      }
+    }
   }
 
   private func take(_ new: LinkMonth) {
@@ -300,7 +369,7 @@ public actor LinkProgram {
       || isSpent(own) && (told?.bytes ?? 0) < own.limit
     guard isNews else { return }
     told = month
-    report(LinkReport(month: month))
+    report(LinkReport(month: month, monthOf: own.url))
   }
 
   // MARK: A new Mac
@@ -455,7 +524,8 @@ public actor LinkProgram {
       new.ready = LinkKeys.publicKey(of: secret).map { .init(id: $0) }
     }
     let state = LinkReport.State(
-      own: isOn(.own), free: isOn(.free), open: counts.open, refused: isRefused ? true : nil)
+      own: isOn(.own), free: isOn(.free), open: counts.open, refused: isRefused ? true : nil,
+      clockOff: isUntimely ? true : nil)
     if state != last.state { new.state = state }
     let sums = LinkReport.Counts(
       joined: counts.joined, refused: counts.refused, words: words())
@@ -466,11 +536,13 @@ public actor LinkProgram {
   }
 }
 
-/// One endpoint, and how many are on it.
+private func milliseconds(_ date: Date) -> Int { Int(date.timeIntervalSince1970 * 1000) }
+
+/// One endpoint, and who is on it.
 private final class Counted: LinkEndpoint {
   private struct Call: LinkCall {
     let base: any LinkCall
-    let open: Counter
+    let open: Guests
     var claimed: LinkKey? { base.claimed }
     func answer() async throws -> any LinkConnection {
       let connection = try await base.answer()
@@ -480,16 +552,23 @@ private final class Counted: LinkEndpoint {
     func drop() { base.drop() }
   }
 
-  let open = Counter()
+  let open = Guests()
+  private let isRetired = Mutex(false)
   private let base: any LinkEndpoint
   init(_ base: any LinkEndpoint) { self.base = base }
 
-  private static func count(_ connection: any LinkConnection, in open: Counter) {
-    open.add(1)
+  private static func count(_ connection: any LinkConnection, in open: Guests) {
+    let id = open.add(connection)
     Task {
       _ = await connection.ended()
-      open.add(-1)
+      open.remove(id)
     }
+  }
+
+  /// Nobody new is let in from now on, and whom the relay carries finds another way.
+  func retire() {
+    isRetired.withLock { $0 = true }
+    open.leaveRelay()
   }
 
   var id: LinkKey { base.id }
@@ -500,18 +579,52 @@ private final class Counted: LinkEndpoint {
     Self.count(connection, in: open)
     return connection
   }
-  func next() async -> (any LinkCall)? { await base.next().map { Call(base: $0, open: open) } }
+  func next() async -> (any LinkCall)? {
+    while let call = await base.next() {
+      if !isRetired.withLock({ $0 }) { return Call(base: call, open: open) }
+      call.drop()
+    }
+    return nil
+  }
   func close() { base.close() }
+}
+
+/// The connections of one endpoint that have not ended.
+private final class Guests: Sendable {
+  private let state = Mutex<[UUID: any LinkConnection]>([:])
+  var count: Int { state.withLock { $0.count } }
+  var isDirect: Bool { state.withLock { $0.values.contains(where: \.isDirect) } }
+  func leaveRelay() {
+    for one in state.withLock({ Array($0.values) }) where !one.isDirect { one.close(.done) }
+  }
+  func add(_ connection: any LinkConnection) -> UUID {
+    let id = UUID()
+    state.withLock { $0[id] = connection }
+    return id
+  }
+  func remove(_ id: UUID) { state.withLock { $0[id] = nil } }
 }
 
 /// The endpoint with which the host stands on a relay, while it has one. It changes when the place is taken anew.
 private final class Standing: Sendable {
   private let state = Mutex<Counted?>(nil)
+  private let left = Mutex(false)
+  /// No place is taken there again.
+  var isLeft: Bool { left.withLock { $0 } }
   var endpoint: Counted? { state.withLock { $0 } }
   func set(_ new: Counted?) { state.withLock { $0 = new } }
+  /// Somebody is on it without the relay.
+  var isDirect: Bool { endpoint?.open.isDirect == true }
+  /// Only who needs no relay stays. False when that is nobody.
+  func retire() -> Bool {
+    left.withLock { $0 = true }
+    guard let endpoint, endpoint.open.isDirect else { return false }
+    endpoint.retire()
+    return true
+  }
   /// False while somebody is on it, or when there is none.
   func close() -> Bool {
-    guard let endpoint, endpoint.open.value <= 0 else { return false }
+    guard let endpoint, endpoint.open.count == 0 else { return false }
     endpoint.close()
     return true
   }

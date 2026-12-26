@@ -10,7 +10,6 @@ import type {
   PolicyDeclineRequest,
   PolicyPendingAnswer,
   PolicyPendingRequest,
-  SignedAuthority,
   SignedOperation,
 } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
@@ -19,6 +18,7 @@ import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
 import type { ActionStates, EngineSignals } from '../engine/types.ts';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
+import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
@@ -27,9 +27,8 @@ import type { Row, Tx } from '../store/index.ts';
 import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
-import { accountOf, checkGrant, closedFolderOf, readGrant } from './grants.ts';
-import { folderPlace } from './registries.ts';
-import type { Renewal } from './renewal.ts';
+import { accountOf, checkGrant, closedFolderOf, readGrant, renewedSince } from './grants.ts';
+import { calledIn, folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
@@ -58,7 +57,6 @@ export interface RouteParts {
   authority: OwnerAuthority;
   changes: PolicyChanges;
   grants: Grants;
-  renewal: Renewal;
   states: () => ActionStates;
   signals: () => EngineSignals;
   /** After a confirmed change is stored: the files, and the keys that no longer count, and Xinu Host. */
@@ -103,10 +101,11 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput<PolicyConfirmRequest>, Answer>('POST /policy/confirm', {
     handle(t, { body }, c) {
       const { authority, grants = [] } = body;
-      let rules: string[] = [];
-      if (authority !== undefined) rules = confirmChange(t, o, { authority, grants }, c);
-      else if (grants.length > 0) confirmGrants(t, o, grants, c);
-      else throw new XinuError('invalid_argument', 'confirm one change, or the grants of one sheet');
+      if (grants.length > 0)
+        throw new XinuError('unsupported', 'what a bot may do without asking is signed as a mandate now');
+      if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      ownerActed(t, c.deviceId, o.clock.now());
+      const rules = confirmChange(t, o, authority, c);
       return ok({ policyVersion: policyVersion(t), rules });
     },
     async after({ rules }) {
@@ -117,7 +116,7 @@ export function mountPolicy(o: RouteParts): void {
 
   mount<RouteInput<Operation>, Answer>('POST /grants/{id}/revoke', {
     handle(t, { params }) {
-      o.grants.revoke(t, params['id'] ?? '', 'owner');
+      o.grants.revoke(t, renewedSince(t, params['id'] ?? ''), 'owner');
       return ok({ grantId: params['id'] ?? '' });
     },
     after: () => o.confirmed(),
@@ -128,6 +127,7 @@ export function mountPolicy(o: RouteParts): void {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
+      ownerActed(t, c.deviceId, now);
       const newest = hostRule(t, 'limit', key);
       const { epoch, expiresAt } = parseSignedBody(body.authority.body, ['limit']);
       if (expiresAt > now + LIMIT_AHEAD_MS)
@@ -227,34 +227,12 @@ export function mountAudit(log: StoredAuditLog): void {
   });
 }
 
-function confirmChange(
-  t: Tx,
-  o: RouteParts,
-  { authority, grants }: { authority: OwnerSigned; grants: readonly SignedAuthority[] },
-  c: CallContext,
-): string[] {
+function confirmChange(t: Tx, o: RouteParts, authority: OwnerSigned, c: CallContext): string[] {
   if (c.signed?.kind === 'folder') {
-    if (grants.length > 0) throw new XinuError('invalid_argument', 'a folder brings no grant');
     o.changes.confirmFolder(t, o.authority.require(c, 'folder', {}), authority);
     return [];
   }
-  return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority, grants);
-}
-
-/** Every body of the sheet, or none: a renewal card, or a grant that was asked for in Settings. */
-function confirmGrants(t: Tx, o: RouteParts, grants: readonly SignedAuthority[], c: CallContext): void {
-  for (const signed of grants) {
-    let grantId: string;
-    try {
-      ({ grantId } = parseSignedBody(signed.body, ['grant']));
-    } catch {
-      throw new XinuError('approval_mismatch', 'this is no signed grant');
-    }
-    const known =
-      o.renewal.confirm(t, grantId, signed, c.deviceId) ||
-      o.changes.confirmGrant(t, grantId, signed, c.deviceId);
-    if (!known) throw new XinuError('not_found', 'no such grant waits for a signature');
-  }
+  return o.changes.confirm(t, o.authority.require(c, 'policy', {}), authority);
 }
 
 /** Whether this limit lets no more out than the one that the owner signed before. */
@@ -311,7 +289,7 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
       id,
       kind,
       key,
-      ...{ value, words: itemWords(kind, key, value) },
+      ...{ value, words: itemWords(kind, key, value, calledIn(r, kind, key)) },
       ...{ since, revision },
       ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
     };

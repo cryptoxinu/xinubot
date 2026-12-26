@@ -12,10 +12,8 @@ import { XinuError } from '../errors.ts';
 import type { ModelControl } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
-import { contextPolicy } from '../runtime/provider-check.ts';
-import { NONE } from '../tools/labels.ts';
 import type { Changes } from './changes.ts';
-import { type Checks, messageAt, placeOf, threadAt } from './check.ts';
+import { type Checks, messageAt, placeOf, policyAt, threadAt } from './check.ts';
 import { optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import type { Resolver } from './resolver.ts';
@@ -31,14 +29,14 @@ export interface RouteParts {
   changes: Changes;
 }
 
-const ok = (response: object): { status: number; response: Json } => ({
+export const ok = (response: object): { status: number; response: Json } => ({
   status: 200,
   response: response as Json,
 });
-const HOME_SPACE = 'personal';
+export const HOME_SPACE = 'personal';
 
 /** Where the choice at this place would count. */
-function whereOf(r: Reader, roster: Roster | null, { scope, id }: Place, space?: string): Where {
+export function whereOf(r: Reader, roster: Roster | null, { scope, id }: Place, space?: string): Where {
   const threadId = scope === 'thread' ? id : scope === 'message' ? messageAt(r, id)?.threadId : undefined;
   const thread = threadId === undefined ? null : threadAt(r, threadId);
   if (threadId !== undefined && thread !== null)
@@ -62,7 +60,7 @@ export function mountRoutes(p: RouteParts): void {
       const where = whereOf(t, p.roster(), place, q.space);
       const stored = p.places.read(t, place);
       const current = stored === 'writing' ? null : stored;
-      const policy = contextPolicy(NONE, where.space);
+      const policy = policyAt(t, where);
       const models = optionsFor(t, { clock: p.clock, control: p.control() }, q.role, policy);
       const resolved = p.resolver.resolve(t, q.role, where, { policy });
       return ok({ current, resolved, can: { scopes: scopes(), roles: ROLES, models } });

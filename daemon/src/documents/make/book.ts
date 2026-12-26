@@ -1,5 +1,6 @@
 import { isRun } from '../../tools/files/formulas.ts';
 import { type Decimal, ZERO, add, average, compare, format, parse, scaled } from '../decimal.ts';
+import { isMoment } from '../dates.ts';
 import { wrong } from '../limits.ts';
 import { checkText, digitsOf, serialOf } from '../patch/workbook.ts';
 import { escaped, writeZip } from '../patch/zip.ts';
@@ -76,6 +77,10 @@ function columnOf(c: NewColumn, cells: readonly NewCell[], at: string): Made {
   const isNumber = type === 'number' || type === 'percent';
   for (const v of plain) {
     const kind = kindOf(v);
+    if (typeof v === 'object' && v !== null && !('n' in v) && !isMoment(v))
+      throw wrong(
+        `${at}: the column "${c.name}" has a day or a time that there is not (${JSON.stringify(v)})`,
+      );
     const fits = isNumber
       ? kind === 'number'
       : type === 'datetime'
@@ -289,7 +294,7 @@ export function makeBook(sheets: readonly NewSheet[], o: { formulasAsText: boole
       }
       if (typeof v === 'boolean') return `<c r="${ref}" s="${id}" t="b"><v>${v ? 1 : 0}</v></c>`;
       if ('n' in v) return `<c r="${ref}" s="${id}"><v>${digitsOf(v.n, at)}</v></c>`;
-      const serial = serialOf('date' in v ? v.date : v.datetime, false);
+      const serial = serialOf(v, false);
       if (serial === null) throw wrong(`${at}: there is no such day in a workbook`);
       return `<c r="${ref}" s="${id}"><v>${serial}</v></c>`;
     };

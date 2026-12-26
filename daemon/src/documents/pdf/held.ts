@@ -111,9 +111,9 @@ export function showsOther(
     const seen = typedIn(text, look);
     if (seen === null) return heldIn(text) === null || compare(heldIn(text) ?? ZERO, value) !== 0;
     const [a, b] = look?.isRed === true ? [magnitude(seen), magnitude(value)] : [seen, value];
-    // Programs round a half in ways of their own.
+    // Programs round a half in ways of their own, and more than a half is left open by none.
     const far = magnitude(add(a, negate(b)));
-    return compare(far, places === null ? ZERO : { c: 1n, e: places }) > 0;
+    return compare(far, places === null ? ZERO : { c: 5n, e: places + 1 }) > 0;
   });
 }
 /** A share of more than all is rare, and mostly a number that somebody typed without its sign. */

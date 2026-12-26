@@ -10,6 +10,7 @@ import type {
   JsonObject,
   SignedAuthority,
   Labels,
+  MandateBody,
   MessageBlock,
   OwnerBody,
   RouteId,
@@ -18,11 +19,15 @@ import { botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
-import type { Action, Run, RunContext } from '../../src/engine/types.ts';
+import type { Action, HostProbe, Run, RunContext } from '../../src/engine/types.ts';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
+import { OwnerSignedBodies } from '../../src/gateway/owner-signed.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
+import { putMandate } from '../../src/policy/mandates/commit.ts';
+import { MANDATE_MS } from '../../src/policy/mandates/draw.ts';
+import { digestOf, everydayOf, termRows } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import { modeOf } from '../../src/policy/settings.ts';
@@ -45,6 +50,7 @@ import { Counting } from './counting.ts';
 import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
+import { signSheet } from './mandates.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
@@ -85,8 +91,10 @@ interface Decide {
   by?: Signer;
   /** Changes of the body before it is signed. */
   body?: Partial<ApprovalBody>;
-  /** Changes of the grant that is signed with it; null sends none. */
+  /** Changes of the grant, or of the new term, that is signed with it; null sends none. */
   grant?: Partial<GrantBody> | null;
+  /** Changes of the sheet that "From now on" signs. */
+  sheet?: Partial<MandateBody>;
   deviceId?: string;
 }
 
@@ -96,6 +104,8 @@ export interface PolicyTest {
   labels: FakeLabels;
   worker: ScriptedWorker;
   service: Counting;
+  /** What the Mac has free, as the engine is told. */
+  host: Awaited<ReturnType<HostProbe['sample']>>;
   newId: ReturnType<typeof idMaker>;
   /** The device that signs unless a test says another. */
   phone: Signer;
@@ -185,11 +195,15 @@ export async function policyStart(
   t: TestContext,
   o: {
     wire?: (h: Host) => void;
+    /** A gateway among `more` brings the check of what the owner signs. */
+    signed?: 'by the gateway';
     more?: (DaemonModule | ModuleEntry)[];
     /** `real`: the module of the bots with its files, in place of a list. */
     bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** The last ones, which need the data folder of this test. */
+    late?: (dir: DataDir) => DaemonModule[];
     /** Modules that need the folder and nothing of the tools. */
     beside?: (dir: DataDir) => DaemonModule[];
     /** The data folder of an earlier one, with all that is in it. */
@@ -200,6 +214,7 @@ export async function policyStart(
   const labels = new FakeLabels();
   const worker = new ScriptedWorker();
   const service = new Counting();
+  const free: PolicyTest['host'] = { loadPerCore: 0, freeDiskBytes: 100 * GB };
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
@@ -216,10 +231,12 @@ export async function policyStart(
       host = h;
       if (o.tools === undefined) h.provide('labels', labels);
       h.provide('worker', worker);
-      h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 100 * GB }) });
+      h.provide('hostProbe', { sample: () => Promise.resolve({ ...free }) });
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
+      const hostApproval = () => h.optional('hostApproval');
+      if (o.signed === undefined) h.provide('ownerSigned', new OwnerSignedBodies({ clock, hostApproval }));
       if (o.bots === 'real') {
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
@@ -255,13 +272,14 @@ export async function policyStart(
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
+      ...(o.late?.(f.dir) ?? []),
       ...(o.beside?.(f.dir) ?? []),
     ]);
     await rest();
   };
 
   const p: PolicyTest = {
-    ...{ f, clock, labels, worker, service, port, read, tx, start, newId },
+    ...{ f, clock, labels, worker, service, host: free, port, read, tx, start, newId },
     ...{ mail: accountId('mail'), slack: accountId('slack'), server: accountId('server') },
     ...{ texts: accountId('texts'), phone: newSigner(newId('dev')) },
     crash: (meanwhile) =>
@@ -280,6 +298,8 @@ export async function policyStart(
       f.abandon();
       running = null;
       await rest();
+      // Nor does it wake again. Else each kill leaves one more that tries its closed database for ever.
+      clock.forget();
       await files();
       await start();
     },
@@ -423,18 +443,27 @@ export async function policyStart(
         ...((offer?.earlier.length ?? 0) === 0 ? {} : { despite: offer?.earlier.map((e) => e.id) ?? [] }),
         ...d.body,
       };
-      const wanted =
-        (decision === 'task' || decision === 'always') && d.grant !== null && offer?.grant !== undefined;
-      const grant = wanted && {
-        ...offer.grant,
-        ...(decision === 'task' ? { scope: 'task' as const, runId: a.runId } : {}),
-        ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
-        ...d.grant,
-      };
+      const isSigned = d.grant !== null && offer !== null;
+      const grant = isSigned &&
+        decision === 'task' &&
+        offer.grant !== undefined && {
+          ...offer.grant,
+          ...{ scope: 'task' as const, runId: a.runId },
+          ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+          ...d.grant,
+        };
+      const sheet = isSigned && decision === 'always' && offer.selection;
       tx((t) =>
         port('decision').decide(t, {
           ...{ deviceId, actionId, decision, authority: by.authority('approval', body) },
           ...(grant === false ? {} : { grant: by.authority('grant', grant) }),
+          ...(sheet === false || sheet === undefined
+            ? {}
+            : {
+                selection: signSheet(by, sheet, {
+                  ...{ now, term: d.grant ?? {}, sheet: d.sheet ?? {} },
+                }),
+              }),
         }),
       );
     },
@@ -465,15 +494,52 @@ export async function policyStart(
         .map((e) => e.payload as JsonObject),
     grant({ tool, operation, subject, ...more }, by = p.phone) {
       const now = clock.now();
+      const { bot = 'primary', space = 'work', scope } = more;
+      const mandate = read((r) => everydayOf(r, bot, space));
+      const mandateId = mandate?.id ?? newId('mnd');
       const body: GrantBody = {
         ...mint({
           ...{ grantId: newId('grt'), tool, operation, subject, bot: 'primary', space: 'work' },
           ...{ binding: 'account' in subject ? 1 : 0, epoch: read(epochOf), notAfter: now + 10 * 24 * HOUR },
         }),
         ...{ deviceId: by.deviceId, nonce: newNonce(), issuedAt: now },
+        ...(scope === 'task' ? {} : { mandateId }),
         ...more,
       };
-      tx((t) => putGrant(t, port('audit'), by.authority('grant', body), body, now));
+      tx((t) => {
+        putGrant(t, port('audit'), by.authority('grant', body), body, now);
+        if (scope === 'task') return;
+        // The sheet on which it stands, with what stood there before.
+        const [revision, most] = [mandate?.revision ?? 0, 1_000_000_000_000];
+        const sheet: MandateBody = {
+          ...{
+            v: 1,
+            kind: 'mandate',
+            pendingId: newId('prp'),
+            mandateId,
+            version: (mandate?.version ?? 0) + 1,
+          },
+          ...{
+            baseRevision: revision,
+            bot,
+            space,
+            everyday: true,
+            purpose: 'What a test allows.',
+            purposeBy: 'owner',
+          },
+          ...{ reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 } },
+          ...{ balance: { modelDayMicro: most, modelMonthMicro: most }, report: 'brief', awayDays: 3 },
+          ...{ grants: termRows(t, mandateId).map(digestOf), notAfter: now + MANDATE_MS, epoch: epochOf(t) },
+          ...{ expiresAt: now + HOUR, deviceId: p.phone.deviceId, nonce: newNonce() },
+        };
+        putMandate(
+          t,
+          { pendingId: sheet.pendingId, sheet: p.phone.sign(sheet), terms: [] },
+          sheet,
+          revision,
+          now,
+        );
+      });
       return body.grantId;
     },
     grantRow(id) {

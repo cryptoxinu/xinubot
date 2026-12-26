@@ -192,14 +192,14 @@ test('ticket.last_look: the transport asks once more in the very step in which t
   const seen: string[] = [];
   const transport = new Transport({
     ...{ clock: { now: () => 0, elapsed: () => 0, setTimer: () => ({ cancel: () => undefined }) } },
-    ...{ baseUrl: 'http://127.0.0.1:9', signal: new AbortController().signal },
+    ...{ baseUrl: 'https://model.example', signal: new AbortController().signal },
     gate: () => Promise.resolve(void seen.push('gate')),
     leaving: () => {
       seen.push('leaving');
       throw new Error('not any more');
     },
   });
-  await assert.rejects(transport.fetch('http://127.0.0.1:9/x', { body: 'x' }), /not any more/);
+  await assert.rejects(transport.fetch('https://model.example/x', { body: 'x' }), /not any more/);
   assert.deepEqual([seen, transport.sent], [['gate', 'leaving'], false]);
   assert.match(String(transport.refused), /not any more/);
 });
@@ -212,10 +212,10 @@ test('ticket.no_way: a request whose connection never came about was not sent, o
   const ask = async (): Promise<boolean[]> => {
     const transport = new Transport({
       ...{ clock: { now: () => 0, elapsed: () => 0, setTimer: () => ({ cancel: () => undefined }) } },
-      ...{ baseUrl: 'http://127.0.0.1:9', signal: new AbortController().signal },
+      ...{ baseUrl: 'https://model.example', signal: new AbortController().signal },
       gate: () => Promise.resolve(),
     });
-    await assert.rejects(transport.fetch('http://127.0.0.1:9/x', { body: 'x' }), /fetch failed/);
+    await assert.rejects(transport.fetch('https://model.example/x', { body: 'x' }), /fetch failed/);
     return [transport.unreachable, transport.sent];
   };
   assert.deepEqual(await ask(), [true, false]);

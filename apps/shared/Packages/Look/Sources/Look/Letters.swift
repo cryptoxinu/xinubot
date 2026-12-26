@@ -4,56 +4,69 @@ import XinuCompat
 /// Fonts by what they say. Every one is a style of the system, so it grows with the text size.
 public enum Letters {
   /// The name of the app on the first screen, a new bot's name.
-  public static let hero = Compat.letters(.largeTitle, phone: 34, mac: 34).semibold
+  public static var hero: Font { Compat.letters(.largeTitle, phone: 34, mac: 34).semibold }
   /// A page's title, a sheet's question.
-  public static let title = Compat.letters(.title, phone: 28, mac: 24).semibold
-  public static let heading = Compat.letters(.title2, phone: 22, mac: 22).semibold
+  public static var title: Font { Compat.letters(.title, phone: 28, mac: 24).semibold }
+  public static var heading: Font { Compat.letters(.title2, phone: 22, mac: 22).semibold }
   /// The question of a card that waits for a signature.
-  public static let question = Compat.letters(.title3, phone: 20, mac: 18).semibold
+  public static var question: Font { Compat.letters(.title3, phone: 20, mac: 18).semibold }
   /// The place on a sheet, a thing that needs the owner. `medium` in a sentence with pills.
-  public static let lead = Compat.letters(.title3, phone: 19, mac: 18).semibold
+  public static var lead: Font { Compat.letters(.title3, phone: 19, mac: 18).semibold }
   /// A task that reads as a note, and the words of the big pill.
-  public static let note = Compat.letters(.body, phone: 17, mac: 15)
+  public static var note: Font { Compat.letters(.body, phone: 17, mac: 15) }
+  /// A sentence with pills, on the Mac.
+  public static var sentence: Font { Compat.letters(.title3, phone: 19, mac: 17).medium }
   /// Nothing in a talk names this one: it is set once, around all of it.
-  public static let message = Compat.letters(.callout, phone: 16, mac: 15)
-  public static let row = Compat.letters(.callout, phone: 16, mac: 14).medium
+  public static var message: Font { Compat.letters(.callout, phone: 16, mac: 15) }
+  /// What the owner writes.
+  public static var entry: Font { Compat.letters(.callout, phone: 16, mac: 14) }
+  public static var row: Font { Compat.letters(.callout, phone: 16, mac: 14).medium }
   /// The line of a row, facts on a sheet, the words of a pill.
-  public static let second = Compat.letters(.subheadline, phone: 15, mac: 13)
+  public static var second: Font { Compat.letters(.subheadline, phone: 15, mac: 13) }
+  /// The words of a pill and of an act beside it, the step under a talk, a fact on a sheet.
+  public static var act: Font { Compat.letters(.subheadline, phone: 15, mac: 14) }
   /// Lines in small cards and tables.
-  public static let detail = Compat.letters(.subheadline, phone: 14, mac: 13)
-  public static let small = Compat.letters(.footnote, phone: 13, mac: 12)
-  public static let caption = Compat.letters(.caption, phone: 12, mac: 11)
+  public static var detail: Font { Compat.letters(.subheadline, phone: 14, mac: 13) }
+  public static var small: Font { Compat.letters(.footnote, phone: 13, mac: 12) }
+  public static var caption: Font { Compat.letters(.caption, phone: 12, mac: 11) }
   /// A tag, the letter of a choice.
-  public static let tiny = caption.semibold
+  public static var tiny: Font { caption.semibold }
   /// The pairing number.
-  public static let digits = Compat.letters(.largeTitle, phone: 54, mac: 54).semibold
-    .monospacedDigit()
+  public static var digits: Font {
+    Compat.letters(.largeTitle, phone: 54, mac: 54).semibold
+      .monospacedDigit()
+  }
   /// Read letter by letter.
-  public static let address = Compat.letters(.title3, phone: 19, mac: 19).monospaced().weight(
-    .semibold)
-  public static let code = Compat.letters(.subheadline, phone: 14, mac: 13).monospaced()
-  public static let codeSmall = small.monospaced()
+  public static var address: Font {
+    Compat.letters(.title3, phone: 19, mac: 19).monospaced().weight(
+      .semibold)
+  }
+  public static var code: Font { Compat.letters(.subheadline, phone: 14, mac: 13).monospaced() }
+  public static var codeSmall: Font { small.monospaced() }
 
   /// Symbols: in a round button, in a tile, beside a word, at the end of a row.
-  public static let headerSymbol = Compat.letters(.body, phone: 18, mac: 14)
-  public static let tileSymbol = Compat.letters(.body, phone: 18, mac: 16)
-  public static let fieldSymbol = Compat.letters(.callout, phone: 15, mac: 13).medium
-  public static let wordSymbol = Compat.letters(.footnote, phone: 14, mac: 12)
+  public static var headerSymbol: Font { Compat.letters(.body, phone: 18, mac: 14) }
+  public static var tileSymbol: Font { Compat.letters(.body, phone: 18, mac: 16) }
+  public static var fieldSymbol: Font { Compat.letters(.callout, phone: 15, mac: 13).medium }
+  public static var wordSymbol: Font { Compat.letters(.footnote, phone: 14, mac: 12) }
   /// The kind of a device: in its tile, in the strip on Home and on its sheet.
-  public static let kindSymbol = Compat.letters(.title3, phone: 19, mac: 18)
-  public static let stripSymbol = Compat.letters(.title3, phone: 20, mac: 18)
-  public static let sheetSymbol = Compat.letters(.largeTitle, phone: 40, mac: 40)
+  public static var kindSymbol: Font { Compat.letters(.title3, phone: 19, mac: 18) }
+  public static var stripSymbol: Font { Compat.letters(.title3, phone: 20, mac: 18) }
+  public static var sheetSymbol: Font { Compat.letters(.largeTitle, phone: 40, mac: 40) }
   /// The name under a disc of the strip.
-  public static let stripName = Compat.letters(.caption, phone: 11.5, mac: 11).medium
+  public static var stripName: Font { Compat.letters(.caption, phone: 11.5, mac: 11).medium }
   /// The temperature that is set.
-  public static let degrees = Compat.letters(.largeTitle, phone: 64, mac: 48).semibold
-    .monospacedDigit()
-  public static let chevron = Compat.letters(.footnote, phone: 12, mac: 10).semibold
-  public static let emoji = Compat.letters(.title, phone: 30, mac: 26)
-  public static let fileKind = Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold)
-  public static let siteLetter = Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold)
-  public static let faceLetter = Compat.letters(.title3, phone: 20, mac: 16).semibold
-  public static let faceLetterSmall = Compat.letters(.subheadline, phone: 15, mac: 15).semibold
+  public static var degrees: Font {
+    Compat.letters(.largeTitle, phone: 64, mac: 48).semibold.monospacedDigit()
+  }
+  public static var chevron: Font { Compat.letters(.footnote, phone: 12, mac: 10).semibold }
+  public static var emoji: Font { Compat.letters(.title, phone: 30, mac: 26) }
+  public static var fileKind: Font { Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold) }
+  public static var siteLetter: Font { Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold) }
+  public static var faceLetter: Font { Compat.letters(.title3, phone: 20, mac: 16).semibold }
+  public static var faceLetterSmall: Font {
+    Compat.letters(.subheadline, phone: 15, mac: 15).semibold
+  }
 }
 
 extension Font {

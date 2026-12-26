@@ -99,9 +99,9 @@ const TABLE: readonly [string, string | null][] = [
   ['Only above 4 stars and under 200 dollars.', null],
   ['Between 3 and 4 stars.', null],
   ['From 100 to 200 dollars.', null],
-  // Hours of the day, an exact number and a number in words forbid no booking as a whole.
-  ['Never book before 8 am.', null],
-  ['Never book after 22:00.', null],
+  // An hour of the day, an exact number and a number in words forbid no booking as a whole.
+  ['Never book before 8 am.', '{"kind":"ask_before","act":"book"}'],
+  ['Never book after 22:00.', '{"kind":"ask_before","act":"book"}'],
   ['Never book above thirty dollars.', null],
   ['Exactly 4 stars.', null],
   ['No longer than 10 hours.', null],
@@ -151,6 +151,12 @@ test('limit-direction: where code is not sure which way a bound goes, the direct
   assert.equal(checkOf('Always cap the price at 900 euros in July.', euros), undefined);
   // English words that code does not know as a bound are left to the model, as before.
   assert.deepEqual(checkOf('Always cap the price at 900 euros.', euros), euros);
+  assert.equal(checkOf('Always cap the price at 900 euros per person.', euros), undefined);
+  assert.equal(checkOf('Nie ponad 900 euro price.', euros), undefined);
+  // The ban of the model holds no longer than the words say.
+  const never = { kind: 'never_act', act: 'book' };
+  assert.deepEqual(checkOf('Avoid any booking in July.', never), { kind: 'ask_before', act: 'book' });
+  assert.deepEqual(checkOf('Avoid any booking.', never), never);
 });
 
 test('limit-direction: a limit for a time, an unknown place or some things is none for always and everywhere', () => {
@@ -204,6 +210,73 @@ const PLACES: TaskSource[] = [
   { id: 'kestrel', label: 'Kestrel', origin: 'https://kestrel.example', route: 'browser' },
   { id: 'fares', label: 'fares on Farefinch', route: 'browser' },
 ];
+test('limit-direction: a limit by the piece is none for the whole price', () => {
+  for (const words of [
+    'Under 200 dollars per night.',
+    'Under 200 dollars a night.',
+    'At most $200 a person.',
+    'At most 200 dollars each.',
+    'Never above 200 dollars per month.',
+    'Up to 200 dollars a day.',
+    'At most $200/night.',
+    'Under 200 dollars for each person.',
+    'At most ten euros a bottle.',
+    'Per person never above 200 dollars.',
+    'A nightly rate under 200 dollars.',
+    'Never more than 1 stop each way.',
+    'Höchstens 200 Euro pro Nacht.',
+    'Over 200 dollars per night.',
+  ]) {
+    assert.equal(checkFor(words, []), undefined, words);
+    assert.equal(unclearIn(words, []), null, words);
+  }
+  for (const words of [
+    'Never pay more than 200 dollars for a ticket.',
+    'Check each site, at most 200 dollars.',
+    'Every flight under 200 dollars.',
+  ])
+    assert.equal(shown(checkFor(words, [])), 'price max 200 USD', words);
+});
+
+test('limit-direction: a ban with a time, a place or an exception asks first, and one without stays a ban', () => {
+  const ask = { kind: 'ask_before', act: 'book' };
+  for (const words of [
+    'Never book in July.',
+    'In July, never book anything.',
+    'Never book on weekends.',
+    'Never book anything in Paris.',
+    'Never book on Kestrel.',
+    'Never book anything on Farefinch.',
+    'Never book anything, unless it is refundable.',
+    'Never book anything except trains.',
+    'Never book until I say so.',
+    'Never book if it is not refundable.',
+    'Nie im Juli buchen.',
+    'Nunca reservar en julio.',
+  ])
+    assert.deepEqual(checkFor(words, PLACES), ask, words);
+  for (const words of [
+    'Never book anything.',
+    'Do not book.',
+    'Never book anything for me.',
+    'Never book anything at all.',
+    'Never book anything on my behalf.',
+    'Never book anything, and show the prices in a table.',
+    'Never book anything but show me the fares in July.',
+    'When I ask for travel, never book anything.',
+    'Compare the fares in Paris without booking.',
+    'Look for hotels in Paris and never book.',
+    'Nie buchen.',
+    'Nunca reservar nada.',
+  ])
+    assert.deepEqual(checkFor(words, PLACES), { kind: 'never_act', act: 'book' }, words);
+  const origin = 'https://kestrel.example';
+  for (const words of ['Never look at Kestrel in July.', 'Never use Kestrel, unless Farefinch is down.'])
+    assert.deepEqual(checkFor(words, PLACES), { kind: 'ask_site', origin }, words);
+  for (const words of ['Never use Kestrel.', 'Never go to Kestrel, and compare in a table.'])
+    assert.deepEqual(checkFor(words, PLACES), { kind: 'never_site', origin }, words);
+});
+
 test('limit-direction: a limit at one place neither forbids that place nor holds at the others', () => {
   for (const words of [
     'Never above 900 euros on Kestrel.',

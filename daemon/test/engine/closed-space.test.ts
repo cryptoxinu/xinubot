@@ -20,6 +20,35 @@ test('engine.closed_space: a run waits while its space is closed, and goes on wh
   assert.deepEqual(states(), ['succeeded']);
 });
 
+test('engine.message_order: a run is given what the owner wrote in the order it came, also when the clock was put back before a start', async (t) => {
+  let isClosed = true;
+  const x = await engineStart(t, { wire: () => registerSpaceGate('test', () => isClosed) });
+  const thread = x.thread();
+  x.say(thread, 'The first');
+  x.clock.set(-60 * 60_000);
+  await x.crash();
+  x.say(thread, 'The second');
+  const given: string[] = [];
+  x.worker.usual = (ctx) => {
+    ctx.commit((tx) => {
+      for (const i of ctx.takeInputs(tx)) if (i.kind === 'owner_message') given.push(i.messageId);
+    });
+    return Promise.resolve({ state: 'succeeded' });
+  };
+  isClosed = false;
+  x.e.notify(thread);
+  await rest();
+  const said = given.map((id) =>
+    x.store.readTx((r) =>
+      r.prepare("SELECT blocks ->> '$[0].text' AS said FROM messages WHERE id = ?").get([id]),
+    ),
+  );
+  assert.deepEqual(
+    said.map((m) => m?.['said']),
+    ['The first', 'The second'],
+  );
+});
+
 /** Runs of a closed space that a start found at work, and four others that have taken every place meanwhile. */
 async function crowded(
   t: TestContext,

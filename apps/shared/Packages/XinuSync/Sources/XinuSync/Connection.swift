@@ -38,6 +38,8 @@ public final class Connection {
   @ObservationIgnored private let keep: @Sendable (LinkView) async -> Void
   @ObservationIgnored private var plan: LinkPlan?
   @ObservationIgnored private var watching: Task<Void, Never>?
+  /// How many events were heard. An answer that was on its way meanwhile may be older than the last one.
+  @ObservationIgnored private var events = 0
 
   init(
     engine: SyncEngine, transport: any Transport, identity: Identity, clock: any Clock<Duration>,
@@ -67,16 +69,28 @@ public final class Connection {
   // MARK: What holds
 
   /// The daemon's present word. It counts whatever was known before, for a restored one begins again.
-  func read() async {
-    guard let data = try? await engine.read("/link"),
-      let view = try? JSONDecoder().decode(LinkView.self, from: data)
-    else { return }
-    await take(view)
+  public func read() async { await read(over: nil) }
+
+  /// `other`: a way that was greeted a moment ago, since the present one may be the dead one. Asked a second time when
+  /// the answer was lost, or when an event came while it was on its way.
+  private func read(over other: (any Transport)?) async {
+    for _ in 0..<2 {
+      let before = events
+      let data: Data? =
+        if let other {
+          try? await engine.read("/link", over: other, within: Self.trial, clock)
+        } else { try? await engine.read("/link") }
+      guard let data, let view = try? JSONDecoder().decode(LinkView.self, from: data),
+        events == before
+      else { continue }
+      return await take(view)
+    }
   }
 
-  /// An event may be an old one that is read late. Before the first answer it says nothing: that comes at once.
+  /// An event may be an old one that is read late, and then the answer to `read` puts it right.
   private func heard(_ view: LinkView) async {
-    if let known = self.view, view.rev >= known.rev { await take(view) }
+    events += 1
+    if view.rev >= self.view?.rev ?? view.rev { await take(view) }
   }
 
   private func take(_ view: LinkView) async {
@@ -109,8 +123,18 @@ public final class Connection {
     switch choice {
     case .own: try await send("PUT /link/choice", body, over: .own)
     case .free: try await send("PUT /link/choice", body, over: .free)
-    default: try await send("PUT /link/choice", body, over: nil)
+    default: try await send("PUT /link/choice", body, over: await wayOut())
     }
+  }
+
+  /// The first relay over which the daemon answers, when nothing is live: the choice that holds may name one that is down,
+  /// and a change would never leave this device. Nil while the line itself will do, or when none answers.
+  private func wayOut() async -> LinkRelay.Kind? {
+    if await engine.isLive { return nil }
+    for kind in [LinkRelay.Kind.free, .own] {
+      if await leads(over: kind) { return kind }
+    }
+    return nil
   }
 
   /// 10 GB more over our relay, for this month alone. When nothing is left there, the question goes over the free relay
@@ -142,26 +166,32 @@ public final class Connection {
   ) async throws {
     let known = view?.rev
     let mutation = Mutation(kind: .other, route: route, body: body)
+    var other: (any Transport)?
+    if let kind, line != nil {
+      guard let way = apart(kind) else { throw Failure.noAnswer(kind) }
+      do { try await engine.greet(over: way, within: Self.trial, clock) } catch {
+        way.close()
+        throw Failure.noAnswer(kind)
+      }
+      other = way
+    }
+    defer { other?.close() }
     let data: Data
     do {
-      if let kind, line != nil {
-        guard let other = apart(kind) else { throw Failure.noAnswer(kind) }
-        defer { other.close() }
-        do { try await engine.greet(over: other, within: Self.trial, clock) } catch {
-          throw Failure.noAnswer(kind)
+      data =
+        if let other { try await engine.now(mutation, over: other) } else {
+          try await engine.now(mutation)
         }
-        data = try await engine.now(mutation, over: other)
-      } else {
-        data = try await engine.now(mutation)
+    } catch {
+      // It may have been carried out, and only its answer was lost. Or somebody else was quicker, and this device did not
+      // hear it because its way is gone: without the new `rev` no later choice would count either.
+      await read(over: other)
+      if await !engine.isLive { await engine.retry() }
+      guard case DaemonError.refused(let body) = error, body.code == .conflict else {
+        throw Failure.notLive
       }
-    } catch DaemonError.refused(let body) where body.code == .conflict {
-      await read()
       if view?.rev != known { throw Failure.changedMeanwhile }
       throw Failure.refused(body.message)
-    } catch let failure as Failure { throw failure } catch {
-      // It may have been carried out, and only its answer was lost.
-      await read()
-      throw Failure.notLive
     }
     guard let new = try? JSONDecoder().decode(LinkView.self, from: data) else {
       throw DaemonError.unreadable

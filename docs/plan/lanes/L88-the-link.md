@@ -98,7 +98,7 @@ worked out from a code.
 | 16 | **Coming back** to the free relay, under "Automatic", is tried at opening and every 5 minutes, on the side, and never in the middle of a file. |
 | 17 | **The switch** is R-354: dial, signed `/hello`, save over the new way, `link.changed`, let go. Any failure before the saving changes nothing. The daemon cannot see by which way a request came, so it takes a choice only when Xinu Host says that this Mac is on that relay as well (781). From the host, `xinu-link` first dials its own key through the new relay from a third endpoint. |
 | 18 | **The page "Connection"**, under "This Mac", in both apps and in the host's menu: the three choices by their names of R-353, the way in use now, our relay's address, what the month costs, and one line of what a relay can see. The views are shared, so L35a shows the same page. |
-| 19 | **The key list** goes to our relay as in R-356, with the time, the relay's own address and the month's figure signed; the answer is the relay's own figure (R-363). A refusal is one line in Health and is tried again after a minute. |
+| 19 | **The key list** goes to our relay as in R-356, with the time, the relay's own address and the month's figure signed; the answer is the relay's own figure (R-363). A refusal is one line in Health and is tried again after a minute; one for the time says that the clock of the Mac is wrong. Removed devices are on it apart, until they have heard of it (R-585). A relay that is no longer used gets a last, empty list. |
 | 20 | **The free relay** the host is on is in `LinkView`, which every device reads over the signed way; when it is gone for 10 minutes the host moves (R-358). |
 | 21 | **The relay's folder** exists from E22 (`relay/`). This slice builds its image in `ci.yml` without publishing it, runs its tests, and adds its version to `check:vulns`. |
 | 22 | **"Add your own relay"** is a page behind "Connection", never needed: it says what it costs, opens the steps, shows the host's key for `HOST_KEYS`, also while a relay is in use, since a restored host has a new one, takes the address with the approval key, and is done when both ends have used it once. The lane that builds the page "Set up" adds a row after `pair` that opens it. The owner enters the day of the bill, which joins "Dates". |
@@ -132,6 +132,8 @@ relays.
 | b | `link.relay_fails` | soak | Rules 13 to 16; ST-234, 20 rounds with random moments |
 | b | `link.switch`, `link.late_device` | integration, UI | Rules 17 and 18; ST-235 |
 | b | `relay.door` | integration | Rule 19; ST-236 |
+| b | `relay.removed`, `relay.clock`, `relay.left`, `relay.teller` | integration, Swift | Rule 19 at the host, R-585 |
+| b | `link.sick`, `link.only` | integration, Swift | Rules 14 and 15: a relay that loses large packets or answers no request is left, and "only" holds from the first call on |
 | b | `link.back_to_own` | integration | Rule 16: a file in flight is not cut |
 | b | `journey.OJ5` to `journey.OJ10` | journey | The hermetic parts of section 4.27 |
 

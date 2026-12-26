@@ -5,6 +5,7 @@ import { putNotice } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import { spacesOf } from '../policy/settings.ts';
 import type { Clock, ForgetEntry, PurgePlace, RevocationLedger } from '../ports.ts';
 import type { Row } from '../store/driver.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -79,7 +80,7 @@ export class Forgetter {
     // What was kept from a message goes with it, as in a purge.
     const refs = [...new Set(named.flatMap((ref) => [ref, ...keptFrom(ledger, t, ref)]))];
     const tombstoneId = newId('tmb');
-    const match = matchOf(t, refs, { said });
+    const match = matchOf(t, refs, { said, askedIn: messageId });
     const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
     putTombstone(t, { id: tombstoneId, kind, match, reason, mode: 'suppress', at: clock.now() });
     for (const p of places()) p.hide?.(t, match.refs, tombstoneId, false);
@@ -244,9 +245,14 @@ type Place = Pick<Fact, 'scope' | 'space'>;
 /** What a row says, and of which space it is. */
 export type Said = { text: string; space: string | null };
 /** Each line goes that holds one of the values word for word, and can be of the space where that value was said. */
-export function withoutLines(path: string, text: string, values: readonly Said[]): string {
+export function withoutLines(
+  path: string,
+  text: string,
+  values: readonly Said[],
+  only: string | null = null,
+): string {
   const old = values
-    .map((v) => ({ words: plain(v.text), isOf: ofSpace(path, text, v.space) }))
+    .map((v) => ({ words: plain(v.text), isOf: ofSpace(path, text, v.space, only) }))
     .filter((v) => v.words.length >= LEAST);
   return text
     .split('\n')
@@ -267,15 +273,16 @@ export function repeatsOf(
   r: Reader,
   view: HomeView,
   refs: readonly string[],
-): { path: string; values: Said[]; left: string }[] {
+): { path: string; values: Said[]; only: string | null; left: string }[] {
   const said = textsOf(r, refs);
   if (said.length === 0) return [];
   return view.list('').flatMap((path) => {
     const values = said.filter((s) => reaches(path, s.scope));
     const text = values.length === 0 ? null : view.read(path);
     if (text === null) return [];
-    const left = withoutLines(path, text, values);
-    return left === text ? [] : [{ path, values, left }];
+    const only = onlySpaceOf(r, path);
+    const left = withoutLines(path, text, values, only);
+    return left === text ? [] : [{ path, values, only, left }];
   });
 }
 
@@ -312,14 +319,26 @@ export function reaches(path: string, scope: string): boolean {
   const bot = /^bot:([^@]+)@/.exec(scope)?.[1];
   return bot === undefined || botOf(path) === bot;
 }
+/** The space of a bot that works in no other one. */
+function onlySpaceOf(r: Reader, path: string): string | null {
+  const bot = botOf(path);
+  const [first = null, ...more] = bot === null ? [] : spacesOf(r, bot);
+  return more.length === 0 ? first : null;
+}
 /**
  * Which lines of a file can be of a space: a folder names it, or the first lines of a note do, or each line of a journal
- * and of the corrections. What names none can be of any. What is said of one space changes nothing of another.
+ * and of the corrections. Such a line that names none is of the `only` one that the bot has, and else of none, as it is
+ * read in none. Any other file that names none can be of any. What is said of one space changes nothing of another.
  */
-export function ofSpace(path: string, text: string, space: string | null): (line: string) => boolean {
+export function ofSpace(
+  path: string,
+  text: string,
+  space: string | null,
+  only: string | null,
+): (line: string) => boolean {
   if (space === null) return () => true;
   const kind = kindOf(path);
-  if (kind === 'journal' || kind === 'corrections') return (line) => (spaceOfLine(line) ?? space) === space;
+  if (kind === 'journal' || kind === 'corrections') return (line) => (spaceOfLine(line) ?? only) === space;
   const named =
     /^(?:bots\/[^/]+\/memory|spaces)\/([^/]+)\//.exec(path)?.[1] ??
     (kind === 'note' ? spaceOfNote(text) : null);

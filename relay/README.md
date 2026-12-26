@@ -1,8 +1,8 @@
 # The owner's relay
 
 A small container that passes sealed bytes between the apps and the host when they cannot reach each other directly.
-It holds the stock `iroh-relay` program, pinned by version and digest, and a door of about 400 lines in front of it.
-Rules: `docs/plan/08-rulings.md`, R-353 to R-356.
+It holds the stock `iroh-relay` program, pinned by version and digest, and a door of about 700 lines in front of it.
+Rules: `docs/plan/08-rulings.md`, R-353 to R-356 and R-585.
 
 **What it knows.** The public keys of the hosts, from a setting. In memory only: the public keys of their devices and how
 much it sent this month, both given again by each host after a restart. It has no secret, no volume and no data of the
@@ -17,7 +17,7 @@ The platform in front of it keeps its own request log, with the addresses of cal
 
 | Name | Meaning |
 |---|---|
-| `HOST_KEYS` | The link keys of the hosts it serves, 64 hexadecimal digits each, a comma between. Public keys, not secrets. `xinu link key` prints one |
+| `HOST_KEYS` | The link keys of the hosts it serves, 64 hexadecimal digits each, a comma between. Public keys, not secrets. The apps show yours: "This Mac", "Connection", "Add your own relay" |
 | `MONTH_GB` | The most it sends in a month, by UTC. 40 unless you say otherwise: at most 2 dollars at 0.05 a GB. At the limit it ends every connection until the month is over, and the apps use the free relay |
 | `PORT` | 8080 |
 | `RELAY_URL` | Only with a name of your own: `https://` and the name. Else `RAILWAY_PUBLIC_DOMAIN` is used, which the platform sets |
@@ -31,12 +31,13 @@ place (`src/strangers.ts`). An hour of the live picture at the rate that the app
 ## Put it on Railway
 
 You need a paid plan and the Railway command line, signed in (`railway login`). In a clean checkout of a released tag, from an
-empty folder of its own, so that no other project of yours can be linked to it:
+empty folder of its own, so that no other project of yours can be linked to it. First copy the key of your Mac in either app: "This Mac",
+"Connection", "Add your own relay".
 
 ```sh
 relay=<path of this folder>
 railway init --name xinu-relay
-railway add --service relay --variables "PORT=8080" --variables "HOST_KEYS=<the key that 'xinu link key' prints>"
+railway add --service relay --variables "PORT=8080" --variables "HOST_KEYS=<the key of your Mac>"
 railway domain --service relay --port 8080          # prints https://<name>
 railway status --json | node $relay/settings.mjs | railway environment edit --message limits --json
 railway up $relay --service relay --path-as-root --ci
@@ -48,8 +49,10 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<name>/healthz      # 200
 about it. Without the limits a fault or an attack could use, and bill, all that the plan allows. With them it is one copy, a
 quarter of a processor and 96 MB, a health check, and a restart at each exit.
 
-Then in either app: "This Mac", "Connection", "Add your own relay". The page shows the key for `HOST_KEYS` too. Enter
-`https://<name>/`. The host connects and sends its list of devices, and the page says "Both ends have used it" once that is so.
+**Only Railway, as it is.** The door tells callers apart by the header `x-real-ip`, which Railway's own front sets and nobody outside can.
+Without such a front whoever calls could write any address there and get around the limits for strangers.
+
+Then on the same page of the app, enter `https://<name>/`. The host connects and sends its list of devices, and the page says "Both ends have used it" once that is so.
 
 **Set an e-mail alert for usage, not a hard limit,** if other projects share the workspace: the hard limit takes all of them
 offline.
@@ -57,7 +60,9 @@ offline.
 ## Change something
 
 - **A second host:** `railway variable set --service relay "HOST_KEYS=<first>,<second>"`. This restarts the relay.
-- **A new or a lost phone:** nothing. The host tells the relay within a second.
+- **A new or a lost phone:** nothing. The host tells the relay within a second, and what a removed device has open there is cut or ends
+  within 10 seconds. For at most 30 days it may still come to hear that it was removed, with 64 KB a day and no more.
+- **A Mac that was restored** has a new key. Put it into `HOST_KEYS` in place of the old one, as above.
 - **A new version:** change `VERSION` and both digests in the `Dockerfile` in a reviewed change, then `railway up` and the check as above.
   Take a release that is at least seven days old, unless it repairs a published fault.
 - **Each deploy or restart** cuts the connections that pass through the relay. Whoever is on it goes over to the free relay by

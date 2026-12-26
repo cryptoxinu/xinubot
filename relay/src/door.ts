@@ -8,19 +8,21 @@ import {
 } from 'node:http';
 import { type Socket, connect } from 'node:net';
 import type { Duplex } from 'node:stream';
+import { Caller } from './caller.ts';
 import type { Admission } from './keys.ts';
 import type { Meter } from './meter.ts';
 import { Proof } from './proof.ts';
 import type { Strangers } from './strangers.ts';
 
 const LOOPBACK = '127.0.0.1';
-/** 64 keys with their frame take about 5 KB. */
+/** 96 keys with their frame take about 7 KB. */
 const MAX_BODY = 8192;
 /** Two people with a few devices each hold about ten. */
 export const MAX_SOCKETS = 200;
 /** Of these, so many may still owe the proof of their key, and so many from one address. */
 export const MAX_UNPROVEN = 32;
 export const MAX_UNPROVEN_EACH = 8;
+/** For the proof, and for a removed device to hear that it was. */
 const PROOF_MS = 10_000;
 const COUNT_MS = 1000;
 /** What the relay answers besides its WebSocket: the probes of the endpoints. */
@@ -77,8 +79,12 @@ const callerOf = (req: IncomingMessage): string =>
 interface Line {
   outside: Socket;
   from: string;
-  isProven: boolean;
+  /** Whose it is, once the relay has let it in. */
+  key: string | null;
+  /** On a list. Every other line has the place, the time and the share of a stranger. */
+  isListed: boolean;
   counted: number;
+  late: NodeJS.Timeout | null;
 }
 
 /**
@@ -104,10 +110,28 @@ export function openDoor(o: {
     if (o.meter.isUsedUp) for (const line of lines) line.outside.destroy();
   };
   const isFull = (from: string): boolean => {
-    const unproven = [...lines].filter((l) => !l.isProven);
-    return (
-      unproven.length >= MAX_UNPROVEN || unproven.filter((l) => l.from === from).length >= MAX_UNPROVEN_EACH
-    );
+    const others = [...lines].filter((l) => !l.isListed);
+    const isCrowded = others.length >= MAX_UNPROVEN && !o.strangers.isKnown(from);
+    return isCrowded || others.filter((l) => l.from === from).length >= MAX_UNPROVEN_EACH;
+  };
+  const endSoon = (line: Line): void => {
+    line.late ??= setTimeout(() => line.outside.destroy(), o.proofMs ?? PROOF_MS);
+  };
+  const stay = (line: Line): void => {
+    if (line.late !== null) clearTimeout(line.late);
+    line.late = null;
+  };
+  /** By the lists as they are now: a line may outlive the list that let it in. */
+  const place = (line: Line): void => {
+    if (line.key === null) return;
+    const standing = o.admission.standing(line.key);
+    line.isListed = standing === 'listed';
+    if (standing === 'unknown') line.outside.destroy();
+    else if (standing === 'removed') endSoon(line);
+    else {
+      stay(line);
+      o.strangers.know(line.from);
+    }
   };
   const pass = (res: ServerResponse, path: string): void => {
     const up = request({ host: LOOPBACK, port: o.relayPort, path, timeout: 5000 }, (from) => {
@@ -129,10 +153,13 @@ export function openDoor(o: {
         const body = await bodyOf(req);
         const list =
           body && o.admission.take(header(req, 'x-xinu-host'), header(req, 'x-xinu-signature'), body);
-        if (list === null) {
-          answer(res, 403);
+        if (list === null || typeof list === 'string') {
+          // The host is told when it is its clock, for the owner can do something about that.
+          answer(res, list === 'untimely' ? 409 : 403);
           return;
         }
+        o.strangers.know(callerOf(req));
+        lines.forEach(place);
         if (list.used !== undefined) o.meter.resume(list.used);
         countAll();
         answer(res, 200, JSON.stringify({ ...o.meter.used, limit: o.meter.limit }));
@@ -162,34 +189,53 @@ export function openDoor(o: {
       outside.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
       return;
     }
-    const line: Line = { outside, from, isProven: false, counted: outside.bytesWritten };
+    const line: Line = {
+      ...{ outside, from, key: null, isListed: false, late: null },
+      counted: outside.bytesWritten,
+    };
     lines.add(line);
+    endSoon(line);
+    const caller = new Caller();
     // The head goes on without the addresses that the edge adds to it.
     const kept = Object.entries(req.headers).filter(([name]) => !/^(x-|forwarded|via|cf-)/.test(name));
     const heads = kept.map(([name, value]) => `${name}: ${Array.isArray(value) ? value.join(', ') : value}`);
     const inside = connect(o.relayPort, LOOPBACK, () => {
       inside.write(`GET ${req.url} HTTP/1.1\r\n${heads.join('\r\n')}\r\n\r\n`);
       inside.write(first);
+      caller.read(first);
+      outside.on('data', (piece: Buffer) => {
+        if (line.key === null) caller.read(piece);
+        pay(piece);
+      });
+      inside.on('data', pay);
       inside.pipe(outside);
       outside.pipe(inside);
     });
     inside.setNoDelay(true);
+    /** Each piece of a removed device is counted before it is passed on. */
+    const pay = (piece: Buffer): void => {
+      if (line.key === null || line.isListed || o.admission.moves(line.key, piece.length)) return;
+      inside.destroy();
+      outside.destroy();
+    };
     const proof = new Proof();
-    const late = setTimeout(() => outside.destroy(), o.proofMs ?? PROOF_MS);
     const listen = (piece: Buffer): void => {
       const word = proof.read(piece);
       if (word === null) return;
-      clearTimeout(late);
       inside.off('data', listen);
-      line.isProven = word === 'admitted';
       // The pipe writes the refusal first.
       if (word === 'refused') setImmediate(() => outside.end());
+      else if (caller.key === null) outside.destroy();
+      else {
+        line.key = caller.key;
+        place(line);
+      }
     };
     inside.on('data', listen);
     inside.on('error', () => outside.destroy());
     inside.on('close', () => outside.destroySoon());
     outside.on('close', () => {
-      clearTimeout(late);
+      stay(line);
       count(line);
       lines.delete(line);
       inside.destroy();

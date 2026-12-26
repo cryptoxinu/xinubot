@@ -42,6 +42,11 @@ struct SetUpWords {
       case .limits: ("What it may cost", "dollarsign.circle")
       case .modelKey: ("Who thinks for your bots", "brain")
       case .ask: ("Your first question", "bubble.left")
+      case .secondDevice:
+        (
+          isDone ? "Two devices can approve" : "A second device that approves",
+          "laptopcomputer.and.iphone"
+        )
       case .access: ("What bots may do", "hand.raised")
       case .permissions: ("Permissions on your Mac", "lock.shield")
       case .backup: ("A backup", "externaldrive")

@@ -109,14 +109,15 @@ enum AfterSend: Equatable {
 
   // MARK: Its words
 
-  func title(at now: Date) -> String {
+  /// `place`: "on this Mac", or on the device that the owner calls so.
+  func title(at now: Date, place: String? = nil) -> String {
     switch self {
     case .goes(_, let at):
       let seconds = Int((Double(at - now.millis) / 1000).rounded(.up))
       return seconds > 0 ? "Goes in \(seconds) s" : "Sending"
     case .held: return "Not sent yet"
     case .sending: return "Sending"
-    case .open: return "Open to be sent by hand"
+    case .open: return "Open in Messages \(place ?? "on another device")"
     case .unsure: return "An earlier copy may have gone"
     case .unconfirmed: return "It may have gone"
     }
@@ -128,8 +129,7 @@ enum AfterSend: Equatable {
     case .held: "Xinu Bot was stopped before it went."
     case .open(let handoff):
       handoff.deviceId == thisDevice
-        ? "It is open on this device. Did you send it?"
-        : "It is open on another device. Did you send it there?"
+        ? "Xinu Bot has not sent it. Did you?" : "Xinu Bot has not sent it. Did you send it there?"
     case .unsure: "Look whether it arrived. Until you say so nothing goes twice."
     case .unconfirmed:
       "There was no answer in time. Your bots do not send it a second time by themselves."
@@ -140,19 +140,29 @@ enum AfterSend: Equatable {
 /// It counts the seconds, and says what is known.
 struct AfterSendLine: View {
   let state: AfterSend
-  let thisDevice: DeviceId?
+  let stage: Stage
   let now: Date
+  /// Where it is open. The names of the devices are the Mac's to give.
+  @State private var place: String?
+
+  private var openOn: DeviceId? {
+    if case .open(let handoff) = state { handoff.deviceId } else { nil }
+  }
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { time in
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(verbatim: state.title(at: max(time.date, now))).font(Letters.message.medium)
-          .foregroundStyle(Tint.ink).monospacedDigit()
-        if let line = state.line(thisDevice: thisDevice) {
+        Text(verbatim: state.title(at: max(time.date, now), place: place))
+          .font(Letters.message.medium).foregroundStyle(Tint.ink).monospacedDigit()
+        if let line = state.line(thisDevice: stage.host.thisDevice) {
           Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
         }
       }
     }
     .accessibilityElement(children: .combine).accessibilityIdentifier("draft.after_send")
+    .task(id: openOn) {
+      guard let openOn else { return }
+      place = await stage.place(of: openOn)
+    }
   }
 }

@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { pinnedTools } from '../../src/fetch-tools.ts';
+import { sha256 } from '../../src/host-app.ts';
 import { ROOT } from '../../src/lib.ts';
 import { READER, lab, mac } from './lab.ts';
 
@@ -82,4 +92,90 @@ test('install-reader: a copy from a disk needs no network, and one can do withou
   assert.ok(existsSync(copy), 'the copy on the disk stays');
   assert.ok(!existsSync(l.at('curl.log')));
   assert.match(l.run('install-mac.sh', '--reader', copy, l.client()).text, /takes no --reader/);
+});
+
+test(
+  'install-reader: only what is still to be fetched has to find room, and the dry run says how much that is',
+  mac,
+  (t) => {
+    const l = without(t);
+    const [MB, SPARE] = [1_000_000, 2 * 1024 * 1024];
+    const copy = l.at('the-reader');
+    writeFileSync(copy, 'r'.repeat(6 * MB));
+    const script = l.at('scripts/install-mac.sh');
+    const text = readFileSync(script, 'utf8');
+    writeFileSync(
+      script,
+      text
+        .replace(/^READER_SHA=.*$/m, `READER_SHA=${sha256(copy)}`)
+        .replace(/^READER_SIZE=.*$/m, `READER_SIZE=${String(6 * MB)}`),
+    );
+    mkdirSync(l.at('Caches/xinu-install'));
+    const part = l.at('Caches/xinu-install', `${sha256(copy)}.part`);
+    const dry = (...words: string[]) => l.run('install-mac.sh', '--dry-run', ...words, l.image);
+    /** Kilobytes on the disk of macOS above the 2 GB to spare, and on that of the account where it is another one. */
+    const free = (above: number, account = ''): void =>
+      writeFileSync(l.at('free'), `${String(SPARE + above)} ${account}\n`);
+    const [ALL, REST] = [Math.floor((6 * MB) / 1024), Math.floor((2 * MB) / 1024)];
+
+    free(ALL + 1);
+    assert.match(dry().text, /would fetch 6 MB, the reader, from /);
+    free(ALL);
+    assert.match(dry().text, /needs 6 MB and 2 GB to spare/);
+
+    // Two thirds of it are there.
+    writeFileSync(part, readFileSync(copy).subarray(0, 4 * MB));
+    free(REST + 1);
+    assert.match(dry().text, /would fetch 2 MB, the rest of the reader, from /);
+    free(REST);
+    assert.match(dry().text, /needs 2 MB and 2 GB to spare/);
+    // Another disk gives no block away, so there the whole of it needs room, and here the rest.
+    free(ALL, String(REST + 1));
+    assert.match(dry().text, /needs 6 MB and 2 GB to spare/);
+    free(ALL + 1, String(REST));
+    assert.match(dry().text, /needs 2 MB on the disk of /);
+    free(ALL + 1, String(REST + 1));
+    assert.match(dry().text, /would fetch 2 MB/);
+
+    // All of it, from a try in which nobody gave the password.
+    writeFileSync(part, readFileSync(copy));
+    free(1);
+    const whole = dry();
+    assert.equal(whole.status, 0, whole.text);
+    assert.doesNotMatch(whole.text, /fetch/);
+    assert.match(whole.text, /would put the reader at /);
+    // A copy on a disk without room is only read.
+    free(ALL + 1, '0');
+    rmSync(part);
+    const other = l.at('Caches/copy.gguf');
+    writeFileSync(other, readFileSync(copy));
+    assert.equal(dry('--reader', other).status, 0);
+
+    // As long as the reader, and another file: it goes, and all is fetched.
+    writeFileSync(part, readFileSync(copy));
+    truncateSync(part, MB);
+    truncateSync(part, 6 * MB);
+    free(ALL + 1);
+    assert.match(dry().text, /would fetch 6 MB, the reader, from /);
+    const r = l.run('install-mac.sh', l.image);
+    assert.equal(r.status, 0, r.text);
+    assert.ok(readFileSync(join(l.kept, '..', `${sha256(copy)}.gguf`)).equals(readFileSync(copy)));
+  },
+);
+
+test('install-reader: --no-reader says that one which is there stays in use', mac, (t) => {
+  const l = lab(t);
+  const image = l.image('host');
+  for (const words of [['--dry-run'], []]) {
+    const r = l.run('install-mac.sh', ...words, '--no-reader', image);
+    assert.equal(r.status, 0, r.text);
+    assert.match(r.text, /the reader is on this Mac already, and it stays in use/);
+    assert.doesNotMatch(r.text, /without the reader/);
+  }
+  assert.ok(existsSync(l.kept));
+  rmSync(l.kept);
+  assert.match(
+    l.run('install-mac.sh', '--dry-run', '--no-reader', image).text,
+    /without the reader, as you said/,
+  );
 });

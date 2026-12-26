@@ -7,7 +7,7 @@ const JOB = 'backup-nightly';
 const row = ({ d }: World): Record<string, unknown> | undefined =>
   d.rows('SELECT next_due_at, last_run_at FROM system_jobs WHERE name = ?', JOB)[0];
 
-/** Work that fell due while all was off is done once. L13a adds an automation of the owner here. */
+/** Work that fell due while all was off is done once. What the owner planned is in `automations`. */
 export const schedule: Part = {
   ...{ name: 'schedule', letter: 'e' },
   put(w) {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { type FileHandle, open, rm } from 'node:fs/promises';
 import { relative } from 'node:path';
+import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
 import { knownFile } from '../store/file-records.ts';
 import { type FileParts, type Known, knownAt, nameOf } from '../tools/files/parts.ts';
@@ -27,6 +28,18 @@ export interface DocFile extends Source {
   /** Null for a file that the owner has shown once: nothing of it is kept. */
   reference: (tag: string) => Reference | null;
 }
+
+/** Lines that stand in a message. They are no file, so nothing is kept of them beside the message. */
+export interface PlainText {
+  text: Buffer;
+  known: Known;
+}
+export const textFile = ({ text, known }: PlainText): DocFile => ({
+  name: 'the text',
+  copy: (to) => copied(Readable.from([text]), to, LIMITS.sentBytes),
+  knownOf: () => Promise.resolve(known),
+  reference: () => null,
+});
 
 /** Copies what a stream gives, and stops at the limit before it is on the disk. */
 async function copied(

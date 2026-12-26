@@ -1,4 +1,5 @@
 import type { RouteId } from '@xinu/proto';
+import { CLOCK_WRONG } from '../engine/wrong-clock.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { LinkSetting } from '../link/choice.ts';
@@ -18,6 +19,7 @@ import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
 import { onNoticeAction } from './mount.ts';
+import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
@@ -29,6 +31,7 @@ import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
 import { mountVault } from './routes/vault.ts';
 import { GatewayServer } from './server.ts';
+import { fewApprovers } from './setup.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
 
@@ -225,12 +228,17 @@ export function gatewayModule(o: {
         health.also(() => {
           const detail = linkFault();
           const fault = { component: 'link', title: 'Connection', state: 'off' } as const;
-          return [...(detail === null ? [] : [{ ...fault, detail }]), ...link.health()];
+          return [
+            ...(detail === null ? [] : [{ ...fault, detail }]),
+            ...link.health(),
+            ...fewApprovers(host),
+          ];
         }),
       );
       host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
+      acknowledged.add(CLOCK_WRONG, (t, card) => clockConfirmed(t, card.resolvedBy ?? '', host.clock.now()));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);

@@ -38,14 +38,14 @@ test('for_bots: a wish that reaches the bot becomes the card, marked, and only t
   await d.ask(id, 'Switch to second for everyone');
   const [card] = open(d, id);
   assert.equal(card?.body['title'], 'Which model should everyone use?');
-  assert.deepEqual([card.body['wish'], card.body['actions']], [second, ['change_for_everyone']]);
+  assert.deepEqual([card.body['wish'], card.body['actions']], [second, ['automatic', 'set']]);
   assert.equal((card.body['options'] as unknown[]).length, 2);
   assert.match(told(d), /Nothing has changed yet/);
   assert.deepEqual([choices(d), lines(d, id)], [[], []]);
   // The bot has put up this card, so a word that may be meant for the bot is no answer to it.
   await d.ask(id, 'Yes');
   assert.deepEqual(choices(d), []);
-  await d.phone.answer(card.id, { action: 'change_for_everyone', ref: second });
+  await d.phone.answer(card.id, { action: 'set', ref: second });
   assert.deepEqual(choices(d), [], 'first it is shown what changes');
   await d.phone.answer(card.id, { action: 'change_for_everyone' });
   assert.equal(choices(d)[0]?.['scope_kind'], 'everyone');

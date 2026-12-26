@@ -72,6 +72,8 @@ test('zones.first_match_wins', (t) => {
     'papers/.ssh/key',
     'papers/.env',
     'papers/.env.local',
+    'papers/Library/Application Support/XinuBotCLI/device.json',
+    'papers/.config/xinubot-cli/device.json',
   ])
     assert.equal(at(path), 'sensitive', path);
   // The data folder, and in the own workspace what is no file of the run.

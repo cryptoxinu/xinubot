@@ -90,10 +90,14 @@ struct MessageView: View {
   let bot: BotFace
   let stage: Stage
   let quote: (String) -> Void
+  /// Opens a new thread that goes on from here. Nil while the Mac cannot make one.
+  var goOn: (() -> Void)?
+  /// It was said in the thread that this one goes on from.
+  var isEarlier = false
 
   var body: some View {
     Group {
-      if let tap {
+      if let tap = message.tap {
         // Code wrote it for the owner's tap, so it never looks like the owner's own words.
         EventLine(Text("You tapped \u{201C}\(Text(MarkedText.attributed(tap)))\u{201D}"))
       } else {
@@ -101,11 +105,21 @@ struct MessageView: View {
       }
     }
     .contextMenu {
-      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(words) }
-      if message.role == .bot {
-        Button("Quote", systemImage: "text.quote") { quote(words) }
+      let offers = MessageOffer.on(message, isEarlier: isEarlier)
+      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(message.words) }
+      if offers.contains(.quote) {
+        Button("Quote", systemImage: "text.quote") { quote(message.words) }
       }
-      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+      if offers.contains(.goOn) {
+        Button {
+          goOn?()
+        } label: {
+          Label("New thread from here", systemImage: "arrow.triangle.branch")
+          Text("Begins with what was said up to this message.")
+        }
+        .disabled(goOn == nil)
+      }
+      if offers.contains(.save) {
         Button {
           Task { await stage.perform(VaultAct.save(message.id), card: nil) }
         } label: {
@@ -113,7 +127,7 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
-      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
+      if offers.contains(.forget) { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }
@@ -134,36 +148,18 @@ struct MessageView: View {
     }
   }
 
-  private var words: String { MarkedText.words(of: message.blocks) }
-
-  /// The label of the button, where this message is a tap on a view.
-  private var tap: String? {
-    for case .viewAction(let block) in message.blocks { return block.label }
-    return nil
-  }
-
   @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
     switch role {
     case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
     case .bot: botBlocks
-    case .peer: PeerNote(text: words)
-    default: EventLine(Text(MarkedText.attributed(words)))
-    }
-  }
-
-  private var holdsSaved: Bool {
-    message.blocks.contains {
-      if case .text(let text) = $0 {
-        text.ranges?.contains { $0.kind == .vault } == true
-      } else {
-        false
-      }
+    case .peer: PeerNote(text: message.words)
+    default: EventLine(Text(MarkedText.attributed(message.words)))
     }
   }
 
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {
-      if !words.isEmpty { BotWords(text: words) }
+      if !message.words.isEmpty { BotWords(text: message.words) }
       ForEach(files, id: \.blob) { file in
         TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
       }

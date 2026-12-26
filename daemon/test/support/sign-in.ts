@@ -24,6 +24,8 @@ export interface SignIn {
   published?: boolean;
   /** A second model of the same sign-in, for the role `background`. */
   background?: string;
+  /** More models of it, which nobody has allowed and which have no price yet. */
+  others?: string[];
 }
 export const accountId = (id: string): string => `acc_${id.padStart(26, '0')}`;
 
@@ -44,8 +46,8 @@ export function putSignIn(tx: Tx, o: SignIn & { store: () => Store; clock: Clock
     models:
       o.published === true
         ? []
-        : models.map(({ model }) => ({
-            ...{ id: model, contextTokens: 200_000, maxOutputTokens: 16_000 },
+        : [...models.map(({ model }) => model), ...(o.others ?? [])].map((id) => ({
+            ...{ id, contextTokens: 200_000, maxOutputTokens: 16_000 },
             ...{ capabilities: o.capabilities ?? ['cache'], efforts: [] },
           })),
   };

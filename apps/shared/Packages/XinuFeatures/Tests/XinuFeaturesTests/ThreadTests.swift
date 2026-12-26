@@ -139,6 +139,34 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.text == "Second")
   }
 
+  /// In a quiet talk nothing else changes, and what was said before still comes in.
+  @Test func olderWordsComeWithoutAnotherChange() async throws {
+    let (demo, workspace) = try await open()
+    let thread = try #require(try await first("poppy", workspace))
+    let start = Date(timeIntervalSinceNow: -200 * 60)
+    for index in 0..<200 {
+      let date = start + Double(index) * 60
+      let id = await demo.daemon.id("msg", at: date)
+      await demo.daemon.add(
+        message: MessageRecord(
+          id: id, threadId: thread, role: .bot, source: .bot,
+          blocks: [.text(TextBlock(text: "Number \(index)"))], origin: .agent,
+          createdAt: date.millis))
+    }
+    try await eventually("all of them are on this device") {
+      try await workspace.store.thread(thread, limit: 1000).messages.count >= 200
+    }
+    let model = ThreadModel(thread, workspace: workspace)
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    try await Task.sleep(for: .milliseconds(200))
+    for pages in 2...3 {
+      await model.loadOlder()
+      try await eventually("page \(pages)") { model.content.messages.count == pages * 60 }
+    }
+  }
+
   /// After a snapshot, and with nothing but other events since its last message.
   @Test func aTalkWithoutANumberCanStillBeRead() async throws {
     let (demo, workspace) = try await open()

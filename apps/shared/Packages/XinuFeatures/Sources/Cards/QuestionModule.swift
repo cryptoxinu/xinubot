@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 
 /// The answer is `{option}` for an option and `{text}` for the owner's own words.
@@ -39,11 +40,18 @@ private struct QuestionView: View {
   let context: CardContext
   /// Beside options the field waits on the full screen, so that a tap on an option stays the first thing.
   let hasField: Bool
-  @State private var words = ""
+  /// It outlives a lock and an end of the app.
+  @State private var own: OwnAnswer
+
+  init(question: QuestionCard, context: CardContext, hasField: Bool) {
+    (self.question, self.context, self.hasField) = (question, context, hasField)
+    _own = State(initialValue: OwnAnswer.of(context))
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.card) {
-      MarkdownView(question.prompt).exactly()
+      MarkdownView(question.prompt).lines(.talk).exactly()
+        .padding(.bottom, Compat.isPhone ? 0 : -Space.hair)
       if let answer = question.answer {
         if let options = question.options, options.contains(answer) {
           ChoiceList {
@@ -63,7 +71,7 @@ private struct QuestionView: View {
       }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {
-          TextField("Your answer", text: $words, axis: .vertical).lineLimit(1...5)
+          TextField("Your answer", text: $own.words, axis: .vertical).lineLimit(1...5)
             .entryLook()
             .accessibilityIdentifier("question.text")
           Button(action: answer) {
@@ -73,11 +81,12 @@ private struct QuestionView: View {
           .disabled(trimmed.isEmpty)
           .accessibilityIdentifier("question.answer")
         }
+        .task { await own.read() }
       }
     }
   }
 
-  private var trimmed: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+  private var trimmed: String { own.words.trimmingCharacters(in: .whitespacesAndNewlines) }
 
   private func answer() {
     context.perform(.answer(CardAnswerBody(.object(["text": .string(trimmed)]))))

@@ -15,9 +15,12 @@ struct MacPage: View {
   @State private var rules = Reading<WaitingChanges>()
   @State private var showsAll = false
 
+  /// On the Mac "This Mac" is the one with this window, and the bots may live on another.
+  static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
+
   var body: some View {
-    let trouble = LinkWords(workspace.link)
-    SidePage("This Mac", id: "mac") {
+    let trouble = LinkWords(workspace)
+    SidePage(Self.title, id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)
         if workspace.auditNote != nil { AuditCard(workspace: workspace) }
@@ -34,6 +37,7 @@ struct MacPage: View {
             ) { go(.connection) }
           }
         }
+        if !Compat.isPhone, !workspace.keepsData { OpenDiskNote() }
         if let value = health.value, trouble == nil { parts(value) }
       }
     } buttons: {
@@ -84,7 +88,10 @@ struct MacPage: View {
     } else if faults.isEmpty {
       Hero(
         face, state: .done, title: Text("Everything works"),
-        line: Text("Your Mac is connected, and what you see here is up to date."))
+        line: Text(
+          Compat.isPhone
+            ? "Your Mac is connected, and what you see here is up to date."
+            : "Your bots are connected, and what you see here is up to date."))
     } else {
       Hero(
         face, state: .needs,
@@ -147,6 +154,20 @@ struct MacPage: View {
 
   private static func day(_ millis: Millis) -> String {
     Date(millis: millis).formatted(date: .long, time: .omitted)
+  }
+}
+
+/// A Mac without FileVault. The bots work as always, and only this app starts from nothing each time.
+private struct OpenDiskNote: View {
+  var body: some View {
+    NoteLine(
+      symbol: "lock.open",
+      text: Text(
+        "The disk of this Mac is not encrypted, so Xinu Bot keeps nothing on it. What you wrote and did not send is gone when the app closes. FileVault, in the settings of this Mac, changes that."
+      )
+    )
+    .padding(.horizontal, Space.page)
+    .accessibilityIdentifier("mac.opendisk")
   }
 }
 
