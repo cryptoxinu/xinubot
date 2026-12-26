@@ -64,6 +64,8 @@ interface Parts {
   vectors: ShortVectors;
   /** What a bot is called. */
   nameOf: (bot: string) => string;
+  /** Told of each question that wanted a vector while there were some, whether it came in time. */
+  timed?: (cameInTime: boolean) => void;
 }
 
 /** Recall by words and by vectors. The words never wait: when no vector of the question comes in time, they are all. */
@@ -128,7 +130,9 @@ export class HybridRetriever implements Retriever {
       .then(([v]) => (isVector(v) ? v : null))
       .catch(() => null);
     try {
-      return await Promise.race([asked, late]);
+      const vector = await Promise.race([asked, late]);
+      this.#p.timed?.(vector !== null);
+      return vector;
     } finally {
       timer?.cancel();
       stop.abort();

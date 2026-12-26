@@ -237,7 +237,8 @@ public final class Workspace {
 
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
-    guard link.isLive else { throw TransportError.hostSilent }
+    // The engine knows whether the host has proved itself. The screen can still say so while a new greeting is on its way.
+    guard await engine.isLive else { throw TransportError.hostSilent }
     return try await engine.older(thread, before: seq)
   }
 
