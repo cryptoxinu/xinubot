@@ -176,7 +176,7 @@ test('online.moment: a row that comes in as the edit goes out is seen, and the a
   refusedWith(await one.x.undo(one.x.w, answer), 'unsupported', /cannot be taken back here/);
 
   const { x, c } = await hit(gone('3'));
-  assert.match(asked(x, c), /in that very second, and the change comes into the row beside/);
+  assert.match(asked(x, c), /in the seconds in which it goes out, and the change comes into the row beside/);
   const told = done(await x.answer(x.w, c));
   assert.deepEqual([told['state'], orders(x)], ['partial', ['Order', null, 'A-2', 'A-3']]);
   assert.match(JSON.stringify(told['hit']), /2:2 .*A-1.* is gone, though it was to stay/);
@@ -309,6 +309,22 @@ test('online.card: on a long card the cells are cut, and what is to be known and
   assert.match(card, /Note:.*Data!B3 \(words with a look of their own\)/);
   assert.match(card, /Undo cannot take this back/);
   assert.match(card, /Orders 2026/);
+});
+
+test('online.card: many long addresses push the formulas that hand values on out of no card', async (t) => {
+  const far = `=IMPORTDATA("https://a.example.com/${'q'.repeat(300)}?q="&B2)`;
+  const rows = Array.from({ length: 20 }, (_, i): Typed[] => [`A-${i}`, 'none']);
+  const x = await lab(t, { rows: [['Order', 'Page'], ...rows, [], [far]] });
+  // A card shows three hundred letters of each address; in this writing they are three bytes each.
+  const cells = ['A', 'B'].flatMap((column) =>
+    rows.map((_, i): [string, string] => [
+      `${column}${i + 2}`,
+      `https://${column}-${i}.example.org/${'頁'.repeat(1_500)}`,
+    ]),
+  );
+  const card = asked(x, await x.edit(x.w, x.source, set(...cells)));
+  assert.match(card, /hand values to the outside.*A23 \(IMPORTDATA\)/);
+  assert.match(card, /Addresses in it:.*A-0\.example\.org/s);
 });
 
 test('online.arrange: rows among which the formula of another cell fills cells are not sorted', async (t) => {

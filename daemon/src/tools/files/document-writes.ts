@@ -73,12 +73,12 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
     ...(ask.op === 'given' ? ask.says : []),
   ];
   const warnings = [
-    ...addressesIn(textsIn(ask)),
-    ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
-    ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
-    ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
-    ...list('stale', 'Typed numbers that may not fit any more:'),
-    ...list('notes', 'Note:'),
+    list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
+    list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
+    addressesIn(textsIn(ask)),
+    list('notUpdated', 'These show old numbers until the app refreshes them:'),
+    list('stale', 'Typed numbers that may not fit any more:'),
+    list('notes', 'Note:'),
   ];
   const end =
     kind === 'in_place'
