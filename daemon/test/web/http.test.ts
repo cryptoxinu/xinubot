@@ -41,6 +41,17 @@ test('http.one_way_out: every request goes over the connection that the guarded 
     assert.equal(sent?.headers[name], undefined);
 });
 
+test('http.host: a site is called by its name alone, as a browser calls it', async (t) => {
+  const { web, ask } = await lab(t);
+  web.set('/a', { body: page('A', 'words') });
+  await ask('https://example.com/a');
+  await ask('https://www.example.org/a', { method: 'POST', body: '{}' });
+  assert.deepEqual(
+    web.asked.map((a) => a.headers.host),
+    ['example.com', 'www.example.org'],
+  );
+});
+
 test('http.quick_site: one that answers before the request has begun is read all the same', async (t) => {
   const { web, ask } = await lab(t);
   // On a thread of its own, because this one is held up in the middle of the request.
