@@ -127,7 +127,7 @@ final class AccessibilityUITests: DemoCase {
     ("allow", "allow.whom"), ("access.mara", "access.rules"), ("edit.mara", "bot.edit.text"),
     ("voices", "voices.audiences"), ("voice.personal-friend", "file.text"),
     ("file.owner/STANDING.md", "file.text"), ("history.owner/STANDING.md", "history"),
-    ("models", "models.numbers"), ("limits", "limits.sign"), ("log", "log.entry"),
+    ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
     ("memory", "memory.search"),
   ]
 
