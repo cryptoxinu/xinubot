@@ -11,7 +11,7 @@ import { EgressLog } from '../../src/web/egress/log.ts';
 import { type EgressCredential, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
 import { until } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
-import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
+import { FakeNetwork, NONE_HELD, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -24,6 +24,7 @@ function lab(t: TestContext) {
   let n = 0;
   const proxy = new Proxy({
     ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused },
+    ports: NONE_HELD,
     localEndpoint: (entry) => (entry === 'work/local' ? s.endpoint : null),
   });
   t.after(() => {

@@ -6,10 +6,11 @@ import { SERVICES, type Service } from './services.ts';
 
 /**
  * One text as it leaves this Mac: without a secret, and without an address or a number of a person. A name of a place has
- * none of them, so a text with one is refused and not mended: what is left would be another place.
+ * none of them, so a text with one is refused and not mended: what is left would be another place. `thread`: the talk that
+ * it comes from, whose withheld words stay here as well.
  */
-export function asItLeaves(redactor: Redactor, text: string, most: number): string {
-  const redacted = redactor.redact(text, 'provider');
+export function asItLeaves(redactor: Redactor, thread: string, text: string, most: number): string {
+  const redacted = redactor.redact(text, 'provider', { thread });
   if (redacted.hits.length > 0) throw new XinuError('invalid_argument', 'a place has no secret in it');
   const { sent, cut, contact } = checkQuery(redacted.text, { private: true, most });
   if (contact.length > 0)
@@ -20,8 +21,8 @@ export function asItLeaves(redactor: Redactor, text: string, most: number): stri
 
 const POSTCODE = /^(?=.*\d)[\p{L}\d][\p{L}\d -]{1,8}[\p{L}\d]$/u;
 /** For the weather a town or a postcode is enough, so the address of a house never leaves (SEC-410). */
-export function townAsItLeaves(redactor: Redactor, text: string): string {
-  const town = asItLeaves(redactor, text, 80);
+export function townAsItLeaves(redactor: Redactor, thread: string, text: string): string {
+  const town = asItLeaves(redactor, thread, text, 80);
   if (/\d/.test(town) && !POSTCODE.test(town))
     throw new XinuError('invalid_argument', 'give the town or the postcode alone, and no street or number');
   return town;

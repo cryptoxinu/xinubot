@@ -37,13 +37,16 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
   };
 
   /** Every text of the question as it leaves, and nothing else of the conversation. */
-  const leaving = ({ name, near }: PlacesArgs): { name?: string; near?: string } => ({
-    ...(name === undefined ? {} : { name: asItLeaves(p.redactor(), name, 100) }),
-    ...(near === undefined ? {} : { near: asItLeaves(p.redactor(), near, 120) }),
+  const leaving = (
+    { name, near }: PlacesArgs,
+    { threadId }: ToolContext,
+  ): { name?: string; near?: string } => ({
+    ...(name === undefined ? {} : { name: asItLeaves(p.redactor(), threadId, name, 100) }),
+    ...(near === undefined ? {} : { near: asItLeaves(p.redactor(), threadId, near, 120) }),
   });
 
   async function look(args: PlacesArgs, ctx: ToolContext, here: Point | null): Promise<ToolResult> {
-    const { name, near } = leaving(args);
+    const { name, near } = leaving(args, ctx);
     const wish: Wish = {
       ...(name === undefined ? {} : { name }),
       ...(args.kind === undefined ? {} : { kind: args.kind }),
@@ -128,7 +131,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
       const args = given as PlacesArgs;
       refuseLocalOnly(p.store(), p.labels(), ctx);
       requireQuestion(args);
-      const { name, near } = leaving(args);
+      const { name, near } = leaving(args, ctx);
       const what = name ?? (args.kind === undefined ? '' : KINDS[args.kind].many);
       const where = near ?? (args.nearMe === true ? 'the place of the owner' : undefined);
       return Promise.resolve(lookupFacts('places', where === undefined ? what : `${what} near ${where}`));
