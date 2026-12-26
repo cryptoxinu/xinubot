@@ -97,6 +97,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   blob_notes: { blob: 'a-picture', hides: '[]' },
   picture_reads: { kind: 'turn' },
   doc_edits: { kind: 'new', state: 'settled' },
+  file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },
@@ -153,6 +154,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     house_links: 'hl',
     house_groups: 'grp',
     doc_edits: 'dce',
+    file_jobs: 'fjb',
     find_picks: 'fpk',
     wishes: 'wsh',
   },
@@ -162,8 +164,8 @@ const BLOB = /_blob$|^blob$|^earlier$/;
 
 /** The columns by which a row says from which account it came. */
 const ACCOUNT = ['account_id', 'account'];
-/** What hangs on a device of an account, and names it by the device alone. */
-const OF_DEVICES = ['house_parts', 'house_state', 'house_log', 'house_days'];
+/** What hangs on a device of an account, and names it by the device alone; and a room, by who gave it its name. */
+const OF_DEVICES = ['house_rooms', 'house_parts', 'house_state', 'house_log', 'house_days'];
 /** Every table with such a column, or with labels, which can name one, and what hangs on it. */
 export const tablesOfAccounts = (x: MemoryTest): string[] => [
   ...OF_DEVICES,
@@ -210,7 +212,8 @@ function plantRows(x: MemoryTest, t: Tx, from?: string): void {
       const needed = (c['notnull'] === 1 || c['pk'] !== 0) && c['dflt_value'] === null;
       const json = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?").get([table]);
       const isJson = new RegExp(`json_valid ?\\(${name}\\)`).test(String(json?.['sql']));
-      if (from !== undefined && ACCOUNT.includes(name)) row[name] = from;
+      if (from !== undefined && (ACCOUNT.includes(name) || (table === 'house_rooms' && name === 'name_by')))
+        row[name] = from;
       else if (given !== undefined) row[name] = given;
       else if (content.includes(name) && BLOB.test(name))
         row[name] = blob(x, t, `{"v":1,"${table}.${name}":"It says ${CANARY}."}`, labels);
@@ -278,7 +281,14 @@ export function plant(x: MemoryTest): string {
   });
   // It stands in the history alone from here on.
   x.put({ 'bots/primary/notes/one.md': `${note}The office opens at nine.\n` });
-  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'update/listener']) {
+  for (const folder of [
+    'workspaces/run_1',
+    'quarantine',
+    'tmp',
+    'logs',
+    'update/listener',
+    'work/file-jobs/fjb_1',
+  ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, `It says ${CANARY}.\n`, { mode: 0o600 });

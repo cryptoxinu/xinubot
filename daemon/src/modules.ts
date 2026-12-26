@@ -11,6 +11,7 @@ import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { errandsModule } from './errands/module.ts';
+import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { findModule } from './find/module.ts';
 import { type Address, PORT } from './gateway/loopback.ts';
@@ -20,6 +21,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
@@ -137,6 +139,8 @@ export const modules = (o: {
     { module: skillsModule({ folder: o.dir.root }) },
     // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // Whole PDFs, with a second reader that checks each result (L50a). It works with the readers and writers above.
+    ...(o.waits === undefined ? [{ module: fileJobsModule({ folder: o.dir.root }) }] : []),
     // Pictures (L48): what is in one is read, and a model gets a copy of it. Not in a daemon that waits, for the same reason.
     ...(o.waits === undefined ? [{ module: picturesModule({ folder: o.dir.root, ...FOUND }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
@@ -152,7 +156,10 @@ export const modules = (o: {
     { module: webModule({ folder: o.dir.root, ...o.web }) },
     // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
-    ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
+    // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
+    ...(o.waits === undefined
+      ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      : []),
     // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
     ...(o.waits === undefined ? [{ module: errandsModule() }] : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.

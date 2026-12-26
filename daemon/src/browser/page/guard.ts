@@ -14,6 +14,8 @@ export interface Going {
   /** Missing when Chrome does not tell it. */
   body?: string;
 }
+/** The address of a form that would carry a password. Nothing of it is kept, not even for the message of the refusal. */
+export const HOLDS_SECRET = 'it would carry what was typed to sign in';
 export interface Refusal {
   url: string;
   why: string;
@@ -101,7 +103,7 @@ export class Guard {
   #judge(address: string): string | null {
     const url = URL.parse(address);
     const why = url === null ? 'it is no address' : this.#rules.why(url);
-    if (why !== null) this.#refused = { url: address, why };
+    if (why !== null) this.#refused = { url: why === HOLDS_SECRET ? '' : address, why };
     return why;
   }
 

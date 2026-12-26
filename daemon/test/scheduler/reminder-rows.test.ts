@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject, RowCondition, UpcomingFiring } from '@xinu/proto';
+import type { JsonObject, NoticeCard, RowCondition, UpcomingFiring } from '@xinu/proto';
 import { reminderRows } from '../../src/reminders/rows.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { until } from '../support/model-lab.ts';
@@ -88,6 +88,23 @@ test('daemon.reminder_rows: the form over HTTP, what a phone holds of it, and a 
   const cards = () => d.rows("SELECT state, body FROM cards WHERE kind = 'reminder'");
   await until('it comes', () => cards().length > 0);
   assert.equal(cards().length, 1, 'the other did not');
+  // One quiet line says so, with the tap that brings it all the same.
+  const lines = () =>
+    d
+      .rows("SELECT id, body FROM cards WHERE kind = 'notice' ORDER BY id")
+      .map((c) => ({ id: String(c['id']), ...(JSON.parse(String(c['body'])) as NoticeCard) }))
+      .filter((c) => c.text.includes('Move the money'));
+  await until('it is said', () => lines().length === 1);
+  const line = lines()[0] ?? assert.fail();
+  assert.equal(line.text, '“Move the money” does not come this time: “amount” of “Rent” is below “100”.');
+  assert.deepEqual(
+    [line.code, line.actions, line.other],
+    ['reminder_changed', ['other', 'open'], { label: 'Remind me anyway' }],
+  );
+  await d.phone.answer(line.id, { action: 'other' });
+  await until('it comes all the same', () => cards().length === 2);
+  await assert.rejects(d.phone.answer(line.id, { action: 'other' }), /conflict/, 'once');
+  assert.equal(lines().length, 1, 'and it is not said again');
   await app.reminder(nags.slug, { state: 'edit', without: ['doneWhen'] });
   await write({ bill: 'Rent', status: 'paid' });
   assert.equal(cards()[0]?.['state'], 'open', 'it was taken out of the form');
@@ -95,7 +112,7 @@ test('daemon.reminder_rows: the form over HTTP, what a phone holds of it, and a 
   assert.deepEqual(await held(nags.slug), []);
 });
 
-test('reminders.conditions: what a page wrote into a row keeps no reminder away, and can end one', async (t) => {
+test('reminders.conditions: what a page wrote into a row keeps no reminder away, and ends none', async (t) => {
   const x = await trackerLab(t);
   x.tracker('pipeline');
   const thread = x.chat({ labels: FROM_OUTSIDE });
@@ -103,22 +120,16 @@ test('reminders.conditions: what a page wrote into a row keeps no reminder away,
   const values = { next_step: 'Nothing' };
   const { value } = await x.use(thread, 'upsert', { collection: 'pipeline', key: { firm: 'Birch' }, values });
   const id = value.records?.[0]?.id ?? assert.fail();
-  const says = (value: string, o?: { outside: boolean }): boolean | null =>
+  const says = (value: string): boolean | null =>
     x.store.readTx((r) =>
       reminderRows.holds(
         r,
         'primary',
         row({ space: 'work', tracker: 'pipeline', key: id, field: 'next_step', value }),
-        o,
       ),
     );
   assert.equal(x.row(id).origin, 'untrusted');
   assert.equal(says('nothing'), null, 'nobody can say, so the reminder comes');
-  assert.equal(
-    says('nothing', { outside: true }),
-    true,
-    'that it is done may come from outside: Undo is there',
-  );
 
   await x.edit({
     type: 'upsert',

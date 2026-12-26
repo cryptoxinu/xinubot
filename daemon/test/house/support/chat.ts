@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
 import type { Tx } from '../../../src/store/index.ts';
+import { Describing } from '../../../src/house/describing.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
 import { houseTool } from '../../../src/house/tool.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
@@ -28,7 +29,12 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   /** What this talk has read, as the engine keeps it. */
   let read: ReturnType<LabelStore['read']> = { labels: NO_LABELS, sources: [] };
   const labels = { read: () => read };
-  const tool = houseTool({ house: h.house, talk, store: () => h.store, labels: () => labels });
+  const describing = new Describing({
+    store: () => h.store,
+    redactor: () => ({ redact: (text) => ({ text, hits: [], edits: [] }) }),
+    copy: () => undefined,
+  });
+  const tool = houseTool({ house: h.house, talk, describing, store: () => h.store, labels: () => labels });
   let n = 0;
   const opens = (id: string, space: string): void =>
     h.store.tx((x) => {

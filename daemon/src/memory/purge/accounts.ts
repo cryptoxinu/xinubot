@@ -49,12 +49,14 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  ...{ doc_files: NAMES, doc_edits: NAMES, find_picks: NAMES },
+  ...{ doc_files: NAMES, doc_edits: NAMES, file_jobs: NAMES, find_picks: NAMES },
   // An answer that described a picture can say what the same run has read there.
   picture_refs: `(${NAMES} OR x.run_id IN ${READ})`,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
+  // As the maker calls it, also when a thing of another one stands in it by now.
+  house_rooms: of('name_by'),
   // A name that the owner gave stays.
   house_parts: `x.name_by = 'device' AND x.device_id IN ${DEVICES}`,
   ...{ house_state: `x.part_id IN ${PARTS}`, house_log: `x.part_id IN ${PARTS}` },

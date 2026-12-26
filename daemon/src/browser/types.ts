@@ -160,6 +160,23 @@ export interface FormFacts {
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
 }
+/** Why nobody is signed in now. */
+export type SignInFailure =
+  | 'denied'
+  | 'expired'
+  | 'needs_owner'
+  | 'challenge_lost'
+  | 'wrong_page'
+  | 'unsafe_page'
+  | 'no_form'
+  | 'rejected'
+  | 'unconfirmed'
+  | 'flow_changed'
+  | 'needs_code'
+  | 'host_locked'
+  | 'not_kept_yet';
+export type SignInResult =
+  { ok: true; how: 'already_signed_in' | 'owner' | 'broker' } | { ok: false; reason: SignInFailure };
 export type HoldReason = 'fill' | 'owner_sign_in' | 'owner';
 /** `owner`: the owner has taken the browser over. */
 export type PinReason = 'challenge' | 'approval' | 'sign_in' | 'errand' | 'owner';

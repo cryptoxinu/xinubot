@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { FIGURES } from '../voices/claims.ts';
 import { isApproved } from './drafts.ts';
 import { findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -10,7 +11,6 @@ import { type RowOf, isEmpty, textOf } from './types.ts';
 import { folded } from './values.ts';
 
 const ANSWERS = 'answers';
-const FIGURES = 'company-metrics';
 const MOST_HITS = 8;
 /** After so many days an answer is shown again before it is used (rule 37). */
 const OLD_DAYS = 180;

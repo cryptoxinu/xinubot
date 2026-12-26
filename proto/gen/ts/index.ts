@@ -74,6 +74,8 @@ export type PictureId = string;
 
 export type DocEditId = string;
 
+export type FileJobId = string;
+
 export type FindId = string;
 
 export type RoomId = string;
@@ -132,7 +134,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "host_busy" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "route_unavailable" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -491,6 +493,21 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** One login into one page, given by the owner: the helper gives out the stage that `token` belongs to, once, for this account, address and attempt. keep: when the sign-in worked, the login goes into the vault. */
+export interface OwnerSiteFill {
+  v: 1;
+  kind: "site_fill";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  account: string;
+  address: string;
+  attempt: string;
+  token: string;
+  keep: boolean;
+}
+
 /** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
 export interface OwnerLinkRelay {
   v: 1;
@@ -642,7 +659,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1542,6 +1559,8 @@ export interface MessageRecord {
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
   guest?: Slug;
+  asked?: MessageId;
+  beside?: boolean;
   createdAt: Millis;
 }
 
@@ -2094,6 +2113,12 @@ export interface AutomationChanged {
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
+}
+
+/** A job on files of the owner (L50) has another state. */
+export interface FileJobChanged {
+  jobId: FileJobId;
+  state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
 export interface RecordChanged {
@@ -3379,6 +3404,7 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+  beside?: boolean;
 }
 
 export interface ViewQuery {
@@ -4315,7 +4341,7 @@ export interface ReminderPause {
   until?: string;
 }
 
-/** Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names. */
+/** Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names. */
 export interface ReminderChange {
   when?: ReminderWhen;
   shiftMinutes?: number;
@@ -4326,6 +4352,7 @@ export interface ReminderChange {
   resume?: boolean;
   end?: "occurrence" | "all";
   done?: boolean;
+  anyway?: boolean;
 }
 
 /** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words. */
@@ -4594,6 +4621,7 @@ export interface ServiceView {
   entries?: ServiceEntry[];
   keyPage?: string;
   guide?: ServiceGuide;
+  canRemove?: boolean;
 }
 
 export interface ConnectionChoice {
@@ -4981,6 +5009,7 @@ export interface PushBody {
   badge?: number;
   ids?: string[];
   held?: HeldGone[];
+  once?: boolean;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
@@ -5040,6 +5069,43 @@ export interface VaultSaveAnswer {
   messageId: MessageId;
   item: ItemId;
   runId?: RunId;
+}
+
+/** The owner wants to sign in with a login on this device. card: the sign-in card that waits. from: the sheet, the masked field of the view, or a code that the site asks for now. */
+export interface StageRequest {
+  clientOpId: ClientOpId;
+  card: CardId;
+  from: "sheet" | "view" | "code";
+}
+
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+export interface StageAnswer {
+  stageId: string;
+  attempt: string;
+  address: string;
+  isNew: boolean;
+  fields: string[];
+  until: Millis;
+}
+
+/** One field of a login, for one stage. It is stored nowhere. */
+export interface StageFieldRequest {
+  clientOpId: ClientOpId;
+  value: string;
+}
+
+/** token: the stage has all its fields, and this is what `site_fill` signs. result: what came of a code, which needs no signature of its own. */
+export interface StageFieldAnswer {
+  token?: string;
+  result?: FillAnswer;
+}
+
+/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+export interface FillAnswer {
+  ok: boolean;
+  why?: string;
+  words: string;
+  kept?: boolean;
 }
 
 /** entry names one value inside a bundle. */
@@ -5430,6 +5496,47 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+export interface DocsStartParams {
+  jobId: FileJobId;
+  step: string;
+  op: "render" | "read" | "ocr" | "print";
+  files: string[];
+  pages?: DocsPage[];
+  dpi?: number;
+  edge?: number;
+  form?: "raw" | "png";
+  languages?: string[];
+}
+
+export interface DocsPage {
+  file: number;
+  page: number;
+  turn?: number;
+}
+
+export interface DocsJobParams {
+  jobId: FileJobId;
+}
+
+export interface DocsStarted {
+  started: boolean;
+}
+
+/** Of the newest step of the job, kept for 24 hours. done: pages that are ready. gone: nobody here knows of it. code and message: why it failed, in words that name nothing of the file. */
+export interface DocsStatus {
+  step?: string;
+  state: "running" | "done" | "failed" | "gone";
+  done: number;
+  code?: ErrorCode;
+  message?: string;
+}
+
+/** ended: no worker of this job is left. */
+export interface DocsCancelled {
+  ended: boolean;
+}
+
 export interface MediaConvertParams {
   blob: Sha256;
 }
@@ -5709,13 +5816,63 @@ export interface PolicyKnown {
   devices: string[];
 }
 
-export interface CredentialEntry {
-  accountId: AccountId;
-  fields: string[];
+/** A name that the helper makes at random for one stage. */
+export type StageId = string;
+
+export type LoginField = "username" | "password" | "code";
+
+/** A login on its way from one device of the owner to one page: in the memory of the helper for 120 seconds, and nowhere else. `from`: the sheet, the masked field of the view, or a code for a sign-in that is under way. */
+export interface StageBeginParams {
+  deviceId: DeviceId;
+  account: AccountId;
+  space: Slug;
+  address: string;
+  attempt: string;
+  from: "sheet" | "view" | "code";
+  fields: LoginField[];
 }
 
-export interface CredentialList {
-  accounts: CredentialEntry[];
+export interface StageBegun {
+  stageId: StageId;
+}
+
+export interface StageName {
+  stageId: StageId;
+}
+
+/** At most 1024 bytes. */
+export interface StagePutParams {
+  stageId: StageId;
+  field: LoginField;
+  value: string;
+}
+
+/** Random, and good for this stage alone. It says nothing about a value. After it the stage takes nothing more. */
+export interface StageSealed {
+  token: Base64Url32;
+}
+
+/** The owner's `site_fill`. For the code of a sign-in it is the one that has just released the password. */
+export interface StageReleaseParams {
+  stageId: StageId;
+  authority: OwnerSigned;
+}
+
+export interface StageReleased {
+  fields: StageValue[];
+}
+
+export interface StageValue {
+  name: LoginField;
+  value: string;
+}
+
+/** Seals a stage that was given out, if the owner signed for that. `item` is the name of a new item; with `known`, the item that this account has, it becomes a new version of that one. The same `op` gets the same answer. */
+export interface StageKeepParams {
+  stageId: StageId;
+  op: string;
+  item: ItemId;
+  known?: VaultKnown;
 }
 
 /** payload is base64 of the bytes that content.payloadSha256 covers (R-016). */
@@ -5723,12 +5880,6 @@ export interface SignedParams {
   content: ActionContent;
   payload: string;
   authority: SignedAuthority;
-}
-
-export interface FillResult {
-  username: string;
-  secret: string;
-  origin: string;
 }
 
 export interface CodeMatch {
@@ -6599,6 +6750,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
@@ -6676,6 +6828,7 @@ export interface EventPayloads {
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
+  "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
   "system.paused": PausedOrResumed;
@@ -6696,9 +6849,9 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -6881,6 +7034,10 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
+  "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6905,6 +7062,9 @@ export const ROUTES = {
 export type HelperMethod = keyof HelperParams;
 export interface HelperParams {
   "system.health": HealthParams;
+  "docs.start": DocsStartParams;
+  "docs.status": DocsJobParams;
+  "docs.cancel": DocsJobParams;
   "media.convert": MediaConvertParams;
   "media.text": MediaTextParams;
   "media.page": MediaPageParams;
@@ -6940,10 +7100,13 @@ export interface HelperParams {
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
   "vault.settle": VaultSettleParams;
-  "cred.account_list": Nothing;
-  "cred.release_for_fill": SignedParams;
+  "cred.stage_begin": StageBeginParams;
+  "cred.stage_put": StagePutParams;
+  "cred.stage_seal": StageName;
+  "cred.release_for_fill": StageReleaseParams;
+  "cred.stage_keep": StageKeepParams;
+  "cred.stage_drop": StageName;
   "cred.otp_latest": CodeParams;
-  "cred.vault_sync": Nothing;
   "apple.messages.search": TextSearchParams;
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
@@ -7028,6 +7191,9 @@ export interface HelperParams {
 
 export interface HelperResults {
   "system.health": HealthResult;
+  "docs.start": DocsStarted;
+  "docs.status": DocsStatus;
+  "docs.cancel": DocsCancelled;
   "media.convert": MediaCopy;
   "media.text": MediaText;
   "media.page": MediaCopy;
@@ -7063,10 +7229,13 @@ export interface HelperResults {
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
   "vault.settle": VaultSettleResult;
-  "cred.account_list": CredentialList;
-  "cred.release_for_fill": FillResult;
+  "cred.stage_begin": StageBegun;
+  "cred.stage_put": Done;
+  "cred.stage_seal": StageSealed;
+  "cred.release_for_fill": StageReleased;
+  "cred.stage_keep": VaultSealed;
+  "cred.stage_drop": Done;
   "cred.otp_latest": CodeResult;
-  "cred.vault_sync": Json;
   "apple.messages.search": TextMessages;
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;

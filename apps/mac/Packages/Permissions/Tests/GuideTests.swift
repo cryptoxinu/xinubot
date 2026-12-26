@@ -113,7 +113,7 @@ extension GuideModel {
         Set(Switches.namespaces),
         [
           "notifications", "login", "accessibility", "screen", "folders", "calendars", "reminders",
-          "contacts", "notes", "backup", "passwords", "node", "full_disk",
+          "contacts", "notes", "backup", "node", "full_disk",
         ]
       ),
     ] as [(Set<String>, [String])])

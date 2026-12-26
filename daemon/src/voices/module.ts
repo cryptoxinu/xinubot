@@ -1,6 +1,7 @@
-import { registerSystemJob } from '../engine/registry.ts';
+import { onActionState, registerSystemJob } from '../engine/registry.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -10,8 +11,10 @@ import type { EventRow, Store } from '../store/index.ts';
 import { draftAnswers } from './answers.ts';
 import { voiceAppliers } from './appliers.ts';
 import { VoiceBook } from './book.ts';
+import { FIGURES } from './claims.ts';
 import { StoredDrafts } from './drafts.ts';
 import { draftEditor } from './editing.ts';
+import { figuresAgain, isAsSaid } from './figures.ts';
 import { learn, offerMeasured } from './learning.ts';
 import { CHECKS } from './load.ts';
 import { peopleImporter } from './people.ts';
@@ -103,7 +106,27 @@ function build(h: Host) {
       if (id !== null) later('look', () => pipeline.look(id));
     }
     if (events.some((e) => e.type === 'home.changed')) sayWhatIsWrong();
+    if (events.some(isOfFigures)) lookAtFigures();
   };
+  const figures = { drafts, metricClaims };
+  function lookAtFigures(): void {
+    try {
+      store().tx((t) => figuresAgain(t, figures));
+    } catch (e) {
+      h.log.error('voices.figures', e);
+    }
+  }
+  // The last look before a message leaves, in the transaction that lets it go: whatever has changed a figure without a word
+  // of it, and whatever keeps it from being read, stops here (rule 31).
+  onActionState('draft_message', 'send', (t, a) => {
+    if (a.state !== 'dispatched') return;
+    const d = drafts.ofAction(t, a.id);
+    if (d === null || isAsSaid(t, figures, d)) return;
+    clock.setTimer(0, () => {
+      if (!stopping.signal.aborted) lookAtFigures();
+    });
+    throw new XinuError('conflict', 'a figure in this message is not the approved one any more');
+  });
   /** A file that cannot be used is told once for each reason. */
   function sayWhatIsWrong(): void {
     store().tx((t) => {
@@ -163,6 +186,7 @@ function build(h: Host) {
         }
       });
       sayWhatIsWrong();
+      lookAtFigures();
       // What the owner said of somebody just before a stop is still written.
       const due = s.readTx((r) =>
         r.prepare("SELECT id FROM drafts WHERE state = 'open' AND context ->> 'stale' = 1").all(),
@@ -178,6 +202,11 @@ function build(h: Host) {
     },
   };
 }
+/** After these an approved figure can be another one, or none. A change of the home can be one of the tracker itself. */
+const isOfFigures = ({ type, payload }: EventRow): boolean =>
+  type === 'purge.applied' ||
+  type === 'home.changed' ||
+  (type === 'record.changed' && (payload as { collection?: string }).collection === FIGURES);
 const draftOn = (r: Reader, cardId: string): string | null => {
   const row = r.prepare('SELECT id FROM drafts WHERE card_id = ?').get([cardId]);
   return row === undefined ? null : String(row['id']);

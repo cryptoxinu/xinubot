@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Browser } from '../../src/browser/service.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { AT_THE_BUTTON, UNTOLD } from './support/changing.ts';
 import { ANSWERS, type Bot, type ErrandDay, errandDay, says } from './support/day.ts';
@@ -34,6 +35,44 @@ for (const name of Object.keys(AT_THE_BUTTON))
     assert.deepEqual(d.releases(), ['fill done'], d.story());
     assert.equal(d.errand()['press_id'], null, d.story());
   });
+
+/** From here on somebody signs in at the page of the form, by hand or by code. The page tells when it is typed into. */
+async function holds(d: ErrandDay, why: 'fill' | 'owner_sign_in'): Promise<void> {
+  const browser = d.host.port('browser') as Browser;
+  const tab = browser.tabs.all.find((o) => o.pin?.why === 'errand') ?? assert.fail('no page of a form');
+  void browser.hold(tab.id, why);
+  void tab.page?.page.evaluate(`addEventListener('input', () => fetch('/typed'), true)`);
+  await assert.rejects(browser.form(browser.tabs.view(tab)), { code: 'lease_limit' });
+}
+for (const why of ['fill', 'owner_sign_in'] as const) {
+  let isRefused = Promise.resolve();
+  test(`walk.held: a form is not sent while its page is held for a sign-in (${why})`, skip, async (t) => {
+    const d = await signedDay(t, '/apply', { before: (day) => (isRefused = holds(day, why)) });
+    await isRefused;
+    assert.deepEqual(posts(d), [], d.story());
+    assert.deepEqual(d.releases(), ['fill done'], d.story());
+    assert.equal(d.errand()['press_id'], null, d.story());
+    assert.match(d.story(), /works in this tab now/);
+  });
+  test(`walk.held: nor is it read or filled in (${why})`, skip, async (t) => {
+    const d = await errandDay(t, (bot) => [
+      ...[bot.open(`${SITE}/apply`), bot.ask()],
+      bot.does('fill', (day) => {
+        isRefused = holds(day, why);
+        return {};
+      }),
+      ...[says('Somebody signs in there.'), says('Somebody signs in there.')],
+    ]);
+    await d.ask(await d.thread(), `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    const run = d.run();
+    await d.signs();
+    await d.ends(run);
+    await isRefused;
+    assert.deepEqual([posts(d), d.web.hits('/typed'), d.releases()], [[], 0, []], d.story());
+    assert.match(d.story(), /works in this tab now/);
+  });
+}
 
 test(
   'sheet.untold: a page of which no sheet can say what it sends goes to the owner, in plain words',
