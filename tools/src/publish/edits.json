@@ -803,5 +803,25 @@
     "path": "daemon/src/runtime/claude-plan/runtime.ts",
     "from": "(N9, standing ruling: never",
     "to": "(the rule: never"
+  },
+  {
+    "path": "evals/test/tasks/frame.test.ts",
+    "from": "not run, it is L10's",
+    "to": "not run, it is evals's"
+  },
+  {
+    "path": "evals/test/runner/results.test.ts",
+    "from": "not run, it is L10's",
+    "to": "not run, it is evals's"
+  },
+  {
+    "path": "evals/test/runner/results.test.ts",
+    "from": "not written; it is L10's",
+    "to": "not written; it is evals's"
+  },
+  {
+    "path": "daemon/test/ledger/content-tables.test.ts",
+    "from": "'L90a: all of it is content",
+    "to": "'views: all of it is content"
   }
 ]
