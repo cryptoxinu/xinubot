@@ -1,0 +1,132 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { byVersion } from '../released/folder.ts';
+import type { Facts, UnderWay } from './facts.ts';
+import { keep } from './keep.ts';
+import type { Remote } from './remote.ts';
+import { refusals, repair } from './repair.ts';
+import { BUILD, PHONE, read, titleOf } from './state.ts';
+import { type Step, branchOf, decide, draftLine, tagOf } from './steps.ts';
+
+export interface Desk {
+  repo: string;
+  remote: Remote;
+  /** Waits a moment, while GitHub writes down what it was asked to start. */
+  pause: () => Promise<void>;
+}
+export interface Said {
+  says: string[];
+  /** Whether somebody has to do something before it goes on. */
+  isRefused: boolean;
+}
+
+/** GitHub names a new run a little later. A second act in between would start another one. */
+const LOOKS = 20;
+
+/** One step of a release: reads how far it is, does what comes next and says it. */
+export async function go(desk: Desk, o: { isAnew?: boolean; isLook?: boolean } = {}): Promise<Said> {
+  const facts = read(desk.repo, desk.remote);
+  const { step, says } = decide(facts, o.isAnew);
+  const isRefused = step.does === 'refuse';
+  if (o.isLook === true) return { says: asIfNext(step, says), isRefused };
+  await does(desk, facts, step);
+  return { says, isRefused };
+}
+
+/** For who only looks: what would be done is not said as if it was. */
+const asIfNext = (step: Step, says: string[]): string[] =>
+  step.does === 'wait' || step.does === 'refuse' ? says : [...says, 'Nothing was done. Next: pnpm release'];
+
+async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
+  const { remote, repo } = desk;
+  const now = (): UnderWay => {
+    if (facts.underWay === undefined) throw new Error('nothing is under way');
+    return facts.underWay;
+  };
+  switch (step.does) {
+    case 'begin':
+      return remote.branch(branchOf({ kind: 'release', version: step.version }), step.at);
+    case 'keep': {
+      const folder = mkdtempSync(join(tmpdir(), 'xinu-kept-'));
+      try {
+        remote.take(step.run, `kept-${now().version}`, folder);
+        return keep(repo, now(), folder);
+      } finally {
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+    case 'ask':
+      return remote.ask({
+        branch: branchOf(now()),
+        title: `Release ${now().version}`,
+        body: 'What this version leaves behind, so that every later one is tried on it. Made by `pnpm release`.',
+      });
+    case 'merge':
+      return remote.merge(step.pull, now().head);
+    case 'tag':
+      return remote.tag(tagOf(step.version), step.at);
+    case 'build': {
+      remote.start(BUILD, tagOf(step.version), {});
+      const { tag = '' } = now();
+      return appears(desk, () => remote.run(BUILD, { commit: tag }));
+    }
+    case 'phone':
+      remote.start(PHONE, 'main', { tag: tagOf(step.version) });
+      return appears(desk, () => remote.run(PHONE, { title: titleOf.phone(step.version) }));
+    case 'wait':
+    case 'refuse':
+      return;
+  }
+}
+
+async function appears({ pause }: Desk, look: () => unknown): Promise<void> {
+  for (let i = 0; i < LOOKS; i += 1) {
+    if (look() !== undefined) return;
+    await pause();
+  }
+  throw new Error(
+    'GitHub was asked to start it and shows no run yet. Look at the page "Actions" before you go on',
+  );
+}
+
+/** Begins a repair of what is offered now. From there it goes on like any release. */
+export function goRepair({ repo, remote }: Desk, commits: string[]): Said {
+  const { offered, underWay, used } = read(repo, remote);
+  const no = (...says: string[]): Said => ({ says: ['No repair can begin:', ...says], isRefused: true });
+  if (offered === undefined) return no('- No version is offered yet, so there is nothing to repair.');
+  const against = [
+    ...(underWay === undefined ? [] : [`${underWay.version} is under way. Bring it to its end first.`]),
+    ...refusals(repo, commits),
+  ];
+  if (against.length > 0) return no(...against.map((a) => `- ${a}`));
+  const version = repair(repo, { offered, used, commits });
+  return { says: [draftLine(version), `It repairs ${offered}. GitHub proves it now.`], isRefused: false };
+}
+
+/** Makes the version before it the one that is offered. It deletes nothing. */
+export function goBack({ repo, remote }: Desk, version: string): Said {
+  const { offered } = read(repo, remote);
+  if (offered !== version)
+    return {
+      says: [`${version} is not offered. ${offered === undefined ? 'Nothing is.' : `${offered} is.`}`],
+      isRefused: true,
+    };
+  const [before] = remote
+    .releases()
+    .filter((r) => !r.isDraft && byVersion(r.version, version) > 0)
+    .sort((a, b) => byVersion(a.version, b.version));
+  if (before === undefined)
+    return {
+      says: [`${version} is the first one, so there is none to go back to. Repair it: pnpm release repair`],
+      isRefused: true,
+    };
+  remote.offer(tagOf(before.version));
+  return {
+    says: [
+      `No further Mac is offered ${version}. ${before.version} is offered again.`,
+      'A Mac that has it goes back by its own page, Updates, or takes the repair.',
+    ],
+    isRefused: false,
+  };
+}

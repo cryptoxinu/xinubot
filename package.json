@@ -27,6 +27,7 @@
     "check:descriptors": "node tools/check-descriptors.ts",
     "check:released": "node tools/src/released/check.ts",
     "check:kept": "node tools/src/released/history.ts",
+    "release": "node tools/src/release/main.ts",
     "kept": "node daemon/test/kept/main.ts",
     "check:vulns": "node tools/src/vulns.ts",
     "check:manifest": "node tools/src/manifest-check.ts",

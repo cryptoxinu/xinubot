@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Finding, ROOT, isMain, report } from '../lib.ts';
+import { NOTES, checkNotes } from '../release/notes.ts';
 import {
   INSTALLATION,
   KEPT,
@@ -32,7 +33,7 @@ export function checkFiles(root: string): Finding[] {
         say('release-changed', name, 'it is made once');
     }
     for (const name of readdirSync(join(root, folder)))
-      if (![...KEPT, MADE_FROM].includes(name)) say('release-has-more', name);
+      if (![...KEPT, MADE_FROM, NOTES].includes(name)) say('release-has-more', name);
     if (existsSync(file(INSTALLATION)) && statSync(file(INSTALLATION)).size > MAX_KEPT_BYTES)
       say('installation-too-large', INSTALLATION);
     return found;
@@ -41,7 +42,7 @@ export function checkFiles(root: string): Finding[] {
 
 /** `check:released`: what is about to be released still fits every release before it (R-566). */
 export function checkReleased(root: string): Finding[] {
-  const whole = checkFiles(root);
+  const whole = [...checkFiles(root), ...checkNotes(root)];
   if (whole.length > 0) return whole;
   const read = <T>(path: string): T => JSON.parse(readFileSync(join(root, path), 'utf8')) as T;
   const all = <T>(name: string): Released<T>[] =>

@@ -1,0 +1,52 @@
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { git } from '../git.ts';
+import { checkFiles } from '../released/check.ts';
+import { KEPT, MADE_FROM, type MadeFrom } from '../released/folder.ts';
+import type { UnderWay } from './facts.ts';
+import { NEXT, NOTES, type Note, waiting } from './notes.ts';
+import { branchOf } from './steps.ts';
+import { inTree } from './tree.ts';
+
+/** What a repair tells when none of its commits brought a note. */
+const REPAIR: Note = { for: 'owner', text: 'This version repairs faults. Nothing else is new.' };
+
+/** The notes that wait, the newest first. A branch that brings nothing is not told. */
+function joined(root: string, kind: UnderWay['kind']): Note[] {
+  const at = (file: string): number => Number(git(root, ['log', '-1', '--format=%ct', '--', file]).trim());
+  const notes = waiting(root)
+    .map(({ file, note }) => ({ note, at: at(file) }))
+    .sort((a, b) => b.at - a.at)
+    .flatMap(({ note }) =>
+      note === null || note.for === 'none' ? [] : [{ for: note.for, text: note.text }],
+    );
+  return notes.length === 0 && kind === 'repair' ? [REPAIR] : notes;
+}
+
+/**
+ * One commit on the branch of the release: what GitHub made in `made`, and the notes, which leave `releases/next`. It is
+ * pushed only while the branch is still where it was read.
+ */
+export function keep(repo: string, now: UnderWay, made: string): void {
+  const { version, kind, head } = now;
+  const names = readdirSync(made).sort();
+  if (names.join() !== [...KEPT, MADE_FROM].sort().join())
+    throw new Error(`GitHub made ${names.join(', ')}, and that is not what a release leaves behind`);
+  const { commit } = JSON.parse(readFileSync(join(made, MADE_FROM), 'utf8')) as MadeFrom;
+  if (commit !== head) throw new Error('GitHub made it from another commit');
+  inTree(repo, head, (root) => {
+    const folder = join(root, 'releases', version);
+    if (existsSync(folder)) throw new Error(`releases/${version} is there already, and it is made once`);
+    const notes = joined(root, kind);
+    mkdirSync(folder, { recursive: true });
+    cpSync(made, folder, { recursive: true });
+    writeFileSync(join(folder, NOTES), `${JSON.stringify(notes, null, 1)}\n`);
+    for (const { file } of waiting(root)) rmSync(join(root, file));
+    const [fault] = checkFiles(root);
+    if (fault !== undefined) throw new Error(`${fault.file}: ${fault.rule}`);
+    git(root, ['add', '--all', '--', `releases/${version}`, ...(existsSync(join(root, NEXT)) ? [NEXT] : [])]);
+    git(root, ['commit', '--quiet', '-m', `chore: what release ${version} leaves behind`]);
+    const ref = `refs/heads/${branchOf(now)}`;
+    git(root, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `HEAD:${ref}`]);
+  });
+}

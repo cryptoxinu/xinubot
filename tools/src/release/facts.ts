@@ -1,0 +1,55 @@
+/** What a workflow says of a commit. `waits`: for somebody who has to approve it. */
+export interface Run {
+  id: number;
+  state: 'running' | 'waits' | 'green' | 'red';
+  url: string;
+  /** The jobs that failed. */
+  failed: string[];
+}
+/** The workflows that a commit has to pass before it gets its tag. */
+export const NEEDED = ['ci', 'mac'] as const;
+export type Checks = Partial<Record<string, Run>>;
+
+export interface Pull {
+  number: number;
+  url: string;
+  state: 'open' | 'merged' | 'closed';
+  /** Where `main` stood after it was merged. */
+  merged?: string;
+}
+
+/** A version that has begun and is not offered yet. */
+export interface UnderWay {
+  version: string;
+  kind: 'release' | 'repair';
+  /** The commit of its branch. */
+  head: string;
+  /** Whether its branch holds what the release leaves behind. */
+  isKept: boolean;
+  /** Whether `daemon/src`, `proto/schema` or `recipes` have changed on `main` since that was made. */
+  isOld: boolean;
+  pull?: Pull;
+  /** What the workflows say of the commit that gets the tag, or of the branch before that. */
+  checks: Checks;
+  /** The commit of its tag. */
+  tag?: string;
+  build?: Run;
+  phone?: Run;
+}
+
+/** Everything that the act knows. It is read anew each time from git and GitHub, and kept nowhere. */
+export interface Facts {
+  main: string;
+  checks: Checks;
+  /** Every version that has a branch, a tag, a kept installation or a release. Its number is not used again. */
+  used: string[];
+  /** The version that an installed Xinu Host is offered now. */
+  offered?: string;
+  underWay?: UnderWay;
+  /** Why no release can begin, one sentence for each. */
+  against: string[];
+  /** The phone has to be updated first, since the oldest app that can speak with this build is newer than before. */
+  phoneFirst: boolean;
+  /** Whether the relay has changed since the version that is offered. */
+  isRelayNew: boolean;
+}

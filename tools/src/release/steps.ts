@@ -1,0 +1,197 @@
+import { byVersion } from '../released/folder.ts';
+import { type Checks, type Facts, NEEDED, type Run, type UnderWay } from './facts.ts';
+
+/** What the act does next. All but the last two change something on GitHub. */
+export type Step =
+  | { does: 'begin'; version: string; at: string }
+  | { does: 'keep'; run: number }
+  | { does: 'ask' }
+  | { does: 'merge'; pull: number }
+  | { does: 'tag'; version: string; at: string }
+  | { does: 'build'; version: string }
+  | { does: 'phone'; version: string }
+  | { does: 'wait' }
+  | { does: 'refuse' };
+
+export interface Answer {
+  step: Step;
+  /** Where it stands and what comes next, for the owner. */
+  says: string[];
+}
+
+export const tagOf = (version: string): string => `mac-v${version}`;
+export const branchOf = ({ kind, version }: Pick<UnderWay, 'kind' | 'version'>): string =>
+  `${kind}/${version}`;
+
+const partsOf = (version: string): [number, number, number] => {
+  const [a = 0, b = 0, c = 0] = version.split('.').map(Number);
+  return [a, b, c];
+};
+/** The middle number goes up for a release. A number that was used once is never used again. */
+export function nextRelease(used: readonly string[]): string {
+  const [newest] = [...used].sort(byVersion);
+  if (newest === undefined) return '0.1.0';
+  const [a, b] = partsOf(newest);
+  return `${a}.${b + 1}.0`;
+}
+/** The last number goes up for a repair of this version. */
+export function nextRepair(of: string, used: readonly string[]): string {
+  const [a, b, c] = partsOf(of);
+  const taken = used.map(partsOf).flatMap(([x, y, z]) => (x === a && y === b ? [z] : []));
+  return `${a}.${b}.${Math.max(c, ...taken) + 1}`;
+}
+
+const isGreen = (r: Run | undefined): boolean => r?.state === 'green';
+const reds = (checks: Checks, names: readonly string[]): string[] =>
+  names.flatMap((name) => {
+    const run = checks[name];
+    return run?.state === 'red'
+      ? [`"${name}" failed (${run.failed.join(', ') || 'no job says why'}): ${run.url}`]
+      : [];
+  });
+const open = (checks: Checks, names: readonly string[]): string[] => names.filter((n) => !isGreen(checks[n]));
+
+/** What an installed Xinu Host sees of this version, before anything else is said. */
+export const draftLine = (version: string): string => `Still a draft. No Mac is offered ${version} yet.`;
+
+/** From everything that is known to the one thing that is done next. It decides alone, and asks nobody. */
+export function decide(f: Facts, isAnew = false): Answer {
+  const now = f.underWay;
+  // The owner lets go of a version that has its tag and could not be built. Its number is not used again.
+  if (now === undefined || (isAnew && canLeave(now))) return begins(f);
+  const says = [draftLine(now.version)];
+  const answer = (step: Step, ...more: string[]): Answer => ({ step, says: [...says, ...more] });
+  if (now.tag !== undefined) return afterTag(f, now, answer);
+  return beforeTag(f, now, answer);
+}
+
+/** A version that has its place in main or its tag, and can never be built as it was proved. */
+const canLeave = (now: UnderWay): boolean =>
+  now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged');
+
+type Says = (step: Step, ...more: string[]) => Answer;
+
+function begins(f: Facts): Answer {
+  const now =
+    f.offered === undefined
+      ? 'No Mac is offered anything yet.'
+      : `${f.offered} is offered. A Mac gets it when the owner says so in the app, under Updates.`;
+  const red = reds(f.checks, NEEDED);
+  // All reasons at once, so that nobody comes back for the next one.
+  const against = [...f.against, ...red];
+  if (against.length > 0)
+    return {
+      step: { does: 'refuse' },
+      says: [now, 'No release can begin:', ...against.map((a) => `- ${a}`)],
+    };
+  const missing = open(f.checks, NEEDED);
+  if (missing.length > 0)
+    return {
+      step: { does: 'wait' },
+      says: [now, `Still under way on main: ${missing.join(' and ')}. Nothing has begun.`],
+    };
+  const version = nextRelease(f.used);
+  return {
+    step: { does: 'begin', version, at: f.main },
+    says: [
+      now,
+      `Release ${version} begins.`,
+      'GitHub makes the kept installation now and tries every release before it.',
+      ...(f.phoneFirst
+        ? ['The phone has to be updated first: an older app cannot speak with this build.']
+        : []),
+    ],
+  };
+}
+
+function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
+  const proved = now.checks['prove'];
+  const redProof = reds(now.checks, ['prove']);
+  if (redProof.length > 0)
+    return answer({ does: 'refuse' }, ...redProof, `Repair it on main, then delete ${branchOf(now)}.`);
+  if (!now.isKept) {
+    if (proved === undefined || !isGreen(proved))
+      return answer({ does: 'wait' }, `GitHub proves it. ${proved?.url ?? ''}`.trim());
+    return answer(
+      { does: 'keep', run: proved.id },
+      'It is proved. What it leaves behind goes into its branch.',
+    );
+  }
+  const names = now.kind === 'repair' ? [...NEEDED, 'prove'] : [...NEEDED];
+  const red = reds(now.checks, names);
+  if (red.length > 0) return answer({ does: 'refuse' }, ...red);
+
+  // A repair is not on main, so its own commit gets the tag. main takes it over afterwards.
+  if (now.kind === 'repair') {
+    if (open(now.checks, names).length > 0)
+      return answer({ does: 'wait' }, `${open(now.checks, names).join(', ')} still run.`);
+    return answer(
+      { does: 'tag', version: now.version, at: now.head },
+      'Everything is green. It gets its tag.',
+    );
+  }
+  if (now.isOld && now.pull?.state === 'merged')
+    return answer(
+      { does: 'refuse' },
+      'main changed in the moment in which this went in, so the kept installation is of another state.',
+      'Begin with a new number: pnpm release anew.',
+    );
+  if (now.isOld)
+    return answer(
+      { does: 'refuse' },
+      'main has changed since the kept installation was made, so it would be of another state.',
+      `Close the request${now.pull === undefined ? '' : ` ${now.pull.url}`}, delete ${branchOf(now)}, and begin again.`,
+    );
+  if (now.pull === undefined) return answer({ does: 'ask' }, 'It asks to go into main.');
+  if (now.pull.state === 'closed')
+    return answer(
+      { does: 'refuse' },
+      `Somebody closed ${now.pull.url}. Delete ${branchOf(now)} to begin again.`,
+    );
+  const waits = open(now.checks, now.pull.state === 'open' ? [...names, 'prove'] : names);
+  if (waits.length > 0) return answer({ does: 'wait' }, `${waits.join(', ')} still run. ${now.pull.url}`);
+  if (now.pull.state === 'open')
+    return answer({ does: 'merge', pull: now.pull.number }, 'Everything is green. It goes into main.');
+  return answer(
+    { does: 'tag', version: now.version, at: now.pull.merged ?? f.main },
+    'main is green with it. It gets its tag.',
+  );
+}
+
+function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
+  const { build, phone, version } = now;
+  // main gets what the repair left behind, and the next release is tried on it too.
+  if (now.kind === 'repair' && now.pull === undefined)
+    return answer({ does: 'ask' }, 'It asks to go into main.');
+  if (build === undefined) return answer({ does: 'build', version }, 'GitHub builds and signs Xinu Host.');
+  // The phone waits for nobody, and nobody waits for the phone: a part that fails goes out later under the same version.
+  if (phone === undefined) return answer({ does: 'phone', version }, 'GitHub builds the app of the phone.');
+  if (now.kind === 'repair' && now.pull?.state === 'open' && open(now.checks, NEEDED).length === 0)
+    return answer({ does: 'merge', pull: now.pull.number }, 'main takes over what the repair left behind.');
+  const beside = [
+    phone.state === 'red'
+      ? `The phone does not have it: ${phone.failed.join(', ')} failed. Start testflight again for ${tagOf(version)}: ${phone.url}`
+      : phone.state === 'waits'
+        ? `The phone waits for your approval: ${phone.url}`
+        : `The phone: ${phone.state === 'green' ? 'given to TestFlight' : 'under way'}.`,
+    f.isRelayNew
+      ? 'The relay has changed. If you run one of your own, put up the new one: relay/README.md.'
+      : 'The relay has not changed.',
+  ];
+  if (build.state === 'red')
+    return answer(
+      { does: 'refuse' },
+      `Xinu Host failed: ${build.failed.join(', ')}. If it was GitHub or Apple, start the run again: ${build.url}`,
+      'If it was our code, repair it on main, and then: pnpm release anew. It gets a new number.',
+      ...beside,
+    );
+  if (build.state === 'waits')
+    return answer({ does: 'wait' }, `It waits for your approval: ${build.url}`, ...beside);
+  return answer(
+    { does: 'wait' },
+    build.state === 'green'
+      ? `Everything was built, and it is not offered: ${build.url}. Look at the job "offer".`
+      : `GitHub works on it: ${build.url}`,
+    ...beside,
+  );
+}
