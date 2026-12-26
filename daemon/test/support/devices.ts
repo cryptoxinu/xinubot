@@ -1,11 +1,10 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import type { DeviceChanged, DeviceRecord, Json, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
-import { offerProofText, parseSignedBody } from '@xinu/proto/signing';
-import { epochOf } from '../../src/engine/rows.ts';
+import type { DeviceChanged, DeviceRecord, Json, PairingOffer } from '@xinu/proto';
+import { offerProofText } from '@xinu/proto/signing';
 import { XinuError } from '../../src/errors.ts';
+import { epochOf } from '../../src/engine/rows.ts';
 import type { Host } from '../../src/host.ts';
 import type { DeviceService, LedgerPort, OnRevoked } from '../../src/gateway/ports.ts';
-import { checkSigned } from '../../src/policy/keys.ts';
 import type { KeyProof } from '../../src/policy/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { PolicyTest } from './policy-start.ts';
@@ -30,16 +29,6 @@ export class FakeDevices
     // The policy engine calls no other method of the two.
     h.provide('devices', this as unknown as DeviceService);
     h.provide('ledgerPort', this as unknown as LedgerPort);
-    h.provide('ownerSigned', {
-      check: <K extends OwnerBody['kind']>(t: Tx, s: OwnerSigned, kinds: readonly K[], callerId?: string) => {
-        const body = parseSignedBody(s.body, kinds) as OwnerBody;
-        checkSigned(t, s, body);
-        if (callerId !== undefined && body.deviceId !== callerId)
-          throw new XinuError('bad_signature', 'another device');
-        if (body.expiresAt <= h.clock.now()) throw new XinuError('approval_expired', 'too late');
-        return body as Extract<OwnerBody, { kind: K }>;
-      },
-    });
   };
   /** The daemon that these devices belong to. */
   of(p: PolicyTest): PolicyTest {

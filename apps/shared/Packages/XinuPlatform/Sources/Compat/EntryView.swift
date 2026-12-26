@@ -19,22 +19,29 @@ public struct EntryView {
   @Binding var text: String
   let label: String
   let maxLines: Int
+  /// On the Mac each new number asks for the keyboard. On a phone a finger does.
+  let focus: Int?
   /// How often the app has asked the owner to write here. Each new time the field takes the keyboard.
   let calls: Int
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
+  /// Files that were pasted on the Mac.
+  let onFiles: ([URL]) -> Void
 
   public init(
-    text: Binding<String>, label: String, maxLines: Int = 8, calls: Int = 0,
-    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
+    text: Binding<String>, label: String, maxLines: Int = 8, focus: Int? = nil, calls: Int = 0,
+    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
+    onFiles: @escaping ([URL]) -> Void = { _ in }
   ) {
     _text = text
     self.label = label
     self.maxLines = maxLines
+    self.focus = focus
     self.calls = calls
     self.onChange = onChange
     self.onSubmit = onSubmit
+    self.onFiles = onFiles
   }
 }
 
@@ -165,7 +172,11 @@ extension EntryView.Coordinator {
       let view = EntryTextView()
       view.delegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .systemFont(ofSize: 15)
+      view.onFiles = { [weak coordinator = context.coordinator] in
+        coordinator?.parent.onFiles($0)
+      }
+      view.onWindow = { [weak coordinator = context.coordinator] in coordinator?.focus($0) }
+      view.font = Self.font
       view.isRichText = false
       view.importsGraphics = false
       view.allowsUndo = true
@@ -184,12 +195,22 @@ extension EntryView.Coordinator {
       return scroll
     }
 
+    private static var font: NSFont { .systemFont(ofSize: Compat.grown(14)) }
+
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
       if context.coordinator.isCalled(calls) { Task { view.window?.makeFirstResponder(view) } }
       guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
+      if view.font != Self.font { view.font = Self.font }
+      let isEnabled = context.environment.isEnabled
+      if view.isEditable != isEnabled {
+        view.isEditable = isEnabled
+        view.isSelectable = isEnabled
+        if !isEnabled, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
+      }
+      context.coordinator.focus(view)
     }
 
     public func sizeThatFits(
@@ -210,6 +231,7 @@ extension EntryView.Coordinator {
     public final class Coordinator: NSObject, NSTextViewDelegate {
       var parent: EntryView
       fileprivate var isTelling = false
+      private var focused: Int?
       fileprivate var answered = 0
 
       init(_ parent: EntryView) { self.parent = parent }
@@ -227,12 +249,46 @@ extension EntryView.Coordinator {
         guard let view = notification.object as? NSTextView else { return }
         tell(view.string)
       }
+
+      /// Once for each time it is asked, and only when it can be had.
+      func focus(_ view: EntryTextView) {
+        guard let focus = parent.focus, focus != focused, view.isEditable, let window = view.window
+        else { return }
+        focused = focus
+        window.makeFirstResponder(view)
+      }
     }
   }
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
+    var onFiles: ([URL]) -> Void = { _ in }
+    var onWindow: (EntryTextView) -> Void = { _ in }
     private(set) var isPasting = false
+
+    public override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      onWindow(self)
+    }
+
+    /// Tab leads on to the next control. A message has no use for a tab.
+    public override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
+    public override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
+
+    /// A file that is dropped here goes to the talk behind this field, and not its path into the text.
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+      super.acceptableDragTypes.filter { !Self.files.contains($0) }
+    }
+
+    private static let files: Set<NSPasteboard.PasteboardType> = [
+      .fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+    ]
+
+    public override func paste(_ sender: Any?) {
+      let options = [NSPasteboard.ReadingOptionKey.urlReadingFileURLsOnly: true]
+      let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: options)
+      if let urls = urls as? [URL], !urls.isEmpty { onFiles(urls) } else { super.paste(sender) }
+    }
 
     /// Every paste, drop and service ends here.
     public override func readSelection(

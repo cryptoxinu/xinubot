@@ -98,7 +98,7 @@ public final class HelperService: Sendable {
       isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      isLocked: isLocked)
+      isLocked: isLocked, place: parts.place)
   }
 
   /// What the daemon says its epoch is. It changes the one that is stored here only after a way back to earlier data that

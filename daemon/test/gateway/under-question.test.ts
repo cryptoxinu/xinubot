@@ -34,11 +34,17 @@ test('under_question.table: each route that changes something has its way while 
     'POST /bots/{slug}/files',
     'POST /home/file',
     'POST /memory/facts',
+    'POST /reminders/{bot}/{slug}/state',
     'POST /rules/{bot}/apply',
   ]);
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',
+    'POST /mandates/pending',
+    'POST /mandates/confirm',
+    'PUT /automations/{bot}/{slug}',
+    'POST /automations/enable',
+    'POST /reminders',
     'POST /folders/{id}/close',
     'POST /memory/purge',
     'POST /resume',
