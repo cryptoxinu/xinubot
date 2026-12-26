@@ -294,6 +294,22 @@ test('home.settings: a stand-in in a file of settings leaves the file whole', as
   assert.equal(now, text(option));
 });
 
+test('home.settings: the form of a tracker is no secret, whatever its fields are called, and a value in it is one', async () => {
+  const { valuesIn } = await import('../../src/vault/file-text.ts');
+  const read = (text: string): string[] =>
+    valuesIn({ isKept: () => false }, 'spaces/personal/trackers/doors.yaml', text).map((f) =>
+      text.slice(f.start, f.end),
+    );
+  const nested = (name: string): string =>
+    `fields:\n  - name: place\n    type: text\n  - name: ${name}\n    type: select\n    options:\n      - blue\n      - red\nkey:\n  - place\nwriters:\n  - primary\n`;
+  const inOneLine = (name: string): string =>
+    `fields:\n  - { name: place, type: text }\n  - { name: ${name}, type: select, options: [blue, red] }\nkey: [place]\nwriters: [primary]\n`;
+  for (const name of ['order_no', 'code', 'pin', 'login', 'password', 'wifi_password', 'account'])
+    for (const text of [nested(name), inOneLine(name)]) assert.deepEqual(read(text), [], text);
+  for (const text of [nested('note'), inOneLine('note')])
+    assert.deepEqual(read(`${text}# The wifi password is ${PASSWORD}\n`), [PASSWORD]);
+});
+
 test('home.start: what the owner put back is known after a new start', async (t) => {
   const x = await homeLab(t);
   await x.edit(TELLS);

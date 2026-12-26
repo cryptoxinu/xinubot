@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
+import { FIELD_TYPES } from '../trackers/types.ts';
 import { put } from './chip.ts';
 import { type Found, KINDS, isSecretField } from './kinds.ts';
 import { recognise, recogniseProgram } from './recognise.ts';
@@ -20,9 +21,19 @@ const WORDS = /^(?!(?:.*\/)?(?:skills|automations)\/)(?:.*\.(?:md|markdown|txt|y
 const MIXED = /^(?:.*\/)?(?:skills|automations)\/.*\.(?:md|markdown|txt|ya?ml|json)$/i;
 const FENCED = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]{0,3}\1[^\n]*$|(?![\s\S]))/gm;
 
-/** The file of a tracker names the fields by which its rows are told apart: "key: [order_no]" opens nothing. */
+/**
+ * The file of a tracker says how its rows are told apart and what its fields hold: "key: [order_no]" opens nothing, and
+ * "type: select" beside a password is no second one. These words of its form are not read, and all others are.
+ */
 const TRACKER = /^spaces\/[^/]+\/trackers\/[^/]+\.ya?ml$/;
-const withoutKey = (text: string): string => text.replace(/^key:/gm, '    ');
+const FORM = new RegExp(
+  [
+    String.raw`^[ \t]*(?:- +)?(?:key|fields|options|also|protected|views|columns|where|sort|writers|owner_only):`,
+    String.raw`\btype: *(?:${FIELD_TYPES.join('|')})\b(?=[ \t]*(?:[,}]|$))`,
+  ].join('|'),
+  'gm',
+);
+const withoutForm = (text: string): string => text.replace(FORM, (m) => ' '.repeat(m.length));
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
@@ -46,7 +57,7 @@ export function newLines(
 export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
-    if (WORDS.test(path)) return recognise(TRACKER.test(path) ? withoutKey(text) : text);
+    if (WORDS.test(path)) return recognise(TRACKER.test(path) ? withoutForm(text) : text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
     const code = [...text.matchAll(FENCED)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
