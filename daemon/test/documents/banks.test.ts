@@ -25,9 +25,9 @@ interface Said {
 }
 /** Named as a bank names it: with lines above its table only the name says that it is one. */
 const NAME = 'umsaetze.csv';
-/** An answer over the table with the most rows. */
+/** An answer over the table with the most columns: lines about the account can be a small table of their own. */
 async function answer(bytes: Buffer, q: Partial<SheetQuery>): Promise<Said> {
-  const [t] = (await tablesIn(bytes, NAME)).toSorted((a, b) => b.rows - a.rows);
+  const [t] = (await tablesIn(bytes, NAME)).toSorted((a, b) => b.columns.length - a.columns.length);
   const r = await ask(bytes, { table: t?.id ?? '', ...q }, NAME);
   return { rows: r.rows.map((row) => row.map(plain)), exact: r.exact, notes: r.notes.join('\n') };
 }
