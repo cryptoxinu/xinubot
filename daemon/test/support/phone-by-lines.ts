@@ -24,10 +24,18 @@ const shelf = await Shelf.open(t);
 let entry: ReleaseEntry | null = null;
 
 const status = (): Promise<UpdateStatus> => phone.call('GET', '/update') as unknown as Promise<UpdateStatus>;
+/** What the phone was told last. A test that waits in vain ends without a word, and then this says what came instead. */
+let told = '';
+function tell(now: string): void {
+  if (now === told) return;
+  told = now;
+  process.stderr.write(`phone, ${(performance.now() / 1000).toFixed(1)} s: ${now}\n`);
+}
 /** The Mac is away for a while in every update, so no answer is no fault here. The test itself has a limit. */
 async function until(holds: (s: UpdateStatus) => boolean): Promise<UpdateStatus> {
   for (;;) {
     const s = await status().catch(() => null);
+    tell(s === null ? 'no answer' : `${s.current.version}, ${s.state?.state ?? 'no update'}`);
     if (s !== null && holds(s)) return s;
     await sleep(100);
   }
