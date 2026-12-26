@@ -170,14 +170,21 @@ export class TryOut {
       this.#ending -= 1;
     }
   }
+  /** The owner ends it. To them it is gone at once. */
+  leave(): Promise<void> {
+    return this.#unlessChecked(this.end());
+  }
   /** The daemon ends. The copy stays, and the next start goes on with it. */
   stop(): Promise<void> {
     this.#ends += 1;
     this.#fetch?.abort();
-    const halted = this.#inTurn(() => this.#halt());
-    // While Xinu Host checks a build, which takes minutes, nothing of ours runs.
-    if (this.#fetch === null) return halted;
-    halted.catch(() => undefined);
+    return this.#unlessChecked(this.#inTurn(() => this.#halt()));
+  }
+  /** Nobody waits while Xinu Host checks a build, which takes minutes: nothing of ours runs then. */
+  #unlessChecked(end: Promise<void>): Promise<void> {
+    if (this.#fetch === null) return end;
+    // What goes wrong in it is in the log.
+    end.catch(() => undefined);
     return Promise.resolve();
   }
 

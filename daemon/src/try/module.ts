@@ -53,7 +53,7 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
       });
       mount<RouteInput<Operation>, { deleted: true }>('DELETE /try', {
         handle: () => ({ status: 200, response: { deleted: true } }),
-        after: () => tryOut.end(),
+        after: () => tryOut.leave(),
       });
     },
     // Nobody waits for it: it takes a while, and the real bots come first.
