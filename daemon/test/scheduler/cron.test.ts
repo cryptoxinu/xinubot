@@ -110,7 +110,7 @@ test('cron: how close and how often', () => {
   assert.equal(closest('0,59 0,23 * * *'), MINUTE);
   assert.equal(closest('0 9 29 2 *'), Infinity);
   assert.deepEqual(
-    ['0 9 * * *', '0 9 * * 1', '0 9 1 * *', '0 9 1 1 *', '*/15 * * * *'].map(perMonth),
+    ['0 9 * * *', '0 9 * * 1', '0 9 1 * *', '0 9 1 1 *', '*/15 * * * *'].map((x) => perMonth(x)),
     [31, 5, 1, 1, 2922],
   );
 });

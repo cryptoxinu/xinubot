@@ -84,8 +84,9 @@ test('reminders.nag: the next time of the clock takes its place, and the last mo
   await lab.pass(2 * DAY, 10 * MINUTE);
   const all = came().sort();
   assert.deepEqual(all, [
-    ...['01-18T10:00', '01-18T20:00', '01-19T09:00', '01-19T09:20', '01-19T09:40'],
-    ...['01-19T10:00', '01-19T20:00'],
+    // Ten hours after 20:00 it is still quiet, so that one waits for the morning.
+    ...['01-18T10:00', '01-18T20:00', '01-19T07:00', '01-19T09:00', '01-19T09:20', '01-19T09:40'],
+    ...['01-19T10:00', '01-19T20:00', '01-20T07:00'],
   ]);
 });
 

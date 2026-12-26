@@ -135,7 +135,9 @@ const isOn = (span: string, day: string): boolean => {
   return from <= day && day <= to;
 };
 type Cron = TimeTrigger & { kind: 'cron' };
-function withExcept({ except: _, ...trigger }: Cron, days: readonly string[]): Cron {
+function withExcept(from: Cron, days: readonly string[]): Cron {
+  const trigger = { ...from };
+  delete trigger.except;
   return days.length === 0 ? trigger : { ...trigger, except: [...days] };
 }
 const withoutDays = (t: TimeTrigger): TimeTrigger => (t.kind === 'cron' ? withExcept(t, []) : t);

@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { Condition, ReminderRows } from '../scheduler/reminder-form.ts';
+import { type Condition, type ReminderRows, valueWords } from '../scheduler/reminder-form.ts';
 import { isApproved, keepsDrafts } from '../trackers/drafts.ts';
 import { findCollection, liveRows, maySee } from '../trackers/rows.ts';
 import { type Collection, type FieldDef, type RowOf, isEmpty, textOf } from '../trackers/types.ts';
@@ -17,12 +17,12 @@ function valueFor(f: FieldDef, value: Json, has: Json): Json | undefined {
   let v = value;
   const own = typeof has === 'object' && has !== null && !Array.isArray(has) ? has : {};
   if (f.type === 'number') v = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  if (f.type === 'text') v = String(value);
+  if (f.type === 'text') v = valueWords(value);
   if (f.type === 'money') {
     const currency = textOf(own['currency']) || 'EUR';
     v = { minor: Math.round(Number(value) * 10 ** digitsOf(currency)), currency };
   }
-  if (f.type === 'datetime') v = { local: String(value), timeZone: textOf(own['timeZone']) || 'UTC' };
+  if (f.type === 'datetime') v = { local: valueWords(value), timeZone: textOf(own['timeZone']) || 'UTC' };
   const found = checked(f, v);
   return 'wrong' in found || found.value === null ? undefined : found.value;
 }
@@ -52,7 +52,7 @@ export const reminderRows: ReminderRows = {
     if (found === 'several')
       return wrong(`"${row.tracker}" has several rows "${row.key}": give the id of one`, field);
     if (valueFor(f, row.value, found.data[f.name] ?? null) === undefined)
-      wrong(`"${f.name}" cannot be “${String(row.value)}”`, field);
+      wrong(`"${f.name}" cannot be “${valueWords(row.value)}”`, field);
   },
   holds(r, bot, { row }: Condition, { outside } = { outside: false }) {
     const c = findCollection(r, row.space, row.tracker);

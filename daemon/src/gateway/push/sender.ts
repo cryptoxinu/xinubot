@@ -315,7 +315,7 @@ export class Sender implements PushSender, NotifyPort {
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
     else if (type === 'automation.changed')
-      this.#outdated(t, { bot: String(p['bot']), slug: String(p['slug']) });
+      this.#outdated(t, { bot: p['bot'] as string, slug: p['slug'] as string });
     else if (type === 'purge.applied') {
       this.#forgotten(t, p['refs'] as string[]);
       this.#reworded(t, p['seqs'] as number[]);

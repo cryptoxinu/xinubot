@@ -1,6 +1,7 @@
-import type { JsonObject, Labels } from '@xinu/proto';
-import type { CardRecord, Tx } from '../store/index.ts';
-import { type CallContext, type QuestionAct, questionActs } from './ports.ts';
+import type { CardRecord, JsonObject, Labels } from '@xinu/proto';
+import type { CallContext } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import { type QuestionAct, questionActs } from './ports.ts';
 
 /** Questions that code asks and no run waits for. What the answer leads to is kept beside the card and gone with it. */
 const ASKED = 'question:';

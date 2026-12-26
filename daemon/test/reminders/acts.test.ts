@@ -38,7 +38,7 @@ const partsIn = (x: WholeDaemon) => partsOf(x.host.store.ownerState({ key: 'dayp
 const dayAhead = (x: WholeDaemon, days = 2): string => {
   const [zone] = x.rows('SELECT time_zone FROM devices WHERE time_zone IS NOT NULL ORDER BY id LIMIT 1');
   return Temporal.Instant.fromEpochMilliseconds(x.host.clock.now() + days * DAY)
-    .toZonedDateTimeISO(String(zone?.['time_zone'] ?? 'UTC'))
+    .toZonedDateTimeISO((zone?.['time_zone'] as string | undefined) ?? 'UTC')
     .toPlainDate()
     .toString();
 };
@@ -118,7 +118,7 @@ test('reminders.app: words, typed changes and words for later over the routes, a
     [{ change: { done: true }, words: 'done' }, /invalid_argument/],
     [{ change: { skip: { from: '2031-01-01', to: '2030-01-01' } } }, /invalid_argument/],
   ] as const)
-    await assert.rejects(change(body as unknown as JsonObject), message, JSON.stringify(body));
+    await assert.rejects(change(body), message, JSON.stringify(body));
   await assert.rejects(app.remind({ words: 'Ich will schwimmen' }), /unsupported/);
   await assert.rejects(app.remind({ words: 'Remind me in 5 minutes to go', at: '5m' }), /invalid_argument/);
 

@@ -24,7 +24,7 @@ import { type OwnMessage, isOwnText, isOwnWish, ownMessages } from '../../schedu
 import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
-import type { MoreAsked, Reminders } from '../../scheduler/reminders.ts';
+import type { Reminders } from '../../scheduler/reminders.ts';
 import { type Authority, type Given, type Stored, findAutomation } from '../../scheduler/rows.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
@@ -424,13 +424,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
         .get([`question:${REMINDER_FORM}`, a.slug]);
       const zone = ownerZone(t);
       const at = a.trigger.kind === 'once' ? timeWords(a.trigger.at, zone) : '';
+      const what = a.job?.params['text'];
       const kept: FormKept = { a, asked, runId: ctx.runId, threadId: ctx.threadId };
       if (isThere === undefined)
         putQuestion(
           t,
           {
             ...{ kind: REMINDER_FORM, threadId: ctx.threadId, runId: ctx.runId, labels: asked.labels },
-            prompt: `Is this right? “${String(a.job?.params['text'] ?? a.name)}”, on ${at}.`,
+            prompt: `Is this right? “${typeof what === 'string' ? what : a.name}”, on ${at}.`,
             ...{ options: [YES, CHANGE], kept: kept as unknown as JsonObject },
           },
           p.clock.now(),
@@ -655,8 +656,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
               ),
               description: 'Only when the owner asks to be reminded again and again until it is done',
             },
-            doneWhen: { ...(CONDITION as JsonObject), description: 'It is done by itself once this holds' },
-            unless: { ...(CONDITION as JsonObject), description: 'It does not come while this holds' },
+            doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
+            unless: { ...CONDITION, description: 'It does not come while this holds' },
             last: text(40, 'The last moment at which it may come, as 2027-01-19T18:00'),
           },
           'text',

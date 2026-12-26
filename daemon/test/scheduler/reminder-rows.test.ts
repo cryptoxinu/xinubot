@@ -28,8 +28,14 @@ test('daemon.reminder_rows: the form over HTTP, what a phone holds of it, and a 
     assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
   const app = automationApp(d.phone);
   d.tracker('bills', BILLS);
-  const write = (values: JsonObject): Promise<JsonObject> =>
-    d.phone.change('POST', '/trackers/personal/bills/records', { op: { type: 'upsert', values } });
+  /** The row as it stands is named with it, as in the app. */
+  const write = (values: JsonObject): Promise<JsonObject> => {
+    const [there] = d.rows('SELECT id, rev FROM records');
+    const which = there === undefined ? {} : { recordId: String(there['id']), rev: Number(there['rev']) };
+    return d.phone.change('POST', '/trackers/personal/bills/records', {
+      op: { type: 'upsert', ...which, values },
+    });
+  };
   await write({
     bill: 'Rent',
     status: 'open',

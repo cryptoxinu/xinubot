@@ -1,4 +1,4 @@
-import type { JsonObject, RowCondition } from '@xinu/proto';
+import type { Json, JsonObject, RowCondition } from '@xinu/proto';
 import type { JSONSchema } from '../models/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { argsFault } from '../tools/schema.ts';
@@ -117,10 +117,12 @@ const often = (minutes: number): string =>
       : minutes % 60 === 0
         ? `every ${minutes / 60} hours`
         : `every ${minutes} minutes`;
+export const valueWords = (value: Json): string =>
+  typeof value === 'string' ? value : JSON.stringify(value);
 const OPS = { is: 'is', above: 'is above', below: 'is below' } as const;
 /** `status of “Rent” is paid`. */
 export const conditionWords = ({ row }: Condition): string =>
-  `“${row.field}” of “${row.key}” ${OPS[row.op]} “${row.value}”`;
+  `“${row.field}” of “${row.key}” ${OPS[row.op]} “${valueWords(row.value)}”`;
 
 /** Every condition of a reminder in words, for the line that says it back (rules 14 and 16). */
 export function extrasWords(x: Extras, ends: number | undefined, zone: string): string[] {

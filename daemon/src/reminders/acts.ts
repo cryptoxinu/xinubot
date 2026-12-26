@@ -266,7 +266,10 @@ export class ReminderActs implements ReminderWords {
           : `${name} is done for this time. The next is on ${next}.`;
       case 'snooze':
         return `${name} comes again on ${next ?? 'no day'}.`;
-      default:
+      case 'edit':
+      case 'skip':
+      case 'resume':
+        break;
     }
     if (next === null) return `${name} is over.`;
     if (act.do === 'resume') return `${name} goes on. The next is on ${next}.`;
@@ -531,10 +534,11 @@ function takenBack(now: DayParts, kept: PartKept): DayParts | null {
     return { ...now, otherHalf: kept.isOther ? others : [...others, kept.hour].sort((a, b) => a - b) };
   }
   if (now.dayAlone[kept.alone] !== kept.time) return null;
-  const { [kept.alone]: _, ...rest } = now.dayAlone;
+  const dayAlone = { ...now.dayAlone };
+  delete dayAlone[kept.alone];
   return {
     ...now,
-    dayAlone: { ...rest, ...(kept.before === undefined ? {} : { [kept.alone]: kept.before }) },
+    dayAlone: { ...dayAlone, ...(kept.before === undefined ? {} : { [kept.alone]: kept.before }) },
   };
 }
 const partName = (part: DayPart): string => part.replaceAll('_', ' ');

@@ -110,9 +110,11 @@ test('push.held: moved, done or removed on another device, a closed phone hears 
   await x.waited(1000);
   await x.waited(1000);
   assert.equal((await told()).length, after, 'it knows');
+  const shown = await says();
   assert.deepEqual(
-    [...(await says()).values()].filter((words) => words.includes('“')),
+    wrong.filter((id) => shown.has(id)),
     [],
+    'no wrong one rang, so none is corrected',
   );
 });
 
@@ -150,7 +152,7 @@ test('push.held: a Mac hears of it over its open line, says that it is done, and
   const other = await app.remind({ text: 'Pay the rent', at: '2h' });
   const listen = async (isDeaf: boolean): Promise<void> => {
     mac.loses = (frame) => {
-      if (['show', 'gone'].includes(String(frame['type'])) && typeof frame['id'] === 'string' && !isDeaf)
+      if (['show', 'gone'].includes(frame['type'] as string) && typeof frame['id'] === 'string' && !isDeaf)
         mac.ws?.send(JSON.stringify({ type: 'got', id: frame['id'] }));
       return false;
     };
@@ -194,9 +196,10 @@ test('push.held: whoever says what they hold hears what of it is wrong by now', 
   await app.reminder(slug, { state: 'remove' });
   // The list was read before, and the word on it comes after.
   const late = (await phone.change('POST', '/reminders/held', {
-    ...{ deviceId: phone.id, held: [{ firingId: plants, rev: 'any' }], shown: [cat, plants] },
+    ...{ deviceId: phone.id, held: [{ firingId: plants, rev: 'any' }], shown: [cat] },
   })) as unknown as HeldAnswer;
   assert.deepEqual(late.gone, [plants], 'the other one still comes');
+  assert.deepEqual((await holds(phone, { shown: [cat, plants] })).gone, [plants], 'and one that it shows');
 
   // A device that waits for a word from here gets one.
   await phone.change('POST', '/reminders/held', { deviceId: phone.id, held: [] });

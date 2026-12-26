@@ -30,7 +30,7 @@ export const reminders: Part = {
     const { d } = w;
     const app = automationApp(d.phone);
     await app.remind({
-      ...{ text: NAGS, every: 'day', at: '09:00', last: day(w, 9) },
+      ...{ text: NAGS, every: 'day', at: '09:00', last: d.host.clock.now() + 9 * DAY },
       ...{ nag: { everyMinutes: 60, mostADay: 3 }, except: [`${day(w, 0)}/${day(w, 3)}`] },
     });
     const { slug } = await app.remind({ text: PAUSED, every: 'day', at: '10:00' });
