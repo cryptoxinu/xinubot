@@ -1,0 +1,197 @@
+import type { Json, Labels } from '@xinu/proto';
+import type { WholeTable } from '../documents/query/whole.ts';
+import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import { findRow, liveRows, revisionsOf } from '../trackers/rows.ts';
+import type { SheetWriter } from '../trackers/sheet.ts';
+import { Keys } from '../trackers/store.ts';
+import { type Collection, type Evidence, type RowOf, type Values, isEmpty } from '../trackers/types.ts';
+import { same } from '../trackers/values.ts';
+import { type Entry, baseOf, putBase } from './base.ts';
+import type { Counts, Link } from './link.ts';
+import { type Line, type Odd, linesOf, nameOfKey } from './shape.ts';
+
+/**
+ * Rule 3 for one value: what the line held at the last step, what it holds now, and what stands in the tracker. `take`:
+ * the value of the sheet is written. `replace`: it is, over one that was changed here as well. Undefined for `sheet`: the
+ * cell cannot be read; for `base`: the line is new to this link.
+ */
+export function decide(o: {
+  base: Json | undefined;
+  sheet: Json | undefined;
+  here: Json | undefined;
+}): 'leave' | 'take' | 'replace' {
+  const { base, sheet, here } = o;
+  if (sheet === undefined || same(sheet, here)) return 'leave';
+  // An empty cell that nobody has emptied says nothing about a value that is here.
+  if (base === undefined) return isEmpty(sheet) ? 'leave' : isEmpty(here) ? 'take' : 'replace';
+  if (same(sheet, base)) return 'leave';
+  return same(here, base) ? 'take' : 'replace';
+}
+
+export interface Stepped extends Counts {
+  columns: Record<string, string>;
+}
+export interface StepOf {
+  collection: Collection;
+  link: Link;
+  table: WholeTable;
+  /** The digest of the file. */
+  tag: string;
+  labels: Labels;
+  change: string;
+  now: number;
+}
+
+/** Brings the tracker in step with the sheet, or says why the sheet is another one now. Code alone decides. */
+export function step(t: Tx, writer: SheetWriter, w: StepOf): Stepped | Odd {
+  const { collection: c, link } = w;
+  const base = baseOf(t, link);
+  const isFresh = link.next === 'fresh';
+  const read = linesOf(t, c, w.table, { columns: link.columns, base, isFresh });
+  if ('shape' in read) return read;
+  const run = new Step(t, writer, { ...w, base });
+  // The version that was read as the list: its values are noted, and what was changed here since then stays.
+  const isNoted = link.next === 'first' && w.tag === link.tag;
+  for (const line of read.lines) {
+    if (isNoted) run.note(line);
+    else run.line(line, isFresh);
+  }
+  if (!isNoted) run.gone();
+  putBase(t, link, { was: base, now: run.next, change: w.change, at: w.now });
+  return { ...run.counts, leftOut: run.counts.leftOut + read.leftOut, columns: read.columns };
+}
+
+class Step {
+  readonly next = new Map<string, Entry>();
+  readonly counts: Counts = {
+    ...{ added: 0, changed: 0, removed: 0, keptHere: 0, replacedHere: 0, leftOut: 0 },
+  };
+  readonly #t: Tx;
+  readonly #writer: SheetWriter;
+  readonly #w: StepOf & { base: ReadonlyMap<string, Entry> };
+  readonly #keys: Keys;
+  readonly #byName = new Map<string, RowOf>();
+  readonly #byId = new Map<string, RowOf>();
+
+  constructor(t: Tx, writer: SheetWriter, w: StepOf & { base: ReadonlyMap<string, Entry> }) {
+    this.#t = t;
+    this.#writer = writer;
+    this.#w = w;
+    this.#keys = new Keys(t, w.collection);
+    for (const row of liveRows(t, w.collection)) {
+      const name = nameOfKey(w.collection, row.data);
+      if (!this.#byName.has(name)) this.#byName.set(name, row);
+      this.#byId.set(row.id, row);
+    }
+  }
+
+  /** The row of a line: by its name, or the one that it became before somebody gave that another name here. */
+  #rowOf(line: Line, was: Entry | undefined): RowOf | null {
+    const own = was?.recordId == null ? undefined : this.#byId.get(was.recordId);
+    return this.#byName.get(line.name) ?? own ?? null;
+  }
+  /** Whether nobody but this sheet has written in the row. */
+  #isOwn(row: RowOf, was: Entry | undefined): boolean {
+    if (was !== undefined) return was.isOwn && was.recordId === row.id && was.rev === row.rev;
+    const { fills } = this.#w.link;
+    return revisionsOf(this.#t, row.id).every((x) => fills.includes(x.changeId) && x.undoneBy === null);
+  }
+
+  note(line: Line): void {
+    const row = this.#rowOf(line, undefined);
+    this.next.set(line.name, {
+      data: full(line.values),
+      ...{ recordId: row?.id ?? null, rev: row?.rev ?? 0 },
+      isOwn: row !== null && this.#isOwn(row, undefined),
+    });
+  }
+
+  line(line: Line, isFresh: boolean): void {
+    const was = this.#w.base.get(line.name);
+    // Of a cell that cannot be read it stays known what it held.
+    const known = { ...was?.data, ...line.values };
+    const row = this.#rowOf(line, was);
+    const put = (entry: Omit<Entry, 'data'>): void => {
+      this.next.set(line.name, { data: full(known), ...entry });
+    };
+    if (row === null) {
+      const isSame = Object.entries(line.values).every(([f, v]) => same(v, was?.data[f]));
+      // It was taken away here, and its line is as it was: it comes back when that changes (rule 5).
+      if (was !== undefined && isSame && !isFresh) return put(was);
+      const made = this.#write(line, { key: line.key, values: full(line.values) });
+      if (made === null) return this.#keep(line, was);
+      this.counts.added++;
+      return put({ recordId: made.id, rev: made.rev, isOwn: true });
+    }
+    const [take, isOwn]: [Values, boolean] = [{}, this.#isOwn(row, was)];
+    let replaced = 0;
+    for (const [field, sheet] of Object.entries(line.values)) {
+      const base = was === undefined || isFresh ? undefined : (was.data[field] ?? null);
+      const what = decide({ base, sheet, here: row.data[field] });
+      if (what === 'leave') continue;
+      take[field] = sheet;
+      if (what === 'replace') replaced++;
+    }
+    if (Object.keys(take).length === 0) return put({ recordId: row.id, rev: row.rev, isOwn });
+    const made = this.#write(line, { recordId: row.id, key: {}, values: take });
+    if (made === null) return this.#keep(line, was);
+    this.counts.changed++;
+    this.counts.replacedHere += replaced;
+    put({ recordId: made.id, rev: made.rev, isOwn });
+  }
+
+  /** The lines that are not there any more. A row that somebody else has written in stays (rule 5). */
+  gone(): void {
+    const taken = new Set([...this.next.values()].map((e) => e.recordId));
+    for (const [name, was] of this.#w.base) {
+      if (this.next.has(name) || was.recordId === null) continue;
+      const row = findRow(this.#t, was.recordId);
+      // Its line can have another name now and be a line of the sheet all the same.
+      if (row === null || row.deletedAt !== null || taken.has(row.id)) continue;
+      if (!this.#isOwn(row, was)) {
+        this.counts.keptHere++;
+        continue;
+      }
+      const { labels, change } = this.#w;
+      this.#writer.remove(this.#t, this.#w.collection, {
+        ...{ recordId: row.id, labels, changeId: change, evidence: [this.#from(null)] },
+      });
+      this.counts.removed++;
+    }
+  }
+
+  /** A line that no row can be made of changes nothing, and is looked at again with the next version. */
+  #keep(line: Line, was: Entry | undefined): void {
+    this.counts.leftOut++;
+    if (was !== undefined) this.next.set(line.name, was);
+  }
+  #from(line: number | null): Evidence {
+    const { tag, now } = this.#w;
+    return {
+      ...{ kind: 'file', ref: line === null ? tag : `${tag}:${line}`, digest: tag, observedAt: now },
+    } as const;
+  }
+  #write(
+    { line }: Line,
+    w: { key: Values; values: Values; recordId?: string },
+  ): { id: string; rev: number } | null {
+    const { collection: c, labels, change } = this.#w;
+    const from = this.#from(line);
+    const guarded = c.schema.protected.filter((f) => f in w.values || f in w.key);
+    try {
+      const all = {
+        ...{ ...w, space: c.space, collection: c.slug, labels, changeId: change },
+        evidence: [from, ...guarded.map((field) => ({ ...from, field }))],
+      };
+      return this.#writer.write(this.#t, all, this.#keys).record;
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.code !== 'invalid_argument') throw e;
+      return null;
+    }
+  }
+}
+
+/** Without what is empty. */
+const full = (values: Values): Values =>
+  Object.fromEntries(Object.entries(values).filter(([, v]) => !isEmpty(v)));

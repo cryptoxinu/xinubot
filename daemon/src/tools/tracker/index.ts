@@ -37,10 +37,13 @@ import {
   type Values,
   textOf,
 } from '../../trackers/types.ts';
+import type { SheetLinks } from '../../sheet-links/follow.ts';
+import { switchedOff } from '../../routes.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+import { follow, unfollow } from './link.ts';
 
 /** The notice after a `fill`, whose Undo takes back all of it. */
 export const FILLED = 'tracker_filled';
@@ -56,6 +59,8 @@ export interface TrackerToolParts extends DefineParts {
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
   keepers: Pick<Keepers, 'ifThere'>;
+  /** Which trackers follow a sheet. Null while that part is off. */
+  links: () => SheetLinks | null;
   clock: Clock;
 }
 
@@ -77,6 +82,7 @@ const WHERE = list(
   20,
 );
 const SORT = list(object({ field: TEXT, dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field']), 5);
+const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
 const inWords = (f: FieldDef): string =>
@@ -100,6 +106,24 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return about === undefined ? {} : { about };
   };
 
+  const followsOf = (r: Reader, space: string, slug: string): JsonObject => {
+    const link = o.links()?.of(r, space, slug) ?? null;
+    return link === null ? {} : { follows: { ...link } };
+  };
+
+  function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): ToolResult {
+    const slug = textOf(a['collection']);
+    const links = o.links();
+    if (links === null) throw switchedOff('sheet-links');
+    const { labels } = o.labels().read(ctx.threadId);
+    return ctx.commit((t) =>
+      answer(
+        t.savepoint(() => (op === 'link' ? follow : unfollow)(t, links, slug, ctx)),
+        unionLabels(ofSpace(ctx, slug), labels),
+      ),
+    );
+  }
+
   function listAll(ctx: ToolContext): ToolResult {
     return read((r) => {
       const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
@@ -115,6 +139,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
             ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
             ...aboutOf(c.slug),
+            ...followsOf(r, ctx.space, c.slug),
           })),
           // One of these begins with its first row.
           ready: templates.map((x) => ({
@@ -312,7 +337,17 @@ export function trackerTool(o: TrackerToolParts): Tool {
           );
         }
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
-        const notice = isDone ? tell(t, c, { text, changeId, ctx }) : null;
+        // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
+        const place =
+          kept === undefined && known.labels.ownFiles === true && 'place' in got ? got.place : null;
+        const links = place == null || c.schema.writers.length === 0 ? null : o.links();
+        const canFollow = links !== null && links.of(t, c.space, c.slug) === null;
+        const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
+        if (canFollow && place != null)
+          links.remember(t, {
+            ...{ space: c.space, collection: c.slug, place, asked: table, found: got.table.id, tag },
+            ...{ columns: columnsOf(c, got.table, columns), change: isDone ? (notice ?? changeId) : null },
+          });
         const { written, changed, unchanged, leftOut, emptied } = done;
         return answer(
           {
@@ -340,10 +375,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
   function tell(
     t: Tx,
     c: Collection,
-    w: { text: string; changeId: string; ctx: ToolContext },
+    w: { text: string; changeId: string; ctx: ToolContext; canFollow: boolean },
   ): string | null {
     const card = putNotice(t, {
-      ...{ code: FILLED, text: w.text, actions: ['undo', 'ack'] },
+      ...{ code: FILLED, text: w.text },
+      actions: w.canFollow ? ['undo', 'follow', 'ack'] : ['undo', 'ack'],
       labels: { ...NONE, spaces: [c.space], private: c.schema.private },
       ...{ threadId: w.ctx.threadId, runId: w.ctx.runId },
     });
@@ -430,6 +466,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ),
         ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: FILL_MS },
       },
+      // After a fill from a sheet of the owner: the tracker stays as that sheet is, until they end it.
+      link: { schema: object({ collection: COLLECTION }, ['collection']), ...LINKS },
+      unlink: { schema: object({ collection: COLLECTION }, ['collection']), ...LINKS },
     },
     notYet: {
       private_chat: {
@@ -452,6 +491,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
           return defineOne(a, ctx);
         case 'fill':
           return fill(a, ctx);
+        case 'link':
+        case 'unlink':
+          return linkOrNot(op, a, ctx);
         default:
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
@@ -485,6 +527,7 @@ const SUMMARY: Readonly<Record<string, string>> = {
   ...{ list: 'Looking which trackers there are', query: 'Looking at a tracker' },
   ...{ upsert: 'Writing into a tracker', remove: 'Taking a row out of a tracker' },
   ...{ define: 'Setting up a tracker', fill: 'Filling a tracker from a list' },
+  ...{ link: 'Keeping a tracker in step with a sheet', unlink: 'Ending that a tracker follows a sheet' },
 };
 
 const named = (slug: string): string => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
@@ -496,6 +539,17 @@ const plainList = (
 ): { list: List; unmapped: string[] } => {
   const { fields, unmapped } = mapped(c, table.columns, columns);
   return { list: listOf(c, table, fields), unmapped };
+};
+/** Which column of a file went into which field. */
+const columnsOf = (
+  c: Collection,
+  table: WholeTable,
+  given: Readonly<Record<string, string>>,
+): Record<string, string> => {
+  const { fields } = mapped(c, table.columns, given);
+  return Object.fromEntries(
+    table.columns.flatMap((x, i) => (fields[i] == null ? [] : [[x, fields[i].name]])),
+  );
 };
 /** The one line of rule 43. `from`: the file, or what the part that keeps this tracker says of it. */
 function wordsOf(c: Collection, d: Filled, from: string, isKept: boolean): string {

@@ -623,6 +623,24 @@
       "lane": "L24"
     },
     {
+      "rowId": "trackers.link",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "link",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L94"
+    },
+    {
+      "rowId": "trackers.unlink",
+      "kind": "operation",
+      "tool": "tracker",
+      "operation": "unlink",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L94"
+    },
+    {
       "rowId": "house.find",
       "kind": "operation",
       "tool": "house",

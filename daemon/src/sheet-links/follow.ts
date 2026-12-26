@@ -1,0 +1,420 @@
+import type { Labels, NoticeAction } from '@xinu/proto';
+import type { FolderPlace, Looked } from '../documents/files.ts';
+import type { WholeTable } from '../documents/query/whole.ts';
+import type { Workbooks } from '../documents/reader.ts';
+import { parsePlace } from '../documents/refs.ts';
+import type { TableRef } from '../documents/types.ts';
+import { noticeThread, putNotice } from '../engine/health.ts';
+import { isClosedSpace } from '../engine/registry.ts';
+import { type Reader, isPaused } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { MOST_ROWS } from '../trackers/fill.ts';
+import { findCollection } from '../trackers/rows.ts';
+import type { SheetWriter } from '../trackers/sheet.ts';
+import type { Collection } from '../trackers/types.ts';
+import { putBack } from './base.ts';
+import {
+  type Counts,
+  type LastStep,
+  type Link,
+  type TableAt,
+  type Why,
+  dropLink,
+  fileOf,
+  linkOf,
+  linksIn,
+  nameOf,
+  putLink,
+} from './link.ts';
+import { type Stepped, step } from './step.ts';
+
+/** The notice that a tracker follows a sheet now, with an Undo of that. */
+export const FOLLOWS = 'sheet_follows';
+/** The notice after a step that replaced something, or that the owner asked for, with an Undo of the step. */
+export const STEPPED = 'sheet_step';
+/** The card of a sheet that is not followed for now, with what the owner can do. */
+export const HELD = 'sheet_held';
+
+/** A file that was written so shortly ago may be in the middle of it. */
+const SETTLES_MS = 5_000;
+/** The first looks at a file that is not there, or that is being written, say nothing. */
+const LOOKS = 2;
+const MOST_FILLS = 50;
+
+/** What a list out of a file leaves behind for a link. */
+export interface FilledFrom {
+  space: string;
+  collection: string;
+  place: FolderPlace;
+  /** The table as it was asked for, and as it was found. */
+  asked: TableRef | undefined;
+  found: string;
+  columns: Record<string, string>;
+  /** Null when it changed nothing. */
+  change: string | null;
+  tag: string;
+}
+export interface SheetLinks {
+  /** After a list came in from a file in a folder of the owner. True: the tracker can be made to follow it. */
+  remember(t: Tx, w: FilledFrom): boolean;
+  /** The owner has asked for it. Throws `invalid_argument` when no list came in from such a file. */
+  follow(t: Tx, w: { space: string; collection: string; threadId?: string; by: string }): { says: string };
+  /** The same from the button under a `fill`. */
+  followFill(t: Tx, cardId: string, deviceId: string): void;
+  /** The rows stay as they are. False: it followed nothing. */
+  stop(t: Tx, w: { space: string; collection: string }): boolean;
+  /** What a bot is told of it. Null: the tracker follows nothing. */
+  of(
+    r: Reader,
+    space: string,
+    collection: string,
+  ): { file: string; state: 'on' | 'held'; why?: string } | null;
+}
+
+export interface FollowerParts {
+  store: () => Store;
+  clock: Clock;
+  workbooks: () => Pick<Workbooks, 'look' | 'rowsAt'>;
+  writer: () => SheetWriter;
+  log: (error: unknown, at: { collection: string }) => void;
+}
+
+const WHY: Readonly<Record<Why, string>> = {
+  gone: 'the file is not there any more, or its folder is closed',
+  unreadable: 'the file cannot be read',
+  outside: 'the file is one from outside now, as from a mail or the web',
+  shape: 'the sheet is another one now',
+  undone: 'its last step was undone',
+};
+const sentence = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+const some = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** Where the table of a fill is found again when lines were added to it. */
+function tableAt(asked: TableRef | undefined, found: string): TableAt {
+  if (typeof asked === 'object') {
+    // The owner's range goes on as far as the sheet does.
+    const range = asked.range.replaceAll('$', '').replace(/^([A-Za-z]+\d+:[A-Za-z]+)\d+$/, '$11048576');
+    return { ref: { ...asked, range } };
+  }
+  const place = parsePlace(found);
+  return place === null ? { ref: found } : { sheet: place.sheet };
+}
+
+/** Keeps trackers in step with the sheets that the owner told them to follow (L94). No model is asked for any of it. */
+export class Follower implements SheetLinks {
+  readonly #p: FollowerParts;
+  /** How often a file was missing, or being written, one look after the other. */
+  readonly #odd = new Map<string, number>();
+  constructor(p: FollowerParts) {
+    this.#p = p;
+  }
+
+  remember(t: Tx, w: FilledFrom): boolean {
+    const at = { space: w.space, collection: w.collection };
+    const there = linkOf(t, at.space, at.collection);
+    // It follows a sheet already. What a list out of any file wrote is a change of the tracker like others.
+    if (there !== null && (there.state === 'on' || there.state === 'held')) return false;
+    const isSame =
+      there !== null && there.file.folderId === w.place.folderId && there.file.relPath === w.place.relPath;
+    const fills = [...(isSame ? there.fills : []), ...(w.change === null ? [] : [w.change])];
+    dropLink(t, at);
+    this.#put(t, {
+      ...{ ...at, state: 'known', why: null, next: 'first', file: w.place, columns: w.columns, tag: w.tag },
+      ...{ table: tableAt(w.asked, w.found), fills: fills.slice(-MOST_FILLS), seen: null, last: null },
+      ...{ threadId: null, cardId: null, askedBy: null },
+    });
+    return true;
+  }
+
+  follow(t: Tx, w: { space: string; collection: string; threadId?: string; by: string }): { says: string } {
+    const link = linkOf(t, w.space, w.collection);
+    if (link === null || link.state === 'ended')
+      throw new XinuError(
+        'invalid_argument',
+        'no list came into this tracker from a file that can be followed. Fill it first from the sheet, which has to be a file of the owner in a folder that they opened. One from a mail, the web or Downloads, and one that was sent here, cannot be followed: ask them to put it into such a folder',
+        { field: 'source' },
+      );
+    const says = `${nameOf(w.collection)} now follows ${fileOf(link)}. The sheet wins.`;
+    if (link.state !== 'known') return { says };
+    const threadId = w.threadId ?? null;
+    const card = { code: FOLLOWS, text: says, actions: ['undo', 'ack'] as NoticeAction[] };
+    const cardId = this.#tell(t, { ...link, threadId }, card);
+    const asked = { threadId, cardId, askedBy: w.by };
+    this.#put(t, { ...link, ...asked, state: 'on', next: 'first', seen: null });
+    return { says };
+  }
+
+  followFill(t: Tx, cardId: string, deviceId: string): void {
+    const link = linksIn(t, 'known', 'on', 'held').find((l) => l.fills.includes(cardId));
+    if (link === undefined)
+      throw new XinuError('conflict', 'another list came into this tracker since', {
+        reason: 'changed_since',
+      });
+    const thread = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId])?.['thread_id'];
+    this.follow(t, {
+      space: link.space,
+      collection: link.collection,
+      by: deviceId,
+      ...(typeof thread === 'string' ? { threadId: thread } : {}),
+    });
+  }
+
+  stop(t: Tx, { space, collection }: { space: string; collection: string }): boolean {
+    const link = linkOf(t, space, collection);
+    if (link === null || link.state === 'known' || link.state === 'ended') return false;
+    this.#settle(t, link);
+    t.prepare('DELETE FROM sheet_base WHERE space = ? AND collection = ?').run([space, collection]);
+    // It is known where the list was from, so that saying it again is enough.
+    this.#put(t, { ...link, state: 'known', why: null, next: 'first', cardId: null, last: null, tag: '' });
+    return true;
+  }
+
+  of(r: Reader, space: string, collection: string): ReturnType<SheetLinks['of']> {
+    const link = linkOf(r, space, collection);
+    if (link === null || (link.state !== 'on' && link.state !== 'held')) return null;
+    return {
+      ...{ file: fileOf(link), state: link.state },
+      ...(link.why === null ? {} : { why: WHY[link.why] }),
+    };
+  }
+
+  /** The buttons of the card of a sheet that is not followed for now. */
+  answered(t: Tx, cardId: string, action: NoticeAction): void {
+    const link = linksIn(t, 'held').find((l) => l.cardId === cardId);
+    if (link === undefined)
+      throw new XinuError('conflict', 'this was settled already', { reason: 'changed_since' });
+    // The one who answers settles the card.
+    const free = { ...link, cardId: null };
+    if (action === 'unfollow') {
+      this.#put(t, free);
+      this.stop(t, link);
+    } else if (action === 'use_now')
+      this.#put(t, { ...free, state: 'on', why: null, next: 'fresh', seen: null });
+    else throw new XinuError('unsupported', 'this notice has no such button');
+  }
+  /** The Undo of a link that was made. */
+  undoFollow(t: Tx, cardId: string): void {
+    const link = linksIn(t, 'on', 'held').find((l) => l.cardId === cardId);
+    if (link === undefined)
+      throw new XinuError('conflict', 'it follows no sheet any more', { reason: 'nothing_to_undo' });
+    this.#put(t, { ...link, cardId: null });
+    this.stop(t, link);
+  }
+
+  /** A change of rows was taken back as a whole (rule 8). */
+  undone(t: Tx, change: string): void {
+    for (const link of linksIn(t, 'known', 'on', 'held')) {
+      if (link.fills.includes(change)) {
+        // The list itself is gone, so nothing is left to be kept in step.
+        this.#settle(t, link);
+        dropLink(t, link);
+      } else if (link.last?.change === change) {
+        putBack(t, link, change);
+        this.#settle(t, link);
+        this.#put(t, { ...link, state: 'held', why: 'undone', last: null, cardId: null });
+      }
+    }
+  }
+
+  /** What a device that was never the owner's had begun, by its hand or through its runs. */
+  takeBack(t: Tx, theirs: readonly string[]): string[] {
+    const links = linksIn(t, 'on', 'held').filter((l) => l.askedBy !== null && theirs.includes(l.askedBy));
+    for (const link of links) this.stop(t, link);
+    return links.map((l) => `${nameOf(l.collection)} had been told to follow a file. It does not any more.`);
+  }
+
+  /** Links that a purge has emptied: the owner is told once, as the sheet would have brought back what they deleted. */
+  tellEnded(t: Tx): void {
+    for (const link of linksIn(t, 'ended')) {
+      dropLink(t, link);
+      if (link.why === null) continue;
+      this.#settle(t, link);
+      this.#tell(t, link, {
+        code: HELD,
+        text: `${nameOf(link.collection)} does not follow its sheet any more: something that came from it was deleted for good, and the sheet would bring it back.`,
+        actions: ['ack'],
+      });
+    }
+  }
+
+  /**
+   * Looks at each file that is followed, and reads one only when it is another one than before. It ends at once when nothing
+   * is followed.
+   */
+  async look(signal: AbortSignal): Promise<void> {
+    const links = this.#p.store().readTx((r) => (isPaused(r) ? [] : linksIn(r, 'on', 'held')));
+    for (const link of links) {
+      if (signal.aborted) return;
+      if (isClosedSpace(link.space)) continue;
+      try {
+        await this.#one(link, signal);
+      } catch (e) {
+        if (signal.aborted) return;
+        this.#p.log(e, { collection: link.collection });
+      }
+    }
+  }
+
+  async #one(link: Link, signal: AbortSignal): Promise<void> {
+    const { space, collection, file } = link;
+    const name = `${space}/${collection}`;
+    const found: Looked = this.#p.workbooks().look(space, file);
+    // Its disk is not in the Mac. It goes on when that is back.
+    if (found === 'away') return;
+    if (found === 'gone' || found === 'closed') {
+      // Many apps save a file by putting another one in its place, so it can be missing for a moment.
+      const isSaid = link.state === 'held' && link.why === 'gone';
+      if (!isSaid && this.#isOften(`gone:${name}`)) this.#hold(link, { why: 'gone', seen: null });
+      return;
+    }
+    this.#odd.delete(`gone:${name}`);
+    const seen = `${found.size}:${found.writtenAt}`;
+    if (seen === link.seen) return;
+    const age = this.#p.clock.now() - found.writtenAt;
+    if (age >= 0 && age < SETTLES_MS) return;
+
+    const ask = {
+      most: MOST_ROWS,
+      ...('ref' in link.table
+        ? { table: link.table.ref }
+        : { like: { sheet: link.table.sheet, columns: Object.keys(link.columns) } }),
+    };
+    const got = await this.#p.workbooks().rowsAt(file, ask, { space, signal });
+    if (got === null) return;
+    if ('fault' in got) {
+      if (got.fault.code !== 'conflict')
+        return this.#hold(link, { why: 'unreadable', seen, says: got.fault.message });
+      // It is being written. After the second time it is left until its next change (rule 2).
+      if (this.#isOften(`busy:${name}`)) this.#store(link, (t, now) => this.#put(t, { ...now, seen }));
+      return;
+    }
+    this.#odd.delete(`busy:${name}`);
+    if (got.known.labels.ownFiles !== true) return this.#hold(link, { why: 'outside', seen });
+    this.#store(link, (t, now) =>
+      this.#apply(t, now, { seen, tag: got.tag, table: got.table, labels: got.known.labels }),
+    );
+  }
+  #isOften(name: string): boolean {
+    const n = (this.#odd.get(name) ?? 0) + 1;
+    this.#odd.set(name, n);
+    return n >= LOOKS;
+  }
+
+  /** In a transaction, with the link as it is by then: nothing when it was ended or changed while the file was read. */
+  #store(link: Link, fn: (t: Tx, now: Link) => void): void {
+    this.#p.store().tx((t) => {
+      const now = linkOf(t, link.space, link.collection);
+      if (now !== null && JSON.stringify(now) === JSON.stringify(link)) fn(t, now);
+    });
+  }
+
+  #apply(t: Tx, link: Link, w: { seen: string; tag: string; table: WholeTable; labels: Labels }): void {
+    const c = findCollection(t, link.space, link.collection);
+    // The tracker itself is gone, with its file.
+    if (c === null) return dropLink(t, link);
+    if (link.next === 'step' && w.tag === link.tag) {
+      // The bytes are those of before. What was wrong with them is wrong still; a file that was away is back.
+      const isBack = link.state === 'held' && (link.why === 'gone' || link.why === 'unreadable');
+      this.#put(t, isBack ? { ...this.#on(t, link), seen: w.seen } : { ...link, seen: w.seen });
+      return;
+    }
+    const writer = this.#p.writer();
+    const change = writer.newChange();
+    const done = t.savepoint(() =>
+      step(t, writer, { ...{ collection: c, link, change }, ...w, now: this.#p.clock.now() }),
+    );
+    if ('shape' in done) {
+      this.#holdIn(t, link, { why: 'shape', seen: w.seen, tag: w.tag, says: done.detail });
+      return;
+    }
+    const isWritten = done.added + done.changed + done.removed > 0;
+    const id = isWritten ? this.#say(t, c, link, done, change) : change;
+    if (id !== change) this.#rename(t, link, change, id);
+    const { columns, ...counts } = done;
+    const last: LastStep | null = isWritten ? { ...counts, at: this.#p.clock.now(), change: id } : null;
+    this.#put(t, { ...this.#on(t, link), columns, last, next: 'step', seen: w.seen, tag: w.tag });
+  }
+  /** The link as it goes on: a card that said why it did not is settled. */
+  #on(t: Tx, link: Link): Link {
+    if (link.state !== 'held') return link;
+    this.#settle(t, link);
+    return { ...link, state: 'on', why: null, cardId: null };
+  }
+
+  /** Rule 9: a step speaks only when it replaced what somebody changed here, or when the owner asked for it. */
+  #say(t: Tx, c: Collection, link: Link, done: Stepped, change: string): string {
+    const isAsked = link.next === 'fresh';
+    if (!isAsked && done.replacedHere === 0) return change;
+    const text = isAsked
+      ? `${nameOf(c.slug)} is as ${fileOf(link)} has it now: ${inWords(done)}.`
+      : `${done.replacedHere === 1 ? '1 change' : `${done.replacedHere} changes`} made in ${nameOf(c.slug)} ${done.replacedHere === 1 ? 'was' : 'were'} replaced by ${fileOf(link)}.`;
+    return this.#tell(t, link, { code: STEPPED, text, actions: ['undo', 'ack'] }) ?? change;
+  }
+  #rename(t: Tx, { space, collection }: Link, from: string, to: string): void {
+    this.#p.writer().rename(t, from, to);
+    t.prepare('UPDATE sheet_base SET change_id = ? WHERE space = ? AND collection = ? AND change_id = ?').run(
+      [...[to, space, collection, from]],
+    );
+  }
+
+  #hold(link: Link, w: { why: Why; seen: string | null; says?: string }): void {
+    this.#store(link, (t, now) => this.#holdIn(t, now, w));
+  }
+  #holdIn(t: Tx, link: Link, w: { why: Why; seen: string | null; tag?: string; says?: string }): void {
+    const { why: reason, seen, tag = link.tag } = w;
+    // A sheet that cannot be taken as it stands is asked about again, and its next version is an ordinary one.
+    const next = reason === 'shape' && link.next === 'fresh' ? 'step' : link.next;
+    const held: Link = { ...link, state: 'held', why: reason, next, seen, tag };
+    // It said so already, and the owner has yet to answer.
+    if (link.state === 'held' && link.why === w.why) return this.#put(t, held);
+    this.#settle(t, link);
+    const why = w.says === undefined ? WHY[w.why] : `${WHY[w.why]}: ${w.says.replace(/\.$/, '')}`;
+    const cardId = this.#tell(t, link, {
+      code: HELD,
+      text: `${nameOf(link.collection)} does not follow ${fileOf(link)} for now. ${sentence(why)}. Nothing was changed.`,
+      actions: w.why === 'shape' ? ['use_now', 'unfollow'] : ['unfollow', 'ack'],
+    });
+    this.#put(t, { ...held, cardId });
+  }
+
+  /** The open card about this link is not true any more. */
+  #settle(t: Tx, { cardId }: Link): void {
+    if (cardId === null) return;
+    const open = t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([cardId]);
+    if (open !== undefined) t.updateCard(cardId, { state: 'resolved', resolvedBy: null });
+  }
+  #tell(
+    t: Tx,
+    { space, threadId }: Pick<Link, 'space' | 'threadId'>,
+    w: { code: string; text: string; actions: NoticeAction[] },
+  ): string | null {
+    const isThere =
+      threadId !== null &&
+      t
+        .prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL AND private_to IS NULL')
+        .get([threadId]) !== undefined;
+    const at = isThere ? threadId : noticeThread(t, [space]);
+    if (at === null) return null;
+    // The name of a file of the owner stands in it.
+    const labels = { ...NONE, spaces: [space], private: true };
+    return putNotice(t, { code: w.code, text: w.text, actions: w.actions, labels, threadId: at });
+  }
+  #put(t: Tx, link: Link): void {
+    putLink(t, link, this.#p.clock.now());
+  }
+}
+
+/** What a step did, for the owner. */
+function inWords(d: Counts): string {
+  const all = [
+    ...(d.added === 0 ? [] : [`${d.added} new`]),
+    ...(d.changed === 0 ? [] : [`${d.changed} changed`]),
+    ...(d.removed === 0 ? [] : [`${d.removed} removed`]),
+    ...(d.keptHere === 0 ? [] : [`${some(d.keptHere, 'row', 'rows')} kept that others wrote in`]),
+    ...(d.leftOut === 0 ? [] : [`${some(d.leftOut, 'line', 'lines')} left out`]),
+  ];
+  return all.length === 0 ? 'nothing was different' : all.join(', ');
+}
