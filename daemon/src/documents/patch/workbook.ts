@@ -44,6 +44,8 @@ export interface Patched {
   /** Cells that a signature or its day has filled, with what is left of them, and one line for each signature. */
   emptied: OneCell[];
   takenOut: string[];
+  /** Something in it may be a signature, and nobody can tell. */
+  isUnsure: boolean;
 }
 
 /** What the workbook says of its sheets, names and tables. */
@@ -308,12 +310,12 @@ export function patchWorkbook(
     next.set(part, made.bytes);
   }
   const made = replaceParts(parts.zip, next, unsigned.parts);
-  const { notes, takenOut } = unsigned.done(
+  const { notes, takenOut, isUnsure } = unsigned.done(
     made,
     cells.some((c) => mayName(c.value)),
   );
   return {
-    ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut },
+    ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut, isUnsure },
     notUpdated,
     sends: [...found]
       .sort((a, b) => a.sheet - b.sheet || a.row - b.row || a.column - b.column)

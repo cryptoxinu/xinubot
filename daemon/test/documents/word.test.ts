@@ -22,6 +22,7 @@ test('doc.read: in a table with joined cells each number stands under its own co
       row(cell('', '<w:vMerge/>') + cell('71') + cell('81')),
       row(cell('90'), '<w:gridBefore w:val="2"/>'),
       row(cell('Old', '<w:hMerge w:val="restart"/>') + cell('', '<w:hMerge/>') + cell('9')),
+      row(cell('Tax') + cell('72') + cell('82'), '<w:gridBefore w:val="0"/>'),
     ].join('')}</w:tbl>`,
   );
   assert.deepEqual(r.lines, [
@@ -31,6 +32,7 @@ test('doc.read: in a table with joined cells each number stands under its own co
     '[t1r4] | ↑ | 71 | 81 |',
     '[t1r5] |  |  | 90 |',
     '[t1r6] | Old | ← | 9 |',
+    '[t1r7] | Tax | 72 | 82 |',
   ]);
   assert.match(r.notes, /3 places in tables belong to a joined cell/);
   assert.equal(r.exact, true);

@@ -54,6 +54,16 @@ test('access.documents: a kept change of a document needs no yes with full acces
     });
 });
 
+test('access.documents: a new document that Undo could not take back asks with full access', async (t) => {
+  const x = await withAccess(t);
+  const { kept } = x.p.port('fileParts');
+  t.mock.method(kept, 'hasRoomFor', () => false);
+  const c = await alone(x, (w) => create(x, w, 'tea.xlsx'));
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  assert.deepEqual(rules(x, c), ['full_access.asks.not_kept']);
+  assert.deepEqual(x.names(), []);
+});
+
 test('access.documents: after text from outside only a plain document goes on', async (t) => {
   const x = await withAccess(t);
   mkdirSync(x.path('rules'));

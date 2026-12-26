@@ -220,7 +220,18 @@ test('restore.files_unread: a file that cannot be read just now is no damaged on
   const mac = newMac(t, { disk: lab.to.root, key: lab.key, set });
   await assert.rejects(step3(mac), (e: unknown) => reasonOf(e) === 'files_unread');
   assert.deepEqual([mac.files.journal()?.step, mac.files.journal()?.error], ['begun', 'files_unread']);
-  assert.deepEqual(new Set(lostIn(mac).map((l) => l.sha256)), new Set([first, second]));
+  const lost = lostIn(mac);
+  assert.deepEqual(new Set(lost.map((l) => l.sha256)), new Set([first, second]));
+  // Xinu Host reads the same text in its own tests (`RestoreFlowTests`), and tells the two apart by it.
+  const shared = JSON.parse(
+    readFileSync(new URL('../helper/lost-files.json', import.meta.url), 'utf8'),
+  ) as Whereabouts[];
+  const shape = (l?: Whereabouts): unknown => [l?.kind, l?.unread, Object.keys(l ?? {})];
+  for (const [sha256, i] of [
+    [first, 0],
+    [second, 1],
+  ] as const)
+    assert.deepEqual(shape(lost.find((l) => l.sha256 === sha256)), shape(shared[i]));
   // What is damaged is asked about only once the rest is there.
   chmodSync(mill, 0o600);
   await assert.rejects(step3(mac), filesLost);

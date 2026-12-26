@@ -5,6 +5,7 @@ import { DocFault } from '../../src/documents/limits.ts';
 import { Package } from '../../src/documents/package.ts';
 import { ask, describe as mapOf, openBook, readFile, refuses } from './support/books.ts';
 import { keepToLookAt, madeFile } from './support/made.ts';
+import { printed } from './support/viewer.ts';
 
 const n = (v: string): { n: string } => ({ n: v });
 const costs: NewSheet = {
@@ -160,6 +161,29 @@ describe('create.offline', () => {
     const long = `# Minutes\n\n${'A sentence that is said again and again until the page is full. '.repeat(120)}\n\n| A | B | C | D |\n|---|---|---|---|\n${`| ${'word '.repeat(12)} | 1 | 2 | a longer remark on this |\n`.repeat(40)}`;
     keepToLookAt('long.pdf', await madeFile({ kind: 'pdf', markdown: long }));
     keepToLookAt('long.docx', await madeFile({ kind: 'docx', markdown: long }));
+  });
+
+  it('code in a PDF keeps its indentation, and no line of it is lost', async () => {
+    const markdown = '```\nif ok:\n    print(1)\n        deeper()\n```';
+    const all = await printed(await madeFile({ kind: 'pdf', markdown }));
+    const [outer = 0, inner = 0, deeper = 0] = ['if ok:', 'print(1)', 'deeper()'].map(
+      (text) => all.find((p) => p.text === text)?.x ?? assert.fail(text),
+    );
+    assert.ok(inner > outer + 6, `${inner} lies to the right of ${outer}`);
+    assert.ok(Math.abs(deeper - inner - (inner - outer)) < 0.5, 'and twice as far where it says so');
+  });
+
+  it('a row nearly as tall as the page stays on the paper, also below a tall header', async () => {
+    const lines = (letter: string, n: number): string => Array.from({ length: n }, () => letter).join('<br>');
+    const markdown = `| ${lines('H', 12)} |\n|---|\n| ${lines('A', 51)} |`;
+    const all = await printed(await madeFile({ kind: 'pdf', markdown }));
+    const rows = all.filter((p) => p.text === 'A');
+    assert.equal(rows.length, 51);
+    assert.ok(Math.min(...rows.map((p) => p.y)) > 60, 'above the number of the page');
+    // A header that has room beside its row is said again on each page.
+    const more = `| Name |\n|---|\n${`| ${lines('A', 20)} |\n`.repeat(5)}`;
+    const again = await printed(await madeFile({ kind: 'pdf', markdown: more }));
+    assert.equal(again.filter((p) => p.text === 'Name').length, Math.max(...again.map((p) => p.page)));
   });
 
   it('a deck, and a slide with more than fits is refused', async () => {

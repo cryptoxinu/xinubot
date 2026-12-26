@@ -294,7 +294,7 @@ public struct ContinuityRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// A ClientEntry with its ledger line n; seqs as in purge.applied.
+/// A ClientEntry with its ledger line n; seqs and reworded as in purge.applied.
 public struct MissedEntry: Codable, Sendable, Equatable {
   public var kind: Kind
   public var id: String
@@ -302,14 +302,16 @@ public struct MissedEntry: Codable, Sendable, Equatable {
   public var proof: Proof
   public var n: Int
   public var seqs: [Int]?
+  public var reworded: [String]?
 
-  public init(kind: Kind, id: String, refs: [String], proof: Proof, n: Int, seqs: [Int]? = nil) {
+  public init(kind: Kind, id: String, refs: [String], proof: Proof, n: Int, seqs: [Int]? = nil, reworded: [String]? = nil) {
     self.kind = kind
     self.id = id
     self.refs = refs
     self.proof = proof
     self.n = n
     self.seqs = seqs
+    self.reworded = reworded
   }
 
   public enum Kind: OpenEnum {
@@ -998,6 +1000,125 @@ public struct AuditHead: Codable, Sendable, Equatable {
   public init(n: Int, hash: String) {
     self.n = n
     self.hash = hash
+  }
+}
+
+/// kind: that of the account; provider is a model, whose key is entered.
+public struct WaitingSignIn: Codable, Sendable, Equatable {
+  public var id: AccountId
+  public var kind: String
+  public var name: String
+  public var line: String
+
+  public init(id: AccountId, kind: String, name: String, line: String) {
+    self.id = id
+    self.kind = kind
+    self.name = name
+    self.line = line
+  }
+}
+
+/// Held by the restore. alsoStopped: it was switched off, or something else holds it too.
+public struct WaitingAutomation: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var alsoStopped: Bool
+
+  public init(bot: Slug, slug: Slug, alsoStopped: Bool) {
+    self.bot = bot
+    self.slug = slug
+    self.alsoStopped = alsoStopped
+  }
+}
+
+public struct WaitingSetting: Codable, Sendable, Equatable {
+  public var id: String
+  public var kind: String
+  public var key: String
+  public var value: JSONValue
+
+  public init(id: String, kind: String, key: String, value: JSONValue) {
+    self.id = id
+    self.kind = kind
+    self.key = key
+    self.value = value
+  }
+}
+
+/// The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time.
+public struct RestoreView: Codable, Sendable, Equatable {
+  public var id: Int
+  public var kind: Kind
+  public var setAt: Millis
+  public var restoredAt: Millis
+  public var auditN: Int
+  public var seen: Bool
+  public var paused: Bool
+  public var unconfirmed: Int
+  public var lost: Int
+  public var signIn: [WaitingSignIn]
+  public var grants: [GrantBody]
+  public var automations: [WaitingAutomation]
+  public var settings: [WaitingSetting]
+
+  public init(id: Int, kind: Kind, setAt: Millis, restoredAt: Millis, auditN: Int, seen: Bool, paused: Bool, unconfirmed: Int, lost: Int, signIn: [WaitingSignIn], grants: [GrantBody], automations: [WaitingAutomation], settings: [WaitingSetting]) {
+    self.id = id
+    self.kind = kind
+    self.setAt = setAt
+    self.restoredAt = restoredAt
+    self.auditN = auditN
+    self.seen = seen
+    self.paused = paused
+    self.unconfirmed = unconfirmed
+    self.lost = lost
+    self.signIn = signIn
+    self.grants = grants
+    self.automations = automations
+    self.settings = settings
+  }
+
+  public enum Kind: OpenEnum {
+    case restore
+    case rollback
+    case unknown(String)
+
+    public static let known: [Self] = [.restore, .rollback]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "restore": self = .restore
+      case "rollback": self = .rollback
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .restore: "restore"
+      case .rollback: "rollback"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Without restore: this Mac never came back from a backup.
+public struct RestoreAnswer: Codable, Sendable, Equatable {
+  public var restore: RestoreView?
+
+  public init(restore: RestoreView? = nil) {
+    self.restore = restore
+  }
+}
+
+/// restore: the id of the one that was read. Another one that came after it stays unread.
+public struct RestoreSeenRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var restore: Int
+
+  public init(clientOpId: ClientOpId, restore: Int) {
+    self.clientOpId = clientOpId
+    self.restore = restore
   }
 }
 
@@ -4703,6 +4824,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),
     Route(method: "POST", path: "/link/more", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
+    Route(method: "GET", path: "/restore", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/restore/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),

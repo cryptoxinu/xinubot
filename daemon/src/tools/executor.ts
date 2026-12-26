@@ -159,9 +159,18 @@ export class Executor implements ToolExecutor {
       const before = halted();
       if (before !== null) return this.#settle(at, null, before);
       // The call before this one may have put a part of it into the vault.
+      const given = at.args;
       at.args = this.#p
         .redactor()
-        .withoutWithheld(at.args, { thread: ctx.run.threadId, inMemory: true }, 'args');
+        .withoutWithheld(given, { thread: ctx.run.threadId, inMemory: true }, 'args');
+      // Where the tool takes a number there is a word now, with which it cannot work.
+      const fault = at.args === given ? null : argsFault(ready.op.schema, at.args);
+      if (fault !== null)
+        return this.#settle(
+          at,
+          ready.op,
+          refused('invalid_argument', `a part of it is in the vault: ${fault}`),
+        );
       const judged = await this.#judge(at, ready);
       if (!('decision' in judged)) return this.#settle(at, ready.op, judged);
 

@@ -1396,11 +1396,13 @@ export interface ProposalChanged {
   proposal: ProposalRecord;
 }
 
+/** refs are gone as a whole. reworded are the ids of threads, cards and views that stay and lost some of their words: a device drops its copy of such a view, and the notices of all of them. */
 export interface PurgeApplied {
   n: number;
   tombstoneId: TombstoneId;
   refs: string[];
   seqs: number[];
+  reworded?: string[];
   proof?: Proof;
 }
 
@@ -2052,7 +2054,7 @@ export interface ContinuityRequest {
   secret: Base64Url32;
 }
 
-/** A ClientEntry with its ledger line n; seqs as in purge.applied. */
+/** A ClientEntry with its ledger line n; seqs and reworded as in purge.applied. */
 export interface MissedEntry {
   kind: "purge" | "device" | "key" | "unknown";
   id: string;
@@ -2060,6 +2062,7 @@ export interface MissedEntry {
   proof: Proof;
   n: number;
   seqs?: number[];
+  reworded?: string[];
 }
 
 export interface SnapshotQuery {
@@ -2348,6 +2351,56 @@ export interface AuditPage {
 export interface AuditHead {
   n: number;
   hash: string;
+}
+
+/** kind: that of the account; provider is a model, whose key is entered. */
+export interface WaitingSignIn {
+  id: AccountId;
+  kind: string;
+  name: string;
+  line: string;
+}
+
+/** Held by the restore. alsoStopped: it was switched off, or something else holds it too. */
+export interface WaitingAutomation {
+  bot: Slug;
+  slug: Slug;
+  alsoStopped: boolean;
+}
+
+export interface WaitingSetting {
+  id: string;
+  kind: string;
+  key: string;
+  value: Json;
+}
+
+/** The restore that is still to be read, or else the newest. id: its epoch. kind: rollback is the way back of an update, which asks for nothing. seen: nothing is to be read. auditN: the last audit entry that came back; what a device saw above it is gone. setAt and auditN are those of the first restore in a row that nobody had read. unconfirmed: actions that may have gone out though nobody can say so. lost: files that did not come back. paused: nothing goes on yet; a device that paired since then hears it only here. The lists are drawn from the tables each time. */
+export interface RestoreView {
+  id: number;
+  kind: "restore" | "rollback" | "unknown";
+  setAt: Millis;
+  restoredAt: Millis;
+  auditN: number;
+  seen: boolean;
+  paused: boolean;
+  unconfirmed: number;
+  lost: number;
+  signIn: WaitingSignIn[];
+  grants: GrantBody[];
+  automations: WaitingAutomation[];
+  settings: WaitingSetting[];
+}
+
+/** Without restore: this Mac never came back from a backup. */
+export interface RestoreAnswer {
+  restore?: RestoreView;
+}
+
+/** restore: the id of the one that was read. Another one that came after it stays unread. */
+export interface RestoreSeenRequest {
+  clientOpId: ClientOpId;
+  restore: number;
 }
 
 /** items holds what waits and is no card. */
@@ -4417,6 +4470,11 @@ export interface DeviceParams {
   deviceId: DeviceId;
 }
 
+/** epoch: that of the report that the owner has read at this Mac. */
+export interface RestoreSeenParams {
+  epoch: number;
+}
+
 /** A name and where to end it, never a value. */
 export interface LossItem {
   step: number;
@@ -4969,6 +5027,12 @@ export interface ReceivedTypes {
   "AuditEntry": AuditEntry;
   "AuditPage": AuditPage;
   "AuditHead": AuditHead;
+  "WaitingSignIn": WaitingSignIn;
+  "WaitingAutomation": WaitingAutomation;
+  "WaitingSetting": WaitingSetting;
+  "RestoreView": RestoreView;
+  "RestoreAnswer": RestoreAnswer;
+  "RestoreSeenRequest": RestoreSeenRequest;
   "Inbox": Inbox;
   "SetupRow": SetupRow;
   "SetupAnswer": SetupAnswer;
@@ -5296,6 +5360,7 @@ export interface ReceivedTypes {
   "HostOAuthFinishParams": HostOAuthFinishParams;
   "DaemonStatus": DaemonStatus;
   "DeviceParams": DeviceParams;
+  "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;

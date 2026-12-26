@@ -36,16 +36,48 @@ export interface Viewed {
   /** What it shows. */
   shown: string;
 }
+async function library(): Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> {
+  const all = globalThis as Record<string, unknown>;
+  for (const name of ['DOMMatrix', 'Path2D', 'ImageData']) all[name] ??= class Nothing {};
+  // @ts-expect-error The worker has no types. It is only handed on.
+  all['pdfjsWorker'] ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
+  return import('pdfjs-dist/legacy/build/pdf.mjs');
+}
+
+export interface Printed {
+  page: number;
+  text: string;
+  /** Where its first letter begins that is no blank, from the left and from the foot of the page. */
+  x: number;
+  y: number;
+}
+/** The texts of all pages, and where each one stands. */
+export async function printed(bytes: Buffer): Promise<Printed[]> {
+  const { getDocument } = await library();
+  const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
+  try {
+    const pdf = await task.promise;
+    const out: Printed[] = [];
+    for (let page = 1; page <= pdf.numPages; page++)
+      for (const item of (await (await pdf.getPage(page)).getTextContent()).items) {
+        if (!('str' in item) || item.str.trim() === '') continue;
+        const [, , , , x = 0, y = 0] = item.transform as number[];
+        const blanks = item.str.length - item.str.trimStart().length;
+        out.push({ page, text: item.str.trim(), x: x + (blanks * item.width) / item.str.length, y });
+      }
+    return out;
+  } finally {
+    await task.destroy();
+  }
+}
+
 /** Types these values one after the other, and gives what each field with a text then holds and shows. */
 export async function typedInViewer(
   bytes: Buffer,
   typed: Readonly<Record<string, string>>,
 ): Promise<Map<string, Viewed>> {
   const all = globalThis as Record<string, unknown>;
-  for (const name of ['DOMMatrix', 'Path2D', 'ImageData']) all[name] ??= class Nothing {};
-  // @ts-expect-error The worker has no types. It is only handed on.
-  all['pdfjsWorker'] ??= await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
-  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { getDocument } = await library();
   // @ts-expect-error Nor has the box.
   const { QuickJSSandbox } = (await import('pdfjs-dist/legacy/build/pdf.sandbox.mjs')) as {
     QuickJSSandbox: (folder: string) => Promise<Sandbox>;

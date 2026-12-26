@@ -161,6 +161,9 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+          identity.auditN = Samples.auditBefore
+        }
         identities.save(.paired(identity))
         if trouble.contains(.anotherMac) {
           mirror = Self.onDisk()
@@ -260,6 +263,7 @@
           await trouble.contains(.oldBackup)
           ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
         await otherMac.restore(from: daemon.backup, without: Set(young))
+        await otherMac.cameBack(Samples(now: Date()).restored())
         await otherMac.turn { $0.macSaysYes = true }
       }
     }

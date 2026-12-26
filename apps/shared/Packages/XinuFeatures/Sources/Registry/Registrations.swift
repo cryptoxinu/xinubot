@@ -26,4 +26,5 @@ public let registrations: [Registration] = [
   .surface(ConnectionsSurface.self),
   .surface(CanDoSurface.self),
   .surface(RecordChangesSurface.self),
+  .surface(PutBackSurface.self),
 ]
