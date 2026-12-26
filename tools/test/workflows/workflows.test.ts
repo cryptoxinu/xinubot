@@ -410,10 +410,12 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
   const { changes } = (parsed(MAC) as { jobs: { changes: { steps: { id?: string; run?: string }[] } } }).jobs;
   const run = changes.steps.find((s) => s.id === 'compare')?.run ?? '';
   // Of everything here only this is left out: looks of code, what Linux alone runs, and words, which a test compares
-  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script.
+  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script
+  // and the committed lane.yml under another name.
   const NOT_ON_A_MAC = [
     ...[
       '.lane-try.sh',
+      '.lane-own.yml',
       '.gitignore',
       '.prettierignore',
       '.prettierrc.json',
@@ -769,9 +771,10 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
       joined?.env?.[`TEST_RUNNER_${name}`] ?? '',
       /^node \$\{\{ github\.workspace \}\}\/daemon\/test\/support\//,
     );
-    assert.ok(joined?.run?.includes(`-only-testing:${group} `), group);
+    const run = joined?.run ?? '';
+    assert.ok(run.includes(`-only-testing:${group} `), group);
     // The bundle has no other group in this run, so a test that passed in it is one of the group.
-    assert.match(joined.run, new RegExp(`shared-tests\\.ts ran \\S+ .*\\b${bundle}\\b`));
+    assert.match(run, new RegExp(`shared-tests\\.ts ran \\S+ .*\\b${bundle}\\b`));
   }
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
