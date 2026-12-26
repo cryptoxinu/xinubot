@@ -11,6 +11,7 @@ import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import type { Letter } from './part.ts';
+import { TYPED, UNASKED, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -88,6 +89,19 @@ test('kept: every release is opened by the build of today, and works there as it
     );
     assert.deepEqual(written, [], 'code writes these now, so a part has to fill them');
   });
+
+  await t.test(
+    'kept.said: every answer that an app reads is there for the app of another release',
+    async (one) => {
+      const { w } = await openInstallation(one, newest.packed);
+      const said = await whatIsSaid(w);
+      const routes = new Set(said.flatMap((s) => ('route' in s ? [s.route] : [])));
+      assert.deepEqual([...routes, ...Object.keys(UNASKED)].sort(), [...TYPED].sort());
+      const events = new Set(said.flatMap((s) => ('event' in s ? [s.event['type']] : [])));
+      for (const type of ['message.created', 'card.created', 'run.state'])
+        assert.ok(events.has(type), `no event ${type}`);
+    },
+  );
 
   await t.test('kept.public: it is small, and nothing private or secret is in it', () => {
     assert.ok(newest.packed.length <= MAX_KEPT_BYTES, `${newest.packed.length} bytes`);

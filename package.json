@@ -26,6 +26,7 @@
     "check:parity": "node tools/check-parity.ts",
     "check:descriptors": "node tools/check-descriptors.ts",
     "check:released": "node tools/src/released/check.ts",
+    "kept": "node daemon/test/kept/main.ts",
     "check:vulns": "node tools/src/vulns.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:descriptors && pnpm check:released && pnpm check:vulns",
     "evals": "node evals/src/runner.ts",

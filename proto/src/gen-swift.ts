@@ -412,9 +412,24 @@ ${STOP_WORDS.map((w) => `  ${quote(w)},\n`).join('')}]
   return out;
 }
 
-/** A table for the tests: how to read and write each type by its name. */
+/** Two tables for the tests: each type by its name, and the type in which each route answers. */
 export function generateSwiftTypeList(schema: Schema): string {
   const names = [...schema.defs.keys(), ...schema.envelopes.keys()];
-  const rows = names.map((n) => `  ${quote(n)}: ${n === 'JsonObject' ? 'JSONObject' : swiftName(n)}.self,\n`);
-  return `${HEADER}${IGNORE}\nimport XinuProtocol\n\nlet allTypes: [String: any (Codable & Equatable & Sendable).Type] = [\n${rows.join('')}]\n`;
+  const table = (name: string, rows: [string, string][]): string => {
+    const lines = rows.map(
+      ([key, type]) => `  ${quote(key)}: ${type === 'JsonObject' ? 'JSONObject' : swiftName(type)}.self,\n`,
+    );
+    return `\nlet ${name}: [String: any (Codable & Equatable & Sendable).Type] = [\n${lines.join('')}]\n`;
+  };
+  const answers = Object.entries(schema.routes).flatMap(([route, { response }]): [string, string][] =>
+    response?.$ref === undefined ? [] : [[route, refName(response.$ref)]],
+  );
+  return [
+    `${HEADER}${IGNORE}\nimport XinuProtocol\n`,
+    table(
+      'allTypes',
+      names.map((n) => [n, n]),
+    ),
+    table('answerTypes', answers),
+  ].join('');
 }
