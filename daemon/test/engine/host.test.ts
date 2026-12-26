@@ -151,6 +151,26 @@ test('disk.fills_further: the owner hears it when questions are no longer answer
   assert.equal(texts().length, 3);
 });
 
+test('disk.health: a disk so full that nothing can be written is said in Health all the same, until there is room', async (t) => {
+  const x = await engineStart(t);
+  assert.deepEqual(x.e.host.health(), []);
+  const written = t.mock.method(x.e.store, 'tx', () => {
+    throw new Error('the disk is full');
+  });
+  x.host.freeDiskBytes = 100 * MB;
+  await x.e.host.look();
+  assert.deepEqual(x.events('health.changed'), [], 'the event could not be written');
+  const detail = 'The disk is full. Xinu Bot starts nothing new until there is room.';
+  assert.deepEqual(x.e.host.health(), [{ component: 'disk', state: 'critical', detail }]);
+  written.mock.restore();
+  x.host.freeDiskBytes = 5.5 * GB;
+  await x.e.host.look();
+  assert.equal(x.e.host.health()[0]?.state, 'degraded', 'it has to have some room to spare');
+  x.host.freeDiskBytes = 100 * GB;
+  await x.e.host.look();
+  assert.deepEqual(x.e.host.health(), []);
+});
+
 test('disk.floor_and_quota', async (t) => {
   const x = await engineStart(t);
   x.e.quotas.report('files', 20 * GB - 1);
