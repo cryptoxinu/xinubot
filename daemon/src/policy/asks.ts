@@ -15,6 +15,8 @@ export const SIGNATURE_REASONS = [
   /** Of a calendar (R-608): no permission and no mode answers any of these. */
   ...(['answers_invitation', 'whole_series', 'many_events', 'no_way_back'] as const),
   ...(['hidden_text', 'books_room'] as const),
+  /** Of a mail (R-632). */
+  ...(['leaves_list'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;

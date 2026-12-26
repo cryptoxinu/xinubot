@@ -30,6 +30,8 @@ export const FLOOR_CONDITIONS = {
   'floor.invitation': 'Other people are invited to this event, and they hear of it.',
   'floor.shared_calendar': 'Others can see what is in this calendar, or nobody could tell who does.',
   'floor.answers_invitation': 'This answers an invitation in your name.',
+  'floor.leaves_list':
+    'This asks a mailing list to take you off, and tells it that somebody reads this mailbox.',
   'floor.whole_series': 'This makes, changes or deletes a whole series.',
   'floor.many_events': 'This is about more than 20 events at once.',
   'floor.no_way_back': 'This cannot be undone from here.',

@@ -212,6 +212,15 @@ export function saidByMicrosoft(lines: readonly HeaderLine[]): string | undefine
   return undefined;
 }
 
+/** What a server found, each on its own, in small letters. */
+export const findingsIn = (line: string): string[] =>
+  bare(line)
+    .split(';')
+    .map((p) => p.trim().toLowerCase());
+/** Of whom or what a finding is, as `header\.d`. */
+export const foundIn = (part: string, name: string): string | undefined =>
+  new RegExp(`(?:^|\\s)${name}=@?([^\\s;]+)`).exec(part)?.[1];
+
 /**
  * Whether the server that took the mail in found it to be of the domain in its From line: a pass of DMARC, or a signature of
  * that very domain (rule 11). `says` finds the one line that this server wrote: whatever else is there came in with the
@@ -226,21 +235,17 @@ export function provedBy(
   const domain = domainOf(from.handle.value);
   const line = says(lines);
   if (line === undefined) return 'none';
-  const parts = bare(line)
-    .split(';')
-    .map((p) => p.trim().toLowerCase());
+  const parts = findingsIn(line);
   const of = (method: string): string[] => parts.filter((p) => p.startsWith(`${method}=`));
-  const said = (part: string, name: string): string | undefined =>
-    new RegExp(`(?:^|\\s)${name}=@?([^\\s;]+)`).exec(part)?.[1];
   const [dmarc, ...more] = of('dmarc');
   // Two answers to one question: somebody has added one.
   if (more.length > 0) return 'fail';
   if (dmarc !== undefined && /^dmarc=pass\b/.test(dmarc))
-    return said(dmarc, 'header\\.from') === domain ? 'pass' : 'fail';
+    return foundIn(dmarc, 'header\\.from') === domain ? 'pass' : 'fail';
   if (dmarc !== undefined && /^dmarc=(?:fail|permerror)\b/.test(dmarc)) return 'fail';
   const isSigned = of('dkim').some((p) => {
     if (!/^dkim=pass\b/.test(p)) return false;
-    const by = said(p, 'header\\.d') ?? said(p, 'header\\.i')?.split('@').at(-1);
+    const by = foundIn(p, 'header\\.d') ?? foundIn(p, 'header\\.i')?.split('@').at(-1);
     return by?.includes('.') === true && (domain === by || domain.endsWith(`.${by}`));
   });
   return isSigned ? 'pass' : 'none';

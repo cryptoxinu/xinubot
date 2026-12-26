@@ -38,7 +38,7 @@ export interface MailTest extends ConnectionsTest {
   /** The same in a run of its own: the engine ends one that asks the same three times, or fails five times in a row. */
   alone(op: string, args: JsonObject): Promise<Called>;
   /** What a call that waited gives, once what it waited for is there, or its time is over. */
-  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired'): Promise<Called>;
+  goOn(w: { ctx: RunContext }, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
 }
 
 /** The facts of a result, which stand in its first text. */
@@ -117,7 +117,7 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
       await w.end();
       return called;
     },
-    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' = 'answer') {
+    async goOn(w: { ctx: RunContext }, called: Called, by: 'answer' | 'expired' | 'decision' = 'answer') {
       const { wait } = called;
       const ref = wait?.needs === 'sign_in' ? (wait.accountId ?? called.stepId) : called.stepId;
       const all = await inTime(c, got.executor.resume({ ...w.ctx, resumed: { ref, by } }));

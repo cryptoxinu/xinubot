@@ -28,6 +28,7 @@ import {
   provedBy,
   saidByMicrosoft,
 } from './headers.ts';
+import { listOf } from './leave.ts';
 import type {
   Changes,
   Filed,
@@ -255,10 +256,12 @@ export class Graph implements MailBackend {
     // Pictures in the text do not count as attachments there, and are listed all the same.
     const has = head.hasAttachment || /\bcid:/i.test(content);
     const link = textIn(m, 'webLink');
+    const list = listOf(linesIn(m), head.authenticated, saidByMicrosoft);
     return {
       ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
       attachments: has ? await this.#attachments(c, head.id) : [],
+      ...(list === null ? {} : { list }),
     };
   }
   async #attachments(c: Credentials, id: string): Promise<MailAttachment[]> {

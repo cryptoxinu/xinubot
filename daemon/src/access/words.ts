@@ -204,6 +204,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
+  'mail.leave_list': 'Asking a mailing list to take you off',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

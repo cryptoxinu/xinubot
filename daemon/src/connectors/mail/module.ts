@@ -8,9 +8,11 @@ import { registerSendFacts } from '../../outbound/facts.ts';
 import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
+  registerFloor,
   registerRepliedTo,
   registerStoreAccess,
   registerSubjectRule,
+  signature,
 } from '../../policy/index.ts';
 import { registerGate } from '../../scheduler/registries.ts';
 import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
@@ -23,6 +25,7 @@ import {
 } from '../../voices/ports.ts';
 import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
+import { LEAVE } from '../../tools/mail/leave.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
@@ -134,12 +137,14 @@ export function mailModule(o: {
       });
 
       const tool = mailTool({
-        ...{ store, mail: connector, changes, mask },
+        ...{ store, mail: connector, changes, mask, http },
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(MAIL_TOOL, '*', []);
+      // A mail asks for this itself, so it is the owner's own word each time, whatever the mode and the permissions are.
+      registerFloor(MAIL_TOOL, LEAVE, null, () => [signature('leaves_list')]);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
       registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);

@@ -1156,6 +1156,10 @@
       "rule": "R-154"
     },
     {
+      "what": "mail.leave_list",
+      "rule": "R-632"
+    },
+    {
       "what": "command_line",
       "rule": "R-264"
     },

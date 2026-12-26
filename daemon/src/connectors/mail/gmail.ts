@@ -30,6 +30,7 @@ import {
   subjectOf,
   valuesOf,
 } from './headers.ts';
+import { listOf } from './leave.ts';
 import type {
   Body,
   Changes,
@@ -228,9 +229,12 @@ export class Gmail implements MailBackend {
     // One after the other: the plain form is there for a mail that has no page.
     const html = await textOf('text/html');
     const body: Body = { html, text: html === null ? await textOf('text/plain') : null, cut };
+    const head = headOf(m);
+    const list = listOf(linesIn(objectIn(m, 'payload')), head.authenticated, saidByGoogle);
     return {
-      ...headOf(m),
+      ...head,
       body: { ...body, cut },
+      ...(list === null ? {} : { list }),
       attachments: parts.filter((p) => !texts.includes(p)).flatMap(listed),
     };
   }

@@ -48,6 +48,8 @@ export interface MailMessage extends MailSummary {
   text: string;
   quoted: string | null;
   attachments: MailAttachment[];
+  /** Of a mail of a list: how that calls itself, and whether there is a safe way to leave it (R-632). */
+  list?: { name: string; canLeave: boolean };
   notes: { hiddenTextRemoved: number; remoteImages: number; masked: number; authenticated: Proof };
 }
 export interface SampleItem {
@@ -98,8 +100,23 @@ export interface Body {
   /** Something was too large to be read, so that this is not all of it. */
   cut: boolean;
 }
+/** The one address at which a list is left. Whoever has it can do that, so it goes nowhere but into the one request. */
+export interface Leaving {
+  url: string;
+  host: string;
+  /** Of the address, for whatever is kept. */
+  digest: string;
+}
+export interface ListFacts {
+  /** As the sender writes it. */
+  name: string;
+  /** Null: there is no safe way. */
+  leave: Leaving | null;
+}
 export interface Whole extends Head {
   body: Body;
+  /** Of a mail of a list. */
+  list?: ListFacts;
   attachments: MailAttachment[];
   /** Where the provider itself shows it, when it says so. */
   link?: string;

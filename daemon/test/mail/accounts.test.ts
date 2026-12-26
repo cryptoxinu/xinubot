@@ -312,7 +312,14 @@ test('mail.no_send_path', async (t) => {
     .port('toolRegistry')
     .all()
     .find((y) => y.name === 'mail');
-  assert.deepEqual(Object.keys(tool?.operations ?? {}), ['search', 'read', 'thread', 'label', 'archive']);
+  assert.deepEqual(Object.keys(tool?.operations ?? {}), [
+    'search',
+    'read',
+    'thread',
+    'label',
+    'archive',
+    'leave_list',
+  ]);
   const outside = Object.values(tool?.operations ?? {}).filter((o) => o.effect === 'external_effect');
   // Both stay in the owner's own mailbox, and none of them sends or deletes.
   assert.ok(outside.length === 2 && outside.every((o) => o.reach === 'own'));

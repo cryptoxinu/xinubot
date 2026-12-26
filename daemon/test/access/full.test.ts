@@ -210,9 +210,17 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   };
   // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, `manifest.never_real`, `access.planning`,
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
+  // `leave.asks` in `test/mail/leave.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
-  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act', 'calendar.respond', ...planning];
+  const elsewhere = [
+    'starts_itself',
+    'mcp:*.*',
+    'browser.act',
+    'calendar.respond',
+    'mail.leave_list',
+    ...planning,
+  ];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),
