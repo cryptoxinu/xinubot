@@ -35,7 +35,7 @@ test('legs.again: an order that is taken up again keeps its name and its hour, a
   const [line] = x.lines(w.run.id);
   assert.equal(line?.['task'], order.slice(0, 59).trimEnd() + '…');
   assert.equal(line?.['limitMicro'], 4 * DOLLAR);
-  assert.doesNotMatch(String(line?.['line']), /left of today/, 'the day has cut nothing');
+  assert.doesNotMatch(JSON.stringify(line?.['line']), /left of today/, 'the day has cut nothing');
 
   // What the owner says to this run itself is for this run.
   x.say(w.run.threadId, 'Take up to 6 dollars.');
@@ -59,7 +59,10 @@ test('legs.again: words that go into the vault leave the lines of every run that
   assert.equal(x.leg(w.ctx), null);
   await w.end();
   const names = (): unknown[] => [first, w.run.id].flatMap((id) => x.lines(id).map((l) => l['task']));
-  assert.ok(names().length >= 4 && names().every((n) => n === 'Tell Sam that I am late'), `${names()}`);
+  assert.ok(
+    names().length >= 4 && names().every((n) => n === 'Tell Sam that I am late'),
+    JSON.stringify(names()),
+  );
   x.tx((tx) => {
     const m = tx.prepare("SELECT id FROM messages WHERE role = 'owner' AND run_id = ?").get([first]);
     tx.rewriteMessage(String(m?.['id']), [{ type: 'text', text: 'Now a note', inputKind: 'typed' }]);
@@ -67,6 +70,6 @@ test('legs.again: words that go into the vault leave the lines of every run that
   });
   assert.ok(
     names().every((n) => n === 'Now a note'),
-    `${names()}`,
+    JSON.stringify(names()),
   );
 });

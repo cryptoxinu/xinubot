@@ -100,9 +100,10 @@ test('legs.boundary: a call that found no room is told as not started, and is ma
 test('legs.boundary: an order that is taken up again goes into the next leg in the owner’s words', async (t) => {
   const ORDER = 'Read all five.';
   const desk = fakeTool('desk', { read: { does: ({ n }) => words(filler(5_000, `page ${Number(n)}`)) } });
+  let stretch = 0;
   const x = await loopLab(t, [{ events: [{ stop: 'refused' }] }, judgedAs('declined')], {
     tools: [desk],
-    answer: (s) => (asksCheckpoint(s) ? says(checkpoint('A stretch is read.')) : undefined),
+    answer: (s) => (asksCheckpoint(s) ? says(checkpoint(`Stretch ${++stretch} is read.`)) : undefined),
     extend: (h) => shortLegs(h, 4),
   });
   x.policy.allow('desk.read');
