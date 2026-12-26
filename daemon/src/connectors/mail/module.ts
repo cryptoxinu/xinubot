@@ -32,6 +32,7 @@ import { MailChanges, imapChanger } from './change/index.ts';
 import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
 import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
+import { MailCodes } from './codes.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
@@ -53,6 +54,8 @@ export interface MailPort {
   /** For the one way out of the daemon (L13b), and for nobody else: it asks nobody. */
   sender: MailSender;
   factsOf: ReturnType<typeof mailFacts>;
+  /** For the module that fills in a sign-in (L18b), and for nobody else. */
+  codes: MailCodes;
   /** For the writer of drafts (L13a): reading a thread, making the target of a mail, and whom the owner writes to. */
   threads: ReturnType<typeof mailThreads>;
   targets: ReturnType<typeof mailTargets>;
@@ -179,6 +182,7 @@ export function mailModule(o: {
           connector,
           sender: out,
           factsOf,
+          codes: new MailCodes({ clock, store, mail: connector, log: () => h.log }),
           sendFacts,
           grantLimit,
           checkDigest,
