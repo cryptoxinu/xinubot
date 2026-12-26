@@ -22,7 +22,7 @@ import type { Connections } from '../connections/service.ts';
 import type { Account } from '../connections/types.ts';
 import { Accounts, driverOf, makerAccounts, whyStopped } from './accounts.ts';
 import { type Cause, Acts, type Started, type Target } from './acts.ts';
-import { type Adopted, adopt, adoptFrom, forget, setReach } from './adopting.ts';
+import { type Adopted, adopt, adoptFrom, forget, knowOldRooms, setReach } from './adopting.ts';
 import { houseCard } from './cards.ts';
 import type { Description } from './describe/check.ts';
 import { isNearOrigin, originOf } from './describe/near.ts';
@@ -161,7 +161,10 @@ export class House {
   }
 
   async begin(): Promise<void> {
-    this.#o.store().tx((t) => mendCards(t, this.acts.recover(t)));
+    this.#o.store().tx((t) => {
+      mendCards(t, this.acts.recover(t));
+      knowOldRooms(t);
+    });
     await this.keeper.begin();
   }
   end = async (): Promise<void> => {

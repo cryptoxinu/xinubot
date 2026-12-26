@@ -77,22 +77,38 @@ private struct ComesBack: StopTool {
         contentRect: NSRect(x: 0, y: 0, width: 640, height: 2_400), styleMask: [.titled],
         backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(rootView: view)
+      let host = NSHostingView(rootView: view)
+      window.contentView = host
       window.makeKeyAndOrderFront(nil)
+      host.layoutSubtreeIfNeeded()
+      // SwiftUI names its elements only where assistive technology asks for them, once the view is drawn.
+      NSApplication.shared.perform(
+        NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber,
+        with: "AXEnhancedUserInterface")
+      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
     }
     func close() {
       window.contentView = nil
       window.close()
     }
 
+    /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds none.
+    private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
+      let one = one as AnyObject
+      let asks = ["accessibilityIdentifier", "accessibilityChildren", "accessibilityPerformPress"]
+      guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
+      return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
+    }
+
     func find(_ id: String) -> (any NSAccessibilityProtocol)? {
       func look(_ all: [Any]) -> (any NSAccessibilityProtocol)? {
-        for case let one as any NSAccessibilityProtocol in all {
+        for one in all.compactMap(Self.element) {
           if one.accessibilityIdentifier() == id { return one }
           if let inside = look(one.accessibilityChildren() ?? []) { return inside }
         }
         return nil
       }
+      window.layoutIfNeeded()
       return look(window.contentView?.accessibilityChildren() ?? [])
     }
     func press(_ id: String) async throws {

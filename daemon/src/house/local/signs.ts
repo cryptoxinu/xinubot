@@ -8,6 +8,7 @@ import {
 } from '@matter/general';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
+import { readAddress } from './address.ts';
 import { MOST } from './finder.ts';
 import type { DatagramSocket, LocalDialer, Sign, SignSource, SignType } from '../ports.ts';
 
@@ -57,7 +58,9 @@ class Listener {
   }
 
   async open(): Promise<void> {
-    const group = await this.#o.dialer.udp('mdns');
+    const { dialer } = this.#o;
+    const family = dialer.own().some((a) => readAddress(a)?.family === 4) ? 4 : 6;
+    const group = await dialer.udp('mdns', { family });
     this.#group = group;
     if (this.#isClosed) return this.close();
     group.onDatagram((d) => this.#heard(d.data, d.address));

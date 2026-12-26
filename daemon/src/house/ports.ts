@@ -106,6 +106,8 @@ export type IsGiven = (address: string, port: number) => boolean;
  */
 export interface MatterDialer extends LocalDialer {
   udp(to: 'mdns' | 'home', o?: { family?: 4 | 6; port?: number; given?: IsGiven }): Promise<DatagramSocket>;
+  /** Whether an announced address may lie in the home or behind a router of it. It lets nothing through. */
+  isNear(address: string): boolean;
 }
 
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };

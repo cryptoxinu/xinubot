@@ -15,18 +15,24 @@ import { Endpoint, ServerNode } from '@matter/node';
 import { OnOffLightDevice } from '@matter/node/devices/on-off-light';
 import { Given } from '../../daemon/src/house/local/matter/given.ts';
 import { HouseNetwork } from '../../daemon/src/house/local/matter/network.ts';
-import { homeDialer, placeHere } from './home-dialer.ts';
+import { homeDialer } from '../../daemon/src/house/local/home-dialer.ts';
+import { placeHere } from './place.ts';
 
 // Simulated lamps on the real interface of this computer, for one that runs beside them. A line "<n>" on the input makes
 // them; each prints its code. They are programs and no things, and nobody else's device is spoken to.
 Logger.level = 'fatal';
 const families = (process.argv[2] ?? '4,6').split(',').map(Number) as (4 | 6)[];
-const place = placeHere();
+const place = placeHere(undefined, families);
+const dialer = homeDialer({
+  ...{ place, home: () => place, clock: { elapsed: () => performance.now() } },
+  log: { info: () => undefined, error: () => undefined },
+  broken: (e) => console.error(e),
+});
 
 class LampNetwork extends HouseNetwork {
   readonly #mac: string;
   constructor(mac: string) {
-    super(homeDialer(place, families), new Given());
+    super(dialer, new Given());
     this.#mac = mac;
   }
   override getIpMac(): NetworkInterfaceDetails {

@@ -2,6 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
+import { valuesIn } from '../vault/file-text.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { HOME_SPACE, driverOf } from './accounts.ts';
@@ -10,6 +11,7 @@ import type { Description } from './describe/check.ts';
 import { nearOf } from './describe/near.ts';
 import {
   calledOf,
+  connectorFile,
   digestOf,
   fileOf,
   hostOf,
@@ -27,7 +29,7 @@ const MAX_SHOWN_BYTES = 64 * 1024;
 
 export interface DescribingParts {
   store: () => Store;
-  redactor: () => Pick<Redactor, 'redact'>;
+  redactor: () => Pick<Redactor, 'redact' | 'isKept'>;
   /** Puts the file into `home/`, where the owner can read it. */
   copy: (t: Tx, slug: string, text: string) => void;
   /** Why no connector for this thing at home can be signed now, or null. */
@@ -74,8 +76,11 @@ export class Describing {
     const text = textOfOwn(d);
     // It is read again from what was signed. A text that would not come back asks nobody.
     ownFrom(text);
-    // What is signed is what is kept, and a key belongs on the form.
-    if (this.#p.redactor().redact(text, 'store', { thread: null }).text !== text)
+    // What is signed is what is kept, and a key belongs on the form. `home/` reads the copy more strictly than a chat is
+    // read, and what it would refuse is not signed either.
+    const redactor = this.#p.redactor();
+    const isClean = redactor.redact(text, 'store', { thread: null }).text === text;
+    if (!isClean || valuesIn(redactor, connectorFile(d.slug), fileOf(d)).length > 0)
       throw new XinuError(
         'invalid_argument',
         'a description holds no secret: the owner types the key on the form',

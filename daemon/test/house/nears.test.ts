@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { type Duplex, duplexPair } from 'node:stream';
+import { duplexPair } from 'node:stream';
 import { type TestContext, test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import { linesOf } from '../../src/house/lines.ts';
@@ -21,6 +21,7 @@ interface Played {
 }
 class PlayedHost implements NearSide {
   readonly all: Played[] = [];
+  starts = 0;
   stops = 0;
   /** Waited for before a process is there. */
   before: Promise<void> = Promise.resolve();
@@ -32,6 +33,7 @@ class PlayedHost implements NearSide {
     return this.all.filter((p) => !p.hasEnded);
   }
   async start(slot: number, port: number): ReturnType<NearSide['start']> {
+    this.starts += 1;
     await this.before;
     assert.ok(!this.running.some((p) => p.slot === slot), 'two processes in one place');
     const [mine, its] = duplexPair();
@@ -55,7 +57,7 @@ class PlayedHost implements NearSide {
     its.once('close', p.end);
     this.all.push(p);
     if (!this.isMute) say({ event: 'ready' });
-    return { stream: mine as Duplex, onEnd: (fn) => void ended.promise.then(fn) };
+    return { stream: mine, onEnd: (fn) => void ended.promise.then(fn) };
   }
   stop(slot: number): Promise<void> {
     this.stops += 1;
@@ -193,9 +195,14 @@ test('house.nears.leaves: a start that is under way is given up at once, and lea
   const go = Promise.withResolvers<void>();
   host.before = go.promise;
   const gone = assert.rejects(ask('lamp'), isAway);
+  await until(() => host.starts === 1, 'the start');
   const left = nears.leave('lamp');
   await until(() => host.stops === 1, 'the word to give it up');
   go.resolve();
   await Promise.all([gone, left]);
-  assert.equal(host.running.length, 0);
+  // This host started it all the same. It was asked nothing, and it is ended.
+  assert.deepEqual(
+    host.all.map((p) => [p.asked.length, p.hasEnded]),
+    [[0, true]],
+  );
 });

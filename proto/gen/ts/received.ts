@@ -4504,6 +4504,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  volume?: "open" | "locked" | "missing" | "wrong" | "unknown";
   memory?: HostMemory;
 }
 
@@ -5334,6 +5335,23 @@ export interface AlarmDevice {
   token: string;
   environment: string;
   topic: string;
+}
+
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet" | "unknown";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+export interface HouseStartParams {
+  word: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
@@ -6702,6 +6720,9 @@ export interface ReceivedTypes {
   "LinkKey": LinkKey;
   "LinkPlace": LinkPlace;
   "AlarmDevice": AlarmDevice;
+  "NetworkMark": NetworkMark;
+  "NetworkSeen": NetworkSeen;
+  "HouseStartParams": HouseStartParams;
   "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;
   "LinkOwn": LinkOwn;

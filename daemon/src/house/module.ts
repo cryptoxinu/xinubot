@@ -16,7 +16,7 @@ import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
-import { filesKept } from './describe/own.ts';
+import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
 import { Describing } from './describing.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
@@ -35,14 +35,14 @@ declare module '../host.ts' {
 }
 
 const ROOMS = 'house/rooms.json';
-const CONNECTORS = 'house/connectors';
-const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.json`;
+/** Who writes these copies, as the history of `home/` names it. */
+const OURS = 'system:house';
 /** A connector that the owner signed and has connected nothing with goes after this time. */
 const UNUSED_MS = 7 * 24 * 60 * 60_000;
 
 export interface HouseModuleOptions {
   dir: DataDir;
-  /** In a test. Else a development build has a simulated house, and a release has none until L92j. */
+  /** In a test. Else a development build has a simulated house, and a release asks Xinu Host. */
   host?: HostSide;
   near?: NearSide;
 }
@@ -54,6 +54,37 @@ const NO_HOST: HostSide = {
   stop: () => Promise.resolve(),
 };
 
+/** Xinu Host, which another module provides. The modules are still being wired here, so it is known a moment later. */
+export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
+  let host = NO_HOST;
+  h.extend('houseHost', (p) => {
+    host = p;
+  });
+  return {
+    mark: () => host.mark(),
+    onMark: (fn) => host.onMark(fn),
+    start: () => host.start(),
+    stop: () => host.stop(),
+  };
+}
+
+/** Xinu Host again, for the devices at home that a connector of a bot speaks to. */
+function xinuNear(h: Pick<Host, 'extend'>): NearSide {
+  let host: NearSide = {
+    start: () => Promise.reject(new XinuError('house_away', 'nothing here can start it')),
+    stop: () => Promise.resolve(),
+  };
+  h.extend('nearHost', (p) => {
+    host = p;
+  });
+  return { start: (slot, port) => host.start(slot, port), stop: (slot) => host.stop(slot) };
+}
+/**
+ * What the owner's Mac has not shown yet stays off (R-631): that macOS asks nothing a second time, that the profile holds,
+ * and that the program sees the addresses of its Mac in it. `spikes/E25/near-sitting.sh` asks for the three.
+ */
+const PROVEN: { near: boolean } = { near: false };
+
 /** The things of the home: found, added, switched and shown (R-460 to R-476). */
 export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOptions): DaemonModule {
   let house: House | null = null;
@@ -63,14 +94,14 @@ export function houseModule({ dir, host: given, near: givenNear }: HouseModuleOp
     core: false,
     requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
-      let host = given ?? NO_HOST;
+      let host = given ?? xinuHost(h);
       let isSimulated = false;
-      // Until the three proofs of R-631 are there a release has none, and says so to whoever writes such a connector.
-      let near = givenNear;
+      // Without one, whoever writes such a connector hears that it is not open yet.
+      let near = givenNear ?? (PROVEN.near ? xinuNear(h) : undefined);
       SIMULATED: if (given === undefined) {
         const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
         [host, close, isSimulated] = [made, made.close, true];
-        near ??= simulatedNear();
+        near = givenNear ?? simulatedNear();
       }
       house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host, near);
     },
@@ -196,14 +227,20 @@ function rooms(h: Host, t: Tx): void {
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
   copy(h, t, ROOMS, text);
 }
-/** A copy that could not be written or taken away at its time is made right here: a file for each connector, and no other. */
+/**
+ * A copy that could not be written or taken away at its time is made right here. A file that somebody else has put beside
+ * them is no copy of ours: it does nothing, and it stays.
+ */
 function connectorFiles(h: Host, t: Tx): void {
   const there = h.optional('homeRepo')?.view(t) ?? null;
   if (there === null) return;
   const kept = new Map([...filesKept(t)].map(([slug, text]) => [connectorFile(slug), text]));
   for (const path of new Set([...there.list(CONNECTORS), ...kept.keys()])) {
     const text = kept.get(path) ?? null;
-    if (there.read(path) !== text) copy(h, t, path, text);
+    if (there.read(path) === text) continue;
+    const isOurs = text !== null || h.port('homeRepo').lastChange(t, path)?.actor === OURS;
+    if (isOurs) copy(h, t, path, text);
+    else h.log.info('house.not_a_copy', { path });
   }
 }
 /** What counts is in the database, and `home/` has a copy to read. With a full disk, say, it waits for the next change. */

@@ -1,6 +1,7 @@
 import { BlockList } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { isLinkLocal, readAddress } from './address.ts';
+import type { Ear } from './secrets.ts';
 
 /** More than any home has. A longer list is a mistake. */
 const MOST = 64;
@@ -11,7 +12,7 @@ type Way = NonNullable<ReturnType<typeof readAddress>>;
  * to this program alone, and they are here for one thing: to refuse them. So they go into no log and no answer, and there
  * is no way to read the list.
  */
-export class WaysOut {
+export class WaysOut implements Ear {
   /** Null: not known, as before the first word, after one that cannot be read, and without Xinu Host. */
   #all: readonly Way[] | null = null;
 
@@ -19,7 +20,6 @@ export class WaysOut {
   hear(line: object): void {
     if ('waysOut' in line) this.#all = waysOf(line.waysOut);
   }
-  /** Nobody says any more when it changes. */
   forget(): void {
     this.#all = null;
   }

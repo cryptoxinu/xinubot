@@ -20,6 +20,9 @@ export interface Route {
 /** The home of the simulated house. No device of anybody has an address in it. */
 export const LOOPBACK: Home = { prefixes: ['127.0.0.0/8', '::1/128'], interface: null };
 
+/** No address at all: what holds while nobody has said where the home is, or said it too long ago. */
+export const NOWHERE: Home = { prefixes: [], interface: null };
+
 const MAPPED = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i;
 
 /** The address without its zone, and that zone. Null for what is no address in its usual notation. */
@@ -61,6 +64,20 @@ export function isOfHome(text: string, home: Home): boolean {
 }
 
 const PRIVATE = listOf(['fc00::/7']);
+/** What a home may give out itself. */
+const OWN_RANGES = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'];
+/** A network of a home: private in all its size, and not a part of the internet or of a provider. */
+export function isPrivateNetwork(prefix: string): boolean {
+  const [net = '', bits = '', ...more] = prefix.split('/');
+  const read = readAddress(net);
+  if (more.length > 0 || !/^\d{1,3}$/.test(bits) || read === null || read.zone !== null) return false;
+  // Of the newer kind every network of a home has this size.
+  if (read.family === 6 ? bits !== ONE_NETWORK : Number(bits) > 32) return false;
+  return OWN_RANGES.some((range) => {
+    const least = Number(range.split('/')[1]);
+    return Number(bits) >= least && listOf([range]).check(read.address, read.family === 4 ? 'ipv4' : 'ipv6');
+  });
+}
 /** The size of one network. A wider prefix would be a way to many, and Thread announces none. */
 const ONE_NETWORK = '64';
 
@@ -80,4 +97,18 @@ export function isBehindHome(text: string, home: Home, now: number): boolean {
     if (from.family !== 6 || !LINK_LOCAL.check(from.address, 'ipv6')) return false;
     return until > now && PRIVATE.check(net, 'ipv6') && listOf([prefix]).check(read.address, 'ipv6');
   });
+}
+
+/**
+ * Whether an address that a device announces may lie in the home or behind a router of it. A link-local one is announced
+ * without its interface. It opens nothing: the dialer still judges each datagram.
+ */
+export function isNear(text: string, home: Home, now: number): boolean {
+  const read = readAddress(text);
+  if (read === null) return false;
+  const isBare = isLinkLocal(read) && read.zone === null && home.interface !== null;
+  return (
+    isOfHome(isBare ? `${read.address}%${String(home.interface)}` : text, home) ||
+    isBehindHome(text, home, now)
+  );
 }

@@ -1,0 +1,162 @@
+import assert from 'node:assert/strict';
+import { type ChildProcess, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { type AddressInfo, createConnection } from 'node:net';
+import { join } from 'node:path';
+import type { Duplex } from 'node:stream';
+import { type TestContext, test } from 'node:test';
+import type { HelperMethod, HelperParams, HelperResults } from '@xinu/proto';
+import { systemClock } from '../../src/clock.ts';
+import { XinuError } from '../../src/errors.ts';
+import type { HelperClient } from '../../src/helper/client.ts';
+import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
+import { sayWaysOut } from '../../src/house/local/ways-out.ts';
+import { houseModule } from '../../src/house/module.ts';
+import { type Asked, Nears } from '../../src/house/nears.ts';
+import { dataDir } from '../../src/store/datadir.ts';
+import { onEnd } from '../support/on-end.ts';
+import { tempRoot } from '../support/temp-store.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+import { but, describe, says } from './support/own.ts';
+import { lines } from './support/program.ts';
+
+/** Does for `xinu-near` what Xinu Host does, with the same descriptors, and starts the program that ships. No sandbox. */
+class XinuHost {
+  readonly running = new Map<number, ChildProcess>();
+  readonly started: { slot: number; port: number }[] = [];
+  /** The door at which it says the word, in place of the one of the slot. */
+  door = (slot: number): string => nearDoor(slot);
+  refuses: XinuError | null = null;
+  readonly client: Pick<HelperClient, 'call'>;
+  readonly #run: string;
+
+  constructor(t: TestContext, run: string) {
+    this.#run = run;
+    this.client = {
+      call: async <M extends HelperMethod>(m: M, p: HelperParams[M]) => {
+        if (m === 'near.start') await this.#start(p as HelperParams['near.start']);
+        else if (m === 'near.stop') await this.#stop((p as HelperParams['near.stop']).slot);
+        else throw new XinuError('unsupported', `${m} is not here`);
+        return { ok: true } as HelperResults[M];
+      },
+    };
+    onEnd(t, async () => {
+      for (const slot of [...this.running.keys()]) await this.#stop(slot);
+    });
+  }
+  async #start({ slot, port, word }: HelperParams['near.start']): Promise<void> {
+    await this.#stop(slot);
+    if (this.refuses !== null) throw this.refuses;
+    const socket = createConnection(join(this.#run, this.door(slot)));
+    await once(socket, 'connect');
+    await new Promise<void>((resolve) => socket.write(`${word}\n`, () => resolve()));
+    const main = join(import.meta.dirname, '../../src/house/near/main.ts');
+    const child = spawn(process.execPath, [main, '--port', String(port), '--simulated'], {
+      ...{ stdio: ['ignore', 'ignore', 'ignore', socket, 'pipe'], env: {} },
+    });
+    socket.destroy();
+    sayWaysOut(child.stdio[4] as unknown as Duplex, ['127.0.0.254']);
+    this.running.set(slot, child);
+    this.started.push({ slot, port });
+  }
+  async #stop(slot: number): Promise<void> {
+    const child = this.running.get(slot);
+    this.running.delete(slot);
+    if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
+    const gone = once(child, 'exit');
+    child.kill('SIGTERM');
+    await gone;
+  }
+}
+
+async function made(t: TestContext) {
+  const run = join(tempRoot(t), 'run');
+  mkdirSync(run, { recursive: true, mode: 0o700 });
+  const xinu = new XinuHost(t, run);
+  const side = nearHost({ client: xinu.client, run });
+  const log = lines();
+  const nears = new Nears({ host: side, clock: systemClock, log: () => log, needHome: () => undefined });
+  onEnd(t, () => nears.end());
+  return { run, xinu, side, nears };
+}
+/** A thing at home, which says its name. */
+async function thing(t: TestContext, name: string): Promise<number> {
+  const server = createServer((_, r) => void r.end(name));
+  onEnd(t, () => void server.close());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
+}
+const ASKED: Asked = {
+  ...{ address: '127.0.0.1', interface: 'simulated', method: 'GET', path: '/' },
+  ...{ headers: [], body: null },
+};
+const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
+
+test('house.near.host: each thing gets a program of its own over a way in of its own, and none stays open', async (t) => {
+  const { run, xinu, nears } = await made(t);
+  const [one, two] = [await thing(t, 'one'), await thing(t, 'two')];
+  const said = await Promise.all([nears.ask('a', one, ASKED), nears.ask('b', two, ASKED)]);
+  assert.deepEqual(
+    said.map((a) => ('failed' in a ? a.failed : Buffer.from(a.body, 'base64').toString())),
+    ['one', 'two'],
+  );
+  const bySlot = xinu.started.toSorted((a, b) => a.slot - b.slot);
+  assert.deepEqual(bySlot, [
+    { slot: 1, port: one },
+    { slot: 2, port: two },
+  ]);
+  for (const slot of [1, 2]) assert.equal(existsSync(join(run, nearDoor(slot))), false);
+  const [first, second] = [xinu.running.get(1), xinu.running.get(2)];
+  await nears.leave('a');
+  assert.ok(first?.exitCode === 0 || first?.signalCode !== null, 'its program has ended');
+  assert.equal(second?.exitCode, null, 'the other one goes on');
+  await nears.end();
+  assert.deepEqual([...xinu.running.keys()], []);
+});
+
+test('house.near.host: who does not say the word gets no way in, and a start that is refused or given up leaves none', async (t) => {
+  const { run, xinu, side } = await made(t);
+  const door = join(run, nearDoor(1));
+  xinu.refuses = new XinuError('unsupported', 'this build cannot start it');
+  await assert.rejects(side.start(1, 80), /cannot start it/);
+  assert.equal(existsSync(door), false);
+
+  xinu.refuses = null;
+  const waits = Promise.withResolvers<void>();
+  const slow = nearHost({ run, client: { call: () => waits.promise as never } });
+  const start = slow.start(1, 80);
+  const refused = assert.rejects(start, isAway);
+  while (!existsSync(door)) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(statSync(door).mode & 0o777, 0o600);
+  const stranger = createConnection(door);
+  stranger.on('error', () => undefined).resume();
+  const isShut = once(stranger, 'close');
+  await once(stranger, 'connect');
+  stranger.write(`${'x'.repeat(43)}\n`);
+  await isShut;
+  const stop = slow.stop(1);
+  await refused;
+  assert.equal(existsSync(door), false);
+  waits.resolve();
+  await stop;
+});
+
+test('daemon.house_near: in a release a connector for one thing at home is not open yet, and nobody is asked to sign one', async (t) => {
+  const origin = 'near:wled:aabbccddeeff';
+  const d = await wholeDaemon(t, [describe(but({ origin })), says('It is not open yet.')], {
+    // As a release has it: Xinu Host is there, and no simulated house.
+    swap: (m, root) => (m.name === 'house' ? houseModule({ dir: dataDir(root), host: AWAY }) : m),
+  });
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'I have a lamp on my desk.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(d.host.port('house').whyNoConnector('wled:aabbccddeeff') ?? '', /is not open in this version/);
+  assert.ok(!d.mac.calls.some((c) => c.method.startsWith('near.')));
+});
+const AWAY = {
+  mark: () => Promise.resolve(null),
+  onMark: () => undefined,
+  start: () => Promise.reject(new XinuError('house_not_home', 'not at home')),
+  stop: () => Promise.resolve(),
+};

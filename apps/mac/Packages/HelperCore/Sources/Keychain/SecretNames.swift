@@ -4,6 +4,8 @@ import Foundation
 public enum SecretName: Equatable, Sendable {
   case identity, link, push, backup
   case provider, hook, connector, mcp, site
+  /// Of the devices at home: only `xinu-house` gets it, and the daemon never does.
+  case house
 
   public init?(_ name: String) {
     switch name {
@@ -11,6 +13,7 @@ public enum SecretName: Equatable, Sendable {
     case "link.host": self = .link
     case "push.apns": self = .push
     case "backup.key": self = .backup
+    case "house.fabric": self = .house
     default:
       let parts = name.split(separator: ".", omittingEmptySubsequences: false)
       guard parts.count >= 2, parts.dropFirst().allSatisfy(Self.isId) else { return nil }
@@ -21,6 +24,7 @@ public enum SecretName: Equatable, Sendable {
       case ("connector", 2): self = .connector
       case ("mcp", 2): self = .mcp
       case ("site", 3): self = .site
+      case ("house", 3) where parts[1] == "link": self = .house
       default: return nil
       }
     }
@@ -38,10 +42,10 @@ public enum SecretName: Equatable, Sendable {
     return plain && (1...128).contains(text.utf8.count) && text.first != "-" && text.first != "_"
   }
 
-  var mayRead: Bool { self != .site && self != .link }
+  var mayRead: Bool { ![.site, .link, .house].contains(self) }
   /// What belongs to a sign-in at a site is written only by the operation that the owner signed for it.
   /// The backup key comes from the owner's paper alone, in the window for it.
-  var mayPut: Bool { ![.identity, .link, .site, .backup].contains(self) }
+  var mayPut: Bool { ![.identity, .link, .site, .backup, .house].contains(self) }
   var isBundle: Bool { self == .connector || self == .mcp }
-  public var mayDelete: Bool { ![.identity, .link, .push, .backup].contains(self) }
+  public var mayDelete: Bool { ![.identity, .link, .push, .backup, .house].contains(self) }
 }

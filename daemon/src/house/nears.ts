@@ -70,7 +70,7 @@ export class Nears {
   async leave(device: string): Promise<void> {
     const all = [...this.#taken.values()].filter((x) => x.device === device);
     for (const x of all) this.#drop(x);
-    await Promise.all(all.map((x) => this.#ends.get(x.slot)));
+    await Promise.all(all.map((x) => this.#ends.get(x.slot) ?? Promise.resolve()));
   }
   /** The server has left the home. The next request starts anew. */
   async leaveAll(): Promise<void> {

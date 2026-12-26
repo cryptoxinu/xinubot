@@ -167,6 +167,8 @@ export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' 
 export interface ConnectionDescriptor {
   id: string;
   name: string;
+  /** Of one that a bot has written: its name without the host. It leads here only when nothing else is called like it. */
+  bareName?: string;
   aliases?: string[];
   suite?: string;
   group: Group;

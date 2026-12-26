@@ -21,6 +21,7 @@ final class HostMemory: SecretVault, StateStorage {
 
 struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
   var yes = true
+  var dataVolume: DataVolume.State?
   func session() -> SessionState {
     SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)
   }
@@ -29,6 +30,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
+  func volume() -> DataVolume.State? { dataVolume }
   func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
@@ -121,12 +123,14 @@ struct HostBench {
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
     table: any ProcessTable = SystemProcesses(),
-    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
+    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
+    volume: DataVolume.State? = nil,
+    house: ((RunFolder, URL, TestClock) -> HouseKeeper)? = nil, network: NetworkWatch? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
-    let quiet = Quiet(yes: yes)
+    let quiet = Quiet(yes: yes, dataVolume: volume)
     state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
@@ -151,7 +155,8 @@ struct HostBench {
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"], restore: restore, link: keeper))
+        notices: quiet, labels: ["our.job"], restore: restore, link: keeper,
+        house: house?(run, scratch.url, clock), network: network))
   }
 
   func running() async {
@@ -185,6 +190,48 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(view.rows.contains { $0.component == "daemon" && $0.state == "ok" })
     #expect(view.rows.contains { $0.component == "module.x" && $0.sentence == "It fell." })
     b.kill()
+  }
+
+  /// It may have ended because its volume went away, and what it wrote then would lie on the start disk.
+  @Test(.timeLimit(.minutes(1)), arguments: [DataVolume.State.locked, .missing, .wrong])
+  func noDaemonStartsWithoutItsVolume(volume: DataVolume.State) async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, volume: volume)
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(volume.sentence))
+      break
+    }
+    #expect(launcher.count == 0)
+    let row = await b.core.look().rows.first { $0.component == "volume" }
+    #expect(row?.state == volume.rawValue && row?.weight == .critical)
+  }
+
+  /// Root's folder for this account is there, and the place of its volume is gone. A bot that began in the home folder
+  /// then would have forgotten everything.
+  @Test func whereThePlaceOfTheVolumeIsGoneNothingBeginsAnew() async throws {
+    let scratch = try Scratch()
+    let own = scratch.url.appending(path: NSUserName(), directoryHint: .isDirectory)
+    try scratch.write(
+      "\(NSUserName())/installed.txt", "volume-id\t\(UUID().uuidString)\ncheck\t0\n")
+    let volume = DataVolume(base: scratch.url)
+    let home = DataRoot.folder(nil).path(percentEncoded: false)
+    let wasThere = FileManager.default.fileExists(atPath: home)
+
+    let plan = LaunchPlan(
+      program: "/bin/sh", arguments: ["-c", "exit 1"], data: DataRoot.folder(volume))
+    let b = try HostBench(Launcher(plan: { _ in plan }, log: { _ in }), volume: volume?.state())
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(DataVolume.State.missing.sentence))
+      break
+    }
+    #expect(!b.run.records().all.contains { $0.role == "daemon" })
+    #expect(try FileManager.default.contentsOfDirectory(atPath: own.path) == ["installed.txt"])
+    #expect(FileManager.default.fileExists(atPath: home) == wasThere)
+    await b.core.end()
   }
 
   @Test func aGreetingAloneIsNotWorking() async throws {
@@ -352,6 +399,45 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(await b.core.pause(expectedBackAt: Date(timeIntervalSince1970: 1000)) == .paused)
     await until { log.text.contains(#""expectedBackAt":1000000"#) }
     b.kill()
+  }
+
+  @Test(
+    "house.keeper: with the daemon the house ends too, and the next daemon hears of the network")
+  func theHouseLivesWithItsDaemon() async throws {
+    let (houses, log) = (StubLauncher(), Lines())
+    let keeper = Mutex<HouseKeeper?>(nil)
+    let network = NetworkWatch(NoNetwork(), key: { Data() }, clock: TestClock())
+    let results = ["daemon.network_moved": #"{"ok":true}"#]
+    let b = try HostBench(
+      daemon(missing: "nothing", results, log),
+      house: { run, data, clock in
+        var parts = HouseKeeper.Parts(
+          plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
+          isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
+          clock: clock, home: { nil }, log: { _ in })
+        parts.launcher = houses
+        let made = HouseKeeper(parts)
+        keeper.withLock { $0 = made }
+        return made
+      }, network: network)
+    await b.core.begin()
+    await b.running()
+    await until { log.text.contains("daemon.network_moved") }
+    // The network was looked at and the daemon told, and still nothing runs that macOS would ask the owner about.
+    #expect(houses.count == 0)
+    let door = try Door(b.run)
+    let word = JSONValue.object(["word": .string(String(repeating: "w", count: 43))])
+    _ = try await #require(keeper.withLock { $0 }).handle(.houseStart, word)
+    #expect(houses.count == 1 && houses.last.signals.isEmpty)
+    b.kill()
+    await until { houses.last.signals == [SIGTERM] }
+    // The next start of the daemon waits a second.
+    await until { b.clock.waits(1) }
+    b.clock.advance(1)
+    await until { log.text.components(separatedBy: "daemon.network_moved").count == 3 }
+    #expect(houses.count == 1, "only a daemon that needs it asks for it")
+    b.kill()
+    withExtendedLifetime(door) {}
   }
 
   @Test("link.switch: at this Mac too a relay is tried first, and only then the daemon hears of it")
