@@ -172,8 +172,15 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     }
   });
   rights.register();
-  for (const kind of ['soul', 'memory_file', 'home_edit', 'skill'] as const)
+  for (const kind of ['soul', 'memory_file', 'home_edit'] as const)
     queue.addApplier(applierOfFiles(kind, { home: repo, edits }));
+  const skills = applierOfFiles('skill', { home: repo, edits });
+  queue.addApplier({
+    kind: 'skill',
+    // Whoever keeps the skills looks at the whole of one first, and switches one off without a file.
+    apply: (t, p, accepted) =>
+      h.optional('skillApplier')?.accept(t, p, accepted) ?? skills.apply(t, p, accepted),
+  });
   const files = applierOfFiles('automation', { home: repo, edits });
   queue.addApplier({
     kind: 'automation',

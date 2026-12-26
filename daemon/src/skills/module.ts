@@ -5,19 +5,25 @@ import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.
 import { putSkillSetting } from '../policy/skill-items.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Prefix } from '../prompt/types.ts';
+import { idMaker } from '../ids.ts';
 import type { Store } from '../store/index.ts';
+import { developerTools } from '../tools/shell/developer.ts';
+import { sha256 } from '../tools/files/hash.ts';
 import { Tools } from '../tools/registry.ts';
 import { skillAdminTool } from '../tools/skill/skill-admin.ts';
 import { skillTool } from '../tools/skill/skill.ts';
 import { readJson } from '../tools/stored.ts';
 import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts';
-import { SKILL_FILE } from './folder.ts';
+import { SKILL_FILE, scriptsIn } from './folder.ts';
 import { type News, hintText, lacksLine, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
 import { type Listed, readIndex } from './index-text.ts';
 import { Library } from './library.ts';
+import { SkillProposals } from './proposing.ts';
+import { ALLOWED, allowedScripts, hasPlainName, scriptKey } from './scripts.ts';
 import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
 import type {} from './similar.ts';
 import { lacking } from './tools-here.ts';
+import { SandboxTrials, type Trials } from './trial.ts';
 import { NONE } from './types.ts';
 import { filesAt, isOffered, skillFolders, vouching } from './vouch.ts';
 
@@ -28,6 +34,8 @@ export interface SkillsOptions {
   folder: string;
   /** The skills that ship. A test gives others. */
   builtin?: DiskSkills;
+  /** What tries a script of a proposal. A test gives another. */
+  trials?: Trials;
 }
 
 /** Written ways of doing things: found by the words of the owner, loaded when they fit, and giving no right to anything. */
@@ -83,13 +91,30 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       };
       h.provide('skills', made);
 
+      const proposing = new SkillProposals({
+        ...{ store, clock: h.clock, library: made, home: () => h.port('homeRepo') },
+        ...{ roster: () => h.port('roster'), labels: () => h.port('labels') },
+        proposals: () => h.port('proposals'),
+        trials:
+          o.trials ??
+          new SandboxTrials({
+            async sandbox() {
+              await h.need('core-shell');
+              return h.optional('sandbox');
+            },
+            ...{ folder: join(o.folder, 'workspaces', '.trials'), developer: developerTools() },
+            newId: idMaker(h.clock),
+          }),
+      });
+      h.provide('skillApplier', proposing);
+
       const tools = [
         skillTool({
           ...{ library: made, store },
           tasks: () => h.optional('tasks'),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
-        skillAdminTool({ library: made }),
+        skillAdminTool({ library: made, proposals: proposing }),
       ];
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
       for (const { name } of tools) registerFacts(name, '*', []);
@@ -103,10 +128,22 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
           const bots = new Set(paths.flatMap((p) => /^bots\/([^/]+)\/skills\//.exec(p)?.[1] ?? []));
           if (paths.some((p) => /^(?:bots\/[^/]+\/)?skills\//.test(p))) learnSoon();
           for (const bot of bots) made.requireRoom(t, bot, { was, is, before: settings, after: settings });
+          proposing.lapseStale(
+            t,
+            skillFolders(paths).map((s) => s.folder),
+            change.proposalId,
+          );
           const { signed, actor } = change;
           if (signed?.diff === undefined || actor.kind !== 'owner') return;
           for (const skill of skillFolders(paths)) {
             const files = filesAt(is, skill.folder);
+            const allowed = allowedScripts(t);
+            for (const path of scriptsIn(files).filter(hasPlainName)) {
+              const key = scriptKey(skill.key, path, sha256(files.get(path) ?? new Uint8Array()));
+              if (allowed.has(key) || !isOffered(signed.diff, key, ALLOWED)) continue;
+              const at = { id: `${key}:${commit}`, at: h.clock.now(), deviceId: actor.deviceId };
+              putSkillSetting(t, { key, value: ALLOWED }, { ...at, signed });
+            }
             const value = files.has(SKILL_FILE) ? vouching(skill, files, settings) : null;
             if (value === null || !isOffered(signed.diff, skill.key, value)) continue;
             const at = { id: `skill:${commit}:${skill.name}`, at: h.clock.now(), deviceId: actor.deviceId };

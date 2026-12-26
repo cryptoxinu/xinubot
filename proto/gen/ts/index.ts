@@ -2393,6 +2393,39 @@ export interface ProposalCard {
   recordId?: RecordId;
   items?: ProposalItem[];
   fullAccess?: boolean;
+  task?: ProposedTask;
+}
+
+/** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
+export interface ProposedTask {
+  title: string;
+  becomes: "new" | "changed" | "off";
+  sharedBy: "bot" | "all";
+  text: ProposedLine[];
+  isCut?: boolean;
+  pasted?: string[];
+  programs?: ProposedProgram[];
+  wants?: string[];
+  example?: ProposedExample;
+}
+
+/** A line without a mark stays as it was. */
+export interface ProposedLine {
+  text: string;
+  mark?: "added" | "gone";
+}
+
+/** A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode. */
+export interface ProposedProgram {
+  path: string;
+  trial: "ended" | "stopped" | "no_sandbox" | "not_runnable";
+  exitCode?: number;
+  wrote?: string;
+}
+
+export interface ProposedExample {
+  given: string;
+  expected: string;
 }
 
 /** One line that the owner may leave out: its id goes into drop. */

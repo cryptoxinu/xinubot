@@ -7,14 +7,18 @@ import type { Logger } from '../log.ts';
 import type { Redactor } from '../ports.ts';
 import { masked, valuesIn } from '../vault/file-text.ts';
 import { KINDS } from '../vault/kinds.ts';
+import { hasUnshown, hidesNothing, seen } from '../skills/hidden.ts';
+import { allowing, hasPlainName, newScripts } from '../skills/scripts.ts';
+import { filesAt, skillFolders } from '../skills/vouch.ts';
 import type { Edits } from './edits.ts';
 import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
 import { spacesOfName } from './file-spaces.ts';
 import type { FileWords, SealedFile } from './file-words.ts';
 import { botOf, kindOf } from './home-paths.ts';
 import { addListed, listed } from './home-log.ts';
-import type { Home, HomeFile, OutsideEdit } from './home-repo.ts';
+import type { Home, HomeFile, HomeView, OutsideEdit } from './home-repo.ts';
 import { MESSAGE } from './kept-commits.ts';
+import { isLong } from './long-diff.ts';
 import { SPACES } from './names.ts';
 import type { Proposal, ProposalQueue } from './proposals.ts';
 import type { Roster } from './roster.ts';
@@ -41,6 +45,20 @@ export interface OutsideParts {
   words: () => FileWords | null;
   clock: Clock;
   log: () => Logger;
+}
+
+/**
+ * The change of a script of a skill, with the line by which a signature on it lets these bytes run. One that is too long
+ * for a card, or holds what nobody sees on a screen, is taken into `home/` without it: the card did not show it.
+ */
+function withScript(diff: string, file: HomeFile, view: HomeView | null): string {
+  const [skill] = skillFolders([file.path]);
+  if (skill === undefined || file.text === null) return diff;
+  const [before, after] = [filesAt(view, skill.folder), filesAt(view, skill.folder, [file])];
+  const isShown = hidesNothing(seen(file.text).hidden) && !hasUnshown(file.text);
+  const scripts = isShown ? newScripts(before, after).filter(hasPlainName) : [];
+  const whole = diff + allowing(skill.key, after, scripts);
+  return isLong(whole) ? diff : whole;
 }
 
 /** What is told of these files, and whether there are more of which this chat hears no name. */
@@ -359,14 +377,16 @@ export class OutsideEdits {
       if (edit.text !== null) home.check(edit.path, edit.text);
       const { files, items } = edits.sort(t, [edit]);
       if (files.length === 0 && items.length === 0) return 'rejected';
+      const file = { path: edit.path, text: edit.text };
+      const draft = draftOfFiles(t, this.#o, [file], {
+        outside: true,
+        ...(edit.kept === undefined ? {} : { kept: true }),
+      });
       // What is too large for one event leaves nothing behind.
       t.savepoint(() =>
         proposals.queue(t, {
           ...{ kind: 'home_edit', origin: 'untrusted', tainted: true },
-          ...draftOfFiles(t, this.#o, [{ path: edit.path, text: edit.text }], {
-            outside: true,
-            ...(edit.kept === undefined ? {} : { kept: true }),
-          }),
+          ...{ ...draft, diff: withScript(draft.diff, file, home.view(t)) },
           source: { outside: true, ...(bot === null ? {} : { bot }) },
           labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
         }),

@@ -13,6 +13,7 @@ import type { DiskSkills } from './disk-source.ts';
 import { type Findable, type Finding, closest, findSkills, isMisspelt, plain } from './find.ts';
 import type { Hidden } from './hidden.ts';
 import { SKILL_FILE, digestOf, readSkill, requireSize, scriptsIn } from './folder.ts';
+import { allowedScripts, scriptIn } from './scripts.ts';
 import { HomeSkills, isBroken } from './home-source.ts';
 import { entryOf, indexText } from './index-text.ts';
 import { hidesNothing } from './hidden.ts';
@@ -313,9 +314,9 @@ export class Library implements SkillLibrary {
   }
 
   async #take(skill: ListedSkill, files: SkillFiles, runId: string): Promise<Loaded> {
-    const settings = this.settings();
+    const allowed = this.#o.store().readTx((r) => ({ settings: settingsOf(r), scripts: allowedScripts(r) }));
     const blocked = scriptsIn(files).filter(
-      (path) => !mayCopy(skill, settings, path, sha256(files.get(path) ?? new Uint8Array())),
+      (path) => !mayCopy(skill, allowed, path, sha256(files.get(path) ?? new Uint8Array())),
     );
     const copied = new Map([...files].filter(([path]) => !blocked.includes(path)));
     const root = rootOf(skill.qualifiedName);
@@ -401,6 +402,11 @@ export class Library implements SkillLibrary {
     const bot = /^skill:bot\/([^:]+):/.exec(key)?.[1];
     const own = bot !== undefined || key.startsWith('skill:shared:');
     if (!own) return;
+    const script = scriptIn(key);
+    if (script !== null) {
+      if (value !== null) this.#requirePresent(t, script);
+      return;
+    }
     const before = settingsOf(t);
     const after = new Map(before);
     for (const i of all)
@@ -422,6 +428,31 @@ export class Library implements SkillLibrary {
         { field: 'vouched' },
       );
   }
+  /** The owner allows the bytes that are there, and none that somebody puts there later. */
+  #requirePresent(t: Tx, { skill, path, digest }: { skill: string; path: string; digest: string }): void {
+    const [, bot, name = ''] = /^skill:(?:bot\/([^:]+)|shared):(.+)$/.exec(skill) ?? [];
+    const root = bot === undefined ? 'skills' : `bots/${bot}/skills`;
+    const text = this.#o.home().view(t)?.read(`${root}/${name}/${path}`) ?? null;
+    if (text === null || sha256(Buffer.from(text)) !== digest)
+      throw new XinuError('conflict', 'the script is not the one that was on the sheet', { field: 'key' });
+  }
+  /** Throws when a bot has as many skills of its own on as it may. */
+  requireSpare(r: Reader, bot: string, view: HomeView | null): void {
+    const settings = settingsOf(r);
+    const on = this.ownOn(r, bot, view, settings);
+    if (on.length >= MAX_OWN) throw this.#tooMany(r, bot, on);
+  }
+  #tooMany(r: Reader, bot: string, among: readonly ListedSkill[]): XinuError {
+    const uses = usesOf(r, this.#o.clock.now());
+    const [least] = [...among].sort(
+      (a, b) => (uses.get(a.key)?.count ?? 0) - (uses.get(b.key)?.count ?? 0) || (a.name < b.name ? -1 : 1),
+    );
+    return new XinuError(
+      'invalid_argument',
+      `${bot} has ${MAX_OWN} skills of its own that are on, and more would not be found. Switch one off first` +
+        (least === undefined ? '.' : `, such as ${least.name}, which was used least.`),
+    );
+  }
   /** Throws when a bot would have more skills of its own on than it may, and more than it had. */
   requireRoom(
     t: Tx,
@@ -430,23 +461,17 @@ export class Library implements SkillLibrary {
   ): void {
     const on = this.ownOn(t, bot, o.is, o.after);
     if (on.length <= MAX_OWN || on.length <= this.ownOn(t, bot, o.was, o.before).length) return;
-    const uses = usesOf(t, this.#o.clock.now());
     const had = new Set(this.ownOn(t, bot, o.was, o.before).map((s) => s.name));
-    const [least] = on
-      .filter((s) => had.has(s.name))
-      .sort(
-        (a, b) => (uses.get(a.key)?.count ?? 0) - (uses.get(b.key)?.count ?? 0) || (a.name < b.name ? -1 : 1),
-      );
-    throw new XinuError(
-      'invalid_argument',
-      `${bot} has ${MAX_OWN} skills of its own that are on, and more would not be found. Switch one off first` +
-        (least === undefined ? '.' : `, such as ${least.name}, which was used least.`),
+    throw this.#tooMany(
+      t,
+      bot,
+      on.filter((s) => had.has(s.name)),
     );
   }
 
   /** The skills of its own that a bot has on, in one state of `home/` and with these settings. */
-  ownOn(t: Tx, bot: string, view: HomeView | null, settings = settingsOf(t)): ListedSkill[] {
-    return this.own.in(t, bot, view, settings).flatMap((s) => {
+  ownOn(r: Reader, bot: string, view: HomeView | null, settings = settingsOf(r)): ListedSkill[] {
+    return this.own.in(r, bot, view, settings).flatMap((s) => {
       return !isBroken(s) && isOnFor(s, bot, settings) && whyOff(s, settings) === null ? [s] : [];
     });
   }

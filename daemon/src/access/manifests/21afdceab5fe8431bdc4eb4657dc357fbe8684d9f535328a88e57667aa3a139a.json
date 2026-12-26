@@ -389,6 +389,15 @@
       "lane": "L12"
     },
     {
+      "rowId": "skills.propose",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "propose",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L12"
+    },
+    {
       "rowId": "bots.read",
       "kind": "operation",
       "tool": "bot_admin",

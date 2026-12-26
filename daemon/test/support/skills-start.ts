@@ -10,6 +10,7 @@ import type { Library } from '../../src/skills/library.ts';
 import { skillsModule } from '../../src/skills/module.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Similar } from '../../src/skills/similar.ts';
+import type { Trials } from '../../src/skills/trial.ts';
 import type { Called, DeferredSource } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import { type BotsTest, botsStart } from './bots-start.ts';
@@ -41,10 +42,18 @@ export interface SkillsTest extends BotsTest {
   load(w: AtWork, name: string): Promise<Called>;
 }
 
+const NO_TRIALS: Trials = { run: (_, path) => Promise.resolve({ path, trial: 'no_sandbox' }) };
+
 /** The real policy, engine, bots, tools and skills with a phone that signs. `shipped`: the skills in place of ours. */
 export async function skillsStart(
   t: TestContext,
-  o: { shipped?: Record<string, Files> | 'real'; source?: DeferredSource; similar?: Similar } = {},
+  o: {
+    shipped?: Record<string, Files> | 'real';
+    source?: DeferredSource;
+    similar?: Similar;
+    /** What tries the scripts of a proposal. Without it none was tried, as where the sandbox does not hold. */
+    trials?: Trials;
+  } = {},
 ): Promise<SkillsTest> {
   const got: Partial<ReturnType<typeof wireTools>> = {};
   const places = join(tempFolder(t), 'shipped');
@@ -71,7 +80,7 @@ export async function skillsStart(
         toTrash: () => Promise.resolve(),
         quarantined: () => Promise.resolve(false),
       }),
-      skillsModule({ folder: root, builtin }),
+      skillsModule({ folder: root, builtin, trials: o.trials ?? NO_TRIALS }),
     ],
   );
   if ((await b.f.host?.need('skills')) !== 'ready') throw new Error(b.f.lines.join('\n'));

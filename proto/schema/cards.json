@@ -214,7 +214,10 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
-        "accountName": { "description": "The account it goes out from, as the owner calls it.", "type": "string" },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string"
+        },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
@@ -441,7 +444,10 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {
@@ -463,7 +469,61 @@
         "fullAccess": {
           "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
           "type": "boolean"
-        }
+        },
+        "task": { "$ref": "#/$defs/ProposedTask" }
+      }
+    },
+    "ProposedTask": {
+      "description": "What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "becomes", "sharedBy", "text"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "becomes": { "type": "string", "enum": ["new", "changed", "off"] },
+        "sharedBy": { "type": "string", "enum": ["bot", "all"] },
+        "text": { "type": "array", "items": { "$ref": "#/$defs/ProposedLine" }, "maxItems": 200 },
+        "isCut": { "description": "Not all of its lines stand here.", "type": "boolean" },
+        "pasted": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 20 },
+        "programs": { "type": "array", "items": { "$ref": "#/$defs/ProposedProgram" }, "maxItems": 20 },
+        "wants": {
+          "description": "The names of tools that it asks for anew. None of them is given by a yes.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 200 },
+          "maxItems": 50
+        },
+        "example": { "$ref": "#/$defs/ProposedExample" }
+      }
+    },
+    "ProposedLine": {
+      "description": "A line without a mark stays as it was.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000 },
+        "mark": { "type": "string", "enum": ["added", "gone"] }
+      }
+    },
+    "ProposedProgram": {
+      "description": "A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "trial"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 300 },
+        "trial": { "type": "string", "enum": ["ended", "stopped", "no_sandbox", "not_runnable"] },
+        "exitCode": { "type": "integer" },
+        "wrote": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "ProposedExample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["given", "expected"],
+      "properties": {
+        "given": { "type": "string", "maxLength": 2000 },
+        "expected": { "type": "string", "maxLength": 2000 }
       }
     },
     "ProposalItem": {
