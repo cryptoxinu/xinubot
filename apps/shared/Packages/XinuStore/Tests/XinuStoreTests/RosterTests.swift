@@ -3,7 +3,8 @@ import XinuProtocol
 
 @testable import XinuStore
 
-@Suite struct RosterTests {
+/// They wait for the next word of the store, and one that never comes may not hold up all other tests.
+@Suite(.timeLimit(.minutes(2))) struct RosterTests {
   private func card(
     _ n: Int, _ body: CardRecord.Body, _ state: CardState = .open, in id: String = thread
   ) -> CardRecord {

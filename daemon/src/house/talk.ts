@@ -170,6 +170,9 @@ export class HouseTalk {
     const cause = `you:${c.deviceId}` as const;
     const action = typeof said['action'] === 'string' ? said['action'] : '';
     const { ask } = body;
+    const isYesOrNo = action === 'do' || action === 'no';
+    const moved = isYesOrNo ? this.#p.house.answeredMove(t, card.id, action === 'do') : null;
+    if (moved !== null) return { final: { line: moved, parts: [] } };
     switch (action) {
       case 'undo':
         return { final: this.#undo(t, card.id, body, cause) };

@@ -1,4 +1,5 @@
 import type {
+  Labels,
   OwnerBody,
   OwnerSigned,
   ReleaseEntry,
@@ -10,12 +11,21 @@ import type {
   UpdateStatus,
 } from '@xinu/proto';
 import { existsSync } from 'node:fs';
+import { forMorning, notInMorning } from '../attention/morning.ts';
 import { join } from 'node:path';
 import { spacesOfName } from '../bots/file-spaces.ts';
 import { COMMIT } from '../build-info.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
-import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
+import {
+  EXPECTED_BACK,
+  OF_AN_UPDATE,
+  PAUSED_BY,
+  WAY_BACK,
+  isPaused,
+  isPausedForUpdate,
+  meta,
+} from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -30,9 +40,10 @@ import type { Health } from '../works.ts';
 import { addedSince, asideOf, asidesIn, dropAside, handWorkIn, notePurge, writeAside } from './aside.ts';
 import { type Releases, freeBytes, isRepository } from './fetch.ts';
 import { sizeOf } from './folders.ts';
-import { handWords } from './hand-words.ts';
+import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
+import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
@@ -47,7 +58,8 @@ import {
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
-import { ALL, FIRST_KINDS, TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { type TakeAgain, TakesAgain } from './take-again.ts';
+import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 import { wentWords } from './went.ts';
 
@@ -101,11 +113,9 @@ export interface UpdateParts {
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
 }
-/**
- * Takes these away in the data of before, as the owner did it in the newer one. It throws when it cannot yet, and is asked
- * again. What is gone already is no fault. `ours`: the name of a purge that it begins.
- */
-export type TakeAgain = (ids: readonly string[], ours: (tombstoneId: string) => void) => Promise<void>;
+const ofSpace = (space: string): Labels => ({
+  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
+});
 type Release = Extract<OwnerBody, { kind: 'release' }>;
 type Rollback = Extract<OwnerBody, { kind: 'rollback' }>;
 
@@ -129,12 +139,11 @@ export class Updates {
   /** What the data that a newer build left behind has more than the copy. It does not change any more. */
   #left: UpdateAdded | undefined;
 
-  /** How each kind of thing that was taken away is taken away once more. */
-  readonly #again = new Map<TakenKind, TakeAgain>();
-  #isAgainSoon = false;
-  #doing: Promise<void> = Promise.resolve();
-  /** Purges of ours and not of the owner, of which nobody has to be told. */
-  readonly #ours = new Set<string>();
+  readonly #again = new TakesAgain({
+    host: () => this.#h,
+    wait: (ms) => this.#wait(ms),
+    isOver: () => this.#stop.signal.aborted,
+  });
 
   constructor(p: UpdateParts) {
     this.#p = p;
@@ -212,8 +221,31 @@ export class Updates {
       throw new XinuError('not_found', 'nothing of this name was put aside', { reason: 'no_aside' });
     this.#audit(t, { what: 'aside_deleted', id, version: found.from ?? '' });
     openOf(t).afterCommit.push(() => {
-      dropAside(root, id);
+      const left = dropAside(root, id) ?? [];
+      if (left.length > 0) this.#tellLeft(id, left);
     });
+  }
+  #tellLeft(id: string, left: readonly string[]): void {
+    const { store } = this.#h;
+    store.tx((t) => {
+      const threadId = noticeThread(t);
+      if (threadId === null) return;
+      const { first, spacesOf } = this.#naming(t, threadId);
+      const mayName = (path: string): boolean =>
+        !path.startsWith('home/') || (spacesOf(path.slice('home/'.length))?.includes(first) ?? true);
+      putNotice(t, {
+        ...{ code: 'update_aside_left', text: leftWords(id, left, mayName), threadId },
+        labels: ofSpace(first),
+      });
+    });
+  }
+  /** The space of this conversation, and those that a name in `home/` belongs to. */
+  #naming(t: Tx, threadId: string): { first: string; spacesOf: (path: string) => readonly string[] | null } {
+    const parts = { home: this.#h.port('homeRepo'), roster: this.#h.port('roster') };
+    return {
+      first: String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']),
+      spacesOf: (path) => spacesOfName(t, parts, path),
+    };
   }
 
   /** Where the way back leads, and from when on data is lost with it. Null: there is none. */
@@ -281,23 +313,62 @@ export class Updates {
 
   /** One request that names nobody. It fetches a list and no build. `asked`: the owner looks, so a pause does not count. */
   async look(asked = false): Promise<void> {
-    const { clock, store } = this.#h;
-    this.#lookedAt = clock.now();
-    const seen = await this.see();
-    if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return;
-    if (!asked && store.readTx(isPaused)) return;
-    const found = await this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
-    store.tx((t) => {
-      const now = clock.now();
-      rows.putChecked(t, now);
-      if (rows.isUnderWay(rows.stateIn(t))) return;
-      const before = rows.offerIn(t);
-      if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
-      rows.putOffer(t, found, now);
-      if (before?.version === found.version) return;
-      const text = `Version ${found.version} of Xinu Bot is available. Open "Update" to see what it brings and to sign for it.`;
-      putNotice(t, { code: 'update_available', text });
+    this.#lookedAt = this.#h.clock.now();
+    const found = await this.#newest(asked);
+    if (found !== null) this.#h.store.tx((t) => this.#take(t, found));
+  }
+  /** The same request once a day. Only a repair of a fault in safety comes of it, and all else keeps its week (R-568). */
+  async lookForSafety(): Promise<void> {
+    const found = await this.#newest(false).catch((e: unknown) => {
+      // The look of the week is the one that tells the owner when nothing can be reached for long.
+      this.#h.log.error('update.safety', e);
+      return null;
     });
+    if (found === null) return;
+    this.#h.store.tx((t) => {
+      if (this.#repairs(t, found) !== null) this.#take(t, found);
+    });
+  }
+  /** Null: this Mac cannot ask, or everything is paused. */
+  async #newest(asked: boolean): Promise<ReleaseEntry | null> {
+    const seen = await this.see();
+    if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return null;
+    if (!asked && this.#h.store.readTx(isPaused)) return null;
+    return this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
+  }
+  #take(t: Tx, found: ReleaseEntry): void {
+    const now = this.#h.clock.now();
+    rows.putChecked(t, now);
+    // What the owner has signed for is not changed under them.
+    if (rows.isUnderWay(rows.stateIn(t)) || rows.nightIn(t) !== null) return;
+    const before = rows.offerIn(t);
+    if (!isNewer(found.version, this.#p.version())) return rows.putOffer(t, null, now);
+    rows.putOffer(t, found, now);
+    this.#tellOf(t, found, before?.version === found.version, now);
+  }
+  /** The version that repaired a fault in safety which this build still has, until the owner was told of it. */
+  #repairs(r: Reader, { safety }: ReleaseEntry): string | null {
+    if (safety === undefined || !isNewer(safety, this.#p.version())) return null;
+    return rows.safetyTold(r) === safety ? null : safety;
+  }
+  /**
+   * A release that waits is one line in the next morning card, told once for each version. Only a repair of a fault in
+   * safety may speak by itself, once as well (R-568).
+   */
+  #tellOf(t: Tx, found: ReleaseEntry, isKnown: boolean, now: number): void {
+    const { version } = found;
+    const safety = this.#repairs(t, found);
+    if (safety !== null) {
+      rows.putSafetyTold(t, safety, now);
+      notInMorning(t, 'update');
+      const text = `Version ${version} of Xinu Bot repairs a fault in its safety. Open "Update" to install it.`;
+      putNotice(t, { code: 'update_safety', text });
+    } else if (!isKnown) {
+      const title = `Version ${version} of Xinu Bot is there`;
+      const text =
+        'Open "Update" to see what it brings. With "Tonight" your Mac puts it in place while you sleep.';
+      forMorning(t, 'update', { title, text }, now);
+    }
   }
 
   // -- An update
@@ -314,9 +385,97 @@ export class Updates {
     if (offer === null || !isNewer(offer.version, this.#p.version())) throw other();
     if (body.version !== offer.version || body.commit !== offer.commit || body.digest !== offer.sha256)
       throw other();
-    this.#say(t, { state: 'checking', version: offer.version });
-    this.#audit(t, { what: 'signed', version: offer.version, digest: offer.sha256, keyId: authority.keyId });
-    openOf(t).afterCommit.push(() => this.#begin(() => this.#update(offer, authority)));
+    const now = this.#h.clock.now();
+    const night = body.tonight === true ? { release: offer, ...nightAfter(t, now) } : null;
+    const { version, sha256: digest } = offer;
+    const { keyId } = authority;
+    this.#audit(t, { what: 'signed', version, digest, keyId, tonight: night !== null });
+    // Signed once more for now, what waited for the night is that very build.
+    rows.putNight(t, night, now);
+    if (night === null) this.#say(t, { state: 'checking', version });
+    else this.#say(t, { state: 'tonight', version, from: night.from });
+    openOf(t).afterCommit.push(() =>
+      this.#begin(() =>
+        night === null ? this.#update(offer, authority) : this.#orderForNight(night, authority),
+      ),
+    );
+  }
+
+  // -- Tonight
+
+  /** The word lives for minutes, so Xinu Host has it at once. All else waits for the night. */
+  async #orderForNight({ release }: Night, authority: OwnerSigned): Promise<void> {
+    try {
+      if ((await this.see())?.updater !== true) throw because('updater_missing');
+      await this.#h.port('helper').call('system.update.order', { authority, release });
+    } catch (e) {
+      if (this.#stop.signal.aborted) return;
+      this.#h.log.error('update.night', e);
+      this.#noNight(whyOf(e, 'not_placed'));
+    }
+  }
+  /** Each few minutes, and at a start: once the night has come and all is quiet, what was signed for it begins. */
+  async night(): Promise<void> {
+    const { store, clock } = this.#h;
+    const read = (): Night | null =>
+      this.#work === null && this.#p.waits === null ? store.readTx(rows.nightIn) : null;
+    if (read() === null) return;
+    // Whether the word still counts is said as soon as it is known, and not in the night.
+    const seen = await this.see();
+    const night = read();
+    if (seen === null || night === null) return;
+    if (seen.ordered !== night.release.sha256) return this.#noNight('order_gone');
+    const now = clock.now();
+    if (now >= night.until) return this.#noNight('no_quiet');
+    if (now < night.from) return;
+    store.tx((t) => {
+      if (!isQuiet(t, now) || !this.#mayBegin(t)) return;
+      rows.putNight(t, null, now);
+      this.#say(t, { state: 'checking', version: night.release.version });
+      openOf(t).afterCommit.push(() => this.#begin(() => this.#update(night.release, null, night)));
+    });
+  }
+  /** What stands in the way may be over before the night is. */
+  #mayBegin(t: Tx): boolean {
+    try {
+      this.#free(t);
+    } catch {
+      return false;
+    }
+    return restoreToRead(t) === undefined;
+  }
+  #noNight(why: Why): void {
+    const { store, clock } = this.#h;
+    store.tx((t) => {
+      const night = rows.nightIn(t);
+      if (night === null) return;
+      const { version } = night.release;
+      rows.putNight(t, null, clock.now());
+      this.#say(t, { state: 'refused', version, reason: why });
+      this.#audit(t, { what: 'refused', version, reason: why });
+      const text = `Version ${version} was not installed. ${WHY[why]} Nothing was changed.`;
+      putNotice(t, { code: 'update_refused', text });
+    });
+    this.files.dropStaging();
+  }
+  /** The owner has thought better of it. */
+  notTonight(t: Tx): void {
+    const night = rows.nightIn(t);
+    if (night === null)
+      throw new XinuError('not_found', 'no update waits for the night', { reason: 'not_tonight' });
+    const now = this.#h.clock.now();
+    rows.putNight(t, null, now);
+    rows.clearState(t, now);
+    this.#audit(t, { what: 'not_tonight', version: night.release.version });
+    openOf(t).afterCommit.push(() => {
+      // The word may still be on its way there, and would come after this.
+      const before = this.#work;
+      this.#begin(async () => {
+        await before;
+        this.files.dropStaging();
+        await this.#h.port('helper').call('system.update.forget', {});
+      });
+    });
   }
   #free(t: Tx): void {
     const busy = this.#work !== null || rows.isUnderWay(rows.stateIn(t));
@@ -334,7 +493,8 @@ export class Updates {
     this.#work = now;
   }
 
-  async #update(r: ReleaseEntry, authority: OwnerSigned): Promise<void> {
+  /** `night`: Xinu Host has the word of the owner already, and the change waits until all is quiet. */
+  async #update(r: ReleaseEntry, authority: OwnerSigned | null, night: Night | null = null): Promise<void> {
     const { files } = this;
     const { root, database, releases, proves, version } = this.#p;
     const signal = this.#stop.signal;
@@ -349,15 +509,16 @@ export class Updates {
     };
     let otherwise: Why = 'not_placed';
     try {
-      files.emptyStaging();
+      // An earlier try of this night may have it already.
+      files.emptyStaging(r.sha256);
       files.write(j);
       const seen = await this.see();
       if (seen?.updater !== true) throw because('updater_missing');
-      const free = await (this.#p.free ?? (() => freeBytes(root)))();
+      const free = (await (this.#p.free ?? (() => freeBytes(root)))()) + sizeOf(files.staging);
       if (free < r.size * 2 + snapshotSize(database) * 2 + FLOOR) throw because('disk_low');
       // At once: the word lives for minutes. What counts from here on is the digest in it, however long the line takes.
       FAULT: await faultAt('before_update_ordered');
-      await helper.call('system.update.order', { authority, release: r });
+      if (authority !== null) await helper.call('system.update.order', { authority, release: r });
       FAULT: await faultAt('after_update_ordered');
       otherwise = 'not_reached';
       FAULT: await faultAt('before_update_fetched');
@@ -376,6 +537,7 @@ export class Updates {
       FAULT: await faultAt('before_update_backed_up');
       await this.#backUp();
       FAULT: await faultAt('after_update_backed_up');
+      if (night !== null) await this.#quietIn(night);
       otherwise = 'snapshot_failed';
       await this.#still();
       FAULT: await faultAt('before_update_copied');
@@ -392,9 +554,30 @@ export class Updates {
       this.#h.log.error('update.stopped', e, { version: r.version });
       // The answer was lost, not the yes: where it stands says Xinu Host.
       if (!(files.journal()?.step === 'installing' && e instanceof XinuError && e.code === 'outcome_unknown'))
-        return this.#giveUp(whyOf(e, otherwise), r.version);
+        return this.#endOf(whyOf(e, otherwise), r.version, night);
     }
     await this.#follow({ ...j, step: 'installing' }, HANDOVER_MS);
+  }
+
+  /** A line that is down may be up again before the night is over. What has come whole by then stays for that. */
+  async #endOf(why: Why, version: string, night: Night | null): Promise<void> {
+    const { store, clock } = this.#h;
+    if (night === null || why !== 'not_reached' || clock.now() >= night.until)
+      return this.#giveUp(why, version);
+    store.tx((t) => {
+      rows.putNight(t, night, clock.now());
+      this.#say(t, { state: 'tonight', version, from: night.from });
+    });
+    this.#over('and goes on');
+  }
+  /** The bots worked on during the download and the backup. Nobody of them is cut off for a change that can wait. */
+  async #quietIn({ until }: Night): Promise<void> {
+    const { clock, store } = this.#h;
+    while (!store.readTx((r) => isQuiet(r, clock.now()))) {
+      if (clock.now() >= until) throw because('no_quiet');
+      await this.#wait(MINUTE);
+      this.#stop.signal.throwIfAborted();
+    }
   }
 
   /** Nothing is under way any more: what runs has ended, and what went out has its answer or is known to have none. */
@@ -561,12 +744,12 @@ export class Updates {
     this.#over();
   }
   /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
-  #over(): void {
+  #over(how?: 'and goes on'): void {
     if (this.files.owesPurge()) {
       dropSnapshot(this.#p.root);
       this.#wayGone();
     }
-    this.files.done('journal');
+    this.files.done('journal', how);
   }
 
   async #wentBack(j: UpdateJournal, why: Why): Promise<void> {
@@ -577,6 +760,7 @@ export class Updates {
       this.#audit(t, { what: 'went_back', version: j.from, from: j.to, reason: why });
       // The build before this one went when the new one was put in place.
       rows.putKept(t, null, now);
+      notInMorning(t, 'update');
       const text = `Version ${j.to} did not stay, so ${j.from} runs again and nothing was lost. ${WHY[why]}`;
       putNotice(t, { code: 'update_went_back', text });
       this.#goOn(t);
@@ -600,6 +784,7 @@ export class Updates {
       this.#audit(t, { what: 'good', version: j.to, from: j.from, newSchema, lost });
       rows.putKept(t, hasWay ? { version: j.from, until: now + KEPT_MS, newSchema } : null, now);
       rows.putOffer(t, null, now);
+      this.#tellWhatIsNew(t, j.to, now);
       if (lost.length > 0) {
         const text = `macOS no longer allows this after the update: ${lost.join(', ')}. These parts are off until you allow them again at the Mac.`;
         putNotice(t, { code: 'update_grants_lost', text });
@@ -614,6 +799,19 @@ export class Updates {
     this.#trial = null;
     this.#h.log.info('update.good', { version: j.to, ms: this.#h.clock.now() - j.startedAt });
     this.#over();
+  }
+
+  /** One line in the next morning card. Each note and what each bot got stands on the page. */
+  #tellWhatIsNew(t: Tx, version: string, now: number): void {
+    const news = this.#h
+      .optional('botUpdates')
+      ?.said(t)
+      .news.find((n) => n.version === version);
+    const first = news?.notes[0];
+    const words =
+      first === undefined ? '' : `${first.name === undefined ? '' : `${first.name}: `}${first.text} `;
+    const text = `${words}"Update" has all that is new.`;
+    forMorning(t, 'update', { title: `Version ${version} of Xinu Bot is in place`, text }, now);
   }
 
   /** Back to how it was before, unless the owner has paused it meanwhile, or something else speaks against it. */
@@ -798,16 +996,29 @@ export class Updates {
 
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
-    dropSnapshot(root);
     const { dataFrom, added = {}, went, taken = {}, unread = [] } = back;
+    // The bots wait for what comes below, and nothing here is worth that: `tidy` drops the copy, and the page shows what
+    // lies aside also without a note.
+    const mayFail = (does: () => void): void => {
+      try {
+        does();
+      } catch (e) {
+        this.#h.log.error('update.back_note', e);
+      }
+    };
+    mayFail(() => {
+      dropSnapshot(root);
+    });
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     // The newer build may have fallen before a purge had gone through its database.
     const holds = isAside && this.files.owesPurge();
     if (isAside)
-      writeAside(root, {
-        ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
-        ...(holds ? { holdsPurged: true as const } : {}),
+      mayFail(() => {
+        writeAside(root, {
+          ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
+          ...(holds ? { holdsPurged: true as const } : {}),
+        });
       });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
@@ -827,7 +1038,7 @@ export class Updates {
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
       // It always starts paused, and only the owner ends that.
-      this.#h.port('pauseSwitch').write(t, true, 'rollback');
+      this.#h.port('pauseSwitch').write(t, true, WAY_BACK);
     });
     this.files.keep(null);
     this.files.done('journal');
@@ -840,60 +1051,28 @@ export class Updates {
     const found = handWorkIn(asideOf(this.#p.root, id));
     const thread = noticeThread(t);
     if (thread === null) return;
-    const first = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([thread])?.['space']);
-    const parts = { home: this.#h.port('homeRepo'), roster: this.#h.port('roster') };
-    const texts = handWords({ found, id, first, edits, lies }, (path) => spacesOfName(t, parts, path));
+    const { first, spacesOf } = this.#naming(t, thread);
+    const texts = handWords({ found, id, first, edits, lies }, spacesOf);
     for (const [space, text] of texts) {
       const threadId = space === first ? thread : noticeThread(t, [space]);
-      const labels = { spaces: [space], private: false, untrusted: false, privateSources: [] };
-      if (threadId !== null) putNotice(t, { code: 'update_hand_work', text, threadId, labels });
+      if (threadId !== null)
+        putNotice(t, { code: 'update_hand_work', text, threadId, labels: ofSpace(space) });
     }
   }
 
   /** A module says how a kind of its own is taken away again. */
   onAgain(kind: TakenKind, fn: TakeAgain): void {
-    this.#again.set(kind, fn);
+    this.#again.on(kind, fn);
   }
-  /** What the owner took away after the copy was made does not come back with it. What cannot go yet goes later. */
   takeAgain(): void {
-    const { store, clock, log } = this.#h;
-    const work = async (): Promise<void> => {
-      if (this.#stop.signal.aborted) return;
-      const all = store.readTx(rows.againIn);
-      for (const kind of TAKEN_KINDS) {
-        const ids = all[kind];
-        if (ids === undefined) continue;
-        if (this.#stop.signal.aborted) return;
-        try {
-          await this.#again.get(kind)?.(ids, (id) => this.#ours.add(id));
-          if (!this.#again.has(kind)) continue;
-          store.tx((t) => {
-            const left = rows.againIn(t);
-            delete left[kind];
-            rows.putAgain(t, left, clock.now());
-          });
-        } catch (e) {
-          log.error('update.again', e, { kind });
-          if (FIRST_KINDS.includes(kind)) this.#takeAgainSoon();
-        }
-      }
-    };
-    this.#doing = this.#doing.then(work).catch((e: unknown) => log.error('update.again', e));
+    this.#again.begin();
   }
-
-  /** The owner cannot let the bots go on before this is done, so nobody waits an hour for it. */
-  #takeAgainSoon(): void {
-    if (this.#isAgainSoon) return;
-    this.#isAgainSoon = true;
-    void this.#wait(MINUTE).then(() => {
-      this.#isAgainSoon = false;
-      this.takeAgain();
-    });
-  }
-  /** Whether something that the owner had switched off or put away would work if the bots went on now. */
-  owesRest(r: Reader): boolean {
-    const left = rows.againIn(r);
-    return FIRST_KINDS.some((kind) => left[kind] !== undefined && this.#again.has(kind));
+  /** What is still to be put to rest after a way back, in words for the owner. Null: nothing holds "Resume" up. */
+  restHoldsUp(r: Reader): string | null {
+    const held = this.#again.holdsUp(r);
+    if (held !== null) return held;
+    // Until this is read nobody knows what there is to put to rest.
+    return this.files.back() === null ? null : 'The way back is not finished yet. Try it again in a minute';
   }
 
   /** Each hour: the time of the build before is over, or a copy lies there that nothing needs. */
@@ -918,7 +1097,7 @@ export class Updates {
    */
   purged(tombstoneId: string): void {
     const { files } = this;
-    if (this.#ours.has(tombstoneId)) return;
+    if (this.#again.isOurs(tombstoneId)) return;
     if (notePurge(files.root)) this.#tell('update_holds_aside', HOLDS_ASIDE);
     if (files.journal() === null) {
       dropSnapshot(files.root);
@@ -948,7 +1127,7 @@ export class Updates {
   async stop(): Promise<void> {
     this.#stop.abort();
     await this.#work;
-    await this.#doing;
+    await this.#again.over();
     try {
       this.#looksOnceMore();
     } catch (e) {

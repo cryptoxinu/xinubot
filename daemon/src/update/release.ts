@@ -32,6 +32,9 @@ export const WHY = {
     'The copy of your data from before the update is not whole, and the build before cannot read the data of now.',
   not_restored: 'Your data from before the update could not be put back yet.',
   falls: 'Xinu Bot falls each time it starts.',
+  no_quiet: 'The night had no quiet hour for it.',
+  order_gone:
+    'Your signature does not count any more: Xinu Host was started anew after it, or the device that signed was removed. Sign once more.',
 } as const;
 export type Why = keyof typeof WHY;
 export const isWhy = (text: unknown): text is Why => typeof text === 'string' && Object.hasOwn(WHY, text);
@@ -56,14 +59,26 @@ export const waitsForWord = (): XinuError =>
     reason: 'update_waits',
   });
 
+const FIELDS: Readonly<Record<keyof ReleaseEntry, true>> = {
+  ...{ bundleId: true, version: true, build: true, commit: true, sha256: true, size: true },
+  ...{ minMacos: true, schemaVersion: true, notes: true, safety: true },
+};
+const known = (host: unknown): unknown =>
+  typeof host === 'object' && host !== null
+    ? Object.fromEntries(Object.entries(host).filter(([name]) => Object.hasOwn(FIELDS, name)))
+    : host;
+
 /** No larger image is taken. Xinu Host with its runtime and models is well below it. */
 const MAX_IMAGE = 4 * 1000 ** 3;
 
-/** The part of `release.json` that is about Xinu Host. Everything that is not exactly right is no release. */
+/**
+ * The part of `release.json` that is about Xinu Host. What we know of it has to be exactly right. What a later version
+ * added is left out: a Mac that took it for a fault would never be offered a release again.
+ */
 export function readRelease(text: string): ReleaseEntry {
   let host: unknown;
   try {
-    host = (JSON.parse(text) as { host?: unknown } | null)?.host;
+    host = known((JSON.parse(text) as { host?: unknown } | null)?.host);
   } catch {
     throw because('no_release');
   }

@@ -3,7 +3,6 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { NONE } from '../tools/labels.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { isApproved } from './drafts.ts';
 import { findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
@@ -36,6 +35,12 @@ export interface AnswerHit {
   old: boolean;
   sensitive: boolean;
 }
+/** An approved answer with all that says what it is. */
+export interface KnownAnswer extends AnswerHit {
+  metric: string;
+  unit: string;
+  period: string;
+}
 export interface AnswerQuestion {
   label: string;
   kind: string;
@@ -52,13 +57,15 @@ export interface Answers {
   /** Only an answer that the owner has signed for this same question before. */
   paired(r: Reader, space: string, q: AnswerQuestion): AnswerRef | null;
   value(r: Reader, space: string, ref: AnswerRef): AnswerValue;
+  /** Every one that the owner has approved. */
+  approved(r: Reader, space: string): KnownAnswer[];
   /** Keeps a new answer as a draft. One that is approved already stands, and the new text waits for the owner. */
   learn(
     t: Tx,
     a: { space: string; label: string; text: string; errandId: string; labels: Labels },
   ): AnswerRef;
   /** The owner has signed this answer for this question on a device. */
-  pair(t: Tx, ref: AnswerRef, q: AnswerQuestion, signedBy: string): void;
+  pair(t: Tx, ref: AnswerRef, q: AnswerQuestion, by: { signedBy: string; labels: Labels }): void;
 }
 
 const plain = (text: string): string =>
@@ -92,6 +99,13 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
   };
   const isOld = (asOf: string): boolean =>
     asOf === '' || o.clock.now() - Date.parse(`${asOf}T00:00:00Z`) > OLD_DAYS * DAY_MS;
+  const hitOf = (row: RowOf): AnswerHit => ({
+    ref: { recordId: row.id, rev: row.rev },
+    ...{ topic: textIn(row, 'topic'), variant: textIn(row, 'variant'), kind: textIn(row, 'kind') },
+    ...{ text: textIn(row, 'kind') === 'figure' ? '' : textIn(row, 'text'), asOf: textIn(row, 'as_of') },
+    old: isOld(textIn(row, 'as_of')),
+    sensitive: !['', 'no'].includes(textIn(row, 'sensitive')),
+  });
 
   return {
     find(r, space, q) {
@@ -116,17 +130,16 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
         .filter((x) => x.points > 0)
         .sort((a, b) => b.points - a.points || (a.row.id < b.row.id ? -1 : 1))
         .slice(0, MOST_HITS)
-        .map(({ row }) => ({
-          ref: { recordId: row.id, rev: row.rev },
-          ...{ topic: textIn(row, 'topic'), variant: textIn(row, 'variant'), kind: textIn(row, 'kind') },
-          ...{
-            text: textIn(row, 'kind') === 'figure' ? '' : textIn(row, 'text'),
-            asOf: textIn(row, 'as_of'),
-          },
-          old: isOld(textIn(row, 'as_of')),
-          sensitive: !['', 'no'].includes(textIn(row, 'sensitive')),
-        }));
+        .map(({ row }) => hitOf(row));
     },
+
+    approved: (r, space) =>
+      rowsIn(r, space)
+        .filter((x) => isApproved(x.data))
+        .map((row) => ({
+          ...hitOf(row),
+          ...{ metric: textIn(row, 'metric'), unit: textIn(row, 'unit'), period: textIn(row, 'period') },
+        })),
 
     paired(r, space, q) {
       const line = questionLine(q);
@@ -169,7 +182,7 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
       return { recordId: record.id, rev: record.rev };
     },
 
-    pair(t, ref, q, signedBy) {
+    pair(t, ref, q, { signedBy, labels }) {
       const space = findRow(t, ref.recordId)?.space ?? '';
       const row = rowOf(t, space, ref.recordId);
       if (row === null) throw new XinuError('not_found', 'there is no such answer');
@@ -178,7 +191,8 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
       const now = o.clock.now();
       o.store.write(t, {
         ...{ space, collection: ANSWERS, key: {}, recordId: row.id, origin: 'owner', deviceId: signedBy },
-        ...{ labels: NONE, values: { asked_as: [...linesOf(row), line].join('\n') } },
+        // The owner has signed the pair, and the words of the question stay those of a page.
+        ...{ labels, values: { asked_as: [...linesOf(row), line].join('\n') } },
         evidence: [{ kind: 'owner', ref: signedBy, digest: '', observedAt: now }],
       });
     },

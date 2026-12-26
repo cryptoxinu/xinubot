@@ -52,6 +52,12 @@ sign-ups, requests, complaints and bookings that are proved free. Safety comes f
 from more cards: only values the owner approved are typed, each release to the site is recorded before it happens,
 the final control is pressed at most once, and "sent" is said only when the site said so.
 
+## The switch
+
+`FORMS.open` in `daemon/src/errands/open.ts` turns on the tool, the answers of the card that set a form going and the rows of
+Permissions together (CHANGES 1137, point 8). It is off in every build until a trial of whole errands on invented sites is
+green, and whoever turns it on writes the file of the manifest anew.
+
 ## Slices
 
 | Slice | Delivers | Rules | Gate |
@@ -105,13 +111,15 @@ type ErrandSource =
   | { kind: 'figure'; metric: string; unit: string; period: string; rev: number }
   | { kind: 'file'; name: string; sha256: string; bytes: number }
   | { kind: 'owner'; field: FieldId; digest: string }                        // the owner's own words on this card
-  | { kind: 'option'; field: FieldId; value: string }                        // the option's value, not its text
+  | { kind: 'draft'; field: FieldId; digest: string }                        // the bot's words, until the owner signs
+  | { kind: 'terms'; field: FieldId }                                        // a box that the page wants ticked
+  | { kind: 'option'; field: FieldId; value: string; bot?: boolean }         // the option's value, not its text
   | { kind: 'default'; field: FieldId; digest: string }                      // what the page had set, shown as such
   | { kind: 'blank'; field: FieldId }                                        // left empty on purpose
   | { kind: 'known' };              // for pages not yet seen: approved answers by rule 8, and nothing else
 interface Instruction { errandId: string; site: string; address: string; purpose: string; for?: RecordRef;
   by: { device: string; message?: string; card?: string }; at: number }     // written before any page is read
-interface FormMap { errandId: string; page: number; pagesKnown?: number; formKey: string; snapshotId: string;
+interface FormMap { errandId: string; page: number; pagesKnown?: number; formDigest: string; snapshotId: string;
   receives: string[];                                   // origins of the documents typed into and of the form's targets
   scripts: { count: number; origins: string[] };       // who else runs on the page; the first 8
   fields: FormField[]; skippedHidden: number;
@@ -127,12 +135,14 @@ interface FormField { id: FieldId; ref: string; label: string; help?: string; re
 interface SheetLine { field: FieldId; page: number; label: string; shown: string; source: ErrandSource;
   held: boolean; digest: string; state: 'planned' | 'typed' | 'read_back' | 'released' }
 interface ErrandRecord {                                // the errand record of R-154: one revision, never changed
-  errandId: string; rev: number; instruction: Instruction; formKey: string;
+  errandId: string; rev: number; instruction: Instruction; formDigest: string;
   receives: string[]; scripts: { count: number; origins: string[] };
   lines: SheetLine[]; consents: { field: FieldId; label: string; link?: string; termsDigest?: string }[];
   later: { known: boolean; files: { name: string; sha256: string }[]; pages: number };   // rule 14
   releases: { steps: number; submit: boolean };         // pages it may send on; submit: the owner ticked the box
   obligation: 'none' | 'unknown' | 'payment'; puzzle: boolean; again?: string;   // again: the earlier errand, rule 25
+  carries: { to: string[]; names: string[] };           // how and where it goes, and what the page sends along itself
+  money?: { said: string[]; count: number; digest: string };                      // what the pages say of money
   limit: { microUsd: number; until: number };           // 0.50 dollars and 24 hours at most
   changes?: { what: string; from?: string; to: string }[] }                       // against the revision before
 type ErrandState = 'proposed' | 'planning' | 'waiting_owner' | 'running' | 'puzzle' | 'pressed' | 'accepted'
@@ -166,7 +176,7 @@ label, kind, options?, maxChars?, draft?: string, last?: string}[], releases: Re
 | `again` | yes: an approval whose `despite` names the earlier press | A new try after an unconfirmed one |
 | `resume`, `start_again`, `edit`, `open_computer`, `keep_answer`, `close` | no | Rule 31; change a line before signing; open the view of L54 at the errand's tab; approve an answer for next time (L24's `owner_only`); give up |
 
-**Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_key`, `address`,
+**Tables.** `errands` (id `ern_`): `space`, `bot`, `run_id`, `thread_id`, `app_key` (rule 2), `form_digest`, `address`,
 `purpose`, `for?` (the three are content), `by`, `state`, `rev`, `term_id?`, `lease_id?`, `outcome?`, `reference?`,
 `follow_up_due?`, `proof`. `errand_lines`: `errand_id`, `rev`, `field`, `page`, `label`, `value` (both content),
 `source`, `state`. `errand_releases`: `errand_id`, `n`, `kind` (`fill`, `file`, `step`, `final`), `page`, `fields`,
@@ -183,7 +193,7 @@ While `browser` is off, `open` answers `tool_failed`.
 | # | Rule |
 |---|---|
 | 1 | **The owner starts it, before any page is read.** `open` writes the instruction only when code finds the address's origin in the owner's own message of this thread, in a card answer, or in a `site` connection. Then, and not before, a page is read. An address from a search hit, a mail or a page is a proposal: the card `proposed` names who proposes it, and the owner's `start` from a device makes the instruction. Nothing a page says can widen an instruction. In a space set to "this Mac only", `open` answers `policy_blocked`. |
-| 2 | **One request, one identity.** `app_key` is a digest of the space, the form key and `for`. The form key is the address in L16's canonical form: origin and path, the query sorted and without tracking parts, no fragment. The model's wording is no part of it. Earlier errands with that key that are running, unconfirmed or accepted head the card, and code looks for them at `open` and again inside the dispatch of the final press. A purged errand keeps its key as a digest. |
+| 2 | **One request, one identity.** `app_key` is a digest of the space, where the first page goes and what it asks; `form_digest` is one of the form's address alone, and either of the two makes it the same request. What the bot puts behind an address, the row in `for` and the model's wording make no difference; only the owner's own answers that say something else, at another address, do. The form's address counts in L16's canonical form: origin and path, the query sorted and without tracking parts, no fragment. Earlier errands with the same request that are running, unconfirmed or accepted head the card, and code looks for them at `open` and again inside the dispatch of the final press. A purged errand keeps its key as a digest. |
 | 3 | **Addresses.** An errand moves by pressing controls of its page and by addresses it was given unchanged. It composes none. Every navigation and redirect passes L16's one address policy; a document of an origin that is not on the sheet stops the errand before anything is typed there. |
 | 4 | **The map is read-only and by code,** from L17's `form`: fields with identity, limits and what the page had set; controls with their class; the origins of the documents that hold fields and of the form's targets; the origins of other scripts on the page; `obligation`; the puzzle. A field a person cannot see is never filled. Two fields with one identity make both `unknown`. Everything from the page is `untrusted` and is shown as "the page asks". |
 | 5 | **Pages before typing.** Code maps every page it can reach by reading alone: one page, pages a site lays out at once, pages behind plain links. Where pages follow only after an answer, the sheet says "more pages may follow, and I will ask once for each one that holds something new". |
@@ -209,7 +219,7 @@ While `browser` is off, `open` answers `tool_failed`.
 | 15 | **Only lines are typed.** `fill` sets standard fields by code. `operate` works one unusual control on its own field with gestures that submit nothing: no Enter in a single-line field, no click outside the widget. No operation takes text to type. While an errand holds a tab, `browser` operations on that tab are refused. No delay is added to look like a person. |
 | 16 | **Where typing goes.** Code types only into documents whose origin is in `receives`. That is the whole promise. What the site and the scripts it loads do with a value is theirs, and the sheet says so. |
 | 17 | **Read back.** After a field is set code reads it and compares through `Canonical` (dates, phone numbers, numbers, addresses, an option's value). `differs` and `unreadable` stop the next release. |
-| 18 | **A release is written down before it happens.** Attaching a file, pressing a `step` control and the final press are releases. Each gets a row of `errand_releases` with its fields and digests before the act, and goes through `Effects.dispatch` with its own intent, `errand:<id>:<n>`, as a send to the target `{kind: 'site', origin, formKey}`. Inside dispatch code builds the record again from the stored rows and the term is matched (L42 rule 25): in force, this digest, before `notAfter`, a step left by the record's count, and for the final press `submits` 1, used once. A release whose outcome is unknown stops the errand. |
+| 18 | **A release is written down before it happens.** Attaching a file, pressing a `step` control and the final press are releases. Each gets a row of `errand_releases` with its fields and digests before the act, and goes through `Effects.dispatch` with its own intent, `errand:<id>:<n>`, as a send to the target `{kind: 'site', origin, formDigest}`. Inside dispatch code builds the record again from the stored rows and the term is matched (L42 rule 25): in force, this digest, before `notAfter`, a step left by the record's count, and for the final press `submits` 1, used once. A release whose outcome is unknown stops the errand. |
 | 19 | **Pause, Stop, cancel.** They end the errand's pins. Nothing dispatched: `interrupted`. A release dispatched with no outcome: `unconfirmed`. A stopped sheet lets nothing more out, also for a press that was waiting. |
 
 ### One submission (L46a)

@@ -116,6 +116,60 @@ private struct Spy: NamespaceHandling {
     #expect(calls.withLock { $0.count } == 1)
     await wire.close()
   }
+
+  /// The daemon tells "not in this build" from a switch that the owner could turn on, and asks for no switch here.
+  @Test func aBuildWithoutTheProgramForOneDeviceSaysSoAndStopsNothing() async throws {
+    let host = try TestHost()
+    #expect(host.state.now.switches.isEmpty)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let start: JSONObject = [
+      "slot": .number(1), "port": .number(80), "word": .string(String(repeating: "w", count: 43)),
+      "mark": .string(String(repeating: "m", count: 43)),
+    ]
+    #expect(errorCode(try await wire.call("near.start", .object(start))) == "unsupported")
+    let stopped = try await wire.call("near.stop", .object(["slot": .number(1)]))
+    let ok: JSONObject = ["ok": .bool(true)]
+    #expect(stopped["result"]?.fields == ok)
+    await wire.close()
+  }
+
+  @Test func aProgramForOneDeviceNeedsNoSwitchAndHasAPlaceAndAPort() async throws {
+    let calls = Mutex<[HelperMethod]>([])
+    let host = try TestHost(
+      handlers: ["near": Spy { method, _ in calls.withLock { $0.append(method) } }])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    func start(_ slot: Double, _ port: Double, word: String = String(repeating: "w", count: 43))
+      async throws -> String?
+    {
+      errorCode(
+        try await wire.call(
+          "near.start",
+          .object([
+            "slot": .number(slot), "port": .number(port), "word": .string(word),
+            "mark": .string(String(repeating: "m", count: 43)),
+          ])))
+    }
+    #expect(try await start(4, 65_535) == nil)
+    #expect(errorCode(try await wire.call("near.stop", .object(["slot": .number(1)]))) == nil)
+    #expect(calls.withLock { $0 } == [.nearStart, .nearStop])
+    let wrong: [(Double, Double)] = [(0, 80), (5, 80), (1.5, 80), (1, 0), (1, 65_536), (1, 80.5)]
+    for (slot, port) in wrong {
+      #expect(try await start(slot, port) == "invalid_argument", "\(slot) \(port)")
+    }
+    #expect(try await start(1, 80, word: "w") == "invalid_argument")
+    // One of an older daemon names no network.
+    let old: JSONObject = [
+      "slot": .number(1), "port": .number(80), "word": .string(String(repeating: "w", count: 43)),
+    ]
+    #expect(errorCode(try await wire.call("near.start", .object(old))) == "invalid_argument")
+    #expect(
+      errorCode(try await wire.call("near.stop", .object(["slot": .number(5)])))
+        == "invalid_argument")
+    #expect(calls.withLock { $0.count } == 2)
+    await wire.close()
+  }
 }
 
 @Suite("alarm") struct AlarmTests {

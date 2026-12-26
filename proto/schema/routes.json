@@ -233,7 +233,7 @@
       }
     },
     "UpdateStatus": {
-      "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
+      "description": "news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -248,7 +248,8 @@
         "again": { "type": "string", "maxLength": 40 },
         "aside": { "type": "array", "items": { "$ref": "#/$defs/UpdateAside" } },
         "news": { "type": "array", "items": { "$ref": "#/$defs/UpdateNews" } },
-        "bots": { "type": "array", "items": { "$ref": "#/$defs/UpdateOfBot" } }
+        "bots": { "type": "array", "items": { "$ref": "#/$defs/UpdateOfBot" } },
+        "upkeep": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
     "SuccessorRequest": {
@@ -3577,6 +3578,64 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "ErrandsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "before": { "$ref": "common.json#/$defs/Millis" },
+        "beforeId": { "$ref": "common.json#/$defs/ErrandId" },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 }
+      }
+    },
+    "ErrandEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "errandId",
+        "space",
+        "bot",
+        "threadId",
+        "site",
+        "address",
+        "purpose",
+        "state",
+        "at",
+        "pressed",
+        "files"
+      ],
+      "properties": {
+        "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "site": { "type": "string", "maxLength": 300 },
+        "address": { "type": "string", "maxLength": 2000 },
+        "purpose": { "type": "string", "maxLength": 200 },
+        "for": { "$ref": "common.json#/$defs/RecordId" },
+        "state": { "$ref": "cards.json#/$defs/ErrandState" },
+        "at": {
+          "description": "When it was sent, else when it began.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "pressed": { "type": "boolean" },
+        "resolved": { "type": "string", "enum": ["arrived", "not_arrived"] },
+        "reference": { "type": "string", "maxLength": 100 },
+        "files": { "type": "array", "items": { "$ref": "cards.json#/$defs/ErrandFile" }, "maxItems": 50 },
+        "followUpDue": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "ErrandsAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errands", "more"],
+      "properties": {
+        "errands": { "type": "array", "items": { "$ref": "#/$defs/ErrandEntry" }, "maxItems": 200 },
+        "more": { "type": "boolean" }
+      }
+    },
     "MandatePendingRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -4173,6 +4232,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /errands": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ErrandsQuery" },
+      "response": { "$ref": "#/$defs/ErrandsAnswer" }
     },
     "GET /mandates": {
       "auth": "device",
@@ -4794,6 +4859,12 @@
       "response": { "x-json": true }
     },
     "POST /update/again": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "DELETE /update/tonight": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },

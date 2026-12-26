@@ -48,6 +48,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type ErrandId = string;
+
 export type WishId = string;
 
 export type RecordId = string;
@@ -1487,12 +1489,13 @@ export interface FeaturesChanged {
   bot?: Slug;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
+/** Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
-  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue" | "unknown";
+  state: "tonight" | "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue" | "unknown";
   at: Millis;
   version?: string;
   reason?: string;
+  from?: Millis;
 }
 
 export interface HealthChanged {
@@ -1616,7 +1619,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "files" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -2130,6 +2133,315 @@ export interface ReminderCard {
   source?: string;
 }
 
+/** An answer that the owner approved, at the revision that was shown. */
+export interface ErrandFromAnswer {
+  kind: "answer";
+  record: RecordId;
+  topic: string;
+  variant: string;
+  rev: number;
+}
+
+export interface ErrandFromFigure {
+  kind: "figure";
+  record: RecordId;
+  metric: string;
+  unit: string;
+  period: string;
+  rev: number;
+}
+
+export interface ErrandFromFile {
+  kind: "file";
+  name: string;
+  sha256: string;
+  bytes: number;
+}
+
+/** The owner's own words on this card. */
+export interface ErrandFromOwner {
+  kind: "owner";
+  field: string;
+  digest: string;
+}
+
+/** Words that a bot wrote for this question. They are the owner's once this sheet is signed. */
+export interface ErrandFromDraft {
+  kind: "draft";
+  field: string;
+  digest: string;
+}
+
+/** A box that the page wants ticked before it goes on. The signature agrees to it. */
+export interface ErrandFromTerms {
+  kind: "terms";
+  field: string;
+}
+
+/** value: of the option, not its text. bot: a bot chose it. */
+export interface ErrandFromOption {
+  kind: "option";
+  field: string;
+  value: string;
+  bot?: boolean;
+}
+
+/** What the page itself had set. */
+export interface ErrandFromDefault {
+  kind: "default";
+  field: string;
+  digest: string;
+}
+
+/** Left empty, or cleared, on purpose. */
+export interface ErrandFromBlank {
+  kind: "blank";
+  field: string;
+}
+
+/** For pages that nobody has seen yet: what an answer pairs with, and nothing else. */
+export interface ErrandFromKnown {
+  kind: "known";
+}
+
+export type ErrandSource = ErrandFromAnswer | ErrandFromFigure | ErrandFromFile | ErrandFromOwner | ErrandFromDraft | ErrandFromTerms | ErrandFromOption | ErrandFromDefault | ErrandFromBlank | ErrandFromKnown | UnknownMember;
+
+export type ErrandFieldKind = "text" | "long_text" | "email" | "phone" | "url" | "number" | "date" | "choice" | "multi_choice" | "check" | "file" | "password" | "code" | "unknown";
+
+/** none: the page says in words that nothing is charged, and everything on it was read. Else unknown. */
+export type ErrandObligation = "none" | "unknown" | "payment";
+
+export type ErrandState = "proposed" | "planning" | "waiting_owner" | "running" | "puzzle" | "pressed" | "accepted" | "refused_by_site" | "unconfirmed" | "interrupted" | "handed_over" | "closed" | "unknown";
+
+/** Written before any page was read. message or card: where the owner named the address. */
+export interface ErrandInstruction {
+  errandId: ErrandId;
+  site: string;
+  address: string;
+  purpose: string;
+  for?: RecordId;
+  device: DeviceId;
+  message?: MessageId;
+  card?: CardId;
+  at: Millis;
+}
+
+/** Who else runs on the page. origins: the first 8. */
+export interface ErrandScripts {
+  count: number;
+  origins: string[];
+}
+
+/** label is the page's word. shown is what is typed, or the name of a file. digest: of the value. */
+export interface ErrandLine {
+  field: string;
+  page: number;
+  label: string;
+  shown: string;
+  source: ErrandSource;
+  held: boolean;
+  digest: string;
+}
+
+export interface ErrandConsent {
+  field: string;
+  label: string;
+  link?: string;
+  termsDigest?: string;
+}
+
+export interface ErrandFile {
+  name: string;
+  sha256: string;
+}
+
+/** What pages that nobody could read yet may draw on without a new sheet. */
+export interface ErrandLater {
+  known: boolean;
+  files: ErrandFile[];
+  pages: number;
+}
+
+export interface ErrandReleaseCount {
+  steps: number;
+  submit: boolean;
+}
+
+export interface ErrandLimit {
+  microUsd: number;
+  until: Millis;
+}
+
+export interface ErrandChange {
+  what: string;
+  from?: string;
+  to: string;
+}
+
+/** The earlier one with the same request. */
+export interface ErrandAgain {
+  errandId: ErrandId;
+  ticked: boolean;
+}
+
+/** to: how and to which address the form goes. names: what the page itself sends along, which nobody sees there. */
+export interface ErrandCarries {
+  to: string[];
+  names: string[];
+}
+
+/** What the pages say of money. said: the first lines, as they stand there. digest: of all of them. */
+export interface ErrandMoney {
+  said: string[];
+  count: number;
+  digest: string;
+}
+
+/** One revision, never changed. SHA-256 of its canonical form is the digest in the term that the owner signs (R-616). */
+export interface ErrandRecord {
+  v: 1;
+  errandId: ErrandId;
+  rev: number;
+  instruction: ErrandInstruction;
+  formDigest: string;
+  receives: string[];
+  scripts: ErrandScripts;
+  lines: ErrandLine[];
+  consents: ErrandConsent[];
+  later: ErrandLater;
+  releases: ErrandReleaseCount;
+  obligation: ErrandObligation;
+  puzzle: boolean;
+  carries?: ErrandCarries;
+  money?: ErrandMoney;
+  again?: ErrandAgain;
+  limit: ErrandLimit;
+  changes?: ErrandChange[];
+}
+
+export interface ErrandChoice {
+  value: string;
+  text: string;
+}
+
+/** A question of the page that nothing answers yet. source: where draft came from. */
+export interface ErrandGap {
+  field: string;
+  page: number;
+  label: string;
+  help?: string;
+  kind: ErrandFieldKind;
+  required: boolean;
+  options?: ErrandChoice[];
+  maxChars?: number;
+  why?: string;
+  draft?: string;
+  last?: string;
+  source?: ErrandSource;
+}
+
+export interface ErrandRelease {
+  n: number;
+  kind: "fill" | "file" | "step" | "final" | "unknown";
+  page: number;
+  fields: number;
+  state: "planned" | "dispatched" | "done" | "unknown";
+  at: Millis;
+}
+
+export interface ErrandEarlier {
+  errandId: ErrandId;
+  at: Millis;
+  state: ErrandState;
+  resolved?: boolean;
+}
+
+/** A control of the page of which code cannot say what it does. */
+export interface ErrandUnclear {
+  ref: string;
+  label: string;
+  why: string;
+}
+
+export interface ErrandMail {
+  from: string;
+  subject: string;
+  at: Millis;
+  proves: boolean;
+}
+
+export interface ErrandProof {
+  before?: string;
+  after?: string;
+  mail?: ErrandMail;
+}
+
+export type ErrandStep = "proposed" | "sheet" | "working" | "more" | "class" | "preview" | "puzzle" | "sign_in" | "view" | "accepted" | "unconfirmed" | "refused" | "interrupted" | "handed_over" | "closed" | "unknown";
+
+/** Answers: ErrandAnswer. */
+export interface ErrandCard {
+  errandId: ErrandId;
+  step: ErrandStep;
+  site: string;
+  address: string;
+  purpose: string;
+  proposedBy?: string;
+  record?: ErrandRecord;
+  offer?: MandateOffer;
+  sending?: "always" | "ask_me" | "never" | "unknown";
+  gaps: ErrandGap[];
+  releases: ErrandRelease[];
+  unclear?: ErrandUnclear;
+  actionId?: ActionId;
+  said?: string;
+  reference?: string;
+  proof?: ErrandProof;
+  earlier: ErrandEarlier[];
+}
+
+/** What the owner put there, one of them. */
+export interface ErrandValue {
+  field: string;
+  text?: string;
+  options?: string[];
+  on?: boolean;
+  file?: string;
+  blank?: boolean;
+}
+
+/** The owner lets an address that somebody else named be opened. */
+export interface ErrandStart {
+  kind: "start";
+}
+
+/** A new revision, with an offer to sign on the card. rev: the one that was shown. */
+export interface ErrandEdit {
+  kind: "edit";
+  rev: number;
+  values: ErrandValue[];
+  submit?: boolean;
+  again?: boolean;
+  limit?: ErrandLimit;
+}
+
+export interface ErrandClass {
+  kind: "class";
+  ref: string;
+  is: "goes_on" | "sends" | "unknown";
+}
+
+/** What was typed there may be used without asking the next time. */
+export interface ErrandKeepAnswers {
+  kind: "keep_answer";
+  fields: string[];
+}
+
+export interface ErrandClose {
+  kind: "close";
+}
+
+export type ErrandAnswer = ErrandStart | ErrandEdit | ErrandClass | ErrandKeepAnswers | ErrandClose | UnknownMember;
+
 /** Why a file was meant. `picked_before`: the owner chose it for words like these. */
 export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before" | "unknown";
 
@@ -2330,7 +2642,7 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2343,6 +2655,7 @@ export interface UpdateStatus {
   aside?: UpdateAside[];
   news?: UpdateNews[];
   bots?: UpdateOfBot[];
+  upkeep?: DateRow[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -4321,6 +4634,37 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+export interface ErrandsQuery {
+  space?: Slug;
+  before?: Millis;
+  beforeId?: ErrandId;
+  limit?: number;
+}
+
+export interface ErrandEntry {
+  errandId: ErrandId;
+  space: Slug;
+  bot: Slug;
+  threadId: ThreadId;
+  cardId?: CardId;
+  site: string;
+  address: string;
+  purpose: string;
+  for?: RecordId;
+  state: ErrandState;
+  at: Millis;
+  pressed: boolean;
+  resolved?: "arrived" | "not_arrived" | "unknown";
+  reference?: string;
+  files: ErrandFile[];
+  followUpDue?: Millis;
+}
+
+export interface ErrandsAnswer {
+  errands: ErrandEntry[];
+  more: boolean;
+}
+
 export interface MandatePendingRequest {
   clientOpId: ClientOpId;
   draft: MandateDraft;
@@ -4839,7 +5183,7 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** Xinu Host in release.json. sha256 is that of the disk image. */
+/** Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety. */
 export interface ReleaseEntry {
   bundleId: string;
   version: string;
@@ -4850,6 +5194,7 @@ export interface ReleaseEntry {
   minMacos: string;
   schemaVersion?: number;
   notes?: string;
+  safety?: string;
 }
 
 /** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
@@ -4867,7 +5212,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back" | "unknown";
   updater: boolean;
@@ -4878,6 +5223,7 @@ export interface UpdateSeen {
   reason?: string;
   previous?: string;
   again?: string;
+  ordered?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
@@ -5377,6 +5723,18 @@ export interface HouseStartParams {
   mark: Base64Url32;
 }
 
+/** One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends. */
+export interface NearStartParams {
+  slot: number;
+  port: number;
+  word: Base64Url32;
+  mark: Base64Url32;
+}
+
+export interface NearStopParams {
+  slot: number;
+}
+
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
 export interface AlarmDevicesParams {
   devices: AlarmDevice[];
@@ -5655,6 +6013,16 @@ export interface LossList {
   items: LossItem[];
 }
 
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
+}
+
 export interface BackupConfigureParams {
   label: string;
   fingerprint: string;
@@ -5902,6 +6270,7 @@ export type CardRecord =
   | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
+  | (CardFields & { kind: "errand"; body: ErrandCard })
   | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
@@ -5925,6 +6294,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "ErrandId": ErrandId;
   "WishId": WishId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
@@ -6275,6 +6645,49 @@ export interface ReceivedTypes {
   "HouseCard": HouseCard;
   "ViewCard": ViewCard;
   "ReminderCard": ReminderCard;
+  "ErrandFromAnswer": ErrandFromAnswer;
+  "ErrandFromFigure": ErrandFromFigure;
+  "ErrandFromFile": ErrandFromFile;
+  "ErrandFromOwner": ErrandFromOwner;
+  "ErrandFromDraft": ErrandFromDraft;
+  "ErrandFromTerms": ErrandFromTerms;
+  "ErrandFromOption": ErrandFromOption;
+  "ErrandFromDefault": ErrandFromDefault;
+  "ErrandFromBlank": ErrandFromBlank;
+  "ErrandFromKnown": ErrandFromKnown;
+  "ErrandSource": ErrandSource;
+  "ErrandFieldKind": ErrandFieldKind;
+  "ErrandObligation": ErrandObligation;
+  "ErrandState": ErrandState;
+  "ErrandInstruction": ErrandInstruction;
+  "ErrandScripts": ErrandScripts;
+  "ErrandLine": ErrandLine;
+  "ErrandConsent": ErrandConsent;
+  "ErrandFile": ErrandFile;
+  "ErrandLater": ErrandLater;
+  "ErrandReleaseCount": ErrandReleaseCount;
+  "ErrandLimit": ErrandLimit;
+  "ErrandChange": ErrandChange;
+  "ErrandAgain": ErrandAgain;
+  "ErrandCarries": ErrandCarries;
+  "ErrandMoney": ErrandMoney;
+  "ErrandRecord": ErrandRecord;
+  "ErrandChoice": ErrandChoice;
+  "ErrandGap": ErrandGap;
+  "ErrandRelease": ErrandRelease;
+  "ErrandEarlier": ErrandEarlier;
+  "ErrandUnclear": ErrandUnclear;
+  "ErrandMail": ErrandMail;
+  "ErrandProof": ErrandProof;
+  "ErrandStep": ErrandStep;
+  "ErrandCard": ErrandCard;
+  "ErrandValue": ErrandValue;
+  "ErrandStart": ErrandStart;
+  "ErrandEdit": ErrandEdit;
+  "ErrandClass": ErrandClass;
+  "ErrandKeepAnswers": ErrandKeepAnswers;
+  "ErrandClose": ErrandClose;
+  "ErrandAnswer": ErrandAnswer;
   "FileWhy": FileWhy;
   "FileVersion": FileVersion;
   "FileCandidate": FileCandidate;
@@ -6577,6 +6990,9 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "ErrandsQuery": ErrandsQuery;
+  "ErrandEntry": ErrandEntry;
+  "ErrandsAnswer": ErrandsAnswer;
   "MandatePendingRequest": MandatePendingRequest;
   "MandateConfirmRequest": MandateConfirmRequest;
   "TermNumber": TermNumber;
@@ -6749,6 +7165,8 @@ export interface ReceivedTypes {
   "NetworkMark": NetworkMark;
   "NetworkSeen": NetworkSeen;
   "HouseStartParams": HouseStartParams;
+  "NearStartParams": NearStartParams;
+  "NearStopParams": NearStopParams;
   "AlarmDevicesParams": AlarmDevicesParams;
   "LinkAdmitParams": LinkAdmitParams;
   "LinkOwn": LinkOwn;
@@ -6791,6 +7209,8 @@ export interface ReceivedTypes {
   "RestoreSeenParams": RestoreSeenParams;
   "LossItem": LossItem;
   "LossList": LossList;
+  "SecretLabel": SecretLabel;
+  "SecretLabels": SecretLabels;
   "BackupConfigureParams": BackupConfigureParams;
   "BackupLetGoParams": BackupLetGoParams;
   "RestoreDrillParams": RestoreDrillParams;

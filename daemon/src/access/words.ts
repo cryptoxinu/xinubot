@@ -34,6 +34,8 @@ const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no m
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
+const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
+const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
@@ -151,6 +153,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'errands.open': FORMS,
+  'errands.plan': FORMS,
+  'errands.ask': FORMS,
+  'errands.status': FORMS,
+  'errands.close': FORMS,
   'trackers.link': TRACKERS,
   'trackers.unlink': TRACKERS,
   'house.find': HOME,
@@ -179,6 +186,7 @@ const NEVER: Readonly<Record<string, string>> = {
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   house:
     'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
+  near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
@@ -194,6 +202,10 @@ const NEVER: Readonly<Record<string, string>> = {
   'browser.act':
     'Pressing and filling in on websites, except for looking something up where you told it to look',
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
+  'errand.fill': SENDS_FORM,
+  'errand.operate': SENDS_FORM,
+  'errand.step': SENDS_FORM,
+  'errand.submit': SENDS_FORM,
   outside_text:
     'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
   earlier_copy: 'Sending again when an earlier copy may have gone',

@@ -16,6 +16,8 @@
       public let nonce: String
       public let body: Data
       public let device: String
+      /// How many greetings came before it. A later one belongs to the next connection.
+      public let greeting: Int
     }
 
     /// Answers an owner's message, as the engine would.
@@ -264,6 +266,7 @@
     ) -> PairStatus {
       let device = known ?? id("dev")
       enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
+      if known == nil, epoch > 1 { needsLedger.insert(device) }
       let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
       offered[device] = (tag, place)
       isStillAsked = false
@@ -614,7 +617,7 @@
         seen.append(
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
-            device: device))
+            device: device, greeting: greetings))
         do {
           return try signed(200, prove(request.body.whole()), nonce, isGenuine)
         } catch let error as Refusal {
@@ -624,7 +627,7 @@
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
-          device: device))
+          device: device, greeting: greetings))
       if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
@@ -1071,7 +1074,16 @@
         guard let at = update.bots?.firstIndex(where: isIt) else { throw refusal(.notFound) }
         update.bots?[at].state = .takenBack
         return try json(UpdateUndoAnswer())
-      case ("update", "start"): updates.append(try owner(fields, [.release], device))
+      case ("update", "start"):
+        let signed = try owner(fields, [.release], device)
+        updates.append(signed)
+        if case .release(let release) = signed, release.tonight == true {
+          update.state = UpdateState(
+            state: .tonight, at: now().millis, version: release.version, from: now().millis)
+        }
+      case ("update", "tonight"):
+        guard update.state?.state == .tonight else { throw refusal(.notFound) }
+        update.state = nil
       case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
       case ("update", "again"):
         guard let version = update.again else { throw refusal(.notFound) }
@@ -1120,7 +1132,11 @@
     }
 
     private func offers(on card: CardRecord) -> [MandateOffer] {
-      if case .mandate(let body) = card.body { body.offers } else { [] }
+      switch card.body {
+      case .mandate(let body): body.offers
+      case .errand(let body): [body.offer].compactMap(\.self)
+      default: []
+      }
     }
 
     /// Another number on a sheet that waits, wherever it is shown, or an edit of one that is in force.
@@ -1172,6 +1188,8 @@
       let done = Set(selections.map(\.pendingId))
       drafts.removeAll { done.contains($0.pendingId) }
       for card in open where offers(on: card).allSatisfy({ done.contains($0.pendingId) }) {
+        // The card of a form goes on until the form is over.
+        if case .errand = card.body { continue }
         resolve(card.id, by: device)
       }
     }

@@ -175,8 +175,9 @@ import XinuVerify
       await host.letIn(
         try await mac.shownCode(), by: FakeDaemon.place, as: workspace.deviceId)
     }
-    try await eventually("the end, or it is done") { mac.end.came || mac.client.offering == nil }
-    await workspace.close()
+    // An app that ended holds no store. This one still runs, so it has to be through and let go of its own first.
+    try await eventually("it is through") { mac.isThrough }
+    if let left = try? opened(mac.client) { await left.close() }
     let next = mac.relaunched()
     await next.client.start()
     let keys = try #require(next.identity).keys
@@ -213,7 +214,11 @@ import XinuVerify
     let now = try #require(mac.identity)
     #expect(now.daemonPub == new.publicKey && now.isBound && second.canApprove)
     #expect(now.earlier?.daemonPub == before.daemonPub)
-    #expect(await new.rePairs.map(\.deviceId) == [before.deviceId])
+    // Only a claim at Xinu Host names the device from before. The restore has ended that one, so nobody revokes it.
+    #expect(second.deviceId != before.deviceId)
+    #expect(await new.rePairs.isEmpty)
+    #expect(await new.seen.allSatisfy { !$0.path.contains("revoke") })
+    #expect(await new.ledgers.count == 1, "what was removed is told before anything is read")
     #expect(try await second.store.composer(thread).text.text == "canary draft")
     #expect(mac.vault.state.withLock { $0.approval.count } == 1)
     await second.close()
@@ -258,7 +263,8 @@ import XinuVerify
     try await eventually("let in") { mac.client.offering == nil }
     let second = try opened(mac.client)
     try await eventually("the Mac is back") { second.link.isLive }
-    #expect(await new.rePairs.map(\.deviceId) == [there.deviceId, first.deviceId])
+    #expect(await new.rePairs.map(\.deviceId) == [there.deviceId], "an offer names no device")
+    #expect(await new.ledgers.count == 2, "each brings its own")
     #expect(try await second.store.outbox().map(\.state) == [.held])
     #expect(second.canApprove && back.canApprove && back.link.isLive)
     #expect(await new.messages.isEmpty, "nothing goes by itself")

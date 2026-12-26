@@ -4,6 +4,7 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
+import { staysWithout } from '../people.ts';
 import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
@@ -44,6 +45,8 @@ const CAME: Readonly<Record<string, string>> = {
   ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
+  // Its lines and what it proves go with the form.
+  errands: NAMES,
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
@@ -107,7 +110,9 @@ export function cameFrom(
   return [
     ...o.places.flatMap((p) => {
       const where = CAME[p.table];
-      return where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      const refs = where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      // Somebody whom another book or the owner knows as well only loses what came from here, see `letGoOfPeople`.
+      return p.table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs;
     }),
     ...r
       .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS} AND x.sha256 NOT IN (${FROM_ELSEWHERE})`)

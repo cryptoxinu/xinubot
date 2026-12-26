@@ -59,6 +59,7 @@ import {
 import { nameOf } from './names.ts';
 import { passagesOf } from './passages.ts';
 import {
+  COPY_OF,
   type Digest,
   type Others,
   type RowPlace,
@@ -891,14 +892,15 @@ export class DataPurger implements Purger {
     const cards = t
       .prepare(
         `SELECT c.id, c.body FROM cards c WHERE EXISTS (SELECT 1 FROM json_each(c.body, '$.earlier') e
-           WHERE e.value ->> 'id' IN (SELECT value FROM json_each(?)))`,
+           WHERE ${COPY_OF("e.value ->> 'id'")} IN (SELECT value FROM json_each(?)))`,
       )
       .all([JSON.stringify(refs)]);
     for (const c of cards) {
       const body = JSON.parse(String(c['body'])) as JsonObject & { earlier: { id: string; to?: string }[] };
-      if (!body.earlier.some((e) => gone.has(e.id) && e.to !== undefined)) continue;
+      const isGone = (id: string): boolean => gone.has(id.split(':')[0] ?? id);
+      if (!body.earlier.some((e) => isGone(e.id) && e.to !== undefined)) continue;
       const earlier = body.earlier.map((e) =>
-        gone.has(e.id) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'to')) : e,
+        isGone(e.id) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'to')) : e,
       );
       t.updateCard(String(c['id']), { body: { ...body, earlier } as never });
     }

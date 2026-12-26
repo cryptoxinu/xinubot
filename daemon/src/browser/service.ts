@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Labels } from '@xinu/proto';
 import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
-import { Quoted, XinuError } from '../errors.ts';
+import { Quoted, XinuError, withMore } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
@@ -36,6 +36,7 @@ import type {
   FormFacts,
   HoldReason,
   PinReason,
+  Press,
   QuarantinedFile,
   RefAt,
   Snapshot,
@@ -91,8 +92,9 @@ export interface Order {
   id: string;
   act: BrowserAct;
   files?: readonly { name: string; data: Uint8Array }[];
+  to?: readonly string[];
   /** Called with what the control is at this moment. It throws when that is not what was allowed. */
-  check(now: Judged, page: PageView): void;
+  check(now: Judged, page: PageView): void | Promise<void>;
 }
 
 /** Everything that the browser does for a run, for the owner and for other lanes (07, section 7). */
@@ -521,11 +523,17 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(id, act);
           this.#requireFree(o);
-          order.check(now, page);
+          await order.check(now, page);
+          // The owner can have taken over while it was looked at.
+          this.#requireFree(o);
         };
-        await check();
-        const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
-        const done = await page.act(id, act, paths, check);
+        // Whatever says no here says it before the page was given anything, and its error carries that proof.
+        const paths = await check()
+          .then(() => (files.length === 0 ? [] : this.files.lay(o.id, files)))
+          .catch((e: unknown) => {
+            throw e instanceof XinuError ? withMore(e, { applied: false }) : e;
+          });
+        const done = await page.act(id, act, paths, check, order.to);
         if (this.siteOf(o) !== null && done.outcome === 'navigated' && (await page.asksForPassword()))
           this.#endedSession(o);
         const seen = done.outcome === 'navigated' || page.mayAsk ? { seen: await this.#seen(o, page) } : {};
@@ -546,7 +554,8 @@ export class Browser implements BrowserService {
         const check = async (): Promise<void> => {
           const now = await page.judgedNow(order.id, order.act);
           this.#requireFree(o);
-          order.check(now, page);
+          await order.check(now, page);
+          this.#requireFree(o);
         };
         await check();
         return this.files.take(page, o.runId ?? 'owner', () => page.act(order.id, order.act, [], check));
@@ -949,6 +958,23 @@ export class Browser implements BrowserService {
   /** For code of ours that has the owner's word for it already. An order, a signature and a password stay refused. */
   act(l: TabLease, id: string, act: BrowserAct): Promise<ActResult> {
     return this.carry(this.#of(l), { id, act, check: notOwnersAlone });
+  }
+  press(l: TabLease, id: string, act: BrowserAct, o: Press): Promise<ActResult> {
+    const { files, to, signal } = o;
+    let isLookedAt = false;
+    const order: Order = {
+      ...{ id, act, ...(files === undefined ? {} : { files }), ...(to === undefined ? {} : { to }) },
+      async check(now, page) {
+        isLookedAt = true;
+        if (now.class === 'order' || now.class === 'password_change') notOwnersAlone(now);
+        await o.check({ class: now.class, form: () => page.formNow(id) });
+      },
+    };
+    return this.carry(this.#of(l), order, signal).catch((e: unknown) => {
+      // It is looked at before anything is given to it. Somebody who holds the tab does not let it come to that.
+      if (isLookedAt || !(e instanceof XinuError)) throw e;
+      throw withMore(e, { applied: false });
+    });
   }
   screenshot(l: TabLease, at?: RefAt): Promise<BlobRef> {
     return this.shoot(this.#of(l), at);

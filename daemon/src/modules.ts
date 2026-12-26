@@ -10,6 +10,7 @@ import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { errandsModule } from './errands/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { featuresModule } from './features/module.ts';
@@ -57,6 +58,7 @@ import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
+import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
@@ -100,6 +102,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: a Chrome without a window. */
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
+  forms?: boolean;
   /** Only a test gives it: its stand-in for Apple's push service. */
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
@@ -108,6 +112,8 @@ export const modules = (o: {
   connections?: { directory?: unknown; document?: string };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
+  /** Only a test gives it: what is known of the things outside that end one day. */
+  ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
   /** Only a test gives it: where other programs of this Mac call. */
@@ -161,6 +167,10 @@ export const modules = (o: {
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
     ...(o.waits === undefined
       ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      : []),
+    // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
+    ...(o.waits === undefined
+      ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
@@ -224,7 +234,10 @@ export const modules = (o: {
           { module: findModule() },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
-          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          {
+            module: backupModule({ dir: o.dir, version: () => o.link().health.appVersion }),
+            whenPaused: true as const,
+          },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule(), whenPaused: true as const },
@@ -251,6 +264,7 @@ export const modules = (o: {
         version: () => o.link().health.appVersion,
         ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
         ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.ages === undefined ? {} : { ages: o.ages }),
         ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
         ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
       }),

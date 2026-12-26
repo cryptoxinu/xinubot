@@ -43,9 +43,30 @@ test('it is started by hand on main, in its environment, and keeps every rule fo
   }
 });
 
-test('no package is installed where the certificate is, and the keychain always goes', () => {
+test('no job installs a package, and the keychain always goes', () => {
+  const all = Object.values(flow.jobs).flatMap((job) => job.steps);
+  assert.ok(!all.some((s) => /pnpm|npm |npx|corepack/.test(`${s.uses ?? ''}${s.run ?? ''}`)));
+  // An action of this repository could install some, unseen from here.
+  assert.deepEqual(
+    all.filter((s) => s.uses?.startsWith('.')),
+    [],
+  );
+  // So what writes the project may use what lies beside it and Node, and nothing else.
+  const seen = new Set<string>();
+  const from = (name: string): void => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    const text = readFileSync(join(ROOT, 'tools/src', name), 'utf8');
+    for (const [, path = ''] of text.matchAll(/(?:from|import\(?) ?'([^']+)'/g))
+      if (!path.startsWith('node:')) {
+        assert.match(path, /^\.\/[a-z-]+\.ts$/, name);
+        from(path.slice(2));
+      }
+  };
+  for (const name of ['fetch-tools.ts', 'xcode-generate.ts']) from(name);
+  assert.ok(seen.has('lib.ts'));
   const steps = flow.jobs['upload']?.steps ?? [];
-  assert.ok(!steps.some((s) => /setup|pnpm|npm /.test(`${s.uses ?? ''}${s.run ?? ''}`)));
+  assert.ok(!steps.some((s) => /setup/.test(s.uses ?? '')));
   const last = steps.at(-1);
   assert.equal(last?.if, 'always()');
   assert.match(last?.run ?? '', /security delete-keychain/);
@@ -59,15 +80,19 @@ test('no package is installed where the certificate is, and the keychain always 
   );
 });
 
-test('what the job with the packages made comes in as the project and nothing else', (t) => {
+test('what the job before made comes in as the project and nothing else', (t) => {
   assert.ok(
     flow.jobs['upload']?.steps.some((s) =>
       /take-project\.sh "\$RUNNER_TEMP\/in\/project\.tar"/.test(s.run ?? ''),
     ),
   );
   const tool = 'apps/ios/Tools/take-project.sh';
+  const list = 'apps/ios/Tools/project-lines.txt';
   const settings = 'apps/ios/Config/Identity.xcconfig';
   const project = 'apps/ios/XinuPhone.xcodeproj/project.pbxproj';
+  const scheme = 'apps/ios/XinuPhone.xcodeproj/xcshareddata/xcschemes/XinuPhone.xcscheme';
+  const FIRST = '// !$*UTF8*$!\n';
+  const XML = '<?xml version="1.0" encoding="UTF-8"?>\n';
   // How the tar of a Mac lists a hard link. The one of Linux says it in the first letter.
   const asOnMac = scratchDir(t);
   writeFileSync(
@@ -78,7 +103,7 @@ test('what the job with the packages made comes in as the project and nothing el
   const env = cleanEnv({ PATH: `${asOnMac}${delimiter}${process.env['PATH'] ?? ''}` });
   const takes = (makes: (dir: string, write: (path: string, text: string) => void) => string[]) => {
     const { dir, git, write, commit } = scratchRepo(t);
-    write(tool, readFileSync(join(ROOT, tool), 'utf8'));
+    for (const path of [tool, list]) write(path, readFileSync(join(ROOT, path), 'utf8'));
     chmodSync(join(dir, tool), 0o755);
     for (const path of [settings, 'apps/ios/Tools/archive.sh']) write(path, 'ours');
     commit('ours');
@@ -87,7 +112,7 @@ test('what the job with the packages made comes in as the project and nothing el
       mkdirSync(join(made, path, '..'), { recursive: true });
       writeFileSync(join(made, path), text);
     };
-    put(project, 'a project');
+    put(project, `${FIRST}{\n}\n`);
     put(settings, 'ours');
     const tar = join(scratchDir(t), 'project.tar');
     const packed = spawnSync('tar', ['-cPf', tar, ...makes(made, put)], { cwd: made, encoding: 'utf8' });
@@ -96,15 +121,30 @@ test('what the job with the packages made comes in as the project and nothing el
     return { ...done, dir, changed: git('status', '--short') };
   };
   const both = ['apps/ios/XinuPhone.xcodeproj', 'apps/ios/Config'];
+  // Every line of the list, as Xcode's files have it.
+  const ID = '0123456789ABCDEF01234567';
+  const known = readFileSync(join(ROOT, list), 'utf8')
+    .split('\n')
+    .filter((l) => l !== '' && !l.startsWith('#'))
+    .map((l) => `\t\t${l}`.replaceAll(/\bID\b(?!")/g, `${ID} /* Some+file.swift in Sources */`))
+    .map((l) =>
+      l.replace(/\bID"/, `${ID}"`).replace('NAME.swift', '"Some+file.swift"').replace('FOLDER', 'App'),
+    );
   const well = takes((_, put) => {
-    put('apps/ios/Config/XinuPhone-Info.plist', 'a list');
+    put(project, `${FIRST}\n${known.join('\n')}\n`);
+    for (const name of ['XinuPhone', 'XinuNotices']) {
+      put(`apps/ios/Config/${name}-Info.plist`, `${XML}<dict>\n</dict>\n`);
+      put(`apps/ios/Config/${name}.entitlements`, `${XML}<dict>\n</dict>\n`);
+    }
+    put('apps/ios/XinuPhone.xcodeproj/project.xcworkspace/contents.xcworkspacedata', XML);
+    put(scheme, `${XML}   <Scheme\n`);
     return both;
   });
   assert.equal(well.status, 0, well.stderr);
-  assert.equal(readFileSync(join(well.dir, project), 'utf8'), 'a project');
+  assert.match(readFileSync(join(well.dir, project), 'utf8'), /wrapper\.application/);
   assert.ok(existsSync(join(well.dir, 'apps/ios/Config/XinuPhone-Info.plist')));
 
-  const other = /^error: the project holds a file for another place$/m;
+  const other = /^error: the project holds a file that it does not have$/m;
   const refused: [RegExp, Parameters<typeof takes>[0]][] = [
     [
       other,
@@ -121,24 +161,31 @@ test('what the job with the packages made comes in as the project and nothing el
       },
     ],
     [other, (dir) => [...both, join(dir, project)]],
-    [
-      /^error: the project holds a package$/m,
+    ...[
+      'Config/own/Package.swift',
+      'Config/package.swift',
+      'Config/Evil.swift',
+      'Config/identity.xcconfig.swift',
+      'XinuPhone.xcodeproj/xcshareddata/xcschemes/Other.xcscheme',
+      'XinuPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+    ].map((name): (typeof refused)[number] => [
+      other,
       (_, put) => {
-        put('apps/ios/Config/own/Package.swift', 'a package');
+        put(`apps/ios/${name}`, 'theirs');
+        return both;
+      },
+    ]),
+    [
+      /^error: the project holds a link$/m,
+      (dir) => {
+        symlinkSync('../Tools', join(dir, 'apps/ios/Config/XinuPhone.entitlements'));
         return both;
       },
     ],
     [
       /^error: the project holds a link$/m,
       (dir) => {
-        symlinkSync('../Tools', join(dir, 'apps/ios/Config/out'));
-        return both;
-      },
-    ],
-    [
-      /^error: the project holds a link$/m,
-      (dir) => {
-        linkSync(join(dir, project), join(dir, 'apps/ios/Config/again'));
+        linkSync(join(dir, project), join(dir, 'apps/ios/Config/XinuPhone.entitlements'));
         return both;
       },
     ],
@@ -159,10 +206,64 @@ test('what the job with the packages made comes in as the project and nothing el
       '"OTHER_LDFLAGS[sdk=iphoneos*]" = "-x";',
       'settings = {COMPILER_FLAGS = "-fplugin=x"; };',
       'SWIFT_LOAD_BINARY_MACROS = "x#X";',
+      ...['C_COMPILER_LAUNCHER', 'AR', 'LEX', 'YACC'].map((name) => `${name} = "$(SRCROOT)/Config/x";`),
+      // However it is spelled: Xcode asks for no "=" behind the name on the same line.
+      'OTHER_SWIFT_FLAGS\t= "-x";',
+      'OTHER_SWIFT_FLAGS /* ours */ = "-x";',
+      'OTHER_SWIFT_FLAGS\n = "-x";',
+      '<key>OTHER_SWIFT_FLAGS</key><string>-x</string>',
     ].map((line): (typeof refused)[number] => [
-      /project\.pbxproj:1:.*\nerror: the project starts a program that main does not have$/m,
+      /project\.pbxproj:2:.*\nerror: the project starts a program that main does not have$/m,
       (_, put) => {
-        put(project, line);
+        put(project, `${FIRST}${line}`);
+        return both;
+      },
+    ]),
+    [
+      /xcscheme:2:.*\nerror: the project starts a program that main does not have$/m,
+      (_, put) => {
+        put(scheme, `${XML}<PreActions></PreActions>`);
+        return both;
+      },
+    ],
+    ...(
+      [
+        [project, `${XML}<plist></plist>`],
+        [scheme, '<\0a\0>\0'],
+      ] as const
+    ).map(([path, text]): (typeof refused)[number] => [
+      /^error: the project is written in another way$/m,
+      (_, put) => {
+        put(path, text);
+        return both;
+      },
+    ]),
+    // What is on no list of refused words is no line of ours either.
+    ...(
+      [
+        [project, `${FIRST}{ isa = "PBXShell\\123criptBuildPhase"; };`],
+        [project, `${FIRST}{ isa = "PBXShell\\U0053criptBuildPhase"; };`],
+        [project, `${FIRST}{ isa = "PBXShell\\ScriptBuildPhase"; };`],
+        ...[
+          'lastKnownFileType = sourcecode.c.objc; path = XinuPhone.entitlements; sourceTree = "<group>";',
+          'lastKnownFileType = sourcecode.swift; path = XinuPhone.entitlements; sourceTree = "<group>";',
+          'lastKnownFileType = sourcecode.swift; path = ../in/more.swift; sourceTree = "<group>";',
+          'lastKnownFileType = sourcecode.swift; path = more.swift; sourceTree = "<absolute>";',
+          'lastKnownFileType = folder; name = Look; path = ../in/Look; sourceTree = SOURCE_ROOT;',
+        ].map((of) => [project, `${FIRST}${ID} /* a */ = {isa = PBXFileReference; ${of} };`] as const),
+        [project, `${FIRST}SOME_NEW_TOOL = "$(SRCROOT)/Config/x";`],
+        [project, `${FIRST}path = ..;`],
+        [project, `${FIRST}SKIP_INSTALL = YES; ANOTHER = 1;`],
+        [scheme, `${XML}<Pre&#65;ctions></Pre&#65;ctions>`],
+        [scheme, `${XML}<!DOCTYPE a [<!ENTITY b "x">]>`],
+        [scheme, "<?xml version='1.0' encoding='UTF-7'?>+ADw-a"],
+        [scheme, `<?xml version="1.0" encoding='UTF-7'?>\n<!-- encoding="UTF-8" -->\n<+AFA-reActions/>`],
+        ['apps/ios/Config/XinuPhone.entitlements', 'int main(void) { return 0; }'],
+      ] as const
+    ).map(([path, text]): (typeof refused)[number] => [
+      /:\d+: .*\nerror: the project has a line that .*project-lines\.txt does not$/m,
+      (_, put) => {
+        put(path, text);
         return both;
       },
     ]),
@@ -181,6 +282,38 @@ test('what the job with the packages made comes in as the project and nothing el
     assert.equal(readFileSync(join(no.dir, 'apps/ios/Tools/archive.sh'), 'utf8'), 'ours');
     if (why === other) assert.equal(no.changed, '');
   }
+});
+
+test('each setting of `project.yml` stands among the known lines, so that a new one is said on the day it comes', () => {
+  interface Target {
+    settings?: { base?: Record<string, unknown> };
+    info?: { properties?: object };
+    entitlements?: { properties?: object };
+  }
+  const spec = parse(readFileSync(join(ROOT, 'apps/ios/project.yml'), 'utf8')) as Target & {
+    targets: Record<string, Target>;
+    packages: Record<string, { path: string }>;
+  };
+  const known = new Set(readFileSync(join(ROOT, 'apps/ios/Tools/project-lines.txt'), 'utf8').split('\n'));
+  const parts: Target[] = [spec, ...Object.values(spec.targets)];
+  const missing: string[] = [];
+  for (const [name, value] of parts.flatMap((p) => Object.entries(p.settings?.base ?? {}))) {
+    const said = [name, `"${name}"`].flatMap((n) => [
+      `${n} = ${String(value)};`,
+      `${n} = "${String(value)}";`,
+    ]);
+    if (!said.some((l) => known.has(l))) missing.push(name);
+  }
+  const words = (v: unknown): string[] => {
+    if (Array.isArray(v)) return v.flatMap(words);
+    if (typeof v !== 'object' || v === null) return typeof v === 'string' ? [`<string>${v}</string>`] : [];
+    return Object.entries(v).flatMap(([k, inner]) => [`<key>${k}</key>`, ...words(inner)]);
+  };
+  for (const p of parts)
+    missing.push(...words([p.info?.properties, p.entitlements?.properties]).filter((l) => !known.has(l)));
+  for (const { path } of Object.values(spec.packages))
+    if (!known.has(`relativePath = ${path};`)) missing.push(path);
+  assert.deepEqual(missing, [], 'write their lines into apps/ios/Tools/project-lines.txt');
 });
 
 test('a script whose output is also written down cannot fail unseen', () => {

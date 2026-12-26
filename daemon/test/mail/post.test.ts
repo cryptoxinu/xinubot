@@ -92,6 +92,8 @@ test('mail.post: a refusal is proof that nothing went, and a fault of the servic
     for (const answer of [
       { status: 503, body: '' },
       { status: 408, body: '' },
+      { status: 302, headers: { location: 'https://mail.example/done' }, body: '' },
+      { status: 304, body: '' },
       { stall: 'cut', body: 'half of it' },
     ] as const) {
       const n = web.asked.length;

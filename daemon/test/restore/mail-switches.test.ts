@@ -53,6 +53,8 @@ test('restore.mail_switches: on the new Mac no mail goes out and none starts wor
     a: { slug: 'on-mail', trigger } as unknown as Automation,
   };
   const look = await findSource('message:mail')?.poll(watch, null, new AbortController().signal);
-  assert.deepEqual(look, { firings: [], state: null });
+  // It has no place in the mailbox, and only knows since when it waits.
+  const { armed, ...rest } = look?.state as { armed: number };
+  assert.deepEqual([look?.firings, typeof armed, rest], [[], 'number', { isOff: true }]);
   await d.stop();
 });

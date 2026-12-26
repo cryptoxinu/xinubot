@@ -90,8 +90,21 @@ export interface Requests {
   read: { params: { part: PartId }; result: { states: State[] } };
   /** All that the program holds, for `xinud` to set its rows right after a start. */
   describe: { params: Record<string, never>; result: Described };
+  /**
+   * Where the thing with this `key` announces itself right now. It is asked anew, and not told from memory. `known`: the
+   * SHA-256 of the address where it was last. Without it, or when the thing is at another one, the program listens for a
+   * second longer: a thing that has just answered somebody else says nothing for so long, and one that only has its name
+   * would seem to be alone.
+   */
+  where: { params: { key: string; known?: string }; result: Where };
   stop: { params: Record<string, never>; result: Record<string, never> };
 }
+/**
+ * `none`: nothing answered. `twice`: the same key came from two addresses, and nobody can say which one is the owner's.
+ * `interface`: the one of the home, or null where it has none.
+ */
+export type Where =
+  { found: 'here'; address: string; port: number; interface: string | null } | { found: 'none' | 'twice' };
 export interface Described {
   /**
    * A file of the house was damaged when the program started. `copy`: the one before it is used. `gone`: what was added
@@ -135,7 +148,16 @@ export const MAX_LINE = 4 * 1024 * 1024;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 const EVENTS: ReadonlySet<unknown> = new Set(['candidate', 'heard', 'state', 'reach', 'paired', 'ready']);
-const OPS: ReadonlySet<unknown> = new Set(['find', 'pair', 'unpair', 'act', 'read', 'describe', 'stop']);
+const OPS: ReadonlySet<unknown> = new Set([
+  'find',
+  'pair',
+  'unpair',
+  'act',
+  'read',
+  'describe',
+  'where',
+  'stop',
+]);
 
 function parsed(line: string): JsonObject {
   if (line.length > MAX_LINE) throw new TypeError('the line is too long');

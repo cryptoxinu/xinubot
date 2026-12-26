@@ -186,7 +186,12 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       h.store.tx((t) => {
         putAwayAgain(t, { roster, ends }, slugs);
       });
-      home.show();
+      try {
+        home.show();
+      } catch (e) {
+        // It is done in the store, and the next commit or start brings the files along.
+        h.log.error('home.show', e);
+      }
     }),
   );
   home.onChange((t, { proposalId }, { commit, paths }) => {

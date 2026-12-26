@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import {
   type FromHouse,
@@ -30,7 +31,12 @@ export interface ProgramOptions {
   drivers: readonly HouseDriver[];
   clock: Clock;
   log: Logger;
+  /** The interface that the home stands on, for whoever dials a thing that was heard here. */
+  interface?: () => string | null;
 }
+
+/** As `xinud` keeps the address of a thing. */
+const hashOf = (address: string): string => createHash('sha256').update(address).digest('hex');
 
 /** What `xinu-house` does: it holds the devices, and speaks with `xinud` over one stream. It keeps no word of its own. */
 export class HouseProgram {
@@ -158,6 +164,11 @@ export class HouseProgram {
         states: this.#o.drivers.flatMap((d) => d.states()),
         reach: this.#o.drivers.flatMap((d) => d.reaches()),
       });
+    },
+    where: async ({ key, known }) => {
+      const at = await this.#finder.where(key, (address) => hashOf(address) === known);
+      if (typeof at === 'string') return { found: at };
+      return { found: 'here', ...at, interface: this.#o.interface?.() ?? null };
     },
     stop: () => {
       // The answer goes out first; what is left of the program is ended by what follows.

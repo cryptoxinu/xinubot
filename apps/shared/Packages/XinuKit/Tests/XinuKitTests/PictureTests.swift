@@ -28,7 +28,8 @@ import Testing
     check(8, .page, Size.target == Size.touch ? 353 : 520, size: .accessibility2, name: "large")
   }
 
-  @Test(.enabled(if: Size.target == Size.pointer)) func aPanelWithATable() {
+  @Test(.enabled(if: Size.target == Size.pointer, "a phone has no panel; runs on GitHub's Mac"))
+  func aPanelWithATable() {
     check(13, .panel, 600, name: "panel-table")
   }
 }

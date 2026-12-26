@@ -14,8 +14,9 @@ import { type TestContext } from 'node:test';
 import { sha256 } from '../../src/host-app.ts';
 import { ROOT } from '../../src/lib.ts';
 import { scratchDir } from '../helpers.ts';
+import { onMac } from '../../src/skips.ts';
 
-export const mac = { skip: process.platform !== 'darwin' && 'needs macOS' };
+export const mac = { skip: process.platform !== 'darwin' && onMac('needs macOS') };
 export const APPS = {
   host: { name: 'Xinu Host', id: 'dev.example.xinubot.host' },
   clientMac: { name: 'Xinu Bot', id: 'dev.example.xinubot.client' },

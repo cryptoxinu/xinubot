@@ -94,6 +94,26 @@ test('file.found: a search names the file that was taken, and none of the others
   assert.doesNotMatch(text, /MARK-OTHER/);
 });
 
+test('file.form: a form says where it went and whether it was sent, and none of its lines', async (t) => {
+  const { d, thread } = await talk(t, []);
+  const body = (step: 'accepted' | 'unconfirmed' | 'sheet') => ({
+    ...{ errandId: 'ern_01JZ0000000000000000000001', step, site: 'https://www.example.com' },
+    ...{ address: 'https://www.example.com/apply', purpose: 'Apply for the job', sending: 'ask_me' as const },
+    ...{ gaps: [{ field: 'f1', page: 1, label: 'MARK-LABEL', kind: 'text' as const, required: true }] },
+    ...{ releases: [], earlier: [] },
+  });
+  for (const step of ['accepted', 'unconfirmed', 'sheet'] as const)
+    shows(d, thread, { kind: 'errand', body: body(step) });
+  const { text } = await saved(d, thread);
+  assert.deepEqual(headings(text).slice(1), [
+    '## A form, sent',
+    '## A form, perhaps sent, which nobody knows',
+    '## A form, not sent',
+  ]);
+  assert.match(text, /> Apply for the job\n> https:\/\/www\.example\.com\n/);
+  assert.doesNotMatch(text, /MARK-LABEL/);
+});
+
 test('file.rights: a question about a right says that it was asked and how it ended, and nothing of what is signed', async (t) => {
   const { d, thread } = await talk(t, [POSTS, says('Sent.')], { tools: [posting()] });
   const run = (await d.phone.send(thread, 'Tell the board.'))['runId'] as string;

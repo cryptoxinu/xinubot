@@ -18,7 +18,7 @@ const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
 /** What became of a job that was asked for twice. All that an `Outcome` holds is of the second time. */
 export interface AgainOutcome extends Outcome {
-  first: { state: string; steps: number; made: string[] };
+  first: { state: string; steps: number; costMicro: number; made: string[] };
   /** What the files say that the second run made. */
   made: string[];
   /** Ways to do it that came out of the first time: a task that the bot picked up, or one that it asked to keep. */
@@ -101,7 +101,8 @@ export async function runAgain(
   };
 
   let run = await asks(task.files);
-  const first = { state: run.state, steps: stepsOf(run.runId), made: run.made };
+  const costMicro = spent() - run.since.spent;
+  const first = { state: run.state, steps: stepsOf(run.runId), costMicro, made: run.made };
   const kept = d.rows("SELECT id FROM proposals WHERE kind = 'skill'").length;
   const pickedUp = d.store.readTx((r) => {
     const view = d.host.port('homeRepo').view(r);

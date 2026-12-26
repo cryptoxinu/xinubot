@@ -90,6 +90,28 @@ test('prepare.refused: that it was switched off is said no more once the owner h
   assert.deepEqual(x.service.texts(), [MINE]);
 });
 
+test('prepare.refused: switched off while the outside is asked, nobody is asked for a yes that would not count', async (t) => {
+  const x = await outboundStart(t);
+  let isOn = true;
+  const ways = waysOf('apple_messages') ?? assert.fail('nobody sends it');
+  ways.mayLeave = () => {
+    if (!isOn) throw new XinuError('policy_blocked', 'it is switched off');
+  };
+  const d = await x.text();
+  // The sender had said that it can go, and this is the last question of all.
+  x.channel.during = (what) => {
+    if (what === 'writers') isOn = false;
+  };
+  const e = await errorOf(x.prepare(d, { text: MINE }));
+  x.channel.during = null;
+  assert.deepEqual([isOn, e.code, e.details], [false, 'policy_blocked', { canSend: 'switched_off' }]);
+  const { canSend, state, text } = x.card(d).body;
+  assert.deepEqual([actions(x), canSend, state, text], [0, 'switched_off', 'open', MINE]);
+  isOn = true;
+  await x.send(x.now(d));
+  assert.deepEqual(x.service.texts(), [MINE]);
+});
+
 test('prepare.secret: a text that no card may show whole is signed by nobody', async (t) => {
   const x = await outboundStart(t);
   const d = await x.text();
@@ -186,6 +208,17 @@ const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
   discard: (x, id) => x.tap(id, { action: 'discard', rev: 1 }, OTHER),
   prepare: (x, id) => x.prepare(x.port('drafts').get(id), { text: 'From the phone.', device: OTHER }),
   binding: (x) => x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run()),
+  // The same person once more, who can have given less this time.
+  sign_in: (x) =>
+    x.tx((tx) => {
+      const state = JSON.stringify({ service: 'mail', since: 0, deadlines: [] });
+      const n = "ifnull(json_extract(config, '$.connection.inForce'), 1) + 1";
+      return tx
+        .prepare(
+          `UPDATE accounts SET config = json_set(config, '$.connection', json_set(?, '$.inForce', ${n}))`,
+        )
+        .run([state]);
+    }),
 };
 for (const [what, act] of Object.entries(between))
   test(`edit_during_prepare: the phone does "${what}" while the Mac waits for the outside`, async (t) => {
@@ -202,12 +235,14 @@ for (const [what, act] of Object.entries(between))
       const e = await errorOf(x.prepare(d, { text: MINE }));
       x.channel.during = null;
       assert.equal(isOn, false, `nobody asked for ${place}`);
-      assert.equal(e.code, what === 'binding' ? 'superseded' : 'conflict', place);
+      const isOther = what === 'binding' || what === 'sign_in';
+      assert.equal(e.code, isOther ? 'superseded' : 'conflict', place);
       assert.equal(actions(x) - before, what === 'prepare' ? 1 : 0, place);
       const { text, state } = x.card(d).body;
       const theirs = {
         ...{ edit: ['From the phone.', 'open'], prepare: ['From the phone.', 'prepared'] },
         ...{ discard: [x.shown(d), 'discarded'], binding: [x.shown(d), 'open'] },
+        sign_in: [x.shown(d), 'open'],
       }[what];
       assert.deepEqual([text, state], theirs, place);
       assert.ok(!x.f.lines.join('').includes(MINE));
@@ -303,6 +338,39 @@ test('prepare.files: a file can be left out or moved, and none goes twice', () =
     [of(a), of(b)],
   ] as const)
     assert.throws(() => retarget(now, wanted, undefined), /added by asking/);
+  // A room keeps its place, and loses a file as well.
+  const room = (conversation: string, ...attachments: JsonObject[]): JsonObject => ({
+    ...{
+      channel: 'slack',
+      account: 'acc_01JZ0000000000000000000000',
+      conversation,
+      audienceDigest: 'aud',
+      attachments,
+    },
+  });
+  assert.deepEqual(retarget(room('C1', a, b), room('C1', b), undefined), room('C1', b));
+  assert.throws(() => retarget(room('C1', a), room('C2', a), undefined), /ask for a new draft/);
+});
+
+test('prepare.files: how large a file is the store says, and no call of a model', async (t) => {
+  const x = await outboundStart(t);
+  const labels = { spaces: ['work'], private: true, untrusted: false, privateSources: [] };
+  const { sha256, size } = await x.port('blobs').put(
+    // eslint-disable-next-line @typescript-eslint/require-await -- one piece, and nothing to wait for
+    (async function* () {
+      yield Buffer.from('ten a month');
+    })(),
+    { mediaType: 'text/plain', origin: 'owner', maxBytes: 100, labels },
+  );
+  const thread = x.chat();
+  const body = { blob: sha256, name: 'plan.txt' };
+  x.tx((tx) => void tx.putCard({ kind: 'file', body, threadId: thread, createdBy: 'bot', labels }));
+  for (const said of [{}, { size: 1 }, { size: 90_000_000 }]) {
+    const d = await x.mail({ attachments: [{ name: 'plan.txt', sha256, ...said }] }, { thread });
+    const { attachments } = x.card(d).body.target as unknown as { attachments: unknown };
+    assert.deepEqual(attachments, [{ name: 'plan.txt', sha256, size }], JSON.stringify(said));
+    await x.tap(d, { action: 'discard', rev: x.now(d).rev });
+  }
 });
 
 test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {

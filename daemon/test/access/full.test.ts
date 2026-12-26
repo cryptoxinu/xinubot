@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Manifests } from '../../src/access/covers.ts';
 import { type OnRow, digestOf } from '../../src/access/manifest.ts';
-import { PRESENT } from '../../src/access/rows.ts';
+import { FORM_MANIFEST, PRESENT } from '../../src/access/rows.ts';
+import { FORMS } from '../../src/errands/open.ts';
 import { accessRow } from '../../src/access/setup.ts';
 import type { Labels } from '@xinu/proto';
 import { type Call, mail, send } from '../fakes/fixture-tools.ts';
@@ -160,6 +161,11 @@ test('manifest.never: each row that full access never turns on still asks, is bl
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'house'));
       return answer(other({ operation: 'start', target: { path: '/house' } }));
     },
+    // Nor the one behind a connector for a thing at home.
+    async near({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'near'));
+      return answer(other({ operation: 'start', target: { path: '/near' } }));
+    },
     // Nor the logins of the sheet: only the owner's signature for that one page gives one out.
     async cred({ answer }) {
       assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'cred'));
@@ -212,7 +218,9 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
   const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
-  const elsewhere = ['starts_itself', 'mcp:*.*', 'browser.act', 'calendar.respond', ...planning];
+  // Those of a form: `errand.*` in `test/errands`, while its switch is on.
+  const forms = FORMS.open ? FORM_MANIFEST.never.map((n) => n.what) : [];
+  const elsewhere = [...forms, 'starts_itself', 'mcp:*.*', 'browser.act', 'calendar.respond', ...planning];
   assert.deepEqual(
     [...Object.keys(cases), ...elsewhere].sort(),
     PRESENT.never.map((n) => n.what).sort(),

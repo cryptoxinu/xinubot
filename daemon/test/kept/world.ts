@@ -12,6 +12,7 @@ import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
+import { playedForms } from '../support/played-forms.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
@@ -80,7 +81,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
-    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, ...o, web },
+    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, forms: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -111,6 +112,8 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     },
   });
   made.port = d.host.port('connections');
+  // The sites of the forms are played, for no Chrome runs here.
+  Object.assign(d.host.port('browser'), playedForms().browser);
   eyes.folder = dataDir(d.root).blobs;
   return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
@@ -139,6 +142,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'scheduler',
     'shipped',
     'attention',
+    'browser',
+    'errands',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

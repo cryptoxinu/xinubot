@@ -103,6 +103,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /entities/{id}/split': 'write',
   'POST /entities/{id}/voice': 'write',
   'GET /trackers': 'read',
+  'GET /errands': 'read',
   'GET /trackers/{space}/{slug}': 'read',
   'POST /trackers/{space}/{slug}/records': 'write',
   'GET /wiki/{space}': 'read',
@@ -165,6 +166,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /update/start': 'key',
   'POST /update/back': 'key',
   'POST /update/again': 'write',
+  // It only takes back what the owner has signed.
+  'DELETE /update/tonight': 'write',
   'DELETE /update/aside/{id}': 'write',
   'GET /features': 'read',
   // It only narrows what the bots may do, and gives no right back (R-567).

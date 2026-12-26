@@ -19,15 +19,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Installs the packages of this repository and writes the Xcode project. No secret is here.
+  # Writes the Xcode project. No secret is here, and no package of npm either: such a package could write itself into the
+  # app that the owner signs. `project.yml`, Node and the program that reads it, each by its digest, are all it needs.
   project:
     if: github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 15
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      SIM_OS: '27.2'
-      SIM_DEVICE: iPhone 17
     outputs:
       commit: ${{ steps.which.outputs.commit }}
       version: ${{ steps.which.outputs.version }}
@@ -55,8 +52,11 @@ jobs:
           fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/setup
-      - uses: ./.github/actions/xcode
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: node tools/src/fetch-tools.ts && node tools/src/xcode-generate.ts
       - run: tar -cf "$RUNNER_TEMP/project.tar" apps/ios/XinuPhone.xcodeproj apps/ios/Config
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

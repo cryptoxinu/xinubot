@@ -62,15 +62,15 @@ extension RunFolder {
     if table.remains(of: record).state == .gone { remove(pid: record.pid) }
   }
 
-  /// Ends what an earlier Xinu Host has started and left behind, and nothing of `known`. False when one lives on, or when
+  /// Ends what an earlier Xinu Host has started and left behind. False when one lives on, or when
   /// nobody can say whether there is one.
   func endsEarlier(
-    _ child: HostChild, but known: Set<Int32> = [], _ table: any ProcessTable,
+    _ child: HostChild, _ table: any ProcessTable,
     _ clock: any HostClock
   ) async -> Bool {
     let all = records()
     guard all.isWhole else { return false }
-    for record in all.all where record.role == child.rawValue && !known.contains(record.pid) {
+    for record in all.all where record.role == child.rawValue {
       for (signal, steps) in [(SIGTERM, 60), (SIGKILL, 20)] {
         for pid in table.remains(of: record).ours { table.signal(pid, signal) }
         for _ in 0..<steps where table.remains(of: record).state == .there {

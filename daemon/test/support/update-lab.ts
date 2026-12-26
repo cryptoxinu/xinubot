@@ -161,6 +161,8 @@ interface MacOptions {
   linked?: boolean;
 }
 
+type Asked = 'order' | 'verify' | 'install' | 'back' | 'forget' | 'again';
+
 /** One Mac with one installation: its data folder, the build in its place, and what Xinu Host does with both. */
 export class UpdateMac {
   readonly t: TestContext;
@@ -181,7 +183,7 @@ export class UpdateMac {
   /** Every call that Xinu Host got for an update. */
   readonly calls: { method: string; params: Json }[] = [];
   /** What the helper answers in place of its yes. */
-  refuses: Partial<Record<'order' | 'verify' | 'install' | 'back' | 'again', string>> = {};
+  refuses: Partial<Record<Asked, string>> = {};
   /** Whether macOS starts Xinu Host at login. */
   startsAtLogin = true;
   daemon!: DaemonProcess;
@@ -241,7 +243,7 @@ export class UpdateMac {
 
   #fixtures(): FixtureMap {
     const on =
-      (name: 'order' | 'verify' | 'install' | 'back' | 'again', fn: (p: JsonObject) => void) =>
+      (name: Asked, fn: (p: JsonObject) => void) =>
       async (params: Json): Promise<Json> => {
         this.calls.push({ method: name, params });
         const reason = this.refuses[name];
@@ -260,6 +262,7 @@ export class UpdateMac {
       // A build that is the shipped program does not know the internet of the test, and is told of no place for releases.
       'system.update.state': () => ({
         ...this.seen,
+        ...(this.desk.ordered === null ? {} : { ordered: this.desk.ordered }),
         ...(this.placed.main === undefined || this.placed.updates === true ? {} : { repository: '' }),
       }),
       'system.update.order': on('order', ({ authority, release }) =>
@@ -293,6 +296,7 @@ export class UpdateMac {
         };
         this.#end();
       }),
+      'system.update.forget': on('forget', () => this.desk.forget()),
       'system.update.again': on('again', () => {
         this.#next = () => {
           const { from = '', to = '' } = this.seen;

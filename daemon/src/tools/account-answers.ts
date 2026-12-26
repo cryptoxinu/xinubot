@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { JsonObject, Labels } from '@xinu/proto';
-import { findRow, rootOf } from '../connections/rows.ts';
+import { findRow, rootOf, stateOf } from '../connections/rows.ts';
 import type { Account } from '../connections/types.ts';
+import { waitsWith } from '../connections/words.ts';
 import { bindingIn, needsOwner, reasonIn } from '../connectors/shared/account-work.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
@@ -67,10 +68,13 @@ export const underOf = (
   ctx: Pick<ToolContext, 'signal'>,
 ): { signal: AbortSignal; binding: number } => ({ signal: ctx.signal, binding: bindingOf(p, a) });
 
-const waitsForSignIn = (p: Parts, a: Account): boolean =>
+const waitsForSignIn = (p: Parts, a: Account): boolean => waitingOf(p, a) !== undefined;
+/** The sign-in that it is a part of, which knows the reason, or the account itself. */
+const waitingOf = (p: Parts, a: Account): Account | undefined =>
   p.store().readTx((r) => {
     const now = findRow(r, a.id);
-    return now !== null && [now, rootOf(r, now)].some((x) => x.state === 'needs_sign_in' && !x.paused);
+    if (now === null) return undefined;
+    return [rootOf(r, now), now].find((x) => x.state === 'needs_sign_in' && !x.paused);
   });
 /** The run goes on when this account works again. */
 export const untilSignedIn = (
@@ -88,10 +92,9 @@ export const untilSignedIn = (
 /** The answer when nothing was read. What is no trouble of the account is thrown as it came. */
 export function notGiven(p: Parts, { account, error }: Unread, ctx: ToolContext): ToolResult {
   // The run waits only for something that a sign-in brings back. What else is wrong stands on a card of its own.
-  if (waitsForSignIn(p, account))
-    return untilSignedIn(
-      ...[p, account, ctx, `${account.label} wants the owner to sign in again. The owner has been asked.`],
-    );
+  const waiting = waitingOf(p, account);
+  if (waiting !== undefined)
+    return untilSignedIn(p, account, ctx, waitsWith(account.label, stateOf(waiting).reason ?? null));
   if (reasonIn(error) === null) throw error;
   throw new XinuError('tool_failed', `${whyNot(p, account, error)}. Go on without it, and say so`);
 }

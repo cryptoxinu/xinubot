@@ -2,6 +2,7 @@ import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
 import { validateView } from '@xinu/proto/validators';
 import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
 import { forgetFiles } from '../documents/purge.ts';
+import { withoutDigests } from '../errands/withdraw.ts';
 import { inWords } from '../file-jobs/rows.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
@@ -133,8 +134,10 @@ export class Rows {
       this.#w.waits.actions.has(action) ? this.#reach.least(threadId) : all,
       OWN_STAY,
     );
+    // The sheet of a form.
+    if (next['record'] !== undefined) next['record'] = withoutDigests(body['record'], next['record']);
     // It names the digest of what was to be sent.
-    if (this.#blank.has(action)) return { ...next, digestInput: '' };
+    if (next['digestInput'] !== undefined && this.#blank.has(action)) return { ...next, digestInput: '' };
     const said = this.#said.get(id);
     if (!isObject(said) || typeof body['answer'] !== 'string') return next;
     const { answer, answerRanges } = said as unknown as QuestionCard;

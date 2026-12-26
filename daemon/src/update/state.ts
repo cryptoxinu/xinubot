@@ -2,6 +2,7 @@ import type { ReleaseEntry, UpdateState } from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import type { Night } from './night.ts';
 import { type TakenAway, joined } from './taken.ts';
 
 /** The kept build before, with its data where that is needed. */
@@ -24,6 +25,13 @@ export const putOffer = (t: Tx, v: ReleaseEntry | null, now: number): void =>
   write(t, 'update_offer', v, now);
 export const keptIn = (r: Reader): Kept | null => read<Kept>(r, 'update_previous');
 export const putKept = (t: Tx, v: Kept | null, now: number): void => write(t, 'update_previous', v, now);
+/** The update that the owner has signed for tonight. */
+export const nightIn = (r: Reader): Night | null => read<Night>(r, 'update_night');
+export const putNight = (t: Tx, v: Night | null, now: number): void => write(t, 'update_night', v, now);
+/** The newest version of which the owner was told that it repairs a fault in safety. */
+export const safetyTold = (r: Reader): string | null => metaOf(r, 'update_safety_told');
+export const putSafetyTold = (t: Tx, version: string, now: number): void =>
+  putMeta(t, 'update_safety_told', version, now);
 export const stateIn = (r: Reader): UpdateState | null => read<UpdateState>(r, 'update_state');
 /** What was taken away after the copy that this data comes from, and is still to be taken away here (R-542). */
 export const againIn = (r: Reader): TakenAway => read<TakenAway>(r, 'update_again') ?? {};
@@ -43,6 +51,9 @@ export function putState(t: Tx, s: UpdateState): void {
   write(t, 'update_state', s, s.at);
   t.append({ type: 'update.state', payload: s });
 }
+
+/** Where nothing goes on any more and nothing has to be told. */
+export const clearState = (t: Tx, now: number): void => write(t, 'update_state', null, now);
 
 const UNDER_WAY = ['checking', 'verified', 'installing', 'trial'];
 export const isUnderWay = (s: UpdateState | null): boolean => s !== null && UNDER_WAY.includes(s.state);

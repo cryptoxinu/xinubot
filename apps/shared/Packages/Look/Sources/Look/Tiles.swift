@@ -126,17 +126,20 @@ public struct PageCard<Mark: View>: View {
   private let symbol: String
   private let title: LocalizedStringKey
   private let line: String
+  private let isWhole: Bool
   private let id: String
   private let mark: Mark
   private let action: () -> Void
 
+  /// `isWhole`: an address stands in the line, so it takes as many lines as it needs.
   public init(
-    _ symbol: String, _ title: LocalizedStringKey, line: String, id: String,
+    _ symbol: String, _ title: LocalizedStringKey, line: String, isWhole: Bool = false, id: String,
     action: @escaping () -> Void, @ViewBuilder mark: () -> Mark = { EmptyView() }
   ) {
     self.symbol = symbol
     self.title = title
     self.line = line
+    self.isWhole = isWhole
     self.id = id
     self.mark = mark()
     self.action = action
@@ -153,8 +156,8 @@ public struct PageCard<Mark: View>: View {
         }
         .frame(minHeight: Size.key)
         Text(title).font(Letters.message.semibold).padding(.top, Space.card)
-        Text(verbatim: line).font(Letters.detail).foregroundStyle(Tint.text2)
-          .padding(.top, Space.hair).lineLimit(2).multilineTextAlignment(.leading)
+        Text(address: line).font(Letters.detail).foregroundStyle(Tint.text2)
+          .padding(.top, Space.hair).lineLimit(isWhole ? nil : 2).multilineTextAlignment(.leading)
         Spacer(minLength: 0)
       }
       .foregroundStyle(Tint.ink)

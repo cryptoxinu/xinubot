@@ -42,8 +42,8 @@ struct MandateContent: View {
   let bot: String
   var face: BotFace?
   let now: Date
-  /// Beside "Always" the new term stands above with its own limits.
-  var shownAbove: String?
+  /// Beside "Always" the new term stands above with its own limits, and those of a form stand there as its lines.
+  var shownAbove: Set<String> = []
   /// Without it nothing on the sheet can be changed here.
   var model: SigningModel?
 
@@ -67,7 +67,7 @@ struct MandateContent: View {
           .fixedSize(horizontal: false, vertical: true).padding(.top, Space.xs)
       }
     }
-    let fresh = sheet.fresh.filter { $0.grant.grantId != shownAbove }
+    let fresh = sheet.fresh.filter { !shownAbove.contains($0.grant.grantId) }
     if !fresh.isEmpty {
       SheetHeading(sheet.offer.baseRevision == 0 ? "Without asking" : "What you sign now")
       ForEach(fresh, id: \.grant.grantId) {

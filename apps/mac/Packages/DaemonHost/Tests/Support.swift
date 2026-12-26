@@ -124,6 +124,8 @@ final class StubLauncher: DaemonLaunching, HouseLaunching {
   let table = StubTable()
   /// Its daemons end like this before anybody can look at them.
   let endsAtOnce = Mutex<DaemonExit?>(nil)
+  /// Happens as one of its programs has just begun.
+  let whenMade = Mutex<(@Sendable () -> Void)?>(nil)
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) { self.obeys = obeys }
   var count: Int { made.withLock { $0.count } }
   var last: StubDaemon { made.withLock { $0.last! } }
@@ -133,7 +135,9 @@ final class StubLauncher: DaemonLaunching, HouseLaunching {
   let houses = Mutex<[(plan: LaunchPlan, daemon: LineChannel)]>([])
   func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon {
     houses.withLock { $0.append((plan, LineChannel(descriptor: dup(daemon)))) }
-    return make()
+    let one = make()
+    whenMade.withLock { $0 }?()
+    return one
   }
   func launch(rescues: Bool) throws -> any RunningDaemon {
     self.rescues.withLock { $0.append(rescues) }
