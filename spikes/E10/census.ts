@@ -268,7 +268,7 @@ function count(bytes: Buffer, out: Census): void {
     const producer = value.get('Producer');
     if (
       Buffer.isBuffer(producer) &&
-      !/^macOS Version [^)]{1,60}Quartz PDFContext/.test(producer.toString('latin1'))
+      !/^macOS Version [\d.]{1,12} \(Build \w{1,12}\) Quartz PDFContext/.test(producer.toString('latin1'))
     )
       out.residues.push('its producer is another one');
   }

@@ -151,6 +151,50 @@ class Spike {
     };
   }
 
+  /** What of a form has to come along so that the framework draws its fields as before, and where they differ else. */
+  async fields(form: Buffer): Promise<Record<string, unknown>> {
+    const l = this.l;
+    const without = async (...names: string[]): Promise<Buffer> => {
+      const pdf = await l.PDFDocument.load(form, { updateMetadata: false });
+      const own = pdf.catalog.getAcroForm()?.dict;
+      if (names.length === 0) pdf.catalog.delete(l.PDFName.of('AcroForm'));
+      for (const name of names) own?.delete(l.PDFName.of(name));
+      if (names.includes('Fields')) own?.set(l.PDFName.of('Fields'), pdf.context.obj([]));
+      return Buffer.from(await pdf.save({ useObjectStreams: false }));
+    };
+    const look = async (bytes: Buffer, bare: boolean): Promise<{ bytes: Buffer; size: [number, number] }> => {
+      const ask = { input: 'a.pdf', pages: [{ page: 1 }], dpi: 72, bare };
+      const ran = await this.ok('render', ask, { 'a.pdf': bytes }, this.boxes.draw);
+      return { size: ran.facts.sizes?.[0] ?? [0, 0], bytes: ran.file('p-1.raw') };
+    };
+    const copy = (await pagesOf(form, { keep: '1' })).bytes;
+    const all: Record<string, unknown> = {};
+    for (const [name, bytes, bare] of [
+      ['the copy', copy, false],
+      ['the copy, both without fields', copy, true],
+      ['no form', await without(), false],
+      ['a form without its list of fields', await without('Fields'), false],
+      ['a form without its letters', await without('DR', 'DA'), false],
+    ] as const) {
+      const at = [Infinity, Infinity, -1, -1];
+      const { share, most } = difference(await look(form, bare), await look(bytes, bare), (x, y) => {
+        [at[0], at[1]] = [Math.min(at[0] ?? x, x), Math.min(at[1] ?? y, y)];
+        [at[2], at[3]] = [Math.max(at[2] ?? x, x), Math.max(at[3] ?? y, y)];
+        return false;
+      });
+      all[name] = { share, most, at };
+    }
+    for (const [name, bytes] of [
+      ['form-was.png', form],
+      ['form-now.png', copy],
+    ] as const) {
+      const ask = { input: 'a.pdf', pages: [{ page: 1 }], dpi: 144, form: 'png' };
+      const ran = await this.ok('render', ask, { 'a.pdf': bytes }, this.boxes.draw);
+      this.places.set(name, ran.file('p-1.png'));
+    }
+    return all;
+  }
+
   async words(scan: Buffer, count: number, cost: Facts[], languages: string[] = []): Promise<Line[][]> {
     const pages = Array.from({ length: count }, (_, i) => ({ page: i + 1 }));
     const drawn = await this.ok(
@@ -638,7 +682,8 @@ async function main(): Promise<number> {
       [scan, 2],
       [scanB, 3],
     ]);
-    const open = await s.print(s.boxes.print, true).catch(() => null);
+    // Without a box, which would keep back what the page asks for.
+    const open = await s.print('none', true).catch(() => null);
     const kept = s.places.get('rebuilt.pdf');
     const full = (await s.rebuild(text, 2)).notes?.['largest share of dots that differ'];
     if (kept !== undefined) s.places.set('rebuilt.pdf', kept);
@@ -647,6 +692,7 @@ async function main(): Promise<number> {
       'two scans in the wrong order fail the pictures': !wrong.checks['pictures'],
       'the text alone would have seen it': !wrong.checks['text by the Mac'],
       'without the rules the page asked for': open?.notes?.['hits'] ?? 'it did not run',
+      'a field on a page that was copied': await attempt(() => s.fields(form)),
     };
     // Q3: the nine leftovers.
     const base = s.places.get('rebuilt.pdf');

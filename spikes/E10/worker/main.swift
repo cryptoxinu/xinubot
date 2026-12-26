@@ -50,6 +50,8 @@ struct Ask: Decodable {
   var pages: [Turned]?
   var dpi: Double?
   var edge: Double?
+  /// Without the fields of a form.
+  var bare: Bool?
   /// raw, png or jpeg.
   var form: String?
   var quality: Double?
@@ -90,7 +92,8 @@ func work(_ operation: String, _ folder: String) throws -> [String: Any] {
         let scale =
           ask.edge.map { CGFloat($0) / max(size.width, size.height) }
           ?? CGFloat((ask.dpi ?? 72) / 72)
-        let context = try drawn(page, scale: scale, turn: one.turn ?? 0, areas: one.areas ?? [])
+        let context = try drawn(
+          page, scale: scale, turn: one.turn ?? 0, areas: one.areas ?? [], bare: ask.bare ?? false)
         sizes.append([context.width, context.height])
         let path = out + (ask.name ?? "p") + "-\(at + 1)"
         if ask.form == "png" || ask.form == "jpeg" {

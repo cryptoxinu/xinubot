@@ -37,9 +37,10 @@ func seen(_ page: PDFPage) -> CGSize {
 
 /// Draws a page with what stands on it, upright. `turn`: clockwise, on top of the turn that the page has.
 /// `areas`: painted over in black, in points from the upper left corner of the page as it is seen.
-func drawn(_ page: PDFPage, scale: CGFloat, turn: Int = 0, areas: [[Double]] = []) throws
-  -> CGContext
-{
+func drawn(
+  _ page: PDFPage, scale: CGFloat, turn: Int = 0, areas: [[Double]] = [], bare: Bool = false
+) throws -> CGContext {
+  for note in page.annotations where bare && note.type == "Widget" { note.shouldDisplay = false }
   let before = page.rotation
   page.rotation = (before + turn) % 360
   defer { page.rotation = before }
