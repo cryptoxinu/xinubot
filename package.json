@@ -35,7 +35,8 @@
     "host:measure": "node scripts/host-measure.mjs",
     "house": "node fakes/house/main.ts",
     "hooks:install": "node tools/src/install-hook.ts",
-    "xcode:generate": "node tools/src/xcode-generate.ts"
+    "xcode:generate": "node tools/src/xcode-generate.ts",
+    "ios:device-build": "apps/ios/Tools/device-build.sh"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

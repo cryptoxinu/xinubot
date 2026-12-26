@@ -14,9 +14,10 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
 
 - `build-host.sh <folder> [version] [build number]` builds the release without a signature, with the daemon and the
   embedder of memory in it, and checks its contents. Every job that needs the app uses it.
-- `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that
-  `node evals/memory/built-app.ts <app>` can ask the daemon in it the questions of memory. It runs on GitHub's machines
-  only, because it changes what a machine trusts.
+- `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that the daemon in it can be
+  tried: `node evals/memory/built-app.ts <app>` asks it the questions of memory, and `node evals/update/built-app.ts <app>`
+  makes the starts of an update with it, the rescue too. It runs on GitHub's machines only, because it changes what a
+  machine trusts.
 
 Once, by the person whose accounts at Apple and GitHub are used, on their own Mac:
 

@@ -76,8 +76,13 @@ const READS = { most: 4, each: 2 };
 /** Who has not taken such an answer by then loses the connection, and others have their turn. */
 const TAKE_MS = 120_000;
 
-/** All that a connection reaches which came with the key of a pairing code. */
-const PAIRING: ReadonlySet<string> = new Set(['POST /hello', 'POST /pair/complete', 'GET /pair/status']);
+/**
+ * All that a connection reaches which came with the key of a pairing code. After a restore a phone asks for the proof of
+ * the daemon before it says who it is (R-544).
+ */
+const PAIRING: ReadonlySet<string> = new Set([
+  ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
+]);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -189,6 +194,7 @@ export class GatewayServer {
     // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
     if (door?.pairingOnly === true && !PAIRING.has(match.id))
       throw new XinuError('unauthenticated', 'this way leads to pairing alone');
+    if (match.route.auth === 'none') this.#isOpen(match);
     return match;
   }
 
@@ -207,12 +213,22 @@ export class GatewayServer {
     checkSignature(req, claims, { pub, clock, startedAt: this.#startedAt, nonces: this.#nonces });
   }
 
+  #isOpen(match: Match): void {
+    if (this.#p.only?.routes.has(match.id) === false) throw this.#p.only.why();
+  }
+
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
+    try {
+      this.#p.devices.called(device);
+    } catch (e) {
+      this.#h.log.error('gateway.called', e);
+    }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
+    this.#isOpen(match);
     if (match.id !== 'POST /sync/ledger' && this.#h.optional('ledgerPort')?.pending(device.id) === true) {
       throw new XinuError('conflict', 'send the entries of your ledger first', { reason: 'ledger_pending' });
     }

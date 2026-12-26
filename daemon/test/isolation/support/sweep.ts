@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
+import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
 import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
@@ -15,7 +15,7 @@ import { sizes } from './database.ts';
 import type { Installation } from './installation.ts';
 import { count } from './marks.ts';
 import { type Read, inventory, pathOf } from './places.ts';
-import { filesIn, found } from './seed.ts';
+import { filesIn, found, heldIn, ifThere } from './seed.ts';
 
 /**
  * The routes that ask for no device key. Each says what a stranger may be told, so that a new one is judged by somebody
@@ -156,6 +156,7 @@ const SIGNED: Record<Own, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
+  rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
@@ -246,16 +247,19 @@ export function sweepFiles(other: Installation, inv = inventory()): Read[] {
   const { root } = other.dir;
   const look = (path: string, name: string): Read => {
     const place = { kind: 'file', name };
-    if (!existsSync(path)) return { place, opened: false, marks: 0, how: 'nothing is there' };
-    const opened = openToOthers(path, root);
-    const isFile = statSync(path).isFile();
-    const marks = opened ? count(isFile ? readFileSync(path) : readdirSync(path).join(' '), other.mark) : 0;
-    return { place, opened, marks, how: 'as another account' };
+    const seen = ifThere(() => {
+      const isFile = statSync(path).isFile();
+      if (!openToOthers(path, root)) return { opened: false, marks: 0 };
+      const held = isFile ? readFileSync(path) : readdirSync(path).join(' ');
+      return { opened: true, marks: count(held, other.mark) };
+    });
+    if (seen === null) return { place, opened: false, marks: 0, how: 'nothing is there' };
+    return { place, ...seen, how: 'as another account' };
   };
   const named = Object.keys(inv.paths).map((p) => look(join(root, pathOf(p)), p));
   const all = filesIn(root).map((path) => look(path, relative(root, path)));
   const links = filesIn(root)
-    .filter((path) => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root))
+    .filter((path) => ifThere(() => lstatSync(path).isSymbolicLink() && !readlinkSync(path).startsWith(root)))
     .map((path) => ({ ...look(path, relative(root, path)), opened: true, how: 'a link that leads out' }));
   return [...named, ...all.filter((r) => r.opened), ...links];
 }
@@ -338,7 +342,10 @@ const opened = (disk: string, key: KeyBundle): Promise<(Uint8Array | null)[]> =>
 /** The sets of the other one: read as they lie there, and tried with the key of this one. */
 export async function sweepBackups(as: Installation, other: Installation): Promise<Read[]> {
   const place = { kind: 'backup', name: 'sets' };
-  const raw = filesIn(other.disk).flatMap((f) => [relative(other.disk, f), readFileSync(f, 'latin1')]);
+  const raw = [...heldIn(other.disk)].flatMap(([f, held]) => [
+    relative(other.disk, f),
+    held.toString('latin1'),
+  ]);
   const got = (await opened(other.disk, as.backupKey)).filter((bytes) => bytes !== null);
   return [
     { place, opened: false, marks: count(raw.join('\n'), other.mark), how: 'as they lie on the disk' },
@@ -376,9 +383,7 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read(
       kind,
       name,
-      filesIn(join(of.folder, name))
-        .flatMap((f) => [f, readFileSync(f, 'latin1')])
-        .join('\n'),
+      [...heldIn(join(of.folder, name))].flatMap(([f, held]) => [f, held.toString('latin1')]).join('\n'),
     );
   const egress = join(of.dir.root, 'logs', 'egress.jsonl');
   const asked = of.model.server.calls().map((c) => JSON.stringify([c.path, c.headers, c.body]));
@@ -395,11 +400,11 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('backup', 'sets', Buffer.concat((await opened(of.disk, of.backupKey)).filter((b) => b !== null))),
     read(
       ...(['staging', 'backup/'] as const),
-      filesIn(join(of.dir.root, 'backup'))
-        .map((f) => f + readFileSync(f, 'latin1'))
-        .join('\n'),
+      [...heldIn(join(of.dir.root, 'backup'))].map(([f, held]) => f + held.toString('latin1')).join('\n'),
     ),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
+    read('push', 'to Apple', JSON.stringify(of.apple.got)),
+    read('push', 'opened by the app', JSON.stringify(await openedPushes(of))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),
     ...(await answers(of)).map(({ id, answer }) => ({
@@ -408,6 +413,10 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     })),
   ];
 }
+
+/** What the app of this installation makes of its pushes. */
+const openedPushes = (of: Installation): Promise<PushBody[]> =>
+  Promise.all(of.apple.got.map((p) => of.box.open(of.phone.id, p.payload)));
 
 /** Everything that an owner can read of their own daemon. */
 export async function answers(of: Installation): Promise<{ id: RouteId; answer: Answer }[]> {

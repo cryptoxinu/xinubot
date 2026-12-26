@@ -9,23 +9,24 @@ import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { startDaemon } from './daemon-process.ts';
+import { Gone } from './fake-helper.ts';
 import { until } from './model-lab.ts';
 import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { tempRoot, typed } from './temp-store.ts';
-import { type FakeTool, factsOf, fakeTool } from './tool-start.ts';
+import { type FakeTool, factsOf, fakeTool, words } from './tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const posts = (text: string): Turn => ({
   events: [{ tool_call: { name: 'post', args: { op: 'send', text } } }, { stop: 'tool_calls' }],
 });
-/** A tool whose every use asks the owner. */
-export const postTool = (): FakeTool =>
+/** A tool whose every use asks the owner. `ends`: how long the sending takes. */
+export const postTool = (ends: Promise<void> = Promise.resolve()): FakeTool =>
   fakeTool(
     'post',
-    { send: { effect: 'external_effect' } },
+    { send: { effect: 'external_effect', does: () => ends.then(() => words('sent')) } },
     { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload: Buffer.from('noon') })) },
   );
 
@@ -57,7 +58,7 @@ export async function usedDaemon(
   t: TestContext,
   /** Before the set is made, and after it while the daemon still runs. */
   o: {
-    before?: (d: WholeDaemon) => void;
+    before?: (d: WholeDaemon, stolen: ScriptedDevice) => void | Promise<void>;
     /** Once the set is there, before the second phone is revoked. */
     made?: (d: WholeDaemon, disk: string, key: KeyBundle) => Promise<void>;
     after?: (d: WholeDaemon) => Promise<void>;
@@ -87,7 +88,7 @@ export async function usedDaemon(
   await d.settled(await d.approve(), 'needs_owner');
   const stolen = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   await d.ask(thread, 'And once more.');
-  o.before?.(d);
+  await o.before?.(d, stolen);
   await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(d)).sets.map((s) => s.name);
   await d.host.port('backupService').idle();
@@ -156,7 +157,10 @@ export async function tryRestore(
       continue;
     }
     const now = await Promise.race([
-      run.helper.call('daemon.restore_status', {}),
+      run.helper.call('daemon.restore_status', {}).catch((e: unknown) => {
+        if (e instanceof Gone) return null;
+        throw e;
+      }),
       run.ended.then(() => null),
     ]);
     const said = now as { journal: unknown } | null;

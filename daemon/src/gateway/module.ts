@@ -1,3 +1,4 @@
+import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
@@ -31,6 +32,8 @@ import { Sync } from './sync.ts';
 export function gatewayModule(o: {
   listener: Listener;
   release: boolean;
+  /** The routes that answer now, and what every other one says. */
+  only?: { routes: ReadonlySet<RouteId>; why: () => Error };
   recognise?: IntakeOptions['recognise'];
 }): DaemonModule {
   let host: Host;
@@ -166,6 +169,7 @@ export function gatewayModule(o: {
           files,
         },
         sync: new Sync({ host: h, owners }),
+        only: o.only ?? null,
       };
 
       host.provide('fileWords', files);
@@ -199,6 +203,12 @@ export function gatewayModule(o: {
     reconcile() {
       offers.settle();
       devices.dropLate();
+      return Promise.resolve();
+    },
+    /** The first part to begin after the door is open: what waits for the owner is told at once and not in its turn. */
+    work(h) {
+      const push = h.moduleOf('port', 'push');
+      if (push !== null) void h.need(push);
       return Promise.resolve();
     },
     stop() {

@@ -41,6 +41,7 @@ const CASES: [plant: Plant, file: string, name: string, says: RegExp, more?: Rec
   ],
   ['asks_more', 'daemon/test/policy/disclosure', 'morning.zero_prompts', /1 !== 0/],
   ['sends_early', 'evals/test/journey-s10/away', 'S10.approve_once: one', /1 !== 0|not before the undo time/],
+  ['sends_after_a_kill', `${SUITE}/hung-module`, 'composition.hung_module', /1 !== 0/],
   ['late_frames', 'evals/test/sync/stream', 'sync.daemon_ms', /AssertionError[^\n]*: 1[1-9]\d\d/],
   ['loses_state', 'evals/test/sync/stream', 'sync.daemon_ms', /the Mac has not heard of each state/],
   ['loses_a_mark', 'daemon/test/runtime/cost', 'cost.chat_share', /read nothing of what was kept/],

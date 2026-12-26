@@ -3,11 +3,13 @@ import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
+import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
@@ -25,11 +27,16 @@ import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
-import type { DataDir } from './store/datadir.ts';
+import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
+import { updateModule } from './update/module.ts';
+import type { ProvenanceCheck } from './update/provenance.ts';
+import { waitsForWord } from './update/release.ts';
+import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -49,56 +56,142 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its stand-in for Apple's push service. */
+  apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
+  /** Only a test gives it: who proves its made-up releases. */
+  proves?: ProvenanceCheck;
+  /** Only a test gives it: the bytes that are free on the disk. */
+  freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: how long the bots work on a new build before it is good. */
+  trialMs?: number;
+  /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
+  waits?: Waits;
+}): ModuleEntry[] => {
+  const entries: ModuleEntry[] = [
+    { module: storeModule(o) },
+    { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
+    { module: helperModule(o), whenPaused: true },
+    { module: modelsModule(o.models) },
+    // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
+    // chosen while a daemon waits, and no sign-in of a plan is used then.
+    ...(o.waits === undefined ? [{ module: modelControlModule() }] : []),
+    { module: agentLoopModule() },
+    // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
+    // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
+    ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
+    { module: botsModule({ dir: o.dir }), whenPaused: true },
+    { module: coreToolsModule({ folder: o.dir.root }) },
+    { module: coreShellModule({ folder: o.dir.root }) },
+    // A switch on the wall and its tile stay in step while the bots are paused.
+    ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
+    { module: skillsModule({ folder: o.dir.root }) },
+    // Workbooks and documents (L45). A daemon that waits reads none: it has no purge, which has to find what was read.
+    ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
+    // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
+    ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
+    { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
+    // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: connectionsModule({
+              isTest: BUILD_KIND !== 'release',
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
+          // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
+          { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
+        ]
+      : []),
+    // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
+    { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // A send that is under way has two seconds, and then its receipt is written.
+    { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
+    // The ledger is that of the data folder itself, also while the rest works on a copy of it.
+    {
+      module: ledgerModule(o.waits === undefined ? o : { dir: dataDir(o.waits.root), isCopy: true }),
+      whenPaused: true,
+    },
+    // Of the copy of a daemon that waits nothing is purged, as its line in the ledger would end the way back, and a backup
+    // of it would take the place of the newest one.
+    ...(o.waits === undefined
+      ? [
+          // Behind the ledger, which knows at a start what a purge that was cut off has written there.
+          { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
+          { module: memoryModule({ dir: o.dir }) },
+          // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
+          { module: delegationModule({ dir: o.dir }) },
+          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+        ]
+      : []),
+    { module: vaultModule(), whenPaused: true },
+    { module: viewsModule(), whenPaused: true },
+    // Nothing grows old in the copy of a daemon that waits.
+    ...(o.waits === undefined
+      ? [{ module: retentionModule({ dir: o.dir }), whenPaused: true as const }]
+      : []),
+    {
+      module: updateModule({
+        ...{ dir: o.dir, waits: o.waits ?? null, shutdown: o.shutdown, judged },
+        version: () => o.link().health.appVersion,
+        ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+        ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
+        ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
+      }),
+      whenPaused: true,
+    },
+    {
+      module: gatewayModule({
+        // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
+        listener: waysIn({ run: join(o.waits?.root ?? o.dir.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
+        ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
+      }),
+      // It serves then too, and has the notices begin at once. The trial of a new build waits for them.
+      whenPaused: true,
+    },
+    // What waits for the owner is told while paused too. In the copy of a daemon that waits stand notices that went out
+    // long ago, and nobody is told anything twice.
+    ...(o.waits === undefined ? [{ module: pushModule({ apple: o.apple }), whenPaused: true as const }] : []),
+  ];
+  /**
+   * What works during a pause, and in the trial of a new build everything, but for the part that judges, and the house: a
+   * hub that is off undoes no update.
+   */
+  function judged(inTrial: boolean): string[] {
+    return entries.flatMap(({ whenPaused, module: { name } }) =>
+      (inTrial || whenPaused === true) && name !== 'update' && name !== 'house' ? [name] : [],
+    );
+  }
+  return entries;
+};
+
+/** The few parts that say what is wrong when the others do not come up (R-542). `root`: the data folder itself. */
+export const rescueModules = (o: {
+  root: string;
+  dir: DataDir;
+  redactor: Redactor;
+  address: Address | null;
+  link: () => HelperLink;
+  shutdown: () => void;
+  parts: () => Health[];
 }): ModuleEntry[] => [
-  { module: storeModule(o) },
-  { module: restoreModule({ dir: o.dir }), whenPaused: true },
+  { module: storeModule(o), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
-  { module: modelsModule(o.models) },
-  // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
-  { module: modelControlModule() },
-  { module: agentLoopModule() },
-  // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
-  { module: claudePlanModule({ dataDir: o.dir.root }) },
-  { module: botsModule({ dir: o.dir }), whenPaused: true },
-  { module: coreToolsModule({ folder: o.dir.root }) },
-  { module: coreShellModule({ folder: o.dir.root }) },
-  // A switch on the wall and its tile stay in step while the bots are paused.
-  { module: houseModule({ dir: o.dir }), whenPaused: true },
-  { module: skillsModule({ folder: o.dir.root }) },
-  // What the owner teaches a bot by talking (L89a), above skills and memory.
-  { module: tasksModule() },
-  { module: webModule({ folder: o.dir.root, ...o.web }) },
-  // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well.
-  {
-    module: connectionsModule({
-      isTest: BUILD_KIND !== 'release',
-      ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
-    }),
-    whenPaused: true,
-  },
-  // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
-  { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
-  // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
-  { module: policyModule({ dir: o.dir }), whenPaused: true },
-  // A send that is under way has two seconds, and then its receipt is written.
-  { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
-  { module: ledgerModule({ dir: o.dir }), whenPaused: true },
-  // Behind the ledger, which knows at a start what a purge that was cut off has written there.
-  { module: purgeModule({ dir: o.dir }), whenPaused: true },
-  { module: memoryModule({ dir: o.dir }) },
-  // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
-  { module: delegationModule({ dir: o.dir }) },
-  { module: backupModule({ dir: o.dir }), whenPaused: true },
-  { module: vaultModule(), whenPaused: true },
-  { module: viewsModule(), whenPaused: true },
-  { module: retentionModule({ dir: o.dir }), whenPaused: true },
+  { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({
-      listener: waysIn({ run: join(o.dir.root, 'run'), address: o.address }),
-      release: BUILD_KIND === 'release',
+      ...{
+        listener: waysIn({ run: join(o.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
+      },
+      only: { routes: OPEN_IN_RESCUE, why: inRescue },
     }),
+    whenPaused: true,
   },
 ];

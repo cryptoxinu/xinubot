@@ -22,7 +22,10 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
   const thread = await d.thread();
   const { code } = lamp;
   const line = 'Added: Desk lamp. No room yet. I could not check who made it.';
-  assert.deepEqual(await pair(d, code), { state: 'added', words: line });
+  const added = await pair(d, code);
+  assert.equal(added.state, 'added');
+  // A slow one is asked for again, and then only told how it stands. The whole sentence is on the card, see below.
+  assert.ok([line, 'Added.'].includes(added.words), added.words);
   const [part] = (await view(d)).parts;
   assert.ok(part !== undefined);
 

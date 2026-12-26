@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import type { TestContext } from 'node:test';
+import { RUNTIME_OPTIONS } from '../../src/runtime-check.ts';
 import { FakeHelper, type FakeHelperOptions } from './fake-helper.ts';
 import { killOnEnd } from './on-end.ts';
 import { freePort } from './program.ts';
@@ -11,6 +12,7 @@ const VENDOR_HERE = new URL('./vendor-here.ts', import.meta.url).href;
 
 export interface DaemonProcess {
   child: ChildProcess;
+  /** 0 for one that opens none. */
   port: number;
   helper: FakeHelper;
   /** Every line the daemon logged so far. */
@@ -25,21 +27,31 @@ export async function startDaemon(
   t: TestContext,
   o: {
     data: string;
-    /** Without it, a free one. */
-    port?: number;
+    /** Without it, a free one. Null: none is opened, and its sockets are the way in. */
+    port?: number | null;
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
+    /** The runtime that runs it. Without it, the one of this test. */
+    program?: string;
+    args?: string[];
     env?: NodeJS.ProcessEnv;
     /** Options for the runtime. */
     runtime?: string[];
+    /** `main` is a release: it is given what Xinu Host gives and nothing else, as it refuses the rest. */
+    release?: boolean;
   },
 ): Promise<DaemonProcess> {
-  const port = o.port ?? (await freePort());
-  const runtime = ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
-  const args = [...runtime, o.main ?? MAIN, '--data', o.data, '--port', String(port)];
-  const child = spawn(process.execPath, args, {
+  const port = o.port === undefined ? await freePort() : o.port;
+  const runtime = o.release === true ? RUNTIME_OPTIONS : ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
+  const address = port === null ? [] : ['--port', String(port)];
+  const args = [...runtime, o.main ?? MAIN, ...address, '--data', o.data, ...(o.args ?? [])];
+  const child = spawn(o.program ?? process.execPath, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
-    env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
+    env: {
+      ...{ HOME: '/var/empty', TMPDIR: process.env['TMPDIR'] },
+      ...(o.release === true ? { LANG: 'en_US.UTF-8', PATH: '/usr/bin:/bin:/usr/sbin:/sbin' } : {}),
+      ...o.env,
+    },
   });
   killOnEnd(t, child);
   const helper = new FakeHelper({ fixtures: {}, ...o.helper, stream: child.stdio[3] as Duplex });
@@ -54,7 +66,7 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, port, helper, lines, ended },
+    ...{ child, port: port ?? 0, helper, lines, ended },
     logged(event, fields = {}) {
       return new Promise((resolve, reject) => {
         const look = (): void => {

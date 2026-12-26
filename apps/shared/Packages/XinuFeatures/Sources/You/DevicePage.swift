@@ -1,0 +1,106 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuSync
+
+/// What this device may do, and how it ends.
+struct DevicePage: View {
+  let workspace: Workspace
+  let stage: Stage
+  @Environment(Client.self) private var client: Client?
+
+  var body: some View {
+    SidePage("This \(Compat.deviceWord)", id: "device") {
+      VStack(spacing: Space.ten) {
+        ForEach(workspace.newDevices, id: \.id) {
+          NewDeviceCard(device: $0, workspace: workspace, stage: stage)
+        }
+        Hero(
+          .app, state: workspace.canApprove ? .idle : .waiting,
+          title: Text(
+            workspace.canApprove
+              ? "This \(Compat.deviceWord) can approve" : "This \(Compat.deviceWord) cannot approve"
+          ),
+          line: Text(
+            workspace.canApprove
+              ? "What you approve is signed here with your face or finger. The app locks when you have been away for five minutes."
+              : "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
+          ))
+        if Compat.isPhone { NoticesCard(workspace: workspace, stage: stage) }
+      }
+    } buttons: {
+      if !workspace.canApprove {
+        Pill("Pair again", size: .large, id: "device.pair_again") {
+          client?.beginPairing(.newKeys)
+        }
+      }
+      if let client { Unpair(id: "device.unpair") { await client.leave(about: $0) } }
+    }
+  }
+}
+
+/// A page with its name in the header, a head, and buttons at the foot.
+struct SidePage<Content: View, Buttons: View>: View {
+  private let title: LocalizedStringKey
+  private let id: String
+  private let content: Content
+  private let buttons: Buttons
+  private let isSheet: Bool
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  /// `isSheet`: it lies over another page, so it is closed and not left.
+  init(
+    _ title: LocalizedStringKey, id: String, isSheet: Bool = false,
+    @ViewBuilder content: () -> Content,
+    @ViewBuilder buttons: () -> Buttons
+  ) {
+    self.title = title
+    self.id = id
+    self.isSheet = isSheet
+    self.content = content()
+    self.buttons = buttons()
+  }
+
+  var body: some View {
+    ScrollView {
+      content.padding(.bottom, Space.xl)
+      if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.bottom, Space.xl) }
+    }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        if Compat.isPhone, !isSheet {
+          RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
+        }
+        TitlePill(title)
+      } trailing: {
+        if isSheet { RoundButton("Close", "xmark", id: "\(id).close") { dismiss() } }
+      }
+      .padding(.bottom, Space.tight)
+    }
+    .safeAreaInset(edge: .bottom) {
+      if !textSize.isAccessibilitySize { foot }
+    }
+    .background(Tint.canvas)
+    .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+  }
+
+  /// What scrolls ends above the buttons: a pale one would let it shine through.
+  private var foot: some View {
+    Group(subviews: buttons) { all in
+      if !all.isEmpty {
+        StepButtons { all }
+          .padding(.top, Space.ten).frame(maxWidth: .infinity).background(Tint.canvas)
+          // A line that is half behind the edge fades, so that it reads as more to come and not as cut.
+          .overlay(alignment: .top) {
+            LinearGradient(
+              colors: [Tint.canvas.opacity(0), Tint.canvas], startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: Space.xxl).offset(y: -Space.xxl)
+            .allowsHitTesting(false).accessibilityHidden(true)
+          }
+      }
+    }
+  }
+}

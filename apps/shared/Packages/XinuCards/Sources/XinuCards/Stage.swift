@@ -21,6 +21,7 @@ public protocol StageHost: AnyObject {
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
+  func updateStatus() async throws -> UpdateStatus
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
@@ -83,8 +84,9 @@ public final class Stage {
   @ObservationIgnored public let host: any StageHost
   public private(set) var signing: SigningItem?
   public var surface: SurfaceRoute?
-  /// A card opened full screen.
-  public var opened: CardId?
+  /// A card opened full screen, and the talk that a link named for it.
+  public private(set) var opened: CardId?
+  public private(set) var openedThread: ThreadId?
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
@@ -127,7 +129,7 @@ public final class Stage {
       }
     case .atHome(let mutation): try await host.atHome(mutation)
     case .sign(let request): sign(request, card)
-    case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
+    case .open(Self.cardSurface, let parameters): open(parameters["id"] ?? card?.id)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
@@ -144,6 +146,10 @@ public final class Stage {
   }
 
   public func endSigning() { signing = nil }
+
+  public func open(_ card: CardId?, in thread: ThreadId? = nil) {
+    (opened, openedThread) = (card, thread)
+  }
 
   /// A link in text. It opens after the owner saw its whole address.
   public func follow(_ url: URL) {

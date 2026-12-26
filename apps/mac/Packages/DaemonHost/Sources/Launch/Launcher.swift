@@ -11,7 +11,8 @@ public enum LaunchFault: Error, Equatable {
 
 /// What is started, whole: nothing of the caller's environment, folder or descriptors is added.
 public struct LaunchPlan: Sendable, Equatable {
-  /// Kept equal to `RUNTIME_OPTIONS` of the daemon, which refuses any other. No signal opens the inspector.
+  /// No signal opens the inspector. A release of the daemon refuses any start but those of `start-arguments.json`, which
+  /// the tests of both sides read.
   public static let runtimeOptions = ["--disable-sigusr1"]
 
   public let program: String
@@ -20,13 +21,15 @@ public struct LaunchPlan: Sendable, Equatable {
   /// The data folder. Every place that the environment names lies in it.
   let data: URL
 
-  /// Without an address the daemon opens no port at all, and is reached over its socket alone (R-351).
-  public init(files: DaemonFiles, data: URL, address: HostAddress?) {
+  /// Without an address the daemon opens no port at all, and is reached over its socket alone (R-351). `rescues`: it fell
+  /// too often, so it only says what is wrong and does nothing else (R-542).
+  public init(files: DaemonFiles, data: URL, address: HostAddress?, rescues: Bool = false) {
     self.init(
       program: files.runtime,
       arguments: Self.runtimeOptions + [files.script]
         + (address.map { ["--port", String($0.port)] } ?? [])
-        + (address?.name.map { ["--name", $0] } ?? []) + ["--data", Self.path(data)],
+        + (address?.name.map { ["--name", $0] } ?? []) + ["--data", Self.path(data)]
+        + (rescues ? ["--rescue"] : []),
       data: data)
   }
 
@@ -80,23 +83,27 @@ public protocol RunningDaemon: Sendable {
 }
 
 public protocol DaemonLaunching: Sendable {
-  func launch() throws -> any RunningDaemon
+  func launch(rescues: Bool) throws -> any RunningDaemon
+}
+extension DaemonLaunching {
+  public func launch() throws -> any RunningDaemon { try launch(rescues: false) }
 }
 
 public struct Launcher: DaemonLaunching {
-  private let plan: @Sendable () -> LaunchPlan
+  private let plan: @Sendable (_ rescues: Bool) -> LaunchPlan
   private let log: @Sendable (Data) -> Void
 
   /// `plan` is asked for at each start. `log` gets what the daemon writes. It is free of secrets by the daemon's own rules.
   public init(
-    plan: @escaping @Sendable () -> LaunchPlan, log: @escaping @Sendable (Data) -> Void
+    plan: @escaping @Sendable (_ rescues: Bool) -> LaunchPlan,
+    log: @escaping @Sendable (Data) -> Void
   ) {
     self.plan = plan
     self.log = log
   }
 
-  public func launch() throws -> any RunningDaemon {
-    let plan = plan()
+  public func launch(rescues: Bool) throws -> any RunningDaemon {
+    let plan = plan(rescues)
     try DataRoot.prepare(plan.data)
     let pair = try ChannelPair()
     var output: [Int32] = [-1, -1]
