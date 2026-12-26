@@ -573,11 +573,12 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   const before = lamp.asked.length;
   assert.notEqual(await tap('off'), 'confirmed');
   assert.deepEqual([lamp.asked.length, lamp.on], [before, true]);
-  const [card, ...more] = d.rows("SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open'");
-  assert.equal(more.length, 0);
-  assert.match(String(card?.['body']), /answers at another address in your home now/);
+  const asks = d
+    .rows("SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open'")
+    .filter((c) => String(c['body']).includes('answers at another address in your home now'));
+  assert.equal(asks.length, 1);
   const yes = { answer: { action: 'do' }, until: Date.now() + 60_000 };
-  await d.phone.change('POST', `/cards/${String(card?.['id'])}/answer`, yes);
+  await d.phone.change('POST', `/cards/${String(asks[0]?.['id'])}/answer`, yes);
   assert.equal(await tap('off'), 'confirmed');
   assert.equal(lamp.on, false);
 

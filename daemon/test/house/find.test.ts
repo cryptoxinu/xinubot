@@ -331,7 +331,7 @@ test('house.find.where: the place and the name of a thing count only when one an
   // Another one says only where it is, and would get the name that the lamp gave.
   says('192.0.2.30', [name, place]);
   says('192.0.2.30', [text]);
-  assert.deepEqual(found, []);
+  assert.equal(found.length, 0);
   await clock.advance(1);
   assert.equal(asked, before + 1, 'both are asked for, once');
   says('192.0.2.30', [name, place, text]);
