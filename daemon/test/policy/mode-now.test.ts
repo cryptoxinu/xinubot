@@ -43,6 +43,33 @@ test('policy.mode_now: what the owner takes from a bot, the runs that it began l
   assert.deepEqual(ruleIds(await p.judge(below, write())), ['mode.read_only']);
 });
 
+test('policy.device_gone: what a removed device began goes on, and asks the owner on another one', async (t) => {
+  const { p, devices } = await changesStart(t);
+  p.item('bot_permission', MODE, 'run_everything');
+  const lost = p.device('The lost phone');
+  const w = await p.atWork({ mode: 'run_everything' });
+  p.tx((x) => x.prepare('UPDATE messages SET device_id = ? WHERE run_id = ?').run([lost.deviceId, w.run.id]));
+  const child = { run: p.run(p.child(w.run.id)) };
+  for (const at of [w.ctx, child]) assert.equal((await p.judge(at, other())).answer, 'allow');
+  const before = await p.propose(w.ctx, other());
+
+  devices.revoke(lost.deviceId);
+  for (const at of [w.ctx, child]) assert.deepEqual(ruleIds(await p.judge(at, other())), ['device_gone']);
+  assert.notEqual(reasonOf(await settled(() => p.send(w.ctx, before.action?.id ?? ''))), null);
+  assert.deepEqual(p.service.done, []);
+  assert.equal(p.run(w.run.id).state, 'running', 'it goes on');
+  assert.equal((await p.judge(w.ctx, write())).answer, 'allow', 'and works in its own place');
+
+  const { action } = await p.propose(w.ctx, other());
+  assert.match(String(p.card(action?.id ?? '').body.rule), /was removed/);
+  p.decide(action?.id ?? '', 'once');
+  await p.send(w.ctx, action?.id ?? '');
+  assert.equal(p.service.done.length, 1);
+  await w.end();
+  const next = await p.atWork({ mode: 'run_everything' });
+  assert.equal((await p.judge(next.ctx, other())).answer, 'allow', 'a run of another device is as before');
+});
+
 test('policy.host_approval: the keys of that Mac go also when the phone that signed the setting is gone', async (t) => {
   const { p, devices } = await changesStart(t);
   const mac = devices.enrol(p.phone, 'The host', { hostInstalled: true });

@@ -40,6 +40,8 @@ export interface Case {
   subjects: Subject[];
   /** An effect outside, or one that nobody has classed. */
   external: boolean;
+  /** A device that the owner has removed since began this run, or one above it (R-578). */
+  isLeftBehind: boolean;
   send: SendTarget | null;
   /** A send, also one through a desktop application. */
   sends: boolean;
@@ -120,15 +122,31 @@ export const sameJson = (a: unknown, b: unknown): boolean =>
  * have at this moment. A signature is checked at every use (R-265), so a mode ends with it, also for a run at work.
  */
 function modeNow(r: Reader, run: Run): Mode {
-  let mode = strictest(run.mode, modeOf(r, run.bot));
+  return withAbove(r, run)
+    .map((x) => strictest(x.mode, modeOf(r, x.bot)))
+    .reduce(strictest);
+}
+/** The run and those that began it, itself first. */
+function withAbove(r: Reader, run: Run): Run[] {
+  const all = [run];
   for (let up = run.parentId; up !== undefined;) {
     const above = findRun(r, up);
     if (above === null) break;
-    mode = strictest(mode, strictest(above.mode, modeOf(r, above.bot)));
+    all.push(above);
     up = above.parentId;
   }
-  return mode;
+  return all;
 }
+const isOfGone = (r: Reader, run: Run): boolean =>
+  withAbove(r, run).some(
+    ({ id }) =>
+      r
+        .prepare(
+          `SELECT 1 FROM messages m JOIN devices d ON d.id = m.device_id
+           WHERE m.run_id = ? AND m.role = 'owner' AND d.state = 'revoked' LIMIT 1`,
+        )
+        .get([id]) !== undefined,
+  );
 
 /**
  * Reads what is needed to judge `p`. Throws for an action that contradicts itself; the caller makes that a block.
@@ -170,5 +188,6 @@ export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, ke
       },
     },
     external: sends || (p.effect !== 'read' && p.effect !== 'internal_write'),
+    isLeftBehind: isOfGone(t, given),
   };
 }
