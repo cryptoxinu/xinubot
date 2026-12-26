@@ -30,7 +30,8 @@ import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 export const GOOGLE_SECRET = 'the-secret-of-the-program';
 
 const REDIRECT = { kind: 'loopback', port: 49391 };
-const ENTRIES = {
+/** What the owner copies from the page of each provider once. */
+export const ENTRIES = {
   google: { client_id: GOOGLE_CLIENT, client_secret: GOOGLE_SECRET },
   microsoft: { client_id: MICROSOFT_CLIENT },
 };

@@ -3,7 +3,12 @@ import type { JsonObject } from '@xinu/proto';
 import { GOOGLE_CLIENT } from '../../support/connections-start.ts';
 import { sam } from '../../support/fake-auth/profiles.ts';
 import type { FakeSheet, Typed } from '../../support/fake-sheets.ts';
-import { type SheetsWorld, connectSheets, sheetsWorld } from '../../support/sheets-daemon.ts';
+import {
+  type SheetsWorld,
+  connectSheets,
+  connectSheetsAgain,
+  sheetsWorld,
+} from '../../support/sheets-daemon.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
@@ -18,7 +23,7 @@ const source = { fileId: 'trees-of-spring' };
 const describes = uses('sheet', { op: 'describe', source });
 const edits = (seen: Seen): Turn => {
   const all = JSON.stringify(seen).replaceAll('\\', '');
-  const baseTag = /"tag":"([0-9a-f]{64})"/.exec(all)?.[1] ?? '';
+  const baseTag = [...all.matchAll(/"tag":"([0-9a-f]{64})"/g)].at(-1)?.[1] ?? '';
   const cells = [
     { ref: 'B2', value: { n: '5' } },
     { ref: 'B3', value: { n: '7' } },
@@ -27,6 +32,10 @@ const edits = (seen: Seen): Turn => {
 };
 /** The edit that is put back, by the name that it got when it was made. */
 let edit = '';
+const left = (): Typed[][] => {
+  const [head = [], oak = [], elm = []] = TREES;
+  return [head, [oak[0] ?? null, 5], [elm[0] ?? null, 7]];
+};
 const undoes = (): Turn => uses('sheet', { op: 'undo', editId: edit });
 
 /** Google with the sheet of the owner in it, which lies there and not in the installation. */
@@ -66,7 +75,7 @@ export const onlineSheets: Part = {
     assert.ok(grant !== undefined && made !== undefined);
     const { scopes, refresh, access } = grant;
     return {
-      ...{ edit: made['id'] ?? '', thread, scopes },
+      ...{ edit: made['id'] ?? '', account, thread, scopes },
       ...{ refresh: [...refresh.keys()], access: [...access.keys()] },
     };
   },
@@ -77,8 +86,7 @@ export const onlineSheets: Part = {
     } & Record<'scopes' | 'refresh' | 'access', string[]>;
     ({ edit } = rest);
     // Google goes on while the Mac is updated: it has the sheet as the bot left it, and knows whom it let in.
-    const [head = [], oak = [], elm = []] = TREES;
-    const { auth, sheet } = google(w, [head, [oak[0] ?? null, 5], [elm[0] ?? null, 7]]);
+    const { auth, sheet } = google(w, left());
     const lasting = (tokens: string[]): Map<string, number> => new Map(tokens.map((x) => [x, Infinity]));
     auth.grants.push({
       ...{ n: 1, person: sam, client: GOOGLE_CLIENT, scopes, alive: true },
@@ -94,5 +102,21 @@ export const onlineSheets: Part = {
     assert.match(answer, /B3: somebody has put/, 'nobody is told of the cell that stays');
     assert.equal(sheet.batches.length, 1);
     assert.equal(journalOf(w).find((e) => e['id'] === edit)?.['is'], 'undone');
+  },
+  /** A set has no earlier versions, so the edit stays. The owner signs in again, and bots edit as before. */
+  async returns(w, found, way) {
+    if (way === 'back') return onlineSheets.tries(w, found);
+    const { account, thread, ...rest } = found as Record<'account' | 'thread' | 'edit', string>;
+    ({ edit } = rest);
+    const world = google(w, left());
+    const { sheet } = world;
+    assert.deepEqual(journalOf(w), [], 'a set holds what bots have changed in the files of the owner');
+    await connectSheetsAgain(w.d, world, account);
+    await w.ask(thread, BACK);
+    assert.match(w.shown(), /there is no such edit in this conversation/);
+    assert.deepEqual([sheet.at('B2'), sheet.at('B3')], [5, 7], 'the sheet was changed all the same');
+    sheet.type('B2', 3);
+    await w.ask(thread, MORE);
+    assert.deepEqual([sheet.at('B2'), sheet.at('B3')], [5, 7], w.shown().slice(-600));
   },
 };
