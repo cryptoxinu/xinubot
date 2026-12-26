@@ -232,6 +232,8 @@ export class McpHub implements DeferredSource, HubPart {
     try {
       return await this.#tries(s, c);
     } catch (e) {
+      // Whoever ended it knows why, and it says nothing of the server.
+      if (c.signal?.aborted === true) throw e;
       throw this.#unproven(s, e);
     }
   }
@@ -268,7 +270,7 @@ export class McpHub implements DeferredSource, HubPart {
     this.#p.locals.forgive(s.server);
     if (!hasWorked(s)) this.#noteTry(s.id, true);
     try {
-      const now = await this.#refresh(s, c, this.#end.signal, true);
+      const now = await this.#refresh(s, c, this.#until(c), true);
       this.#notePlain(s, c);
       return now?.tools?.list.length ?? 0;
     } catch (e) {
@@ -319,7 +321,7 @@ export class McpHub implements DeferredSource, HubPart {
     const { definition, asks = [] } = s;
     if (definition.kind !== 'remote') return false;
     if (asks.length > 0 && (named === null || hasWorked(s) || !asks.every(isOfAddress))) return false;
-    const signIn = await discover(definition, this.#asking(s), named).catch((e: unknown) => {
+    const signIn = await discover(definition, this.#asking(s, c), named).catch((e: unknown) => {
       if (asks.length === 0) throw e;
       return null;
     });
@@ -342,8 +344,8 @@ export class McpHub implements DeferredSource, HubPart {
       return null;
     }
     try {
-      if (s.signIn !== undefined && s.definition.oauth?.issuer === undefined) await this.#sameIssuer(s);
-      await this.#refresh(s, c, this.#end.signal);
+      if (s.signIn !== undefined && s.definition.oauth?.issuer === undefined) await this.#sameIssuer(s, c);
+      await this.#refresh(s, c, this.#until(c));
       return null;
     } catch (e) {
       if (e instanceof Challenge && s.signIn === undefined) {
@@ -356,18 +358,22 @@ export class McpHub implements DeferredSource, HubPart {
     }
   }
   /** Where the owner signs in is what they have signed, whatever the server publishes later (rule 16). */
-  async #sameIssuer(s: Server): Promise<void> {
+  async #sameIssuer(s: Server, c: Credentials): Promise<void> {
     if (s.definition.kind !== 'remote' || s.signIn === undefined) return;
-    const now = await discover(s.definition, this.#asking(s));
+    const now = await discover(s.definition, this.#asking(s, c));
     if (now === null) return;
     if (now.issuer !== s.signIn.issuer || now.resource !== s.signIn.resource)
       throw new ConnectionError('issuer_changed');
   }
 
   /** For whoever reads what this server publishes. */
-  #asking({ server }: Server) {
+  #asking({ server }: Server, c: Pick<Credentials, 'signal'> = {}) {
     const { http, connections } = this.#p;
-    return { http, server, signal: this.#end.signal, document: connections().document };
+    return { http, server, signal: this.#until(c), document: connections().document };
+  }
+  /** Until this process stops, or the owner pauses or removes the account that is asked for. */
+  #until({ signal }: Pick<Credentials, 'signal'>): AbortSignal {
+    return signal === undefined ? this.#end.signal : AbortSignal.any([this.#end.signal, signal]);
   }
 
   /**
