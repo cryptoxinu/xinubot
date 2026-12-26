@@ -105,10 +105,6 @@ export const MANIFEST: readonly ManifestRow[] = [
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
-<<<<<<< HEAD
-  ...{ K11: k11, K21: k21 },
-=======
-  ...{ K11: k11, K12: k12 },
->>>>>>> 0508f458945e9ed8394911de17db88d94537b093
+  ...{ K11: k11, K12: k12, K21: k21 },
   ...{ K25: k25, K26: k26, K27: k27, K49: k49, K50: k50 },
 };
