@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CellValue, SheetQuery } from '../../src/documents/types.ts';
+import { ask, tablesIn } from './support/books.ts';
+
+/**
+ * What German banks give as a file of the movements of an account, in the shapes of nine of them: old letters, lines
+ * above the names of the columns, a balance at the end, and amounts whose sign stands in a letter beside them. All names
+ * and figures are invented.
+ */
+
+/** The letters of the old Western table of Windows, in which most of these files come. */
+const latin = (lines: readonly string[]): Buffer =>
+  Buffer.concat(
+    [...lines.join('\r\n'), '\r\n'].map((c) => (c === '€' ? Buffer.from([0x80]) : Buffer.from(c, 'latin1'))),
+  );
+const quoted = (...fields: string[]): string => fields.map((f) => `"${f}"`).join(';');
+
+const plain = (v: CellValue): string | null =>
+  v === null || typeof v === 'string' ? v : typeof v === 'object' ? Object.values(v).join('') : String(v);
+interface Said {
+  rows: (string | null)[][];
+  exact: boolean;
+  notes: string;
+}
+/** An answer over the table with the most rows. */
+async function answer(bytes: Buffer, q: Partial<SheetQuery>): Promise<Said> {
+  const [t] = (await tablesIn(bytes)).toSorted((a, b) => b.rows - a.rows);
+  const r = await ask(bytes, { table: t?.id ?? '', ...q });
+  return { rows: r.rows.map((row) => row.map(plain)), exact: r.exact, notes: r.notes.join('\n') };
+}
+const sum = (column: string, more: Partial<SheetQuery> = {}): Partial<SheetQuery> => ({
+  measures: [{ fn: 'sum', column, as: 's' }],
+  ...more,
+});
+
+interface Bank {
+  bytes: Buffer;
+  /** The column of the amounts, and that of the days. */
+  amount: string;
+  day: string;
+  /** All movements together, those of February alone, and how many there are. */
+  all: string;
+  february: string;
+  count: string;
+}
+const BANKS: Record<string, Bank> = {
+  'savings bank, days with two digits for the year': {
+    bytes: latin([
+      quoted(
+        'Auftragskonto',
+        'Buchungstag',
+        'Valutadatum',
+        'Buchungstext',
+        'Verwendungszweck',
+        'Beguenstigter',
+        'Betrag',
+        'Waehrung',
+        'Info',
+      ),
+      quoted(
+        'DE00',
+        '31.01.24',
+        '31.01.24',
+        'LASTSCHRIFT',
+        'Miete für Januar',
+        'Müller & Söhne',
+        '-1.250,00',
+        'EUR',
+        'Umsatz gebucht',
+      ),
+      quoted(
+        'DE00',
+        '01.02.24',
+        '01.02.24',
+        'GUTSCHRIFT',
+        'Gehalt',
+        'Werk Süd',
+        '3.412,75',
+        'EUR',
+        'Umsatz gebucht',
+      ),
+      quoted(
+        'DE00',
+        '05.02.24',
+        '05.02.24',
+        'KARTENZAHLUNG',
+        'Bäckerei',
+        'Bäckerei Groß',
+        '-7,80',
+        'EUR',
+        'Umsatz gebucht',
+      ),
+      quoted(
+        'DE00',
+        '13.02.24',
+        '13.02.24',
+        'LASTSCHRIFT',
+        'Strom',
+        'Stadtwerke',
+        '-84,15',
+        'EUR',
+        'Umsatz gebucht',
+      ),
+    ]),
+    ...{ amount: 'Betrag', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'lines about the account above, a mark at the end of each line': {
+    bytes: latin([
+      '"Kontonummer:";"DE00 / Girokonto";',
+      '',
+      '"Von:";"01.01.2024";',
+      '"Bis:";"29.02.2024";',
+      '"Kontostand vom 29.02.2024:";"5.070,80 EUR";',
+      '',
+      `${quoted('Buchungstag', 'Wertstellung', 'Buchungstext', 'Auftraggeber / Begünstigter', 'Verwendungszweck', 'Betrag (EUR)', 'Kundenreferenz')};`,
+      `${quoted('13.02.2024', '13.02.2024', 'Lastschrift', 'Stadtwerke', 'Strom', '-84,15', '')};`,
+      `${quoted('05.02.2024', '05.02.2024', 'Kartenzahlung', 'Bäckerei Groß', 'Brot', '-7,80', '')};`,
+      `${quoted('01.02.2024', '01.02.2024', 'Gutschrift', 'Werk Süd', 'Gehalt', '3.412,75', 'A-17')};`,
+      `${quoted('31.01.2024', '31.01.2024', 'Lastschrift', 'Müller & Söhne', 'Miete', '-1.250,00', '')};`,
+    ]),
+    ...{ amount: 'Betrag (EUR)', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'the sign of the currency behind each amount': {
+    bytes: latin([
+      quoted('Girokonto', 'DE00'),
+      '""',
+      quoted('Kontostand vom 29.02.2024:', '5.070,80 €'),
+      '""',
+      quoted(
+        'Buchungsdatum',
+        'Wertstellung',
+        'Status',
+        'Zahlungspflichtige*r',
+        'Zahlungsempfänger*in',
+        'Umsatztyp',
+        'Betrag (€)',
+      ),
+      quoted('13.02.24', '13.02.24', 'Gebucht', 'Ich', 'Stadtwerke', 'Ausgang', '-84,15 €'),
+      quoted('05.02.24', '05.02.24', 'Gebucht', 'Ich', 'Bäckerei Groß', 'Ausgang', '-7,8 €'),
+      quoted('01.02.24', '01.02.24', 'Gebucht', 'Werk Süd', 'Ich', 'Eingang', '3.412,75 €'),
+      quoted('31.01.24', '31.01.24', 'Gebucht', 'Ich', 'Müller & Söhne', 'Ausgang', '-1.250 €'),
+    ]),
+    ...{ amount: 'Betrag (€)', day: 'Buchungsdatum', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'a balance after each movement, two columns of one name': {
+    bytes: latin([
+      'Umsatzanzeige;Datei erstellt am: 01.03.2024 10:00',
+      '',
+      'IBAN;DE00',
+      'Kontoname;Girokonto',
+      'Zeitraum;01.01.2024 - 29.02.2024',
+      'Saldo;5.070,80;EUR',
+      '',
+      'Sortierung;Datum absteigend',
+      '',
+      'In der CSV-Datei finden Sie alle bereits gebuchten Umsätze. Die vorgemerkten Umsätze werden nicht aufgenommen.',
+      '',
+      'Buchung;Valuta;Auftraggeber/Empfänger;Buchungstext;Verwendungszweck;Saldo;Währung;Betrag;Währung',
+      '13.02.2024;13.02.2024;Stadtwerke;Lastschrift;Strom;5.070,80;EUR;-84,15;EUR',
+      '05.02.2024;05.02.2024;Bäckerei Groß;Lastschrift;Brot;5.154,95;EUR;-7,80;EUR',
+      '01.02.2024;01.02.2024;Werk Süd;Gehalt/Rente;Gehalt;5.162,75;EUR;3.412,75;EUR',
+      '31.01.2024;31.01.2024;Müller & Söhne;Lastschrift;Miete;1.750,00;EUR;-1.250,00;EUR',
+    ]),
+    ...{ amount: 'Betrag', day: 'Buchung', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'the old balance below the movements': {
+    bytes: latin([
+      ';',
+      '"Umsätze Girokonto";"Zeitraum: 60 Tage";',
+      '"Neuer Kontostand";"5.070,80 EUR";',
+      '',
+      '"Buchungstag";"Wertstellung (Valuta)";"Vorgang";"Buchungstext";"Umsatz in EUR";',
+      '"13.02.2024";"13.02.2024";"Lastschrift";"Stadtwerke, Strom";"-84,15";',
+      '"05.02.2024";"05.02.2024";"Kartenverfügung";"Bäckerei Groß";"-7,80";',
+      '"01.02.2024";"01.02.2024";"Übertrag / Überweisung";"Werk Süd, Gehalt";"3.412,75";',
+      '"31.01.2024";"31.01.2024";"Lastschrift";"Müller & Söhne, Miete";"-1.250,00";',
+      '',
+      '"Alter Kontostand";"3.000,00 EUR";',
+    ]),
+    ...{ amount: 'Umsatz in EUR', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'a letter for debit and credit, and both balances among the movements': {
+    bytes: latin([
+      '"Genossenschaftsbank Süd"',
+      '',
+      '"Umsatzanzeige"',
+      '',
+      '"BLZ:";"00000000";;"Datum:";"01.03.2024"',
+      '"Konto:";"1234567";;"Uhrzeit:";"10:00:00"',
+      '',
+      quoted(
+        'Buchungstag',
+        'Valuta',
+        'Auftraggeber/Zahlungsempfänger',
+        'Vorgang/Verwendungszweck',
+        'Kundenreferenz',
+        'Währung',
+        'Umsatz',
+        ' ',
+      ),
+      quoted('13.02.2024', '13.02.2024', 'Stadtwerke', 'Strom', '', 'EUR', '84,15', 'S'),
+      quoted('05.02.2024', '05.02.2024', 'Bäckerei Groß', 'Brot', '', 'EUR', '7,80', 'S'),
+      quoted('01.02.2024', '01.02.2024', 'Werk Süd', 'Gehalt', '', 'EUR', '3.412,75', 'H'),
+      quoted('31.01.2024', '31.01.2024', 'Müller & Söhne', 'Miete', '', 'EUR', '1.250,00', 'S'),
+      '',
+      '"01.01.2024";;;;"Anfangssaldo";"EUR";"3.000,00";"H"',
+      '"29.02.2024";;;;"Endsaldo";"EUR";"5.070,80";"H"',
+    ]),
+    ...{ amount: 'Umsatz', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
+  },
+  'a letter in a column that is named for it': {
+    bytes: latin([
+      quoted('Buchungstag', 'Empfänger', 'Zweck', 'Betrag', 'Soll/Haben'),
+      quoted('13.02.2024', 'Stadtwerke', 'Strom', '84,15', 'S'),
+      quoted('05.02.2024', 'Bäckerei Groß', 'Brot', '7,80', 'S'),
+      quoted('01.02.2024', 'Werk Süd', 'Gehalt', '3.412,75', 'H'),
+      quoted('31.01.2024', 'Müller & Söhne', 'Miete', '1.250,00', 'S'),
+    ]),
+    ...{ amount: 'Betrag', day: 'Buchungstag', all: '2070.8', february: '3320.8', count: '4' },
+  },
+};
+
+for (const [name, b] of Object.entries(BANKS))
+  test(`banks.sums: ${name}`, async () => {
+    const all = await answer(b.bytes, sum(b.amount));
+    const count = await answer(b.bytes, { measures: [{ fn: 'count', as: 'n' }] });
+    const february = await answer(
+      b.bytes,
+      sum(b.amount, { where: [{ field: `${b.day}.month`, op: 'eq', value: 2 }] }),
+    );
+    assert.deepEqual(
+      [all, count, february].map((r) => [r.rows[0]?.[0], r.exact]),
+      [
+        [b.all, true],
+        [b.count, true],
+        [b.february, true],
+      ],
+      JSON.stringify([all, count, february], null, 1),
+    );
+  });
+
+test('banks.sums: debit and credit in two columns, with the balance in the last line', async () => {
+  const bytes = latin([
+    'Umsätze Girokonto;;;;;;',
+    '1.1.2024 - 29.2.2024',
+    'Letzter Kontostand;;;;3.000,00;EUR',
+    'Buchungstag;Wert;Umsatzart;Begünstigter / Auftraggeber;Verwendungszweck;Soll;Haben;Währung',
+    '31.1.2024;31.1.2024;Lastschrift;Müller & Söhne;Miete;-1.250,00;;EUR',
+    '1.2.2024;1.2.2024;Gutschrift;Werk Süd;Gehalt;;3.412,75;EUR',
+    '5.2.2024;5.2.2024;Kartenzahlung;Bäckerei Groß;Brot;-7,80;;EUR',
+    '13.2.2024;13.2.2024;Lastschrift;Stadtwerke;Strom;-84,15;;EUR',
+    'Kontostand;29.2.2024;;;;;5.070,80;EUR',
+  ]);
+  const [out, into] = [await answer(bytes, sum('Soll')), await answer(bytes, sum('Haben'))];
+  assert.deepEqual(
+    [out, into].map((r) => [r.rows[0]?.[0], r.exact]),
+    [
+      ['-1341.95', true],
+      ['3412.75', true],
+    ],
+    JSON.stringify([out, into], null, 1),
+  );
+});
