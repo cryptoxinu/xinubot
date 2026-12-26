@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { calledIn } from '../../src/voices/relations.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { SHIPPED } from '../support/voices-lab.ts';
+import { fakeModule } from '../support/fake-start.ts';
+import type { AddressRecord } from '../../src/web/address-record.ts';
 
 const NORA = '+12125550101';
 const text = (to: object, brief = 'dinner on Sunday') => ({ channel: 'text', recipients: [to], brief });
@@ -102,6 +104,62 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
     ].map(how),
     ['said', 'said', 'guess', 'guess', 'guess'],
   );
+});
+
+const [ONE, TWO] = ['one@post.example', 'two@post.example'];
+const REFUSED = /only they can choose the other address/;
+
+test('voice.answers_elsewhere: each address that a mail asks for needs a word of the owner of its own', async (t) => {
+  const x = await voicesStart(t);
+  x.writes(PLAN);
+  const thread = x.channel.thread('mail', 'work', {
+    ...{ conversation: 't-1', subject: 'The plan', people: ['nora@lind.example'] },
+    messages: [{ id: 'm-1', from: 'nora@lind.example', at: x.clock.now(), text: 'Which plan?' }],
+  });
+  x.channel.answers = [ONE, TWO];
+  const said = `Answer them at ${ONE}, please.`;
+  for (const kind of ['to', 'cc', 'bcc'] as const) {
+    const both = [
+      { handle: ONE, kind: 'to' },
+      { handle: TWO, kind },
+    ];
+    for (const to of [both, both.toReversed()])
+      assert.match(await x.call(mail(to, { thread }), { said }), REFUSED, `${kind} ${to[0]?.handle}`);
+  }
+  // A part of a longer address is another one.
+  x.channel.answers = ['x@post.example'];
+  assert.match(
+    await x.call(mail([{ handle: 'x@post.example' }], { thread }), { said: 'Answer max@post.example.' }),
+    REFUSED,
+  );
+  assert.deepEqual(x.drafts(), []);
+  x.channel.answers = [ONE, TWO];
+  const d = await x.draft(mail([{ handle: ONE }, { handle: TWO, kind: 'cc' }], { thread }), {
+    said: `Answer them at ${ONE} and ${TWO}.`,
+  });
+  assert.ok(x.card(d).body.flags.includes('answers_elsewhere'));
+});
+
+test('voice.answers_elsewhere: a new mail is no way around it, and somebody the owner knows may have such an address', async (t) => {
+  const answers = () => Promise.resolve(new Set([ONE]));
+  const seen = fakeModule('address-record', {
+    wire: (h) => {
+      h.provide('addressRecord', { answers } as unknown as AddressRecord);
+    },
+  });
+  const x = await voicesStart(t, { modules: [seen] });
+  x.writes(PLAN);
+  const fresh = mail([{ handle: ONE }]);
+  assert.match(await x.call(fresh, { said: 'Ask them for the plan.' }), REFUSED);
+  assert.deepEqual(x.drafts(), []);
+  const named = await x.draft(fresh, { said: `Ask ${ONE} for the plan.` });
+  assert.deepEqual(
+    named.context.recipients.map((r) => r.handle),
+    [ONE],
+  );
+  x.person({ name: 'Nora Lind', handles: [ONE], audience: 'colleague' });
+  const known = await x.draft(fresh, { said: 'Ask Nora for the plan.' });
+  assert.notEqual(known.id, named.id);
 });
 
 test("voice.name_alike: a friend's first name on another address is a question on the card and no friend's voice", async (t) => {

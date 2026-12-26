@@ -1,14 +1,16 @@
 import { LONG_WORK } from '../../engine/module.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { CALLED_BY, IS_GUEST } from '../../store/guests.ts';
 import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
-import { sheetLinkRows } from '../../sheet-links/purge.ts';
+import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -57,11 +59,13 @@ export interface Others {
 
 const REFS = '(SELECT value FROM json_each(?1))';
 /**
- * The runs that worked on a message: the one that read it, and those that took its order up again. A checkpoint goes with
- * what it was made of, and takes nothing of its run along.
+ * The runs that worked on a message: the one that read it, those that took its order up again, and guests called with it. A
+ * checkpoint goes with what it was made of, and takes nothing of its run along.
  */
 const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} AND NOT ${IS_CHECKPOINT})`;
-const ALSO = `SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}`;
+const ALSO = `SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY}
+  UNION SELECT g.id FROM runs g WHERE g.parent_id IN ${READ_BY} AND ${IS_GUEST}
+  UNION SELECT g.id FROM runs g WHERE ${IS_GUEST} AND ${CALLED_BY} IN ${REFS}`;
 const RUNS = `(SELECT run_id FROM ${READ_BY} UNION ${ALSO})`;
 /** Those, and the ones of which a checkpoint goes: their lines and their card say the same as it does. */
 const TOLD_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS} UNION ${ALSO})`;
@@ -172,6 +176,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                  OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
+             OR ${TELLS_OF_LINK}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
@@ -397,6 +402,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...fileJobRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).

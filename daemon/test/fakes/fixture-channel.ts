@@ -40,6 +40,8 @@ export class FixtureChannel {
   readonly own = new Map<string, string[]>();
   readonly people: { handle: string; name: string | null; count: number }[] = [];
   block: string | null = 'Sam Doe\nAcorn Works, Example Street 1';
+  /** Where a mail that is answered wants its answers, when that is not who wrote it. */
+  answers: string[] = [];
   /** What was asked of it. */
   readonly asked: string[] = [];
   /** Set, and nothing can be read. */
@@ -128,11 +130,11 @@ export class FixtureChannel {
     } as SendTarget);
   }
 
-  /** Registers all of it, as a connector does in `wire`. */
-  module(): DaemonModule {
+  /** Registers it, as a connector does in `wire`. `kinds`: those that no real connector of this daemon brings. */
+  module(kinds = Object.keys(KINDS) as Kind[]): DaemonModule {
     return fakeModule('fixture-channel', {
       wire: () => {
-        for (const kind of Object.keys(KINDS) as Kind[]) {
+        for (const kind of kinds) {
           registerThreadSource(kind, {
             excerpt: (ref, most) => this.excerpt(ref, most),
             ownLast: (account, to) => this.ownLast(account, to),
@@ -142,7 +144,10 @@ export class FixtureChannel {
             build: (account, to, subject, thread, files) =>
               this.build(kind, account, to, subject, thread, files),
             ...(kind === 'mail'
-              ? { signature: async () => (await this.#asks('signature'), this.block) }
+              ? {
+                  signature: async () => (await this.#asks('signature'), this.block),
+                  answersTo: () => Promise.resolve(this.answers),
+                }
               : {}),
             fits: (h) =>
               kind === 'mail' ? h.includes('@') : kind === 'slack' ? h.startsWith('U') : h.startsWith('+'),
@@ -150,6 +155,7 @@ export class FixtureChannel {
           registerSender(kind, this.#sender());
           registerRepliedTo(kind, (target) => this.#writers(target as unknown as JsonObject));
         }
+        if (!kinds.includes('mail')) return;
         registerPeopleSource('mail', {
           top: (_, __, limit) => {
             this.asked.push('top');

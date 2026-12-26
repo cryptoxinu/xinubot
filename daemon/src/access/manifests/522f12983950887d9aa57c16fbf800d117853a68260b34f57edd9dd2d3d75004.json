@@ -245,13 +245,13 @@
       "lane": "L45b"
     },
     {
-      "rowId": "sheets.edit",
+      "rowId": "sheets.edit_online",
       "kind": "operation",
       "tool": "sheet",
       "operation": "edit",
       "reach": "own",
       "effect": "by_call",
-      "lane": "L45b"
+      "lane": "L45c"
     },
     {
       "rowId": "sheets.create",
@@ -263,13 +263,49 @@
       "lane": "L45b"
     },
     {
-      "rowId": "sheets.undo",
+      "rowId": "sheets.undo_online",
       "kind": "operation",
       "tool": "sheet",
       "operation": "undo",
       "reach": "own",
       "effect": "by_call",
-      "lane": "L45b"
+      "lane": "L45c"
+    },
+    {
+      "rowId": "filejobs.start",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "start",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.status",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "status",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.cancel",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "cancel",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L50a"
+    },
+    {
+      "rowId": "filejobs.save",
+      "kind": "operation",
+      "tool": "file_job",
+      "operation": "save",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L50a"
     },
     {
       "rowId": "files.write",
@@ -934,8 +970,16 @@
       "rule": "R-546"
     },
     {
+      "what": "docs",
+      "rule": "R-192"
+    },
+    {
       "what": "media",
       "rule": "R-319"
+    },
+    {
+      "what": "cred",
+      "rule": "R-619"
     },
     {
       "what": "connect",
@@ -968,6 +1012,10 @@
     {
       "what": "house.scene",
       "rule": "R-477"
+    },
+    {
+      "what": "house.describe",
+      "rule": "R-468"
     },
     {
       "what": "browser.act",

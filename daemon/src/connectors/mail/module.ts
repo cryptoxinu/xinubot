@@ -38,13 +38,14 @@ import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector, mailRow } from './index.ts';
-import { linksIn } from './links.ts';
+import { answersIn, linksIn } from './links.ts';
 import { mailGaps } from './gaps.ts';
 import { SmtpPoster } from './post/smtp.ts';
 import { GmailPoster, GraphPoster } from './post/web.ts';
 import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
 import { MailSender } from './send.ts';
 import { MailSource } from './source.ts';
+import { registerMailSwitches } from './switches.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
 import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
@@ -139,10 +140,11 @@ export function mailModule(o: {
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(MAIL_TOOL, '*', []);
       // An address in a mail is one that a stranger chose, so no page is opened by itself to show it.
-      registerLinks(MAIL_TOOL, linksIn, { opens: false });
+      registerLinks(MAIL_TOOL, linksIn, { opens: false, answersOf: answersIn });
       registerAccountTool('mail', MAIL_TOOL);
 
-      // What starts work: a new mail, and what waits in the morning.
+      registerMailSwitches();
+      // What starts work: a new mail, once the owner has switched that on, and what waits in the morning.
       const news = new MailSource({ clock, store, mail: connector });
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);

@@ -43,7 +43,12 @@ const TEXTS: readonly Texts[] = [
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
   { table: 'view_examples', columns: ['x.wish'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
-  { table: 'doc_edits', columns: ['x.path', 'x.diff'], at: 'x.created_at', thread: 'x.thread_id' },
+  {
+    table: 'doc_edits',
+    columns: ['x.path', 'x.diff', 'x.online'],
+    at: 'x.created_at',
+    thread: 'x.thread_id',
+  },
   {
     ...{ table: 'drafts', columns: ['x.target', 'x.claims', 'x.lint', 'x.context'] },
     ...{ ...OF_DRAFT, join: 'JOIN drafts d ON d.id = x.id' },
@@ -51,6 +56,11 @@ const TEXTS: readonly Texts[] = [
   { table: 'style_events', columns: ['x.diff', 'x.recipients', 'x.lint'], ...OF_DRAFT },
   // Its name is written again whenever the file is read.
   { table: 'doc_files', columns: ['x.place', 'x.name'], at: LATEST, thread: 'x.thread_id' },
+  // What a job says of its files is written when it ends.
+  {
+    ...{ table: 'file_jobs', columns: ['x.args', 'x.checks', 'x.outputs', 'x.fault'] },
+    ...{ at: `ifnull(x.ended_at, ${LATEST})`, thread: 'x.thread_id' },
+  },
   // Another search of the same request writes it again.
   {
     ...{ table: 'find_picks', columns: ['x.request', 'x.words', 'x.candidates', 'x.picked'] },

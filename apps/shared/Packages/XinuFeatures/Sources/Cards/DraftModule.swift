@@ -18,6 +18,16 @@ public enum DraftModule: CardModule {
       draft.settles == nil && draft.undoUntil == nil && draft.held != true
         && (draft.state == .open || draft.state == .prepared)
     }
+
+    /// From whom it goes: the name and the whole address that are signed, or else what the owner calls the account. Its
+    /// number says nothing to them.
+    var from: String? {
+      if case .mail(let mail) = draft.target, let from = mail.from {
+        return [from.name, from.address].compactMap(\.self).filter { !$0.isEmpty }
+          .joined(separator: "\n")
+      }
+      return draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
+    }
   }
 
   public static func model(_ card: CardRecord) throws -> Model {
@@ -63,7 +73,6 @@ struct Addressed {
   var copies: [String] = []
   var hidden: [String] = []
   var subject: String?
-  var account: String
   var attachments: [SignedAttachment]
   let kind: LocalizedStringKey
   let symbol: String
@@ -77,19 +86,16 @@ struct Addressed {
       copies = mail.cc
       hidden = mail.bcc
       subject = mail.subject
-      account = mail.account
       attachments = mail.attachments
     case .slack(let slack):
       kind = "Slack"
       symbol = "number"
       to = [slack.conversation]
-      account = slack.account
       attachments = slack.attachments
     case .text(let text):
       kind = "Text"
       symbol = "message"
       to = text.participants
-      account = text.account
       attachments = text.attachments
     }
   }
@@ -116,8 +122,10 @@ private struct DraftView: View {
         if let subject = target.subject, !subject.isEmpty {
           Text(MarkedText.attributed(subject)).font(Letters.message.semibold).exactly()
         }
-        AddressRow("From", MarkedText.attributed(target.account))
-        AddressRow("To", MarkedText.attributed(names(target.to)))
+        if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
+        if !target.to.allSatisfy(\.isEmpty) {
+          AddressRow("To", MarkedText.attributed(names(target.to)))
+        }
         if !target.copies.isEmpty {
           AddressRow("Copy", MarkedText.attributed(names(target.copies)))
         }
@@ -155,6 +163,10 @@ struct DraftNotes: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
+      ForEach(Array(Self.saidByMac(draft).enumerated()), id: \.offset) { _, line in
+        NoteLine(
+          symbol: "exclamationmark.triangle.fill", text: Text(verbatim: line), tint: Tint.danger)
+      }
       ForEach(Array(Self.flags(draft).enumerated()), id: \.offset) { _, flag in
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft),
@@ -191,9 +203,16 @@ struct DraftNotes: View {
     draft.samePerson == nil ? draft.flags : draft.flags.filter { $0 != .samePerson }
   }
 
+  /// In the daemon's own words: why a message that the owner had sent is here again, and which signs in it are not what
+  /// they look like.
+  static func saidByMac(_ draft: DraftCard) -> [String] {
+    [draft.notSent].compactMap(\.self) + (draft.warnings ?? [])
+  }
+
   /// Whether there is anything to say, so that nothing leaves an empty space.
   static func has(_ draft: DraftCard) -> Bool {
-    !flags(draft).isEmpty || !draft.earlier.isEmpty || !draft.voiceReason.isEmpty
+    !saidByMac(draft).isEmpty || !flags(draft).isEmpty || !draft.earlier.isEmpty
+      || !draft.voiceReason.isEmpty
       || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
       || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
@@ -220,6 +239,7 @@ struct DraftNotes: View {
     case .otherDraft: "There is another draft for this conversation"
     case .rough: "This is a rough draft. Read it before you use it"
     case .answersElsewhere: "This mail asks for answers at another address than its sender's"
+    case .fromOutside: "Only a text from outside has named somebody who gets this"
     case .unknown(let name): "Note: \(name)"
     }
   }
@@ -244,6 +264,7 @@ struct DraftNotes: View {
     case .permissionMissing: "Your Mac needs a permission to send this"
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"
+    case .switchedOff: "Sending is switched off for this account"
     case .copyOnly, .unsupported: "This can only be copied and sent by hand"
     default: "This cannot be sent from here"
     }
@@ -297,6 +318,7 @@ private struct DraftEditor: View {
   var body: some View {
     if canEdit {
       VStack(alignment: .leading, spacing: Space.l) {
+        if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
         if mail != nil {
           entry("To", $typing.now.to).plainAddress()
           entry("Copy", $typing.now.copies).plainAddress()

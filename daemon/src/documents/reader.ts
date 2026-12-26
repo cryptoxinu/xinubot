@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
-import { XinuError } from '../errors.ts';
+import type { CloudFiles } from '../connections/files/types.ts';
+import type { NamedFile } from '../connections/files/which.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
@@ -20,23 +21,31 @@ import {
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
+import { type OnlinePlace, type Snapshots, onlineFile } from './online/source.ts';
+import { sourceOf } from './source-of.ts';
 import type { WholeArgs, WholeTable } from './query/whole.ts';
 import type { Separator } from './csv/read.ts';
 import { type Answered, type ParserProcess, type ScansOfFile, Unread } from './parser-process.ts';
 import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
-/** What a file answered, or why it did not, with where it comes from and the labels that this gives it. */
-/** `path`: as `files` names it, so that it begins with `/` for a file outside the workspace and for no other. */
+/**
+ * What a file answered, or why it did not, with where it comes from and the labels that this gives it. `path`: as `files`
+ * names it, so that it begins with `/` for a file outside the workspace and for no other. Of a file online it is the
+ * name, and `online` says where it is.
+ */
 export type Answer = { known: Known } & (
-  { path: string; answer: JsonObject; tag: string; place?: FolderPlace } | { fault: DocFault }
+  | { path: string; answer: JsonObject; tag: string; place?: FolderPlace; online?: OnlinePlace }
+  | { fault: DocFault }
 );
+/** A path on this Mac, or a file of an account in the cloud. */
+export type DocSource = string | NamedFile;
 
 export type RowsFor = ReadFor & Pick<ToolContext, 'signal'>;
 
 /** Tables of workbooks and CSV files, worked out by code (L45). */
 export interface Workbooks {
-  ask(path: string, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
+  ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
   rows(from: string | PlainText, o: WholeArgs & { separator?: Separator }, ctx: RowsFor): Promise<Whole>;
   /** The facts of a file in a folder of the owner, for code that waits for it to change. Nothing of it is read. */
@@ -50,7 +59,7 @@ export type Whole = { known: Known } & (
 );
 /** The text of Word files, decks and PDF files (L45). */
 export interface DocText {
-  read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
+  read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer>;
   /** The pages of a PDF that are pictures. Null for a file that says nothing of its pages, as one with a password. */
   bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null>;
   /** The words of its scanned pages are there now, so its entries for the search are made again. */
@@ -64,6 +73,9 @@ export interface ReaderParts {
   store: () => Store;
   parser: ParserProcess;
   references: DocFiles;
+  /** Null while no account can be connected. */
+  cloud: () => CloudFiles | null;
+  seen: Snapshots;
   /** Makes something after this, for which nobody waits. */
   later: (job: (signal: AbortSignal) => Promise<void>) => void;
   scans?: ScansOf;
@@ -91,8 +103,8 @@ export class DocumentReader implements Workbooks, DocText {
     this.#p = p;
   }
 
-  ask(path: string, ask: SheetAsk, ctx: ToolContext): Promise<Answer> {
-    return this.#answer(path, ask, ctx);
+  ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer> {
+    return this.#answer(from, ask, ctx);
   }
   async rows(
     from: string | PlainText,
@@ -130,8 +142,8 @@ export class DocumentReader implements Workbooks, DocText {
       return { known: NOTHING, fault: e.fault };
     }
   }
-  read(path: string, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
-    return this.#answer(path, { op: 'read', ...o }, ctx);
+  read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
+    return this.#answer(from, { op: 'read', ...o }, ctx);
   }
   async bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null> {
     const file = await docFile(this.#p.files(), path, ctx);
@@ -150,8 +162,9 @@ export class DocumentReader implements Workbooks, DocText {
     return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
   }
 
-  async #answer(from: string | PlainText, ask: Ask, ctx: RowsFor): Promise<Answer> {
-    const file = typeof from === 'string' ? await docFile(this.#p.files(), from, ctx) : textFile(from);
+  async #answer(from: DocSource | PlainText, ask: Ask, ctx: RowsFor): Promise<Answer> {
+    const file: DocFile & { online?: OnlinePlace } =
+      typeof from === 'object' && 'text' in from ? textFile(from) : await this.#file(from, ctx);
     const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.
@@ -168,9 +181,11 @@ export class DocumentReader implements Workbooks, DocText {
       const made = this.#note(file, { ...got, known: own }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx, s, { id: made.id }));
+      const { place, online } = file;
       return {
         ...{ known, path: file.name, answer: got.answer, tag: got.tag },
-        ...(file.place === undefined ? {} : { place: file.place }),
+        ...(place === undefined ? {} : { place }),
+        ...(online === undefined ? {} : { online }),
       };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
@@ -181,17 +196,18 @@ export class DocumentReader implements Workbooks, DocText {
     }
   }
 
+  async #file(from: DocSource, ctx: RowsFor): Promise<DocFile & { online?: OnlinePlace }> {
+    if (typeof from === 'string') return docFile(this.#p.files(), from, ctx);
+    const file = await onlineFile(this.#p.cloud(), from, ctx);
+    this.#p.seen.put(file);
+    return file;
+  }
+
   /** The other file that a lookup reads its table from. */
-  async #second(ask: Ask, ctx: ReadFor): Promise<DocFile | null> {
+  async #second(ask: Ask, ctx: RowsFor): Promise<DocFile | null> {
     const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
     if (source === undefined) return null;
-    if (source.path === undefined || source.account !== undefined || source.fileId !== undefined)
-      throw new XinuError(
-        'unsupported',
-        'Files of Google Drive or OneDrive cannot be opened yet. A copy in an opened folder or as an attachment can be read',
-        { notYet: 'online' },
-      );
-    return docFile(this.#p.files(), source.path, ctx);
+    return this.#file(sourceOf(source), ctx);
   }
 
   /** Reads a file once for the search alone. What it is for can be gone by now. */

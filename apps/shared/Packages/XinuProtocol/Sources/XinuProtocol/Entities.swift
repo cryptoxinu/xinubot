@@ -931,9 +931,10 @@ public enum CanSend: OpenEnum {
   case outOfScope
   case noRight
   case copyOnly
+  case switchedOff
   case unknown(String)
 
-  public static let known: [Self] = [.ok, .hostLocked, .permissionMissing, .unsupported, .replyWindow, .outOfScope, .noRight, .copyOnly]
+  public static let known: [Self] = [.ok, .hostLocked, .permissionMissing, .unsupported, .replyWindow, .outOfScope, .noRight, .copyOnly, .switchedOff]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -945,6 +946,7 @@ public enum CanSend: OpenEnum {
     case "out_of_scope": self = .outOfScope
     case "no_right": self = .noRight
     case "copy_only": self = .copyOnly
+    case "switched_off": self = .switchedOff
     default: self = .unknown(rawValue)
     }
   }
@@ -959,6 +961,7 @@ public enum CanSend: OpenEnum {
     case .outOfScope: "out_of_scope"
     case .noRight: "no_right"
     case .copyOnly: "copy_only"
+    case .switchedOff: "switched_off"
     case .unknown(let value): value
     }
   }
@@ -1044,9 +1047,11 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var chips: [VaultChip]?
   public var answeredBy: AnsweredBy?
   public var guest: Slug?
+  public var asked: MessageId?
+  public var beside: Bool?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, guest: Slug? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, guest: Slug? = nil, asked: MessageId? = nil, beside: Bool? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -1059,6 +1064,8 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.chips = chips
     self.answeredBy = answeredBy
     self.guest = guest
+    self.asked = asked
+    self.beside = beside
     self.createdAt = createdAt
   }
 

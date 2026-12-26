@@ -28,6 +28,8 @@
         "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
         "continuity": { "type": "text", "optional": true, "mark": "content" },
         "disowned_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "out_run": { "type": "integer", "optional": true, "mark": "metadata" },
+        "out_session": { "type": "integer", "optional": true, "mark": "metadata" },
         "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "is_owners": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -328,6 +330,7 @@
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
         "source": { "type": "text", "mark": "metadata" },
+        "origin": { "type": "text", "values": ["owner", "job_fired", "other"], "mark": "metadata" },
         "automation": { "type": "text", "optional": true, "mark": "metadata" },
         "occurrence_id": { "type": "text", "optional": true, "mark": "metadata" },
         "mode": { "type": "text", "values": ["read_only", "ask", "run_everything"], "mark": "metadata" },
@@ -519,6 +522,7 @@
         "signature": { "type": "text", "optional": true, "mark": "metadata" },
         "consumed_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "expires_at": { "type": "integer", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -1144,6 +1148,7 @@
           "mark": "metadata"
         },
         "asked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "asked_after": { "type": "integer", "optional": true, "mark": "metadata" },
         "back_card": { "type": "text", "optional": true, "mark": "metadata" },
         "why": {
           "type": "text",
@@ -1302,6 +1307,37 @@
         "earlier": { "type": "text", "optional": true, "mark": "content" },
         "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "online": { "type": "json", "optional": true, "mark": "content" }
+      },
+      "primaryKey": ["id"]
+    },
+    "file_jobs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["pdf.pages", "pdf.ocr", "pdf.to_images", "pdf.compare"],
+          "mark": "metadata"
+        },
+        "route": { "type": "text", "values": ["library", "owner"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"],
+          "mark": "metadata"
+        },
+        "draft": { "type": "flag", "mark": "metadata" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "args": { "type": "json", "mark": "content" },
+        "checks": { "type": "json", "mark": "content" },
+        "outputs": { "type": "json", "mark": "content" },
+        "fault": { "type": "json", "optional": true, "mark": "content" },
+        "is_giving": { "type": "flag", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -1681,7 +1717,10 @@
         "device_id": { "type": "text", "mark": "metadata" },
         "firing_id": { "type": "text", "mark": "metadata" },
         "rev": { "type": "text", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "due_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_backup": { "type": "flag", "mark": "metadata" },
+        "outdated_since": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["device_id", "firing_id"]
     },
@@ -1912,6 +1951,7 @@
         "space": { "type": "text", "mark": "metadata" },
         "bot": { "type": "text", "mark": "metadata" },
         "thread_id": { "type": "text", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["space", "bot", "thread_id"]
@@ -1922,6 +1962,7 @@
         "bot": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "mark": "metadata" },
         "fact_id": { "type": "text", "mark": "metadata" },
+        "seq": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["thread_id", "bot", "space", "fact_id"]
@@ -2123,7 +2164,8 @@
         "id": { "type": "text", "mark": "metadata" },
         "name": { "type": "text", "mark": "content" },
         "ord": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "name_by": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -2378,6 +2420,7 @@
     "blobs/": { "mark": "content", "tools": "none" },
     "home/": { "mark": "content", "tools": "none" },
     "workspaces/<run>/": { "mark": "content", "tools": "own_run" },
+    "work/file-jobs/<job>/": { "mark": "content", "tools": "none" },
     "quarantine/": { "mark": "content", "tools": "none" },
     "extensions/<id>/<digest>/": { "mark": "metadata", "tools": "none" },
     "ledger/revocations.jsonl": { "mark": "metadata", "tools": "none" },

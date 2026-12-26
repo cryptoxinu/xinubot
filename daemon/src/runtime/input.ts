@@ -6,7 +6,7 @@ import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
-import { GUEST_WORDS } from '../store/guests.ts';
+import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
@@ -35,7 +35,8 @@ type Reader = Pick<Tx, 'prepare'>;
 const FROM_OWNER = `NOT EXISTS (SELECT 1 FROM devices x WHERE x.id = m.device_id AND x.disowned_at IS NOT NULL)`;
 /** Words that were written to tell a run what it is asked. */
 const TASK = `m.role IN ('system', 'peer') AND m.source IN ('automation', 'bot')`;
-const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
+/** What a file brings along that came with a message. */
+export const FILE: Labels = { ...NONE, private: true, untrusted: true, privateSources: ['attachment'] };
 
 /**
  * A stored message as parts, word for word. What the owner typed or spoke has no labels. What was pasted or quoted has
@@ -135,24 +136,27 @@ const ownersParts = (row: Record<string, unknown>): Part[] =>
   messageParts(blocksOf(row), 'owner', madeOutside(row['origin']));
 
 /**
- * Whether what this run would go on from holds what a device wrote that the owner has since said was never theirs, or what
- * was answered to it: `startedAt` is the time of its session. For a run that had begun before, one new session is enough,
- * and it stays under question all the same. The first that begins after it takes nothing over from such a run, whose
- * compaction may have made a session since.
+ * Whether what this run would go on from (`session`) holds what a device wrote that the owner has since said was never
+ * theirs, or what was answered to it. For a run that had begun before, one new session is enough, and it stays under
+ * question all the same. The first that begins after it takes nothing over from such a run, whose compaction may have
+ * made a session since. What came first is asked by the numbers.
  */
-export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
+export function heardStranger(r: Reader, run: Pick<Run, 'id' | 'threadId'>, session: string): boolean {
   const out = new Strangers(r).lastOut(run.threadId);
   if (out === null) return false;
-  if (startedAt <= out) return true;
-  if (run.createdAt <= out) return false;
-  const last = r
+  const row = r
     .prepare(
-      `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
-         SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
-       ORDER BY rowid DESC LIMIT 1`,
+      `SELECT (SELECT rowid FROM sessions WHERE id = ?1) AS session, (SELECT rowid FROM runs WHERE id = ?2) AS run,
+         (SELECT rowid FROM runs WHERE thread_id = ?3 AND EXISTS (
+           SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
+         ORDER BY rowid DESC LIMIT 1) AS last`,
     )
-    .get([run.threadId])?.['at'];
-  return typeof last === 'number' && last <= out;
+    .get([session, run.id, run.threadId]);
+  const isBefore = (what: 'session' | 'run' | 'last', end: number): boolean => {
+    const n = row?.[what];
+    return typeof n === 'number' && n <= end;
+  };
+  return isBefore('session', out.session) || (!isBefore('run', out.run) && isBefore('last', out.run));
 }
 
 /** The last event that a run has read. */
@@ -265,13 +269,13 @@ export const answeredWords = (e: Entry): string[] =>
 
 /**
  * The message that waits first for this run, when it is the owner's own word and nothing else: typed or spoken, on a
- * phone or a Mac, with no word of another hand and no file in it. A program can write as a `cli` device (R-264), so
- * that is not enough. Null too for a run that has begun to work.
+ * phone or a Mac, with no word of another hand in it. `hasFile`: files came with it, whose words these are not. A program
+ * can write as a `cli` device (R-264), so that is not enough. Null too for a run that has begun to work.
  */
 export function ownMessage(
   r: Reader,
   run: Pick<Run, 'id' | 'threadId' | 'link'>,
-): { id: string; seq: number; words: string; pictures: string[] } | null {
+): { id: string; seq: number; words: string; pictures: string[]; hasFile: boolean } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
@@ -294,17 +298,29 @@ export function ownMessage(
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
   if (row === undefined) return null;
-  const message = { blocks: row['blocks'], kind: row['kind'] };
-  const words = ownWordsIn(message);
-  const said = words === null ? picturesIn(message) : { words, pictures: [] };
+  const said = ownSaid(blocksOf(row), row['kind']);
   return said === null ? null : { id, seq: Number(first['seq']), ...said };
+}
+/** What a message of the owner says, when all of it but the files that came with it is their own word. */
+export function ownSaid(
+  blocks: readonly MessageBlock[],
+  kind: unknown,
+): { words: string; pictures: string[]; hasFile: boolean } | null {
+  const written = blocks.filter((b) => b.type !== 'attachment');
+  const words = ownWords(written, kind);
+  // Pictures may come without a word. With any other file it is the words that count.
+  const said =
+    picturesIn({ blocks: JSON.stringify(blocks), kind }) ?? (words === null ? null : { words, pictures: [] });
+  return said === null ? null : { ...said, hasFile: written.length < blocks.length };
 }
 /** Devices at which nobody but the owner writes. */
 export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
 /** What a message says when all of it is the owner's own word: `kind` is that of the device that it came from. */
-export function ownWordsIn(message: { blocks: unknown; kind: unknown }): string | null {
-  if (!FULL_VOICE.has(String(message.kind))) return null;
-  const parts = messageParts(JSON.parse(String(message.blocks)) as MessageBlock[]);
+export const ownWordsIn = (message: { blocks: unknown; kind: unknown }): string | null =>
+  ownWords(JSON.parse(String(message.blocks)) as MessageBlock[], message.kind);
+function ownWords(blocks: readonly MessageBlock[], kind: unknown): string | null {
+  if (!FULL_VOICE.has(String(kind))) return null;
+  const parts = messageParts(blocks);
   const said = saidIn(parts);
   if (said.length === 0 || labelsOfParts(parts).untrusted || said.some(({ by }) => by !== 'owner'))
     return null;
@@ -369,7 +385,7 @@ function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
  * told as stopped, and what a handler has answered comes with its answer. A message that was refused as too long does
  * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
  * before it is looked at again. `since`: the event with which the run began that last looked here; what a guest of the
- * talk has said after it, no request of that run has brought.
+ * talk has said after it, no request of that run has brought. What the owner asked beside the work comes with its answer.
  */
 export function leftOver(r: Reader, o: { threadId: string; after: number; since: number }): Part[] {
   const from = refusedTo(r, o.threadId);
@@ -379,7 +395,7 @@ export function leftOver(r: Reader, o: { threadId: string; after: number; since:
          json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created'
-         AND (e.seq > ? AND m.role = 'owner' AND ${FROM_OWNER} OR e.seq > ? AND ${GUEST_WORDS}) ORDER BY e.seq`,
+         AND (e.seq > ? AND m.role = 'owner' AND NOT ${ASKED_BESIDE} AND ${FROM_OWNER} OR e.seq > ? AND ${GUEST_WORDS}) ORDER BY e.seq`,
     )
     .all([o.threadId, Math.max(o.after, from), Math.max(o.since, from)]);
   const found: Part[][] = [];
@@ -476,7 +492,8 @@ export const ROWS = 200;
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
  * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
  * that was never the owner's. `forked`: for a talk that goes on from this one at `upTo`. Nothing after that comes along, nor what
- * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it.
+ * the owner has had forgotten since; what a run was asked by a program does, as the answer says nothing without it. `isUpTo`: nor what a
+ * bot has said after `upTo`.
  */
 export function entriesFromRows(
   r: Reader,
@@ -487,6 +504,7 @@ export function entriesFromRows(
     about: Labels;
     since?: Since;
     forked?: { most: number };
+    isUpTo?: true;
   },
 ): Entry[] {
   const strangers = new Strangers(r);
@@ -495,12 +513,12 @@ export function entriesFromRows(
       `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by,
          r.thread_id <> m.thread_id AS by_guest
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
-       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot')
+       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ?2 AND (e.seq <= ?3 OR m.role = 'bot' AND NOT ?8)
          AND (m.created_at >= ?4 OR (?5 AND ifnull(r.ended_at >= ?4, 1)))
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL
            OR ?6 AND ${TASK} AND r.thread_id = m.thread_id OR ${GUEST_WORDS})
          AND (NOT ?6 OR e.seq <= ?3 AND m.id NOT IN (${HIDDEN}))
-         AND ${FROM_OWNER}
+         AND ${FROM_OWNER} AND NOT ${ASKED_BESIDE}
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
            SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
              AND s.started_at >= m.created_at))
@@ -508,7 +526,7 @@ export function entriesFromRows(
     )
     .all([
       ...[o.threadId, o.after, o.upTo, o.since?.at ?? 0, o.since?.wholeRuns === true ? 1 : 0],
-      ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS],
+      ...[o.forked === undefined ? 0 : 1, o.forked?.most ?? ROWS, o.isUpTo === true ? 1 : 0],
     ])
     .reverse()
     .flatMap((m): Entry[] => {

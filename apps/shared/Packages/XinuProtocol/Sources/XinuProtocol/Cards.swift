@@ -253,9 +253,10 @@ public enum DraftFlag: OpenEnum {
   case otherDraft
   case rough
   case answersElsewhere
+  case fromOutside
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere, .fromOutside]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -271,6 +272,7 @@ public enum DraftFlag: OpenEnum {
     case "other_draft": self = .otherDraft
     case "rough": self = .rough
     case "answers_elsewhere": self = .answersElsewhere
+    case "from_outside": self = .fromOutside
     default: self = .unknown(rawValue)
     }
   }
@@ -289,6 +291,7 @@ public enum DraftFlag: OpenEnum {
     case .otherDraft: "other_draft"
     case .rough: "rough"
     case .answersElsewhere: "answers_elsewhere"
+    case .fromOutside: "from_outside"
     case .unknown(let value): value
     }
   }
@@ -461,6 +464,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var settles: Settles?
   public var canSend: CanSend?
   public var notSent: String?
+  public var warnings: [String]?
   public var accountName: String?
   public var byHand: ByHand?
   public var noGrant: NoGrant?
@@ -469,7 +473,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, warnings: [String]? = nil, accountName: String? = nil, byHand: ByHand? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -492,6 +496,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.settles = settles
     self.canSend = canSend
     self.notSent = notSent
+    self.warnings = warnings
     self.accountName = accountName
     self.byHand = byHand
     self.noGrant = noGrant
@@ -1171,12 +1176,13 @@ public enum NoticeAction: OpenEnum {
   case goOn
   case stopHere
   case runNow
+  case other
   case follow
   case unfollow
   case useNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .follow, .unfollow, .useNow]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .other, .follow, .unfollow, .useNow]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1191,6 +1197,7 @@ public enum NoticeAction: OpenEnum {
     case "go_on": self = .goOn
     case "stop_here": self = .stopHere
     case "run_now": self = .runNow
+    case "other": self = .other
     case "follow": self = .follow
     case "unfollow": self = .unfollow
     case "use_now": self = .useNow
@@ -1211,6 +1218,7 @@ public enum NoticeAction: OpenEnum {
     case .goOn: "go_on"
     case .stopHere: "stop_here"
     case .runNow: "run_now"
+    case .other: "other"
     case .follow: "follow"
     case .unfollow: "unfollow"
     case .useNow: "use_now"
@@ -1226,16 +1234,27 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var device: NoticeDevice?
   public var raise: NoticeRaise?
   public var opens: NoticePlace?
+  public var other: NoticeOther?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
     self.raise = raise
     self.opens = opens
+    self.other = other
     self.chips = chips
+  }
+}
+
+/// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
+public struct NoticeOther: Codable, Sendable, Equatable {
+  public var label: String
+
+  public init(label: String) {
+    self.label = label
   }
 }
 

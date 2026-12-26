@@ -5,10 +5,11 @@ import {
   minutesOf,
   partFromNow,
   readBare,
+  readAsOf,
   timeOf,
   windowOf,
 } from './dayparts.ts';
-import type { BareHour, DayPart, DayParts, When } from './form.ts';
+import type { BareHour, DayPart, DayParts, ReadAs, When } from './form.ts';
 import { BY_DAY, type Clock, type Day, type Rule, type Said } from './pieces.ts';
 
 /** What the reader knows of the moment in which the sentence was said. */
@@ -23,6 +24,7 @@ export interface Moment {
 export interface Resolved {
   when: When;
   bare?: BareHour;
+  readAs?: ReadAs;
 }
 
 const MINUTE = 60_000;
@@ -61,7 +63,12 @@ function once(said: Said, m: Moment): Resolved | null {
   const at = `${date.toString()}T${timeOf(found.minutes)}`;
   const due = Temporal.PlainDateTime.from(at).toZonedDateTime(m.zone).epochMilliseconds;
   if (due <= m.now) return null;
-  return { when: { at }, ...(found.bare === undefined ? {} : { bare: found.bare }) };
+  return { when: { at }, ...guessed(said, found.bare) };
+}
+/** What of the time code had to fill in. */
+function guessed({ clock, part }: Said, bare: BareHour | undefined): Pick<Resolved, 'bare' | 'readAs'> {
+  const readAs = readAsOf({ hasHour: clock !== undefined, part, bare });
+  return { ...(bare === undefined ? {} : { bare }), ...(readAs === undefined ? {} : { readAs }) };
 }
 
 /** The date that was named, or null when it is over or can be two. */
@@ -219,7 +226,7 @@ function repeats(rule: Rule, said: Said, m: Moment): Resolved | null {
   const every = ruleText(r, time.minutes, until);
   return {
     when: { every, ...(except.length === 0 ? {} : { except }) },
-    ...(time.bare === undefined ? {} : { bare: time.bare }),
+    ...guessed(said, time.bare),
   };
 }
 /** The parts of a rule in the order of the standard. A time that is not named is left out. */
