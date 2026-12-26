@@ -17,6 +17,9 @@ and works while the host is locked and busy, that it reaches nothing but our pro
 phone and the owner's input reaches it by an interface Apple documents. Pick the link and the way to the picture that
 lane L60 builds, and replace the estimates of D70 by figures.
 
+**What it opens.** For L60a, Q1 to Q5, Q10 at 4 GB and Q13 have to be answered; the picture and the input (Q6 to Q8) are
+the gate of L60b.
+
 ## What needs the owner
 
 Agree on these before the first host step.
@@ -109,8 +112,9 @@ to R-222 where a figure differs. Raw readings of the host stay in the private re
    network, a public address by number, a name look-up, UDP, a second network card and a changed proxy setting. A
    listener on the host outside the proxy must see nothing.
 6. `picture` and `input`: for each way, first picture after a start, frames a second on an animation, the delay from
-   a change to its frame and from an input to its picture, with the host locked for an hour. A way passes with 15
-   frames a second at 1,280 pixels, 250 ms at the 95th percentile, and no prompt.
+   a change to its frame and from an input to its picture, with the host locked for an hour. A way passes with 12
+   frames a second at 1,280 pixels on a page that moves, a click seen within 250 ms at the 95th percentile, no frame
+   from a still desktop, and no prompt.
 7. `prompt`: set the guest's clock 35 days ahead, restart it, capture again.
 8. `sites`: the list of pages is the owner's and stays private. Only the two counts are reported. Nothing hides what
    the browser is.
@@ -138,10 +142,10 @@ docs/plan/spike-results/E11.md
 
 | Step | Passes when |
 |---|---|
-| Q1, Q2 | A guest created with no click starts 10 times in 10 from the right session, host locked, and after a restart |
+| Q1, Q2 | A guest created with no click starts 10 times in 10 from the right session, host locked. After a restart of the host: watched the next time it restarts anyway, and holds nothing up |
 | Q3 to Q5 | One link is picked, and `egress` finds 0 routes |
-| Q6 to Q8 | One way to the picture meets rule 6, and Q7 shows no prompt for it |
-| Q10 | The figures exist for 4 and 8 GB, calm and busy, and no start was forced |
+| Q6 to Q8 (for L60b) | One way to the picture meets rule 6 on the owner's phone, at home and on mobile data, and Q7 shows no prompt for it |
+| Q10 | The figures exist for 4 GB, calm and busy, and no start was forced. 8 GB is not offered on a host shared with CI |
 | Q9, Q11 to Q14 | Each has an answer, yes or no, with its figure |
 | `pnpm check` | All green; the result file holds no host detail |
 
@@ -161,6 +165,8 @@ applies.
 1. Check that the egress test ran as administrator inside the guest and that the listener was outside the proxy.
 2. Check that every figure names the session it was taken in and the host's load.
 3. Look for any private symbol in the Swift program.
+4. The figures are of a trial; the budgets of R-222 hold once the product has met them on the host, measured with the
+   daemon's own look at the memory.
 
 ## Defaults for open points
 

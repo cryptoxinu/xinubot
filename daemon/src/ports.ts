@@ -166,6 +166,8 @@ export interface PurgePlace {
 
 export interface Purger {
   place(p: PurgePlace): void;
+  /** In `wire`: a place that no purge searches or clears. The card names it as `name` while there is one. */
+  leavesOut(name: string, isThere: () => boolean | Promise<boolean>): void;
   /** All so far, in order. */
   entries(): (PurgeEntry | ForgetEntry)[];
   /** Does again, in a store that may be older, what a line says. Bare `refs` are a purge. */

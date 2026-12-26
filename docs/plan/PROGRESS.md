@@ -225,7 +225,8 @@ failed without it, and becomes `dropped` at the phase gate if none was named.
 | E4 | Desktop engine | todo | | | | | | n/a | | Phase 6 prerequisite: must be `done` before L29 |
 | L29 | Desktop control | todo | | | | | | | | |
 | L30 | Nodes | todo | | | | | | | | |
-| L60b | The bot's Mac: its screen and hands | todo | | | | | | | | After L60a, L29, L30 and L54 |
+| L60b | The bot's Mac: its screen and hands | todo | | | | | | | | The view after L60a and L54; the hands after E4 and the guest's part of L29, not L30 (R-586) |
+| L60c | The bot's Mac: a shell and foreign code | todo | | | | | | | | After L60a. Takes the place of L31 where a guest is always ready (R-586) |
 | L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | First half is in: an app with everything in it. In work: the owner's set-up at Apple and GitHub. The rest, the drills and the soak, needs every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |

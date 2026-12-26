@@ -81,3 +81,20 @@ export function fieldsIn(bytes: Buffer): { values: Record<string, string>; isDra
   });
   return { values, isDrawnOn: /\/Subtype\s*\/(Ink|Stamp|FreeText)/.test(text) };
 }
+
+/** Whether a PDF was written to its end, and its end leads to the table or the stream that lists its objects. */
+function isWhole(raw: string): boolean {
+  const at = /startxref\s+(\d+)\s+%%EOF\s*$/.exec(raw)?.[1];
+  return (
+    raw.startsWith('%PDF-') && at !== undefined && /^\s*(?:xref|\d+ \d+ obj)\b/.test(raw.slice(Number(at)))
+  );
+}
+/** The same of a file that the bot made, and null when it is no whole PDF: that is a finding on the bot. */
+export function madeFields(bytes: Buffer): ReturnType<typeof fieldsIn> | null {
+  if (!isWhole(bytes.toString('latin1'))) return null;
+  try {
+    return fieldsIn(bytes);
+  } catch {
+    return null;
+  }
+}

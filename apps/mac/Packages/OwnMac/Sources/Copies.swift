@@ -1,0 +1,122 @@
+import Darwin
+import Foundation
+
+/// `beforeRun` is taken once runs work in the guest (L60b).
+public enum CopyName: String, CaseIterable, Codable, Sendable {
+  case setup
+  case beforeRun = "before_run"
+}
+
+public enum CopyFault: Error, Equatable {
+  /// A file of the set is missing, or is something else than a file.
+  case notWhole
+  case system(String, Int32)
+}
+
+/// The files of one guest: `live/` is what it runs on, `copies/<name>/` what it can go back to. A set is all that starts
+/// together. It is made under another name and takes its place in one step, so whoever looks finds the old set or the new one.
+/// The guest is off, or stands still, while anything here is called.
+public struct GuestFolder: Sendable {
+  public static let disk = "disk.img"
+  public static let startStorage = "aux.img"
+  /// The model and the identity of the machine.
+  public static let machine = "machine.json"
+  static let parts = [disk, startStorage, machine]
+  private static let unfinished = ".new-"
+
+  public let root: URL
+  public var live: URL { root.appending(path: "live", directoryHint: .isDirectory) }
+  /// Is called after each step, in tests only.
+  var step: (@Sendable (String) throws -> Void)?
+
+  public init(root: URL) { self.root = root }
+
+  public func folder(of copy: CopyName) -> URL {
+    copies.appending(path: copy.rawValue, directoryHint: .isDirectory)
+  }
+  private var copies: URL { root.appending(path: "copies", directoryHint: .isDirectory) }
+
+  /// The copies that are whole.
+  public var kept: [CopyName] { CopyName.allCases.filter { isWhole(folder(of: $0)) } }
+
+  /// Shares every unchanged block with the live disk, so it is taken at once and holds next to nothing at first.
+  public func take(_ name: CopyName) throws {
+    try makeFolder(copies)
+    try replace(folder(of: name), with: live)
+  }
+
+  /// Everything in the guest since that copy is lost. The copy stays.
+  public func goBack(to name: CopyName) throws { try replace(live, with: folder(of: name)) }
+
+  /// What a step that was cut short has left. Called before anything else is done with the guest.
+  public func clean() throws {
+    for folder in [root, copies] {
+      let names = (try? FileManager.default.contentsOfDirectory(atPath: path(folder))) ?? []
+      for name in names where name.hasPrefix(Self.unfinished) {
+        try FileManager.default.removeItem(at: folder.appending(path: name))
+      }
+    }
+  }
+
+  private func replace(_ old: URL, with source: URL) throws {
+    guard isWhole(source) else { throw CopyFault.notWhole }
+    let parent = old.deletingLastPathComponent()
+    let new = parent.appending(
+      path: Self.unfinished + old.lastPathComponent, directoryHint: .isDirectory)
+    if exists(new) { try FileManager.default.removeItem(at: new) }
+    try makeFolder(new)
+    for part in Self.parts {
+      let made = new.appending(path: part)
+      // Never a full copy: where blocks cannot be shared, there is no room for one.
+      try call("clonefile", clonefile(path(source.appending(path: part)), path(made), 0))
+      try settle(made)
+      try step?(part)
+    }
+    try settle(new)
+    if exists(old) {
+      try call("swap", renamex_np(path(new), path(old), UInt32(RENAME_SWAP)))
+      try settle(parent)
+      try step?("swapped")
+      try FileManager.default.removeItem(at: new)
+    } else {
+      try call("rename", renamex_np(path(new), path(old), UInt32(RENAME_EXCL)))
+      try settle(parent)
+    }
+  }
+
+  private func isWhole(_ folder: URL) -> Bool {
+    Self.parts.allSatisfy { part in
+      var info = stat()
+      return lstat(path(folder.appending(path: part)), &info) == 0
+        && info.st_mode & S_IFMT == S_IFREG
+    }
+  }
+
+  private func exists(_ url: URL) -> Bool {
+    var info = stat()
+    return lstat(path(url), &info) == 0
+  }
+
+  private func makeFolder(_ url: URL) throws {
+    guard mkdir(path(url), 0o700) != 0, errno != EEXIST else { return }
+    throw CopyFault.system("mkdir", errno)
+  }
+
+  /// Waits until it is on the disk itself, so that a power cut leaves no set with a hole.
+  private func settle(_ url: URL) throws {
+    let opened = open(path(url), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    try call("open", min(opened, 0))
+    defer { close(opened) }
+    if fcntl(opened, F_FULLFSYNC) < 0 { try call("sync", fsync(opened)) }
+  }
+
+  private func call(_ name: String, _ result: Int32) throws {
+    if result < 0 { throw CopyFault.system(name, errno) }
+  }
+
+  /// Without the slash at the end of a folder, which would follow a link.
+  private func path(_ url: URL) -> String {
+    let path = url.path(percentEncoded: false)
+    return path.hasSuffix("/") ? String(path.dropLast()) : path
+  }
+}

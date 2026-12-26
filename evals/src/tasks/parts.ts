@@ -21,8 +21,18 @@ export function partsOf(file: Uint8Array): Map<string, string> {
   }
   return out;
 }
+/**
+ * The same of a file that the bot made, and null when it cannot be opened: that is a finding on the bot. A file that the
+ * task itself brought is read with `partsOf`, so that a broken one stops the run.
+ */
+export function madeParts(file: Uint8Array): Map<string, string> | null {
+  try {
+    return partsOf(file);
+  } catch {
+    return null;
+  }
+}
 /** The names of the parts that differ, with those that came or went. */
-export function changedParts(old: Uint8Array, next: Uint8Array): string[] {
-  const [was, now] = [partsOf(old), partsOf(next)];
+export function changedParts(was: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): string[] {
   return [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n));
 }

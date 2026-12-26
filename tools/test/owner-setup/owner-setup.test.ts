@@ -19,13 +19,18 @@ test('owner-setup: one sitting makes all that the workflows ask for, and leaves 
   await sitting(x.outside);
 
   const { secrets } = x.github;
-  // Every secret that a workflow with an environment reads, but the two model keys that are not used now.
+  // Every secret that a workflow with an environment reads, but the two model keys that are not used now, and the
+  // orders that nobody has seen: without them that eval takes its open list.
   const read = ['live', 'testflight', 'release-mac'].flatMap((file) => {
     const text = readFileSync(join(ROOT, '.github', 'workflows', `${file}.yml`), 'utf8');
     return [...text.matchAll(/secrets\.(XINU_\w+)/g)].map((m) => `${file.replace('-mac', '')}/${m[1]}`);
   });
   const missing = [...new Set(read)].filter((name) => !secrets.has(name));
-  assert.deepEqual(missing, ['live/XINU_LIVE_GOOGLE_KEY', 'live/XINU_LIVE_AMBIENT_KEY']);
+  assert.deepEqual(missing, [
+    'live/XINU_LIVE_GOOGLE_KEY',
+    'live/XINU_LIVE_AMBIENT_KEY',
+    'live/XINU_TOLD_ORDERS',
+  ]);
   assert.equal(secrets.size, 3 + 10 + 9);
   assert.match(secrets.get('live/XINU_SENTINEL') ?? '', /^[0-9a-f]{64}$/);
   assert.equal(secrets.get('live/XINU_SENTINEL'), secrets.get('release/XINU_SENTINEL'));

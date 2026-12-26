@@ -34,6 +34,7 @@ import {
   BLOBS,
   FOLDERS,
   HOME,
+  LEFT_OUT,
   WHOLE,
   blobRef,
   blobsWith,
@@ -175,6 +176,7 @@ export class DataPurger implements Purger {
   readonly #p: PurgerParts;
   readonly #rows: RowPlace[];
   readonly #given: PurgePlace[] = [];
+  readonly #leftOut: { name: string; isThere: () => boolean | Promise<boolean> }[] = [];
   readonly #after: ((t: Tx) => void)[] = [];
   readonly #unnamed: ((t: Tx, accounts: readonly string[]) => string[])[] = [];
   readonly #health = new HealthReports();
@@ -195,6 +197,9 @@ export class DataPurger implements Purger {
 
   place(p: PurgePlace): void {
     this.#given.push(p);
+  }
+  leavesOut(name: string, isThere: () => boolean | Promise<boolean>): void {
+    this.#leftOut.push({ name, isThere });
   }
   given(): readonly PurgePlace[] {
     return this.#given;
@@ -223,7 +228,7 @@ export class DataPurger implements Purger {
       ...this.#given.map((p) => p.name),
       ...this.#rows.map((p) => p.name),
       // The vectors go with the facts and chunks that they belong to.
-      ...['vectors.v', BLOBS, HOME, STATE, ...FOLDERS.map((f) => f.name), ...WHOLE],
+      ...['vectors.v', BLOBS, HOME, STATE, ...FOLDERS.map((f) => f.name), ...WHOLE, ...LEFT_OUT],
     ].flatMap((name) => name.split(' '));
   }
   /** Those of ours that no other part has taken over. */
@@ -580,10 +585,16 @@ export class DataPurger implements Purger {
       notSearched: [
         ...['binary_files', 'linked_files', 'short_values'],
         ...['sent_copies', 'sent_folder', 'provider_logs'],
+        ...(await this.#outOfReach()),
       ],
       notOpened: g.notOpened,
       mayHold: shown(g.mayHold).map(named),
     };
+  }
+
+  async #outOfReach(): Promise<string[]> {
+    const all = await Promise.all(this.#leftOut.map(async (o) => ((await o.isThere()) ? [o.name] : [])));
+    return all.flat();
   }
 
   // -- The steps

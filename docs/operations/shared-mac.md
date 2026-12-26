@@ -8,7 +8,7 @@ what keeps the two apart, how to set it up and how to take it away. The rules be
 
 | | |
 |---|---|
-| Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 6 GB |
+| Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 4.5 GB |
 | Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more. It is optional |
 | Processor | Next to nothing at rest |
 | Network | No open port and no router setting |

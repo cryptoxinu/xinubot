@@ -3,6 +3,7 @@ import { SEND_KEY, isAccessKey } from './access-items.ts';
 import { accessText } from './access.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
@@ -57,6 +58,21 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
     return value === true
       ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
       : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
+  }
+  if (key === MAC_LICENCE) {
+    const { text } = fields(value);
+    return [
+      `You confirm this sentence of Apple's terms for macOS: ${quote(typeof text === 'string' ? text : '?')}.`,
+    ];
+  }
+  const macSpace = spaceOfMacKey(key);
+  if (macSpace !== null) {
+    const name = `The bot's own Mac for ${capital(macSpace)}`;
+    return value === true
+      ? [
+          `${name} is switched on. It starts when a task or you need it, and takes memory of this Mac while it runs.`,
+        ]
+      : [`${name} is switched off. One that runs is shut down, and what is on it stays.`];
   }
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)

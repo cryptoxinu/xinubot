@@ -1,0 +1,72 @@
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { MacCredential, MacMachine, MachineStatus } from './ports.ts';
+import type { MacFacts } from './precheck.ts';
+import type { MacWord } from './settings.ts';
+import type { MacSize } from './types.ts';
+
+/** A Xinu Host without `xinu-vm` says one of these: it does not know the operation, or has no switch of that name. */
+const NOT_HERE: ReadonlySet<string> = new Set(['unsupported', 'permission_missing']);
+const isNotHere = (e: unknown): boolean => e instanceof XinuError && NOT_HERE.has(e.code);
+
+/** The namespace `vm` of Xinu Host, and what the owner has signed. */
+export class HostMac implements MacMachine {
+  readonly #helper: Helper;
+  readonly #word: (space: string) => MacWord;
+
+  constructor(p: { helper: Helper; word: (space: string) => MacWord }) {
+    this.#helper = p.helper;
+    this.#word = p.word;
+  }
+
+  async facts(space: string): Promise<MacFacts> {
+    const said = await this.#ask(() => this.#helper.call('vm.precheck', { space }));
+    return {
+      ...this.#word(space),
+      ...{ role: said.role, space, guestSpace: said.guestSpace ?? null, isAwake: said.attempt !== undefined },
+      ...{ hostMemoryMb: said.memoryMb, place: said.place, shares: said.shares },
+      disk: {
+        ...{ startDiskFree: said.startDiskFree, volume: said.volume ?? null },
+        ...{ liveHeld: said.liveHeld, copies: said.copies },
+      },
+      ...{ hostOs: said.hostOs, imageOs: said.imageOs ?? null, guestOs: said.guestOs ?? null },
+    };
+  }
+
+  async start(o: { space: string; attempt: number; size: MacSize; proxy: MacCredential }): Promise<void> {
+    const { port, username, password } = o.proxy;
+    await this.#ask(() =>
+      this.#helper.call('vm.start', {
+        ...{ space: o.space, attempt: o.attempt, size: o.size },
+        proxy: { port, username, password },
+      }),
+    );
+  }
+
+  async stop(attempt: number, force: boolean): Promise<void> {
+    await this.#helper.call('vm.stop', { attempt, force });
+  }
+
+  async pause(attempt: number): Promise<void> {
+    await this.#helper.call('vm.pause', { attempt });
+  }
+
+  async status(): Promise<MachineStatus> {
+    try {
+      const { attempt, stage, volumeFree } = await this.#helper.call('vm.status', {});
+      return { attempt: attempt ?? null, stage, ...(volumeFree === undefined ? {} : { volumeFree }) };
+    } catch (error) {
+      if (isNotHere(error)) return { attempt: null, stage: 'off' };
+      throw error;
+    }
+  }
+
+  async #ask<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      if (isNotHere(error)) throw new XinuError('unsupported', 'this Xinu Host cannot run a Mac for a bot');
+      throw error;
+    }
+  }
+}

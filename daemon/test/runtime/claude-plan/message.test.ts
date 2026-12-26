@@ -5,6 +5,7 @@
  * carried (owner text, a tool's answer, the handover record, a compacted record), and the owner's words must still reach
  * the model unchanged. The env var and the `disable-slash-commands` switch (lockdown.test) are the other two guards.
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MESSAGE_CLOSING, buildUserMessage } from '../../../src/runtime/claude-plan/message.ts';

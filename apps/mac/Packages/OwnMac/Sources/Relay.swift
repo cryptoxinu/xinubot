@@ -1,0 +1,172 @@
+import Darwin
+import Foundation
+import Synchronization
+
+/// Where the guest's connections come in. The real one is the socket device of the framework.
+@MainActor public protocol GuestPorts {
+  /// `take` owns the descriptor from then on.
+  func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void)
+}
+
+/// The guest's only way out (rule 8): each connection to the one port goes to the daemon's proxy, with the credential of this
+/// start, and to nothing else. Once closed it never opens again: a new start has a relay of its own.
+public final class Relay: Sendable {
+  /// The only port of the host that answers the guest.
+  public static let port: UInt32 = 3128
+  static let mostOpen = 256
+  /// For the first lines of a request.
+  static let patience: Double = 10
+
+  private struct State {
+    var isClosed = false
+    var next = 0
+    var open: [Int: [Int32]] = [:]
+    var answered = 0
+  }
+
+  private let credential: ProxyCredential
+  private let state = Mutex(State())
+
+  public init(credential: ProxyCredential) { self.credential = credential }
+
+  /// How many connections the proxy has answered.
+  public var answered: Int { state.withLock { $0.answered } }
+
+  @MainActor public func attach(to ports: some GuestPorts) {
+    ports.listen(on: Self.port) { self.serve($0) }
+  }
+
+  /// Ends every connection now and takes no other one.
+  public func close() {
+    state.withLock { state in
+      state.isClosed = true
+      // Only shut down here: whoever reads them closes them, so that no number is used twice.
+      for ends in state.open.values { for end in ends { shutdown(end, SHUT_RDWR) } }
+    }
+  }
+
+  func serve(_ guest: Int32) {
+    quiet(guest)
+    let taken: Int? = state.withLock { state in
+      guard !state.isClosed, state.open.count < Self.mostOpen else { return nil }
+      state.next += 1
+      state.open[state.next] = [guest]
+      return state.next
+    }
+    guard let id = taken else {
+      Darwin.close(guest)
+      return
+    }
+    Thread.detachNewThread { [self] in
+      let proxy = carry(guest, id)
+      state.withLock { _ = $0.open.removeValue(forKey: id) }
+      if let proxy { Darwin.close(proxy) }
+      Darwin.close(guest)
+    }
+  }
+
+  /// Runs until both sides have ended. Gives back the end at the proxy, which nobody has closed yet.
+  private func carry(_ guest: Int32, _ id: Int) -> Int32? {
+    guard let (head, rest) = firstLines(of: guest),
+      let asked = ProxyHead.authorised(head, by: credential),
+      let proxy = dial(credential.port)
+    else { return nil }
+    let isOpen = state.withLock { state -> Bool in
+      guard !state.isClosed else { return false }
+      state.open[id] = [guest, proxy]
+      return true
+    }
+    guard isOpen, send(asked + rest, to: proxy) else { return proxy }
+    let back = DispatchGroup()
+    back.enter()
+    Thread.detachNewThread { [self] in
+      pump(from: proxy, to: guest) { self.state.withLock { $0.answered += 1 } }
+      back.leave()
+    }
+    pump(from: guest, to: proxy) {}
+    back.wait()
+    return proxy
+  }
+
+  /// Nil when they do not come in time, or are too long.
+  private func firstLines(of guest: Int32) -> (head: Data, rest: Data)? {
+    let start = ContinuousClock.now
+    var got = Data()
+    var chunk = [UInt8](repeating: 0, count: 16 * 1024)
+    wait(guest, seconds: Self.patience)
+    defer { wait(guest, seconds: 0) }
+    while got.count <= ProxyHead.most {
+      if let end = got.range(of: ProxyHead.end) {
+        return (Data(got[..<end.upperBound]), Data(got[end.upperBound...]))
+      }
+      let count = read(guest, &chunk, chunk.count)
+      if count < 0 && errno == EINTR { continue }
+      guard count > 0, ContinuousClock.now - start < .seconds(Self.patience) else { return nil }
+      got.append(contentsOf: chunk[..<count])
+    }
+    return nil
+  }
+
+  /// Always this Mac's own loopback: no message can name another place.
+  private func dial(_ port: UInt16) -> Int32? {
+    let made = socket(AF_INET, SOCK_STREAM, 0)
+    guard made >= 0 else { return nil }
+    _ = fcntl(made, F_SETFD, FD_CLOEXEC)
+    quiet(made)
+    var to = sockaddr_in()
+    to.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    to.sin_family = sa_family_t(AF_INET)
+    to.sin_port = port.bigEndian
+    to.sin_addr.s_addr = UInt32(INADDR_LOOPBACK).bigEndian
+    let result = withUnsafePointer(to: &to) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+        connect(made, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+      }
+    }
+    guard result == 0 else {
+      Darwin.close(made)
+      return nil
+    }
+    return made
+  }
+
+  private func pump(from: Int32, to: Int32, first: () -> Void) {
+    var chunk = [UInt8](repeating: 0, count: 64 * 1024)
+    var isFirst = true
+    while true {
+      let count = read(from, &chunk, chunk.count)
+      if count < 0 && errno == EINTR { continue }
+      guard count > 0 else { break }
+      if isFirst { first() }
+      isFirst = false
+      guard send(Data(chunk[..<count]), to: to) else { break }
+    }
+    shutdown(to, SHUT_WR)
+    // What cannot be handed on is not asked for either.
+    shutdown(from, SHUT_RD)
+  }
+
+  private func send(_ bytes: Data, to end: Int32) -> Bool {
+    bytes.withUnsafeBytes { all in
+      var sent = 0
+      while sent < all.count {
+        let count = write(end, all.baseAddress! + sent, all.count - sent)
+        if count < 0 && errno == EINTR { continue }
+        guard count > 0 else { return false }
+        sent += count
+      }
+      return true
+    }
+  }
+
+  /// A side that has gone is an error of a write and never the end of this program.
+  private func quiet(_ end: Int32) {
+    var on: Int32 = 1
+    setsockopt(end, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+  }
+
+  private func wait(_ end: Int32, seconds: Double) {
+    var time = timeval(tv_sec: Int(seconds), tv_usec: 0)
+    setsockopt(end, SOL_SOCKET, SO_RCVTIMEO, &time, socklen_t(MemoryLayout<timeval>.size))
+  }
+}
