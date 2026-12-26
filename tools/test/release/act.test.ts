@@ -39,7 +39,8 @@ async function release(l: Lab, version: string): Promise<void> {
   greens(l, headOf(l, branch));
   await go(l.desk);
   greens(l, l.there.git('rev-parse', 'HEAD'));
-  for (const _ of ['tag', 'build', 'phone']) await go(l.desk);
+  // The tag, the build and the phone.
+  for (let step = 0; step < 3; step += 1) await go(l.desk);
   offers(l, version);
 }
 
@@ -77,6 +78,18 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
   assert.deepEqual(JSON.parse(there.git('show', `${branch}:releases/0.1.0/notes.json`)), [
     { for: 'owner', text: 'You can ask for a table of trips.' },
   ]);
+  // From now on nobody can change what full access turns on under the same number.
+  const manifests = 'daemon/src/access/manifests';
+  const shipped = JSON.parse(there.git('show', `${branch}:${manifests}/shipped.json`)) as {
+    digest: string;
+  }[];
+  assert.deepEqual(
+    shipped.map((s) => `${manifests}/${s.digest}.json`),
+    there
+      .git('ls-files', `${manifests}/*.json`)
+      .split('\n')
+      .filter((f) => !f.endsWith('shipped.json')),
+  );
 
   hears(await go(desk), /asks to go into main/);
   hears(await go(desk), /ci, mac, prove still run/);
@@ -99,7 +112,7 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
   hears(waits, /^It waits for your approval: https/);
   hears(waits, /^The phone waits for your approval/);
   const count = remote.did.length;
-  assert.equal(count, 7);
+  assert.equal(count, 6);
 
   // The draft lies there, and it is still not called released.
   remote.shown.unshift({ version: '0.1.0', isDraft: true });
@@ -262,7 +275,8 @@ test('release.repair: only commits of main that change no table, no words betwee
   assert.equal(l.there.git('rev-parse', 'mac-v0.1.1'), headOf(l, branch));
   await go(l.desk);
   assert.equal(last(l), 'ask repair/0.1.1');
-  for (const _ of ['build', 'phone', 'merge']) await go(l.desk);
+  // The build, the phone and the merge.
+  for (let step = 0; step < 3; step += 1) await go(l.desk);
   assert.deepEqual(l.remote.did.slice(-3), [
     'start release-mac.yml mac-v0.1.1',
     'start testflight.yml main mac-v0.1.1',

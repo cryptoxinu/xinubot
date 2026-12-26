@@ -1,5 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { readManifests } from '../../../daemon/src/access/manifest.ts';
 import { git } from '../git.ts';
 import { checkFiles } from '../released/check.ts';
 import { KEPT, MADE_FROM, type MadeFrom } from '../released/folder.ts';
@@ -23,6 +24,19 @@ function joined(root: string, kind: UnderWay['kind']): Note[] {
   return notes.length === 0 && kind === 'repair' ? [REPAIR] : notes;
 }
 
+const ACCESS = 'daemon/src/access/manifests';
+const SHIPPED = `${ACCESS}/shipped.json`;
+/** What full access turns on in this release stands as it is from now on, and its number is used once (`check:manifest`). */
+function ships(root: string): void {
+  const before = JSON.parse(readFileSync(join(root, SHIPPED), 'utf8')) as { id: number; digest: string }[];
+  const known = new Set(before.map((s) => s.digest));
+  const more = [...readManifests(join(root, ACCESS))].flatMap(([digest, { id }]) =>
+    known.has(digest) ? [] : [{ id, digest }],
+  );
+  if (more.length > 0)
+    writeFileSync(join(root, SHIPPED), `${JSON.stringify([...before, ...more], null, 2)}\n`);
+}
+
 /**
  * One commit on the branch of the release: what GitHub made in `made`, and the notes, which leave `releases/next`. It is
  * pushed only while the branch is still where it was read.
@@ -42,9 +56,11 @@ export function keep(repo: string, now: UnderWay, made: string): void {
     cpSync(made, folder, { recursive: true });
     writeFileSync(join(folder, NOTES), `${JSON.stringify(notes, null, 1)}\n`);
     for (const { file } of waiting(root)) rmSync(join(root, file));
+    ships(root);
     const [fault] = checkFiles(root);
     if (fault !== undefined) throw new Error(`${fault.file}: ${fault.rule}`);
-    git(root, ['add', '--all', '--', `releases/${version}`, ...(existsSync(join(root, NEXT)) ? [NEXT] : [])]);
+    const next = existsSync(join(root, NEXT)) ? [NEXT] : [];
+    git(root, ['add', '--all', '--', `releases/${version}`, SHIPPED, ...next]);
     git(root, ['commit', '--quiet', '-m', `chore: what release ${version} leaves behind`]);
     const ref = `refs/heads/${branchOf(now)}`;
     git(root, ['push', '--quiet', `--force-with-lease=${ref}:${head}`, 'origin', `HEAD:${ref}`]);

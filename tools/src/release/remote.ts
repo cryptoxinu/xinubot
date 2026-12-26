@@ -63,7 +63,8 @@ export class GitHubRemote implements Remote {
     try {
       return this.#get<T>(path);
     } catch (e) {
-      const said = String((e as { stderr?: unknown }).stderr ?? '') + (e as Error).message;
+      const { stderr = '', message } = e as Error & { stderr?: string };
+      const said = stderr + message;
       if (/HTTP 404/.test(said)) return undefined;
       throw e;
     }

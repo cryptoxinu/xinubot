@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import type { JsonObject } from '@xinu/proto';
 import { PROTOCOL } from '@xinu/proto/wire';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
