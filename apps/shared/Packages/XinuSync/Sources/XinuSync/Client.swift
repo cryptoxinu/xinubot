@@ -294,9 +294,16 @@ public final class Client {
       leftAt = leftAt ?? now()
       hasAsked = false
       if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
-    case .active, .wake:
+    case .behind:
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .active:
       isAway = false
-      await comeBack()
+      await comeBack(asks: true)
+      isCovered = false
+    case .wake:
+      // The owner may be with another app, or not have unlocked the Mac yet. The question waits until they come here.
+      isAway = false
+      await comeBack(asks: false)
       isCovered = false
     case .locked: await closeWorkspace()
     case .unlocked: break
@@ -307,15 +314,15 @@ public final class Client {
     if case .open(let workspace) = phase { workspace.isAskingOwner } else { false }
   }
 
-  private func comeBack() async {
+  private func comeBack(asks: Bool) async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()
-      await workspace.touched()
-    case .locked where !hasAsked: await unlock()
+      if asks { await workspace.touched() }
+    case .locked where asks && !hasAsked: await unlock()
     default: break
     }
   }
@@ -527,6 +534,12 @@ public final class Client {
     }
     wasRevoked = revoked && !isLeaving
     phase = .unpaired
+  }
+
+  /// The app on the Mac ends, and with it all that it shows outside its window.
+  public func quit() async {
+    await removeNotices()
+    await closeWorkspace()
   }
 
   /// Those on the screen and those set for later. A service of the system shows them, and it can stand still: then they

@@ -1,89 +1,53 @@
 import UserNotifications
 import XinuPlatform
 
-/// Notices on this Mac while the app runs. Lane L35a asks for the permission.
+/// Notices on this Mac while the app runs. It makes all of them itself: a push goes to the iPhone.
 final class MacNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
-  private let answers = NoticeReplies()
-  private var center: UNUserNotificationCenter { .current() }
+  /// A Mac ends no app that takes longer. This only keeps an answer that nobody takes from waiting for good.
+  private static let answerLimit: Duration = .seconds(25)
+  private let notices = LocalNotices()
 
   override init() {
     super.init()
-    center.delegate = self
+    UNUserNotificationCenter.current().delegate = self
   }
 
-  /// Push goes to the iPhone.
   func register() async throws -> PushRegistration? { nil }
 
-  // The system itself puts a request in the place of one with the same identifier.
-  func show(_ notice: Notice) async { try? await add(notice, nil) }
+  func permission() async -> NoticePermission { await notices.permission() }
+  func askPermission() async -> Bool { await notices.askPermission() }
+
+  func show(_ notice: Notice) async { await notices.show(notice) }
 
   /// A Mac has no notices for a place.
   func schedule(_ notice: Notice, _ time: NoticeTime) async throws {
     guard case .at(let date) = time else { throw NoticeError.placeNotAllowed }
-    let wait = max(date.timeIntervalSinceNow, 1)
-    try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
+    try await notices.schedule(notice, at: date)
   }
 
-  private func add(_ notice: Notice, _ trigger: UNNotificationTrigger?) async throws {
-    let content = UNMutableNotificationContent()
-    content.title = notice.title
-    content.body = notice.body
-    content.categoryIdentifier = notice.category ?? ""
-    content.interruptionLevel =
-      switch notice.level {
-      case .passive: .passive
-      case .active: .active
-      case .timeSensitive: .timeSensitive
-      }
-    try await center.add(
-      UNNotificationRequest(identifier: notice.id, content: content, trigger: trigger))
-  }
-
-  func withdraw(_ ids: [String]) async {
-    center.removeDeliveredNotifications(withIdentifiers: ids)
-    center.removePendingNotificationRequests(withIdentifiers: ids)
-  }
-
-  func delivered() async -> [String] {
-    await center.deliveredNotifications().map(\.request.identifier)
-  }
-
-  func pending() async -> [String] {
-    await center.pendingNotificationRequests().map(\.identifier)
-  }
-
-  func setBadge(_ count: Int) async { try? await center.setBadgeCount(count) }
-
-  // MARK: Categories and what the owner answers
-
-  func set(categories: [NoticeCategory]) async {
-    center.setNotificationCategories(
-      Set(
-        categories.map {
-          UNNotificationCategory(
-            identifier: $0.id, actions: $0.actions.map(Self.action), intentIdentifiers: [])
-        }))
-  }
-
-  private static func action(_ action: NoticeCategory.Action) -> UNNotificationAction {
-    let options: UNNotificationActionOptions = action.needsUnlock ? .authenticationRequired : []
-    return action.takesText
-      ? UNTextInputNotificationAction(identifier: action.id, title: action.title, options: options)
-      : UNNotificationAction(identifier: action.id, title: action.title, options: options)
-  }
-
-  func replies() -> AsyncStream<NoticeReply> { answers.stream() }
+  func withdraw(_ ids: [String]) async { await notices.withdraw(ids) }
+  func delivered() async -> [String] { await notices.delivered() }
+  func pending() async -> [String] { await notices.pending() }
+  func setBadge(_ count: Int) async { await notices.setBadge(count) }
+  func set(categories: [NoticeCategory]) async { await notices.set(categories: categories) }
+  func replies() -> AsyncStream<NoticeReply> { notices.replies() }
+  func finished(_ reply: NoticeReply) { notices.finished(reply) }
 
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
   ) async {
-    let system = [UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier]
-    guard !system.contains(response.actionIdentifier) else { return }
+    guard let action = LocalNotices.action(named: response.actionIdentifier) else { return }
     let request = response.notification.request
-    answers.add(
+    await notices.carry(
       NoticeReply(
-        notice: request.identifier, category: request.content.categoryIdentifier,
-        action: response.actionIdentifier,
-        text: (response as? UNTextInputNotificationResponse)?.userText))
+        notice: request.identifier, category: request.content.categoryIdentifier, action: action,
+        text: (response as? UNTextInputNotificationResponse)?.userText,
+        url: LocalNotices.address(in: request.content)),
+      atMost: Self.answerLimit)
   }
+
+  /// The app is in front and shows the same thing itself.
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+  ) async -> UNNotificationPresentationOptions { [] }
 }

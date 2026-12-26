@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuFeatures
+import XinuSync
 
 /// The owner's app for the Mac, with one window.
 @main
@@ -14,7 +15,7 @@ struct XinuMacApp: App {
 
   var body: some Scene {
     Window(Self.title, id: "main") {
-      MacRoot(desk: desk)
+      MacRoot(client: delegate.client, desk: desk)
         .frame(
           minWidth: Size.Mac.smallestWindow.width, minHeight: Size.Mac.smallestWindow.height
         )
@@ -37,17 +38,25 @@ private struct PlusKey: View {
   }
 }
 
-/// The app itself once it is paired. Lane L35a brings the pairing, the keys behind Touch ID and the sealed store, and
-/// makes the client of them with `Platform.mac(keys:mirror:)`. Until then a release build says so.
 private struct MacRoot: View {
+  let client: Client
   let desk: Desk
 
   var body: some View {
     #if DEBUG
-      if let start = DemoStart.asked { DemoRoot(start: start, desk: desk) } else { UnpairedPage() }
+      if let start = DemoStart.asked { DemoRoot(start: start, desk: desk) } else { app }
     #else
-      UnpairedPage()
+      app
     #endif
+  }
+
+  /// A Mac shows a code and scans none, so there is no camera. Until the page with that code is there, the app says so.
+  @ViewBuilder private var app: some View {
+    if case .unpaired = client.phase {
+      UnpairedPage()
+    } else {
+      AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
+    }
   }
 }
 
