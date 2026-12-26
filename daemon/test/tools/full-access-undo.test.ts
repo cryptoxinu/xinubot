@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import disk from 'node:fs/promises';
+import disk, { existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -70,9 +69,9 @@ test('access.undo_beside: what a kill left goes by the name in the row, and by n
 
 /** A disk that gives a file no second name, as exFAT. `meanwhile` happens right before it says so. */
 function withoutLinks(t: TestContext, meanwhile: () => void = () => undefined): void {
-  const m = t.mock.method(disk, 'link', () => {
+  const m = t.mock.method(disk, 'linkSync', () => {
     meanwhile();
-    return Promise.reject(Object.assign(new Error('not supported'), { code: 'ENOTSUP' }));
+    throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
   });
   syncBuiltinESMExports();
   t.after(() => {
