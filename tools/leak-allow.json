@@ -263,9 +263,22 @@
   {
     "rule": "private-ip",
     "path": "daemon/test/web/machine-door.test.ts",
-    "reason": "An address that every private network has, which the bot's Mac must not reach",
+    "reason": "Private and local addresses that every network has, which the bot's Mac must not reach",
     "values": [
-      "c5eb5a4cc76a5cdb"
+      "0546412d61ba57f1",
+      "1b4d903a6d7936b0",
+      "34146ce1ba492ed7",
+      "c5eb5a4cc76a5cdb",
+      "cb2a2b4daa420349",
+      "f5047344122f0dee"
+    ]
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/web/machine-door.test.ts",
+    "reason": "An invented name of a device at home, which the bot's Mac must not reach",
+    "values": [
+      "4187eeddeb9b9b7f"
     ]
   },
   {
