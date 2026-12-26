@@ -1158,6 +1158,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case limits
     case modelKey
     case ask
+    case secondDevice
     case access
     case permissions
     case backup
@@ -1165,7 +1166,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .access, .permissions, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .secondDevice, .access, .permissions, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1174,6 +1175,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "limits": self = .limits
       case "model_key": self = .modelKey
       case "ask": self = .ask
+      case "second_device": self = .secondDevice
       case "access": self = .access
       case "permissions": self = .permissions
       case "backup": self = .backup
@@ -1190,6 +1192,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .limits: "limits"
       case .modelKey: "model_key"
       case .ask: "ask"
+      case .secondDevice: "second_device"
       case .access: "access"
       case .permissions: "permissions"
       case .backup: "backup"
@@ -5322,9 +5325,23 @@ public struct SecretRequest: Codable, Sendable, Equatable {
 
 public struct DevicesAnswer: Codable, Sendable, Equatable {
   public var devices: [DeviceRecord]
+  public var sayFirst: String?
+  public var notByYou: [NotByYou]?
 
-  public init(devices: [DeviceRecord]) {
+  public init(devices: [DeviceRecord], sayFirst: String? = nil, notByYou: [NotByYou]? = nil) {
     self.devices = devices
+    self.sayFirst = sayFirst
+    self.notByYou = notByYou
+  }
+}
+
+public struct NotByYou: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var why: String
+
+  public init(deviceId: DeviceId, why: String) {
+    self.deviceId = deviceId
+    self.why = why
   }
 }
 

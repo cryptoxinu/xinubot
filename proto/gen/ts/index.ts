@@ -2037,7 +2037,7 @@ export interface LinkChanged {
 
 export interface DeviceChanged {
   device: DeviceRecord;
-  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped";
+  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "vouched";
   proof?: Proof;
   entry?: ClientEntry;
 }
@@ -3074,7 +3074,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -4333,6 +4333,13 @@ export interface SecretRequest {
 
 export interface DevicesAnswer {
   devices: DeviceRecord[];
+  sayFirst?: string;
+  notByYou?: NotByYou[];
+}
+
+export interface NotByYou {
+  deviceId: DeviceId;
+  why: string;
 }
 
 export interface EnrolRequest {

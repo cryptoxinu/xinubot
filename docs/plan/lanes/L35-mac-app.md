@@ -401,6 +401,9 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
    only knows the way to it: without the proof of the earlier secret nothing is sent there. The app says `hostInstalled`
    of itself, so it is no defence against a changed app, only against an owner who does not know what the two together
    mean.
+10. A device in question (R-541). `sayFirst` and `notByYou` in `GET /devices` only help the owner: the daemon checks each
+   signature and each OK by itself, so an app that leaves them out gains nothing. Try to learn from them of a question
+   that was put to others, and to have an app keep "first say that it is yours" after the owner has answered.
 
 ## Defaults for open points
 | Point | Default |
