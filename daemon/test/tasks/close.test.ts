@@ -52,10 +52,12 @@ const TABLE = [
 interface Plan {
   rules?: { id: string; state: string }[];
 }
+/** A turn, or what makes one at the moment in which it is asked for. */
+type Plays = Turn | (() => Turn);
 interface Day {
   d: TeachDay;
   /** Asks for a trip, plays these turns and gives the run. */
-  trip: (...turns: Turn[]) => Promise<string>;
+  trip: (...turns: Plays[]) => Promise<string>;
   /** What code has said in a run. */
   lines: (runId: string) => string;
   row: (runId: string) => { end: unknown; plan: Plan };
@@ -71,8 +73,11 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
         Promise.resolve(factsOf({ target: { origin: ORG, control: 'Next' }, payload: new Uint8Array([1]) })),
     },
   );
-  let turns: Turn[] = [];
-  const talk = decidesBy(teaches, () => turns.shift() ?? says('All right.'));
+  let turns: Plays[] = [];
+  const talk = decidesBy(teaches, () => {
+    const next = turns.shift() ?? says('All right.');
+    return typeof next === 'function' ? next() : next;
+  });
   const d = await teachDay(t, {
     ...{ web, tools: [booker], writes: () => TRIP },
     ...(stepLimit === undefined
@@ -141,13 +146,15 @@ test('close: a model that breaks off, says nothing or is stopped leaves no run w
 test('close: what one leg has checked is in the row, and the end in a later leg still says it', async (t) => {
   const { d, trip, lines, row } = await day(t, 4);
   // The table comes with a call in the first leg, and the last answer has none.
-  const run = await trip(
-    { events: [{ text: TABLE }, ...(fetches(ORG).events ?? [])] },
-    fetches(COM),
-    says('That is all.'),
-  );
+  let before: unknown;
+  const run = await trip({ events: [{ text: TABLE }, ...(fetches(ORG).events ?? [])] }, fetches(COM), () => {
+    // The run is in its second leg, and nothing has ended it yet.
+    [before] = d.rows("SELECT end, json_extract(plan, '$.rules[0].state') AS first FROM task_runs");
+    return says('That is all.');
+  });
   const [now] = d.rows('SELECT state, leg FROM runs WHERE id = ?', run);
   assert.deepEqual([now?.['state'], Number(now?.['leg']) >= 2], ['succeeded', true], JSON.stringify(now));
+  assert.deepEqual({ ...(before as object) }, { end: null, first: 'broken' });
   assert.match(lines(run), /Not kept: "Never above 900 euros", by .*950 EUR/);
   assert.deepEqual(
     row(run).plan.rules?.map((r) => r.state),
