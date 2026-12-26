@@ -21,7 +21,11 @@ test('engine.closed_space: a run waits while its space is closed, and goes on wh
 });
 
 /** Runs of a closed space that a start found at work, and four others that have taken every place meanwhile. */
-async function crowded(t: TestContext, sources: readonly string[]) {
+async function crowded(
+  t: TestContext,
+  sources: readonly string[],
+  sourcesOfOthers: readonly string[] = ['owner', 'owner', 'owner', 'owner'],
+) {
   let isClosed = false;
   const x = await engineStart(t, {
     wire: () => registerSpaceGate('test', (space) => isClosed && space === 'work'),
@@ -44,7 +48,10 @@ async function crowded(t: TestContext, sources: readonly string[]) {
     return id;
   };
   const others = [];
-  for (let i = 0; i < 4; i++) others.push(await atWork(x, () => x.say(open(), 'What is on today?')));
+  for (const source of sourcesOfOthers)
+    others.push(
+      await atWork(x, () => queueRun(x, { thread: open(), space: 'personal', source, attended: true })),
+    );
   const goesOn: string[] = [];
   x.worker.usual = (ctx) => {
     goesOn.push(ctx.run.id);
@@ -67,10 +74,12 @@ test('engine.recovered_places: a run that a start found at work waits for a plac
 });
 
 test('engine.recovered_places: work that nobody waits for leaves the last place to the owner', async (t) => {
-  const { x, others, goesOn, ids } = await crowded(t, ['automation', 'automation', 'automation']);
-  const more = queueRun(x, { thread: x.thread(), source: 'automation' });
-  for (const w of others) await w.end();
-  assert.deepEqual([x.e.workers.size, goesOn, x.run(more).state], [3, ids, 'queued']);
+  const atWorkMeanwhile = ['owner', 'automation', 'automation', 'automation'];
+  const { x, others, goesOn, ids } = await crowded(t, ['automation'], atWorkMeanwhile);
+  await others[0]?.end();
+  assert.deepEqual([x.e.workers.size, goesOn], [3, []]);
+  await others[1]?.end();
+  assert.deepEqual([x.e.workers.size, goesOn], [3, ids]);
 });
 
 test('engine.recovered_places: one whose time is over when its turn comes does not begin again', async (t) => {
