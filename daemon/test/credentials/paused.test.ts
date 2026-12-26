@@ -12,23 +12,21 @@ test('attempt.paused: a daemon that begins while everything is paused closes wha
   // It has closed what it found itself, so the rows below are left for the next one.
   assert.equal(await d.host.need('credentials'), 'ready');
   const thread = await d.thread();
-  d.store.tx((x) => {
-    x.prepare(
-      `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, labels, created_at)
-       VALUES (?, ?, 'run_01JZ0000000000000000000001', 'sign_in', 'open', ?, 'engine', ?, 1)`,
-    ).run([
-      ...[CARD, thread, JSON.stringify({ accountId: ACCOUNT, reason: 'expired' })],
-      JSON.stringify({ spaces: [], private: false, untrusted: false, privateSources: [] }),
-    ]);
-    x.prepare(
-      `INSERT INTO sign_ins (id, account_id, card_id, device_id, run_id, lease_id, document, binding, generation, stages,
-         codes, is_to_keep, phase, ends_at, created_at)
-       VALUES ('one', ?, ?, ?, 'run_01JZ0000000000000000000001', 'l', 'd', 1, 3, '[]', 0, 0, 'sent', 9, 1)`,
-    ).run([ACCOUNT, CARD, DEVICE]);
-  });
   await d.stop();
   const db = new DatabaseSync(join(d.root, 'xinu.db'));
   try {
+    db.prepare(
+      `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, labels, created_at)
+       VALUES (?, ?, 'run_01JZ0000000000000000000001', 'sign_in', 'open', ?, 'engine', ?, 1)`,
+    ).run(
+      ...[CARD, thread, JSON.stringify({ accountId: ACCOUNT, reason: 'expired' })],
+      JSON.stringify({ spaces: [], private: false, untrusted: false, privateSources: [] }),
+    );
+    db.prepare(
+      `INSERT INTO sign_ins (id, account_id, card_id, device_id, run_id, lease_id, document, binding, generation, stages,
+         codes, is_to_keep, phase, ends_at, created_at)
+       VALUES ('one', ?, ?, ?, 'run_01JZ0000000000000000000001', 'l', 'd', 1, 3, '[]', 0, 0, 'sent', 9, 1)`,
+    ).run(ACCOUNT, CARD, DEVICE);
     db.exec("UPDATE meta SET value = '1' WHERE key = 'paused'");
   } finally {
     db.close();
