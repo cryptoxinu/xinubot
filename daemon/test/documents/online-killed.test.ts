@@ -5,7 +5,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../src/documents/module.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import { oneSheet } from '../fixtures/workbooks/book.ts';
+import { makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import type { FakeGoogleDrive, FakeOneDrive, Stored } from '../support/fake-cloud.ts';
 import { FakeExcel } from '../support/fake-excel.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
@@ -35,10 +35,13 @@ const DONE = /^done: (read_back|submitted)\. Now tell the owner that /;
 const NO_UNDO =
   /undo is not possible here, and that the history of versions at the service has the file as it was$/;
 const BESIDE = /a new file beside the old one, which is as it was, so there is nothing to undo$/;
+const PART = /^only a part of it is there: .* tell the owner what is missing\. Now tell the owner that /;
 const NOT_DONE = 'tool_failed: it was not done';
 /** The run may go on before the look at the service is over. Then it says so, and claims nothing. */
 const LOOKED_FOR = /^this has gone out, or was about to, and what came of it is being looked up\./;
 
+/** Where it says how the end of an action is known. */
+const refIn = (receipt: string): JsonObject => (JSON.parse(receipt) as { ref: JsonObject }).ref;
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 /** What came of each call, in the order of the calls. */
 const resultsIn = (seen: Seen | undefined): string[] =>
@@ -51,14 +54,14 @@ const resultsIn = (seen: Seen | undefined): string[] =>
 
 /** Reads the file and changes it, once for each time that the owner asks for it. */
 const changes =
-  (source: JsonObject) =>
+  ({ source, change = [set(['B2', { n: '5' }])] }: Pick<Place, 'source' | 'change'>) =>
   (seen: Seen): Turn => {
     const [described, ...edits] = resultsIn(seen);
     if (described === undefined) return calls('sheet', { op: 'describe', source });
     const orders = JSON.stringify(seen.blocks).includes(AGAIN) ? 2 : 1;
     if (edits.length < orders) {
       const [, baseTag = ''] = /"tag":"([0-9a-f]{64})"/.exec(described.replaceAll('\\', '')) ?? [];
-      return calls('sheet', { op: 'edit', source, baseTag, changes: [set(['B2', { n: '5' }])] });
+      return calls('sheet', { op: 'edit', source, baseTag, changes: change });
     }
     const last = edits.at(-1) ?? '';
     if (LOOKED_FOR.test(last)) return says('I am looking whether it went in.');
@@ -67,6 +70,8 @@ const changes =
 
 interface Place {
   source: JsonObject;
+  /** What is changed, where that is not the price of tea. */
+  change?: JsonObject[];
   /** What the bot has to tell the owner of taking it back. */
   back: RegExp;
   put(web: FixtureWeb): Promise<{
@@ -127,6 +132,29 @@ const EXCEL: Place = {
     };
   },
 };
+/** The same, where Excel takes the first request of the edit and says no to the second. */
+const EXCEL_IN_PART: Place = {
+  ...{ source: { fileId: BOOK.id }, back: NO_UNDO },
+  change: [set(['B2', { n: '5' }]), { ...set(['B3', { n: '7' }]), sheet: 'Other' }],
+  async put(web) {
+    const world = oneDriveWorld(web);
+    const excel = new FakeExcel(world.one);
+    excel.refuses = (n) => (n === 2 ? 400 : null);
+    const sheets = ['Data', 'Other'].map((name) => ({ name, rows: PRICES }));
+    const book = await excel.of(world.one.add({ ...BOOK, body: makeBook({ sheets }) }));
+    return {
+      async connect(d) {
+        const id = await connectOneDrive(d, world);
+        d.host.port('cloudFiles').noteProof({ id, space: 'personal' }, 'holds');
+      },
+      // Nobody promises which sheet comes first.
+      written: () => ({
+        times: book.batches,
+        isRight: (book.at('B2') === 5) !== (book.at('B3', 'Other') === 7),
+      }),
+    };
+  },
+};
 /** In a OneDrive of one person, where a changed copy is all that can be made. */
 const ONEDRIVE_BOOK: Place = {
   ...{ source: { fileId: BOOK.id }, back: BESIDE },
@@ -141,7 +169,7 @@ const ONEDRIVE_BOOK: Place = {
 async function killedAt(t: TestContext, point: string, place: Place) {
   const web = await startFixtureWeb(t);
   const { connect, written } = await place.put(web);
-  const d = await wholeDaemon(t, changes(place.source), {
+  const d = await wholeDaemon(t, changes(place), {
     ...{ web, rules: mayConnect },
     swap: (m, folder) =>
       m.name === 'documents'
@@ -214,6 +242,19 @@ for (const [point, service, place] of [
     isQuiet(x.see);
     assert.deepEqual(await x.rows(), ['settled'], 'of the first one there is nothing left');
   });
+
+test('online.killed: of an edit that was done in part, the next daemon says that it is only a part', async (t) => {
+  const x = await killedAt(t, 'online_before_end', EXCEL_IN_PART);
+  assert.deepEqual([x.atDeath, x.written()], [{ times: 1, isRight: true }, x.atDeath]);
+  assert.deepEqual(x.ends(), ['confirmed']);
+  const [told = '', ...more] = x.told();
+  assert.deepEqual(more, []);
+  assert.ok(PART.test(told) || LOOKED_FOR.test(told), told);
+  assert.match(told, NO_UNDO);
+  assert.deepEqual(await x.rows(), ['settled']);
+  const [receipt] = x.d.rows("SELECT receipt FROM actions WHERE state = 'confirmed'");
+  assert.equal(refIn(textAt(receipt as JsonObject, 'receipt'))['part'], true);
+});
 
 for (const [point, service, place] of [
   ['online_sent', 'Google', GOOGLE_SHEET],

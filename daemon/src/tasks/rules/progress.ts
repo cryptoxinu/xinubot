@@ -1,11 +1,12 @@
 import type { ErrorCode } from '@xinu/proto';
 import type { WorkCame } from '../../policy/registries.ts';
-import type { NotChecked, SourceRow, StepRow } from '../plan-types.ts';
+import type { NotChecked, SaidWhy, SourceRow, StepRow } from '../plan-types.ts';
 import type { TaskJson, TaskStep } from '../schema/types.ts';
 import { actsNamed } from '../teach/bans.ts';
 import { stepIds } from '../teach/keep-parts.ts';
 import { type Proposed, doingOf } from './acts.ts';
-import { type Progress, isOfSource, isSeen, stepInFront, stepsOf } from './order.ts';
+import { type Progress, isInOrder, isOfSource, isSeen, stepInFront, stepsOf } from './order.ts';
+import { hasPlace } from './places.ts';
 
 /** How far a run of a task is, as its row holds it: so a later leg and a new start of the daemon know the same. */
 export interface Reached {
@@ -123,4 +124,35 @@ export function doneMaybe(task: Of, now: Reached, p: Proposed): TaskStep | null 
   const mine = stepsOf(task, p);
   if (mine.some((s) => stateOf(s) === undefined)) return null;
   return mine.find((s) => stateOf(s) === 'unknown') ?? null;
+}
+
+/** Why a word of the bot closes no step. */
+export type NotClosed = 'done' | 'unknown' | 'too_early' | 'not_tried';
+/**
+ * The bot says that a step cannot be done, and why. It is a word and no proof, so it can only make less of a step: none
+ * becomes done by it, an act that was done or may have been stays that, and a place has to be tried before it is given up.
+ */
+export function closedByWord(task: Of, now: Reached, step: TaskStep, why: SaidWhy): Reached | NotClosed {
+  const ids = stepIds(task.steps);
+  const id = ids[task.steps.indexOf(step)] ?? '';
+  const stateOf = (x: string | undefined): StepRow['state'] | undefined =>
+    now.steps.find((s) => s.id === x)?.state;
+  const isAct = actsNamed(step.text).length > 0;
+  if (stateOf(id) === 'unknown') return 'unknown';
+  if (stateOf(id) === 'done' && isAct) return 'done';
+  const isOpen = (s: TaskStep, i: number): boolean =>
+    s.n < step.n && isSeen(task, s) && stateOf(ids[i]) === undefined;
+  if (isInOrder(task) && task.steps.some(isOpen)) return 'too_early';
+  const place = task.sources.find((s) => s.id === step.source);
+  const was = now.sources.find((s) => s.id === step.source);
+  const isTried = now.at === id || stateOf(id) !== undefined || was !== undefined;
+  if (place !== undefined && hasPlace(place) && !isTried) return 'not_tried';
+  const steps = withRow(now.steps, { id, state: 'closed', why, isSaid: true });
+  // What another step has brought from the same place stays read.
+  const isElsewhere = task.steps.some(
+    (s, i) => s !== step && s.source === step.source && stateOf(ids[i]) === 'done',
+  );
+  if (place === undefined || isAct || isElsewhere || (was?.rows ?? 0) > 0) return { ...now, steps };
+  const row: SourceRow = { id: place.id, state: 'not_checked', why, rows: 0 };
+  return { ...now, steps, sources: withRow(now.sources, row) };
 }

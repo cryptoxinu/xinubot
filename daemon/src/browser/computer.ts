@@ -164,13 +164,16 @@ export function browserComputers(p: {
       if (browser.running.key?.split('/')[0] === space) await browser.running.close();
     },
     onChange: (fn) => {
-      let last = '';
+      const last = new Map<string, readonly unknown[]>();
       browser.onChange(() => {
         for (const s of p.spaces()) {
           const c = info(s);
-          const now = JSON.stringify(c);
-          if (now !== last) fn(c);
-          last = now;
+          const tab = browser.shown(s.id);
+          // Whoever looks on also has to hear when another window comes to the front, or nobody may see the page any more.
+          const now = [JSON.stringify(c), tab?.hold, tab === null ? null : frontOf(tab)];
+          const was = last.get(s.id);
+          last.set(s.id, now);
+          if (was === undefined || now.some((x, i) => x !== was[i])) fn(c);
         }
       });
     },

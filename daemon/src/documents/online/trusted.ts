@@ -1,10 +1,11 @@
-import { type Holds, type Step, writtenBy } from '../../connections/files/steps.ts';
+import { type Holds, type InBook, type Step, writtenBy } from '../../connections/files/steps.ts';
 import { type CellChange, arrangedOf, cellsIn, rowsIn, rowsOf, setsOf } from '../edits.ts';
 import { failed } from '../limits.ts';
 import { parseRef } from '../refs.ts';
 import type { TableRef } from '../types.ts';
 import { holdsOf, idOf } from './holds.ts';
 import { handsOut } from './outward.ts';
+import { type Mover, rowBefore } from './rows.ts';
 import type { Columns, OnlinePlan, Watched } from './steps.ts';
 import type { OnlineAsk } from './work.ts';
 
@@ -20,8 +21,8 @@ type Is<S> = (s: S) => boolean;
 interface Allowed {
   /** By the value: the places where it may come to stand. */
   puts: Map<Holds, Is<Pick<Put, 'sheetId' | 'row' | 'column'>>[]>;
-  /** A formula of the sheet goes on in rows of its own. */
-  hasFormulas: boolean;
+  /** Where a formula may come to stand that nobody has asked for by its text. */
+  mayRead: Is<Put>;
   /** Steps beside those that write a value. */
   others: Is<Exclude<Step, Put>>[];
   /** All of `others` have to come. */
@@ -32,7 +33,7 @@ interface Allowed {
   goes?: { besides: number; on: Is<{ sheetId: number }> };
 }
 const NOTHING = (): Allowed => ({
-  ...{ puts: new Map(), hasFormulas: false, others: [], isWhole: false, mayEmpty: () => false },
+  ...{ puts: new Map(), mayRead: () => false, others: [], isWhole: false, mayEmpty: () => false },
 });
 function allow(a: Allowed, holds: Holds, is: Is<Pick<Put, 'sheetId' | 'row' | 'column'>>): void {
   const all = a.puts.get(holds);
@@ -46,12 +47,33 @@ export interface Asked {
   /** Its sheets have no numbers of their own, so each has the one of its name. */
   isExcel: boolean;
 }
+/** Texts, names of sheets, and the numbers of rows in what a formula reads. */
+const ROWS =
+  /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\p{L}\p{N}_.$])(?:(\$?[A-Z]{1,3}\$?)\d{1,7}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_(.!])/giu;
+const withoutRows = (formula: string): string =>
+  formula.replaceAll(ROWS, (all, column?: string) =>
+    /^["']/.test(all) ? all : column === undefined ? '#:#' : `${column}#`,
+  );
+/**
+ * A formula that is there and reads more rows now. What stood there is what the service is asked about right before the
+ * change goes out, so the planner cannot make it up.
+ */
+function isLonger(put: Put, steps: readonly Step[], rows: InBook['rows']): boolean {
+  const before = steps
+    .slice(0, steps.indexOf(put))
+    .filter((s): s is Mover => s.step === 'insert' || s.step === 'delete');
+  const from = rowBefore(before, put.sheetId, put.row);
+  const row = rows.find((r) => r.sheetId === put.sheetId && r.row === from);
+  const held = row?.holds[put.column - row.left] ?? '';
+  return held.startsWith('f:=') && withoutRows(held) === withoutRows(put.holds);
+}
+
 type OnSheet = (name: string) => Is<{ sheetId: number }>;
 function ofChanges(
   changes: readonly CellChange[],
   on: OnSheet,
   { isSame }: Asked,
-  steps: readonly Step[],
+  { steps, rows }: { steps: readonly Step[]; rows: InBook['rows'] },
 ): Allowed {
   const out = NOTHING();
   const [structure] = changes.filter((c) => c.op === 'structure');
@@ -100,13 +122,14 @@ function ofChanges(
   const top =
     steps.find((s) => s.step === 'insert' || s.step === 'add')?.row ??
     typed.reduce((a, b) => Math.min(a, b), MOST);
+  const isNew: Is<Pick<Put, 'sheetId' | 'row'>> = (s) => isOn(s) && s.row >= top && s.row < top + count;
   for (const row of appended.rows)
-    for (const value of Object.values(row))
-      allow(out, holdsOf(value, 'a cell'), (s) => isOn(s) && s.row >= top && s.row < top + count);
+    for (const value of Object.values(row)) allow(out, holdsOf(value, 'a cell'), isNew);
   out.others = [
     (s) => isOn(s) && (s.step === 'add' ? s.rows.length === count : s.step === 'insert' && s.count === count),
   ];
-  return { ...out, hasFormulas: true };
+  // The formulas of the row above go on, and those that read all of the data read the new rows, too.
+  return { ...out, mayRead: (s) => isNew(s) || isLonger(s, steps, rows) };
 }
 
 function ofBack(watched: readonly Watched[]): Allowed {
@@ -182,7 +205,10 @@ export function checkSteps(
   const names = new Map((book?.sheets ?? []).map((s) => [s.id, s.name.toLowerCase()]));
   if (asked.isExcel && [...names].some(([id, name]) => idOf(name) !== id)) throw other();
   const on: OnSheet = (name) => (s) => names.get(s.sheetId) === name.toLowerCase();
-  const may = ask.do === 'plan' ? ofChanges(ask.changes, on, asked, steps) : ofBack(ask.watched);
+  const may =
+    ask.do === 'plan'
+      ? ofChanges(ask.changes, on, asked, { steps, rows: book?.rows ?? [] })
+      : ofBack(ask.watched);
   const sends = new Set<string>();
   let gone = 0;
   for (const s of steps) {
@@ -200,7 +226,12 @@ export function checkSteps(
       if (holds.startsWith('f:')) for (const by of handsOut(holds.slice(3))) sends.add(by);
       // A cell of a new row that nothing was given for is empty.
       if (holds === '' && (s.step === 'add' || may.mayEmpty(s))) continue;
-      if (!spend(may, holds, s) && !(may.hasFormulas && holds.startsWith('f:='))) throw other();
+      if (spend(may, holds, s)) continue;
+      if (
+        !holds.startsWith('f:=') ||
+        !may.mayRead(s.step === 'put' ? s : { ...s, step: 'put', column: s.left, holds })
+      )
+        throw other();
     }
   }
   if (may.isWhole && may.others.length > 0) throw other();

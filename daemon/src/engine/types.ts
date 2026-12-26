@@ -174,7 +174,8 @@ export interface Frozen {
   readonly textDigest?: string;
 }
 
-export type LookedUp = 'applied' | 'not_applied' | 'unknown';
+/** `in_part`: it was done, and not all of it is there. */
+export type LookedUp = 'applied' | 'in_part' | 'not_applied' | 'unknown';
 
 /** What the engine must know of an operation that has an effect outside. */
 export interface EffectSpec {
@@ -263,7 +264,7 @@ export interface ActionStates {
   confirm(t: Tx, id: string, r: Receipt, gen: Gen): void;
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
-  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void;
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', isPart?: boolean): void;
 }
 
 export interface ActionPurge {
@@ -317,6 +318,8 @@ export interface EngineSignals {
    * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
    */
   takeUp(t: Tx, runId: string): TakenUp;
+  /** The same for a run that is over in any other way, when the owner wants the rest of it done. */
+  goOn(t: Tx, runId: string): TakenUp;
 }
 /**
  * `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result.

@@ -3,6 +3,7 @@ import { DocFault, LIMITS } from '../limits.ts';
 import type { Book, Sheet } from '../xlsx/workbook.ts';
 import type { OnlineSheet } from './google.ts';
 import { idOf } from './holds.ts';
+import { sendsOf } from './outward.ts';
 import { pagesOf } from './spots.ts';
 import { rowsFor, sheetsOf } from './rows.ts';
 import type { OnlinePlan } from './steps.ts';
@@ -51,5 +52,7 @@ export async function inBook(now: Book, plan: OnlinePlan): Promise<OnlinePlan> {
   const pages = await pagesOf(now);
   const rows = rowsFor(pages, plan.steps);
   if (!fitsOneBatch(plan.steps, rows)) throw new NotInPlace('it is about too many places for one batch');
-  return { ...plan, book: { sheets: sheetsOf(pages, plan.steps), rows } };
+  // A formula of a workbook can hand on what it reads by a name or a link, too.
+  const sends = new Set([...plan.sends, ...sendsOf(pages, now.waysOut)]);
+  return { ...plan, sends: [...sends], book: { sheets: sheetsOf(pages, plan.steps), rows } };
 }

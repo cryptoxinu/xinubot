@@ -7,6 +7,7 @@ import { ConnectionError, reasonOf } from '../oauth.ts';
 import { tooBusy } from '../turns.ts';
 import type { Credentials } from '../types.ts';
 import { notSwitchedOn } from './google-sheets.ts';
+import type { RowHolds } from './steps.ts';
 import type { Meaning, Taking } from './types.ts';
 
 const ANSWER_MS = 30_000;
@@ -17,8 +18,13 @@ const ANSWER_BYTES = 1024 * 1024;
 const ERROR_BYTES = 64 * 1024;
 /** After a "later" that says no time. */
 const LATER_MS = 2_000;
-/** No change goes out on a reading that is older. */
-const FRESH_MS = 2_000;
+/**
+ * No change goes out later than this after the question on whose answer it stands. The answer is of any moment since then,
+ * so a slow one is an old one. Many cells take the service longer.
+ */
+const FRESH_MS = 4_000;
+const MS_FOR_A_CELL = 0.5;
+const MOST_FRESH_MS = 15_000;
 
 /** What the service itself answered, or that it did not. Only this says something of the connection (rule 19). */
 export class Met extends ConnectionError {}
@@ -44,12 +50,12 @@ export class Later extends XinuError {
     this.name = 'Later';
   }
 }
-/** The sheet is not what the change was planned on, or nobody has looked at it for too long. Nothing was sent. */
+/** The sheet is not what the change was planned on, or what it is came too late. Nothing was sent. */
 export class Stale extends XinuError {
   constructor() {
     super(
       'conflict',
-      'others change this file again and again right before the change can go out. Nothing was changed; try again a little later',
+      'right before the change could go out the file was another one again and again, or its service took too long to say what it holds. Nothing was changed; try again a little later',
     );
     this.name = 'Stale';
   }
@@ -95,6 +101,15 @@ interface Way {
   isOnce?: true;
   /** The longest answer, where that is not the usual one. */
   maxBytes?: number;
+  /** A change goes out on its answer. */
+  moment?: Moment;
+}
+/** From the last question before a change until that goes out. */
+export interface Moment {
+  readonly ms: number;
+  begins(): void;
+  /** What has to hold right before the change goes out: this one's time is not over, and `mayGo`. */
+  within(mayGo: () => void): () => void;
 }
 interface Sends {
   method: 'POST' | 'PUT' | 'DELETE';
@@ -141,13 +156,21 @@ export class Line {
     if (this.isOver) throw new XinuError('paused', 'what used this account was ended');
   }
 
-  /** For a change that was planned on what has just been read: it goes out at once, or not at all. */
-  fresh(mayGo: () => void): () => void {
+  /** For a change that stands on these rows as they are read right before it: it goes out soon, or not at all. */
+  moment(rows: readonly RowHolds[]): Moment {
     const { clock } = this.#p;
-    const read = clock.elapsed();
-    return () => {
-      if (clock.elapsed() - read > FRESH_MS) throw new Stale();
-      mayGo();
+    const cells = rows.reduce((n, { holds }) => n + holds.length, 0);
+    const ms = Math.min(FRESH_MS + cells * MS_FOR_A_CELL, MOST_FRESH_MS);
+    let asked = clock.elapsed();
+    return {
+      ms,
+      begins: () => {
+        asked = clock.elapsed();
+      },
+      within: (mayGo) => () => {
+        if (clock.elapsed() - asked > ms) throw new Stale();
+        mayGo();
+      },
     };
   }
 
@@ -159,7 +182,11 @@ export class Line {
   }
 
   /** A question that has no address of its own, so it is written into a request. Nothing changes by it. */
-  async asks(url: URL, body: JsonObject, o: { about: About; maxBytes: number }): Promise<JsonObject> {
+  async asks(
+    url: URL,
+    body: JsonObject,
+    o: { about: About; maxBytes: number; moment: Moment },
+  ): Promise<JsonObject> {
     const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body) };
     const said = await this.#ask(url, { ...o, sends });
     const answer = objectIn(said.body);
@@ -222,7 +249,11 @@ export class Line {
     return to;
   }
 
-  async bytes(url: URL, taking: Taking, way: Partial<Pick<Way, 'about' | 'bare'>> = {}): Promise<void> {
+  async bytes(
+    url: URL,
+    taking: Taking,
+    way: Partial<Pick<Way, 'about' | 'bare' | 'moment'>> = {},
+  ): Promise<void> {
     if ((await this.#ask(url, { about: 'file', taking, ...way })).status !== 200) throw unreadable();
   }
 
@@ -246,7 +277,7 @@ export class Line {
   }
 
   async #once(url: URL, way: Way): Promise<Said> {
-    const { bare, taking, sends } = way;
+    const { bare, taking, sends, moment } = way;
     const { http, credentials, signal, asker, turn } = this.#p;
     await turn();
     const token = bare === true ? null : await credentials.token();
@@ -264,6 +295,7 @@ export class Line {
     };
     const line: { stood: boolean } = { stood: false };
     sends?.mayGo?.();
+    moment?.begins();
     try {
       const got = await http.ask({
         ...{ url, signal, asker },
@@ -291,6 +323,7 @@ export class Line {
       // What was stopped here says nothing of the service.
       if (signal.aborted || reasonOf(e) === null) throw e;
       if (e instanceof XinuError && e.code === 'paused') throw e;
+      if (moment !== undefined && e instanceof XinuError && e.code === 'timeout') throw new Stale();
       throw new Met('server_unreachable');
     }
   }
@@ -317,7 +350,8 @@ export class Line {
   }
 }
 
-const timeFor = ({ sends, taking }: Way): number => {
+const timeFor = ({ sends, taking, moment }: Way): number => {
+  if (moment !== undefined) return moment.ms;
   if (taking !== undefined || typeof sends?.body === 'object') return FILE_MS;
   return sends?.mayGo === undefined ? ANSWER_MS : SEND_MS;
 };
