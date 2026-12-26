@@ -25,6 +25,8 @@ export interface FakeMac {
   signedIn: false | 'seen' | 'hidden' | 'unknown';
   /** One of the two passwords for the right to unlock the disk is a wrong one. */
   wrongPassword?: boolean;
+  /** Somebody only pressed Return when the new password was asked for. */
+  emptyPassword?: boolean;
   /** Time Machine does not keep what it is told to leave out. */
   copies?: boolean;
   /** Numbers of users for whom something runs. */
@@ -63,6 +65,7 @@ if (name === 'sharing') {
   save();
 }
 if (name === 'dscl') {
+  if (a[1] === '-authonly') end(mac.emptyPassword && a[3] === '' ? 0 : 1);
   if (a[2] === '/SharePoints') end(0, Object.keys(mac.shares).map((s) => s + '\\n').join(''));
   if (a[2].startsWith('/SharePoints/')) {
     const { path, group } = mac.shares[a[2].slice(13)];
@@ -140,7 +143,7 @@ if (name === 'launchctl') {
   if (a[0] === 'print') {
     if (target === 'system/com.openssh.sshd') end(mac.ssh === 'off' ? 113 : 0);
     // Nobody but root learns this about another user.
-    if (target.startsWith('gui/')) end(!process.env.AS_ROOT || mac.signedIn === 'unknown' ? 125 : mac.signedIn ? 0 : 113);
+    if (target.startsWith('gui/')) end(!process.env.AS_ROOT || mac.signedIn === 'unknown' ? 125 : mac.signedIn ? 0 : 112);
     end(known ? 0 : 113);
   }
   // What came from elsewhere than launchd runs on.
@@ -312,6 +315,14 @@ touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' 
   writeFileSync(at('scripts/home-setup.sh'), script, { mode: 0o755 });
   writeFileSync(at('host.dmg'), '');
   writeFileSync(at('release.json'), '');
+  const shut = () => {
+    const mac = read();
+    for (const place of Object.keys(mac.open)) {
+      rmSync(join(place, '.metadata_never_index'), { force: true });
+      chmodSync(place, 0o555);
+    }
+    write({ ...mac, open: {}, volumes: mac.volumes.map((v) => ({ ...v, locked: true })) });
+  };
   return {
     at,
     image: at('host.dmg'),
@@ -323,14 +334,11 @@ touch '${at('Library/LaunchDaemons')}/org.example.place.'"$(sed -n 's/^uid.//p' 
       fn(mac);
       write(mac);
     },
-    /** The Mac was switched off and on: what was on the volume cannot be seen, nothing is open, and launchd runs the jobs. */
+    /** Nothing is open, and what was on a volume cannot be seen. */
+    shut,
+    /** The Mac was switched off and on: all is shut, and launchd runs the jobs. */
     restart(label: string) {
-      const mac = read();
-      for (const place of Object.keys(mac.open)) {
-        rmSync(join(place, '.metadata_never_index'), { force: true });
-        chmodSync(place, 0o555);
-      }
-      write({ ...mac, open: {}, volumes: mac.volumes.map((v) => ({ ...v, locked: true })) });
+      shut();
       const plist = readFileSync(at('Library/LaunchDaemons', `${label}.plist`), 'utf8');
       return spawnSync(/<array><string>(.*?)<\/string>/.exec(plist)?.[1] ?? '').status;
     },

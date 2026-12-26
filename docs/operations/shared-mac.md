@@ -59,11 +59,12 @@ at once, before you type a password. Then it asks for four, one after the other,
 | | The question | What you type |
 |---|---|---|
 | 1 | `Your own password, the one of <your name>:` | your own |
-| 2 | `User password:` | a **new** one, which you make up for Xinu Bot. Take a long one and keep it in your password manager: at the start of this Mac it opens the whole disk |
-| 3 | `Enter password for <your name> :` | your own once more |
+| 2 | `User password:`, after a warning about FDE that the next question repairs | a **new** one, which you make up for Xinu Bot. Take a long one and keep it in your password manager: at the start of this Mac it opens the whole disk |
+| 3 | `Enter password for <your full name> :` | your own once more |
 | 4 | `Enter password for Xinu Bot :` | the new one once more |
 
-If you mistyped one of them, it says so, and the next run asks for that part again. It makes:
+If you mistyped one of them, it says so, and the next run asks for that part again. If you no longer know the new one, it names
+the line that gives Xinu Bot another. It makes:
 
 1. a standard account, `xinubot`, that can unlock this Mac after a restart. If there is a user with that name already, take
    another one with `--account`;

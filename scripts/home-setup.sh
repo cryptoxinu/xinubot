@@ -330,11 +330,12 @@ running() {
   [ "$answer" -le 1 ] || fail "it is not known which programs run. Nothing more was changed"
   return "$answer"
 }
-# Whether launchd has it. macOS answers 113 when it is not there, and something else when it does not say.
+# Whether launchd has it. macOS answers 113 when a job is not there and 112 when nobody has that session. Anything else is no
+# answer.
 is_there() {
   case $1 in
     0) return 0 ;;
-    113) return 1 ;;
+    112 | 113) return 1 ;;
     *) fail "launchd does not say whether $2 is there (its answer is $1). $unchanged. Run this again, or restart this Mac first" ;;
   esac
 }
@@ -705,7 +706,7 @@ if [ -z "$number" ]; then
   note account "$account"
   note uid "$uid"
   # Group 12 is "everyone". In "staff", where macOS puts new users, it could read what other users leave open to staff.
-  as_root "Make the standard user $account. The question \"User password:\" that comes now wants the NEW password of Xinu Bot, not yours" \
+  as_root "Make the standard user $account. macOS warns that it cannot use FDE, which the next step repairs. Its question \"User password:\" wants the NEW password of Xinu Bot, not yours" \
     "$SYSADMINCTL" -addUser "$account" -fullName "$person" -UID "$uid" -GID 12 -password -
   if [ -z "$dry" ]; then
     same_user
@@ -718,11 +719,15 @@ if [ -z "$dry" ]; then
   ! "$ID" -Gn "$account" | tr ' ' '\n' | grep -qx admin || fail "the user $account is an administrator. Xinu Bot runs in a standard account"
 fi
 # macOS gives this right only for the password of one who has it, together with that of the one who gets it.
+# Its answer is 0 also when it refused, so the right is looked for afterwards.
 if [ -n "$dry" ] || ! has_token "$account"; then
+  # It takes an empty password too, if somebody only pressed Return.
+  [ -n "$dry" ] || ! "$DSCL" . -authonly "$account" "" >/dev/null 2>&1 ||
+    fail "the new password of Xinu Bot is empty, and it would open the whole disk at the start of this Mac. Give it a long one with this line, and run this again: sudo passwd $account"
   step "Let Xinu Bot unlock this disk after a restart. First comes the question for your own password ($me), then the one for the new password of Xinu Bot" \
     "$SYSADMINCTL" -secureTokenOn "$account" -password - -adminUser "$me" -adminPassword -
   [ -n "$dry" ] || has_token "$account" ||
-    fail "Xinu Bot cannot unlock this disk yet, so one of the two passwords was not the right one. Run this again, and it asks for them once more. If you no longer know the one that you made up for Xinu Bot, run this with --remove first"
+    fail "Xinu Bot cannot unlock this disk yet, so one of the two passwords was not the right one. Run this again, and it asks for them once more. If you no longer know the one that you made up for Xinu Bot, give it a new one first: sudo passwd $account"
 fi
 
 # What the bot's account could reach is asked as that account.
@@ -928,6 +933,8 @@ prepare() {
   as_root "Leave it out of the search of the Mac" /usr/bin/touch "$place/.metadata_never_index"
   as_root "Leave it out of Time Machine" "$TMUTIL" addexclusion -v "$place"
   if [ -z "$dry" ]; then
+    # The key was left out when it was made. Where that did not last it is done again.
+    [[ $("$SUDO" "$TMUTIL" isexcluded "$key") == '[Excluded]'* ]] || as_root "Keep the key out of Time Machine" "$TMUTIL" addexclusion "$key"
     out=$("$SUDO" "$TMUTIL" isexcluded "$key" "$place") && [ "$(grep -c '^\[Excluded\]' <<<"$out")" -eq 2 ] ||
       fail "Time Machine would still copy the key or the volume. Give Terminal \"Full Disk Access\" in System Settings, Privacy & Security, and run this again"
   fi

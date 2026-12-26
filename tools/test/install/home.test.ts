@@ -349,12 +349,12 @@ test('home-setup: a volume that is not surely found or not surely ours stops it'
   l.change((m) => (m.listing = box(named, named)));
   stops(l, ['--remove'], /two volumes/);
   // It lies on a disk that is not attached.
+  l.shut();
   l.change((m) => (m.listing = box({ Name: 'Data', APFSVolumeUUID: '0'.repeat(36) })));
   asks(l, /THE KEY OF A VOLUME THAT IS NOT ON THIS MAC NOW/);
   l.change((m) => delete m.listing);
   // Ours is gone, and another one has its name.
   l.change((m) => m.volumes.forEach((v) => (v.uuid = 'F'.repeat(36))));
-  l.change((m) => (m.open = {}));
   asks(l, /THE KEY OF A VOLUME THAT IS NOT ON THIS MAC NOW/);
   l.change((m) => m.volumes.forEach((v) => (v.uuid = ours.uuid)));
   // Made, and cut off before its identity was noted: the key says whether it is ours.
@@ -564,7 +564,7 @@ test(
     const steps = l.steps().split('\n');
     const userAt = steps.findIndex((x) => x.includes('-addUser'));
     assert.match(steps[userAt] ?? '', / -GID 12 -password - *$/);
-    assert.ok(steps.findIndex((x) => x.includes('-secureTokenOn')) > userAt);
+    assert.match(first.text, /Make the standard user [^]*Let Xinu Bot unlock this disk/);
     // A wrong password there: nothing goes on without that right, and the next run asks for those two again.
     assert.deepEqual([first.status, l.mac.volumes, l.mac.users['xinubot']?.token], [1, [], false]);
     assert.match(first.text, /one of the two passwords was not the right one/);
@@ -629,6 +629,7 @@ test(
   mac,
   (t) => {
     const l = made(homeLab(t));
+    l.shut();
     const other = { uuid: 'F'.repeat(36), name: 'XinuBot-xinubot', key: 'k', locked: true, options: [] };
     l.change((m) => Object.assign(m, { volumes: [other], open: {} }));
     asks(l, /THE KEY OF A VOLUME .*\n.*the key of another volume that is not on this Mac now/);
@@ -670,5 +671,15 @@ test('home-setup: it stops where Time Machine would still copy, and in a second 
     window.stdin.end();
     await once(window, 'exit');
   }
+  made(l);
+});
+
+test('home-setup: an empty new password gets no right to unlock the disk', mac, (t) => {
+  const l = homeLab(t, { emptyPassword: true });
+  const r = l.run([l.image]);
+  assert.equal(r.status, 1);
+  assert.match(r.text, /password of Xinu Bot is empty.*sudo passwd xinubot/);
+  assert.deepEqual([l.mac.users['xinubot']?.token, l.mac.volumes], [false, []]);
+  l.change((m) => delete m.emptyPassword);
   made(l);
 });
