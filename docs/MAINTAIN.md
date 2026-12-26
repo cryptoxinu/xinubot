@@ -190,7 +190,7 @@ and stops. Run it again to go on. It builds nothing on your computer.
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
 | Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
-| Begin with a new number, when a build with a tag cannot be saved | `pnpm release anew` |
+| Begin with a new number, when a build with a tag cannot be saved or `main` was faster | `pnpm release anew` |
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.
