@@ -15,11 +15,13 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { watchFaults } from '../../src/engine/fault.ts';
 import { copyTree } from '../../src/tools/files/copy-tree.ts';
 import { keepCopy } from '../../src/tools/files/kept-places.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
+import { until } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { type Full, alone, full, text, textIn } from '../support/full-files.ts';
 import { isFree } from '../support/papers.ts';
@@ -190,6 +192,82 @@ test('copy.rights: a link that comes into the folder meanwhile leads no change o
   }
 });
 
+test('copy.of_the_disk: what macOS writes beside a file on exFAT is no change, and anything else is', async (t) => {
+  const { from, to, put } = place(t);
+  put('a.txt', 'a');
+  put('deep/b.txt', 'b');
+  /** Something comes into the copy as soon as it is there, before it is looked at. */
+  const comes = (then: () => void): AbortSignal => {
+    const { signal } = new AbortController();
+    let isDone = false;
+    Object.defineProperty(signal, 'aborted', {
+      get() {
+        if (!isDone && lstatSync(join(to, 'deep/b.txt'), { throwIfNoEntry: false }) !== undefined) {
+          isDone = true;
+          then();
+        }
+        return false;
+      },
+    });
+    return signal;
+  };
+  const own = (): void => {
+    for (const name of ['._a.txt', '._deep', 'deep/._b.txt']) writeFileSync(join(to, name), sidecar('own'));
+  };
+  await copyTree(from, to, comes(own));
+  assert.equal(readFileSync(join(to, 'deep/b.txt'), 'utf8'), 'b');
+  assert.deepEqual(readdirSync(to).sort(), ['._a.txt', '._deep', 'a.txt', 'deep'], 'it is there, and stays');
+  rmSync(to, { recursive: true });
+
+  const others: Record<string, () => void> = {
+    'one without its other half': () => writeFileSync(join(to, '._c.txt'), sidecar('of nothing')),
+    'a folder with such a name': () => mkdirSync(join(to, '._a.txt')),
+    'a link with such a name': () => symlinkSync('deep', join(to, '._a.txt')),
+    'a file with another name': () => writeFileSync(join(to, 'c.txt'), 'c'),
+  };
+  for (const [name, then] of Object.entries(others)) {
+    await assert.rejects(copyTree(from, to, comes(then)), /changed meanwhile/, name);
+    assert.equal(lstatSync(to, { throwIfNoEntry: false }), undefined, name);
+  }
+  // One that the first has too is of the same kind, or it is another one.
+  put('._a.txt', sidecar('of a.txt'));
+  const swap = (): void => {
+    rmSync(join(to, '._a.txt'));
+    symlinkSync('deep', join(to, '._a.txt'));
+  };
+  await assert.rejects(copyTree(from, to, comes(swap)), /changed meanwhile/);
+});
+
+test('copy.no_name_twice: a copy that goes takes no other with it, however late it goes', async (t) => {
+  const x = await full(t);
+  const kept = join(x.p.f.dir.root, 'kept');
+  x.put('papers/pack/a.txt', 'a');
+  x.put('papers/small.txt', 'the small one');
+  const goes = Promise.withResolvers<undefined>();
+  const leaving: string[] = [];
+  let isFirst = true;
+  t.after(() => watchFaults(null));
+  watchFaults(async (point) => {
+    // The folder changes while it is copied, so it stays where it is and its copy goes.
+    if (point === 'kept_after_row' && isFirst) x.put('papers/pack/a.txt', 'a, and more');
+    if (point === 'kept_after_row') isFirst = false;
+    if (point !== 'kept_before_copy_goes') return;
+    leaving.push(...readdirSync(kept));
+    await goes.promise;
+  });
+  const c = await alone(x, (w) => x.trashAll(w, 'pack', 'small.txt'));
+  isFree(c);
+  assert.match(words(c), /has changed meanwhile/);
+  assert.deepEqual(readdirSync(x.path('')), ['pack']);
+  assert.equal(leaving.length, 1);
+  goes.resolve(undefined);
+  await until('the first copy is gone', () => leaving.every((name) => !readdirSync(kept).includes(name)));
+  assert.equal(readdirSync(kept).length, 1);
+  watchFaults(null);
+  await x.undo();
+  assert.equal(text(x.path('small.txt')), 'the small one');
+});
+
 test('copy.same: what is not the same any more when its copy is made does not go to the Trash', async (t) => {
   /** Between the copy for Undo and the Trash. */
   const meanwhile = async (then: (x: Full) => void): Promise<{ x: Full; c: Called }> => {
@@ -231,8 +309,10 @@ test('copy.behind_a_link: the copy is kept also where the data folder is reached
   put('a.txt', 'a');
   mkdirSync(to);
   symlinkSync(to, `${to} by another way`);
-  await keepCopy(`${to} by another way`, { id: 1, path: from, newDigest: await treeDigest(from) });
-  assert.equal(readFileSync(join(to, '1/from/a.txt'), 'utf8'), 'a');
+  await keepCopy(`${to} by another way`, {
+    ...{ id: 1, createdAt: 2, path: from, newDigest: await treeDigest(from) },
+  });
+  assert.equal(readFileSync(join(to, '1-2/from/a.txt'), 'utf8'), 'a');
 });
 
 test('copy.pipe: a named pipe is refused before anything is copied', async (t) => {

@@ -31,6 +31,7 @@ import {
 } from './kept-words.ts';
 import {
   type MadeFolder,
+  copyName,
   isThere,
   keepCopy,
   makeFolders,
@@ -49,6 +50,7 @@ const POINTS = [
   'kept_after_place',
   'kept_after_restore',
   'kept_before_told',
+  'kept_before_copy_goes',
 ] as const;
 FAULT: defineFaultPoints('L42a', POINTS);
 
@@ -658,11 +660,12 @@ export class KeptFiles {
   #dropCopy(t: Tx, row: Row): void {
     if (row.kind !== 'trash') return;
     t.prepare('UPDATE kept_files SET bytes = 0 WHERE id = ?').run([row.id]);
-    openOf(t).afterCommit.push(() => void this.#removeCopy(String(row.id)));
+    openOf(t).afterCommit.push(() => void this.#removeCopy(copyName(row)));
   }
-  async #removeCopy(id: string): Promise<void> {
+  async #removeCopy(name: string): Promise<void> {
+    FAULT: await faultAt('kept_before_copy_goes');
     try {
-      const folder = join(this.#p.folder, id);
+      const folder = join(this.#p.folder, name);
       if (!isThere(folder)) return;
       await removeTree(folder);
     } catch (e) {
@@ -673,8 +676,8 @@ export class KeptFiles {
   /** Copies that no row stands for any more, as after a purge, a restore or a kill. */
   async #sweepCopies(): Promise<void> {
     if (!isThere(this.#p.folder)) return;
-    const known = new Set(this.#where("kind = 'trash' AND state <> 'undone'").map((r) => String(r.id)));
-    for (const id of readdirSync(this.#p.folder)) if (!known.has(id)) await this.#removeCopy(id);
+    const known = new Set(this.#where("kind = 'trash' AND state <> 'undone'").map(copyName));
+    for (const name of readdirSync(this.#p.folder)) if (!known.has(name)) await this.#removeCopy(name);
   }
 }
 

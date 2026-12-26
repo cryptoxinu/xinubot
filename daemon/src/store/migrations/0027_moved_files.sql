@@ -1,7 +1,8 @@
 -- Undo for whatever a bot does with a file of the owner (R-535): a change, a move, a file that it put there, and what it
 -- moved to the Trash. The table is made anew because a check cannot be changed.
 CREATE TABLE kept_new (
-  id INTEGER PRIMARY KEY,
+  -- No number twice: a row that goes leaves nothing behind that the next one could take for its own.
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id TEXT NOT NULL,
   folder_id TEXT NOT NULL,
   -- change: other bytes stand there. move: it stands at `moved_to` now. made: it came out of a workspace.
@@ -10,7 +11,7 @@ CREATE TABLE kept_new (
   moved_to TEXT,
   -- The file beside it that takes part in the exchange, until it is known what became of it.
   temporary TEXT,
-  -- Null: the bot made the file. What went to the Trash is kept as a copy in `kept/<id>/`.
+  -- Null: the bot made the file. What went to the Trash is kept as a copy in `kept/<id>-<created_at>/`.
   old_blob TEXT,
   -- Of a change the bytes that were written; else the digest of everything that was moved, as `tree.ts` makes it.
   new_digest TEXT NOT NULL,

@@ -57,14 +57,19 @@ export const touchesSame = (a: Row, b: Row): boolean => touch(placesOf(a), place
 export const touchesNow = (later: Row, row: Row): boolean =>
   touch(placesOf(later), row.kind === 'trash' ? [] : [row.movedTo ?? row.path]);
 
-/** Where the copy of something that goes to the Trash lies, by the id of its row. */
-export const copyOf = (kept: string, row: Pick<Row, 'id' | 'path'>): string =>
-  join(kept, String(row.id), basename(row.path));
+/**
+ * The folder of the copy that a row stands for. It never comes twice, for nobody waits until an old one is gone: after a
+ * way back to an earlier database the ids come again, and the time does not.
+ */
+export const copyName = (row: Pick<Row, 'id' | 'createdAt'>): string => `${row.id}-${row.createdAt}`;
+/** Where the copy of something that goes to the Trash lies. */
+export const copyOf = (kept: string, row: Pick<Row, 'id' | 'createdAt' | 'path'>): string =>
+  join(kept, copyName(row), basename(row.path));
 
 /** Before it goes to the Trash. The Trash itself is closed to programs without a right to the whole disk. */
 export async function keepCopy(
   kept: string,
-  row: Pick<Row, 'id' | 'path' | 'newDigest'>,
+  row: Pick<Row, 'id' | 'createdAt' | 'path' | 'newDigest'>,
   stop?: AbortSignal,
 ): Promise<void> {
   const folder = dirname(copyOf(kept, row));

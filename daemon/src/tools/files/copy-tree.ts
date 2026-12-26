@@ -103,6 +103,14 @@ export async function copyTree(from: string, to: string, stop?: AbortSignal): Pr
   }
 }
 
+/**
+ * On a disk that has no place for tags, as exFAT, macOS writes them into a file `._name` beside `name`. The copy then has
+ * one that the first did not have, and that belongs to it.
+ */
+const isOfTheDisk = (path: string, names: ReadonlySet<string>): boolean => {
+  const name = basename(path);
+  return name.startsWith('._') && names.has(join(dirname(path), name.slice(2)));
+};
 const kindOf = (is: Stats): number => is.mode & constants.S_IFMT;
 
 /**
@@ -111,9 +119,12 @@ const kindOf = (is: Stats): number => is.mode & constants.S_IFMT;
  */
 function addWhatIsLeft(all: readonly Entry[], from: string, to: string): void {
   const before = new Map(all.map(({ path, is }) => [path.slice(from.length), is]));
+  const there = entriesOf(to);
+  const names = new Set(there.map(({ path }) => path));
   // What lies in a folder comes first, for the folder can be closed to changes.
-  for (const { path, is: now } of entriesOf(to).toReversed()) {
+  for (const { path, is: now } of there.toReversed()) {
     const is = before.get(path.slice(to.length));
+    if (is === undefined && now.isFile() && isOfTheDisk(path, names)) continue;
     if (is === undefined || kindOf(is) !== kindOf(now))
       throw new XinuError('conflict', `${from} has changed meanwhile. Nothing was moved`);
     if (now.isSymbolicLink()) lutimesSync(path, is.atime, is.mtime);
