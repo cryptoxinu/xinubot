@@ -129,7 +129,8 @@ test('extract.quoted: what stood below, in the ways in which mail programs write
 });
 
 test('extract.limits: a mail that is made to be endless ends', () => {
-  const start = performance.now();
+  // The time that this work itself takes: beside other tests the clock on the wall goes on three times as long.
+  const start = process.cpuUsage();
   for (const html of [
     '<div>'.repeat(200_000),
     `<p>${'x '.repeat(2_000_000)}</p>`,
@@ -145,7 +146,8 @@ test('extract.limits: a mail that is made to be endless ends', () => {
     assert.ok(read(html).text.length <= MOST_LOOKED + 1000);
   const text = `${'a: '.repeat(50_000)}\n${'> '.repeat(50_000)}\n${'On '.repeat(50_000)}wrote:`;
   readBody({ html: null, text, cut: false });
-  assert.ok(performance.now() - start < 20_000, 'it takes far too long');
+  const { user, system } = process.cpuUsage(start);
+  assert.ok((user + system) / 1000 < 20_000, 'it takes far too long');
 });
 
 const mask = masker(new PatternRedactor());

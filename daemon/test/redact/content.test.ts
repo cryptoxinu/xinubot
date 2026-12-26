@@ -95,7 +95,7 @@ const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
-  ...{ unsupported: 'record', full: 'form', holds: 'form' },
+  ...{ unsupported: 'record', full: 'form', holds: 'form', ends: 'number' },
 };
 const OPENING: Record<keyof Opening, Place> = {
   ...{ v: 'number', notes: 'content', words: 'record', entries: 'record', holds: 'form' },

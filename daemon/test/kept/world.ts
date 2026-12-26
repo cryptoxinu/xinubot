@@ -98,6 +98,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'bots',
     'core-tools',
     'documents',
+    'find',
     'pictures',
     'memory',
     'connections',

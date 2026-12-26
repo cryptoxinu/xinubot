@@ -5635,7 +5635,8 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast groups of Bonjour and SSDP, and to nothing else. It has no way to the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
+   the internet.
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -5716,13 +5717,12 @@ when it is used, and the bot reads the maker's page again before it relies on it
 | Bonjour `_hap._tcp` | An accessory of Apple Home, with its kind, its model text and whether it is paired: the hint to share it, or the row "Apple Home only". A bridge among them gets the words of point 6. A host that also announces AirPlay and a Thread border router is a home hub (an Apple TV, a HomePod): named in the count, never a candidate |
 | Bonjour `_meshcop._udp` | A Thread border router is in the house: devices on Thread can be reached |
 | Bonjour `_hue._tcp`, `_shelly._tcp`, `_home-assistant._tcp` | A candidate for that driver |
-| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp`; SSDP announcements and one search for the root device | A candidate of the makers' list, with its route |
+| Bonjour `_wled._tcp`, `_nanoleafapi._tcp`, `_esphomelib._tcp`, `_sonos._tcp`, `_lutron._tcp`, `_miio._udp` | A candidate of the makers' list, with its route |
 | Bonjour `_airplay._tcp`, `_googlecast._tcp` | A speaker or a screen: named in the count, not a candidate |
 
 1. The list of types is a file in the repository. No other type is asked for.
 2. Never: a port scan, a sweep of addresses, a request to an address that did not announce itself, a login with a
-   default password, a write. For a candidate, one read of the description the device documents for that purpose
-   is allowed.
+   default password, a write, a read of a description that lies at the device (R-624).
 3. A name from the network ("Living Room Lamp") is untrusted text: at most 64 characters, shown to him as a
    quotation, and given to a model only as labelled data.
 4. A search is open for 30 seconds when he opens "Add" or says "look for devices", and the list it shows then
@@ -7310,8 +7310,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
    events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
-   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
-   of the value and the shorter one.
+   read in pictures and said of them, the pages about people and matters, the rows of trackers with their history, and the
+   other conversations, for the whole reading of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
@@ -7319,7 +7319,8 @@ time it was taken in time, and the first one, the answer and the fact that memor
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
 6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
-   them alone. The owner is told which of these still have the value, and can take them back.
+   them alone. The owner is told which of these still have the value, and can take them back. The same holds for what an
+   account is connected with, as nothing would be reached without it.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 
@@ -8056,6 +8057,39 @@ link (L94, parts 1 and 2) had to settle:
 *Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
 `daemon.sheet_link` through the whole daemon.
 
+**R-610. Tracking by talking, as it is built.** Building L91c (R-454, R-509, R-510) left these to decide:
+
+1. **The first sentence is one call.** `tracker.define` takes the first `row`, the patterns (`capture`) and the end (`ends`),
+   so the tracker, its row and what reads the next sentence are one change with one line and one Undo. When its key names no
+   thing, a tracker is a log: code gives each entry a mark, a day and a view with the newest first. The run ends with
+   the line that code has told; no second request says it again.
+2. **A pattern is kept only when code has proved it** on the owner's own message: it reads the same row, takes up every
+   word, and fits none of the sentences in `capture/look-alikes.json`. One that fails, or has no right form, is left out
+   without a word, and the row stands all the same. Nothing is learned in a talk that has read something from outside, nor
+   from words that were pasted, quoted or forwarded.
+3. **When two to four trackers fit, code asks one short question,** and the tap writes the row with the day on which it was
+   said. Rule 55 of L91 handed these to a model, which would have asked the same with a request. More than four, or a word
+   left over, goes to the model.
+4. **A picture is read on the owner's own Mac, not in each app.** L48b reads the text there with the system's reader, masks
+   what is secret before anything is stored, and calls no service. A second reader in the shared packages would need a
+   second check for secrets, and an update of both apps for each repair; so `PictureText` is not built. What a picture hides, or what
+   was hard to read, goes the way of every picture. A receipt needs one total in one currency, one day of the last year and
+   its shop in the first lines; a meter one figure beside the unit of one tracker, near to what it has shown so far. A receipt is
+   the owner's word that they paid: the line of the bank joins it as it joins what they said, and one for a payment that is
+   there already makes no second row. The text stays `untrusted`; that the owner sent the picture is what makes it a row.
+5. **The order gains 31, for messages with pictures.** A handler says at its registration whether it is asked about these
+   messages. One that says nothing is never given one, so a caption is not answered as if there were no picture.
+6. **"No, 6" changes a number, an amount, a day or a choice** of the newest entry in that talk, for ten minutes, and only when
+   it can mean one field. What was paid stays paid.
+7. **The weekly lines are worked out when the card of Sunday morning is written,** not by a job before it, so that they hold what
+   was said until then. Sums are only for units that add up, such as kilometres; a weight is compared by its average. The
+   trackers of money have figures of their own.
+8. **The end asks for one tracker a day and gives each reason once.** After "Keep", a silence has to last at least as long as the
+   one before. An entry answers the question by itself. A tracker that is put away takes no sentence until the owner names
+   it: "start tracking runs" or a row that they ask for brings it back.
+
+*Tests:* `capture.*` in `daemon/test/capture/`, and `daemon.capture` through the whole daemon.
+
 **R-614. A device on Thread counts as home, behind a router that the home itself has.** Adds to R-462 (3). A Thread device
 has no address in the prefixes of the home: a border router (an Apple TV, a HomePod, a Nest hub) announces a private
 network of its own and passes on what is sent there. Without a rule for it no Thread device could be reached.
@@ -8412,6 +8446,32 @@ registry: status, install, sign-in, each to its end), `runtime.stranger` (a devi
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
 
+**R-613. What a bot learns, and what it brings in, is kept only by the owner's yes to exactly that.** (L27b)
+
+1. **A proposal is a task on a card.** The owner reads what the bot would do, not a file. Everything that would be in
+   force stands on the card or on its sheet. A text that does not fit is cut with a mark that says so, and the whole of it
+   can be opened from the card. A script that is too long to be shown whole cannot be proposed.
+2. **A tap keeps words, a signature keeps a script.** The signature is for the bytes that were shown. Each script has a
+   row of its own with its digest, so that two proposals do not undo each other, and a skill that is taken back to an
+   older state runs only bytes that were signed once.
+3. **After something from outside** a proposal says so on the card, takes no script and asks for no tool. Work that is
+   cited as its reason brings along what it had read. It must be of this bot and this space.
+4. **What the owner taught is the owner's.** No bot writes `task.json` or a file of a site, nor touches a skill that has
+   one. It may propose a skill of its own beside it. What ships and what came from elsewhere is not changed either.
+5. **A proposal is for what was there when it was made.** When a file of the skill changes, it ends, and the bot can ask
+   again. To put a skill away takes no signature: it takes something from the bot and gives it nothing.
+6. **A package comes by its digest.** The daemon asks the list of the source for what a command would bring, before the
+   owner is asked. This tells the source a name, and nothing else: a name has a fixed form, the hosts stand in our code,
+   and no address that a command, a list or a package names is ever opened. After the yes only the files with these
+   digests are fetched. One that differs, and nothing runs. No job has a way to a source, before or after.
+7. **What nobody asked for is not run.** The scripts that a package wants started at its install are not, and the bot
+   is told which they are. A package that would have to be built is refused.
+8. **A week.** Of two versions that will do, the one that has been out for seven days is taken. One that was named and is
+   younger is asked about, also with full access, and the card names it.
+
+*Tests:* `proposal.*`, `proposal-*`, `daemon.proposals`, `daemon.proposals_killed`, `packages.*`, `installs.*`,
+`text-origin.*`.
+
 **R-599. What a view reads from a source, and what a query can say.** Completes R-411.
 
 1. **A closed list, and one more name: `file`.** Its rows are those of one table of a file that the bot can open with the
@@ -8650,3 +8710,21 @@ Tests: `HealthTests` of `HelperCore` (L08).
 4. It does not help against a disk that says "stored" when it is not, nor against its loss. That is what the backup is for.
 
 Tests: `store.pragmas` (L03).
+
+**R-624. The house speaks by datagram alone, and says from 80 devices on that they are many.** Changes R-462 (3) and R-465.
+Spike E25 showed that nothing in the house needs TCP but one read: that of the description which a thing found by SSDP
+keeps on a web server of its own.
+
+1. **That read is gone.** A device is named by what it announces and by what it says over its own protocol once it is
+   added. No description is fetched, whatever a thing offers. The dialer has no stream any more, so the sandbox of
+   `xinu-house` gives no TCP in either direction, and a fault in the dialer opens none.
+2. **The search of SSDP is gone with it.** Its answer held the address of that description and nothing that names a
+   thing, so it would ask the whole home for something that nobody reads.
+3. **What is lost.** A thing that answers SSDP and announces nothing by Bonjour is not listed any more. It could not be
+   added before either. The owner can still say that he has it (R-467).
+4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
+   whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
+   after a restart they can take longer to answer." Nothing is refused.
+
+*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
