@@ -186,8 +186,7 @@ export function lessonsFrom(
   now: string | null = null,
 ): Lessons {
   // Everybody who gets this one got that one too.
-  const isTheirs: IsTheirs = (c) =>
-    handles.length > 0 && handles.every((h) => isAmong(c.handles, h));
+  const isTheirs: IsTheirs = (c) => handles.length > 0 && handles.every((h) => isAmong(c.handles, h));
   const usable = corrections.filter((c) => isTheirs(c) || !c.tainted);
   const theirs = usable.filter(isTheirs);
   const ordered = [...theirs, ...usable.filter((c) => !isTheirs(c))];

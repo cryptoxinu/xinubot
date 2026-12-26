@@ -16,6 +16,8 @@ public protocol MacFacts: Sendable {
   func freeDiskBytes() -> Int
   /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
   func freeOutsideBytes() -> Int?
+  /// The volume that the setup made for the data, and how it is. Nil when it made none.
+  func volume() -> DataVolume.State?
   /// Nil when the Mac did not say.
   func memory() -> HostMemory?
 }
@@ -86,6 +88,8 @@ public struct ThisMac: MacFacts {
     else { return nil }
     return start.free
   }
+
+  public func volume() -> DataVolume.State? { DataVolume()?.state() }
 
   private static func facts(of path: String) -> statfs? {
     var facts = statfs()

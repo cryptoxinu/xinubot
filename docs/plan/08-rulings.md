@@ -8280,22 +8280,29 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
    are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
-4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when that
-   folder exists. Only root can write above it: root never works by a path that the account could turn elsewhere. While the
-   volume is closed an empty folder of root stands there, and the bot cannot start beside it. The second volume has the same key
+4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when
+   `XinuHome/<account>` exists. Only root can write above it: root never works by a path that the account could turn elsewhere.
+   While the volume is closed an empty folder of root stands there, and the bot cannot start beside it. Xinu Host says whether
+   it is `open`, `locked`, `missing` or `wrong` (`07-contracts.md`, section 12). The second volume has the same key
    and the same job, and opens in `.../mac`. A guest lies there and nowhere else on such a Mac: without that folder it is not
    set up yet, and **while the folder is there and its volume is closed no guest starts or is made**. The daemon runs in both cases.
 5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
-   of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
+   of the account. What is doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone. A volume that
+   is not on this Mac any more is named with what its secret is worth, and the rest goes after the owner's yes. Timetables and mail
+   of the account belong to its name and lie outside of its home folder; they go too, so the next account of that name gets none.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
+   **The setup looks at all that can stop it before the first password**, and tells all of it at once. Then it says which passwords
+   come and in which order. macOS gives an account the right to unlock the disk only for the password of somebody who has it, so
+   the setup makes the account first and asks for that right in a step of its own.
 7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
    account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
    closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
    `spike-results/E14.md`, for later.
 
-Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
+Tests: `home-setup*` (L08, on a Mac that is thrown away); `data-volume` for the four answers (L08, with real volumes);
+`own_mac.volume` for the last two sentences of point 4 (L60a).
 
 After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other
 work. Health and `docs/operations` say so.

@@ -36,8 +36,14 @@ export class FakeStage {
     if (s === undefined) throw new StageRefusal('not_found');
     return s;
   }
+  /** What was given out and waits to be kept gives nothing more, and it stays. */
+  #waiting(id: string): Stage {
+    const s = this.#of(id);
+    if (s.isToKeep) throw new StageRefusal('not_found');
+    return s;
+  }
   put({ stageId, field, value }: P['cred.stage_put']): { ok: true } {
-    const s = this.#of(stageId);
+    const s = this.#waiting(stageId);
     const size = Buffer.byteLength(value);
     if (s.token !== null || !s.fields.includes(field) || size === 0 || size > 1024) {
       this.stages.delete(stageId);
@@ -53,7 +59,7 @@ export class FakeStage {
     return { token: s.token };
   }
   release({ stageId, authority }: P['cred.release_for_fill']): HelperResults['cred.release_for_fill'] {
-    const s = this.#of(stageId);
+    const s = this.#waiting(stageId);
     this.stages.delete(stageId);
     const body = parseSignedBody(authority.body, ['site_fill']);
     const fits =
@@ -61,8 +67,7 @@ export class FakeStage {
       body.account === s.account &&
       body.address === s.address &&
       body.attempt === s.attempt;
-    const isDue =
-      s.from === 'code' ? (this.#given.get(s.attempt) ?? 3) < 3 : s.token === body.token && !s.isToKeep;
+    const isDue = s.from === 'code' ? (this.#given.get(s.attempt) ?? 3) < 3 : s.token === body.token;
     if (!fits || !isDue) throw new StageRefusal('approval_mismatch');
     this.#given.set(s.attempt, s.from === 'code' ? (this.#given.get(s.attempt) ?? 0) + 1 : 0);
     if (body.keep && s.from !== 'code') this.stages.set(stageId, { ...s, isToKeep: true });
