@@ -275,7 +275,8 @@
         "reply_window",
         "out_of_scope",
         "no_right",
-        "copy_only"
+        "copy_only",
+        "switched_off"
       ]
     },
     "ThreadFork": {

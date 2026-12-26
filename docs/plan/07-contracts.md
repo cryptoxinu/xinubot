@@ -1008,7 +1008,8 @@ interface PackageFetcher {
 // connectors/
 type AccountKind = string;   // one of the values of accounts.kind, section 2
 type CanSend = 'ok' | 'host_locked' | 'permission_missing' | 'unsupported' | 'reply_window' | 'out_of_scope'
-  | 'no_right' | 'copy_only';                            // copy_only: the card shows "Copy text"
+  | 'no_right' | 'copy_only'                             // copy_only: the card shows "Copy text"
+  | 'switched_off';                                      // the owner has not signed that this account sends (R-627)
 interface Connector {
   kind: string;  connect(account: Account): Promise<void>;
   poll(account: Account, cursor: string | null): Promise<{ items: NewItem[]; cursor: string }>;
@@ -1094,6 +1095,7 @@ interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: L
 registerTriggerSource(name: SourceName, source: TriggerSource): void;
 interface TriggerSource { everyMinutes(w: Watch): number | null;            // null: only at nextAt and after sourceChanged
   check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
+  mustBeAllowed?(r: Reader, w: Watch): void;                                // throws while the owner has not signed that it starts work
   describe?(r: Reader, trigger: Trigger): string;                           // of a registered one: when it starts something
   nextAt?(w: Watch, state: Json): number | null;
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
@@ -1716,6 +1718,7 @@ calls it.
 | L60a | helper namespace | `vm` | `precheck(space)`: what Xinu Host knows for the checks; `start(space, attempt, size, proxy)`; `stop(attempt, force)`; `pause(attempt)`: the way out and the input are closed and the guest stands still when it answers, then it shuts down; `status`. Carried out by `xinu-vm`, one process for each guest, inside the signed bundle. `start` and `stop` answer at once; how far it is says `status`. No operation creates a guest, goes back to a copy or deletes one: those are pages of Xinu Host, after local authentication |
 | L60a | helper namespace | `vm`, for a guest that is always ready | `rest(attempt)`: relay closed, processors halted, and it stays; `wake(attempt, proxy)`: processors on, the clock set from the host, then the relay with the new credential. `status` gains `resting` and `inside` (`level`, `swapBytes`, `diskFreeBytes`) (R-586) |
 | L60a | settings | `mac:<space>:enabled`; `mac:<space>:always_ready`; `mac:licence_confirmed` | Policy items of the kind `thing_setting`. `always_ready`: `false`, or `{ memoryMb, quietHour }`. The third holds the date and the sentence of Apple's terms that was shown |
+| L20b | settings | `mail:<account id>:sends`; `mail:<account id>:starts_work` | Policy items of the kind `thing_setting`: `true`, or not there. Without the first no mail leaves from that account, without the second no new mail in it starts work (R-627, point 7). The id is that of the mail account, and not of the connection it is a part of |
 | L60b | lease | `kind = vm`, `resource = vm:<space>` | The kind is in the baseline; the resource names the space |
 | L60a | data folder | `vm/<space>/` | The disk, the start files and the copies of a bot's Mac; `content`; in no backup set. It replaces the row `vm/`. Where the data opens in `/Library/Application Support/XinuHome/<account>/data`, `vm/` lies in the folder `mac` beside it, on a volume of its own (R-561, points 3 and 4): no such folder means "not set up yet", and one that is closed starts and makes nothing |
 | L60b | helper namespace | `vm`, more | `copy`, for `before_run`. The calls a source needs, one for one: `subscribe`, `want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note` |
