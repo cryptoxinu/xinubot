@@ -10,6 +10,8 @@ const MACS = ['macos-26', 'xcode-27'];
 /** The end of the condition of a job on a Mac that a pull request starts, and what has to start its workflow. */
 const NO_DRAFT = 'github.event.pull_request.draft != true';
 const READY_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
+/** The checks that the rules of `main` ask for, by name. */
+const REQUIRED = ['ci', 'mac'];
 /**
  * What may start a workflow. Any other event, a comment, an issue or `pull_request_target` among them, runs with the
  * rights and the cache of `main` when somebody from outside wants it.
@@ -140,20 +142,25 @@ function labelsOf(job: Map_): string[] {
 }
 
 /**
- * What is wrong with the Mac jobs that a pull request starts. A draft takes no Mac. GitHub counts a skipped check as
- * passed, so one job waits for all others, runs in any case, and says for a draft that nothing was tried.
+ * What is wrong with the jobs that a pull request starts and that wait until it is ready. A draft takes no Mac. GitHub
+ * counts a skipped check as passed, so one job waits for all others and runs in any case. For a draft it has another
+ * name than a check that `main` requires: that one is then missing, and nothing can be merged.
  */
 function draftFaults(on: Map_, jobs: Map_): string[] {
   const macs = Object.keys(jobs).filter((id) => labelsOf(map(jobs[id])).some((l) => MACS.includes(l)));
-  if (!('pull_request' in on) || macs.length === 0) return [];
+  const waits = Object.values(jobs).some((job) => text(map(job)['if']).includes(NO_DRAFT));
+  if (!('pull_request' in on) || (macs.length === 0 && !waits)) return [];
   const faults = macs.filter((id) => {
     const condition = text(map(jobs[id])['if']);
     return !condition.endsWith(NO_DRAFT) || /\|\||\b(always|failure|cancelled)\s*\(/.test(condition);
   });
   const types = list(map(on['pull_request'])['types']);
   if (!READY_TYPES.every((t) => types.includes(t))) faults.push('the types of pull_request');
+  const nameOfDraft = (job: unknown): string =>
+    /github\.event\.pull_request\.draft == true && '([^']+)'/.exec(text(map(job)['name']))?.[1] ?? 'ci';
   const isEnd = ([id, job]: [string, unknown]): boolean =>
     map(job)['if'] === 'always()' &&
+    !REQUIRED.includes(nameOfDraft(job)) &&
     Object.keys(jobs).every((other) => other === id || list(map(job)['needs']).includes(other)) &&
     list(map(job)['steps']).some((s) =>
       text(map(map(s)['env'])['DRAFT']).includes('github.event.pull_request.draft == true'),

@@ -102,6 +102,7 @@ test('stalls: the step of the phone is as red as its tests, and keeps what was f
     // The watcher is looked at above. Here it has found something already.
     const { home, env } = stage(t, {
       xcodebuild: `echo "a line of the tests"; sleep 1; exit ${String(end)}`,
+      xcrun: 'echo {}',
       node: 'case "$1" in *stalls.ts) mkdir -p "$3/1"; echo "$2" > "$3/1/when.txt"; exec sleep 60;; *) echo -only-testing:A;; esac',
     });
     const output = join(home, 'output');

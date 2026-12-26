@@ -396,6 +396,8 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
     ['    if: always()\n', ''],
     ['phone, shared, pictures, ', 'phone, pictures, '],
     ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
+    ["'draft, mac not tried'", "'mac'"],
+    ["github.event.pull_request.draft == true && 'draft, mac not tried' || ", ''],
   ];
   for (const [from, to] of changes) {
     assert.ok(MAC.includes(from), from);
@@ -481,18 +483,20 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
   assert.equal(green('true', 'false', all('success')), true, 'tried');
   assert.equal(green('false', 'false', all('skipped')), true, 'nothing that a Mac could tell');
-  assert.equal(green('false', 'true', all('skipped')), true, 'the same in a draft');
-  assert.equal(green('true', 'true', all('skipped')), false, 'a draft that was not tried');
-  assert.equal(green('true', 'true', all('success')), false, 'a draft is never the proof');
+  // Under a name that proves nothing, which `workflows.suite` holds: the check `mac` is missing then.
+  assert.equal(green('true', 'true', all('skipped')), true, 'a draft that was not tried');
+  assert.equal(green('false', 'true', all('skipped')), true, 'one with nothing that a Mac could tell');
   assert.equal(green('', 'true', 'failure skipped'), false, 'nobody knows what changed');
+  assert.equal(green('true', 'false', all('skipped')), false, 'one that is ready and was not tried');
   for (const end of ['skipped', 'failure', 'cancelled'])
     assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
 });
 
 test('workflows.draft: a draft repeats no long run on Linux, and is not green without it', () => {
-  const { on, jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')) as {
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const { on, jobs } = parsed(ci) as {
     on: { pull_request: { types: string[] } };
-    jobs: Record<string, { if?: string; needs?: string[]; steps: { run?: string }[] }>;
+    jobs: Record<string, { name?: string; if?: string; needs?: string[]; steps: { run?: string }[] }>;
   };
   assert.ok(['synchronize', 'ready_for_review'].every((type) => on.pull_request.types.includes(type)));
   for (const long of ['static', 'test']) {
@@ -500,11 +504,114 @@ test('workflows.draft: a draft repeats no long run on Linux, and is not green wi
     assert.ok(jobs['ci']?.needs?.includes(long));
   }
   const run = jobs['ci']?.steps[0]?.run ?? '';
-  const green = (RESULTS: string): boolean =>
-    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ RESULTS }) }).status === 0;
-  assert.equal(green('success success success'), true);
-  assert.equal(green('skipped skipped success'), false);
+  const green = (DRAFT: string, RESULTS: string): boolean =>
+    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ DRAFT, RESULTS }) }).status === 0;
+  assert.equal(green('false', 'success success success'), true);
+  for (const end of ['skipped', 'failure', 'cancelled'])
+    assert.equal(green('false', `${end} success success`), false, `ready, and ${end}`);
+  assert.equal(green('true', 'skipped skipped success'), true, 'a draft with nothing red');
+  for (const end of ['failure', 'cancelled'])
+    assert.equal(green('true', `skipped skipped ${end}`), false, `a draft, and ${end}`);
+
+  // What is green for a draft is not the check that `main` requires: a check that is missing lets nothing be merged.
+  assert.equal(
+    jobs['ci']?.name,
+    "${{ github.event.pull_request.draft == true && 'draft, ci not tried' || 'ci' }}",
+  );
+  assert.equal(jobs['ci'].if, 'always()');
+  const changes: [string, string][] = [
+    ["'draft, ci not tried'", "'ci'"],
+    ["    name: ${{ github.event.pull_request.draft == true && 'draft, ci not tried' || 'ci' }}\n", ''],
+    ['needs: [static, test, ', 'needs: [test, '],
+  ];
+  for (const [from, to] of changes) {
+    assert.ok(ci.includes(from), from);
+    assert.deepEqual(rulesOf('ci.yml', ci.replace(from, to)), ['mac-for-a-draft'], `${from} -> ${to}`);
+  }
 });
+
+test(
+  'workflows.lane: its run is green for GitHub in any case, and a red check on Linux still keeps the Macs away',
+  { skip: NO_LANE_FILE },
+  () => {
+    interface Job {
+      'runs-on': string;
+      needs?: string[];
+      if?: string;
+      outputs?: Record<string, string>;
+      'continue-on-error'?: boolean;
+      steps: {
+        id?: string;
+        if?: string;
+        run?: string;
+        env?: Record<string, string>;
+        'continue-on-error'?: boolean;
+      }[];
+    }
+    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows/lane.yml'), 'utf8')) as {
+      jobs: Record<string, Job> & Record<'static' | 'test' | 'linux', Job>;
+    };
+    for (const [name, job] of Object.entries(jobs)) {
+      assert.equal(job['continue-on-error'], true, name);
+      // A step that may fail would leave its job green, and the job is what tells.
+      assert.ok(
+        job.steps.every((s) => s['continue-on-error'] === undefined),
+        name,
+      );
+      if (job['runs-on'] === 'ubuntu-24.04') continue;
+      assert.deepEqual(job.needs, ['changes', 'linux'], name);
+      assert.equal(
+        job.if,
+        `needs.linux.outputs.passed == 'yes' && needs.changes.outputs.${name} == 'true'`,
+        name,
+      );
+    }
+
+    const said = (script: string, env: Record<string, string>): { status: number | null; output: string } => {
+      const r = spawnSync('bash', ['-eo', 'pipefail', '-c', `(\n${script}\n) | cat`], {
+        env: cleanEnv({ GITHUB_OUTPUT: '/dev/stdout', ...env }),
+        encoding: 'utf8',
+      });
+      return { status: r.status, output: r.stdout };
+    };
+    // The last step says it, so GitHub comes to it only when all others have passed.
+    const last = (job: Job): string => {
+      const step = job.steps.at(-1);
+      assert.deepEqual([step?.id, step?.if], ['passed', undefined]);
+      return step?.run ?? '';
+    };
+    assert.deepEqual(jobs.static.outputs, { passed: '${{ steps.passed.outputs.passed }}' });
+    assert.equal(said(last(jobs.static), {}).output, 'passed=yes\n');
+    const eight = Array.from({ length: 8 }, (_, i) => `part_${String(i + 1)}`);
+    assert.deepEqual(
+      jobs.test.outputs,
+      Object.fromEntries(eight.map((n) => [n, `\${{ steps.passed.outputs.${n} }}`])),
+    );
+    assert.equal(said(last(jobs.test), { PART: '3/8' }).output, 'part_3=3/8\n');
+
+    assert.deepEqual(jobs.linux.needs, ['changes', 'static', 'test']);
+    assert.deepEqual(jobs.linux.outputs, { passed: '${{ steps.count.outputs.passed }}' });
+    const [count] = jobs.linux.steps;
+    assert.equal(count?.id, 'count');
+    assert.deepEqual(count.env, {
+      STATIC: '${{ needs.static.outputs.passed }}',
+      TESTS: eight.map((n) => `\${{ needs.test.outputs.${n} }}`).join(' '),
+    });
+    const passed = (STATIC: string, parts: readonly string[]): boolean => {
+      const TESTS = eight.map((_, i) => parts[i] ?? '').join(' ');
+      const { status, output } = said(count.run ?? '', { STATIC, TESTS });
+      assert.equal(output.includes('passed=yes'), status === 0, output);
+      return status === 0;
+    };
+    for (const of of [4, 8]) {
+      const parts = Array.from({ length: of }, (_, i) => `${String(i + 1)}/${String(of)}`);
+      assert.equal(passed('yes', parts), true, `all ${String(of)}`);
+      assert.equal(passed('', parts), false, 'static is red');
+      parts.forEach((part, i) => assert.equal(passed('yes', parts.with(i, '')), false, `${part} is red`));
+    }
+    assert.equal(passed('yes', []), false, 'no part at all');
+  },
+);
 
 test('workflows.draft: every part of the phone is counted, also when the job looks green without it', () => {
   interface Step {
@@ -531,10 +638,15 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
   // What a part says at its end, with an `xcodebuild` that passes and one that fails. Node gives it a socket as stdout,
   // which cannot be opened by its name; the pipe to `cat` can.
   const tests = phone.steps.find((s) => s.id === 'tests')?.run ?? '';
-  const said = (PART: string, status: number): string =>
+  const said = (PART: string, status: number, ran = 0): string =>
     spawnSync(
       'bash',
-      ['-e', '-c', `node() { :; }\nxcodebuild() { return ${String(status)}; }\n(\n${tests}) | cat`],
+      [
+        '-e',
+        '-c',
+        `node() { [ $# -lt 3 ] || case "$1" in *phone-tests.ts) return ${String(ran)};; esac; }\nxcrun() { :; }\n` +
+          `xcodebuild() { return ${String(status)}; }\n(\n${tests}) | cat`,
+      ],
       {
         env: cleanEnv({ PART, GITHUB_OUTPUT: '/dev/stdout' }),
         encoding: 'utf8',
@@ -543,6 +655,7 @@ test('workflows.draft: every part of the phone is counted, also when the job loo
   parts.forEach((part, i) => {
     assert.equal(said(part, 0), `part_${String(i + 1)}=${part}\n`);
     assert.equal(said(part, 65), '', 'tests that failed');
+    assert.equal(said(part, 0, 1), '', 'a class in which no test passed');
   });
 
   const green = (PHONE: string): boolean => {
@@ -798,7 +911,11 @@ test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them
   // Each branch has a line of its own, and a push ends no run of another.
   assert.equal(concurrency['group'], 'mac-${{ github.ref }}');
   // GitHub takes a check by its name, on whatever branch the same commit had it.
-  assert.equal(jobs['mac']?.name, "${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' || 'mac' }}");
+  assert.equal(
+    jobs['mac']?.name,
+    "${{ startsWith(github.ref, 'refs/heads/suite/') && 'suite' " +
+      "|| github.event.pull_request.draft == true && 'draft, mac not tried' || 'mac' }}",
+  );
 
   // The push before it is no base: after a red suite, a push that changes a text alone would be green without a trial.
   const compare = jobs['changes']?.steps.find((s) => s.id === 'compare');
