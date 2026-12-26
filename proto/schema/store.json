@@ -424,6 +424,14 @@
       },
       "primaryKey": ["id"]
     },
+    "run_accounts": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id", "account_id"]
+    },
     "leases": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

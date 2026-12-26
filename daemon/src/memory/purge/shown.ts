@@ -3,7 +3,7 @@ import { Files } from '../../gateway/files.ts';
 import { Visibility } from '../../gateway/private.ts';
 import { type Store, cardRecord, eventRow } from '../../store/index.ts';
 import type { Reader } from '../types.ts';
-import { blobRef } from './files.ts';
+import { blobRef, pathsByRef, runOfPath } from './files.ts';
 import type { Digest } from './rows.ts';
 
 type Ref = Parameters<Visibility['shows']>[0];
@@ -49,11 +49,29 @@ const HOLDS: Readonly<Record<string, string>> = {
   'aud:': 'SELECT body FROM audit_log WHERE n = CAST(substr(?, 5) AS INTEGER)',
 };
 
+interface Asks {
+  store: Store;
+  root: string;
+  deviceId: string;
+  now: number;
+  digest: Digest;
+}
+/**
+ * Whether a device may be told what stands at a path below the data folder. A log or a copy that does not say whose it is
+ * can be of any talk, so it is told to nobody that something is kept from.
+ */
+export function pathShownTo(r: Reader, o: Pick<Asks, 'deviceId'>): (path: string) => boolean {
+  const seen = new Visibility(r, o.deviceId);
+  return (path) => {
+    if (seen.all) return true;
+    const run = runOfPath(path);
+    const thread = run === null ? null : seen.threadOf('runId', run);
+    return thread !== null && seen.thread(thread);
+  };
+}
+
 /** Whether a device may be told of an item of a purge: of nothing that `Visibility` keeps from it. */
-export function shownTo(
-  r: Reader,
-  o: { store: Store; deviceId: string; now: number; digest: Digest },
-): (ref: string) => boolean {
+export function shownTo(r: Reader, o: Asks): (ref: string) => boolean {
   const seen = new Visibility(r, o.deviceId);
   const files = new Files({ store: o.store, r, deviceId: o.deviceId, now: o.now });
   let hiddenFiles: Set<string> | null = null;
@@ -68,6 +86,8 @@ export function shownTo(
     );
     return hiddenFiles.has(ref);
   };
+  const isPathShown = pathShownTo(r, o);
+  let paths: ReadonlyMap<string, string> | null = null;
   return (ref) => {
     const start = /^[a-z]+[_:]/.exec(ref)?.[0] ?? '';
     if (start === 'crd_') {
@@ -82,6 +102,11 @@ export function shownTo(
     if (start === 'title:') return seen.thread(ref.slice(start.length));
     if (start === 'state:') return seen.stateKey(ref.slice(start.length));
     if (start === 'blob:') return !isHiddenFile(ref);
+    if (start === 'file:') {
+      paths ??= pathsByRef(o.root, o.digest);
+      const path = paths.get(ref);
+      return path !== undefined && isPathShown(path);
+    }
     const name = NAMED[start];
     if (name !== undefined) return seen.shows(name, ref);
     const holds = HOLDS[start];
