@@ -7,7 +7,7 @@ import { ANSWERS, type ErrandDay, errandDay, says } from './support/day.ts';
 import { SITE } from './support/forms.ts';
 
 const skip = { skip: noChrome };
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
 const posts = (d: ErrandDay): string[] => d.web.asked.filter((a) => a.method === 'POST').map((a) => a.path);
 const signsFor = async (d: ErrandDay, thread: string, path: string): Promise<void> => {
   assert.equal(await d.ask(thread, `Apply at ${SITE}${path} for me`), 'needs_owner', d.story());
@@ -46,11 +46,19 @@ test('term.binding: nothing goes out when the time of the signature is over', sk
     bot.ask(),
     bot.fill(),
     bot.press('submit', 'Submit application', (x) => {
-      x.setClock(25 * HOUR);
+      x.setClock(6 * MINUTE);
     }),
     says('It did not go out.'),
   ]);
-  await signsFor(d, await d.thread(), '/apply');
+  await d.ask(await d.thread(), `Apply at ${SITE}/apply for me`);
+  await d.fills(ANSWERS, true);
+  const { rev, limit } = d.card().record ?? assert.fail('no sheet');
+  const until = Date.now() + 5 * MINUTE;
+  await d.answers({ kind: 'edit', rev, values: [], limit: { ...limit, until } });
+  assert.equal(d.card().record?.limit.until, until);
+  const run = d.run();
+  await d.signs();
+  assert.equal(await d.ends(run), 'succeeded', d.story());
   assert.deepEqual(posts(d), [], d.story());
   assert.deepEqual(d.releases(), ['fill done'], d.story());
 });
@@ -155,10 +163,10 @@ test(
     const { sha256: blob } = body as { sha256: string };
     const file = { type: 'attachment', blob, name: 'deck.pdf', mediaType: 'application/pdf' };
     const text = { type: 'text', text: `Apply at ${SITE}/deck for me`, inputKind: 'typed' };
-    const sent = await d.phone.change('POST', `/threads/${thread}/messages`, {
+    const sent = (await d.phone.change('POST', `/threads/${thread}/messages`, {
       blocks: [text, { ...file, size: words.length, inputKind: 'attached' }],
-    });
-    const run = String(sent['runId']);
+    })) as { runId: string };
+    const run = sent.runId;
     assert.equal(await d.settled(run), 'needs_owner', d.story());
     await d.fills({ 'Full name': { text: 'Robin Lark' }, Deck: { file: blob } }, true);
     assert.deepEqual(d.card().record?.lines.at(-1)?.source, {

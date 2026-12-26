@@ -55,17 +55,20 @@ test(
         bot.press('submit', 'Submit application'),
         says('That is how it stands.'),
       ];
-      return [...turns('Apply for the job'), ...turns('Hand in the papers'), ...turns('Once more')];
+      return [...turns('Apply for the job'), ...turns('Hand in the papers')];
     });
     const thread = await d.thread();
-    const asks = async (again?: true): Promise<void> => {
+    const asks = async (): Promise<void> => {
       assert.equal(await d.ask(thread, `Apply at ${SITE}/apply for me`), 'needs_owner', d.story());
-      await d.fills(ANSWERS, true, again);
+      await d.fills(ANSWERS, true);
+    };
+    const signs = async (): Promise<void> => {
       const run = d.run();
       await d.signs();
       assert.equal(await d.ends(run), 'succeeded', d.story());
     };
     await asks();
+    await signs();
     const first = d.errand();
     assert.equal(first['state'], 'accepted', d.story());
     assert.deepEqual(d.card().earlier, []);
@@ -80,12 +83,18 @@ test(
     assert.equal(d.rows('SELECT 1 FROM errand_lines').length, 0);
 
     await asks();
-    assert.equal(d.web.hits('/apply/sent'), 1, d.story());
     assert.deepEqual(
       d.card().earlier.map((e) => [e.errandId, e.state]),
       [[first['id'], 'accepted']],
     );
-    await asks(true);
+    assert.deepEqual(
+      [d.card().gaps, d.card().offer],
+      [[], undefined],
+      'without the tick nothing can be signed',
+    );
+    assert.equal(d.web.hits('/apply/sent'), 1, d.story());
+    await d.fills({}, true, true);
+    await signs();
     assert.equal(d.web.hits('/apply/sent'), 2, d.story());
     assert.equal(d.errand()['state'], 'accepted', d.story());
   },

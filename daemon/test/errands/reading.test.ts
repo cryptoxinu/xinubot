@@ -7,6 +7,7 @@ import type { Reader } from '../../src/engine/rows.ts';
 import { appKeyOf, canonicalAddress, formKeyOf } from '../../src/errands/app-key.ts';
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
+import { mapOf } from '../../src/errands/map.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { outcomeOf } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
@@ -111,6 +112,40 @@ test('controls.class: "Continue" is a step only where the page says that more fo
   // A date, a share and two counts at once say nothing of the form.
   for (const text of ['Open until 1/3', '2 of 3 people like it', 'Step 1 of 3 and then step 2 of 3'])
     assert.equal(stepSaid(text), null, text);
+});
+
+test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page says that they are a step of the form', () => {
+  const wants = (text: string, field: object = {}): string | undefined =>
+    mapOf(
+      {
+        ...{ snapshotId: 's', url: 'https://www.example.com/a', origin: 'https://www.example.com', text },
+        ...{ sendsTo: [], documents: [], scripts: [], count: 1, signIn: 'form', controls: [button('Next')] },
+        fields: [
+          {
+            ...{
+              ref: 'e1',
+              key: 'mail',
+              frameOrigin: 'https://www.example.com',
+              label: 'Email',
+              tag: 'input',
+            },
+            ...{ inputType: 'email', required: true, visible: true, value: '' },
+            ...field,
+          },
+        ],
+        payment: { fields: 0, frames: 0, amounts: 0, chargeWords: [], freeWords: [], unreadable: 0 },
+      } as unknown as FormFacts,
+      { formKey: 'k', page: 1, known: {} },
+    ).wants;
+  assert.equal(wants('Welcome back'), 'sign_in');
+  assert.equal(wants('Step 1 of 2'), 'sign_in');
+  assert.equal(wants('Step 2 of 3'), undefined);
+  assert.equal(wants('Step 1 of 3'), undefined);
+  assert.equal(
+    wants('Step 2 of 3', { inputType: 'password' }),
+    'sign_in',
+    'a password is never one of the form',
+  );
 });
 
 const pageAfter = (text: string, more: { facts?: object; map?: object } = {}) => ({

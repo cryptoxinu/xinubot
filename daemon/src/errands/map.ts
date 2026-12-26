@@ -2,7 +2,7 @@ import type { ErrandFieldKind } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
-import { classOf, obligationOf } from './controls.ts';
+import { type About, classOf, obligationOf } from './controls.ts';
 import type { Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_FIELDS, MOST_PAGES } from './types.ts';
 import { isOptInLabel, isTermsLabel, stepIn, stepSaid, wantsAccount } from './words.ts';
@@ -132,7 +132,7 @@ export function mapOf(
       ...{ ref: c.ref, label: cut(c.name, 500) },
       ...classOf(c, { obligation, step, known: o.known }),
     }));
-  const wants = wantsOf(facts, fields);
+  const wants = wantsOf(facts, fields, step);
   return {
     page,
     ...(step === null ? {} : { pagesKnown: step.of }),
@@ -148,11 +148,16 @@ export function mapOf(
   };
 }
 
-function wantsOf(facts: FormFacts, fields: readonly Field[]): PageMap['wants'] {
+/**
+ * What the site wants of the owner before the form goes on. One field for a mail address and "Next" look like the first half
+ * of a sign-in. Where the page says that it is a later step, or one of three or more, they are a page of the form.
+ */
+function wantsOf(facts: FormFacts, fields: readonly Field[], step: About['step']): PageMap['wants'] {
   if (fields.some((f) => f.kind === 'code')) return 'code';
   const secrets = fields.filter((f) => f.kind === 'password').length;
   if (secrets > 0) return secrets > 1 || wantsAccount(facts.text) ? 'account' : 'sign_in';
-  return facts.signIn === 'form' ? 'sign_in' : undefined;
+  const isOfForm = step !== null && (step.at > 1 || step.of > 2);
+  return facts.signIn === 'form' && !isOfForm ? 'sign_in' : undefined;
 }
 
 const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Omit<T, K> =>
