@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
 import { once } from 'node:events';
-import { type AddressInfo, createServer } from 'node:net';
+import { type AddressInfo, type Socket, createServer } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { FIRST_OWN, LAST_OWN, TRY_MS, ownLine } from '../../src/web/egress/own-line.ts';
 import { blockedPorts } from '../support/blocked-ports.ts';
@@ -28,13 +28,15 @@ async function nobody(): Promise<number> {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
-const codeOf = async (work: Promise<unknown>): Promise<unknown> => {
-  const e = await work.then(
-    () => null,
-    (e: unknown) => e as NodeJS.ErrnoException,
+/** The code of the failure and what failed. A connection that stands is closed, so that it does not keep the test. */
+const failure = (line: Promise<Socket>): Promise<(string | undefined)[]> =>
+  line.then(
+    (s) => {
+      s.destroy();
+      return ['it stands'];
+    },
+    (e: unknown) => [(e as NodeJS.ErrnoException).code, (e as NodeJS.ErrnoException).syscall],
   );
-  return e === null ? null : [e.code, e.syscall];
-};
 
 test('line.own_numbers: each connection has a number of its own choice, so none hangs where those of the system do', async (t) => {
   const blocked = blockedPorts(t, (n) => n === null || n < FIRST_OWN || n > LAST_OWN);
@@ -66,7 +68,7 @@ test('line.another_number: a try that hangs ends after a second, and the next ha
 test('line.gives_up: after four tries it says what the system says of a connection that never came about', async (t) => {
   const { hung } = blockedPorts(t, () => true);
   const [n, clock] = [numbers(), new FakeClock()];
-  const end = codeOf(ownLine('127.0.0.1', 80, free(), { clock, number: n.number }));
+  const end = failure(ownLine('127.0.0.1', 80, free(), { clock, number: n.number }));
   await clock.advance(4 * TRY_MS);
   assert.deepEqual(await end, ['ETIMEDOUT', 'connect']);
   assert.deepEqual([new Set(n.given).size, clock.waiting], [4, 0]);
@@ -85,10 +87,7 @@ test('line.nobody_there: a refusal ends it at once, and it never comes up with i
   const port = await nobody();
   const blocked = blockedPorts(t);
   const n = numbers(port);
-  assert.equal(
-    ((await codeOf(ownLine('127.0.0.1', port, free(), { number: n.number }))) as string[])[0],
-    'ECONNREFUSED',
-  );
+  assert.equal((await failure(ownLine('127.0.0.1', port, free(), { number: n.number })))[0], 'ECONNREFUSED');
   assert.deepEqual([blocked.asked, blocked.asked.includes(port)], [n.given.slice(1), false]);
 });
 
@@ -99,7 +98,7 @@ test('line.localhost: the name stands for both addresses of this computer', asyn
   const s = await ownLine('localhost', (server.address() as AddressInfo).port, free());
   assert.equal(s.remoteAddress, '::1');
   s.destroy();
-  assert.equal(((await codeOf(ownLine('localhost', await nobody(), free()))) as string[])[0], 'ECONNREFUSED');
+  assert.equal((await failure(ownLine('localhost', await nobody(), free())))[0], 'ECONNREFUSED');
 });
 
 test('line.stopped: a stop ends a try, and a connection that stands', async (t: TestContext) => {
