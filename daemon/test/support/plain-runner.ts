@@ -32,6 +32,7 @@ export const plainRunner: SandboxRunner = {
       closeSync(file);
     }
   },
+  serve: () => Promise.reject(new Error('no program that stays is started here')),
   isAlive: () => false,
   leave: () => undefined,
 };
