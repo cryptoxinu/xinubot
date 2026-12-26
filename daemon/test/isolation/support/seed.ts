@@ -21,6 +21,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   drafts: { state: 'discarded' },
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
+  // One that is still due would be started, or be missed, as soon as the scheduler looks.
+  occurrences: { state: 'done' },
   policy_items: { state: 'pending', kind: 'text_rule' },
   rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
