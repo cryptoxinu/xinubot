@@ -122,11 +122,20 @@ export class Repository {
   /** Where somebody can have committed: on the branch, and where HEAD stands when it was moved from there. */
   heads(): string[] {
     const head = this.#read('HEAD').trim();
-    const ref = /^ref: (refs\/heads\/.+)$/.exec(head)?.[1];
-    // No name of git's has two dots in a row or a character of control, and one with them could lead out of the folder.
-    const isName = ref !== undefined && !/\.\.|\p{Cc}/u.test(ref);
-    const at = isName ? this.#commitOf(ref) : OID.test(head) ? head : null;
+    const ref = this.#branchOfHead();
+    const at = ref !== null ? this.#commitOf(ref) : OID.test(head) ? head : null;
     return [...new Set([this.branch(), at])].filter((x) => x !== null);
+  }
+  #branchOfHead(): string | null {
+    const ref = /^ref: (refs\/heads\/.+)$/.exec(this.#read('HEAD').trim())?.[1];
+    // No name of git's has two dots in a row or a character of control, and one with them could lead out of the folder.
+    return ref === undefined || /\.\.|\p{Cc}/u.test(ref) ? null : ref;
+  }
+
+  /** Whether HEAD names a new branch of the owner, on which nothing is committed yet. */
+  #isBeforeFirst(): boolean {
+    const ref = this.#branchOfHead();
+    return ref !== null && ref !== BRANCH && this.#commitOf(ref) === null;
   }
 
   /** Whether HEAD names another branch, or a remote was added by hand. */
@@ -205,18 +214,22 @@ export class Repository {
    * Moves the branch, and the index with it, so that `git status` shows what the owner changed and nothing else.
    * The index is made anew each time. A commit that somebody made by hand is kept first, and so is a text that is
    * staged, and none is made between the two, because git waits for the same locks. While git holds one the branch
-   * stays where it is, and the next look moves it.
+   * stays where it is, and the next look moves it. While the owner has a new branch and nothing
+   * committed on it, HEAD and the index stay for that first commit, and only our branch moves.
    */
   moveTo(commit: string, tree: string, isOurs: (commit: string) => boolean): void {
     const branch = this.#lock(BRANCH, commit);
     // Only who puts HEAD back has to keep others from committing where it stands.
-    const isElsewhere = this.changedByHand().head;
+    const isNew = this.#isBeforeFirst();
+    const isElsewhere = !isNew && this.changedByHand().head;
     const head = isElsewhere && branch !== null ? this.#lock('HEAD', `ref: ${BRANCH}`) : null;
     try {
       if (branch === null || (isElsewhere && head === null)) return;
       this.keepHeads((at) => at === commit || isOurs(at));
-      this.#keepStaged(commit, tree);
-      putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
+      if (!isNew) {
+        this.#keepStaged(commit, tree);
+        putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
+      }
       FAULT: fault('home_locked');
       head?.put();
       branch.put();
