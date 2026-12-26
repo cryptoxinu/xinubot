@@ -62,7 +62,7 @@ export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
   return {
     mark: () => host.mark(),
     onMark: (fn) => host.onMark(fn),
-    start: () => host.start(),
+    start: (mark) => host.start(mark),
     stop: () => host.stop(),
   };
 }
@@ -101,12 +101,12 @@ function alwaysHome(host: HostSide, h: Host, house: () => House | null): HostSid
     ...host,
     async mark() {
       const m = await host.mark();
-      if (m !== null) confirm(m.mark);
+      if (m !== null && m !== 'unknown') confirm(m.mark);
       return m;
     },
     onMark: (fn) =>
       host.onMark((m) => {
-        if (m !== null) confirm(m.mark);
+        if (m !== null && m !== 'unknown') confirm(m.mark);
         fn(m);
       }),
   };

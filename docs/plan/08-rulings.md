@@ -5647,8 +5647,10 @@ the same signed bundle and sealed manifest as the daemon.
    and no question.
 3. It is the only program of ours that opens a socket to a private address. Its one dialer, `LocalDialer`, connects
    to addresses inside the prefixes of the confirmed home network (R-464), to link-local addresses of that
-   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. It has no way to
-   the internet.
+   interface, and to the multicast group of Bonjour, by datagram alone (R-624), and to nothing else. That is what the
+   dialer does, which is code of the program itself. The sandbox around it holds less: it refuses TCP, every name of a
+   server and every program of this Mac, but no rule of it can name the addresses of a home. A program that somebody has
+   taken over could send datagrams to any address, the internet included (`04-security.md`, section 6).
    `xinud` goes on dialling no private address (SEC-074 stands): a maker's cloud is reached by `xinud` through
    L16's `GuardedDialer`, never by this process.
 4. It holds sessions, subscriptions and the keys of drivers, which it gets from the helper's Keychain by name
@@ -6154,6 +6156,7 @@ nothing pretends.
 | Nothing paired, things found | "I can hear 6 things at home." Under it only what they say of themselves: "5 things that speak Matter", "in other home apps; they do not say what they are", and "A bridge in Apple Home, '[model]'", "I cannot see what is behind it." Then the way for each app: "Alexa app: Devices, the thing, Other Assistants and Apps, Add Another" and "Apple Home: the thing's settings, Turn On Pairing Mode" |
 | A bridge was added | "[Bridge] handed over 7 things. What it does not pass on stays in its own app." |
 | Local Network was refused at the host | "The server Mac is not allowed to look at your home network. Allow it under Privacy, Local Network, on that Mac." |
+| Nobody can say yet whether the host is at home, as while its Keychain is locked | "I cannot tell yet whether the server is at home." It is tried again by itself |
 | The host is not at home, nothing paired | "The server Mac is not at your home, so it cannot see your devices by itself." |
 | The host is not at home, things paired | Above the rooms, once: "The server is not at home." with what still answers ("Radiators still answer."); on each local tile: "Out of reach" |
 | The mark changed | "The server has been on another network since [day]. Is this your new home?" with "Yes" and "No, just away" |
@@ -8919,8 +8922,25 @@ keeps on a web server of its own.
 4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
    whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
    after a restart they can take longer to answer." Nothing is refused.
+5. **Of a conversation nothing is kept over a restart.** (CHANGES 1216) What Matter agrees on with a device for the next time
+   was 735 bytes for each in the one item of the Keychain, which takes 65,536: the 82nd device did not fit. It stays in memory
+   now, and what an older build left there goes at the first start. So a device makes one whole handshake after a start.
+   Measured with one to three devices and worked out from there: before, 64,677 bytes for 80 devices and 152,997 for 200; now
+   5,814 and 5,874.
+6. **They come back a few at a time.** Four begin at once, over all kinds of network. What was told last to do something comes
+   first (noted to the hour, whoever told it), then the others, and at the end the sensors that sleep. One that has not
+   answered after 3 seconds goes on trying, and the next one has its turn. A tap, a reading, a removal and an adding wait
+   for nobody.
+   In the test house, 40 devices that each answer after 100 ms, on GitHub's Linux: all are back 3.1 s after a start (1.8 s when
+   all came at once), and a tap directly after it is done in 0.4 s (0.6 s). With 8 of them silent the other 32 are back after
+   8.5 s (1.5 s). That is the price: a silent one keeps its turn for 3 seconds.
+7. **A sensor that sleeps through a start is waited for.** It is `sleeping` for twice its hour and not "no answer". What it
+   told before is old all the same (R-537): a window, a door or an alarm reads as it was then, `lost`, until it has spoken.
+8. **What does not fit is refused before anything is lost.** While fewer than 4 KB are left, an adding ends before the
+   device hears of it: "I have no room left for the keys of one more device. Nothing was added. Remove a device first that
+   you no longer use." A value over the limit is never sent to the Keychain, so what lies there stays.
 
-*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+*Tests:* `house.files`, `house.turns`, `house.restart`, `house.certain` and `house.matter.conformance` (points 5 to 8), `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
 
 **R-626. How Xinu Host serves the house.** Changes R-462 (1), (5) and (7) and R-464 (2), and for the Mac the text of R-359 (2).
@@ -8948,9 +8968,29 @@ connection opened; of a flood of names no more than the limit are held), `house.
 6. **What waits.** The sandbox profile and the reading of the real network come after the sitting at the server. Until
    then Xinu Host knows no network and refuses to start the program, so the house of a release stays off.
 
+7. **A start is for one home.** (CHANGES 1205) `house.start` carries the mark of the home that the owner confirmed. Xinu
+   Host compares it with the network it stands in directly before the launch, and again before each line `home`. In any
+   other network it starts nothing and answers `conflict`. When the network becomes another one while the program runs,
+   the program hears `null` first and Xinu Host ends it, without waiting for `xinud`. While nobody can say which network it
+   is, the program stays and reaches nothing.
+8. **What is looked at last.** The one before has up to 8 seconds to end. So the Stop of the owner, the signature, the
+   folder and the mark are looked at once more after that. A house program that an earlier Xinu Host left behind is ended
+   first, and when it lives on nothing is started. The word is said only when the process that listens at the socket is the
+   daemon which this Xinu Host runs, as the kernel names it.
+9. **The folder.** Only the data folder is followed through a link. `house` in it has to be a real folder of this account;
+   Xinu Host makes it when it is not there. The program may do in it what it likes, and can neither remove the folder nor
+   put another thing in its place.
+10. **"Not known" is not "away".** While the key of the marks cannot be read, Xinu Host says `unknown`, and tries again every
+   5 seconds, since opening the Keychain changes nothing about the network. The owner reads that it is not known yet.
+11. **Two versions.** `xinud` and Xinu Host come in one app, so this lasts for the moment of an update. The mark is required:
+   a start without it is `invalid_argument` at a new Xinu Host, and one with it is that at an old one. Both start nothing.
+   A daemon that answers `daemon.network_moved` with `unsupported` or `invalid_argument` is not told the same again.
+12. **A search begins with the owner.** No run that nobody asked for opens one, so the question of macOS never comes up
+   while nobody is there: `house.find` in such a run is `policy_blocked`.
+
 *Tests:* `house.host` (start, fall, another network and stop with nothing lost; the word; a start that is given up; nothing
-started before the house is on; the text and the Bonjour types), `house.ways_out`, and in `DaemonHost` `house.keeper` and
-`house.mark`.
+started before the house is on; the text and the Bonjour types), `house.keeper` (an answer of an older start counts for
+nothing), `house.ways_out`, and in `DaemonHost` `house.keeper`, `house.start`, `house.home`, `house.sandbox` and `house.mark`.
 
 **R-628. What the house may reach, and who says so.** On top of R-614, R-624 and R-626.
 
@@ -8982,7 +9022,7 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
 8. **How a network is known again, when the router does not say who it is.** Changes R-464 (2). The first of these that is
    there makes the mark: the hardware address of the router, as a neighbour or as the system noted it; its own link-local
    address of IPv6; the networks of fd00::/8 that the home made for itself, with the address of the router. An address that
-   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP). With none of them the mark is a number by
+   many homes share counts as none (`fe80::1`, `fd00::`, the addresses of VRRP, HSRP and GLBP). With none of them the mark is a number by
    chance for this one connection: it ends when the interface was down, after sleep, with another router, subnet or address
    of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
    another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
@@ -8994,6 +9034,21 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
    - It goes into no backup.
    - When the home gets a lasting mark, by one of the first three ways, the passing one goes.
    - The app tells the owner in plain words that they will be asked again after the connection breaks, and why.
+10. **Routers and this Mac are refused.** (CHANGES 1205) The dialer refuses each address of `waysOut`, and every address when
+   the list is not known. It refuses every address of this Mac on whatever interface, which the line `home` names in `own`.
+   *One exception.* A router can be a Matter device itself: some that are sold today are one, or hold others as a bridge. So a
+   router is reached at UDP port 5540, the port of Matter, and only while it is the address of a device of the owner or of
+   the one that is being added by its code. A stranger who announces that address wins nothing by it: what goes there is
+   the beginning of a session, which only the device with that key or code can answer. A border router of Thread needs no
+   exception, since what passes it is addressed to the device behind it.
+11. **Too many networks.** The line `home` holds 16 prefixes and 16 routes. They are taken in the order of their text, so
+   the same ones stay out each time, and Xinu Host writes into its log how many, and none by name.
+12. **Both kinds of address are heard.** The program listens in the groups of IPv4 and IPv6 where the home has both. When
+   macOS refuses it, the search says so in the words of R-488 and not that there is nothing.
+13. **What cannot be read is not nothing.** Pairings that cannot be read, or not be started with, stay where they are with
+   their key. An adding that comes to nothing takes nothing away that was there before. The key goes when the owner removes
+   the last device. After a restore on the same Mac the key and `house/` both stay, so no device has to be added again;
+   on another Mac there is neither.
 
 *Tests:* `house.proof` (each way, on invented data), `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
 `DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`

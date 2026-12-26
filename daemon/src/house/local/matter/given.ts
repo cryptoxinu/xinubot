@@ -1,6 +1,6 @@
-import { BlockList } from 'node:net';
 import { type Environment, ServerAddress } from '@matter/general';
 import { type CommissionableDevice, PeerSet, ScannerSet } from '@matter/protocol';
+import { Addresses, readAddress } from '../address.ts';
 
 /** The number of a device that the owner's code holds: all of it, or of eleven digits the first four bits. */
 export type Numbered = { longDiscriminator: number } | { shortDiscriminator: number };
@@ -22,16 +22,16 @@ interface Open {
 }
 
 const isWaiting = (d: CommissionableDevice): boolean => d.CM === 1 || d.CM === 2;
-/** One address can be written in many ways, and the two that are held against each other come from two places. */
-function isSame(a: string, b: string): boolean {
-  const list = new BlockList();
-  list.addAddress(a, 'ipv6');
-  return list.check(b, 'ipv6');
-}
-const isPlain6 = (ip: string): boolean => ip.includes(':') && !ip.includes('%');
+/**
+ * One address can be written in many ways, and the two that are held against each other come from two places. Two that mean
+ * something on their interface alone are the same on the same one.
+ */
+const isSame = (a: string, b: string): boolean =>
+  new Addresses([a]).has(b) && readAddress(a)?.zone === readAddress(b)?.zone;
 
 /**
- * Which addresses behind a router of the home the Matter driver may write to (R-614): those of the devices that are ours,
+ * Which addresses the Matter driver may write to behind a router of the home (R-614), and which of the routers, where one
+ * is a device itself (R-626, point 3): those of the devices that are ours,
  * and while the owner adds one, those that a waiting device with the number of his code has announced.
  */
 export class Given {
@@ -44,8 +44,7 @@ export class Given {
   }
 
   has = (address: string, port: number): boolean =>
-    isPlain6(address) &&
-    (this.#isOurs(address) || [...this.#open].some((o) => this.#mayTry(o, address, port)));
+    this.#isOurs(address) || [...this.#open].some((o) => this.#mayTry(o, address, port));
 
   adding(numbered: Numbered): Adding {
     const open: Open = { numbered, tried: new Set(), went: false, refused: false };
@@ -65,7 +64,7 @@ export class Given {
     for (const { service, descriptor } of this.#env?.maybeGet(PeerSet) ?? []) {
       const { operationalAddress: last } = descriptor;
       const all = [...service.addresses, ...(last === undefined ? [] : [last])];
-      if (all.some(({ ip }) => isPlain6(ip) && isSame(ip, address))) return true;
+      if (all.some(({ ip }) => isSame(ip, address))) return true;
     }
     return false;
   }
@@ -83,11 +82,6 @@ export class Given {
       .flatMap((s) => s.getDiscoveredCommissionableDevices(numbered))
       .filter(isWaiting)
       .flatMap((d) => d.addresses)
-      .some(
-        (a) =>
-          ServerAddress.isIp(a) &&
-          a.port === port &&
-          (a.ip === address || (isPlain6(a.ip) && isPlain6(address) && isSame(a.ip, address))),
-      );
+      .some((a) => ServerAddress.isIp(a) && a.port === port && (a.ip === address || isSame(a.ip, address)));
   }
 }

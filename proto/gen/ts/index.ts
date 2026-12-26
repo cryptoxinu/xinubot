@@ -5962,14 +5962,16 @@ export interface NetworkMark {
   since: number;
 }
 
-/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+/** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  unknown?: boolean;
 }
 
-/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one. */
 export interface HouseStartParams {
   word: Base64Url32;
+  mark: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */

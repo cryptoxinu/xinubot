@@ -92,11 +92,11 @@ struct Assembly {
     // not start.
     let housePlan: LaunchPlan? = nil
     let reader: any NetworkReading = housePlan == nil ? NoNetwork() : SystemNetwork()
+    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
     let house = HouseKeeper(
       .init(
         plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
-        clock: clock, home: { reader.facts()?.home }, log: { log.write($0) }))
-    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
+        clock: clock, network: { network.now() }, log: { log.write($0) }))
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
     let handlers: [String: any NamespaceHandling] = [
@@ -128,7 +128,7 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault), network: { await network.mark() }))
+        signer: EnclaveHostSigner(vault: outside.vault), network: { network.seen() }))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,

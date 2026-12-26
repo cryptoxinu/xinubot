@@ -8,7 +8,11 @@ interface Known {
   /** By what the driver calls a device: a node, or a child of a bridge. */
   devices: Record<string, DeviceId>;
   parts: Record<string, PartId>;
+  /** When it was last told to do something, to the hour. */
+  used?: number;
 }
+/** Nobody needs it closer to know who comes first after a start, and each writing goes to the disk. */
+const USED_MS = 3_600_000;
 
 /**
  * The ids of links, devices and parts, by what their driver calls them. A driver's own word for a thing never leaves
@@ -17,6 +21,7 @@ interface Known {
 export class Things {
   readonly #file: KeptFile;
   readonly #newId: ReturnType<typeof idMaker>;
+  readonly #clock: Clock;
   /** How the file was found at the start. */
   readonly found: Found;
   #known: Record<string, Known>;
@@ -24,6 +29,7 @@ export class Things {
   constructor(o: { dir: string; clock: Clock }) {
     this.#file = new KeptFile(o.dir, 'things.json');
     this.#newId = idMaker(o.clock);
+    this.#clock = o.clock;
     const { value, found } = this.#file.read(knownIn);
     this.#known = value ?? {};
     this.found = found;
@@ -64,8 +70,17 @@ export class Things {
     const known = this.#known[owner];
     return known !== undefined && (known.link === id || Object.values<string>(known.devices).includes(id));
   }
+  isOurs = (id: string): boolean => Object.keys(this.#known).some((owner) => this.holds(owner, id));
   /** A bridge is a link by itself. */
   isBridge = (owner: string): boolean => this.#known[owner]?.link !== undefined;
+  used(owner: string): void {
+    const known = this.#known[owner];
+    const now = this.#clock.now();
+    if (known === undefined || Math.abs(now - (known.used ?? 0)) < USED_MS) return;
+    known.used = now;
+    this.#save();
+  }
+  usedAt = (owner: string): number => this.#known[owner]?.used ?? 0;
   /** A thing that is removed and added again is a new one. */
   forget(owner: string): void {
     if (this.#known[owner] === undefined) return;

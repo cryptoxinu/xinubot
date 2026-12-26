@@ -17,7 +17,8 @@ import Testing
   private func path(_ url: URL) -> String { url.path(percentEncoded: false) }
 
   private func inside(_ program: String, _ arguments: [String]) async throws -> CommandResult {
-    let profile = HouseSandbox.profile(program: program, script: program, house: path(house))
+    let profile = try HouseSandbox.profile(
+      program: program, script: program, data: scratch.url)
     let plan = LaunchPlan(house: [program], profile: profile, data: scratch.url)
     return try #require(await SystemCommands().run(plan.program, plan.arguments + arguments))
   }
@@ -42,6 +43,56 @@ import Testing
     #expect(
       try await tries("/usr/bin/touch", [path(scratch.url.appending(path: "x"))]) == [false, true])
     #expect(try await tries("/bin/sh", ["-c", "/usr/bin/true"]) == [false, true])
+  }
+
+  /// A link in its place would open another folder to the next one that starts.
+  @Test func theFolderItselfStaysWhereItIs() async throws {
+    let (folder, away) = (path(house), path(house.appending(path: "away")))
+    #expect(try await inside("/bin/rmdir", [folder]).status != 0)
+    #expect(try await inside("/bin/mv", [folder, folder + ".old"]).status != 0)
+    #expect(try await inside("/bin/mv", [folder, away]).status != 0)
+    #expect(try await inside("/bin/ln", ["-s", "/", folder + ".new"]).status != 0)
+    #expect(FileManager.default.fileExists(atPath: folder))
+    // What lies in it may go and come.
+    #expect(try await inside("/bin/mkdir", [away]).status == 0)
+    #expect(try await inside("/bin/rmdir", [away]).status == 0)
+    #expect(try await outside("/bin/rmdir", [folder]).status == 0, "the control")
+    // Gone, it is not made from inside.
+    let plan = LaunchPlan(house: ["/bin/mkdir"], profile: try profile(), data: scratch.url)
+    try FileManager.default.removeItem(at: house)
+    let made = await SystemCommands().run(plan.program, plan.arguments + [folder])
+    #expect(try #require(made).status != 0)
+    #expect(!FileManager.default.fileExists(atPath: folder))
+  }
+  private func profile() throws -> String {
+    try HouseSandbox.profile(program: "/bin/mkdir", script: "/bin/mkdir", data: scratch.url)
+  }
+
+  @Test func onlyARealFolderOfThisAccountIsOpened() throws {
+    let manager = FileManager.default
+    try manager.removeItem(at: house)
+    // Made when it is not there, for this account alone.
+    #expect(try profile().contains("/house\""))
+    let mode = try manager.attributesOfItem(atPath: path(house))[.posixPermissions] as? Int
+    #expect(mode == 0o700)
+    try manager.removeItem(at: house)
+    let elsewhere = scratch.url.appending(path: "elsewhere")
+    try manager.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+    try manager.createSymbolicLink(at: house, withDestinationURL: elsewhere)
+    #expect(throws: HelperFailure.self) { try profile() }
+    try manager.removeItem(at: house)
+    try scratch.write("house", "a file")
+    #expect(throws: HelperFailure.self) { try profile() }
+    // The data folder may be reached through a link.
+    try manager.removeItem(at: house)
+    let way = scratch.url.appending(path: "way")
+    try manager.createSymbolicLink(at: way, withDestinationURL: elsewhere)
+    let open = try HouseSandbox.folder(in: way)
+    #expect(open.hasSuffix("/elsewhere/house"))
+    // And never made itself.
+    #expect(throws: HelperFailure.self) {
+      try HouseSandbox.folder(in: scratch.url.appending(path: "gone"))
+    }
   }
 
   @Test func noFileOfItsFolderBecomesAProgram() async throws {
