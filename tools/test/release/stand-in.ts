@@ -12,6 +12,7 @@ import { type Repo, scratchRepo } from '../helpers.ts';
 const READ = [
   '.github/workflows/release-mac.yml',
   '.github/workflows/testflight.yml',
+  'daemon/src/access/manifests',
   'proto/src/wire.ts',
   'recipes',
 ];
