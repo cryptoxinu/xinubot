@@ -84432,7 +84432,7 @@ return errors === 0;
 
 const checkConnectionView = validate2113;
 const schema692 = {"type":"object","additionalProperties":false,"required":["id","service","space","label","rev","words","paused","deadlines","bots","can"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"service":{"type":"string"},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"words":{"type":"string","enum":["working","needs_you","paused","not_finished","removing"]},"reason":{"type":"string"},"leadsTo":{"type":"string"},"address":{"type":"string"},"paused":{"type":"boolean"},"step":{"$ref":"#/$defs/ConnectionStep"},"next":{"type":"string","enum":["guide","sign_in","key","code","mac","live_view","signature","choose","resume"]},"pendingId":{"$ref":"#/$defs/ProposalId"},"checkedLongAgo":{"type":"boolean"},"own":{"$ref":"#/$defs/ServiceView"},"settings":{"type":"string"},"deadlines":{"type":"array","items":{"$ref":"#/$defs/ConnectionDeadline"}},"lastSync":{"$ref":"#/$defs/Millis"},"bots":{"type":"array","items":{"type":"string"}},"can":{"$ref":"#/$defs/ConnectionCan"},"canAdd":{"type":"array","items":{"type":"string"}},"parts":{"type":"array","items":{"$ref":"#/$defs/ConnectionPart"}},"on":{"type":"string"},"note":{"type":"string"},"noteWhere":{"type":"string"},"stays":{"type":"string"}}};
-const schema693 = {"type":"object","additionalProperties":false,"required":["id","name","aliases","group","route","setup","available"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"group":{"type":"string"},"route":{"type":"string"},"setup":{"type":"string","enum":["none","once","done"]},"minutes":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string"},"signInLasts":{"type":"integer","minimum":0,"maximum":9007199254740991},"available":{"type":"boolean"},"note":{"type":"string"},"workNote":{"type":"string"},"signIn":{"type":"string","enum":["oauth","key","code","mac_permission","live_view","none"]},"redirect":{"type":"string","enum":["app_scheme","loopback"]},"can":{"$ref":"#/$defs/ConnectionCan"},"parts":{"type":"array","items":{"$ref":"#/$defs/ServicePart"}},"entries":{"type":"array","items":{"$ref":"#/$defs/ServiceEntry"}},"keyPage":{"type":"string"},"guide":{"$ref":"#/$defs/ServiceGuide"}}};
+const schema693 = {"type":"object","additionalProperties":false,"required":["id","name","aliases","group","route","setup","available"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"aliases":{"type":"array","items":{"type":"string"}},"group":{"type":"string"},"route":{"type":"string"},"setup":{"type":"string","enum":["none","once","done"]},"minutes":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string"},"signInLasts":{"type":"integer","minimum":0,"maximum":9007199254740991},"available":{"type":"boolean"},"note":{"type":"string"},"workNote":{"type":"string"},"signIn":{"type":"string","enum":["oauth","key","code","mac_permission","live_view","none"]},"redirect":{"type":"string","enum":["app_scheme","loopback"]},"can":{"$ref":"#/$defs/ConnectionCan"},"parts":{"type":"array","items":{"$ref":"#/$defs/ServicePart"}},"entries":{"type":"array","items":{"$ref":"#/$defs/ServiceEntry"}},"keyPage":{"type":"string"},"guide":{"$ref":"#/$defs/ServiceGuide"},"canRemove":{"type":"boolean"}}};
 const schema694 = {"type":"object","additionalProperties":false,"required":["id","name","can"],"properties":{"id":{"type":"string"},"name":{"type":"string"},"can":{"$ref":"#/$defs/ConnectionCan"}}};
 
 function validate2120(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -85200,6 +85200,19 @@ var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.canRemove !== undefined){
+const _errs42 = errors;
+if(typeof data.canRemove !== "boolean"){
+validate2118.errors = [{instancePath:instancePath+"/canRemove",schemaPath:"#/properties/canRemove/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs42 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -86465,6 +86478,19 @@ var valid0 = _errs41 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.canRemove !== undefined){
+const _errs42 = errors;
+if(typeof data.canRemove !== "boolean"){
+validate2140.errors = [{instancePath:instancePath+"/canRemove",schemaPath:"#/properties/canRemove/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs42 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
