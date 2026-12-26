@@ -7863,6 +7863,16 @@ rescue when its workspace is cleaned, and no notice comes each time that a file 
 or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
 `access.rescue_newer`.
 
+**R-601. An answer to another address than the sender's always asks.** A mail can say in `Reply-To` that it wants its answers
+at an address that did not write it. That is how a mailing program works, and also how somebody gets an answer that was meant
+for another person.
+
+1. A standing permission never sends such an answer. It becomes a card with the warning, every time.
+2. The warning says which address, and whether this draft goes there. It follows the people on the card.
+3. A bot does not choose that address. The owner names it in the request, or puts it on the card.
+
+Tests: `drafts.answers_elsewhere`, `grantMaySend`.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
