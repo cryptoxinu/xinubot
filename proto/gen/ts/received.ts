@@ -3619,6 +3619,7 @@ export interface ServiceView {
   entries?: ServiceEntry[];
   keyPage?: string;
   guide?: ServiceGuide;
+  canRemove?: boolean;
 }
 
 export interface ConnectionChoice {
