@@ -18,17 +18,19 @@ export interface Last {
 export function lastEntry(r: Reader, threadId: string, now: number): Last | null {
   const card = r
     .prepare(
-      'SELECT id, kind, body, run_id, created_at FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1',
+      'SELECT id, kind, body, run_id, created_at FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1',
     )
     .get([threadId]);
   if (card?.['kind'] !== 'notice' || now - Number(card['created_at']) > JUST_MS) return null;
   if ((JSON.parse(String(card['body'])) as { code?: string }).code !== ENTRY) return null;
+  // A card and a message share no number. What came after the words that the card answers came after the card.
   const spoken = r
     .prepare(
-      `SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
-         AND run_id IS NOT ? LIMIT 1`,
+      `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND run_id IS NOT ?2
+         AND CASE WHEN ?2 IS NULL THEN created_at >= ?3
+             ELSE n > ifnull((SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner'), 0) END LIMIT 1`,
     )
-    .get([threadId, Number(card['created_at']), typeof card['run_id'] === 'string' ? card['run_id'] : '']);
+    .get([threadId, card['run_id'] ?? null, Number(card['created_at'])]);
   if (spoken !== undefined) return null;
   const made = r
     .prepare('SELECT record_id FROM record_history WHERE change_id = ? AND undone_by IS NULL')
