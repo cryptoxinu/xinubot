@@ -1018,7 +1018,7 @@ registerJob(name: string, run: (i: JobInput, params: JsonObject, signal: AbortSi
 registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
 registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: { r: Reader; a: Automation }): void;
   arm(t: Tx, s: Stored, trigger, a: Automation): void; disarm(t: Tx, s: Stored, trigger): void;
-  describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: string; immediate?: true;
+  describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: string; immediate?: true; keeps?: true;
   recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
   confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }): void;
 interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels }     // `events` in the place of the rest

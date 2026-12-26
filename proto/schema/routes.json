@@ -1902,8 +1902,14 @@
         "waitsFor": { "description": "The limit that a firing waits for, in words.", "type": "string" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
-        "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
-        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" },
+        "waiting": {
+          "description": "A version that waits for a signature.",
+          "$ref": "#/$defs/AutomationSheet"
+        },
+        "again": {
+          "description": "What to sign so that the approved version goes on.",
+          "$ref": "#/$defs/AutomationSheet"
+        },
         "hooks": {
           "description": "The hooks that start it while it is switched on. One without a key takes no call yet.",
           "type": "array",

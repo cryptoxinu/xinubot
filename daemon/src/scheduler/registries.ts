@@ -108,6 +108,8 @@ export interface TriggerParts {
   firedBy: string;
   /** It starts right after the commit that fired it, and folds nothing. */
   immediate?: true;
+  /** Whoever fired it was told that it will be done, so it never comes too late for that. */
+  keeps?: true;
 }
 
 const gates = new Registry<string, Gate>('gate of an automation');
@@ -138,6 +140,7 @@ export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
+export const isKept = (t: Trigger): boolean => triggers.get(t.kind)?.keeps === true;
 export const findTrigger = (kind: TriggerKind): TriggerParts | null => triggers.get(kind) ?? null;
 export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
