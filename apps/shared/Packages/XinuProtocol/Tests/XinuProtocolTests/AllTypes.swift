@@ -637,7 +637,6 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "LinkKey": LinkKey.self,
   "LinkPlace": LinkPlace.self,
   "LinkAdmitParams": LinkAdmitParams.self,
-  "LinkDialParams": LinkDialParams.self,
   "LinkDialed": LinkDialed.self,
   "LinkGone": LinkGone.self,
   "PairingBeginParams": PairingBeginParams.self,

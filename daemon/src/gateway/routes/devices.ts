@@ -38,13 +38,12 @@ export function mountDevices(p: Parts): void {
           throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
         }
         offers.spend(t, found.offer);
-        const { deviceId, approveKeyId: keyId = null, existed } = found;
-        offers.note(t, { deviceId, keyId, existed });
         return found;
       });
       try {
+        // First: Xinu Host remembers what it stored and had to undo as revoked, and the same Mac shows a new code.
+        if (!checked.knowsTheWay) await offered.reach(checked, body.owner);
         await offers.atHost(checked, body.owner);
-        if (!checked.knowsTheWay) await offered.reach(checked.deviceId, checked.offer);
       } catch (e) {
         settle(checked.deviceId);
         throw e;

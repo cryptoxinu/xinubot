@@ -3880,12 +3880,7 @@ export interface LinkAdmitParams {
   off?: string;
 }
 
-/** Xinu Host dials the key in this offer, which an approving device signed and it has checked itself. Any other name dials nobody. */
-export interface LinkDialParams {
-  offerId: string;
-}
-
-/** `link`: where the new device finds this Mac from then on. Left out when it could not be reached. */
+/** `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it. */
 export interface LinkDialed {
   link?: LinkPlace;
 }
@@ -4878,7 +4873,6 @@ export interface ReceivedTypes {
   "LinkKey": LinkKey;
   "LinkPlace": LinkPlace;
   "LinkAdmitParams": LinkAdmitParams;
-  "LinkDialParams": LinkDialParams;
   "LinkDialed": LinkDialed;
   "LinkGone": LinkGone;
   "PairingBeginParams": PairingBeginParams;

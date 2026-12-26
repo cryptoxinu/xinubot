@@ -304,8 +304,10 @@ final class HelperSession: Sendable {
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
     case .systemLinkDial:
-      let id = try fromJSON(LinkDialParams.self, params).offerId
-      guard let to = service.offered.take(id, now: parts.clock.millis()), await parts.dial(to)
+      let p = try fromJSON(DeviceEnrolParams.self, params)
+      // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
+      try service.enrolment.check(p)
+      guard let to = service.offered.take(p.offer, now: parts.clock.millis()), await parts.dial(to)
       else { return .object([:]) }
       return try jsonValue(LinkDialed(link: try? parts.place()))
     case .systemKeyRetired:
@@ -316,9 +318,7 @@ final class HelperSession: Sendable {
       try service.enrolment.grantRevoked(try fromJSON(GrantRevokedParams.self, params).grantId)
       return .object(["recorded": .bool(true)])
     case .systemDeviceEnrol:
-      let p = try fromJSON(DeviceEnrolParams.self, params)
-      try service.enrolment.enrol(p)
-      service.offered.note(p.offer, now: parts.clock.millis())
+      try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
       return .object(["stored": .bool(true)])
     case .systemPolicyKnown: return try jsonValue(service.policy.known)
     case .systemPolicySeen:

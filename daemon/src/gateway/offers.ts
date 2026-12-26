@@ -27,6 +27,8 @@ const B = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
 const onCurve = (x: bigint, y: bigint): boolean =>
   x < P && y < P && (y * y - (x * x * x - 3n * x + B)) % P === 0n;
 
+export const refusedAtHost = (): XinuError => new XinuError('policy_blocked', 'Xinu Host refused the device');
+
 export interface CheckedOffer {
   offer: PairingOffer;
   deviceId: string;
@@ -143,15 +145,19 @@ export class Offers {
     writeMeta(t, 'enrol_notes', left, this.#h().clock.now());
   }
 
-  /** Asks the helper, which checks the owner's signature itself. False or a failure enrols nobody. */
+  /**
+   * Asks the helper, which checks the owner's signature itself. False or a failure enrols nobody. Noted first, so that
+   * what the helper may have stored is undone after a crash as well.
+   */
   async atHost(c: CheckedOffer, owner: { body: string; keyId: string; signature: string }): Promise<void> {
     const { port, clock } = { port: this.#h().optional('pairingHost'), clock: this.#h().clock };
     if (port === null) throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
-    const { deviceId, approveKeyId: keyId, offer } = c;
+    const { deviceId, approveKeyId: keyId, offer, existed } = c;
+    this.#h().store.tx((t) => this.note(t, { deviceId, keyId: keyId ?? null, existed }));
     const asked = port.enrol({ deviceId, ...(keyId === undefined ? {} : { keyId }), owner, offer });
     const late = (): Error => new XinuError('timeout', 'Xinu Host did not answer');
     if (!(await withDeadline(clock, HOST_MS, asked, late))) {
-      throw new XinuError('policy_blocked', 'Xinu Host refused the device');
+      throw refusedAtHost();
     }
   }
 

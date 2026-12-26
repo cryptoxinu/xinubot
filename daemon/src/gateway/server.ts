@@ -216,8 +216,7 @@ export class GatewayServer {
 
   /** What a device that is known may do. Its refusals are signed. */
   #admit({ device, match }: Caller): void {
-    // It has found its own way here.
-    this.#p.offered.end(device.id);
+    this.#p.offered.called(device.id);
     try {
       this.#p.devices.called(device);
     } catch (e) {

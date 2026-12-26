@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { LinkPlace } from '@xinu/proto';
 import { waysIn } from '../../src/gateway/link.ts';
-import type { LinkHost } from '../../src/gateway/ports.ts';
+import type { EnrolAsked, LinkHost } from '../../src/gateway/ports.ts';
 import type { GatewayOptions } from './fake-gateway.ts';
 import { HOST_LINK } from './link-way.ts';
 import { onEnd } from './on-end.ts';
@@ -24,12 +24,12 @@ export class Told implements LinkHost {
     this.lists.push(list);
     return Promise.resolve();
   }
-  /** The offers that were to be dialled. */
+  /** The offers that were to be dialled, by id. */
   readonly dialled: string[] = [];
   /** What it says of a new Mac: the way back when one answered there. */
   reaches: () => Promise<{ link?: LinkPlace }> = () => Promise.resolve({ link: HOST_LINK });
-  dial(offerId: string): Promise<{ link?: LinkPlace }> {
-    this.dialled.push(offerId);
+  dial({ offer }: EnrolAsked): Promise<{ link?: LinkPlace }> {
+    this.dialled.push(offer.offerId);
     return this.reaches();
   }
   get last(): List | undefined {

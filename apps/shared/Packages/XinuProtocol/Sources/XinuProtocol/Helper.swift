@@ -1960,16 +1960,7 @@ public struct LinkAdmitParams: Codable, Sendable, Equatable {
   }
 }
 
-/// Xinu Host dials the key in this offer, which an approving device signed and it has checked itself. Any other name dials nobody.
-public struct LinkDialParams: Codable, Sendable, Equatable {
-  public var offerId: String
-
-  public init(offerId: String) {
-    self.offerId = offerId
-  }
-}
-
-/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached.
+/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it.
 public struct LinkDialed: Codable, Sendable, Equatable {
   public var link: LinkPlace?
 

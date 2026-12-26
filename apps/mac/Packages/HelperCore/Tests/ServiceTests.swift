@@ -122,26 +122,23 @@ private struct Spy: NamespaceHandling {
     try host.add(phone)
     let wire = Wire(host.service)
     try await wire.greet()
-    func dial(_ id: String) async throws -> JSONObject? {
-      try await wire.call("system.link_dial", .object(["offerId": .string(id)]))["result"]?.fields
-    }
-    #expect(try await dial("o1") == [:], "an offer that nobody has seen")
     // Signed by the key that signs requests, and with another way than the owner signed.
     let elsewhere = OfferedLink(id: String(repeating: "0c", count: 32), relays: [])
     for wrong in [try params("o1", host, key: phone.sign), try params("o1", host, link: elsewhere)]
     {
-      #expect(errorCode(try await wire.call("system.device_enrol", try jsonValue(wrong))) != nil)
-      #expect(try await dial("o1") == [:])
+      #expect(errorCode(try await wire.call("system.link_dial", try jsonValue(wrong))) != nil)
     }
     #expect(dialled.withLock { $0.isEmpty })
 
     let right = try jsonValue(try params("o1", host))
-    #expect(errorCode(try await wire.call("system.device_enrol", right)) == nil)
-    #expect(try await dial("o1") == ["link": try jsonValue(place)])
+    let answer = try await wire.call("system.link_dial", right)
+    #expect(answer["result"]?.fields == ["link": try jsonValue(place)])
     #expect(dialled.withLock { $0 } == [link])
-    // The enrolment said again is no new offer.
+    #expect(host.state.now.devices[mac.id] == nil, "a call lets nobody in")
     #expect(errorCode(try await wire.call("system.device_enrol", right)) == nil)
-    #expect(try await dial("o1") == [:])
+    #expect(host.state.now.devices[mac.id]?.revoked == false)
+    // Said again, before or after the enrolment, it is no new offer.
+    #expect(try await wire.call("system.link_dial", right)["result"]?.fields == [:])
     #expect(dialled.withLock { $0.count } == 1)
     await wire.close()
   }
@@ -151,27 +148,53 @@ private struct Spy: NamespaceHandling {
     let offer = try params("o1", host).offer
     let now = offer.issuedAt
     let ways = OfferedWays()
-    ways.note(offer, now: now)
-    #expect(ways.take("o1", now: offer.expiresAt) == nil)
-    #expect(ways.take("o1", now: offer.expiresAt - 1) == link)
-    ways.note(offer, now: offer.expiresAt)
-    #expect(ways.take("o1", now: offer.expiresAt - 1) == nil)
+    #expect(ways.take(offer, now: now - 1) == nil, "from the future")
+    #expect(ways.take(offer, now: offer.expiresAt) == nil)
+    #expect(ways.take(offer, now: offer.expiresAt - 1) == link)
+    #expect(ways.take(offer, now: offer.expiresAt - 1) == nil)
     var long = offer
     long.offerId = "o2"
     long.expiresAt += 1
-    ways.note(long, now: now)
-    #expect(ways.take("o2", now: now) == nil, "longer than any offer lives")
+    #expect(ways.take(long, now: now) == nil, "longer than any offer lives")
   }
 
-  @Test func whoWasNotReachedGetsNoWay() async throws {
+  /// The Mac hears nothing of the failure and shows its next code with the same keys.
+  @Test func whoWasNotReachedGetsNoWayAndMayTryAgain() async throws {
     let place = place
-    let host = try TestHost(place: { place })
+    let answers = Mutex(false)
+    let host = try TestHost(place: { place }, dial: { _ in answers.withLock { $0 } })
     try host.add(phone)
     let wire = Wire(host.service)
     try await wire.greet()
-    _ = try await wire.call("system.device_enrol", try jsonValue(try params("o1", host)))
-    let answer = try await wire.call("system.link_dial", .object(["offerId": .string("o1")]))
-    #expect(answer["result"]?.fields == [:])
+    let first = try jsonValue(try params("o1", host))
+    #expect(try await wire.call("system.link_dial", first)["result"]?.fields == [:])
+    #expect(host.state.now.devices[mac.id] == nil)
+
+    answers.withLock { $0 = true }
+    let second = try jsonValue(try params("o2", host))
+    let reached = try await wire.call("system.link_dial", second)
+    #expect(reached["result"]?.fields == ["link": try jsonValue(place)])
+    #expect(errorCode(try await wire.call("system.device_enrol", second)) == nil)
+    await wire.close()
+  }
+
+  @Test func aMacThatWasRemovedIsNotDialled() async throws {
+    let dials = Mutex(0)
+    let host = try TestHost(dial: { _ in
+      dials.withLock { $0 += 1 }
+      return true
+    })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let before = try jsonValue(try params("o1", host))
+    #expect(errorCode(try await wire.call("system.device_enrol", before)) == nil)
+    try host.service.enrolment.deviceRevoked(mac.id, keyIds: [])
+    for id in ["o1", "o2"] {
+      let answer = try await wire.call("system.link_dial", try jsonValue(try params(id, host)))
+      #expect(errorCode(answer) == "device_revoked")
+    }
+    #expect(dials.withLock { $0 } == 0)
     await wire.close()
   }
 }

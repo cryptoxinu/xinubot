@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, PairingOffer } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
+import { XinuError } from '../../src/errors.ts';
 import { UNREACHABLE } from '../../src/gateway/offered.ts';
 import { HOST_LINK, LinkWay, newLinkKey } from '../support/link-way.ts';
 import type { Paired } from '../support/paired.ts';
@@ -92,10 +93,23 @@ void test('link.offered_mac: an offer that no approving device signed, or that i
   await assert.rejects(p.phone.enrol(offerOf(mac, 'no key')), { code: 'invalid_argument' });
   nobodyWasDialled(p, 'no link key');
 
-  p.g.mac.helper = 'no';
-  await assert.rejects(p.phone.enrol(offerOf(mac, newLinkKey())), { code: 'policy_blocked' });
-  nobodyWasDialled(p, 'Xinu Host does not take the signature');
   assert.equal(devices(p), 1);
+});
+
+void test('link.offered_mac: what Xinu Host does not take is a no, and leaves no way open', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  const refused = async (): Promise<void> => {
+    await assert.rejects(p.phone.enrol(offerOf(mac, newLinkKey())), { code: 'policy_blocked' });
+    await until(() => p.told.last?.offered === undefined, 'the shorter list');
+    assert.equal(devices(p), 1);
+  };
+  p.told.reaches = () => Promise.reject(new XinuError('bad_signature', 'not signed'));
+  await refused();
+  assert.deepEqual(p.g.mac.enrolled, [], 'it said so before it dialled');
+  p.told.reaches = () => Promise.resolve({ link: HOST_LINK });
+  p.g.mac.helper = 'no';
+  await refused();
 });
 
 void test('link.offered_mac: a Mac that cannot be reached is not in, and no key of it stays', async (t) => {
@@ -105,7 +119,8 @@ void test('link.offered_mac: a Mac that cannot be reached is not in, and no key 
     await assert.rejects(enrolled, { code: 'unreachable', message: UNREACHABLE }, name);
     await until(() => p.told.last?.offered === undefined, `the shorter list: ${name}`);
     assert.equal(devices(p), 1, name);
-    await until(() => p.g.mac.keys.get(mac.approve?.keyId ?? '') !== 'pending', `undone: ${name}`);
+    // What Xinu Host has once stored and taken back is revoked there, and the Mac shows its next code with the same keys.
+    assert.deepEqual([p.g.mac.enrolled, p.g.mac.calls], [[], []], name);
   };
   p.told.reaches = () => Promise.resolve({});
   await nobody('nobody answers', p.phone.enrol(offerOf(mac, newLinkKey())));
@@ -123,6 +138,29 @@ void test('link.offered_mac: a Mac that cannot be reached is not in, and no key 
   p.told.reaches = () => Promise.resolve({ link: HOST_LINK });
   await p.phone.enrol(offerOf(mac, newLinkKey()));
   assert.equal(devices(p), 2);
+});
+
+void test('link.offered_mac: a Mac that is let in once more calls by its old key while its new one is dialled', async (t) => {
+  const p = await toldGateway(t);
+  const mac = macOf(p);
+  await p.phone.enrol(offerOf(mac, newLinkKey()));
+  await mac.wait();
+  await mac.call('GET', '/inbox');
+  await until(() => p.told.last?.offered === undefined, 'the shorter list');
+
+  const key = newLinkKey();
+  p.told.reaches = async () => {
+    await mac.call('GET', '/inbox');
+    return { link: HOST_LINK };
+  };
+  p.g.mac.meanwhile = async () => {
+    assert.equal((await mac.status()).body['link'], undefined, 'the way comes with the tag, not before');
+    await p.g.clock.advance(5000);
+  };
+  await p.phone.enrol(offerOf(mac, key), 'the-new-tag');
+  assert.deepEqual(p.told.last?.offered, [key]);
+  await mac.wait();
+  assert.deepEqual([mac.hostTag, mac.link], ['the-new-tag', HOST_LINK]);
 });
 
 void test('link.offered_mac: the key goes when the offer runs out, and with the device', async (t) => {
@@ -159,6 +197,18 @@ void test('link.offered_mac: one that has called by its key is not dialled again
   assert.equal(p.told.dialled.length, 2);
   await p.phone.enrol(offerOf(mac, newLinkKey()));
   assert.equal(p.told.dialled.length, 3, 'with another key');
+});
+
+void test('link.offered_mac: a Mac that could not be reached comes in with its next code and the same keys', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const mac = d.clients.device('mac');
+  mac.daemonPub = d.phone.daemonPub;
+  const key = newLinkKey();
+  await assert.rejects(d.phone.enrol(offerOf(mac, key)), { code: 'unreachable' });
+  d.mac.reaches = () => HOST_LINK;
+  await d.phone.enrol(offerOf(mac, key));
+  await mac.wait();
+  assert.deepEqual(mac.link, HOST_LINK);
 });
 
 void test('link.offered_mac: over the link the Mac reaches the pairing routes only, and then calls by itself', async (t) => {

@@ -145,6 +145,7 @@ export function gatewayModule(o: {
       offered = new Offered({
         ...{ host: h, linkFault, feed: () => feed },
         list: (keys) => listed(() => admission.setOffered(keys)),
+        keyOf: (deviceId) => host.store.readTx((r) => devices.linkKey(r, deviceId)),
       });
       pairing = new Pairing({
         ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, linkFault, release: o.release },
