@@ -160,7 +160,11 @@ test('push.macs: a Mac that sleeps holds up no phone', async (t) => {
 test('push.macs: a reminder that a Mac holds rings there by itself, and goes when it is over', async (t) => {
   const held = new Set<string>();
   const x = await pushLab(t, {
-    wire: (h) => h.provide('heldFirings', { speaks: (deviceId) => held.has(deviceId) }),
+    wire: (h) =>
+      h.provide('heldFirings', {
+        speaks: (deviceId) => held.has(deviceId),
+        ...{ outdated: () => [], waits: () => null, knows: () => undefined, instead: () => null },
+      }),
   });
   const mac = await x.add('mac');
   await listen(mac);

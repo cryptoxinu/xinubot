@@ -2479,7 +2479,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "other" | "follow" | "unfollow" | "use_now";
 
 export interface NoticeCard {
   code: string;
@@ -2488,7 +2488,13 @@ export interface NoticeCard {
   device?: NoticeDevice;
   raise?: NoticeRaise;
   opens?: NoticePlace;
+  other?: NoticeOther;
   chips?: VaultChip[];
+}
+
+/** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
+export interface NoticeOther {
+  label: string;
 }
 
 /** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
@@ -2987,6 +2993,8 @@ export interface NoticeShow {
 export interface NoticeGone {
   type: "gone";
   notices: string[];
+  id?: string;
+  held?: HeldGone[];
 }
 
 /** The number on the icon of the app. */
@@ -3916,20 +3924,44 @@ export interface AutomationPutAnswer {
   proposalId?: string;
 }
 
-/** at is a local date and time; every is day, weekday, week, month, a cron expression or a recurrence rule. */
+/** A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key. */
+export interface RowCondition {
+  row: RowIs;
+}
+
+export interface RowIs {
+  space: Slug;
+  tracker: Slug;
+  key: string;
+  field: string;
+  op: "is" | "above" | "below";
+  value: Json;
+}
+
+/** Said again until it is done: at most 12 times in a day of the owner, and for at most 14 days. */
+export interface NagWish {
+  everyMinutes: number;
+  mostADay?: number;
+  until?: Millis;
+}
+
+/** text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule. */
 export interface ReminderRequest {
   clientOpId: ClientOpId;
   bot: Slug;
   space?: Slug;
-  text: string;
+  words?: string;
+  said?: Millis;
+  text?: string;
   at?: string;
   every?: string;
+  except?: string[];
   tz?: string;
   until?: string;
-  unless?: Json;
-  nag?: Json;
-  doneWhen?: Json;
-  last?: Json;
+  unless?: RowCondition;
+  nag?: NagWish;
+  doneWhen?: RowCondition;
+  last?: Millis;
 }
 
 export interface ReminderAnswer {
@@ -3937,18 +3969,64 @@ export interface ReminderAnswer {
   slug: Slug;
   line: string;
   nextAt?: Millis;
+  other?: ReminderOther;
 }
 
-/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. */
+/** The one tap to what may have been meant instead. change goes to the state route as it is. */
+export interface ReminderOther {
+  label: string;
+  change: ReminderChange;
+}
+
+export interface ReminderWhen {
+  at?: string;
+  every?: string;
+  except?: string[];
+}
+
+/** Both days count. */
+export interface ReminderSpan {
+  from: string;
+  to: string;
+}
+
+/** until: the day on which it goes on. */
+export interface ReminderPause {
+  until?: string;
+}
+
+/** Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names. */
+export interface ReminderChange {
+  when?: ReminderWhen;
+  shiftMinutes?: number;
+  skip?: ReminderSpan;
+  rule?: string;
+  except?: string[];
+  pause?: ReminderPause;
+  resume?: boolean;
+  end?: "occurrence" | "all";
+  done?: boolean;
+}
+
+/** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words. */
 export interface ReminderStateRequest {
   clientOpId: ClientOpId;
-  state: "done" | "snooze" | "edit" | "remove" | "undo";
+  state: "done" | "snooze" | "edit" | "remove" | "undo" | "change";
   firingId?: string;
   until?: string;
+  words?: string;
+  said?: Millis;
+  change?: ReminderChange;
   text?: string;
   at?: string;
   every?: string;
+  except?: string[];
   tz?: string;
+  unless?: RowCondition;
+  nag?: NagWish;
+  doneWhen?: RowCondition;
+  last?: Millis;
+  without?: ("unless" | "nag" | "doneWhen" | "last")[];
 }
 
 export interface UpcomingQuery {
@@ -3967,21 +4045,31 @@ export interface UpcomingFiring {
   zone: string;
   text: string;
   actions: string[];
+  nags?: string;
+  unchecked?: string;
 }
 
 export interface UpcomingAnswer {
+  seq: number;
   firings: UpcomingFiring[];
 }
 
 export interface HeldFiring {
   firingId: string;
   rev: string;
+  backup?: boolean;
 }
 
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
   held: HeldFiring[];
+  shown?: string[];
+}
+
+/** The firings of held and shown that are wrong by now. The device takes them away. */
+export interface HeldAnswer {
+  gone: string[];
 }
 
 export interface HeldBackQuery {
@@ -4572,6 +4660,13 @@ export interface PushBody {
   actionId?: ActionId;
   badge?: number;
   ids?: string[];
+  held?: HeldGone[];
+}
+
+/** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
+export interface HeldGone {
+  before: number;
+  ids: string[];
 }
 
 /** knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone. */
