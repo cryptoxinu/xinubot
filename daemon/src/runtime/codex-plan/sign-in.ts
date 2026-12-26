@@ -125,7 +125,8 @@ export class SignIns {
 
   /** Begins it, and comes back when there is something to show, or when that takes long. */
   async begin(account: string): Promise<void> {
-    await this.#ending.get(account);
+    const ending = this.#ending.get(account);
+    if (ending !== undefined) await ending;
     this.#keyOf(account);
     if (this.#pending.has(account)) return;
     this.#failed.delete(account);

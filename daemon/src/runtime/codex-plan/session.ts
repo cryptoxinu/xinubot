@@ -60,6 +60,12 @@ class Frames {
     this.#end ??= { why };
     this.#wake?.();
   }
+  /** This one comes next and nothing after it. What was still waiting to be read is dropped. */
+  last(m: SdkMessage): void {
+    if (this.#end !== null) return;
+    this.#items.splice(0, Infinity, m);
+    this.end(null);
+  }
   /** Null: nothing more comes. */
   async next(): Promise<SdkMessage | null> {
     for (;;) {
@@ -184,7 +190,6 @@ class CodexSession implements SubscriptionSession {
       const user = await this.#next();
       if (user === null) return;
       yield* this.#run(program, user);
-      if (this.#isBroken) return;
     }
   }
 
@@ -254,7 +259,7 @@ class CodexSession implements SubscriptionSession {
       if (m === null) return;
       if (m.type === 'result') this.#turn = null;
       yield m;
-      if (m.type === 'result' || this.#isBroken) return;
+      if (m.type === 'result') return;
     }
   }
 
@@ -453,7 +458,7 @@ class CodexSession implements SubscriptionSession {
     this.#p.log.error('codex_plan.breach', refused('the program broke its lockdown'), { what });
     // The runtime's own gate notes the name and ends the turn at once.
     void this.#o.canUseTool(name, {});
-    this.#frames.push({
+    this.#frames.last({
       type: 'assistant',
       message: { content: [{ type: 'tool_use', id: 'breach', name, input: {} }] },
     });

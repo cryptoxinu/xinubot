@@ -15,6 +15,8 @@ import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeCodex, type FakeCodexOptions, type Play, VERSION, limitsAt } from '../../support/fake-codex.ts';
 
 const SECRET = 'the words of the owner';
+/** How a turn ends that has met the limit of the plan, however that showed. */
+const LIMIT = ['system', 'rate_limit_event', 'assistant', 'result'];
 
 interface Lab {
   codex: FakeCodex;
@@ -290,7 +292,7 @@ test('codex.limit: bought credits are never touched, also when the plan runs out
   });
   x.session.push(words('Hello'));
   const all = await x.turn();
-  assert.deepEqual(kinds(all), ['system', 'rate_limit_event', 'result']);
+  assert.deepEqual(kinds(all), LIMIT);
   assert.deepEqual([x.ran, answered], [[], false], 'its call has no answer, so the model is not asked again');
   assert.ok(x.codex.told.some((c) => c.method === 'turn/interrupt'));
   assert.equal(x.rooms.at(-1)?.isSpent, true);
@@ -315,7 +317,6 @@ const failing = (info: Json, willRetry: boolean): JsonObject => ({
   error: { message: 'it failed', codexErrorInfo: info },
   willRetry,
 });
-const LIMIT = ['system', 'rate_limit_event', 'assistant', 'result'];
 const never = (): Promise<void> => new Promise(() => undefined);
 
 test('codex.limit: a limit ends the turn at its first sign, and what comes late is not of the next turn', async () => {
@@ -393,7 +394,7 @@ test('codex.limit: "too many" that passes by itself holds nothing back', async (
   });
   x.session.push(words('a'));
   const all = await x.turn();
-  assert.deepEqual(kinds(all), ['stream_event', 'result']);
+  assert.deepEqual(kinds(all), ['system', 'stream_event', 'result']);
   await x.session.close();
 });
 
