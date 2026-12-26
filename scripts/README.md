@@ -20,7 +20,8 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
   machine trusts.
 
 Installing it, for an administrator: `install-mac.sh` and `verify-release.sh`, each with its use at its top.
-`node tools/src/install-kit.ts <folder>` lays both with `gh` into the folder that goes with a release.
+`node tools/src/install-kit.ts <folder>` lays them with `home-setup.sh` and `gh` into the folder that goes
+with a release as `Xinu-Install.dmg`, signed and notarised.
 
 Once, by the person whose accounts at Apple and GitHub are used, on their own Mac:
 

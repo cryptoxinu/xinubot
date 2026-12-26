@@ -10,7 +10,7 @@ import { type DataDir, dataDir } from '../store/datadir.ts';
 import { UpdateFiles, type UpdateJournal } from './journal.ts';
 import { isTaken } from './service.ts';
 import { cloneFile } from './folders.ts';
-import { type SnapshotNote, isReadable, keepSnapshotOf, snapshotNote } from './snapshot.ts';
+import { type SnapshotNote, bringSnapshotOf, isReadable, snapshotNote } from './snapshot.ts';
 
 /**
  * A newer build has changed the database and did not come up, so this one, which runs again, cannot read it. Nothing is
@@ -32,8 +32,10 @@ export const OPEN_WHILE_WAITING: ReadonlySet<RouteId> = new Set<RouteId>([
 /** Null: this is a start like any other. It changes nothing but where a copy lies. */
 export function waitsFor(root: string): Waits | null {
   const files = new UpdateFiles(root);
-  // Also the newer build that was good, and fell and fell after that.
-  const journal = [files.journal(), files.kept()].find((j) => j !== null && j.step !== 'preparing') ?? null;
+  // A newer build counts its starts before it opens the database. So one without a start has changed nothing, and it was the
+  // build before that one, which was good and then fell and fell, perhaps while it got yet another one ready.
+  const last = files.journal();
+  const journal = last?.starts === undefined ? files.kept() : last;
   const back = files.back();
   if (journal === null) return null;
   // The owner has signed it. Where the builds change, this one runs only because Xinu Host agreed.
@@ -41,11 +43,9 @@ export function waitsFor(root: string): Waits | null {
   const { database } = dataDir(root);
   if (isReadable(database) !== false) return null;
   if (new RestoreFiles(root).journal() !== null) return null;
-  // The newer build fell while it got yet another one ready, and has laid the copy of this one beside its own.
-  if (files.journal()?.step === 'preparing') keepSnapshotOf(root, journal.from);
+  if (!bringSnapshotOf(root, journal.from)) return null;
   const note = snapshotNote(root);
-  if (note === null || isReadable(snapshotOf(root).database) !== true) return null;
-  return { root, database, journal, note };
+  return note === null ? null : { root, database, journal, note };
 }
 
 /** The copy that the listener works on: made anew at each start, and gone with the end of the update. */
