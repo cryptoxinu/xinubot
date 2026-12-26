@@ -194,6 +194,45 @@ describe('pdf.unsigned', () => {
     assert.equal((await valuesIn(next)).get('name'), 'Ana');
     await refuses(fillSigned(old, { remarks: 'x' }), /closed by whoever made the form/, 'needs_app');
   });
+  it('all fields that a signature has closed are open in the copy, but for a total and those of the form', async (t) => {
+    const closes =
+      (lock: Record<string, unknown>) =>
+      (pdf: PDFDocument): void => {
+        const { context } = pdf;
+        const form = pdf.getForm();
+        for (const name of ['name', 'town', 'remarks']) form.getTextField(name).enableReadOnly();
+        const js = 'AFSimple_Calculate("SUM", new Array ("name"));';
+        const total = form.createTextField('total');
+        total.addToPage(pdf.getPage(0), { x: 200, y: 300, width: 100, height: 20 });
+        total.enableReadOnly();
+        total.acroField.dict.set(
+          PDFName.of('AA'),
+          context.obj({ C: { S: 'JavaScript', JS: PDFString.of(js) } }),
+        );
+        const params = { Type: 'TransformParams', V: '1.2', ...lock } as Parameters<typeof context.obj>[0];
+        const by = context.obj({ Type: 'SigRef', TransformMethod: 'FieldMDP' });
+        by.set(PDFName.of('TransformParams'), context.obj(params as Record<string, string>));
+        for (const [, o] of context.enumerateIndirectObjects())
+          if (o instanceof PDFDict && o.has(PDFName.of('ByteRange')))
+            o.set(PDFName.of('Reference'), context.obj([by]));
+      };
+    const sign = signer(t);
+    const closedIn = async (bytes: Buffer): Promise<string[]> =>
+      (await PDFDocument.load(bytes, { updateMetadata: false }))
+        .getForm()
+        .getFields()
+        .flatMap((f) => (f.isReadOnly() ? [f.getName()] : []))
+        .sort();
+    const both = { Action: 'Include', Fields: [PDFString.of('name'), PDFString.of('town')] };
+    const old = await signedForm(sign, { as: 'person', isSeen: true, more: closes(both) });
+    const { next } = await fillSigned(old, { name: '5' });
+    assert.deepEqual(await closedIn(next), ['remarks', 'total']);
+    const again_ = await fill(next, { town: 'Linz' });
+    assert.equal((await valuesIn(again_.next)).get('town'), 'Linz');
+    await refuses(fill(next, { remarks: 'x' }), /closed by whoever made the form/, 'needs_app');
+    const all = await signedForm(sign, { as: 'person', isSeen: true, more: closes({ Action: 'All' }) });
+    assert.deepEqual(await closedIn((await fillSigned(all, { name: '5' })).next), ['total']);
+  });
   it('a form that is signed in one way and filled in another loses all of it', async (t) => {
     const old = await officeForm(signer(t));
     const pdf = await PDFDocument.load(old, { updateMetadata: false, preserveXFA: true });

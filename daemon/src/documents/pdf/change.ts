@@ -29,11 +29,11 @@ import type { FormAround } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
 import {
-  closedBy,
   daysLeft,
   asDoubt,
   freeIn,
   isOfPerson,
+  openedIn,
   requireOrder,
   standingIn,
   takeOut,
@@ -135,6 +135,7 @@ export async function fillPdf(
         .map((n) => `"${short(n, 80)}"`)
         .join(', ')}${known.length > MOST_NAMES ? ` and ${known.length - MOST_NAMES} more` : ''}`,
     );
+  if (!isAdded) for (const f of openedIn(l, pdf, signatures, Object.keys(values))) f.disableReadOnly();
   const snapshot = pdf.takeSnapshot();
   const before = objectsOf(l, pdf);
   // Under a signature of the publisher nothing of the form may go, so what is left is told.
@@ -208,8 +209,6 @@ export async function fillPdf(
     const isBack = standing.some((s) => s.who !== null && by.includes(s.who));
     if (isBack || (typeof value === 'string' && signsAnew(stoodIn(l, form, name), value)))
       throw needsApp(readsAsOne(name));
-    const closed = !isAdded && closedBy(l, signatures, name) ? form.getField(name) : null;
-    if (closed?.isReadOnly() === true) closed.disableReadOnly();
     keep(name, 'DA');
     keep(name, 'Ff');
     const { held, ...filled } = set(l, form, name, value);
