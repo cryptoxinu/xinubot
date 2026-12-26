@@ -1010,15 +1010,16 @@ import XinuVerify
     await daemon.append(.purgeApplied(purge), in: nil)
     try await eventually("kept") { try await workspace.store.ledger().count == 1 }
     #expect(device.notifier.state.withLock { $0.withdrawn } == ["msg_gone"])
-    let before = await daemon.seen.count
+    // What the first connection still had on its way can come later than this.
+    let before = await daemon.greetings
     await daemon.restore(for: "dev_1")
     try await eventually("live in the new epoch") {
       let epoch = try await workspace.store.link().epoch
       return epoch == 2 && workspace.link.isLive
     }
-    let after = await daemon.seen.dropFirst(before).map(\.path)
+    let after = await daemon.seen.filter { $0.greeting > before }.map(\.path)
     let ledger = try #require(after.firstIndex(of: "/sync/ledger"))
-    #expect(after[..<ledger].allSatisfy { $0.hasPrefix("/sync?") })
+    #expect(after[..<ledger].allSatisfy { $0.hasPrefix("/sync?") }, "\(after)")
     #expect(await daemon.ledgers.map { $0.map(\.id) } == [["tmb_1"]])
     #expect(try device.identities.identity()?.epoch == 2)
   }

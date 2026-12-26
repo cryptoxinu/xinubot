@@ -1,5 +1,6 @@
 import type { CardRecord, HouseCandidate } from '@xinu/proto';
 import type { Connections } from '../connections/service.ts';
+import { type ConnectionReason, mayPass } from '../connections/types.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
@@ -92,7 +93,10 @@ export class Helped {
     const own = readParts(r).filter((p) => views.some((v) => v.id === p.via?.account));
     if (views.some((v) => v.words === 'working')) return words.isConnected(name, own.length);
     if (views.some((v) => v.words === 'paused')) return words.onHold(name);
-    return views.some((v) => v.words === 'needs_you') ? words.needsSignIn(name) : null;
+    const waits = views.find((v) => v.words === 'needs_you');
+    if (waits === undefined) return null;
+    const isLate = mayPass((waits.reason ?? null) as ConnectionReason | null);
+    return isLate ? words.hasGoneSilent(name) : words.needsSignIn(name);
   }
 
   /**

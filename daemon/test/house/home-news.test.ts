@@ -10,6 +10,7 @@ const HOME: Omit<SaidHome, 'until'> = {
   ...{ interface: 'en0', v4: '192.168.4.9', v6: 'fe80::9%en0' },
   prefixes: ['192.168.4.0/22', 'fd12:3456:789a:1::/64'],
   routes: [{ prefix: 'fd42:1:2:3::/64', router: 'fe80::1%en0' }],
+  own: ['192.168.4.9', 'fe80::9%en0', '2001:db8::9'],
 };
 /** Two clocks that a test sets apart from each other. */
 const times = () => {
@@ -96,6 +97,8 @@ test('house.home: one part that no home has makes all of it unknown', () => {
     ['a router on another interface', { routes: [{ prefix: 'fd42:1:2:3::/64', router: 'fe80::1%utun4' }] }],
     ['a router that is no neighbour', { routes: [{ prefix: 'fd42:1:2:3::/64', router: 'fd12::1' }] }],
     ['a route that is none', { routes: [null] }],
+    ['no word of the addresses of this Mac', { own: undefined }],
+    ['an address of this Mac that is none', { own: ['192.168.4.9', 'here'] }],
   ];
   for (const [why, part] of bad) {
     const news = new HomeNews(clock);

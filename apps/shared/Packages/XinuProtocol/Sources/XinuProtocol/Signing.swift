@@ -282,6 +282,51 @@ public struct ErrandSubject: Codable, Sendable, Equatable {
   }
 }
 
+/// One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name.
+public struct CalendarSubject: Codable, Sendable, Equatable {
+  public let kind: String
+  public var account: String
+  public var calendar: String
+  public var name: String
+  public var audience: Audience
+  public var readers: [String]
+
+  public init(account: String, calendar: String, name: String, audience: Audience, readers: [String]) {
+    self.kind = "calendar"
+    self.account = account
+    self.calendar = calendar
+    self.name = name
+    self.audience = audience
+    self.readers = readers
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case kind, account, calendar, name, audience, readers
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["kind", "account", "calendar", "name", "audience", "readers"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "calendar", "kind")
+    self.account = try values.decode(String.self, forKey: .account)
+    try decoder.require(self.account.utf16.count <= 128, "account")
+    self.calendar = try values.decode(String.self, forKey: .calendar)
+    try decoder.require(self.calendar.utf16.count <= 1024, "calendar")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 200, "name")
+    self.audience = try values.decode(Audience.self, forKey: .audience)
+    self.readers = try values.decode([String].self, forKey: .readers)
+    try decoder.require(self.readers.count <= 200 && self.readers.allSatisfy { $0.utf16.count <= 512 }, "readers")
+  }
+
+  public enum Audience: String, Codable, Sendable, CaseIterable {
+    case onlyOwner = "only_owner"
+    case shared = "shared"
+    case unknown = "unknown"
+  }
+}
+
 /// Any one of these people.
 public struct PeopleClass: Codable, Sendable, Equatable {
   public let kind: String
@@ -401,6 +446,7 @@ public indirect enum Subject: Codable, Sendable, Equatable {
   case packages(PackagesSubject)
   case recipients(RecipientsSubject)
   case errand(ErrandSubject)
+  case calendar(CalendarSubject)
   case people(PeopleClass)
   case domain(DomainClass)
   case contactsGroup(ContactsGroupClass)
@@ -420,6 +466,7 @@ public indirect enum Subject: Codable, Sendable, Equatable {
     case "packages": self = .packages(try PackagesSubject(from: decoder))
     case "recipients": self = .recipients(try RecipientsSubject(from: decoder))
     case "errand": self = .errand(try ErrandSubject(from: decoder))
+    case "calendar": self = .calendar(try CalendarSubject(from: decoder))
     case "people": self = .people(try PeopleClass(from: decoder))
     case "domain": self = .domain(try DomainClass(from: decoder))
     case "contacts_group": self = .contactsGroup(try ContactsGroupClass(from: decoder))
@@ -441,6 +488,7 @@ public indirect enum Subject: Codable, Sendable, Equatable {
     case .packages(let value): try value.encode(to: encoder)
     case .recipients(let value): try value.encode(to: encoder)
     case .errand(let value): try value.encode(to: encoder)
+    case .calendar(let value): try value.encode(to: encoder)
     case .people(let value): try value.encode(to: encoder)
     case .domain(let value): try value.encode(to: encoder)
     case .contactsGroup(let value): try value.encode(to: encoder)
@@ -464,6 +512,7 @@ public enum Condition: String, Codable, Sendable, CaseIterable {
   case bulkMove = "bulk_move"
   case errand = "errand"
   case newBot = "new_bot"
+  case sharedCalendar = "shared_calendar"
 }
 
 public struct GrantErrand: Codable, Sendable, Equatable {
@@ -1654,6 +1703,7 @@ public struct OwnerResolve: Codable, Sendable, Equatable {
   }
 }
 
+/// One build that may be put in place, once. tonight: only in the night that follows, in an hour in which nothing runs (R-568).
 public struct OwnerRelease: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1664,8 +1714,9 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
   public var version: String
   public var commit: String
   public var digest: String
+  public var tonight: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, commit: String, digest: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, commit: String, digest: String, tonight: Bool? = nil) {
     self.v = 1
     self.kind = "release"
     self.expiresAt = expiresAt
@@ -1675,14 +1726,15 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
     self.version = version
     self.commit = commit
     self.digest = digest
+    self.tonight = tonight
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, version, commit, digest
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, commit, digest, tonight
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "commit", "digest", "tonight"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1702,6 +1754,7 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
     try decoder.require(self.commit.utf16.count <= 64, "commit")
     self.digest = try values.decode(String.self, forKey: .digest)
     try decoder.require(self.digest.utf16.count <= 64, "digest")
+    self.tonight = try values.decodeIfPresent(Bool.self, forKey: .tonight)
   }
 }
 

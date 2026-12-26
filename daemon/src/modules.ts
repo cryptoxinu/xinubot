@@ -25,6 +25,7 @@ import { connectionsModule } from './connections/module.ts';
 import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -57,6 +58,7 @@ import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
+import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
@@ -108,6 +110,8 @@ export const modules = (o: {
   connections?: { directory?: unknown; document?: string };
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
+  /** Only a test gives it: what is known of the things outside that end one day. */
+  ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
   /** Only a test gives it: where other programs of this Mac call. */
@@ -197,6 +201,8 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's calendars at the same services (L21).
+          { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]
@@ -224,7 +230,10 @@ export const modules = (o: {
           { module: findModule() },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
-          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          {
+            module: backupModule({ dir: o.dir, version: () => o.link().health.appVersion }),
+            whenPaused: true as const,
+          },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule(), whenPaused: true as const },
@@ -251,6 +260,7 @@ export const modules = (o: {
         version: () => o.link().health.appVersion,
         ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
         ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.ages === undefined ? {} : { ages: o.ages }),
         ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
         ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
       }),

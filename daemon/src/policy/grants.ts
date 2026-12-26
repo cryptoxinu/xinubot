@@ -196,7 +196,7 @@ export function matchGrant(c: Case, need: Need, only: Which): Match {
   const none: Match = { grant: null, limited: null };
   if (c.a.operation === DISCLOSE) return none;
   const fits = candidates(c, c.a.tool, c.a.operation, only).filter(
-    (g) => subjectFits(c, g.body.subject) && answers(c, g, need.conditions),
+    (g) => subjectFits(c, g.id, g.body.subject) && answers(c, g, need.conditions),
   );
   if (fits.length === 0) return none;
   const covers = (g: GrantRow): boolean =>

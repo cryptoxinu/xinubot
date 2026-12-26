@@ -10,6 +10,7 @@ import type { Tx } from '../store/index.ts';
 import { offerOf } from './approvals.ts';
 import type { DecidedAction, DecisionPort } from '../gateway/ports.ts';
 import { checkSigned } from './keys.ts';
+import { bareSubject } from './readers.ts';
 import { assertNewNonce, checkMinted, putGrant } from './minting.ts';
 import type { StoredMandates } from './mandates/index.ts';
 import { exactTarget } from './steps.ts';
@@ -141,7 +142,7 @@ export class Decisions implements DecisionPort {
 
   /** "Never": this bot does not do this to this subject again, or to this exact target when it has no subject. */
   #remember(t: Tx, a: Action, now: number): void {
-    const subject = a.facts.subject ?? exactTarget(a.target);
+    const subject = a.facts.subject === null ? exactTarget(a.target) : bareSubject(a.facts.subject);
     t.prepare(
       `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at) VALUES (?, ?, ?, ?, ?, 'never', ?)`,
     ).run([a.id, a.tool, a.operation, canonicalJson({ ...subject }), a.bot, now]);

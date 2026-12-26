@@ -3,7 +3,15 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
-import { type Note, checkNotes, faultsOf, nameOf, readNote, wordsOf } from '../../src/release/notes.ts';
+import {
+  type Note,
+  checkNotes,
+  faultsOf,
+  nameOf,
+  readNote,
+  safetyOf,
+  wordsOf,
+} from '../../src/release/notes.ts';
 import { nextRelease, nextRepair } from '../../src/release/steps.ts';
 import { scratchDir } from '../helpers.ts';
 
@@ -19,6 +27,8 @@ test('release.notes: a note says for whom it is, and words that the owner knows'
     'for: owner',
     'for: owner\nmore: x\n\nWords.',
     'for: a\nfor: b\n\nWords.',
+    'for: owner\nsafety: no\n\nWords.',
+    'for: none\nsafety: yes\n\nWords.',
   ])
     assert.equal(readNote(bad), null, bad);
 
@@ -84,6 +94,19 @@ test('release.notes: whoever has skipped versions reads what came with each, as 
   const long = [{ version: '0.11.0', notes: [owner('x'.repeat(3990))] }, ...told];
   assert.equal(wordsOf(long, String), `- ${'x'.repeat(3990)}`);
   assert.equal(wordsOf([], String), '');
+});
+
+test('release.notes: the newest repair of a fault in safety is named, also for whoever has skipped it', () => {
+  const repair = readNote('for: owner\nsafety: yes\n\nA link can no longer open a file.');
+  assert.deepEqual(repair, { for: 'owner', safety: true, text: 'A link can no longer open a file.' });
+  assert.ok(repair);
+  const told = [
+    { version: '0.11.0', notes: [owner('Third.')] },
+    { version: '0.9.1', notes: [repair] },
+    { version: '0.10.0', notes: [owner('Second.'), repair] },
+  ];
+  assert.equal(safetyOf(told), '0.10.0');
+  assert.equal(safetyOf(told.slice(0, 1)), undefined);
 });
 
 test('release.version: a number is used once', () => {

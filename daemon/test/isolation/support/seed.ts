@@ -21,6 +21,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   drafts: { state: 'discarded' },
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
+  // One that is still due would be started, or be missed, as soon as the scheduler looks.
+  occurrences: { state: 'done' },
   policy_items: { state: 'pending', kind: 'text_rule' },
   rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
@@ -28,8 +30,6 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
-  // The scheduler would end one that is due and has no automation, whenever its next look comes.
-  occurrences: { state: 'done' },
   taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
@@ -41,6 +41,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   file_jobs: { state: 'done', ended_at: 8e15 },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
+  // One online: a link has a folder or an account with a file there, and never both.
+  sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.

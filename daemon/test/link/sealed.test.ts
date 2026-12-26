@@ -15,13 +15,14 @@ import { type Passing, carried, readdressed } from '../support/relay-operator.ts
 import { Refused, ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { byCommand } from '../../../tools/src/skips.ts';
 
 // The proof of R-357 with nothing played but the phone and the Mac: the real daemon, the library that seals, our relay
 // as Railway runs it, and between the relay and everybody its operator, who records and changes what they like.
 // `sh relay/test/sealed.sh` builds what this needs, on a Mac, and runs it.
 
 const p = programs();
-const o = { skip: p === null ? 'needs the programs that relay/test/sealed.sh builds' : false };
+const o = { skip: p === null && byCommand('its programs are not built', 'daemon/test/link/sealed.test.ts') };
 /** Nobody writes such a word by chance. */
 const word = (of: string): string => `${of}-${randomBytes(12).toString('hex')}`;
 

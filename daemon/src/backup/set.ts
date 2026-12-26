@@ -47,6 +47,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
+  // Without it the limits of a day for what invitations start would begin anew after a restore.
+  'invited_starts',
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
@@ -126,7 +128,8 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
-  // Its key is in the Keychain of this Mac. After a restore each device answers again once it has been added again.
+  // Its key is in the Keychain of this Mac. A restore on this Mac leaves both where they are, so the devices go on
+  // answering. On another Mac each of them has to be added again.
   'house/': { out: 'worth nothing without its key, which no set holds' },
   'logs/': { out: 'about this Mac alone' },
   'tmp/': { out: 'scratch' },

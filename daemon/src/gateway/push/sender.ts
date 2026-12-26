@@ -135,6 +135,7 @@ export class Sender implements PushSender, NotifyPort {
   /** Goes on where the last start left off: what was committed after the last row it wrote is looked at now. */
   begin(): void {
     this.#open = true;
+    this.#apns.open();
     this.#h().store.tx((t) => {
       const now = this.#h().clock.now();
       t.prepare("DELETE FROM pushes WHERE state <> 'waiting' AND created_at < ?").run([now - KEEP_MS]);

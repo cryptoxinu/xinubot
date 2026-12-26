@@ -1,4 +1,4 @@
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
 import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
@@ -12,6 +12,10 @@ export interface FieldNow {
 
 const stop = (why: string): never => {
   throw new XinuError('approval_mismatch', why);
+};
+/** The same in words that name what stands on the page: they are the site's, whatever sentence they are in. */
+const stopNaming = (why: string): never => {
+  throw new Quoted(new XinuError('approval_mismatch', why));
 };
 /** A file field shows a name, and what was attached is known by its digest: the name is what can be compared. */
 const shownIn = (f: Field, l: LineRow): string =>
@@ -30,7 +34,7 @@ const baseName = (f: Field): string => (f.kind === 'file' ? (f.value.split(/[\\/
 /** The page asks for nothing beyond what was signed: whom it sends to, and what it binds the owner to. */
 export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap): void {
   const other = map.receives.find((o) => !record.receives.includes(o));
-  if (other !== undefined) stop(`the page would send to ${other}, which is not on the sheet`);
+  if (other !== undefined) stopNaming(`the page would send to ${other}, which is not on the sheet`);
   if (map.origin !== e.origin && !record.receives.includes(map.origin))
     stop('the page is of a site that is not on the sheet');
   if (RANK[map.obligation] > RANK[record.obligation])
@@ -52,7 +56,7 @@ function requireSameWords(f: Field, was: KeptField): void {
   const then = words(was);
   // Its help is left out, for a page counts there how many letters are left.
   if (words(f).some((w, i) => w !== then[i]))
-    stop(`the field ${quoted(was.label)} says something else than when the owner signed`);
+    stopNaming(`the field ${quoted(was.label)} says something else than when the owner signed`);
 }
 
 /**
@@ -76,7 +80,7 @@ export function requireAsSigned(
   requireSamePlace(e, record, map);
   if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
   const hidden = untold(map);
-  if (hidden !== null) stop(hidden);
+  if (hidden !== null) stopNaming(hidden);
   const control = map.controls.find((c) => c.ref === o.ref);
   if (control?.class !== o.is) stop('this control is not what it was when the owner signed');
 
@@ -94,15 +98,16 @@ export function requireAsSigned(
   for (const f of map.fields) {
     // Of a page with something new on it, the last word counts.
     const then = kept.flatMap((k) => k.fields).findLast((x) => x.id === f.id);
-    if (then === undefined) return stop(`the page has a new field, ${quoted(f.label)}`);
+    if (then === undefined) return stopNaming(`the page has a new field, ${quoted(f.label)}`);
     requireSameWords(f, then);
     if (states.get(f.id) !== 'matches')
-      stop(`the field ${quoted(f.label)} does not hold what is on the sheet`);
-    if (f.required && isEmptyValue(f.kind, f.value)) stop(`the page wants something in ${quoted(f.label)}`);
+      stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
+    if (f.required && isEmptyValue(f.kind, f.value))
+      stopNaming(`the page wants something in ${quoted(f.label)}`);
     if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))
-      stop(`the page does not take what stands in ${quoted(f.label)}: ${f.invalid}`);
+      stopNaming(`the page does not take what stands in ${quoted(f.label)}: ${f.invalid}`);
   }
   const gone = o.lines.find((l) => l.page === map.page && !map.fields.some((f) => f.id === l.field));
   if (gone !== undefined && gone.value !== '')
-    stop(`the field ${quoted(gone.label)} is not on the page any more`);
+    stopNaming(`the field ${quoted(gone.label)} is not on the page any more`);
 }

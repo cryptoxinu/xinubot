@@ -114,14 +114,15 @@ private struct ApprovalRow: View {
     Text(ActionWords.question(content)).exactly().font(Letters.question)
       .accessibilityAddTraits(.isHeader)
     if let place = ActionWords.place(content.target) {
-      Text(MarkedText.attributed(place.words)).font(Letters.message.medium).exactly()
-        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+      Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
     }
     if let words = ActionWords.excerpt(approval.payloadText) {
+      // One word, such as the account of a sign-in, is a name and not the beginning of a text, so all of it stands here.
+      let isName = !words.contains(where: \.isWhitespace)
       HStack(spacing: Space.m) {
         Tile(ActionWords.symbol(content), isSmall: true)
-        Text(MarkedText.attributed(words)).exactly().font(Letters.second)
-          .lineLimit(textSize.isAccessibilitySize ? nil : 3)
+        Text(address: MarkedText.attributed(words)).font(Letters.second)
+          .lineLimit(isName || textSize.isAccessibilitySize ? nil : 3)
       }
       .padding(.top, Space.m)
     }
@@ -170,10 +171,8 @@ public enum GrantRenewalModule: CardModule {
         NoteLine(
           symbol: "clock.arrow.circlepath",
           text: Text(
-            MarkedText.attributed(
-              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))"))
-        )
-        .exactly()
+            address: MarkedText.attributed(
+              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))")))
       }
     }
   }

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { MailTarget } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { fileNameAsSent, oneLine } from './as-sent.ts';
 import { MARK_LINE, isMessageId } from './headers.ts';
@@ -131,6 +132,27 @@ function filePart(f: LetterFile): string {
     '',
     inLines(f.data),
   ].join('\r\n');
+}
+
+/** What is not known before a mail is written: its lines about the thread, and those that every mail has. */
+const ROOM_FOR_LINES = 8 * 1024;
+const ROOM_FOR_FILE = 400;
+/**
+ * How many bytes `writtenOut` gives at most for a mail to this target, before a file of it is read, so that the owner hears
+ * that it is too large before they say yes. It is a few thousand more than it will be, and never less.
+ */
+export function bytesOut(target: MailTarget, text: Uint8Array = new Uint8Array()): number {
+  const coded = (bytes: number): number => {
+    const letters = 4 * Math.ceil(bytes / 3);
+    return letters + 2 * Math.floor(letters / 76);
+  };
+  const people = [...target.to, ...target.cc, ...target.bcc].reduce((n, to) => n + to.length + 4, 0);
+  // Of a name each byte takes three signs at most, and beside it stands a plain one.
+  const files = target.attachments.map(
+    (f) => coded(f.size ?? 0) + 4 * Buffer.byteLength(f.name) + ROOM_FOR_FILE,
+  );
+  const lines = ROOM_FOR_LINES + people + 2 * Buffer.byteLength(target.subject);
+  return files.reduce((n, size) => n + size, lines + coded(text.length));
 }
 
 /**

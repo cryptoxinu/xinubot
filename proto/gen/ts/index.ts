@@ -251,6 +251,16 @@ export interface ErrandSubject {
   digest: string;
 }
 
+/** One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name. */
+export interface CalendarSubject {
+  kind: "calendar";
+  account: string;
+  calendar: string;
+  name: string;
+  audience: "only_owner" | "shared" | "unknown";
+  readers: string[];
+}
+
 /** Any one of these people. */
 export interface PeopleClass {
   kind: "people";
@@ -277,10 +287,10 @@ export interface WroteFirstClass {
 }
 
 /** The last four are classes: only a grant names one, never an action. */
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | CalendarSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
 
 /** A reason to ask that a term of a mandate may cover (R-154). */
-export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot" | "shared_calendar";
 
 export interface GrantErrand {
   digest: string;
@@ -557,6 +567,7 @@ export interface OwnerResolve {
   outcome: "confirmed" | "failed";
 }
 
+/** One build that may be put in place, once. tonight: only in the night that follows, in an hour in which nothing runs (R-568). */
 export interface OwnerRelease {
   v: 1;
   kind: "release";
@@ -567,6 +578,7 @@ export interface OwnerRelease {
   version: string;
   commit: string;
   digest: string;
+  tonight?: boolean;
 }
 
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
@@ -1521,7 +1533,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "too_large";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {
@@ -2076,12 +2088,13 @@ export interface FeaturesChanged {
   bot?: Slug;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
+/** Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
-  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
+  state: "tonight" | "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
   at: Millis;
   version?: string;
   reason?: string;
+  from?: Millis;
 }
 
 export interface HealthChanged {
@@ -2252,6 +2265,7 @@ export interface EarlierCopy {
   state: string;
   at: Millis;
   to?: string;
+  count?: number;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -2599,6 +2613,12 @@ export interface MandateChange {
   to: Json;
 }
 
+/** Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone. */
+export interface GroupCount {
+  people: number;
+  unreached?: number;
+}
+
 /** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
 export interface MandateTerm {
   grant: GrantBody;
@@ -2607,6 +2627,7 @@ export interface MandateTerm {
   replaces?: string;
   usedToday?: number;
   helperChecks?: boolean;
+  group?: GroupCount;
 }
 
 /** What counts when another limit is tighter than a number on the sheet. */
@@ -3220,7 +3241,7 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -3233,6 +3254,7 @@ export interface UpdateStatus {
   aside?: UpdateAside[];
   news?: UpdateNews[];
   bots?: UpdateOfBot[];
+  upkeep?: DateRow[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -5760,7 +5782,7 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** Xinu Host in release.json. sha256 is that of the disk image. */
+/** Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety. */
 export interface ReleaseEntry {
   bundleId: string;
   version: string;
@@ -5771,6 +5793,7 @@ export interface ReleaseEntry {
   minMacos: string;
   schemaVersion?: number;
   notes?: string;
+  safety?: string;
 }
 
 /** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
@@ -5788,7 +5811,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back";
   updater: boolean;
@@ -5799,6 +5822,7 @@ export interface UpdateSeen {
   reason?: string;
   previous?: string;
   again?: string;
+  ordered?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
@@ -6035,44 +6059,6 @@ export interface AllDayEvent {
 
 export type EventTime = TimedEvent | AllDayEvent;
 
-export interface CalendarListParams {
-  start: Millis;
-  end: Millis;
-  calendarIds?: string[];
-}
-
-export interface CalendarGetParams {
-  id: string;
-  occurrenceStart?: Millis;
-}
-
-export interface CalendarCreateParams {
-  calendarId: string;
-  title: string;
-  start: EventTime;
-  end: EventTime;
-  location?: string;
-  notes?: string;
-  recurrence?: string;
-}
-
-export interface CalendarUpdateParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-  changes: JsonObject;
-}
-
-export interface CalendarDeleteParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-}
-
-export interface EventsResult {
-  events: Json[];
-}
-
 export interface ChangesResult {
   changed: Json[];
   removedIds: string[];
@@ -6105,23 +6091,6 @@ export interface ReminderUpdateParams {
 
 export interface RemindersResult {
   reminders: Json[];
-}
-
-export interface ContactSearchParams {
-  query: string;
-  limit: number;
-}
-
-export interface ContactCard {
-  id: string;
-  name: string;
-  organisation?: string;
-  emails: string[];
-  phones: string[];
-}
-
-export interface ContactsResult {
-  contacts: ContactCard[];
 }
 
 export interface NoteListParams {
@@ -6341,14 +6310,16 @@ export interface NetworkMark {
   since: number;
 }
 
-/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+/** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
 export interface NetworkSeen {
   mark?: NetworkMark;
+  unknown?: boolean;
 }
 
-/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one. */
 export interface HouseStartParams {
   word: Base64Url32;
+  mark: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
@@ -6627,6 +6598,16 @@ export interface LossItem {
 
 export interface LossList {
   items: LossItem[];
+}
+
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
 }
 
 export interface BackupConfigureParams {
@@ -7109,6 +7090,7 @@ export const ROUTES = {
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /update/tonight": {"method":"DELETE","path":"/update/tonight","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -7202,19 +7184,11 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.calendar.list": CalendarListParams;
-  "apple.calendar.get": CalendarGetParams;
-  "apple.calendar.create": CalendarCreateParams;
-  "apple.calendar.update": CalendarUpdateParams;
-  "apple.calendar.delete": CalendarDeleteParams;
-  "apple.calendar.changes_since": CursorParams;
   "apple.reminders.list": ReminderListParams;
   "apple.reminders.get": IdParams;
   "apple.reminders.create": ReminderCreateParams;
   "apple.reminders.update": ReminderUpdateParams;
   "apple.reminders.changes_since": CursorParams;
-  "apple.contacts.search": ContactSearchParams;
-  "apple.contacts.get": IdParams;
   "apple.notes.list": NoteListParams;
   "apple.notes.get": IdParams;
   "apple.notes.create": NoteCreateParams;
@@ -7281,6 +7255,7 @@ export interface HelperParams {
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
   "daemon.secret_typed": SecretName;
+  "daemon.secret_labels": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -7335,19 +7310,11 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.calendar.list": EventsResult;
-  "apple.calendar.get": Json;
-  "apple.calendar.create": Json;
-  "apple.calendar.update": Json;
-  "apple.calendar.delete": Done;
-  "apple.calendar.changes_since": ChangesResult;
   "apple.reminders.list": RemindersResult;
   "apple.reminders.get": Json;
   "apple.reminders.create": Json;
   "apple.reminders.update": Json;
   "apple.reminders.changes_since": ChangesResult;
-  "apple.contacts.search": ContactsResult;
-  "apple.contacts.get": ContactCard;
   "apple.notes.list": NotesResult;
   "apple.notes.get": Json;
   "apple.notes.create": Json;
@@ -7414,5 +7381,6 @@ export interface HelperResults {
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
   "daemon.secret_typed": Done;
+  "daemon.secret_labels": SecretLabels;
   "daemon.shutdown": Done;
 }

@@ -15,7 +15,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['not', 'note', 'notes', 'oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place'],
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
-  ...['address', 'request', 'service', 'sharedBy', 'show'],
+  ...['address', 'calendar', 'readers', 'request', 'service', 'sharedBy', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent', 'mayHaveGone'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],

@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
+import type { NetworkSeen } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { serveAt } from '../gateway/link.ts';
-import type { Channel, HostSide, Mark } from '../house/ports.ts';
+import type { Channel, HostSide, Seen } from '../house/ports.ts';
 import type { Logger } from '../log.ts';
 import type { HelperClient } from './client.ts';
 
@@ -22,29 +23,29 @@ export function houseHost(o: {
   log: () => Logger;
 }): HostSide {
   const { client, log } = o;
-  let tell: (m: Mark | null) => void = () => undefined;
+  let tell: (m: Seen) => void = () => undefined;
   /** Gives up the start that is under way. */
   let giveUp: () => void = () => undefined;
   let running: Duplex | null = null;
-  client.handle('daemon.network_moved', ({ mark }) => {
-    tell(mark ?? null);
+  client.handle('daemon.network_moved', (seen) => {
+    tell(seenIn(seen));
     return { ok: true };
   });
 
   return {
     async mark() {
       try {
-        return (await client.call('system.network_mark', {})).mark ?? null;
+        return seenIn(await client.call('system.network_mark', {}));
       } catch (e) {
         // Xinu Host tells of the network by itself as well, so nothing waits for the next question.
         log().error('house.mark', e);
-        return null;
+        return 'unknown';
       }
     },
     onMark(fn) {
       tell = fn;
     },
-    async start(): Promise<Channel> {
+    async start(mark): Promise<Channel> {
       const word = randomBytes(32).toString('base64url');
       const came = Promise.withResolvers<Duplex>();
       // It may be given up before anybody waits for it.
@@ -59,7 +60,7 @@ export function houseHost(o: {
         },
         (e) => came.reject(e),
       );
-      const stream = await Promise.all([came.promise, client.call('house.start', { word })])
+      const stream = await Promise.all([came.promise, client.call('house.start', { word, mark })])
         .then(([c]) => {
           callers.delete(c);
           return c;
@@ -82,6 +83,8 @@ export function houseHost(o: {
     },
   };
 }
+
+const seenIn = ({ mark, unknown }: NetworkSeen): Seen => (unknown === true ? 'unknown' : (mark ?? null));
 
 /** The first line of a connection. Without the word it is none of ours. What comes after the word is left for the reader. */
 function hear(c: Duplex, word: string, isOurs: () => void): void {

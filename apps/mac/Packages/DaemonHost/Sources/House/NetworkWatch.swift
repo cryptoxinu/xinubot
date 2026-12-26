@@ -38,6 +38,8 @@ public struct NetworkFacts: Sendable, Equatable {
 public struct HomeFacts: Sendable, Equatable {
   /// More of either than any home has.
   static let most = 16
+  /// More addresses than any Mac has. With still more nobody says where the home is.
+  static let mostOwn = 256
   public struct Route: Sendable, Hashable {
     public var prefix: String
     /// A neighbour, with the interface behind it.
@@ -50,6 +52,20 @@ public struct HomeFacts: Sendable, Equatable {
   public var prefixes: [String]
   /// The networks behind a router of the home, as one of Thread announces them.
   public var routes: [Route]
+  /// Every address of this Mac but the loopback ones, on whatever interface. The house reaches no program here.
+  public var own: [String] = []
+  /// How many prefixes and routes there were beside these. Which ones are left out is always the same.
+  public var leftOut = 0
+}
+
+/// The network at one moment. The mark and the home are of the same look, so what may be reached is never of another
+/// network than the one that was compared.
+public struct NetworkNow: Sendable, Equatable {
+  /// Nil without a network, and while nobody can tell which one it is.
+  public var mark: String?
+  public var home: HomeFacts?
+  /// There is a network, and the key of the marks cannot be read, as while the Keychain is locked.
+  public var isUnsure = false
 }
 
 /// How this Mac is connected, as the system knows it.
@@ -71,7 +87,7 @@ public struct NoNetwork: NetworkReading {
 public actor NetworkWatch {
   /// A connection that comes up says several things one after the other. The daemon hears of a change within 5 seconds.
   static let settles: Double = 2
-  /// Before it is said again to a daemon that did not answer.
+  /// Before it is said again to a daemon that did not answer, and before the key is tried again.
   static let rest: Double = 5
 
   private let network: any NetworkReading
@@ -85,7 +101,12 @@ public actor NetworkWatch {
   private var isDue = false
   /// What the daemon that runs now was told last. Without it nothing was said to that one.
   private var told: Told?
-  private struct Told: Equatable { var mark: String? }
+  private struct Told: Equatable {
+    var mark: String?
+    var isUnsure: Bool
+  }
+  /// Looks again after a while, though nothing about the network changes.
+  private var looking: Task<Void, Never>?
   /// How many daemons there were. What an earlier one was told, this one does not know.
   private var daemons = 0
 
@@ -97,11 +118,20 @@ public actor NetworkWatch {
     self.clock = clock
   }
 
-  /// Nil also while the Keychain is locked: nobody can say then which network this is.
-  public func mark() -> NetworkMark? {
-    guard let facts = network.facts(), let key = try? key() else { return nil }
-    return NetworkMark(
-      mark: Self.mark(of: facts, key: key), link: facts.link, since: facts.since.millis)
+  /// Also from outside this actor: it holds nothing that changes.
+  public nonisolated func now() -> NetworkNow {
+    guard let facts = network.facts() else { return NetworkNow() }
+    guard let key = try? key() else { return NetworkNow(isUnsure: true) }
+    return NetworkNow(mark: Self.mark(of: facts, key: key), home: facts.home)
+  }
+
+  /// What the daemon hears: the mark, none, or that nobody can say yet which network this is.
+  public nonisolated func seen() -> NetworkSeen {
+    guard let facts = network.facts() else { return NetworkSeen() }
+    guard let key = try? key() else { return NetworkSeen(unknown: true) }
+    return NetworkSeen(
+      mark: NetworkMark(
+        mark: Self.mark(of: facts, key: key), link: facts.link, since: facts.since.millis))
   }
 
   static func mark(of facts: NetworkFacts, key: Data) -> String {
@@ -140,6 +170,16 @@ public actor NetworkWatch {
     tell()
   }
 
+  /// No change of the network says that the Keychain was opened.
+  private func looksAgain() {
+    guard looking == nil else { return }
+    looking = Task {
+      let isDue = (try? await self.clock.sleep(seconds: Self.rest)) != nil
+      self.looking = nil
+      if isDue { self.tell() }
+    }
+  }
+
   /// One call at a time, and always how it is when it goes out.
   private func tell() {
     guard let teller else { return }
@@ -148,11 +188,17 @@ public actor NetworkWatch {
     telling = Task {
       while self.isDue {
         self.isDue = false
-        let (mark, daemon) = (self.mark(), self.daemons)
-        let now = Told(mark: mark?.mark)
+        let (seen, daemon) = (self.seen(), self.daemons)
+        let now = Told(mark: seen.mark?.mark, isUnsure: seen.unknown == true)
+        if now.isUnsure { self.looksAgain() }
         guard now != self.told else { continue }
         do {
-          guard try await teller(NetworkSeen(mark: mark)) else { continue }
+          guard try await teller(seen) else { continue }
+          if daemon == self.daemons { self.told = now }
+        } catch let failure as HelperFailure
+          where [.unsupported, .invalidArgument].contains(failure.code)
+        {
+          // One of another version, or one that only says what is wrong. The same word will not please it later.
           if daemon == self.daemons { self.told = now }
         } catch {
           guard (try? await self.clock.sleep(seconds: Self.rest)) != nil else { break }

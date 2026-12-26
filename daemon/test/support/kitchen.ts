@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { JsonObject, MessageRecord } from '@xinu/proto';
+import type { JsonObject, Labels, MessageRecord } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { signed } from './engine-start.ts';
 import { until } from './model-lab.ts';
 import { putBot } from './put-bot.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { says } from './strangers.ts';
-import { typed } from './temp-store.ts';
+import { NO_LABELS, typed } from './temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 const isOf =
@@ -24,6 +24,23 @@ export interface Sent {
   bytes: Buffer;
   name: string;
   mediaType: string;
+}
+
+/** The bytes of a file are there, and nobody knows them yet. */
+export async function stored(d: WholeDaemon, f: Sent, labels: Labels = NO_LABELS): Promise<string> {
+  async function* bytes(): AsyncGenerator<Uint8Array> {
+    yield await Promise.resolve(new Uint8Array(f.bytes));
+  }
+  const about = { mediaType: f.mediaType, origin: 'agent', labels, maxBytes: 10_000 } as const;
+  return (await d.host.port('blobs').put(bytes(), about)).sha256;
+}
+/** A bot shows a file on a card of this talk. `spaces`: where its contents come from. */
+export async function shows(d: WholeDaemon, threadId: string, f: Sent, spaces = ['personal']): Promise<void> {
+  const labels: Labels = { ...NO_LABELS, spaces, private: true };
+  const blob = await stored(d, f, labels);
+  d.store.tx((tx) => {
+    tx.putCard({ kind: 'file', body: { blob, name: f.name }, threadId, createdBy: 'bot', labels });
+  });
 }
 
 /** A talk with the first bot, and a cook and a baker beside it. Each answers what it is asked in its own order. */

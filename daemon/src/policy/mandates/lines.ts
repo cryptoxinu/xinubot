@@ -13,6 +13,10 @@ const named = (words: string): string => {
 const several = (all: readonly string[]): string =>
   `${all.slice(0, SOME).map(named).join(', ')}${all.length > SOME ? ` and ${all.length - SOME} more` : ''}`;
 
+const SEEN = {
+  ...{ only_owner: 'which nobody else sees', shared: 'which others see' },
+  unknown: 'of which nobody can say who sees it',
+} as const;
 /** Whom or what a term is about, in words that a bot can act on. */
 export function subjectLine(s: Subject): string {
   switch (s.kind) {
@@ -28,6 +32,8 @@ export function subjectLine(s: Subject): string {
       return `to anyone at ${named(s.domain)}`;
     case 'contacts_group':
       return `to the group ${named(s.group)}`;
+    case 'calendar':
+      return `in the calendar ${named(s.name)}, ${SEEN[s.audience]}${s.readers.length === 0 ? '' : ` (${several(s.readers)})`}`;
     case 'wrote_first':
       return 'to whoever wrote first';
     case 'site':

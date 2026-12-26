@@ -2,9 +2,13 @@
 export interface StoreAccess {
   /** The place, in words that the owner knows it by. */
   ref: string;
+  /** The same place for code, where two can be called alike: a sheet names it by this, and never by its words. */
+  place?: string;
   access: 'only_owner' | 'shared' | 'unknown';
   /** Of the list of those who have access, not of the content. */
   version: string;
+  /** Who they are beside the owner, where the connector says it: of a calendar. */
+  readers?: string[];
 }
 
 /** What code states of an effect outside. It counts only for the operations in `free-list.ts`, never for a server's. */

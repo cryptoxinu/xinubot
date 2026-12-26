@@ -53,7 +53,7 @@ struct BotPage: View {
     PageCards {
       PageCard(
         "tray", "Needs you", line: entry.needs.first.map(NeedWords.whole) ?? "Nothing waits",
-        id: "bot.needs"
+        isWhole: entry.needs.first.map(NeedWords.namesPlace) == true, id: "bot.needs"
       ) {
         go(entry.needs.first.map { .thread($0.threadId) } ?? .inbox)
       }

@@ -65,11 +65,7 @@ struct LeftOverPage: View {
         }
         .font(Letters.second).foregroundStyle(Tint.text2)
       }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: Space.l) { actions(item) }
-        VStack(alignment: .leading, spacing: Space.xs) { actions(item) }
-      }
-      .padding(.top, Space.xs)
+      ActRow { actions(item) }.padding(.top, Space.xs)
     }
     .padding(Space.l).frame(maxWidth: .infinity, alignment: .leading)
     .ground(.card)

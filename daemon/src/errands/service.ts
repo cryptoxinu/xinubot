@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct } from '../browser/types.ts';
-import { XinuError } from '../errors.ts';
+import { XinuError, withMore } from '../errors.ts';
 import type { Action } from '../engine/types.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
@@ -298,7 +298,7 @@ export class Errands {
     } catch (error) {
       if (isBegun || !(error instanceof XinuError)) throw error;
       // The page was only read, or could not even be read: somebody may hold it.
-      throw new XinuError(error.code, error.message, { ...error.details, applied: false });
+      throw withMore(error, { applied: false });
     }
   }
   async #fillAll(

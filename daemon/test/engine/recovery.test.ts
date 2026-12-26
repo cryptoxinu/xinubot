@@ -143,7 +143,11 @@ test('recovery.receipt_lost', async (t) => {
       await x.crash();
       await x.clock.advance(60_000);
       assert.equal(x.service.done.length, 1);
-      assert.equal(x.cards('notice').length, canLook ? 0 : 1);
+      // Its run was over before anybody knew, so a card says how it ended.
+      assert.deepEqual(
+        x.cards('notice').map((c) => c.body['code']),
+        [canLook ? 'outcome_done' : 'outcome_unknown'],
+      );
     });
 });
 

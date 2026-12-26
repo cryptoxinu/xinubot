@@ -165,6 +165,9 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
       ...['~', "'", '*', '|', '{', '`', '_', '**', '~~'].map((s) => ['x@post.example', `${s}x@post.example`]),
       ['x@post.example', "'~x@post.example'"],
       ['x@post.example', '*x@post.example|'],
+      // The sign behind it begins the next one.
+      ['x@post.example', '~x@post.example,~tom@post.example'],
+      ['x@post.example', '*x@post.example;*tom@post.example'],
       ['x@post.example', 'x@post.example.net'],
       ['x@post.example', 'x@my-post.example'],
       ['x@b\u00fccher.example', 'x@bucher.example'],
@@ -193,6 +196,8 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
       ['x@post.example', '**x@post.example.**'],
       ['~x@post.example', '~x@post.example'],
       ['~x@post.example', "'~x@post.example'"],
+      ['~x@post.example', '~x@post.example,~tom@post.example'],
+      ['x@post.example', '*x@post.example*, *tom@post.example*'],
       ['1.2@post.example', '1.2@post.example'],
     ] as const
   ).entries()) {

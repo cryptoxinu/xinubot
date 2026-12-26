@@ -92,3 +92,39 @@ test('house.matter.conformance: a lamp that falls silent before anything listens
   await r.event('reach', (e) => e.reach.device === paired.devices[0]?.id && e.reach.state === 'no_answer');
   assert.ok(asked.mock.callCount() > 0);
 });
+
+test('house.matter.conformance: a sensor that sleeps through a restart is waited for and not called gone (rule 22)', async (t) => {
+  const clock: Clock = {
+    now: () => systemClock.now(),
+    elapsed: () => systemClock.elapsed(),
+    setTimer: (ms, fn) => systemClock.setTimer(ms > HOUR ? 4_000 : ms, fn),
+  };
+  const r = await runningHouse(t, { clock });
+  const sensor = await r.house.device('Weather', { tellsEveryS: 2 });
+  await sensor.add(TemperatureSensorDevice.with(PowerSourceServer.with('Battery')), 'main', {
+    temperatureMeasurement: { measuredValue: 2_153 },
+    powerSource: {
+      ...{ status: 1, order: 0, description: 'Battery', batPercentRemaining: 120 },
+      ...{ batChargeLevel: 0, batReplacementNeeded: false, batReplaceability: 2 },
+    },
+  });
+  await sensor.node.start();
+  const lamp = await r.house.lamp('Lamp');
+  const [asleep, silent] = [
+    await r.ask('pair', { proof: { code: sensor.code } }),
+    await r.ask('pair', { proof: { code: lamp.code } }),
+  ].map((p) => p.devices[0]?.id);
+  await r.restart(() => {
+    sensor.manners.isOff = true;
+    lamp.manners.isOff = true;
+  });
+  const { reach } = await r.ask('describe', {});
+  const of = (device: typeof asleep) => reach.find((x) => x.device === device);
+  assert.deepEqual([of(asleep)?.state, of(asleep)?.isAwaited], ['sleeping', true]);
+  assert.deepEqual([of(silent)?.state, of(silent)?.isAwaited], ['no_answer', undefined]);
+  // Twice its hour is over.
+  const end = await r.event('reach', (e) => e.reach.device === asleep && e.reach.state === 'no_answer');
+  assert.equal(end.reach.isAwaited, undefined);
+  sensor.manners.isOff = false;
+  await r.event('reach', (e) => e.reach.device === asleep && e.reach.state === 'ok');
+});

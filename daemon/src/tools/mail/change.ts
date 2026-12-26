@@ -9,7 +9,8 @@ import { visible } from '../../policy/odd-characters.ts';
 import { CannotDo } from '../outcome.ts';
 import { argsText } from '../schema.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
-import { type MailToolParts, labelsOf, refSource, underOf, whyOf } from './read.ts';
+import { readLabels as labelsOf, underOf, whyNot as whyOf } from '../account-answers.ts';
+import { type MailToolParts, refSource } from './read.ts';
 
 // Labels and the archive as effects outside (rule 31): each is an action with the mail in its target, so it is judged, written
 // down, done once and looked up when nobody knows what came of it.

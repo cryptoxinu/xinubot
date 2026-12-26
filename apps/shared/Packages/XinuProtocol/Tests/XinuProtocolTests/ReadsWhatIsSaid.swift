@@ -29,7 +29,10 @@ import XinuProtocol
     return (faults, count)
   }
 
-  @Test(.enabled(if: ProcessInfo.processInfo.environment["XINU_SAID"] != nil))
+  @Test(
+    .enabled(
+      if: ProcessInfo.processInfo.environment["XINU_SAID"] != nil,
+      "needs what another version said; runs in prove.yml"))
   func whatAnotherDaemonSays() throws {
     let folder = try #require(ProcessInfo.processInfo.environment["XINU_SAID"])
     let (faults, count) = try read(URL(filePath: folder))

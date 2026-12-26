@@ -14,7 +14,7 @@ struct Say: View {
   }
 
   var body: some View {
-    Text(verbatim: words).exactly().font(font).foregroundStyle(colour)
+    Text(address: words).font(font).foregroundStyle(colour)
       .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
   }
 }
@@ -34,7 +34,7 @@ struct BigPill: View {
     Pill(kind, size: .large, id: id) {
       Task { await action() }
     } words: {
-      PillWords(title: Text(verbatim: words).exactly())
+      PillWords(title: Text(address: words))
     }
   }
 }

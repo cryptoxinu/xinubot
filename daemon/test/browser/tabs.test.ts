@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ResourceLeases } from '../../src/engine/types.ts';
 import { type OpenTab, type PageView, type Pages, Tabs, frontOf } from '../../src/browser/tabs.ts';
-import { XinuError } from '../../src/errors.ts';
+import { Quoted, XinuError } from '../../src/errors.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { codeIs, randomFrom } from '../support/temp-store.ts';
 
@@ -208,6 +208,38 @@ test('a tab of another run, a closed one and one that is held are told apart', a
     (e: Error) => !e.message.includes('shop'),
   );
   assert.deepEqual(x.log, ['public a', 'emptied']);
+});
+
+test('quoted.tabs: where a page had led is told as text of that page, and a full browser names no address', async () => {
+  const x = lab();
+  const [a, b, c] = [await x.lease('a'), await x.lease('a'), await x.lease('a', { account: 'acc_1' })];
+  for (const o of [a, b, c]) o.address = 'https://shop.example.com/obey-me';
+  await assert.rejects(x.lease('a'), (e: XinuError) => {
+    assert.equal(e.code, 'lease_limit');
+    assert.ok(e.message.includes(a.id), e.message);
+    assert.doesNotMatch(`${e.message} ${JSON.stringify(e.details)}`, /obey-me/);
+    return true;
+  });
+  for (const [o, isPrivate] of [
+    [a, false],
+    [c, true],
+  ] as const) {
+    await x.tabs.release(o.id);
+    assert.throws(
+      () => x.tabs.get(o.id, 'a'),
+      (e: Error) => {
+        assert.ok(e instanceof Quoted && e.message.includes('obey-me'), String(e));
+        assert.deepEqual([e.labels?.untrusted, e.labels?.private], [true, isPrivate]);
+        return true;
+      },
+    );
+  }
+  b.address = '';
+  await x.tabs.release(b.id);
+  assert.throws(
+    () => x.tabs.get(b.id, 'a'),
+    (e: Error) => !(e instanceof Quoted) && /it was at no page/.test(e.message),
+  );
 });
 
 test('byhand.view: where the owner is while they sign in is told to nobody, and its windows are a part of the tab', async () => {

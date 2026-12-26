@@ -848,7 +848,7 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
-/// Xinu Host in release.json. sha256 is that of the disk image.
+/// Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety.
 public struct ReleaseEntry: Codable, Sendable, Equatable {
   public var bundleId: String
   public var version: String
@@ -859,8 +859,9 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
   public var minMacos: String
   public var schemaVersion: Int?
   public var notes: String?
+  public var safety: String?
 
-  public init(bundleId: String, version: String, build: Int, commit: String, sha256: String, size: Int, minMacos: String, schemaVersion: Int? = nil, notes: String? = nil) {
+  public init(bundleId: String, version: String, build: Int, commit: String, sha256: String, size: Int, minMacos: String, schemaVersion: Int? = nil, notes: String? = nil, safety: String? = nil) {
     self.bundleId = bundleId
     self.version = version
     self.build = build
@@ -870,6 +871,7 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
     self.minMacos = minMacos
     self.schemaVersion = schemaVersion
     self.notes = notes
+    self.safety = safety
   }
 }
 
@@ -901,7 +903,7 @@ public struct UpdateBackParams: Codable, Sendable, Equatable {
   }
 }
 
-/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.
+/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now.
 public struct UpdateSeen: Codable, Sendable, Equatable {
   public var state: State
   public var updater: Bool
@@ -912,8 +914,9 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
   public var reason: String?
   public var previous: String?
   public var again: String?
+  public var ordered: String?
 
-  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil) {
+  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil, again: String? = nil, ordered: String? = nil) {
     self.state = state
     self.updater = updater
     self.updaterVersion = updaterVersion
@@ -923,6 +926,7 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
     self.reason = reason
     self.previous = previous
     self.again = again
+    self.ordered = ordered
   }
 
   public enum State: OpenEnum {
@@ -1718,130 +1722,6 @@ public indirect enum EventTime: Codable, Sendable, Equatable {
   }
 }
 
-public struct CalendarListParams: Codable, Sendable, Equatable {
-  public var start: Millis
-  public var end: Millis
-  public var calendarIds: [String]?
-
-  public init(start: Millis, end: Millis, calendarIds: [String]? = nil) {
-    self.start = start
-    self.end = end
-    self.calendarIds = calendarIds
-  }
-}
-
-public struct CalendarGetParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var occurrenceStart: Millis?
-
-  public init(id: String, occurrenceStart: Millis? = nil) {
-    self.id = id
-    self.occurrenceStart = occurrenceStart
-  }
-}
-
-public struct CalendarCreateParams: Codable, Sendable, Equatable {
-  public var calendarId: String
-  public var title: String
-  public var start: EventTime
-  public var end: EventTime
-  public var location: String?
-  public var notes: String?
-  public var recurrence: String?
-
-  public init(calendarId: String, title: String, start: EventTime, end: EventTime, location: String? = nil, notes: String? = nil, recurrence: String? = nil) {
-    self.calendarId = calendarId
-    self.title = title
-    self.start = start
-    self.end = end
-    self.location = location
-    self.notes = notes
-    self.recurrence = recurrence
-  }
-}
-
-public struct CalendarUpdateParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var version: String
-  public var scope: Scope
-  public var changes: JSONObject
-
-  public init(id: String, version: String, scope: Scope, changes: JSONObject) {
-    self.id = id
-    self.version = version
-    self.scope = scope
-    self.changes = changes
-  }
-
-  public enum Scope: OpenEnum {
-    case this
-    case all
-    case unknown(String)
-
-    public static let known: [Self] = [.this, .all]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "this": self = .this
-      case "all": self = .all
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .this: "this"
-      case .all: "all"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
-public struct CalendarDeleteParams: Codable, Sendable, Equatable {
-  public var id: String
-  public var version: String
-  public var scope: Scope
-
-  public init(id: String, version: String, scope: Scope) {
-    self.id = id
-    self.version = version
-    self.scope = scope
-  }
-
-  public enum Scope: OpenEnum {
-    case this
-    case all
-    case unknown(String)
-
-    public static let known: [Self] = [.this, .all]
-
-    public init(rawValue: String) {
-      switch rawValue {
-      case "this": self = .this
-      case "all": self = .all
-      default: self = .unknown(rawValue)
-      }
-    }
-
-    public var rawValue: String {
-      switch self {
-      case .this: "this"
-      case .all: "all"
-      case .unknown(let value): value
-      }
-    }
-  }
-}
-
-public struct EventsResult: Codable, Sendable, Equatable {
-  public var events: [JSONValue]
-
-  public init(events: [JSONValue]) {
-    self.events = events
-  }
-}
-
 public struct ChangesResult: Codable, Sendable, Equatable {
   public var changed: [JSONValue]
   public var removedIds: [String]
@@ -1907,40 +1787,6 @@ public struct RemindersResult: Codable, Sendable, Equatable {
 
   public init(reminders: [JSONValue]) {
     self.reminders = reminders
-  }
-}
-
-public struct ContactSearchParams: Codable, Sendable, Equatable {
-  public var query: String
-  public var limit: Int
-
-  public init(query: String, limit: Int) {
-    self.query = query
-    self.limit = limit
-  }
-}
-
-public struct ContactCard: Codable, Sendable, Equatable {
-  public var id: String
-  public var name: String
-  public var organisation: String?
-  public var emails: [String]
-  public var phones: [String]
-
-  public init(id: String, name: String, organisation: String? = nil, emails: [String], phones: [String]) {
-    self.id = id
-    self.name = name
-    self.organisation = organisation
-    self.emails = emails
-    self.phones = phones
-  }
-}
-
-public struct ContactsResult: Codable, Sendable, Equatable {
-  public var contacts: [ContactCard]
-
-  public init(contacts: [ContactCard]) {
-    self.contacts = contacts
   }
 }
 
@@ -2483,21 +2329,25 @@ public struct NetworkMark: Codable, Sendable, Equatable {
   }
 }
 
-/// Without a mark this Mac is in no network, or Xinu Host cannot tell which.
+/// Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then.
 public struct NetworkSeen: Codable, Sendable, Equatable {
   public var mark: NetworkMark?
+  public var unknown: Bool?
 
-  public init(mark: NetworkMark? = nil) {
+  public init(mark: NetworkMark? = nil, unknown: Bool? = nil) {
     self.mark = mark
+    self.unknown = unknown
   }
 }
 
-/// Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program.
+/// Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one.
 public struct HouseStartParams: Codable, Sendable, Equatable {
   public var word: Base64Url32
+  public var mark: Base64Url32
 
-  public init(word: Base64Url32) {
+  public init(word: Base64Url32, mark: Base64Url32) {
     self.word = word
+    self.mark = mark
   }
 }
 
@@ -3133,6 +2983,25 @@ public struct LossList: Codable, Sendable, Equatable {
   }
 }
 
+/// name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value.
+public struct SecretLabel: Codable, Sendable, Equatable {
+  public var name: String
+  public var label: String
+
+  public init(name: String, label: String) {
+    self.name = name
+    self.label = label
+  }
+}
+
+public struct SecretLabels: Codable, Sendable, Equatable {
+  public var items: [SecretLabel]
+
+  public init(items: [SecretLabel]) {
+    self.items = items
+  }
+}
+
 public struct BackupConfigureParams: Codable, Sendable, Equatable {
   public var label: String
   public var fingerprint: String
@@ -3652,19 +3521,11 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case appleMessagesHistory = "apple.messages.history"
   case appleMessagesNewSince = "apple.messages.new_since"
   case appleMessagesSend = "apple.messages.send"
-  case appleCalendarList = "apple.calendar.list"
-  case appleCalendarGet = "apple.calendar.get"
-  case appleCalendarCreate = "apple.calendar.create"
-  case appleCalendarUpdate = "apple.calendar.update"
-  case appleCalendarDelete = "apple.calendar.delete"
-  case appleCalendarChangesSince = "apple.calendar.changes_since"
   case appleRemindersList = "apple.reminders.list"
   case appleRemindersGet = "apple.reminders.get"
   case appleRemindersCreate = "apple.reminders.create"
   case appleRemindersUpdate = "apple.reminders.update"
   case appleRemindersChangesSince = "apple.reminders.changes_since"
-  case appleContactsSearch = "apple.contacts.search"
-  case appleContactsGet = "apple.contacts.get"
   case appleNotesList = "apple.notes.list"
   case appleNotesGet = "apple.notes.get"
   case appleNotesCreate = "apple.notes.create"
@@ -3731,5 +3592,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacStop = "daemon.mac_stop"
   case daemonMacChanged = "daemon.mac_changed"
   case daemonSecretTyped = "daemon.secret_typed"
+  case daemonSecretLabels = "daemon.secret_labels"
   case daemonShutdown = "daemon.shutdown"
 }

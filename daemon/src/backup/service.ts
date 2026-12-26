@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
-import { VERSION } from '../build-info.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -110,6 +109,8 @@ export interface ServiceParts {
   clock: Clock;
   log: Logger;
   dir: DataDir;
+  /** The version of Xinu Host. The daemon has no other one: they are one release. */
+  version: () => string;
   store: () => Store;
   blobs: () => BlobStore;
   /** `home/` belongs to the bots, and has its history once they have started. Throws while they are off. */
@@ -890,7 +891,7 @@ export class BackupRunner {
       FAULT: await faultAt('after_db_put');
       const manifest: BackupManifest = {
         ...{ v: 1, set, at, reason, installId: r.installId, epoch: facts.epoch, headSeq: facts.headSeq },
-        ...{ schemaVersion: facts.schemaVersion, appVersion: VERSION, homeCommit },
+        ...{ schemaVersion: facts.schemaVersion, appVersion: this.#p.version(), homeCommit },
         ...{ auditHead: facts.auditHead, identityPub: identity().publicKey() },
         ...this.#known(facts, before),
         files,

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { ErrorCode, Json, JsonObject } from '@xinu/proto';
-import { XinuError } from '../../errors.ts';
+import { Quoted, XinuError } from '../../errors.ts';
 import { type AddressCame, isRuled, onwardOf } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
@@ -10,7 +10,7 @@ import type { AddressRecord } from '../../web/address-record.ts';
 import type { Citations } from '../../web/citations.ts';
 import { type FetchOrder, type Fetched, type PageFetcher, openable } from '../../web/fetch/pipeline.ts';
 import { READER } from '../../web/fetch/reader.ts';
-import { webResult } from '../../web/results.ts';
+import { FROM_WEB, webResult } from '../../web/results.ts';
 import { NONE } from '../labels.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { LOCAL_ONLY } from './search-tool.ts';
@@ -70,7 +70,10 @@ export function fetchTool(p: FetchParts): Tool {
     return (next) => {
       const held = p.store().readTx((r) => onwardOf(r, by, next, clock.now()));
       if (held !== null)
-        throw new XinuError(held.code, `the site sends on to ${next.origin}, and ${held.why}`);
+        throw new Quoted(
+          new XinuError(held.code, `the site sends on to ${next.origin}, and ${held.why}`),
+          FROM_WEB,
+        );
     };
   };
 

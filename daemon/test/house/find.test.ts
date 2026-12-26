@@ -6,8 +6,11 @@ import type { Candidate } from '@xinu/proto/house';
 import { silentThing } from '../../../fakes/house/index.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { Finder, MOST } from '../../src/house/local/finder.ts';
+import { HouseError } from '../../src/house/local/fault.ts';
 import { dialedSigns } from '../../src/house/local/signs.ts';
-import type { Datagram, DatagramSocket, LocalDialer, Sign } from '../../src/house/ports.ts';
+import type { Datagram, DatagramSocket, LocalDialer, Sign, SignSource } from '../../src/house/ports.ts';
+import { codeIs } from '../support/temp-store.ts';
+import { fakeHouse } from './support/fake-house.ts';
 import { type Running, lines, runningHouse } from './support/program.ts';
 
 const last = (r: Running): Candidate[] => {
@@ -151,7 +154,7 @@ test('house.find: of a flood of 20,000 names no more than the limit are held and
         hear = tell;
         return () => undefined;
       },
-      ask: () => undefined,
+      ask: () => Promise.resolve(),
     },
     tell: { candidate: (c) => void listed.add(c.key), heard: () => undefined },
   });
@@ -163,11 +166,113 @@ test('house.find: of a flood of 20,000 names no more than the limit are held and
   finder.stop();
 });
 
+/** The answer of a thing that announces itself, as Bonjour has it. */
+function saysIt(name: string): Uint8Array {
+  const type = ['_shelly._tcp', 'local'].join('.');
+  const whole = `${name}.${type}`;
+  const base = { ttl: Seconds(120), recordClass: DnsRecordClass.IN };
+  return DnsCodec.encode({
+    messageType: DnsMessageType.Response,
+    answers: [
+      { ...base, name: type, recordType: DnsRecordType.PTR, value: whole },
+      {
+        ...{ ...base, name: whole, recordType: DnsRecordType.SRV },
+        value: { priority: 0, weight: 0, port: 80, target: `${name}.local` },
+      },
+    ],
+  }) as Uint8Array;
+}
+const SHELLY = [{ name: 'shelly', bonjour: '_shelly._tcp' }];
+
+test('house.find: a Mac with both kinds of address hears both, and one thing in both is one, at one address', async (t) => {
+  const clock = new FakeClock();
+  const ears = new Map<4 | 6, (d: Datagram) => void>();
+  const dialer: LocalDialer = {
+    own: () => ['192.0.2.9', 'fe80::9%en7'],
+    interface: () => 'en7',
+    udp: (_, { family = 4 } = {}) =>
+      Promise.resolve({
+        ...{ port: 1, family, send: () => Promise.resolve(), close: () => Promise.resolve() },
+        onDatagram: (fn) => (ears.set(family, fn), () => undefined),
+      } satisfies DatagramSocket),
+  };
+  const signs: Sign[] = [];
+  t.after(dialedSigns({ dialer, clock, log: lines() }).open(SHELLY, (s) => void signs.push(s)));
+  await clock.advance(1);
+  const hear = (family: 4 | 6, name: string): void =>
+    ears.get(family)?.({
+      ...{ data: saysIt(name), port: 5353 },
+      address: family === 4 ? '192.0.2.7' : 'fe80::7%en7',
+    });
+  hear(6, 'new alone');
+  assert.deepEqual(
+    signs.map((s) => [s.name, s.address]),
+    [['new alone', 'fe80::7%en7']],
+  );
+  signs.length = 0;
+  for (const family of [4, 6, 4, 6] as const) hear(family, 'both');
+  assert.deepEqual(
+    signs.map((s) => [s.name, s.address]),
+    [['both', '192.0.2.7']],
+  );
+});
+
+test('house.find: when nobody could be asked it says so and gives no empty list, and one way that works is enough', async (t) => {
+  const clock = new FakeClock();
+  const broken = new Map<4 | 6, string>();
+  const isNoWay = new Set<4 | 6>();
+  const dialer: LocalDialer = {
+    own: () => ['192.0.2.9', 'fe80::9%en7'],
+    interface: () => 'en7',
+    udp: (_, { family = 4 } = {}) => {
+      if (isNoWay.has(family)) return Promise.reject(new Error('no socket'));
+      return Promise.resolve({
+        ...{ port: 1, family, close: () => Promise.resolve(), onDatagram: () => () => undefined },
+        send: () => {
+          const code = broken.get(family);
+          return code === undefined
+            ? Promise.resolve()
+            : Promise.reject(Object.assign(new Error(code), { code }));
+        },
+      } satisfies DatagramSocket);
+    },
+  };
+  const opened = (): SignSource => {
+    const s = dialedSigns({ dialer, clock, log: lines() });
+    t.after(s.open(SHELLY, () => undefined));
+    return s;
+  };
+  const isBlocked = (e: unknown): boolean => e instanceof HouseError && e.fault.why === 'not_permitted';
+  await opened().ask();
+  for (const code of ['EHOSTUNREACH', 'EPERM']) {
+    broken.set(4, code);
+    broken.delete(6);
+    await opened().ask();
+    broken.set(6, code);
+    await assert.rejects(opened().ask(), isBlocked, code);
+  }
+  isNoWay.add(4);
+  await assert.rejects(opened().ask(), isBlocked);
+  isNoWay.add(6);
+  await assert.rejects(opened().ask(), (e) => !isBlocked(e) && /could be asked/.test(String(e)));
+});
+
+test('house.find: a no of macOS reaches the owner in words, and nothing is listed as if it had looked', async (t) => {
+  const h = await fakeHouse(t);
+  h.asks.fails = new HouseError('not_permitted');
+  await assert.rejects(
+    h.house.find(),
+    (e) => codeIs('permission_missing')(e) && /Local Network/.test(String(e)),
+  );
+  h.asks.fails = null;
+  await h.house.find();
+});
+
 test('house.find: names of Bonjour are held up to the same limit, and those that ran out make room', async () => {
   const clock = new FakeClock();
   let hear: (d: Datagram) => void = () => undefined;
   const dialer: LocalDialer = {
-    own: () => [],
+    own: () => ['127.0.0.1'],
     interface: () => null,
     udp: (to) =>
       Promise.resolve({
@@ -179,27 +284,9 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
       } satisfies DatagramSocket),
   };
   const signs: Sign[] = [];
-  const close = dialedSigns({ dialer, clock, log: lines() }).open(
-    [{ name: 'shelly', bonjour: '_shelly._tcp' }],
-    (s) => void signs.push(s),
-  );
+  const close = dialedSigns({ dialer, clock, log: lines() }).open(SHELLY, (s) => void signs.push(s));
   await clock.advance(1);
-  const says = (name: string): void => {
-    const type = ['_shelly._tcp', 'local'].join('.');
-    const whole = `${name}.${type}`;
-    const base = { ttl: Seconds(120), recordClass: DnsRecordClass.IN };
-    const data = DnsCodec.encode({
-      messageType: DnsMessageType.Response,
-      answers: [
-        { ...base, name: type, recordType: DnsRecordType.PTR, value: whole },
-        {
-          ...{ ...base, name: whole, recordType: DnsRecordType.SRV },
-          value: { priority: 0, weight: 0, port: 80, target: `${name}.local` },
-        },
-      ],
-    }) as Uint8Array;
-    hear({ data, address: '127.0.0.1', port: 5353 });
-  };
+  const says = (name: string): void => hear({ data: saysIt(name), address: '127.0.0.1', port: 5353 });
   for (let n = 0; n < 2_000; n++) says(`flood-${n}`);
   assert.equal(signs.length, MOST);
   says('late');

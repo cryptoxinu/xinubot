@@ -167,7 +167,7 @@
       if scene == "updated" { await updated() }
     }
 
-    /// "update": a newer version is there. "unfinished": one did not come up, and an earlier way back put data aside.
+    /// "update": a newer version is there. "tonight": the owner has signed for it, and it waits for the night. "unfinished": one did not come up, and an earlier way back put data aside.
     private func update(_ scene: String) -> UpdateStatus? {
       func hours(_ count: Double) -> Millis { (now + count * 60 * 60).millis }
       let current = UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40))
@@ -183,6 +183,14 @@
           ),
           previous: UpdatePrevious(version: "0.9.4", until: hours(72)), checkedAt: hours(-2),
           ways: .ready)
+      case "tonight":
+        let night = Calendar.current.nextDate(
+          after: now, matching: DateComponents(hour: 2), matchingPolicy: .nextTime)
+        var status = self.update("update")
+        status?.previous = nil
+        status?.state = UpdateState(
+          state: .tonight, at: hours(-1), version: "1.1.0", from: night?.millis)
+        return status
       case "unfinished":
         return UpdateStatus(
           current: current,
@@ -231,6 +239,19 @@
             UpdateOfBot(
               bot: "pantry", name: "Pantry", version: "1.1.0", state: .given, at: now.millis,
               commit: "c2", offers: []),
+          ],
+          upkeep: [
+            DateRow(
+              kind: "price_list", name: "The list of models and prices",
+              at: (now - 3 * 24 * 60 * 60).millis,
+              action:
+                "From that day on it counts as old, and a cost may be wrong. Install the newest version of Xinu Bot, on the page \"Update\"."
+            ),
+            DateRow(
+              kind: "model_end", name: "The model larch-2",
+              at: (now + 27 * 24 * 60 * 60).millis,
+              action:
+                "Its maker ends it. Choose another one for your bots, on the page \"Models\"."),
           ])
         daemon.shippedOffers = [Self.newWords]
         daemon.features = [

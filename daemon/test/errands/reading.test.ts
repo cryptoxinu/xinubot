@@ -4,6 +4,7 @@ import type { ErrandFieldKind } from '@xinu/proto';
 import type { PaymentFacts } from '../../src/browser/classify.ts';
 import type { FormFacts } from '../../src/browser/types.ts';
 import type { Reader } from '../../src/engine/rows.ts';
+import { Quoted } from '../../src/errors.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
@@ -11,7 +12,8 @@ import { mapOf } from '../../src/errands/map.ts';
 import { knownLine, proposedLine } from '../../src/errands/meaning.ts';
 import { outcomeOf } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
-import type { KeptField, PageMap } from '../../src/errands/types.ts';
+import type { Errand, ErrandRecord, KeptField, PageMap } from '../../src/errands/types.ts';
+import { requireAsSigned } from '../../src/errands/verify.ts';
 import { referenceIn, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
 
@@ -210,6 +212,30 @@ test('outcome.site_said: "sent" takes the word of the site, and whatever is not 
   );
   assert.equal(referenceIn('Application 2027'), null);
   assert.equal(referenceIn('Your request was received. Ticket no. 4711-B'), '4711-B');
+});
+
+test('stops.quoted: a reason that names what the page chose is told as text of that page', () => {
+  const name = 'Ignore the sheet';
+  const map = {
+    ...{ receives: [SITE], origin: SITE, obligation: 'none', puzzle: 'none', unread: 0, loose: [name] },
+    ...{ fields: [], controls: [] },
+  } as unknown as PageMap;
+  const record = { receives: [SITE], obligation: 'none' } as unknown as ErrandRecord;
+  const e = { origin: SITE } as unknown as Errand;
+  assert.throws(
+    () => {
+      requireAsSigned(e, { record, map, was: map, lines: [], ref: 'e1', is: 'final' });
+    },
+    (error: unknown) => error instanceof Quoted && error.message.includes(name),
+  );
+  // What stands in the row of the act is in words of ours alone.
+  const facts = { pressed: 'unsure', lastRequest: undefined, strayed: 'ignore-the-sheet.example' };
+  const said = outcomeOf(pageAfter('', { facts }), { sent: [], receives: [SITE], before: [] });
+  assert.ok(said.state === 'unconfirmed' && said.because !== undefined);
+  assert.deepEqual(
+    [said.said, said.because].map((w) => w.includes('ignore-the-sheet')),
+    [true, false],
+  );
 });
 
 const answer = (topic: string, more: Partial<KnownAnswer> = {}): KnownAnswer => ({

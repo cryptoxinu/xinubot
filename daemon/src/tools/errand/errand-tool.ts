@@ -1,5 +1,5 @@
 import type { JsonObject, Labels } from '@xinu/proto';
-import { XinuError } from '../../errors.ts';
+import { Quoted, XinuError } from '../../errors.ts';
 import type { Errand } from '../../errands/types.ts';
 import { OVER } from '../../errands/types.ts';
 import { readErrand } from '../../errands/store.ts';
@@ -161,8 +161,11 @@ export function errandTool(o: ErrandToolParts): Tool {
       return { ...status(e, ctx), ...receipt(ctx, e, ref) };
     }
     // Whether it arrived is for the owner to say, or for proof. Nobody presses it again before that (rule 22).
-    if (said.state === 'unconfirmed')
-      throw new XinuError('tool_failed', said.said, { applied: 'unknown', because: said.said });
+    if (said.state === 'unconfirmed') {
+      const { said: words, because } = said;
+      const failed = new XinuError('tool_failed', words, { applied: 'unknown', because: because ?? words });
+      throw because === undefined ? failed : new Quoted(failed, labels(ctx.space));
+    }
     const note = 'the site did not take it: change the plan and `ask` the owner to sign once more';
     return { ...status(e, ctx, { note }), isError: true, applied: false };
   };

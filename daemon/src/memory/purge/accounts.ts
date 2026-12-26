@@ -4,6 +4,7 @@ import { UPLOADED } from '../../store/file-records.ts';
 import type { Tx } from '../../store/index.ts';
 import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
+import { staysWithout } from '../people.ts';
 import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
@@ -41,7 +42,7 @@ const CAME: Readonly<Record<string, string>> = {
     AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
       WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
-  ...{ drafts: of('account_id'), watches: of('account_id') },
+  ...{ drafts: of('account_id'), watches: of('account_id'), sheet_links: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
   ...{ mandate_drafts: NAMES, automations: NAMES, occurrences: NAMES },
   // Its lines and what it proves go with the form.
@@ -69,6 +70,9 @@ const CAME: Readonly<Record<string, string>> = {
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   // What a task of the owner was given to work with there. What they taught in such a run is theirs, and stays.
   task_runs: `x.run_id IN ${READ}`,
+  // Who was joined to whom: the names and addresses of both stand in it, each with the card that it came from.
+  memory_audit: `x.op IN ('people_join', 'people_split') AND EXISTS (SELECT 1 FROM json_each(?1) a
+    WHERE instr(ifnull(x.before, '') || ifnull(x.after, ''), '"' || a.value || '/') > 0)`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
@@ -106,7 +110,9 @@ export function cameFrom(
   return [
     ...o.places.flatMap((p) => {
       const where = CAME[p.table];
-      return where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      const refs = where === undefined ? [] : refsWhere(r, p, where, ids, o.digest);
+      // Somebody whom another book or the owner knows as well only loses what came from here, see `letGoOfPeople`.
+      return p.table === 'entities' ? refs.filter((id) => !staysWithout(r, id, accounts)) : refs;
     }),
     ...r
       .prepare(`SELECT x.sha256 FROM blobs x WHERE ${NOT_THEIRS} AND x.sha256 NOT IN (${FROM_ELSEWHERE})`)

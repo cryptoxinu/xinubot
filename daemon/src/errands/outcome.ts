@@ -5,7 +5,8 @@ import { referenceIn, saysFailed, saysReceived } from './words.ts';
 export type Said =
   | { state: 'accepted'; said: string; reference?: string }
   | { state: 'refused_by_site'; said: string }
-  | { state: 'unconfirmed'; said: string };
+  /** `because`: the same in words of ours alone, where `said` names what the page chose. */
+  | { state: 'unconfirmed'; said: string; because?: string };
 
 const unsure = (said: string): Said => ({ state: 'unconfirmed', said });
 
@@ -29,9 +30,10 @@ export function outcomeOf(
   if (after === null) return unsure('the page could not be read after the press');
   const { facts, map } = after;
   if (facts.pressed === 'unsure' && facts.strayed !== undefined)
-    return unsure(
-      `the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`,
-    );
+    return {
+      ...unsure(`the page wanted to send it to ${facts.strayed}, which is not on the sheet, and was not let`),
+      because: 'the page wanted to send it to somebody who is not on the sheet, and was not let',
+    };
   const isStillThere = map.fields.some((f) => o.sent.includes(f.id));
   const refusal = isStillThere ? map.errors[0]?.text : undefined;
   if (facts.pressed === 'nothing')

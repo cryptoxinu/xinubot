@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import type { EarlierCopy, JsonObject, SendTarget } from '@xinu/proto';
 import { type Reader, meta } from '../engine/rows.ts';
-import { keysUnder } from '../engine/send-keys.ts';
+import { placesUnder } from '../engine/send-keys.ts';
+import type { Row } from '../store/index.ts';
 import { type SendKeys, handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import type { StoredFacts } from './types.ts';
 
@@ -16,6 +18,8 @@ export interface SendId extends SendKeys {
   intentId: string;
   /** The action that is judged, which is no copy of itself. */
   actionId: string | null;
+  /** To whom. Null where the stored key alone can say it: after a purge, and through a desktop application. */
+  send: SendTarget | null;
 }
 
 /**
@@ -23,70 +27,126 @@ export interface SendId extends SendKeys {
  * ever settles it, so it counts for the same message alone.
  */
 const MAY_HAVE_GONE = "state = 'expired' AND state_reason = 'restore' AND authorised_by LIKE 'approval:%'";
+/** As many as one yes can name (`ApprovalBody.despite`). */
+const MOST_NAMED = 100;
 
 /**
  * Other sends of the same thing, whatever run, bot or draft made them (R-102): of the same intent, or to the same
- * place. A hand-off to the owner's own Messages counts by its state (R-130).
+ * place. A hand-off to the owner's own Messages counts by its state (R-130). Never more than one yes can name.
  */
 export function earlierCopies(r: Reader, s: SendId, now: number): Copy[] {
   const since = now - DUPLICATE_WINDOW_MS;
+  const key = meta(r, 'digest_key') ?? '';
+  const places = [...new Set([s.targetKey, ...(s.send === null ? [] : placesUnder(key, s.send))])];
   const rows = r
     .prepare(
-      `SELECT id, state, target_key, text_digest, intent_id, state = 'confirmed' AS done,
+      `SELECT id, state, target, target_key, text_digest, intent_id, state = 'confirmed' AS done,
          CASE state WHEN 'confirmed' THEN ifnull(confirmed_at, created_at) ELSE ifnull(dispatched_at, created_at) END AS at
        FROM actions
-       WHERE (target_key = :target OR intent_id = :intent) AND target_key IS NOT NULL AND id <> :self
+       WHERE target_key IS NOT NULL AND id <> :self
          AND (state IN ('dispatched', 'unconfirmed')
-           OR (${MAY_HAVE_GONE} AND (intent_id = :intent OR text_digest = :text))
-           OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))
+           OR ((intent_id = :intent OR text_digest = :text)
+             AND (${MAY_HAVE_GONE} OR (state = 'confirmed' AND ifnull(confirmed_at, created_at) > :since))))
        UNION ALL
-       SELECT id, state, target_key, text_digest, intent_id, state IN ('reported', 'seen') AS done,
+       SELECT id, state, '{}', target_key, text_digest, intent_id, state IN ('reported', 'seen') AS done,
          CASE WHEN state IN ('reported', 'seen') THEN ifnull(ended_at, at) ELSE at END AS at
        FROM handoffs
-       WHERE (target_key = :target OR intent_id = :intent)
+       WHERE (target_key IN (SELECT value FROM json_each(:places)) OR intent_id = :intent)
          AND (state IN ('open', 'unknown') OR (state IN ('reported', 'seen') AND ifnull(ended_at, at) > :since))
        ORDER BY at, id`,
     )
     .all({
-      ...{ target: s.targetKey, intent: s.intentId, text: s.textDigest },
+      ...{ places: JSON.stringify(places), intent: s.intentId, text: s.textDigest },
       ...{ self: s.actionId ?? '', since },
     });
+  // An older version stored its key for each way in which an address is written, so the target itself is asked as well.
+  const isThere = (row: Row): boolean => {
+    if (places.includes(String(row['target_key']))) return true;
+    const to = sendTargetOf(JSON.parse(String(row['target'])) as JsonObject);
+    return to?.channel === 'mail' && placesUnder(key, to).some((k) => places.includes(k));
+  };
   const sent = rows.flatMap((row): Copy[] => {
-    const same = row['intent_id'] === s.intentId || row['text_digest'] === s.textDigest;
-    const rule = ruleOf(row['target_key'] === s.targetKey, same, row['done'] === 1);
+    const [sameTarget, sameIntent] = [isThere(row), row['intent_id'] === s.intentId];
+    if (!sameTarget && !sameIntent) return [];
+    const same = sameIntent || row['text_digest'] === s.textDigest;
+    const rule = ruleOf(sameTarget, same, row['done'] === 1);
     return rule === null
       ? []
       : [{ id: String(row['id']), state: String(row['state']), at: Number(row['at']), rule }];
   });
-  return [...sent, ...fromOlderData(r, s)];
+  return withinOneYes([...sent, ...fromOlderData(r, s, places)]);
 }
 
+/** All of them, however many: what is more than one yes can name stands behind one name, which changes with any of them. */
+function withinOneYes(all: Copy[]): Copy[] {
+  if (all.length <= MOST_NAMED) return all;
+  const sorted = all.toSorted((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1));
+  const [named, rest] = [sorted.slice(0, MOST_NAMED - 1), sorted.slice(MOST_NAMED - 1)];
+  const ids = createHash('sha256').update(JSON.stringify(rest.map((c) => c.id).sort()));
+  const states = new Set(rest.map((c) => c.state));
+  return [
+    ...named.toReversed(),
+    {
+      ...{ id: `many:${ids.digest('hex')}`, count: rest.length, at: rest[0]?.at ?? 0 },
+      state: states.size === 1 ? (rest[0]?.state ?? '') : 'unknown',
+      rule: STRICTEST.find((rule) => rest.some((c) => c.rule === rule)) ?? 'dup.unresolved',
+    },
+  ];
+}
+const STRICTEST = [
+  'dup.unresolved',
+  'dup.other_text',
+  'dup.recent',
+  'dup.other_target',
+] as const satisfies DuplicateRule[];
+
 /**
- * Drafts that a restore or a way back has brought back: the owner can have sent each since that copy was made, and in the
- * copy nothing had its yes. So the same message asks again before it goes. One that had its yes is there by its action.
+ * One of the messages that a draft was at a restore: `Was` of the voices, with the draft that keeps it. Most drafts keep none,
+ * and are passed over without being read.
  */
-function fromOlderData(r: Reader, s: SendId): Copy[] {
-  const rows = r
-    .prepare(
-      `SELECT d.id, d.intent_id, d.target, d.edited_at AS at, c.body ->> 'text' AS text,
-         CASE d.with_signature WHEN 1 THEN d.context ->> 'signature' END AS signature
-       FROM drafts d JOIN cards c ON c.id = d.card_id
-       WHERE d.context ->> 'mayHaveGone' = 1 AND d.state <> 'sent' AND d.text_blob NOT LIKE 'purged:%'
-         AND NOT EXISTS (SELECT 1 FROM actions WHERE intent_id = d.intent_id AND ${MAY_HAVE_GONE})
-       ORDER BY d.edited_at, d.id`,
-    )
-    .all([]);
-  const key = rows.length === 0 ? '' : (meta(r, 'digest_key') ?? '');
-  return rows.flatMap((row): Copy[] => {
-    const target = sendTargetOf(JSON.parse(String(row['target'])) as JsonObject);
-    if (target === null) return [];
-    const block = row['signature'];
-    const text = typeof block === 'string' ? `${String(row['text'])}\n\n${block}` : String(row['text']);
-    const own = keysUnder(key, target, text);
-    const isSame = own.targetKey === s.targetKey && own.textDigest === s.textDigest;
-    if (row['intent_id'] !== s.intentId && !isSame) return [];
-    return [{ id: String(row['id']), state: 'expired', at: Number(row['at']), rule: 'dup.unresolved' }];
-  });
+const OF_DRAFTS = `SELECT d.id, d.intent_id, d.action_id, w.key AS n, w.value ->> 'text' AS text, w.value ->> 'at' AS at,
+    w.value ->> 'to' AS name, w.value ->> 'places' AS places
+  FROM (SELECT * FROM drafts WHERE instr(context, '"was":') > 0) d, json_each(d.context, '$.was') w`;
+/** The first has the id of its draft. A draft that was another message at each of several restores is that many copies. */
+const copyId = (row: Row): string =>
+  row['n'] === 0 ? String(row['id']) : `${String(row['id'])}:${String(row['n'])}`;
+
+/**
+ * What a restore or a way back has brought back as a draft: the owner can have sent it since that copy was made, and in the
+ * copy nothing had its yes. So the same message asks again before it goes, whatever became of the draft. Where an action
+ * says the same, that is the copy: it had its yes then, or it is this very draft, sent since.
+ */
+function fromOlderData(r: Reader, s: SendId, places: readonly string[]): Copy[] {
+  const isAction = r.prepare(
+    `SELECT 1 FROM actions WHERE text_digest = :text AND target_key IN (SELECT value FROM json_each(:places))
+       AND ((intent_id = :intent AND ${MAY_HAVE_GONE})
+         OR (id = :own AND state IN ('dispatched', 'unconfirmed', 'confirmed')))`,
+  );
+  return r
+    .prepare(`${OF_DRAFTS} WHERE d.intent_id = ?1 OR w.value ->> 'text' = ?2 ORDER BY at, d.id, n`)
+    .all([s.intentId, s.textDigest])
+    .flatMap((row): Copy[] => {
+      const its = JSON.parse(String(row['places'])) as string[];
+      const isThere = its.some((k) => places.includes(k));
+      if (!isThere && row['intent_id'] !== s.intentId) return [];
+      const [text, intent, own] = [row['text'] ?? '', row['intent_id'] ?? '', row['action_id'] ?? ''];
+      if (isAction.get({ text, places: JSON.stringify(its), intent, own }) !== undefined) return [];
+      const rule = isThere ? 'dup.unresolved' : 'dup.other_target';
+      return [{ id: copyId(row), state: 'expired', at: Number(row['at']), rule }];
+    });
+}
+/** One of these by its name, for the card: where it would have gone then, and when it was written. */
+export function olderCopy(r: Reader, id: string): EarlierCopy | null {
+  const row = r
+    .prepare(`${OF_DRAFTS} WHERE d.id = ? ORDER BY n`)
+    .all([id.split(':')[0] ?? ''])
+    .find((x) => copyId(x) === id);
+  if (row === undefined) return null;
+  const { name } = row;
+  return {
+    ...{ id, state: 'expired', at: Number(row['at']) },
+    ...(typeof name === 'string' ? { to: name } : {}),
+  };
 }
 
 function ruleOf(sameTarget: boolean, sameThing: boolean, done: boolean): DuplicateRule | null {

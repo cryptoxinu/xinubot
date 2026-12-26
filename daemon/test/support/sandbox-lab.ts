@@ -11,9 +11,12 @@ import type { KeeperParts } from '../../src/tools/shell/keeper-link.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
 import { type Runtime, ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { JOB_LIMITS, type JobResult, type Limits, MacSandbox } from '../../src/tools/shell/runner.ts';
+import { type Skip, onMac } from '../../../tools/src/skips.ts';
 
 /** The tests of the real sandbox run on a Mac only. Elsewhere the shell answers `sandbox_unavailable`. */
-export const ON_MAC = { skip: process.platform !== 'darwin' };
+export const ON_MAC: { skip: Skip } = {
+  skip: process.platform !== 'darwin' && onMac('the sandbox is a part of macOS'),
+};
 
 export interface Lab {
   /** Everything of this test, as a real path. */
@@ -34,6 +37,7 @@ export interface Lab {
       signal?: AbortSignal;
       proxy?: EgressCredential;
       ports?: number[];
+      asksPreferences?: true;
     },
   ): Promise<JobResult & { text: string; folder: string }>;
 }
@@ -82,6 +86,7 @@ export function sandboxLab(
           },
           ...(o.proxy === undefined ? {} : { proxy: o.proxy }),
           ...(o.ports === undefined ? {} : { ports: o.ports }),
+          ...(o.asksPreferences === undefined ? {} : { asksPreferences: o.asksPreferences }),
           limits: { ...JOB_LIMITS, timeoutMs: 30_000, ...o.limits },
         },
         o.signal ?? new AbortController().signal,
