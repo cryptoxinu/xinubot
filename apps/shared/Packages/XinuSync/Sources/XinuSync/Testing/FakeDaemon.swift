@@ -89,6 +89,8 @@
       current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
       ways: .ready)
     public var waitsForUpdate = false
+    /// How many times a pause took effect.
+    public private(set) var pauses = 0
     /// The bodies that were signed for an update or for the way back.
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
@@ -646,6 +648,9 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("pause", _):
+        pauses += 1
+        return try json(["paused": JSONValue.bool(true)])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret
         guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }

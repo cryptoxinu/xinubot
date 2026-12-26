@@ -146,9 +146,11 @@ import XinuVerify
     try await eventually("it is named") { pairing.earlier == .answers }
     #expect(pairing.waiting == 0)
     await pairing.pauseEarlier()
-    #expect(pairing.earlier == .notPaused)
+    #expect(pairing.earlier == .unsure && pairing.earlier.isUnpaused)
+    #expect(await mac.pauses == 1, "it took it, and nobody heard so")
     await pairing.pauseEarlier()
     #expect(pairing.earlier == .paused)
+    #expect(await mac.pauses == 1)
     await pairing.pauseEarlier()
     let pauses = await mac.seen.filter { $0.path == "/pause" }.map(\.body)
     #expect(pauses.count == 2 && Set(pauses).count == 1, "the same order, so it counts once")
@@ -157,6 +159,31 @@ import XinuVerify
     #expect(pairing.step == .done)
     #expect(phone.identity?.earlier == nil, "a Mac that is paused is not asked any more")
     if case .open(let second) = phone.client.phase { await second.close() }
+  }
+
+  @Test("only an earlier Mac that says no did not take the pause")
+  func earlierSaysNo() async throws {
+    defer { clean() }
+    await mac.add(thread: plainThread())
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    let first = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await new.restore(from: mac.backup)
+    await mac.turn {
+      $0.refusals["/pause"] = ErrorBody(code: .toolFailed, message: "", retryable: true)
+    }
+    let pairing = try await scan(new, phone)
+    try await eventually("it is named") { pairing.earlier == .answers }
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .notPaused)
+    #expect(await mac.pauses == 0)
+    await mac.turn { $0.refusals = [:] }
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .paused)
+    #expect(await mac.pauses == 1)
+    await phone.client.endPairing()
+    await first.close()
   }
 
   @Test("an earlier Mac that did not come up says so, and is paused once it did")
@@ -224,7 +251,7 @@ import XinuVerify
     try await eventually("it is named") { earlier.state == .answers }
     if isPaused {
       await earlier.pause()
-      #expect(earlier.state == .notPaused && again.identity?.earlier != nil)
+      #expect(earlier.state == .unsure && again.identity?.earlier != nil)
       await earlier.pause()
       #expect(earlier.state == .paused)
       let pauses = await mac.seen.filter { $0.path == "/pause" }
