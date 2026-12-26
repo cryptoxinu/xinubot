@@ -463,15 +463,17 @@ export class Devices implements DeviceService {
       now,
       keyId,
     ]);
-    if (key['replaces'] === null) {
-      this.tell(t, deviceId, 'paired', { kind: 'pairing', by: deviceId });
-      return;
-    }
+    const replaced = key['replaces'] === null ? null : String(key['replaces']);
     // Sent also when the old key was dropped meanwhile: it alone makes the new one active at the helper (R-142).
-    const replaced = String(key['replaces']);
+    if (replaced !== null) this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
+    const wasUsed =
+      t
+        .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND activated_at IS NOT NULL')
+        .get([replaced]) !== undefined;
+    if (replaced === null || !wasUsed)
+      return this.tell(t, deviceId, 'paired', { kind: 'pairing', by: deviceId });
     const entry = this.#keyEntry(deviceId, replaced);
     this.tell(t, deviceId, 'approval_key_replaced', { kind: 'pairing', by: deviceId, entry });
-    this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
   }
 
   addApprovalKey(
@@ -489,10 +491,12 @@ export class Devices implements DeviceService {
     const old = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
       .get([k.deviceId]);
-    // A second offer before the first one was used: only the newest key can still become active.
+    // A second offer before the first one was used: only the newest key can still become active. A first key of a device
+    // waits here alone, as Xinu Host counts it at once, so to Xinu Host the new one takes its place.
     const waiting = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'pending'")
       .all([k.deviceId]);
+    const before = old ?? waiting[0];
     for (const w of waiting) {
       this.#retire(t, k.deviceId, String(w['key_id']), 'dropped');
       this.#calls.add(t, { op: 'retire', keyId: String(w['key_id']) });
@@ -502,7 +506,7 @@ export class Devices implements DeviceService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[k.keyId, k.deviceId, k.pub, k.state, k.owner ?? null, k.offer ?? null],
-      ...[old === undefined ? null : String(old['key_id']), k.state === 'active' ? now : null, now],
+      ...[before === undefined ? null : String(before['key_id']), k.state === 'active' ? now : null, now],
     ]);
   }
 

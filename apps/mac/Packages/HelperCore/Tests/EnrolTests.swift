@@ -134,6 +134,22 @@ private struct EnrolCase {
     #expect(c.refused(fresh) == .deviceRevoked)
   }
 
+  /// Its answer was lost, so the Mac shows a second code before it has ever called.
+  @Test func aFirstKeyThatIsReplacedBeforeItsUseGivesWayAtTheFirstCall() throws {
+    let c = try EnrolCase()
+    let next = TestDevice("7")
+    #expect(c.refused(try c.params()) == nil)
+    #expect(c.refused(try c.params(approve: next.approvePub, offerId: "o2")) == nil)
+    try c.enrolment.keyRetired(c.mac.approveId, activates: nil)
+    #expect(c.keys[next.approveId]?.state == .pending)
+    // With the first call, and once more at the next start.
+    for _ in 0..<2 {
+      try c.enrolment.keyRetired(c.mac.approveId, activates: next.approveId)
+      #expect(c.keys[next.approveId]?.state == .active)
+    }
+    #expect(c.keys[c.mac.approveId]?.state == .retired)
+  }
+
   @Test func anOfferWithoutAnApprovalKeyAddsNone() throws {
     let c = try EnrolCase()
     let p = try c.params(bare: true)
