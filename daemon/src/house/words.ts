@@ -10,6 +10,15 @@ export const NEVER_HOME = 'The server Mac is not at your home, so it cannot see 
 export const RECONNECTING = 'Reconnecting to the house';
 export const saysNothingYet = (n: number): string =>
   n === 1 ? '1 device has not said yet what it is.' : `${n} devices have not said yet what they are.`;
+/** Of the account of a maker, whose things are reached through it and in no other way. */
+export const onHold = (maker: string): string => `${maker} is paused.`;
+export const needsSignIn = (maker: string): string => `Sign in to ${maker} again, in Connections.`;
+export const goesThrough = (maker: string): string =>
+  `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
+export const ofAccount = (maker: string): string =>
+  `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
+export const stillAnswer = (names: readonly string[]): string =>
+  names.length === 1 ? `${names[0] ?? ''} still answers.` : `${names.length} things still answer.`;
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
 export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
