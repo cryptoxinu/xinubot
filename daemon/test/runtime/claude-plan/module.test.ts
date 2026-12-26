@@ -11,11 +11,14 @@ import { after, test } from 'node:test';
 import type { Host } from '../../../src/host.ts';
 import type { Logger } from '../../../src/log.ts';
 import { emptyRegistries, registeringAs } from '../../../src/registry.ts';
+import { planDoors } from '../../../src/models/plan-door.ts';
 import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import { ClaudePlanRuntime } from '../../../src/runtime/claude-plan/runtime.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
-import { runtimes } from '../../../src/runtime/runtimes.ts';
+import { planLanes, runtimes } from '../../../src/runtime/runtimes.ts';
 import type { AgentRuntime } from '../../../src/runtime/types.ts';
+import { PLATFORM, fromRegistry, pinnedClaude } from '../../support/claude-program.ts';
+import { until } from '../../support/engine-start.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeTransport, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
@@ -88,7 +91,7 @@ test('the module is non-core and needs the shared ports it reads', () => {
 test('with no transport the lane maker refuses and the module is not ready', () => {
   const host = fakeHost();
   const make = wire(claudePlanModule(), host);
-  assert.equal(host.port('claudePlan').ready(), false);
+  assert.equal(planLanes.get('claude')?.ready(), false);
   assert.throws(() => make(), /not available/);
 });
 
@@ -96,8 +99,35 @@ test('an injected transport makes it ready and the lane maker builds a runtime',
   const transport = new FakeTransport({ init: defaultInit(EXPECTED), onTurn: () => [] });
   const host = fakeHost();
   const make = wire(claudePlanModule({ transport, baseEnv: { PATH: '/usr/bin', HOME: '/home/x' } }), host);
-  assert.equal(host.port('claudePlan').ready(), true);
+  assert.equal(planLanes.get('claude')?.ready(), true);
   assert.ok(make() instanceof ClaudePlanRuntime);
+});
+
+test('when a turn finds that the files of the program are gone, an installation puts them back without a new start (OP-16)', async (t) => {
+  const dataDir = join(TMP_BASE, 'gone');
+  const pins = await pinnedClaude(t);
+  const module = claudePlanModule({
+    ...{ dataDir, pins, platform: PLATFORM, fetchTarball: fromRegistry },
+    billing: () => ({ planOnly: true, overageEnabled: false }),
+    workDir: (thread) => join(TMP_BASE, 'work', thread),
+  });
+  const make = wire(module, fakeHost());
+  const door = planDoors.get('claude') ?? assert.fail('it has no door');
+  const isReady = (): boolean => planLanes.get('claude')?.ready() === true && door.program().step === 'ready';
+  door.install();
+  await until('it is installed', isReady);
+
+  rmSync(join(dataDir, 'runtimes'), { recursive: true });
+  const rt = make();
+  await rt.start(fakeSpec({ tools: new FakeExecutor(), toolNames: ['files', 'tool_search'] }));
+  await drain(rt.send(fakeTurnInput({ ctx: fakeRunContext({}).ctx }).input)).catch((e: unknown) =>
+    assert.match(String(e), /not installed/),
+  );
+  await rt.stop();
+  assert.equal(planLanes.get('claude')?.ready(), false, 'the next model answers');
+  assert.deepEqual(door.program(), { step: 'not_installed' });
+  door.install();
+  await until('it is installed again', isReady);
 });
 
 test('a key that would bill a key is stripped from the child environment (R-147)', async () => {

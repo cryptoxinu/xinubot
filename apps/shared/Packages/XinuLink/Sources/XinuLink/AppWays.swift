@@ -7,19 +7,24 @@ import XinuVerify
 
 /// The ways that the apps have to a host: the link, and for development a name on this machine or in its network.
 public enum AppWays {
-  public static let standard: Ways = { place, secret in
-    switch place {
-    case .link(let place):
-      guard let secret, let carrier = carrier(to: place) else { return nil }
-      return LinkTransport(
-        to: place, secret: secret, carrier: carrier, others: RealCarrier.freeRelays)
-    case .name(let host):
-      #if DEBUG
-        return URLSessionTransport(host: host)
-      #else
-        // Until the link is in the build, the daemon of a release has its port, and its code names it.
-        return RealCarrier.isBuilt ? nil : URLSessionTransport(host: host)
-      #endif
+  public static let standard = standard(UploadCarrier())
+
+  /// `uploads` carries files to a host with a name also while the app is away. Nothing does that over the link.
+  public static func standard(_ uploads: UploadCarrier) -> Ways {
+    { place, secret in
+      switch place {
+      case .link(let place):
+        guard let secret, let carrier = carrier(to: place) else { return nil }
+        return LinkTransport(
+          to: place, secret: secret, carrier: carrier, others: RealCarrier.freeRelays)
+      case .name(let host):
+        #if DEBUG
+          return URLSessionTransport(host: host, carrier: uploads)
+        #else
+          // Until the link is in the build, the daemon of a release has its port, and its code names it.
+          return RealCarrier.isBuilt ? nil : URLSessionTransport(host: host, carrier: uploads)
+        #endif
+      }
     }
   }
 

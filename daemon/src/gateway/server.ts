@@ -30,6 +30,7 @@ import { XinuError, diskError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
+import { PART_TYPE } from '../store/blob-rows.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
 import { MAX_FILE, isInTry, noTry } from '../try/way.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
@@ -51,7 +52,7 @@ import { successorProofs } from './continuity.ts';
 import type { Device } from './devices.ts';
 import { type HttpError, bare, httpError } from './errors.ts';
 import { Failures } from './failures.ts';
-import { Files, UNKNOWN_TYPE, mediaTypeOf, noteUpload } from './files.ts';
+import { Files, UNKNOWN_TYPE, eraseAll, mediaTypeOf, noteUpload, partsTooMany } from './files.ts';
 import { daemonKeyHash, hexDigest, signAnswer, signText } from './identity.ts';
 import { epochOf } from './meta.ts';
 import { Nonces, isNonce } from './nonces.ts';
@@ -87,6 +88,9 @@ const TAKE_MS = 120_000;
 const PAIRING: ReadonlySet<string> = new Set([
   ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
 ]);
+
+/** Their body is a file, or a part of one. */
+const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -438,7 +442,7 @@ export class GatewayServer {
     const { match, claims, device } = caller;
     const { id, route, params } = match;
     if (match.inTry !== undefined) return this.#passOn(req, res, caller, match.inTry);
-    if (id === 'POST /blobs') {
+    if (BRINGS_BYTES.has(id)) {
       this.#fits(req.socket);
       return this.#upload(req, res, caller);
     }
@@ -481,7 +485,7 @@ export class GatewayServer {
   async #passOn(req: IncomingMessage, res: ServerResponse, caller: Caller, path: string): Promise<void> {
     this.#fits(req.socket);
     const { claims, device, match } = caller;
-    const isFile = match.id === 'POST /blobs';
+    const isFile = BRINGS_BYTES.has(match.id);
     const maxBytes = isFile ? MAX_FILE : ROUTE_CHECKS[match.id].body === null ? 0 : MAX_JSON;
     checkLength(req, maxBytes);
     const way = this.#h.optional('tryOut')?.way() ?? null;
@@ -687,6 +691,7 @@ export class GatewayServer {
 
   async #upload(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { claims, device, match } = caller;
+    const isPart = match.id === 'POST /blobs/parts';
     checkLength(req, MAX_BLOB_BYTES);
     if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
     this.#continue(req, res);
@@ -695,7 +700,7 @@ export class GatewayServer {
     const { store, clock } = this.#h;
     const { sha256, size } = await this.#h.port('blobs').put(readBody(req, this.#h.clock, limits), {
       // Kept with the upload. The row is shared with whoever else has the same bytes.
-      mediaType: UNKNOWN_TYPE,
+      mediaType: isPart ? PART_TYPE : UNKNOWN_TYPE,
       origin: 'owner',
       // The owner chose the file but did not write what is in it (R-022).
       labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
@@ -705,7 +710,8 @@ export class GatewayServer {
     this.#ask(match.id, device);
     store.tx((t) => {
       this.#stillIn(t, caller);
-      noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() });
+      noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now(), isPart });
+      if (isPart) eraseAll(this.#h.port('blobs'), t, partsTooMany(t, device.id));
     });
     this.#send(res, 201, { sha256, size }, claims.nonce);
   }

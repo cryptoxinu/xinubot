@@ -4,6 +4,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Connections } from '../../src/connections/service.ts';
 import { registerSubjectRule } from '../../src/policy/registries.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { documentsModule } from '../../src/documents/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
@@ -20,6 +21,7 @@ import type { Talk, World } from './part.ts';
 import { withTexts, writes } from './parts/drafts.ts';
 import { BOARD, LETTER } from './parts/files.ts';
 import { PARTS } from './parts/index.ts';
+import { eyes } from './parts/pictures.ts';
 import { SITE } from './parts/rules.ts';
 import { CUT, NEWS_PAGE } from './parts/sends.ts';
 import { TRIP } from './parts/tasks.ts';
@@ -76,7 +78,8 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
     // The made-up services bring both suites, and a mail of their own.
     without: ['cloud-files', 'mail'],
-    ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version, ...o, web },
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
+    ...{ fixtures: eyes.fixtures, sees: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -103,6 +106,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     },
   });
   made.port = d.host.port('connections');
+  eyes.folder = dataDir(d.root).blobs;
   return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
 
@@ -113,6 +117,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'core-tools',
     'documents',
     'trackers',
+    'pictures',
     'memory',
     'connections',
     'delegation',

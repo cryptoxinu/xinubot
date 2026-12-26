@@ -58,7 +58,7 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   write(join(app, 'Contents/Resources/Assets.car'), 'BOMStore');
   write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
-  for (const name of ['Xinu Host', 'xinu-link', 'xinu-place', 'xinu-stop'])
+  for (const name of ['Xinu Host', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop'])
     program(join(app, 'Contents/MacOS', name));
 
   const dist = join(root, 'dist');

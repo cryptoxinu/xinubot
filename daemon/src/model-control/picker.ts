@@ -204,25 +204,39 @@ function familiesOf(r: Reader, o: PickerParts, space: string): AutomaticFamily[]
   const facts = o.facts();
   const all = facts.all().toSorted(inOrder);
   return [...new Set(all.map(familyId))].flatMap((id): AutomaticFamily[] => {
-    const own = all.filter((k) => familyId(k) === id && k.strength !== null);
-    const standings = own.map((k) => ({ k, ...facts.standing(k.ref, space) }));
-    const [newest] = standings;
-    if (newest === undefined) return [];
-    const { k } = newest;
-    const strength = k.strength ?? 'top';
-    const isTop = strength === 'top';
-    if (!isTop && standings.every((s) => s.yes === null)) return [];
-    const isSigned = !isTop || standings.some((s) => s.forAutomatic);
-    const answerMicro = usual(own.find((x) => x.price !== null)?.price ?? null);
-    return [
-      {
-        ...{ id, vendor: k.vendor.id, name: k.name, strength },
+    const standings = all
+      .filter((k) => familyId(k) === id && k.strength !== null)
+      .map((k) => ({ k, isTop: k.strength === 'top', ...facts.standing(k.ref, space) }));
+    const row = (k: KnownKind, more: Pick<AutomaticFamily, 'id' | 'isOn' | 'needsSignature' | 'ref'>) => {
+      const same = standings.filter((s) => s.k.ref.model === k.ref.model);
+      const answerMicro = usual(same.find((s) => s.k.price !== null)?.k.price ?? null);
+      return {
+        ...{ vendor: k.vendor.id, name: k.name, strength: k.strength ?? 'top', ...more },
         ...(k.goodFor === null ? {} : { goodFor: k.goodFor }),
         ...(answerMicro === undefined ? {} : { answerMicro }),
-        ...{ isOn: isSigned && !off.has(id), needsSignature: !isSigned },
-        ...(isTop ? { ref: k.ref } : {}),
-      },
-    ];
+      };
+    };
+    // The one that it takes: of the dearest class only what was signed for it by name.
+    const taken = standings.find((s) => (s.isTop ? s.forAutomatic : s.yes !== null));
+    const isOff = off.has(id);
+    const newest = standings.find((s) => s.isTop);
+    const rows =
+      taken === undefined
+        ? []
+        : [
+            row(taken.k, {
+              ...{ id, isOn: !isOff, needsSignature: false },
+              ...(taken.isTop ? { ref: taken.k.ref } : {}),
+            }),
+          ];
+    const isAsked =
+      newest !== undefined &&
+      !newest.forAutomatic &&
+      (taken === undefined || (!isOff && byVersion(newest.k.ref.model, taken.k.ref.model) < 0));
+    if (!isAsked) return rows;
+    // A later one of the dearest class needs its own signature, beside the one that has it already.
+    const own = rows.length === 0 ? id : `${id}/${newest.k.ref.model}`;
+    return [...rows, row(newest.k, { id: own, isOn: false, needsSignature: true, ref: newest.k.ref })];
   });
 }
 

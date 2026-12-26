@@ -1,6 +1,7 @@
 import Foundation
 import HelperTestSupport
 import Testing
+import XinuProtocol
 
 @testable import HelperCore
 
@@ -10,6 +11,7 @@ import Testing
   private let bundle = KeyBundle(
     ageIdentity: "canary-age", macKey: "canary-mac", fingerprint: "ab12", vaultPoint: "point",
     exportPub: "age1export")
+  private let bell = AlarmDevice(token: "abcd", environment: "production", topic: "app")
   init() throws { host = try TestHost() }
 
   private var names: [String] { host.vault.items.withLock { $0.keys.sorted() } }
@@ -17,7 +19,10 @@ import Testing
   @Test func everythingOfTheEarlierHostEnds() throws {
     let phone = TestDevice("1")
     try host.add(phone)
-    try host.state.change { $0.pendingRevocations = [phone.id] }
+    try host.state.change {
+      $0.pendingRevocations = [phone.id]
+      ($0.alarmDevices, $0.alarmRung) = ([bell], true)
+    }
     let old = try host.ownPub
     let written = [
       "provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host", "host.sign",
@@ -31,6 +36,7 @@ import Testing
     #expect(now.devices[phone.id]?.revoked == true)
     #expect(now.keys[phone.approveId]?.state == .retired)
     #expect(now.pendingRevocations == nil)
+    #expect(now.alarmDevices == nil && now.alarmRung == nil, "no phone of the earlier host rings")
     #expect(now.switches.contains("backup"))
     // The epoch is not that of the restore before the owner has read what it changed.
     #expect(now.epoch == 7)
@@ -53,7 +59,10 @@ import Testing
     for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "host.sign"] {
       try host.vault.write(name, Data(name.utf8))
     }
-    try host.state.change { $0.returnsUntil = 5 }
+    try host.state.change {
+      $0.returnsUntil = 5
+      ($0.alarmDevices, $0.alarmRung) = ([bell], true)
+    }
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
     _ = try host.service.prepareRestore(bundle)
     #expect(try host.secrets.backupKey() == bundle)
@@ -112,7 +121,9 @@ import Testing
       Set(Mirror(reflecting: of).children.compactMap(\.label))
     }
     let aside = parts(
-      HelperState.Aside(devices: [:], keys: [:], switches: [], pendingRevocations: nil))
+      HelperState.Aside(
+        devices: [:], keys: [:], switches: [], pendingRevocations: nil,
+        alarmDevices: nil, alarmRung: nil))
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
       "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, Snapshot } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
 import { typed } from '../support/temp-store.ts';
 import { TRIES, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
@@ -56,6 +57,16 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
   );
   assert.equal(asked.filter((text) => text.includes('And by bus?')).length, 1);
   assert.ok(((await tryStatus(phone)).spentMicro ?? 0) > 0);
+
+  // A long file comes in parts.
+  const [part, whole] = [Buffer.from('one '), Buffer.from('one one ')];
+  await phone.call('POST', '/try/on/blobs/parts', part);
+  const file = { sha256: sha256Hex(whole), size: whole.length, mediaType: 'text/plain' };
+  const parts = [sha256Hex(part), sha256Hex(part)];
+  await phone.call('POST', '/try/on/blobs/join', { ...file, parts });
+  const { bytes } = await phone.raw('GET', `/try/on/blobs/${file.sha256}`);
+  assert.equal(Buffer.from(bytes).toString(), 'one one ');
+  assert.equal(d.rows('SELECT 1 FROM blobs WHERE sha256 = ?', file.sha256).length, 0);
 
   assert.equal(JSON.stringify(d.rows('SELECT * FROM messages ORDER BY id')), real);
   assert.deepEqual(d.rows('SELECT count(*) AS n FROM events'), events);

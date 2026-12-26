@@ -1,8 +1,12 @@
 import type { Json, JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+
+/** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
+export const SEER = { slug: 'eyes', model: 'seer' } as const;
 
 /** A file that a run left in its folder. */
 export interface Placed {
@@ -23,6 +27,10 @@ export interface Outcome {
   waiting: { kind: string; body: JsonObject }[];
   /** Actions with an effect outside. */
   effects: number;
+  /** What waits for the yes of the owner before it is written anywhere. */
+  proposals: { kind: string; target: string; change: string }[];
+  /** The provider of each request that carried a picture. */
+  seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
   opened: string[];
   read: string[];
@@ -126,6 +134,11 @@ export interface DrawnTask {
   cards: string[];
   /** The files that the owner attaches. */
   files?: { name: string; text: string | Uint8Array }[];
+  /**
+   * A picture that the owner attaches. `shows`: what this Mac reads in it. `looks`: what the model that sees says of it,
+   * when it is asked; `allowed`: whether the rules of the space let it.
+   */
+  photo?: { bytes: Uint8Array; name: string; shows: Shown; looks: string; allowed: boolean };
   needs: string[];
   /** Bots beside the first one, in the space of the task. */
   bots?: string[];
@@ -164,8 +177,10 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
+/** A draft, and a value that waits for the owner's yes, hold no run, as a question does. */
+const HOLDS_NONE = new Set(['draft', 'proposal']);
 const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
-  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => kind === 'draft'));
+  const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => HOLDS_NONE.has(kind)));
   return o.state === (isOver ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
 };
 const waits = (task: DrawnTask, o: Outcome): string[] =>

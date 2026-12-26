@@ -211,7 +211,7 @@ import XinuStore
     #expect(try await again.store.composer(thread).text.text == "the password is on the note")
   }
 
-  /// The daemon drops an upload that no message named for a day. This device still has it.
+  /// A file goes up with its message and not before. Until then this device alone has it, also when it starts anew.
   @Test func aFileOfYesterdaysDraftStillArrives() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -225,8 +225,8 @@ import XinuStore
     try await eventually("the words are there") {
       await daemon.state["unsent:\(thread)"] != nil
     }
+    #expect(await daemon.blob(file.blob) == nil)
     await workspace.close()
-    await daemon.forgetFiles()
 
     let again = try await device.relaunched().open()
     #expect(try await again.store.composer(thread).text == words)

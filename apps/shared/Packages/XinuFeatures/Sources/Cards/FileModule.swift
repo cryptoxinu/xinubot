@@ -19,8 +19,14 @@ public enum FileModule: CardModule {
   /// It draws its own shape, for a first page stands on another ground than a row alone.
   public static let look = CardLook.bare
 
+  @ViewBuilder
   public static func row(_ model: FileCard, _ context: CardContext) -> some View {
-    FileView(file: ShownFile(model), stage: context.stage)
+    let file = ShownFile(model)
+    if file.isPicture {
+      PictureStrip(files: [file], stage: context.stage)
+    } else {
+      FileView(file: file, stage: context.stage)
+    }
   }
 
   public static func detail(_ model: FileCard, _ context: CardContext) -> some View {
@@ -125,7 +131,7 @@ struct ShownFile: Sendable, Equatable {
     return canBeViewed ? (name as NSString).deletingPathExtension : name
   }
 
-  var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed }
+  var isPicture: Bool { type?.conforms(to: .image) == true && canBeViewed && !isLost }
 
   /// Its first page says more than its name.
   var hasPages: Bool {
@@ -173,6 +179,8 @@ struct FileRow: View {
           Button("Save", systemImage: "square.and.arrow.down") {
             load { saved = SavedFile(data: $0) }
           }
+          ShareLink(
+            item: SharedFile(file, host: stage.host), preview: SharePreview(file.name))
         } label: {
           Label("Open or save", systemImage: "ellipsis").labelStyle(.iconOnly)
             .foregroundStyle(Tint.text2)

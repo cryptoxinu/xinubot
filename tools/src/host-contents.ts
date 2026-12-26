@@ -38,6 +38,7 @@ const APP_FILES = [
   'Contents/Library/LaunchAgents/agent.plist',
   'Contents/MacOS/Xinu Host',
   'Contents/MacOS/xinu-link',
+  'Contents/MacOS/xinu-media',
   'Contents/MacOS/xinu-place',
   'Contents/MacOS/xinu-stop',
   'Contents/PkgInfo',

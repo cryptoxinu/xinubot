@@ -26,13 +26,13 @@ public struct EntryView {
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
-  /// Files that were pasted on the Mac.
-  let onFiles: ([URL]) -> Void
+  /// Files and pictures from the pasteboard. Text beside them is what counts, as when cells are copied from a table.
+  let onFiles: ([NSItemProvider]) -> Void
 
   public init(
     text: Binding<String>, label: String, maxLines: Int = 8, focus: Int? = nil, calls: Int = 0,
     onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
-    onFiles: @escaping ([URL]) -> Void = { _ in }
+    onFiles: @escaping ([NSItemProvider]) -> Void = { _ in }
   ) {
     _text = text
     self.label = label
@@ -72,6 +72,7 @@ extension EntryView.Coordinator {
       view.delegate = context.coordinator
       view.pasteDelegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
+      view.onFiles = { [weak coordinator = context.coordinator] in coordinator?.parent.onFiles($0) }
       view.font = .preferredFont(forTextStyle: .callout)
       view.adjustsFontForContentSizeCategory = true
       view.backgroundColor = .clear
@@ -153,6 +154,17 @@ extension EntryView.Coordinator {
 
   public final class EntryTextView: UITextView {
     var onSubmit: () -> Void = {}
+    var onFiles: ([NSItemProvider]) -> Void = { _ in }
+
+    public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+      if action == #selector(paste(_:)), PastedFiles.areThere(UIPasteboard.general) { return true }
+      return super.canPerformAction(action, withSender: sender)
+    }
+
+    public override func paste(_ sender: Any?) {
+      let files = PastedFiles.on(UIPasteboard.general)
+      if files.isEmpty { super.paste(sender) } else { onFiles(files) }
+    }
 
     public override var keyCommands: [UIKeyCommand]? {
       let command = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(submit))
@@ -262,7 +274,7 @@ extension EntryView.Coordinator {
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
-    var onFiles: ([URL]) -> Void = { _ in }
+    var onFiles: ([NSItemProvider]) -> Void = { _ in }
     var onWindow: (EntryTextView) -> Void = { _ in }
     private(set) var isPasting = false
 
@@ -275,19 +287,18 @@ extension EntryView.Coordinator {
     public override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
     public override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
 
-    /// A file that is dropped here goes to the talk behind this field, and not its path into the text.
-    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
-      super.acceptableDragTypes.filter { !Self.files.contains($0) }
-    }
-
-    private static let files: Set<NSPasteboard.PasteboardType> = [
-      .fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType"),
-    ]
+    /// A file that is dropped here goes to the talk behind this field, so the field takes words alone.
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
 
     public override func paste(_ sender: Any?) {
-      let options = [NSPasteboard.ReadingOptionKey.urlReadingFileURLsOnly: true]
-      let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: options)
-      if let urls = urls as? [URL], !urls.isEmpty { onFiles(urls) } else { super.paste(sender) }
+      let files = PastedFiles.on(.general)
+      if files.isEmpty { super.paste(sender) } else { onFiles(files) }
+    }
+
+    public override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool
+    {
+      if item.action == #selector(paste(_:)), !PastedFiles.on(.general).isEmpty { return true }
+      return super.validateUserInterfaceItem(item)
     }
 
     /// Every paste, drop and service ends here.

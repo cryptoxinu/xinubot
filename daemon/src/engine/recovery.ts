@@ -1,4 +1,5 @@
 import type { Tx } from '../store/index.ts';
+import { laneAfterBreak } from './after-break.ts';
 import type { Engine } from './engine.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
@@ -80,17 +81,19 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   }
   // The time the daemon was down does not count: the lease was renewed until shortly before.
   const until = t.prepare('SELECT lease_until FROM runs WHERE id = ?').get([run.id])?.['lease_until'];
-  const down = typeof until === 'number' ? Math.max(0, now - (until - LEASE_MS)) : 0;
+  const worked = typeof until === 'number' ? until - LEASE_MS : null;
+  const down = worked === null ? 0 : Math.max(0, now - worked);
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
   if (deadline !== null && deadline <= now) {
     endRun(e, t, run, timeUp(run));
     return null;
   }
+  const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
   return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
-      ...{ recoveries: run.recoveries + 1, deadline_at: deadline },
+      ...{ recoveries: run.recoveries + 1, deadline_at: deadline, lane },
     },
   });
 }

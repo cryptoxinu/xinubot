@@ -14,13 +14,17 @@ import { runQuery } from './query/run.ts';
 import { type WholeArgs, wholeTable } from './query/whole.ts';
 import { docSigned, isFirstLook, officeSigned } from './reads-signed.ts';
 import type { Given, InputName, Request } from './request.ts';
-import { type Doc, type ReadArgs, readDoc } from './text.ts';
+import { type Doc, type ReadArgs, barePages, readDoc, withScans } from './text.ts';
 import type { FileFacts, SheetQuery } from './types.ts';
 import { type Book, openWorkbook } from './xlsx/workbook.ts';
 
 /** The mark between the fields of a CSV file, for one that code reads wrong. */
 interface Parted {
   separator?: Separator;
+}
+/** The words of pages that are pictures, as they were recognised before (L48b), by the number of the page. */
+interface Scanned {
+  scans?: Record<number, string>;
 }
 /** What is asked of one file. */
 export type Ask =
@@ -30,9 +34,11 @@ export type Ask =
   | ({ op: 'find' } & FindArgs & Parted)
   /** Every row of a table, for code. No model is given it. */
   | ({ op: 'rows' } & WholeArgs & Parted)
-  | ({ op: 'read' } & ReadArgs)
+  | ({ op: 'read' } & ReadArgs & Scanned)
   /** Nothing but the entries for the search. */
-  | { op: 'index' };
+  | ({ op: 'index' } & Scanned)
+  /** Which pages of a PDF have no text of their own. */
+  | { op: 'bare' };
 
 /** Entries for the search, and whether all that the file holds is in them. */
 export interface Entries {
@@ -174,7 +180,8 @@ async function answer(
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
-    const { doc } = opened;
+    if (ask.op === 'bare') return { answer: json(await barePages(opened.doc)) };
+    const doc = 'scans' in ask ? withScans(opened.doc, ask.scans) : opened.doc;
     if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
       throw new DocFault(
@@ -209,6 +216,7 @@ async function answer(
     case 'rows':
       return { answer: json(await wholeTable(book, ask)) };
     case 'read':
+    case 'bare':
       throw new DocFault(
         'unsupported',
         `this is a ${book.kind} file. Use the tool sheet, which works out its figures`,

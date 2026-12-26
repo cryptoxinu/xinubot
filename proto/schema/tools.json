@@ -188,6 +188,12 @@
         "pdf": { "effect": "by_zone" }
       }
     },
+    "look": {
+      "load": "deferred",
+      "lane": "L48b",
+      "labels": ["per_result"],
+      "operations": { "at": { "effect": "read" } }
+    },
     "tracker": {
       "load": "deferred",
       "lane": "L24",

@@ -8,6 +8,7 @@ import { idMaker } from '../ids.ts';
 import type { ModelFacts } from '../models/facts.ts';
 import { planDoors } from '../models/plan-door.ts';
 import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
+import { planLanes } from '../runtime/runtimes.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
@@ -107,7 +108,7 @@ export function modelControlModule(): DaemonModule {
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
         connections: () => h.port('connections'),
         audit: () => h.optional('audit'),
-        isPlanOnly: (id) => h.optional('claudePlan')?.billingSafe(id) ?? false,
+        isPlanOnly: (runtime, id) => planLanes.get(runtime)?.billingSafe(id) ?? false,
       });
       mountPickerRoutes({
         ...{ clock, control, facts: need, resolver, signIns, policy },

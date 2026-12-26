@@ -76,7 +76,8 @@ struct PagesOnly: LinkOpener {
   func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
 }
 
-/// The way of the open app, lent to its try-out. The app itself opens, rests and closes it, and follows its relays.
+/// The way of the open app, lent to its try-out. The app itself opens, rests and closes it, and follows its relays. Files
+/// go up over `send`: the system knows its transfers by the file alone, and could take one of the real bots for ours.
 struct LentWay: Transport {
   let real: any Transport
 

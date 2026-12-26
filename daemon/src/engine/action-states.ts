@@ -24,6 +24,8 @@ interface Change {
 /** Every transition is conditional on the state it starts from and carries its event and its hooks (rule 29). */
 export class StoredActionStates implements ActionStates {
   readonly #e: Engine;
+  /** The steps after which a hook has failed, and has not worked since. */
+  readonly #failing = new Set<string>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -153,6 +155,8 @@ export class StoredActionStates implements ActionStates {
     if (engines && ['confirmed', 'failed', 'unconfirmed'].includes(a.state))
       pushInput(t, run, { kind: 'action_result', actionId: a.id, state: a.state });
 
+    const step = `${a.tool}.${a.operation} ${a.state}`;
+    let failed = false;
     for (const hook of hooksOf(a.tool, a.operation)) {
       // A send never goes out while its draft can still be edited, so here a hook that throws stops everything.
       if (a.state === 'dispatched') hook.fn(t, a, from);
@@ -161,10 +165,16 @@ export class StoredActionStates implements ActionStates {
           t.savepoint(() => hook.fn(t, a, from));
         } catch (e) {
           this.#e.log.error('engine.hook', e, { hook: hook.name, action: a.id, state: a.state });
-          this.#e.health.report(t, 'engine.hook', 'degraded', `${a.tool}.${a.operation}`);
+          failed = true;
+          const words = `What comes after ${a.tool}.${a.operation} did not work. The action itself is not concerned.`;
+          this.#e.health.report(t, 'engine.hook', 'degraded', words);
         }
       }
     }
+    // It works again once every step that failed has gone through.
+    if (failed) this.#failing.add(step);
+    else if (this.#failing.delete(step) && this.#failing.size === 0)
+      this.#e.health.report(t, 'engine.hook', 'ok');
     if (a.state === 'dispatched') FAULT: failPart('hook');
   }
 

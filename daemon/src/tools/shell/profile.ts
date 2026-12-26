@@ -13,6 +13,8 @@ export interface Reach {
   startRoots?: readonly string[];
   /** Files that came from outside: they are never started. */
   noStart: readonly string[];
+  /** Folders from which nothing is started, also where it may write in them. */
+  noStartRoots?: readonly string[];
   /** Files that it may not even read, nor give another name. */
   noRead: readonly string[];
   /**
@@ -28,6 +30,8 @@ export interface Given {
   mark?: string;
   /** The port of this Mac behind which our own proxy decides where the job may go. */
   proxy?: number;
+  /** Other ports of this Mac on which the daemon itself waits for this one job. */
+  ports?: readonly number[];
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -118,7 +122,7 @@ function closedWithin(
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
  */
-export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Given): string {
+export function profile(r: Reach, { developer, runtime = null, mark, proxy, ports = [] }: Given): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
@@ -215,6 +219,7 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
         [...r.writeRoots, ...(r.startRoots ?? [])].includes(root) ? ['allow process-exec'] : [],
     }),
     rule('deny process-exec', each('literal', [...NEVER, ...r.noStart])),
+    rule('deny process-exec', each('subpath', r.noStartRoots ?? [])),
     rule('deny file-read* file-link', each('literal', r.noRead)),
     // Under another name nothing would be known of it.
     rule(
@@ -225,7 +230,9 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
     // The runtime that ships lies in our own app, which is on that list. This one file is open, and nothing beside it.
     rule('allow file-read* process-exec', each('literal', program)),
-    ...(proxy === undefined ? [] : [`(allow network-outbound (remote tcp "localhost:${proxy}"))`]),
+    ...[...(proxy === undefined ? [] : [proxy]), ...ports].map(
+      (port) => `(allow network-outbound (remote tcp "localhost:${port}"))`,
+    ),
     // The first two leave the group of the job. What the others make would be there after its end.
     rule('deny syscall-unix', KEPT_CALLS.map((name) => `(syscall-number SYS_${name})`).join(' ')),
     '',

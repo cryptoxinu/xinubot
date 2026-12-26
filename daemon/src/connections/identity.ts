@@ -6,7 +6,7 @@ import type { Identity } from './types.ts';
 const SHOWN = 120;
 
 /** What `accounts.identity_key` holds: a digest under the key of this installation, so that no two share one. */
-export function identityKey(r: Reader, i: Identity): string {
+export function identityKey(r: Reader, i: Pick<Identity, 'service' | 'tenant' | 'principal'>): string {
   const key = meta(r, 'digest_key') ?? '';
   const text = JSON.stringify([i.service, i.tenant ?? null, i.principal]);
   return createHmac('sha256', key).update(text).digest('hex');

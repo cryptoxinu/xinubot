@@ -9,31 +9,38 @@ export type Held = Record<keyof typeof FIELDS, string>;
 
 /**
  * A form that somebody has filled in and signed: with the name in the field, a day, and a line drawn over it as a viewer
- * keeps it. It is written here byte by byte and shares no code with the daemon that changes it.
+ * keeps it. It is written here byte by byte and shares no code with the daemon that changes it. A field that is not given
+ * is not in the form, only its caption.
  */
-export function signedPdf(held: Held): Buffer {
+export function signedPdf(held: Partial<Held>, { isDrawnOn = true } = {}): Buffer {
   const names = Object.keys(FIELDS) as (keyof Held)[];
   const top = (i: number): number => 700 - i * 60;
   const page = names.map((n, i) => `BT /F 9 Tf 50 ${top(i) + 24} Td (${FIELDS[n]}) Tj ET`).join('\n');
   const line = top(names.indexOf('signature'));
-  const [ink, first] = [6, 8];
+  const widgets = names.filter((n) => held[n] !== undefined);
+  const first = 6;
+  const ink = first + widgets.length;
   const stroke = `1 w 60 ${line + 4} m 90 ${line + 30} 110 ${line - 6} 140 ${line + 14} c 170 ${line + 28} 180 ${line} 220 ${line + 10} c S`;
   const stream = (text: string, more = ''): string =>
     `<< ${more}/Length ${text.length} >>\nstream\n${text}\nendstream`;
-  const fields = names.map((_, i) => `${first + i} 0 R`).join(' ');
+  const fields = widgets.map((_, i) => `${first + i} 0 R`).join(' ');
   const rect = `[55 ${line - 4} 225 ${line + 32}]`;
   const objects = [
     `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${fields}] /DA (/F 10 Tf 0 g) /DR << /Font << /F 5 0 R >> >> >> >>`,
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> /Annots [${fields} ${ink} 0 R] >>`,
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F 5 0 R >> >> /Annots [${fields}${isDrawnOn ? ` ${ink} 0 R` : ''}] >>`,
     stream(page),
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
-    `<< /Type /Annot /Subtype /Ink /Rect ${rect} /F 4 /P 3 0 R /InkList [[60 ${line} 220 ${line + 10}]] /AP << /N 7 0 R >> >>`,
-    stream(stroke, `/Type /XObject /Subtype /Form /BBox ${rect} `),
-    ...names.map(
-      (n, i) =>
-        `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${n}) /V (${held[n]}) /DA (/F 10 Tf 0 g) /F 4 /P 3 0 R /Rect [50 ${top(i)} 300 ${top(i) + 18}] >>`,
-    ),
+    ...widgets.map((n) => {
+      const y = top(names.indexOf(n));
+      return `<< /Type /Annot /Subtype /Widget /FT /Tx /T (${n}) /V (${held[n]}) /DA (/F 10 Tf 0 g) /F 4 /P 3 0 R /Rect [50 ${y} 300 ${y + 18}] >>`;
+    }),
+    ...(isDrawnOn
+      ? [
+          `<< /Type /Annot /Subtype /Ink /Rect ${rect} /F 4 /P 3 0 R /InkList [[60 ${line} 220 ${line + 10}]] /AP << /N ${ink + 1} 0 R >> >>`,
+          stream(stroke, `/Type /XObject /Subtype /Form /BBox ${rect} `),
+        ]
+      : []),
   ];
   let text = '%PDF-1.7\n';
   const at = objects.map((o, i) => {

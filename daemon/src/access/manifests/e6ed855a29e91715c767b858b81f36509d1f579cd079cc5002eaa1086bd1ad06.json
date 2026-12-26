@@ -200,6 +200,15 @@
       "lane": "L45a"
     },
     {
+      "rowId": "pictures.look",
+      "kind": "operation",
+      "tool": "look",
+      "operation": "at",
+      "reach": "own",
+      "effect": "by_call",
+      "lane": "L48b"
+    },
+    {
       "rowId": "docs.edit",
       "kind": "operation",
       "tool": "doc",
@@ -842,6 +851,10 @@
     {
       "what": "backup",
       "rule": "R-546"
+    },
+    {
+      "what": "media",
+      "rule": "R-319"
     },
     {
       "what": "connect",
