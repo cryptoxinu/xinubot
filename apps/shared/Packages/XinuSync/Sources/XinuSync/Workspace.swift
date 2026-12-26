@@ -690,13 +690,16 @@ public final class Workspace {
         body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
   }
 
+  /// `leaving`: those that the owner does not want any more. They end on their date.
   public func renew(
-    _ card: CardRecord, reason: String, ifStill isAsked: StillAsked = { true }
+    _ card: CardRecord, leaving: Set<GrantId> = [], reason: String,
+    ifStill isAsked: StillAsked = { true }
   ) async throws {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    try await sign(body.grants.map(\.body), reason: reason, ifStill: isAsked)
+    let grants = body.grants.map(\.body).filter { !leaving.contains($0.grantId) }
+    try await sign(grants, reason: reason, ifStill: isAsked)
   }
 
   /// Permissions as the daemon made them, under one look at the face.

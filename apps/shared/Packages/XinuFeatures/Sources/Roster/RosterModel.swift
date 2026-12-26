@@ -146,6 +146,12 @@ public final class RosterModel {
     }
   }
 
+  /// Those that the owner put away, by name.
+  var archived: [BotRecord] {
+    content.bots.filter { $0.state == .archived }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
   /// All that are not archived, in the order of the list.
   var entries: [Entry] { pinned + others + hidden }
 

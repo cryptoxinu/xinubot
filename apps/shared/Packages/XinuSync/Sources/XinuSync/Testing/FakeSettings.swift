@@ -35,11 +35,16 @@
       let id: String
       let diff: String
       public let words: [String]
+      /// Those whose digest the change alters.
+      public var automations: [AutomationRef] = []
       var spaces: Set<Slug> = []
       /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
       var version: Int?
-      public init(id: String, diff: String, words: [String] = []) {
+      public init(
+        id: String, diff: String, words: [String] = [], automations: [AutomationRef] = []
+      ) {
         (self.id, self.diff, self.words) = (id, diff, words)
+        self.automations = automations
       }
     }
 
@@ -55,6 +60,8 @@
     /// Which service copies a folder, by its path.
     public var copiedBy: [String: String] = [:]
     public var policyVersion = 3
+    /// Those that the last signed change named.
+    public internal(set) var signedAutomations: [AutomationRef] = []
     /// The spaces in which a model may answer.
     public var answers: Set<Slug> = ["personal", "work"]
     public var hasAsked = true
@@ -190,6 +197,8 @@
         ])
       case ["models", "usage"]:
         return try plain(["profiles": settings.answers.isEmpty ? [] : [signIn]])
+      case ["models", "choice"] where query("scope") == "bot":
+        return try modelPage(of: query("id") ?? "")
       case ["models", "choice"]:
         return try plain([
           "resolved": ["why": "Claude Opus 5.6 answers. It is the first that you chose."]
@@ -261,6 +270,11 @@
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
         try check(body, over: change.version)
+        // One that this change does not touch, or that is another version by now, is not signed with it.
+        guard (body.automations ?? []).allSatisfy(change.automations.contains) else {
+          throw refusal(.conflict)
+        }
+        settings.signedAutomations = body.automations ?? []
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -355,7 +369,7 @@
           "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waiting + asked + accessPending + (try sharesPending),
+          "pending": try waiting + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
         all["folders"] =
@@ -373,12 +387,16 @@
     }
 
     private var waiting: [[String: Any]] {
-      settings.waiting.map {
-        [
-          "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false,
-          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
-        ]
+      get throws {
+        try settings.waiting.map {
+          var row: [String: Any] = [
+            "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
+            "createdAt": now().millis, "fromDisk": false,
+            "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
+          ]
+          if !$0.automations.isEmpty { row["automations"] = try loose($0.automations) }
+          return row
+        }
       }
     }
 

@@ -157,6 +157,14 @@ enum OwnerWords {
     }
   }
 
+  /// A change of a bot holds without each of its automations. One that is itself what gets signed has no tick.
+  static func offersTicks(_ body: OwnerBody) -> Bool {
+    switch body {
+    case .policy, .proposal: true
+    default: false
+    }
+  }
+
   /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
   static func things(_ count: Int) -> String {
     count == 1

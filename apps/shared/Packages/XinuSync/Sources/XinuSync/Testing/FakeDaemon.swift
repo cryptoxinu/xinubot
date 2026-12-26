@@ -183,6 +183,8 @@
     public var facts: [FakeFact] = []
     /// The owner's files.
     public var home = FakeHome()
+    /// The model that the owner chose for one bot alone.
+    var botModels: [Slug: JSONObject] = [:]
     /// Suggestions that no card shows, what each stands against, and how they were answered.
     public internal(set) var suggestions: [ProposalRecord] = []
     var believed: [ProposalId: String] = [:]
@@ -668,6 +670,7 @@
         return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "bots", 2): return try botPage(words[1])
       case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
@@ -892,6 +895,8 @@
         return try json(DeviceStopAnswer(stopped: work.count))
       case ("link", _): return try json(changeLink(words[1], fields, body, device))
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
+      case ("bots", _): if let done = try change(bot: words, fields) { return done }
+      case ("models", "choice"): return try choose(model: fields)
       case ("vault", _): if let done = try vaulted(words, body) { return done }
       default: if let done = try change(words, fields, by: device) { return done }
       }

@@ -205,12 +205,3 @@ public struct ModelOffer: Decodable, Sendable {
   public let models: [Model]
   public let suggested: [Suggestion]
 }
-
-/// What `GET /models/choice` answers, as far as a sentence needs it.
-public struct ModelChoice: Decodable, Sendable {
-  public struct Resolved: Decodable, Sendable {
-    /// One sentence, which begins with the name of the model.
-    public let why: String
-  }
-  public let resolved: Resolved
-}

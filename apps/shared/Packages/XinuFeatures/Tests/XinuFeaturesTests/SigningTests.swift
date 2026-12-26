@@ -258,6 +258,52 @@ import XinuVerify
       if case .renewal(let all) = model.content { all.count == 2 } else { false }
     }
     #expect(!model.canSign)
+    // One of them loses its tick: it stays on the card, and ends on its date.
+    model.end(of: model.reading, isVisible: true)
+    guard case .renewal(let all) = model.content else { return }
+    let ids = all.map(\.body.grantId)
+    #expect(Set(ids).count == 2)
+    for id in ids { model.take(id, false) }
+    #expect(!model.canSign, "nothing is left to sign")
+    model.take(ids[0], true)
+    #expect(model.canSign)
+    await model.sign()
+    #expect(model.problem == nil)
+    let left = await demo.daemon.cards.first { $0.id == card.id }
+    guard case .grantRenewal(let rest)? = left?.body else {
+      Issue.record("no card")
+      return
+    }
+    #expect(rest.grants.map(\.body.grantId) == [ids[1]])
+  }
+
+  /// A change of a bot changes what its automations may do. Only those with a tick go on under the new rule.
+  @Test func anAutomationCanBeLeftOutOfAChange() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let refs = ["morning", "evening"].map {
+      AutomationRef(
+        bot: "poppy", slug: $0, version: 2,
+        digest: String(repeating: $0 == "morning" ? "a" : "b", count: 64))
+    }
+    let diff = "bot_permission poppy.mode: ask -> run_everything (loosens)"
+    await demo.daemon.set { $0.waiting = [.init(id: "prp_1", diff: diff, automations: refs)] }
+    let rules: WaitingChanges = try await workspace.load("/policy")
+    let ask = try #require(
+      rules.pending.first.flatMap { OwnerAsk.request($0, version: rules.policyVersion) })
+    let model = SigningModel(SigningItem(request: ask, card: nil), workspace: workspace) {}
+    await model.load()
+    guard case .owner(let body, _, _, _) = model.content else {
+      Issue.record("not shown")
+      return
+    }
+    #expect(OwnerWords.automations(body) == refs && OwnerWords.offersTicks(body))
+    #expect(refs.allSatisfy { model.takes(SigningModel.id($0)) }, "each starts with a tick")
+    model.take(SigningModel.id(refs[1]), false)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(await demo.daemon.settings.signedAutomations == [refs[0]])
+    #expect(await demo.daemon.settings.waiting.isEmpty)
   }
 
   // MARK: The whole of what is signed

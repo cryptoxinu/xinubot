@@ -94,13 +94,52 @@ struct SigningPage: View {
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
           now: workspace.now)
       }
-    case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
+    case .renewal(let grants):
+      RenewalPage(model: model, grants: grants, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
     case .grant(let grant, _): AllowPage(grant: grant, bots: bots, now: workspace.now())
     case .owner(let body, let change, let words, let connector):
       OwnerPage(
         request: body, change: change, words: words, connector: connector,
         warning: OwnerWords.warning(body, now: workspace.now()))
+      ForEach(OwnerWords.automations(body), id: \.digest) {
+        AutomationTick(model: model, item: $0, isOffered: OwnerWords.offersTicks(body))
+      }
+    }
+  }
+}
+
+/// An automation whose exact version is signed with a change. Of a bot that changes, the owner can leave one out.
+private struct AutomationTick: View {
+  let model: SigningModel
+  let item: AutomationRef
+  let isOffered: Bool
+
+  var body: some View {
+    let id = SigningModel.id(item)
+    VStack(alignment: .leading, spacing: Space.hair) {
+      if isOffered {
+        Toggle(isOn: Binding(get: { model.takes(id) }, set: { model.take(id, $0) })) { name }
+          .accessibilityIdentifier("signing.automation.\(item.slug)")
+        if !model.takes(id) {
+          Text("It will not run until you approve it.").font(Letters.second)
+            .accessibilityIdentifier("signing.automation.\(item.slug).waits")
+        }
+      } else {
+        name
+      }
+      Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
+      Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
+    }
+    .padding(.top, Space.card)
+    .accessibilityElement(children: isOffered ? .contain : .combine)
+  }
+
+  private var name: some View {
+    VStack(alignment: .leading, spacing: Space.hair) {
+      Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
+      Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
+        .font(Letters.second)
     }
   }
 }
@@ -294,6 +333,7 @@ struct AllowPage: View {
 }
 
 private struct RenewalPage: View {
+  let model: SigningModel
   let grants: [GrantRenewal]
   let bots: [BotFace]
   let now: Date
@@ -302,8 +342,10 @@ private struct RenewalPage: View {
     SheetQuestion(
       question: grants.count == 1
         ? "Renew a permission?" : "Renew \(grants.count) permissions?")
-    Text("One signature renews all of them. Anything not listed here ends on its date.")
-      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Text(
+      "One signature renews those that are on. Anything else ends on its date, and then your bots ask."
+    )
+    .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
     ForEach(Array(grants.enumerated()), id: \.offset) { index, grant in
       let bot = bots.first { $0.slug == grant.body.bot }
       if index > 0 { Hairline().padding(.vertical, Space.m) }
@@ -313,6 +355,15 @@ private struct RenewalPage: View {
         }
       }
       .padding(.top, Space.s)
+      if grants.count > 1 {
+        let id = grant.body.grantId
+        Toggle(
+          "Renew it", isOn: Binding(get: { model.takes(id) }, set: { model.take(id, $0) })
+        )
+        .font(Letters.message.medium).padding(.top, Space.s)
+        .accessibilityHint(Text(MarkedText.attributed(GrantWords.what(grant.body))))
+        .accessibilityIdentifier("signing.renew.\(id)")
+      }
     }
   }
 }
@@ -370,17 +421,6 @@ struct OwnerPage: View {
     }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
-    }
-    ForEach(Array(OwnerWords.automations(request).enumerated()), id: \.offset) { _, item in
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
-        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
-          .font(Letters.second)
-        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
-        Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
-      }
-      .padding(.top, Space.card)
-      .accessibilityElement(children: .combine)
     }
   }
 }

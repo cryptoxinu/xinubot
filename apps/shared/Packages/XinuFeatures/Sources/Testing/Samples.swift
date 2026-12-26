@@ -489,9 +489,10 @@
       return .grantRenewal(
         GrantRenewalCard(
           grants: (0..<count).map { index in
-            GrantRenewal(
-              replaces: "grt_01JZ000000000000000000000\(index % 10)",
-              body: grant(contents[index % 2], subjects[index % 2]))
+            var body = grant(contents[index % 2], subjects[index % 2])
+            body.grantId = "grt_01JZ000000000000000000000\((index + 1) % 10)"
+            return GrantRenewal(
+              replaces: "grt_01JZ000000000000000000000\(index % 10)", body: body)
           }, dueAt: at(minutes: 60 * 24 * 7)))
     }
 

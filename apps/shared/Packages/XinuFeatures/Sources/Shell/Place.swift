@@ -10,6 +10,8 @@ import XinuSync
 public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
+  /// Who it is, its texts and its model, for the owner to change.
+  case botEdit(Slug)
   /// A page that a bot made.
   case card(CardId)
   case inbox
@@ -177,6 +179,7 @@ struct PhoneShell: View {
       case "kept": return .kept
       case "update": return .update
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
+      case _ where name.hasPrefix("edit."): return .botEdit(String(name.dropFirst(5)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
@@ -186,7 +189,7 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "inbox", "rooms", "you", "mac", "connection",
     /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>",
     /// "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
     /// sheet. "sign.rules" is that of a change of the rules.
@@ -233,6 +236,7 @@ struct PlaceView: View {
         }
       }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
+    case .botEdit(let bot): BotEditPage(bot, workspace: workspace, stage: stage, go: go).id(bot)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)

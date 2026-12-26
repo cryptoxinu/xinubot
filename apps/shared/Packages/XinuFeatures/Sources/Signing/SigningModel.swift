@@ -43,6 +43,8 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// What has a tick on the sheet and lost it: permissions that end on their date, automations that wait.
+  private(set) var leftOut: Set<String> = []
   /// The owner looks at what a permission leaves out, to let some of it in.
   private(set) var changesLimits = false
 
@@ -280,6 +282,32 @@ final class SigningModel {
     if on { covering.insert(kind) } else { covering.remove(kind) }
   }
 
+  func takes(_ id: String) -> Bool { !leftOut.contains(id) }
+
+  func take(_ id: String, _ on: Bool) {
+    if on { leftOut.remove(id) } else { leftOut.insert(id) }
+  }
+
+  /// Each automation that a change of a bot touches holds again only when it is signed with it.
+  static func id(_ automation: AutomationRef) -> String { "\(automation.bot)/\(automation.slug)" }
+
+  /// The body as it gets signed: without the automations that lost their tick.
+  private func ticked(_ body: OwnerBody) -> OwnerBody {
+    func kept(_ all: [AutomationRef]?) -> [AutomationRef]? {
+      let left = (all ?? []).filter { takes(Self.id($0)) }
+      return left.isEmpty ? nil : left
+    }
+    switch body {
+    case .policy(var policy):
+      policy.automations = kept(policy.automations)
+      return .policy(policy)
+    case .proposal(var proposal):
+      proposal.automations = kept(proposal.automations)
+      return .proposal(proposal)
+    default: return body
+    }
+  }
+
   /// The word for an update goes also to a Mac that takes nothing else.
   private var isReached: Bool {
     if case .owner(.rollback, _, _, _) = content {
@@ -296,7 +324,7 @@ final class SigningModel {
     case .decision(let approval, _):
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
-    case .renewal(let grants): return !grants.isEmpty
+    case .renewal(let grants): return grants.contains { takes($0.body.grantId) }
     case .limits(let limits): return !limits.isEmpty
     case .grant: return true
     case .owner(let body, let change, _, _):
@@ -327,7 +355,7 @@ final class SigningModel {
 
   func sign() async {
     guard canSign else { return }
-    await signing { [workspace, card, covering, choice] in
+    await signing { [workspace, card, covering, choice, leftOut] in
       switch self.content {
       case .decision(let approval, _):
         try await workspace.decide(
@@ -337,7 +365,7 @@ final class SigningModel {
       case .renewal:
         guard let card else { return }
         try await workspace.renew(
-          card, reason: "Renew these permissions", ifStill: self.isStillAsked)
+          card, leaving: leftOut, reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
@@ -347,7 +375,7 @@ final class SigningModel {
           [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
+          self.ticked(body), reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }

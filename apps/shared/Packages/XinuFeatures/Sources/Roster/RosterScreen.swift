@@ -33,7 +33,8 @@ public struct RosterScreen: View {
       LazyVStack(spacing: 0) {
         if isSearching {
           rows(found)
-          if found.isEmpty { nothingFound }
+          if found.isEmpty, archived.isEmpty { nothingFound }
+          ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
         } else {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
@@ -108,6 +109,11 @@ public struct RosterScreen: View {
       $0.face.name.localizedStandardContains(words)
         || model.line($0).words.localizedStandardContains(words)
     }
+  }
+
+  private var archived: [BotRecord] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    return model.archived.filter { words.isEmpty || $0.name.localizedStandardContains(words) }
   }
 
   private var nothingFound: some View {
