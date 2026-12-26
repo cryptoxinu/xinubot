@@ -42,6 +42,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /views/{id}': 'refused',
   'POST /views/{id}/restore': 'refused',
   'POST /blobs': 'back',
+  'POST /blobs/parts': 'back',
+  'POST /blobs/join': 'back',
   // Of an unsent text the last one goes; the order of the bots and the marks of what was read are named.
   'PUT /state/{key}': 'named',
   // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.

@@ -24,6 +24,7 @@ import {
   LeaseLost,
   type NewAction,
   type Refusal,
+  unknownBy,
 } from './types.ts';
 
 /** A part of the dispatch transaction that could not be written. Nothing went out. */
@@ -367,7 +368,7 @@ export class StoredEffects implements Effects {
       if (error instanceof EffectNotApplied) result = { notApplied: 'not_applied' };
       else {
         e.log.error('engine.effect', error, { action: a.id });
-        result = { unknown: errorFields(error).error };
+        result = { unknown: unknownBy(error) };
       }
     } finally {
       stopped?.removeEventListener('abort', pass);

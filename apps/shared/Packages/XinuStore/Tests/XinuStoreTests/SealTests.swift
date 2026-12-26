@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import XinuPlatform
 import XinuProtocol
+import XinuSigning
 
 @testable import XinuStore
 
@@ -60,6 +61,13 @@ import XinuProtocol
         counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0)))
     try await store.keepPermissions(.array([.string(canary)]))
     try await store.setKeptViews([keptView(1, canary)], asked: store.link())
+    let file = {
+      AttachmentBlock(blob: $0, name: "\(canary).jpg", mediaType: "image/jpeg", size: 1)
+    }
+    let picked = PickedOriginal(
+      original: file(String(repeating: "d", count: 64)),
+      copy: file(String(repeating: "e", count: 64)), hasPlace: true)
+    try await store.keepOriginal(picked)
   }
 
   /// Whether the word lies open in any file of the folder.
@@ -84,9 +92,8 @@ import XinuProtocol
     try coming.finish()
     // The same search has to find the word where nothing is sealed, or it proves nothing.
     #expect(try liesOpen() == !isSealed)
-    try store.keepSeenFile(movedFrom: coming.url, as: seen)
+    try store.keepSeenFile(movedFrom: coming.url, as: seen, since: store.purges)
     #expect(store.file(own) == bytes && store.file(seen) == bytes)
-    #expect(store.place(of: seen)?.size == bytes.count)
     try store.close()
     #expect(try liesOpen() == !isSealed)
   }
@@ -101,6 +108,7 @@ import XinuProtocol
     let kept: [KeptView]?
     let house: HouseView?
     let permissions: JSONValue?
+    let picked: [Sha256: PickedOriginal]
     let routes: [String]
     let texts: [JSONValue?]
   }
@@ -132,10 +140,11 @@ import XinuProtocol
           roster: roster, messages: content.messages, cards: content.cards, run: content.run,
           composer: composer, view: view, kept: try await store.keptViews(), house: house,
           permissions: permissions,
+          picked: try await store.originals(of: [String(repeating: "e", count: 64)]),
           routes: content.outbox.map(\.mutation.route),
           texts: content.outbox.map { $0.mutation.body["text"] }))
     }
-    #expect(said[0] == said[1])
+    #expect(said[0] == said[1] && said[0].picked.count == 1)
     // A name that is asked for inside of a sealed text is found, and what was removed is gone.
     let purge = XinuProtocol.PurgeApplied(
       n: 1, tombstoneId: "tmb_1", refs: [thread], seqs: [1], proof: proof)
@@ -145,6 +154,30 @@ import XinuProtocol
       #expect(try await store.thread(thread).messages.isEmpty)
       try store.close()
     }
+  }
+
+  /// It goes up opened, a part at a time, and lies on the disk only sealed.
+  @Test func aLargeSealedFileGoesUpInParts() async throws {
+    defer { clean() }
+    let store = try store(key)
+    let rest = Data(repeating: 2, count: 3 * piece + 5)
+    let bytes = Data(repeating: 1, count: Store.partSize - 1) + rest
+    let sha = sha256Hex(bytes)
+    try store.keepOwnFile(bytes, as: sha)
+    let parts = await store.parts(of: sha)
+    #expect(parts.map(\.size) == [Store.partSize, rest.count - 1])
+    var back = Data()
+    for part in parts {
+      guard case .sealed(let file, let range) = part.file else {
+        Issue.record("it lies open")
+        continue
+      }
+      let piece = try file.bytes(range)
+      #expect(sha256Hex(piece) == part.sha)
+      back.append(piece)
+    }
+    #expect(back == bytes)
+    try store.close()
   }
 
   @Test func onlyItsOwnKeyOpensIt() async throws {
@@ -242,6 +275,10 @@ private let piece = 64 * 1024
         all.append($0)
       }
       #expect(all == bytes)
+      for range in [0..<count, count / 3..<count / 2, count..<count, max(0, count - 1)..<count] {
+        #expect(try file.bytes(range) == bytes[range], "\(range)")
+      }
+      #expect(throws: (any Error).self) { try file.bytes(0..<count + 1) }
     }
   }
 

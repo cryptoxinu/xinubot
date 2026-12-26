@@ -130,10 +130,11 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in [
-        "outbox", "ledger", "composer", "half_written", "views", "kept_views",
-        "house", "permissions",
-      ] {
+      let tables = [
+        "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views",
+        "kept_views", "house", "permissions",
+      ]
+      for table in tables {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -334,7 +335,7 @@ extension Store {
       ])
     if let op = message.clientOpId {
       // The daemon's own copy takes the place of the one that waited here.
-      try removeWaiting(where: "client_op_id = ?", [op], db)
+      try removeWaiting(where: "client_op_id = ?", [op], areSent: true, db)
     }
   }
 
@@ -421,11 +422,16 @@ extension Store {
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE seq = ?", arguments: [seq])
     }
-    let gone = Set(refs)
+    guard !refs.isEmpty else { return }
+    let purged = Set(refs)
     try Self.changeKept(db) { views in
-      views.removeAll { !gone.isDisjoint(with: [$0.id, $0.threadId, $0.cardId]) }
+      views.removeAll { !purged.isDisjoint(with: [$0.id, $0.threadId, $0.cardId]) }
     }
+    // The daemon names a file in words of its own, for its digest would still tell what it was. So the files are those
+    // that the rows here name.
+    var gone: Set<String> = []
     for ref in refs {
+      gone.formUnion(try filesNamed(where: ref, db))
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
@@ -442,8 +448,42 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
-      files.drop(ref)
     }
+    gone.formUnion(try gone.flatMap { try partners(of: $0, db) })
+    let named = try filesNamed(where: nil, db)
+    let free = gone.subtracting(named)
+    for sha in free {
+      try db.execute(sql: "DELETE FROM uploads WHERE sha256 = ?", arguments: [sha])
+    }
+    try forgetOriginals(free, db)
+    db.afterNextTransaction { [files, gone] _ in files.purge(gone: gone, named: named) }
+  }
+
+  /// The digests in what belongs to this id, or in all that is here, each with the other one of a picture and its copy.
+  private func filesNamed(where ref: String?, _ db: Database) throws -> Set<String> {
+    var names: Set<String> = []
+    for (columns, filter) in [
+      ("opened(json), NULL FROM messages", "id = ?1 OR thread_id = ?1"),
+      ("opened(json), NULL FROM cards", "id = ?1 OR thread_id = ?1"),
+      ("opened(json), NULL FROM drafts", "id = ?1 OR card_id = ?1"),
+      ("opened(json), opened(other) FROM composer", "thread_id = ?1"),
+      ("opened(body), NULL FROM outbox", "thread_id = ?1 OR card_id = ?1 OR client_op_id = ?1"),
+    ] {
+      let rows = try Row.fetchCursor(
+        db, sql: "SELECT \(columns)" + (ref == nil ? "" : " WHERE \(filter)"),
+        arguments: ref.map { [$0] } ?? [])
+      while let row = try rows.next() {
+        for case let text? in [row[0] as String?, row[1]] {
+          // A digest stands between two quotation marks.
+          for word in text.split(separator: "\"") where word.utf8.count == 64 {
+            if word.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+              names.insert(String(word))
+            }
+          }
+        }
+      }
+    }
+    return names.union(try names.flatMap { try partners(of: $0, db) })
   }
 
   /// Words went out of a view that stays. The copy here has them still, under the same revision, so it goes and is read
@@ -459,7 +499,11 @@ extension Store {
   /// this device knows was removed, and any other is not told.
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
     try dropMirror(db)
-    try db.execute(sql: "DELETE FROM kept_views; DELETE FROM house; DELETE FROM permissions")
+    // What the Mac before has of files, this one has not.
+    try db.execute(
+      sql: """
+        DELETE FROM kept_views; DELETE FROM house; DELETE FROM permissions; DELETE FROM uploads;
+        """)
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """
@@ -473,6 +517,7 @@ extension Store {
   private func endEpoch(_ db: Database) throws {
     try db.execute(
       sql: """
+        DELETE FROM uploads;
         UPDATE outbox SET state = 'held' WHERE state = 'accepted' AND kind = 'message';
         UPDATE outbox SET state = 'expired'
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
