@@ -559,7 +559,7 @@ private final class HeldClock: Clock {
     var row = DemoConnections.connected("acc_1", "sam@example.com")
     row.stays = "The access is deleted here, but it still exists at Google."
     let scene = try await ConnectionsScene([row])
-    let shown = try #require(scene.flow(.confirmRemoval(nil), id: "acc_1").row)
+    let shown = try #require(scene.flow(.confirmRemoval(part: nil), id: "acc_1").row)
     #expect(
       Words.removal("Google", shown.label, stays: shown.stays)
         == "Your bots lose sam@example.com at once. The access is deleted here, but it still exists at Google. What they have read stays."
