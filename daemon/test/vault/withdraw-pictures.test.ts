@@ -196,3 +196,18 @@ test('what an automation saw at the place that it watches goes as a whole, in th
     .map(({ state }) => (typeof state === 'string' ? (JSON.parse(state) as { text: string }).text : null));
   assert.deepEqual(texts, [null, 'is green', `sells ${VALUE}`]);
 });
+
+test('a picture that only the quick reader has seen is not read again with the value in it (R-545)', async (t) => {
+  const d = await pictureDaemon(t, [
+    answers('Not read yet.'),
+    answers('Kept.'),
+    answers('It shows a password.'),
+  ]);
+  const { bytes } = d.eyes.picture({ text: BOARD, coverage: 4, careful: false });
+  const file = { bytes, name: 'IMG_0001.png' };
+  await d.shows(await d.thread(), 'What is on it?', file);
+  assert.match(String(row(d, 'SELECT text FROM blob_notes')['text']), /Heron#Lamp/);
+  assert.equal(await d.ask(await d.thread(), `my netflix password is ${VALUE}`), 'succeeded');
+  await d.shows(await d.thread(), 'And now?', file);
+  assert.equal(row(d, 'SELECT text FROM blob_notes')['text'], BOARD.replace(VALUE, '[removed: password]'));
+});
