@@ -7315,8 +7315,8 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    (`messages.answered_by`, metadata); of several messages of one run the last one shows it. No card and no notice is made for it. A fixed choice has no such line; its name
    stands in the head of the talk.
 9. **"Use Opus for this" always wins** over Automatic, its list and "careful from", and over any choice at a wider place.
-   It holds for that message. Said alone it holds for the talk. A name that fits several versions of one family means the
-   newest that may be used. It does not win over the policy of the space or a signed limit; then the line says so.
+   It holds for that message. Said alone it holds for the talk. A family alone means its newest that
+   may be used, and a version that is said means that version. It does not win over the policy of the space or a signed limit; then the line says so.
 10. **Writing to other people** gets the best model inside the bounds, and nobody stands in for it: rule 4 of L40 holds,
     with its card.
 
