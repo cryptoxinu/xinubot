@@ -568,7 +568,7 @@ export function readField(el: Dom, keeps?: boolean): RawField {
   };
   const every =
     'input, select, textarea, [contenteditable], [role=checkbox], [role=switch], [role=radio], [role=radiogroup]';
-  const all = list((el.getRootNode().querySelectorAll?.(every) ?? []) as ArrayLike<Dom>);
+  const all = list(el.getRootNode().querySelectorAll?.(every) ?? []);
   /** Its place among those of the same name, so that a question which comes up beside it does not make it another one. */
   const nameOf = (x: Dom): string => `${x.form?.id ?? ''}/${x.name ?? ''}/${x.id}`;
   const place = all.filter((x) => nameOf(x) === nameOf(el)).indexOf(el);
@@ -581,7 +581,7 @@ export function readField(el: Dom, keeps?: boolean): RawField {
     .map((x) => cut(x, 300))
     .find((x) => x !== '');
   const link = own.flatMap((l) => list(l.querySelectorAll('a[href]')))[0]?.href;
-  const entries = el.options === undefined ? null : list(el.options as ArrayLike<Dom>);
+  const entries = el.options === undefined ? null : list(el.options);
   const chosen = (entries ?? []) as (Dom & { text: string; selected: boolean })[];
   if (chosen.length > 1000) isCut = true;
   const options =

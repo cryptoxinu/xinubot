@@ -6,7 +6,7 @@ import { isProvedUndone } from './fill.ts';
 import { end, requireFirst } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
 import { withPage } from './pages.ts';
-import type { ErrandParts } from './parts.ts';
+import { type ErrandParts, keyOf } from './parts.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
 import { type ErrandTabs, type Look, click } from './tab.ts';
@@ -151,7 +151,7 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
       ...(shot === undefined ? {} : { before: shot }),
       ...(after === undefined ? {} : { after }),
     };
-    keepOutcome(p, t, { ...now, proof }, said, o.ctx.key);
+    keepOutcome(p, t, { ...now, proof }, said, keyOf(o.ctx));
   });
   return { said, look };
 }

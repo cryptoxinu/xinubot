@@ -7,6 +7,8 @@ import type { Mandates } from '../policy/mandates/index.ts';
 import type { Grants } from '../policy/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import type { Answers } from '../trackers/answers.ts';
+import { XinuError } from '../errors.ts';
+import type { ToolContext } from '../tools/types.ts';
 import type { Trackers } from '../trackers/module.ts';
 
 /** What the parts of the errands share. Everything but the clock is there once the daemon is wired. */
@@ -24,3 +26,9 @@ export interface ErrandParts {
   signals: () => Pick<EngineSignals, 'reviewEnded'>;
 }
 export const TOOL = 'errand';
+
+/** The id of the action. Whatever is done outside for a form has one. */
+export function keyOf({ key }: ToolContext): string {
+  if (key === undefined) throw new XinuError('tool_failed', 'this is no action');
+  return key;
+}

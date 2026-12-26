@@ -56,6 +56,9 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: 'UPDATE find_picks SET picked = NULL, picked_at = NULL, used_at = NULL WHERE used_at IS NOT NULL',
   },
   { letter: 'e', part: 'found', does: 'DELETE FROM find_picks WHERE picked_at IS NULL' },
+  { letter: 'e', part: 'errands', does: "UPDATE errands SET state = 'closed' WHERE state = 'unconfirmed'" },
+  { letter: 'e', part: 'errands', does: 'UPDATE errands SET app_key = id' },
+  { letter: 'e', part: 'errands', does: "DELETE FROM cards WHERE kind = 'errand'" },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 

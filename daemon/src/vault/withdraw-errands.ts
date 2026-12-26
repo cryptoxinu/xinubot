@@ -34,7 +34,8 @@ function forget({ t, blobs }: Changing, id: string, swaps: readonly Swap[]): voi
   for (const picture of [before, after]) if (typeof picture === 'string') blobs.dropNow(t, picture);
   const card = t.prepare('SELECT id, body FROM cards WHERE id = ?').get([row?.['card_id'] ?? null]);
   if (card === undefined || (before ?? after) === undefined) return;
-  const { proof: _, ...body } = parsed(card['body']) as JsonObject;
+  const body = parsed(card['body']) as JsonObject;
+  delete body['proof'];
   t.updateCard(String(card['id']), { body: body as unknown as CardContent['body'] });
 }
 

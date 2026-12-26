@@ -6,7 +6,7 @@ import { readErrand } from '../../errands/store.ts';
 import type { Errands, OperateArgs, PlanArgs, PressArgs, Release } from '../../errands/service.ts';
 import type { Said } from '../../errands/outcome.ts';
 import type { ErrandParts } from '../../errands/parts.ts';
-import { TOOL } from '../../errands/parts.ts';
+import { TOOL, keyOf } from '../../errands/parts.ts';
 import { shownErrand, shownMap, shownPlan } from '../../errands/words-of.ts';
 import { isProvedUndone } from '../../errands/fill.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
@@ -150,7 +150,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     return { ...say(ctx, { errandId: e.id, ...map, ...plan, note: NEXT[is] ?? '' }), ...receipt(ctx, e) };
   };
   const sent = (e: Errand, said: Said, ctx: ToolContext): ToolResult => {
-    errands.keep(e.id, said, ctx.key);
+    errands.keep(e.id, said, keyOf(ctx));
     return { ...status(e, ctx, { note: 'this control has sent the form' }), ...receipt(ctx, e) };
   };
   const submit = async (a: PressArgs, ctx: ToolContext): Promise<ToolResult> => {

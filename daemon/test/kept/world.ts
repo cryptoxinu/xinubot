@@ -11,6 +11,7 @@ import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
+import { playedForms } from '../support/played-forms.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -105,6 +106,8 @@ export async function world(t: TestContext, version: string, o: Options): Promis
     },
   });
   made.port = d.host.port('connections');
+  // The sites of the forms are played, for no Chrome runs here.
+  Object.assign(d.host.port('browser'), playedForms().browser);
   eyes.folder = dataDir(d.root).blobs;
   return { t, d, version, web, heard: listens(d.phone), sent, letGo: () => over.resolve(), ...hands(d) };
 }
@@ -130,6 +133,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'push',
     'scheduler',
     'attention',
+    'browser',
+    'errands',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

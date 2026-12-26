@@ -10,7 +10,7 @@ import { end, expire, idOf, isLapsed, layOut, requireSigned, set, sourcesIn } fr
 import { type Said, outcomeOf } from './outcome.ts';
 import { untold } from './map.ts';
 import { readPages, withNew } from './pages.ts';
-import type { ErrandParts } from './parts.ts';
+import { type ErrandParts, keyOf } from './parts.ts';
 import { type Stepped, type Submitted, controlFor, keepOutcome, step, submit } from './press.ts';
 import { digestOfRecord, fieldsOf, tooMuch } from './sheet.ts';
 import { answerWith, draftLine, fileIn, shownOf, valueOf } from './sources.ts';
@@ -295,7 +295,7 @@ export class Errands {
         if (found === null) return null;
         const next = change(t, id, p.clock.now(), { plan: found.plan });
         const added = linesNow(p, t, next).filter((l) => found.fields.includes(l.field));
-        if (found.is === 'covered') addToRelease(t, id, ctx.key, digestsOf(added));
+        if (found.is === 'covered') addToRelease(t, id, keyOf(ctx), digestsOf(added));
         return found.is;
       });
       if (more !== 'covered' || round === MOST_ROUNDS)

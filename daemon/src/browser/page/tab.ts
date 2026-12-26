@@ -721,7 +721,7 @@ export class Tab {
       }
     } catch (e) {
       this.#isPressing = false;
-      if (e instanceof XinuError) throw e;
+      if (e instanceof XinuError || e instanceof EffectNotApplied) throw e;
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
       throw actFailure(firstLine(e));
     }
@@ -1159,6 +1159,8 @@ export class Tab {
         [...look.known].map(async ([ref, k]): Promise<FormField[]> => {
           const { raw, facts, line } = k;
           if (look.guarded.has(line.frame ?? '')) return [];
+          // A choice belongs to its list, which says all of them.
+          if (raw?.tag === 'option') return [];
           const isField = FIELDS.has(line.role) || TICKED.has(line.role);
           if (raw === null || facts === null) {
             if (isField) unread += 1;

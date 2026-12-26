@@ -1,0 +1,189 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, MandatesAnswer } from '@xinu/proto';
+import { until } from '../support/model-lab.ts';
+import {
+  VALUES,
+  asksFor,
+  fillsForm,
+  formCard,
+  formState,
+  signsForm,
+  turnsFor,
+} from '../support/form-owner.ts';
+import { newMac } from '../support/new-mac.ts';
+import { FORMS, LOST, type PlayedForms, playedForms } from '../support/played-forms.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { finds } from '../support/spellings.ts';
+import { letIn, notMe, purges } from '../support/strangers.ts';
+import { onNewMac, pairAgain, resume, usedDaemon } from '../support/used-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { everywhere, items, says } from '../vault/catch-lab.ts';
+
+const [ONE, TWO] = [`${FORMS}/one`, `${FORMS}/two`];
+const VALUE = 'Heron#Lamp';
+
+interface FormDay extends WholeDaemon {
+  forms: PlayedForms;
+}
+/** The whole daemon on a machine without Chrome, whose bot fills in these forms one after another. */
+async function formDay(t: TestContext, ...addresses: string[]): Promise<FormDay> {
+  const now: { d?: FormDay } = {};
+  const d = (await wholeDaemon(t, [
+    ...addresses.flatMap((a) => turnsFor(() => now.d ?? assert.fail('it has not started'), a)),
+  ])) as FormDay;
+  now.d = d;
+  d.forms = playedForms();
+  await plays(d, d.forms);
+  return d;
+}
+async function plays(d: WholeDaemon, forms: PlayedForms): Promise<void> {
+  assert.equal(await d.host.need('errands'), 'ready');
+  Object.assign(d.host.port('browser'), forms.browser);
+}
+const offers = async (phone: ScriptedDevice): Promise<unknown[]> =>
+  ((await phone.call('GET', '/mandates')) as unknown as MandatesAnswer).waiting;
+/** A sheet that is over cannot be changed or signed any more. */
+async function isDead(d: WholeDaemon, phone: ScriptedDevice, thread: string): Promise<void> {
+  const { id, body } = formCard(d, thread);
+  assert.equal(body.offer, undefined, JSON.stringify(body));
+  assert.deepEqual(await offers(phone), []);
+  const answer = { kind: 'edit', rev: body.record?.rev ?? 0, values: [], submit: true };
+  await assert.rejects(phone.change('POST', `/cards/${id}/answer`, { answer }), /conflict/);
+}
+
+test('errand.waiting: a form that waited for a signature is over on another Mac, and is not filled in there', async (t) => {
+  const now: { d?: WholeDaemon; thread?: string; id?: string } = {};
+  const old = await usedDaemon(t, {
+    turns: turnsFor(() => now.d ?? assert.fail('it has not started'), ONE),
+    async before(d) {
+      now.d = d;
+      await plays(d, playedForms());
+      now.thread = await d.thread();
+      assert.equal(await d.ask(now.thread, asksFor(ONE)), 'needs_owner', d.lines.slice(-8).join(''));
+      now.id = await fillsForm(d, now.thread);
+      assert.equal((await offers(d.phone)).length, 1);
+    },
+  });
+  const mac = newMac(t, { disk: old.disk, key: old.key, set: old.set });
+  const d = await onNewMac(t, mac, []);
+  const forms = playedForms();
+  await plays(d, forms);
+  const phone = await pairAgain(d, old.d.phone);
+  await resume(phone);
+  const { thread, id } = now as { thread: string; id: string };
+  assert.equal(formState(d, id), 'interrupted');
+  await isDead(d, phone, thread);
+  assert.deepEqual(forms.sent, []);
+});
+
+test('errand.waiting: a form that was asked for with a device of somebody else is over once the owner says so', async (t) => {
+  const d = await formDay(t, ONE);
+  const thread = await d.thread();
+  const mac = await letIn(d, d.phone);
+  const { runId } = await mac.send(thread, asksFor(ONE));
+  assert.equal(await d.settled(runId as string), 'needs_owner', d.lines.slice(-8).join(''));
+  const { errandId } = formCard(d, thread).body;
+  await notMe(d, mac);
+  await until('the form is over', () => ['interrupted', 'closed'].includes(formState(d, errandId)));
+  await isDead(d, d.phone, thread);
+  assert.deepEqual(d.forms.sent, []);
+});
+
+test('errand.vault: a password that is noticed late closes the form that waits with it, and is in no form any more', async (t) => {
+  const now: { d?: FormDay } = {};
+  const d = (await wholeDaemon(t, [
+    ...turnsFor(() => now.d ?? assert.fail(), ONE),
+    ...turnsFor(() => now.d ?? assert.fail(), TWO).slice(0, 2),
+    says('Kept.'),
+  ])) as FormDay;
+  now.d = d;
+  d.forms = playedForms();
+  await plays(d, d.forms);
+  const values = { ...VALUES, 'Why do you write?': `The club knows me as ${VALUE}` };
+  // One went out with it, and one waits.
+  const [first, second] = [await d.thread(), await d.thread()];
+  await d.ask(first, asksFor(ONE));
+  const sent = await fillsForm(d, first, values);
+  await signsForm(d, first);
+  await until('it is sent', () => formState(d, sent) === 'accepted');
+  await d.ask(second, asksFor(TWO));
+  const waits = await fillsForm(d, second, values);
+  assert.ok(finds(VALUE, await everywhere(d)).length > 0);
+
+  await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.deepEqual([formState(d, sent), formState(d, waits)], ['accepted', 'closed']);
+  await isDead(d, d.phone, second);
+  assert.match(JSON.stringify(formCard(d, first).body.record), /\[vault: /);
+  assert.equal(d.forms.sent.length, 1);
+});
+
+test('errand.purge: a form that is forgotten leaves none of its words, and the same request is still known', async (t) => {
+  const d = await formDay(t, ONE, ONE);
+  const [first, second] = [await d.thread(), await d.thread()];
+  await d.ask(first, asksFor(ONE));
+  const id = await fillsForm(d, first);
+  await signsForm(d, first);
+  await until('it is sent', () => formState(d, id) === 'accepted');
+  const known = () => d.rows('SELECT app_key, state FROM errands WHERE id = ?', id).map((r) => ({ ...r }));
+  const before = known();
+
+  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", first);
+  await purges(d.phone, String(message?.['id']));
+  await d.host.port('purger').idle();
+  assert.deepEqual(known(), before);
+  const rows = ['errands', 'errand_lines', 'errand_releases', 'cards'].flatMap((table) =>
+    d.rows(`SELECT * FROM ${table}`),
+  );
+  assert.doesNotMatch(JSON.stringify(rows), /Robin Lark|I like birds|AB-20417/);
+
+  assert.equal(await d.ask(second, asksFor(ONE)), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.deepEqual(
+    formCard(d, second).body.earlier.map((e) => e.errandId),
+    [id],
+  );
+});
+
+test('errand.lapsed: a sheet whose time is over is not signed, and nothing of it is typed', async (t) => {
+  const d = await formDay(t, ONE);
+  const thread = await d.thread();
+  await d.ask(thread, asksFor(ONE));
+  await fillsForm(d, thread);
+  const { id, body } = formCard(d, thread);
+  const ends = Date.now() + 60_000;
+  await d.phone.change('POST', `/cards/${id}/answer`, {
+    answer: {
+      ...{ kind: 'edit', rev: body.record?.rev ?? 0, values: [] },
+      limit: { ...body.record?.limit, until: ends } as JsonObject,
+    },
+  });
+  d.setClock(5 * 60_000);
+  await signsForm(d, thread).catch(() => undefined);
+  await d.phone.call('GET', '/mandates');
+  assert.notEqual(formState(d, body.errandId), 'running');
+  const lines = d.rows('SELECT state FROM errand_lines').map((l) => l['state']);
+  assert.ok(lines.every((s) => s === 'planned'));
+  assert.deepEqual(d.forms.sent, []);
+});
+
+test('errand.list: "What I sent" goes on page by page, also through forms of one moment, and none is on two', async (t) => {
+  const d = await formDay(t, ONE, TWO, LOST);
+  for (const address of [ONE, TWO, LOST]) await d.ask(await d.thread(), asksFor(address));
+  // All of one moment, so that the time alone cannot say where the next page begins.
+  d.store.tx((x) => x.prepare('UPDATE errands SET created_at = 1000').run([]));
+  const seen: string[] = [];
+  let query = '?limit=1';
+  for (let page = 1; page <= 3; page++) {
+    const { errands, more } = (await d.phone.call('GET', `/errands${query}`)) as unknown as {
+      errands: { errandId: string; at: number }[];
+      more: boolean;
+    };
+    assert.deepEqual([errands.length, more], [1, page < 3]);
+    const [one] = errands;
+    seen.push(one?.errandId ?? '');
+    query = `?limit=1&before=${one?.at}&beforeId=${one?.errandId}`;
+  }
+  assert.equal(new Set(seen).size, 3);
+});

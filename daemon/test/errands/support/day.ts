@@ -12,6 +12,7 @@ import { mandateApp } from '../../support/mandate-app.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { tempRoot } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
+import { laysChanging } from './changing.ts';
 import { laysForms } from './forms.ts';
 
 interface Shown {
@@ -105,7 +106,10 @@ export async function errandDay(
   after?: { web: FixtureWeb; again: Again },
 ): Promise<ErrandDay> {
   const web = after?.web ?? (await startFixtureWeb(t));
-  if (after === undefined) laysForms(web);
+  if (after === undefined) {
+    laysForms(web);
+    laysChanging(web);
+  }
   const bot = new Bot();
   const d = (await wholeDaemon(t, make(bot), {
     ...{ web, browser: testChrome(web) },

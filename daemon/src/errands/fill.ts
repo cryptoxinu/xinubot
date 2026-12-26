@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
-import type { ErrandParts } from './parts.ts';
+import { type ErrandParts, keyOf } from './parts.ts';
 import type { ErrandTabs, Look } from './tab.ts';
 import { click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
@@ -172,7 +172,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
         planRelease(t, e.id, {
           ...{ rev: e.rev, kind: 'file', page: e.plan.at, fields: { [f.id]: l.value }, at: p.clock.now() },
           // It ends with the act that it is a part of, also when that is cut off.
-          actionId: `${ctx.key}/${f.id}`,
+          actionId: `${keyOf(ctx)}/${f.id}`,
         }),
       )
     : null;
