@@ -17,7 +17,7 @@ import { isAside, lastOfBot } from './pass/turns.ts';
 import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
-import { type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { type Found, type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ASKED_IN_TALK } from './retrieve/unsettled.ts';
 import { staysInside } from './rounds.ts';
 import { masked } from './secrets.ts';
@@ -47,7 +47,6 @@ export interface Given {
   recall: string;
   labels: Labels;
 }
-const NOTHING: Given = { recall: '', labels: NONE };
 
 /** What memory gives to a turn: the block of recalled things, and what became of "remember that" (rules 8, 11, 13 to 18). */
 export class TurnRecall {
@@ -59,24 +58,30 @@ export class TurnRecall {
   }
 
   async give(i: { runId: string; input: readonly Entry[] }): Promise<Given> {
-    const { store, clock } = this.#p;
+    const { clock } = this.#p;
     const said = i.input.flatMap((e) => saidIn(e.parts));
     const asSaid = said.flatMap((s) => (s.by === 'owner' ? [s.text] : [])).join('\n');
     const own = masked(asSaid);
     // Without a word of the owner: the task of a run that nobody watches, or what was pasted.
     const words = own.trim() === '' ? masked(said.map((s) => s.text).join('\n')) : own;
     const text = words.slice(0, MOST_QUESTION);
-    if (text.trim() === '' || isAcknowledgement(text)) {
-      if (text.trim() !== '')
-        store().tx((t) => this.#logged(t, { runId: i.runId, text, items: [], gated: true }));
-      return NOTHING;
+    // Nothing is searched for a "go ahead", and yet it goes on with what the conversation began with (rules 11 and 13).
+    const gated = text.trim() === '' || isAcknowledgement(text);
+    let captured = '';
+    if (!gated) {
+      this.#p.embedder().wake();
+      await this.#caughtUp();
+      captured = await this.#captured(i.runId, own);
     }
-    this.#p.embedder().wake();
-    await this.#caughtUp();
-    const captured = await this.#captured(i.runId, own);
     const from = clock.elapsed();
+    const wait = { isOver: false };
+    const late = (): Error => {
+      wait.isOver = true;
+      return new Error('recall took too long');
+    };
     try {
-      const { block, labels } = await this.#block(i.runId, { text, own, input: i.input });
+      const work = this.#block(i.runId, { text, own, input: i.input, gated, wait });
+      const { block, labels } = await withDeadline(clock, LIMITS.ms, work, late);
       return { recall: [captured, block].filter((s) => s !== '').join('\n'), labels };
     } catch (e) {
       this.#p.log().error('memory.recall', e, { run: i.runId, ms: Math.round(clock.elapsed() - from) });
@@ -101,13 +106,20 @@ export class TurnRecall {
     );
   }
 
+  /** `wait.isOver`: the turn has gone on without it, so nothing that it does may stay. */
   async #block(
     runId: string,
-    o: { text: string; own: string; input: readonly Entry[] },
+    o: { text: string; own: string; input: readonly Entry[]; gated: boolean; wait: { isOver: boolean } },
   ): Promise<{ block: string; labels: Labels }> {
     const { store, retriever, ledger, clock } = this.#p;
+    const { gated } = o;
     const about = store().readTx((r) => aboutRun(r, runId));
-    const prefix = await this.#prefixWithOld(about);
+    if (gated && !about.closed) {
+      if (o.text.trim() !== '') store().tx((t) => this.#logged(t, { runId, text: o.text, items: [], gated }));
+      return { block: '', labels: NONE };
+    }
+    let prefix = '';
+    const reading = this.#prefixWithOld(about).then((text) => void (prefix = text));
     const ctx = this.#p.contextOf(runId);
     const untrusted = about.labels.untrusted || labelsOf(o.input).untrusted;
     // Of a clear need only the owner's own words speak, in a run that began with them (rule 34).
@@ -119,7 +131,10 @@ export class TurnRecall {
       ...(about.byOwner && typed.trim() !== '' ? { ownWords: { text: typed, untrusted } } : {}),
     };
     // Nothing waits between the search and the block, so that nobody reads what was taken from them meanwhile.
-    const found = await retriever.find(q);
+    const found = gated
+      ? await reading.then((): Found => ({ items: [], by: 'words', asked: [] }))
+      : await retriever.find(q, undefined, reading);
+    if (o.wait.isOver) return { block: '', labels: NONE };
     return store().tx((t) => {
       const zone = ownerZone(t);
       const now = this.#corrected(t, about, q, prefix);
@@ -130,9 +145,9 @@ export class TurnRecall {
       const asks = items.flatMap(({ unsettled: u }) => (u?.asks === 'talk' ? [u.cardId] : []));
       for (const target of new Set(asks))
         ledger.audit(t, { op: ASKED_IN_TALK, target, origin: 'system', runId });
-      if (about.byOwner)
+      if (about.byOwner && !gated)
         markWanted(t, { ctx, text: o.text, runId, stems: retriever.stems, now: clock.now() });
-      this.#logged(t, { runId, text: o.text, items, gated: false });
+      if (items.length > 0 || o.text.trim() !== '') this.#logged(t, { runId, text: o.text, items, gated });
       return { block: blockOf(items, zone), labels: items.map((i) => i.labels).reduce(unionLabels, NONE) };
     });
   }

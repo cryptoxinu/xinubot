@@ -23,6 +23,8 @@ export interface PushLab extends Paired {
   run(threadId: string, o?: { source?: string; parent?: string; link?: string; space?: string }): string;
   /** The run ends, with an answer when there are words. */
   ends(runId: string, words?: string, state?: string): void;
+  /** A purge of these was applied. */
+  forgets(refs: string[]): void;
 }
 
 /** The gateway with the real sender, and Apple's part played on this Mac. The phone has given its address. */
@@ -102,6 +104,14 @@ export async function pushLab(t: TestContext, o: GatewayOptions = {}): Promise<P
         t2.prepare('UPDATE runs SET state = ? WHERE id = ?').run([state, runId]);
         t2.append({ type: 'run.state', threadId, payload: { runId, state: state as 'succeeded' } });
       });
+    },
+    forgets(refs) {
+      p.g.host.store.tx((t2) =>
+        t2.append({
+          type: 'purge.applied',
+          payload: { n: 1, tombstoneId: `tmb_${'0'.repeat(26)}`, refs, seqs: [] },
+        }),
+      );
     },
   };
   await x.register(p.phone);

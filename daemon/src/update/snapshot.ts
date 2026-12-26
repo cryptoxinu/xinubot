@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
@@ -25,10 +25,15 @@ export interface SnapshotNote {
   folders?: string[];
 }
 
-const folderOf = (root: string): string => dirname(snapshotOf(root).database);
+/**
+ * The copy that the way back of the update before needs. It lies here while a later update makes its own, until that one
+ * has begun its trial or has come to nothing.
+ */
+const EARLIER = 'snapshot-before';
+const folderOf = (root: string, name?: string): string => dirname(snapshotOf(root, name).database);
 
-export function snapshotNote(root: string): SnapshotNote | null {
-  const { about, database, pack } = snapshotOf(root);
+export function snapshotNote(root: string, name?: string): SnapshotNote | null {
+  const { about, database, pack } = snapshotOf(root, name);
   if (![about, database, pack].every((p) => existsSync(p))) return null;
   try {
     const n = JSON.parse(readFileSync(about, 'utf8')) as Partial<SnapshotNote> | null;
@@ -43,17 +48,43 @@ export function snapshotNote(root: string): SnapshotNote | null {
   }
 }
 
-/** The note goes first, so that a kill in the middle leaves nothing that looks whole. */
+/** Every copy, also the one that an earlier update has left. */
 export function dropSnapshot(root: string): void {
-  const folder = folderOf(root);
+  drop(root);
+  dropEarlier(root);
+}
+export const dropEarlier = (root: string): void => drop(root, EARLIER);
+/** The note goes first, so that a kill in the middle leaves nothing that looks whole. */
+function drop(root: string, name?: string): void {
+  const folder = folderOf(root, name);
   if (!existsSync(folder)) return;
-  rmSync(snapshotOf(root).about, { force: true });
+  rmSync(snapshotOf(root, name).about, { force: true });
   flushFolder(folder);
   rmSync(folder, { recursive: true, force: true });
   flushFolder(dirname(folder));
 }
+function move(root: string, from: string | undefined, to: string | undefined): void {
+  renameSync(folderOf(root, from), folderOf(root, to));
+  flushFolder(dirname(folderOf(root)));
+}
 
-/** Bytes that the copy takes: the files of `blobs/` share theirs on the volume of the data. */
+/**
+ * After an update that came to nothing only the copy that `version` has made stays, at its place: the way back of the
+ * update before needs it. Undefined: there is no such way back.
+ */
+export function keepSnapshotOf(root: string, version: string | undefined): void {
+  if (version === undefined) return dropSnapshot(root);
+  if (snapshotNote(root)?.version !== version) {
+    drop(root);
+    if (snapshotNote(root, EARLIER)?.version === version) move(root, EARLIER, undefined);
+  }
+  dropEarlier(root);
+}
+
+/**
+ * Bytes that the copy takes: the files of `blobs/` share theirs on the volume of the data. The copy of an earlier update
+ * is not in it, as it lies there already and what is free is counted without its room.
+ */
 export const snapshotSize = (database: string): number =>
   [database, `${database}-wal`].reduce(
     (sum, p) => sum + (statSync(p, { throwIfNoEntry: false })?.size ?? 0),
@@ -74,7 +105,10 @@ export async function makeSnapshot(o: {
 }): Promise<SnapshotNote> {
   const to = snapshotOf(o.root);
   const folder = folderOf(o.root);
-  dropSnapshot(o.root);
+  if (snapshotNote(o.root) !== null && snapshotNote(o.root, EARLIER) === null) {
+    dropEarlier(o.root);
+    move(o.root, undefined, EARLIER);
+  } else drop(o.root);
   try {
     mkdirSync(to.blobs, { recursive: true, mode: 0o700 });
     await o.store.snapshotInto(to.database);
@@ -94,7 +128,7 @@ export async function makeSnapshot(o: {
     flushFolder(dirname(folder));
     return note;
   } catch (e) {
-    dropSnapshot(o.root);
+    drop(o.root);
     throw diskError(e);
   }
 }

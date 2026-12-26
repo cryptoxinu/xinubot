@@ -47,7 +47,8 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "epoch": { "type": "integer", "minimum": 0 },
         "daemonPub": { "type": "string" },
-        "hostTag": { "type": "string" }
+        "hostTag": { "type": "string" },
+        "link": { "$ref": "helper.json#/$defs/LinkPlace" }
       }
     },
     "HelloRequest": {
@@ -370,7 +371,12 @@
       "required": ["presence", "timeZone"],
       "properties": {
         "presence": { "type": "string", "enum": ["active", "idle"] },
-        "timeZone": { "type": "string", "maxLength": 64 }
+        "timeZone": { "type": "string", "maxLength": 64 },
+        "kit": {
+          "description": "The number of the kit with which this app draws the views of bots. Without it, 1.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "StreamPing": {
@@ -670,7 +676,18 @@
       "properties": {
         "name": {
           "type": "string",
-          "enum": ["host", "pair", "limits", "model_key", "ask", "backup", "accounts", "voices"]
+          "enum": [
+            "host",
+            "pair",
+            "limits",
+            "model_key",
+            "ask",
+            "access",
+            "permissions",
+            "backup",
+            "accounts",
+            "voices"
+          ]
         },
         "state": { "type": "string", "enum": ["done", "next", "later"] },
         "reason": { "type": "string" }

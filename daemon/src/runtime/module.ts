@@ -1,5 +1,7 @@
+import type { Run } from '../engine/types.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
+import type { ModelRef } from '../models/types.ts';
 import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-sources.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
@@ -12,7 +14,7 @@ import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
 import { contextPolicy } from './provider-check.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
-import { registerRuntime } from './runtimes.ts';
+import { registerRuntime, runtimes } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
@@ -39,8 +41,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         h.health().some((x) => x.module === module && x.state !== 'degraded');
       h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));
       const sources = (): PromptSources => h.port('promptSources');
-      const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
-      const contexts = new Contexts(clock, store, blobs);
+      const sessions = new Sessions({ clock, log, store, blobs, sources, redactor, harness: texts.harness });
+      const contexts = new Contexts(clock, store, blobs, redactor);
       const control = () => h.optional('modelControl');
       const choice = () => h.optional('modelChoice');
       const pickModels = modelPicker({ store, sources, control, choice });
@@ -72,49 +74,51 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             resolveModels,
           }),
       );
+      // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
+      // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
+      // The lane is also chosen only when the owner has signed that this login bills the plan with paid overage
+      // off (LN-4): without that proof the run falls to the native lane with its next model rather than being
+      // started on the plan and failing admission. The same signed statement admission reads, read here up front.
+      const lane = (model: ModelRef): 'runtime' | null => {
+        const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
+        if (runtime === null) return null;
+        const plan = h.optional('claudePlan');
+        if (plan?.ready() !== true) return null;
+        return plan.billingSafe(model.profile ?? model.provider) ? 'runtime' : null;
+      };
+      // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
+      // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
+      // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or
+      // null model here, so the run stays on the native loop with its next model and L40's line (LN-6).
+      const laneModel = (run: Run): ModelRef | null => {
+        if (!run.attended || run.parentId !== undefined) return null;
+        const choice = h.optional('modelChoice');
+        if (choice === null) return null;
+        const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
+        const resolved = choice.resolve(
+          'talk',
+          { bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id },
+          policy,
+        );
+        if (resolved.outcome === 'ok') return resolved.now ?? null;
+        // No model resolves now. If the bot's own primary is a plan sign-in HELD at the breaker — and nothing else
+        // can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
+        // on this message too, not a bare "no model can be reached now" (LN-33). Any other reason the plan cannot run
+        // (space forbids, not signed) stays native.
+        const primary = h.optional('botModels')?.of(run.bot, run.space)?.primary ?? null;
+        const mc = h.optional('modelControl');
+        if (primary === null || mc === null || mc.runtimeOf(primary) === null) return null;
+        const held = h.optional('claudePlan')?.planLimited(primary.profile ?? primary.provider) ?? null;
+        return held !== null ? primary : null;
+      };
       h.provide(
         'planner',
         new Planner({
           store,
           clock,
           models: () => h.optional('botModels'),
-          // A plan sign-in whose program is installed and ready runs on the subscription lane; otherwise the
-          // native loop (R-147, audit N1). `runtimeOf` reads the model's profile; `claudePlan.ready` the install.
-          // The lane is also chosen only when the owner has signed that this login bills the plan with paid overage
-          // off (LN-4): without that proof the run falls to the native lane with its next model rather than being
-          // started on the plan and failing admission. The same signed statement admission reads, read here up front.
-          lane: (model) => {
-            const runtime = h.optional('modelControl')?.runtimeOf(model) ?? null;
-            if (runtime === null) return null;
-            const plan = h.optional('claudePlan');
-            if (plan?.ready() !== true) return null;
-            return plan.billingSafe(model.profile ?? model.provider) ? 'runtime' : null;
-          },
-          // The lane follows the first model the owner's choice resolves to for this talk — the one that would answer
-          // now, after the breakers — and only for an attended root turn (LN-5). A talk set to another model, an
-          // unattended or child run, or a plan sign-in that a limit or lapse has passed over all return a non-plan or
-          // null model here, so the run stays on the native loop with its next model and L40's line (LN-6).
-          laneModel: (run) => {
-            if (!run.attended || run.parentId !== undefined) return null;
-            const choice = h.optional('modelChoice');
-            if (choice === null) return null;
-            const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
-            const resolved = choice.resolve(
-              'talk',
-              { bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id },
-              policy,
-            );
-            if (resolved.outcome === 'ok') return resolved.now ?? null;
-            // No model resolves now. If the bot's own primary is a plan sign-in HELD at the breaker — and nothing else
-            // can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
-            // on this message too, not a bare "no model can be reached now" (LN-33). Any other reason the plan cannot run
-            // (space forbids, not signed) stays native.
-            const primary = h.optional('botModels')?.of(run.bot, run.space)?.primary ?? null;
-            const mc = h.optional('modelControl');
-            if (primary === null || mc === null || mc.runtimeOf(primary) === null) return null;
-            const held = h.optional('claudePlan')?.planLimited(primary.profile ?? primary.provider) ?? null;
-            return held !== null ? primary : null;
-          },
+          lane,
+          laneModel,
         }),
       );
       // Shortens an over-long history with L05's compactor before the plan lane starts (N25/LN-17). Built from the
@@ -130,6 +134,15 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         new Worker({
           ...common,
           compact,
+          // The plan model that would answer now stands first in the chain the runtime asks; else the one already
+          // first, whose own words then say what is wrong (BR8-1). Only one plan ships here, so its runtime is the
+          // one registered for the lane.
+          plan: (run, chain) => {
+            const now = laneModel(run);
+            const ref = now !== null && lane(now) === 'runtime' ? now : chain[0];
+            const make = runtimes.get('runtime');
+            return ref === undefined || make === undefined ? null : { ref, make };
+          },
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,

@@ -3,8 +3,8 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { systemClock } from '../../daemon/src/clock.ts';
 import type { Logger } from '../../daemon/src/log.ts';
-import { EmbedderChild, type PinnedModel } from '../../daemon/src/memory/embed/child.ts';
-import { FLAGS, sandboxed, tied } from '../../daemon/src/memory/embed/sandbox.ts';
+import { tied } from '../../daemon/src/local-model/sandbox.ts';
+import { EmbedderChild, FLAGS, type PinnedModel } from '../../daemon/src/memory/embed/child.ts';
 import type { Count } from './cost.ts';
 import type { After, Embed } from './lab.ts';
 
@@ -24,10 +24,8 @@ export const MODELS: Readonly<Record<string, Omit<PinnedModel, 'program'>>> = {
 };
 
 /** Elsewhere than on a Mac the same program runs with the same flags and without the sandbox, which only macOS has. */
-const start = (p: PinnedModel, socket: string): ReturnType<typeof tied> =>
-  process.platform === 'darwin'
-    ? sandboxed(p, socket)
-    : tied(p.program, ['-m', p.file, '--host', socket, '--pooling', p.pooling ?? 'mean', ...FLAGS]);
+const unboxed = (p: PinnedModel, socket: string): ReturnType<typeof tied> =>
+  tied(p.program, ['-m', p.file, '--host', socket, '--pooling', p.pooling ?? 'mean', ...FLAGS]);
 
 /** The product's own child in its sandbox, awake and ready. Its socket lies in a folder that is gone afterwards. */
 export async function realEmbedder(
@@ -44,7 +42,8 @@ export async function realEmbedder(
   const awake = new Promise<void>((done, fail) => {
     child = new EmbedderChild({
       ...{ clock: systemClock, log: () => ({ error: () => undefined }) as unknown as Logger, pinned },
-      ...{ socket: join(dir, 'embed.sock'), woken: done, slept: () => undefined, start },
+      ...{ socket: join(dir, 'embed.sock'), woken: done, slept: () => undefined },
+      ...(process.platform === 'darwin' ? {} : { start: unboxed }),
       report: (why) => {
         if (why !== null) fail(new Error(why));
       },

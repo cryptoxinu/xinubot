@@ -782,6 +782,10 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
     ...[
       'I paid Otto back €200 of the €500',
       'I paid Otto back €200',
+      'I paid Otto back 200',
+      'I paid Otto back two hundred',
+      'I paid Otto back: 200',
+      'I paid Otto back $500',
       'I paid Otto back the first instalment',
       'Ich habe Otto die erste Rate zurückgezahlt',
       'Otto paid Mika back',
@@ -801,6 +805,16 @@ test('debt.care: another person, another thing, a plan or a part of it ends no d
       assert.ok(open(s).includes(known), about);
       assert.deepEqual([s.cards(), s.notices()], [[], []], about);
     }
+  // The whole sum settles it, also without its currency, and a day or a time is no sum.
+  for (const text of [
+    'I paid Otto back €500',
+    'I paid Otto back the 500',
+    'I paid Otto back 500 euros on 3 May',
+    'I paid Otto back 2 days ago',
+  ]) {
+    const s = await told(t, otto, [text, owes(text, { span: text, updates: row('€500') })]);
+    assert.deepEqual([open(s), s.notices().length], [[], 1], text);
+  }
   // What was paid of it is kept in words that say so, and not as one more debt.
   const part = await told(t, otto, [
     'I paid Otto back €200',

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { phoneParts, suites } from '../../src/phone-tests.ts';
 import { ROOT } from '../../src/lib.ts';
+import { NO_LANE_FILE } from '../helpers.ts';
 
 const source = (name: string, tests: number, more = ''): string =>
   `import XCTest\nfinal class ${name}: DemoCase {\n${'  func testOne() {}\n'.repeat(tests)}}\n${more}`;
@@ -22,7 +23,7 @@ function partsOf(file: string): unknown {
   return strategy.matrix.part;
 }
 
-test('the parts that the workflows run hold every test of the phone once', () => {
+test('the parts that the workflows run hold every test of the phone once', { skip: NO_LANE_FILE }, () => {
   const all = suites(ROOT).map((s) => `XinuPhoneUITests/${s.name}`);
   assert.ok(all.length >= 10);
   for (const file of ['lane.yml', 'mac.yml']) {
@@ -39,7 +40,7 @@ test('the project has no other tests than these two bundles', () => {
   assert.deepEqual(project.schemes.XinuPhone.test.targets, ['XinuPhoneTests', 'XinuPhoneUITests']);
 });
 
-test('no part takes much longer than another', () => {
+test('no part takes much longer than another', { skip: NO_LANE_FILE }, () => {
   const seconds = new Map(suites(ROOT).map((s) => [`XinuPhoneUITests/${s.name}`, s.seconds]));
   const parts = (partsOf('lane.yml') as string[]).map((part) =>
     phoneParts(ROOT, part).reduce((sum, name) => sum + (seconds.get(name) ?? 0), 0),

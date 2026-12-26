@@ -50,6 +50,11 @@ test('no package is installed where the certificate is, and the keychain always 
   );
 });
 
+test('a script whose output is also written down cannot fail unseen', () => {
+  for (const step of Object.values(flow.jobs).flatMap((job) => job.steps))
+    if (/ \| /.test(step.run ?? '')) assert.match(step.run ?? '', /set -euo pipefail/, step.name);
+});
+
 const LOCAL = `XINU_TEAM = TEAM123456
 XINU_PREFIX = org.owner.bot
 XINU_PHONE_PROFILE = Phone paper
@@ -83,10 +88,10 @@ esac; shift; done`,
   );
   tool('xcrun', `printf '%s\\n' "$*" >> "${dir}/calls"`);
   tool('shasum', 'echo "0123  $3"');
-  const run = (args: string[], env: Record<string, string> = {}) => {
+  const run = (args: string[], env: Record<string, string> = {}, script = 'device-build.sh') => {
     const clean = cleanEnv(env);
     for (const name of ['CI', 'GITHUB_ACTIONS']) if (!(name in env)) delete clean[name];
-    return spawnSync(join(dir, 'apps/ios/Tools/device-build.sh'), args, {
+    return spawnSync(join(dir, 'apps/ios/Tools', script), args, {
       cwd: dir,
       encoding: 'utf8',
       env: { ...clean, PATH: [join(dir, 'bin'), process.env['PATH']].join(delimiter) },
@@ -140,4 +145,28 @@ test('what it prints holds no team, no prefix and no phone, also when Xcode fail
   const well = place(t, { names: LOCAL }).run(['--install']);
   for (const text of [done.stdout, done.stderr, well.stdout, well.stderr])
     assert.doesNotMatch(text, /TEAM123456|org\.owner|phone-one/);
+});
+
+test('in a workflow, whose log is public, a failure says its kind and no word of Xcode', (t) => {
+  const says = [
+    'error: No profiles for "org.owner.bot.phone" were found: Paper of Alma Quist',
+    'error: Provisioning profile "Paper of Alma Quist" doesn\'t include signing certificate "Apple: Alma Quist"',
+    '/Users/runner/work/bot/bot/apps/ios/App/PhoneApp.swift:12:3: error: cannot find Quist in scope',
+    'error: something new about Alma Quist',
+  ];
+  const { dir, run } = place(t, {
+    names: LOCAL,
+    xcodebuild: `cat <<'SAID'\n${says.join('\n')}\nSAID\nexit 65`,
+  });
+  const done = run(['app-store-connect', join(dir, 'out')], { CI: 'true' }, 'archive.sh');
+  assert.equal(done.status, 1);
+  assert.equal(done.stdout, '');
+  assert.deepEqual(done.stderr.trim().split('\n'), [
+    'error: a provisioning profile is missing',
+    'error: a provisioning profile does not fit the app or its certificate',
+    'error in apps/ios/App/PhoneApp.swift:12',
+    'xcodebuild archive failed',
+  ]);
+  const local = place(t, { names: LOCAL, xcodebuild: 'echo "error: Phone paper is old"; exit 65' }).run([]);
+  assert.match(local.stderr, /error: <profile> is old/);
 });

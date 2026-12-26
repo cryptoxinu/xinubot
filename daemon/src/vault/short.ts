@@ -1,4 +1,4 @@
-import { put } from './chip.ts';
+import { put } from '../redact/edits.ts';
 import { mayFollow } from './followup.ts';
 import { KINDS, isSecretField } from './kinds.ts';
 import { type Before, type Found, mayHold, recognise, signInCodes } from './recognise.ts';

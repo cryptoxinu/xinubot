@@ -550,6 +550,49 @@ describe('view.agree: the rows that are a total of others (K90-38)', () => {
     assert.equal(resultOf(again(rule('sum'), table(rows)), 'sum'), 1570);
   });
 
+  it('asks the same about a total under one side of `left` and `per`', () => {
+    const sum = { rule: 'sum', of: 'bill.cost' };
+    const trips = table([
+      ['Hotel', 900],
+      ['Ferry', 100],
+      ['Both trips', 1000],
+    ]);
+    const left = (value: object): object => ({ type: 'stat', id: 'left', label: 'Left', value });
+    const budget = left({ rule: 'left', a: '15000 EUR', b: sum });
+    for (const value of [budget, left({ rule: 'per', a: sum, b: 2 })])
+      assert.deepEqual(
+        check(value, trips).faults.map((f) => [f.path, f.code]),
+        [['blocks.bill.rows[2].cost', 'wrong_number']],
+      );
+    // Marked as a total, no rule counts it.
+    const marked = table([], {
+      rows: [
+        { cells: { item: 'Hotel', cost: 900 } },
+        { cells: { item: 'Ferry', cost: 100 } },
+        { isTotal: true, cells: { item: 'Both trips', cost: 1000 } },
+      ],
+    });
+    const right = check(budget, marked);
+    assert.deepEqual([right.faults, resultOf(right, 'left')], [[], 14_000]);
+  });
+
+  it('vouches for no `left` over a total that its rows do not make', () => {
+    const rows = table([
+      ['A', 310],
+      ['B', 475],
+      ['Total', 900],
+    ]);
+    const value = { rule: 'left', a: '15000 EUR', b: { rule: 'sum', of: 'bill.cost' } };
+    const budget = { type: 'stat', id: 'left', label: 'Left', value };
+    assert.deepEqual(codes(check(budget, rows)), ['wrong_number']);
+    const second = again(budget, rows);
+    assert.deepEqual(
+      second.faults.map((f) => [f.path, f.code]),
+      [['blocks.left.value.b.of', 'unclear_total']],
+    );
+    assert.doesNotMatch(drawn(second), /13315|14215/);
+  });
+
   it('is no typed total to ask about where a stat says the same', () => {
     const found = check(stat('Total', '1,535.10 EUR'), table(INVOICE));
     assert.deepEqual([found.faults, found.look], [[], undefined]);
@@ -653,8 +696,41 @@ describe('view.fallback: what is not known is said in words', () => {
       { ...COSTS, rows, total: ['cost'] },
     );
     assert.ok(view);
-    assert.match(fallbackOf({ ...view, lead: 'sum' }), /Spent: 785 EUR \(1 not known\)/);
-    assert.match(fallbackOf({ ...view, lead: 'costs' }), /Cost in all: 785 EUR \(1 not known\)/);
+    assert.match(fallbackOf({ ...view, lead: 'sum' }), /Spent: 785 EUR \(1 cost not known\)/);
+    assert.match(fallbackOf({ ...view, lead: 'costs' }), /Cost in all: 785 EUR \(1 cost not known\)/);
+  });
+
+  it('beside the goal, the change and the note of a stat, and once where they lack the same', () => {
+    const sum = { rule: 'sum', of: 'costs.cost' };
+    const { view } = check(
+      { type: 'stat', id: 'goal', label: 'Paid', value: 600, unit: 'EUR', goal: sum },
+      { type: 'stat', id: 'both', label: 'Spent', value: sum, goal: sum },
+      { type: 'stat', id: 'note', label: 'Paid', value: 600, unit: 'EUR', note: sum },
+      { ...COSTS, rows },
+    );
+    assert.ok(view);
+    const said = ['goal', 'both', 'note'].map((lead) => fallbackOf({ ...view, lead }).split('\n')[1]);
+    assert.deepEqual(said, [
+      'Paid: 600 EUR of 785 EUR (1 cost not known)',
+      'Spent: 785 EUR (1 cost not known) of 785 EUR',
+      'Paid: 600 EUR 785 EUR (1 cost not known)',
+    ]);
+  });
+
+  it('of a currency too, where another column has one', () => {
+    const { view } = check({
+      ...{ type: 'table', id: 'back', title: 'Money back', total: ['refund'] },
+      columns: [
+        { key: 'what', title: 'What' },
+        { key: 'refund', title: 'Refund', kind: 'money' },
+        { key: 'cost', title: 'Cost', kind: 'money', unit: 'EUR' },
+      ],
+      rows: [{ cells: { what: 'Rent', refund: 120, cost: 900 } }, { cells: { what: 'Power', cost: 80 } }],
+    });
+    assert.ok(view);
+    const said = fallbackOf(view);
+    assert.match(said, /Rent: 120 \(currency not known\), 900 EUR/);
+    assert.match(said, /Refund in all: 120 \(currency not known, 1 refund not known\)/);
   });
 
   it('and a count of days is told by its date, which stays true', () => {
