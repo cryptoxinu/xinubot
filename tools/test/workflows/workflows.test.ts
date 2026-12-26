@@ -307,8 +307,17 @@ test('workflows.table: composite actions and reusable workflows are checked too'
   }
   put('.github/workflows/pushed.yml', pushed("{ push: { branches: ['**'], tags: ['**'] } }"));
   assert.deepEqual(checkAll(tree), []);
-  put('.github/workflows/ci.yml', flow({ on: '{ push: { branches: [main] } }' }));
-  assert.deepEqual(checkAll(tree), [{ rule: 'history-not-scanned', file: '.github/workflows/ci.yml' }]);
+  const types = 'types: [opened, synchronize, reopened, ready_for_review]';
+  put('.github/workflows/ci.yml', flow({ on: `{ pull_request: { ${types} } }` }));
+  assert.deepEqual(checkAll(tree), []);
+  for (const on of [
+    '{ push: { branches: [main] } }',
+    `{ pull_request: { ${types.replace('synchronize, ', '')} } }`,
+    `{ pull_request: { ${types}, paths: ['daemon/**'] } }`,
+  ]) {
+    put('.github/workflows/ci.yml', flow({ on }));
+    assert.deepEqual(checkAll(tree), [{ rule: 'history-not-scanned', file: '.github/workflows/ci.yml' }], on);
+  }
   put('.github/workflows/ci.yml', flow());
   put('.github/actions/deep/er/action.yaml', 'runs:\n  using: composite\n  steps:\n    - uses: a/b@v1\n');
   put('.github/workflows/shared.yaml', flow({ on: '\n  workflow_call:', ...uses('a/b@v1') }));
