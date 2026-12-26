@@ -126,6 +126,21 @@
       },
       "primaryKey": ["sha256", "message_id"]
     },
+    "file_records": {
+      "columns": {
+        "sha256": { "type": "text", "mark": "metadata" },
+        "holder": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["sha256", "holder"]
+    },
     "client_ops": {
       "columns": {
         "device_id": { "type": "text", "mark": "metadata" },

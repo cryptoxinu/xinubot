@@ -126,6 +126,7 @@ const OWN_ROWS = new Set([
   'messages',
   'messages_fts',
   'file_refs',
+  'file_records',
   'cards',
   'owner_state',
   'client_ops',
@@ -133,9 +134,12 @@ const OWN_ROWS = new Set([
 ]);
 /** The columns of those tables that another module may change. */
 const SHARED_COLUMNS: Readonly<Record<string, readonly string[]>> = { messages: ['run_id'] };
+/** A step or a session that another module takes away takes its records with it. Only a migration makes a trigger. */
+const OF_HOLDER = /^file_records_of_/;
 export const MODULE_ACCESS: Access = {
-  mayWrite: (table, column) => {
+  mayWrite: (table, column, by) => {
     if (!OWN_ROWS.has(table)) return !/^(sqlite_|messages_fts)/.test(table);
+    if (table === 'file_records') return by !== null && OF_HOLDER.test(by);
     return column !== null && SHARED_COLUMNS[table]?.includes(column) === true;
   },
   mayRead: (table) => table !== 'owner_state',

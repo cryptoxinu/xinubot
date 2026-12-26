@@ -160,11 +160,14 @@ export interface ToolResult {
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */
   notYet?: string;
+  /** The digests of stored files that `content` names in words. The step keeps them, as it does each picture in it. */
+  files?: string[];
 }
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: CardBody): string;
+  /** `also`: what the content of the card brings with it, beside what the conversation has read. */
+  create(kind: CardKind, body: CardBody, also?: Labels): string;
   update(id: string, body: CardBody): void;
 }
 /** A body, or what makes one inside the transaction of the card, together with rows of its own. */

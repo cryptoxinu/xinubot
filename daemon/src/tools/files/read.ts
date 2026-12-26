@@ -1,6 +1,6 @@
 import { extname } from 'node:path';
-import type { Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { knownFile } from '../../store/file-records.ts';
 import { tailOf } from '../cut.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
@@ -51,16 +51,15 @@ async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Byt
 }
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {
-  const row = p
-    .store()
-    .readTx((r) => r.prepare('SELECT size, origin, labels FROM blobs WHERE sha256 = ?').get([digest]));
-  const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-  if (row === undefined || labels === null || labels.spaces.some((s) => s !== ctx.space))
+  const { known, size } = p.store().readTx((r) => ({
+    known: knownFile(r, digest, ctx.threadId),
+    size: r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([digest])?.['size'],
+  }));
+  if (known === null || size === undefined)
     throw new XinuError('not_found', 'there is no such file in this conversation');
-  if (Number(row['size']) > MAX_READ_BYTES)
+  if (Number(size) > MAX_READ_BYTES)
     throw new XinuError('invalid_argument', 'this file is too large to be read at once');
-  const data = await readBlob(ctx.blobs, digest);
-  return { name: digest, data, known: { origin: row['origin'] as Origin, labels } };
+  return { name: digest, data: await readBlob(ctx.blobs, digest), known };
 }
 
 async function picture(f: Bytes & { mediaType: string }, ctx: ToolContext): Promise<ToolResult> {
