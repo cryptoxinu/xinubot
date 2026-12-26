@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { ReleaseEntry } from '@xinu/proto';
 import { inLanes } from '../support/fault-harness.ts';
 import { GONE } from '../support/on-end.ts';
@@ -15,6 +15,19 @@ const stopped = async (m: UpdateMac, entry: ReleaseEntry, point: string): Promis
   await m.up({ XINU_FAULT: `${point}:1` });
   await m.sign(entry);
   assert.equal((await m.over()).signal, 'SIGKILL', point);
+};
+/** The second build falls for good before it can start again, so nobody has given the update to the third one up. */
+const oldestAgain = async (m: UpdateMac): Promise<void> => {
+  const { placed, previous } = m;
+  assert.ok(previous !== null);
+  Object.assign(m, { newer: placed, placed: previous, previous: null });
+  m.seen = {
+    ...{ state: 'returned', from: '1.0.0', to: '2.0.0', reason: 'not_good', again: '2.0.0' },
+    ...{ updater: true, repository: REPOSITORY },
+  };
+  await m.up();
+  const { state } = await m.status();
+  assert.deepEqual([state?.state, state?.version], ['waits_for_owner', '2.0.0']);
 };
 /** How the second update comes to nothing. In the end a build runs that offers the way back. */
 const ENDS: Record<string, (m: UpdateMac, entry: ReleaseEntry) => Promise<void>> = {
@@ -48,22 +61,20 @@ const ENDS: Record<string, (m: UpdateMac, entry: ReleaseEntry) => Promise<void>>
     await m.rests('refused');
     await m.settled();
   },
-  /** Nobody has given the second update up when the oldest build runs again. */
-  async 'the build itself falls in the middle of it'(m, entry) {
+  async 'the build itself falls once its copy is made'(m, entry) {
     await stopped(m, entry, 'after_update_copied');
-    const { placed, previous } = m;
-    assert.ok(previous !== null);
-    Object.assign(m, { newer: placed, placed: previous, previous: null });
-    m.seen = {
-      ...{ state: 'returned', from: '1.0.0', to: '2.0.0', reason: 'not_good', again: '2.0.0' },
-      ...{ updater: true, repository: REPOSITORY },
-    };
-    await m.up();
-    assert.equal((await m.status()).state?.state, 'waits_for_owner');
+    await oldestAgain(m);
+  },
+  async 'the build itself falls before Xinu Host is asked'(m, entry) {
+    await stopped(m, entry, 'before_update_asked');
+    await oldestAgain(m);
   },
 };
 
-test('R-542: a second update that comes to nothing leaves the way back of the first one, with its data', async (t) => {
+/** Version 2, which has changed the database, is good and is offered version 3. The way back to version 1 lies ready. */
+async function offeredAThird(
+  t: TestContext,
+): Promise<{ mac: UpdateMac; entry: ReleaseEntry; dataFrom: number }> {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   const newer = await newerSchema(t, '2.0.0', { updates: true });
@@ -83,8 +94,12 @@ test('R-542: a second update that comes to nothing leaves the way back of the fi
   await mac.up();
   const { entry } = shelf.put('3.0.0');
   await mac.offered('3.0.0');
-  await mac.down();
+  return { mac, entry, dataFrom };
+}
 
+test('R-542: a second update that comes to nothing leaves the way back of the first one, with its data', async (t) => {
+  const { mac, entry, dataFrom } = await offeredAThird(t);
+  await mac.down();
   const folder = join(dirname(tempRoot(t)), 'cases');
   await inLanes(LANES, Object.entries(ENDS), async ([name, end]) => {
     const to = join(folder, name.replaceAll(' ', '-'));
@@ -114,4 +129,24 @@ test('R-542: a second update that comes to nothing leaves the way back of the fi
       rmSync(to, GONE);
     }
   });
+});
+
+test('R-542: a build whose successor ran and fell waits with its own copy, not with the older one that lies there too', async (t) => {
+  const { mac, entry, dataFrom } = await offeredAThird(t);
+  mac.builds.set('3.0.0', await newerSchema(t, '3.0.0', { sick: true, tables: 2 }));
+  await mac.sign(entry);
+  await mac.hostGoesOn();
+  const { current, state, previous } = await mac.status();
+  assert.deepEqual(
+    [current.version, state?.state, state?.version, previous?.version],
+    ['2.0.0', 'waits_for_owner', '3.0.0', '2.0.0'],
+  );
+  assert.ok(previous?.dataFrom !== undefined && previous.dataFrom > dataFrom);
+  await mac.goBack({ version: '2.0.0', dataFrom: previous.dataFrom });
+  await mac.hostGoesOn();
+  mac.phone.epoch = Number((await mac.daemon.helper.call('daemon.status', {})).epoch);
+  assert.equal((await mac.rests('went_back')).current.version, '2.0.0');
+  await mac.settledBack();
+  await mac.down();
+  assert.deepEqual([mac.rows(PLANTED), mac.left()], [['1'], ['previous/aside']]);
 });
