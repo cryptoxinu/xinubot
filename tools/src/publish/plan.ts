@@ -10,6 +10,8 @@ export const LEFT_OUT: readonly RegExp[] = [
   /^tools\/test\/plan\/plan\.test\.ts$/,
   // It serves branches that are being built beside each other.
   /^\.github\/workflows\/lane\.yml$/,
+  // It is made once and compared by its digest, so no word in it can be changed, and it stands beside its own tag.
+  /^releases\/\d/,
 ];
 
 /** Pages written for the clean edition, each at its path below this folder. One takes the place of a page of that path. */

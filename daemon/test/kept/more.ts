@@ -14,6 +14,7 @@ import { type Said, allEvents } from './said.ts';
 import { TOLD } from './talk.ts';
 
 const NEEDS_OTHER = 'needs a service or a device that is not there';
+const NEEDS_PAGE = 'needs a page with a field for a password, in a browser';
 const NOT_DONE = 'no part does this yet';
 /** The routes that do something and that nobody calls here, each with its reason. A new one needs a call or a reason. */
 export const UNDONE: Readonly<Record<string, string>> = {
@@ -22,6 +23,10 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /devices/enrol': NEEDS_OTHER,
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
+  'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
+  'POST /accounts/{id}/stage': NEEDS_PAGE,
+  'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
+  'POST /accounts/{id}/fill': NEEDS_PAGE,
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,

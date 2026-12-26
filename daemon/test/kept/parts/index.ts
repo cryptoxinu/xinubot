@@ -22,6 +22,7 @@ import { schedule } from './schedule.ts';
 import { sends } from './sends.ts';
 import { sheets } from './sheets.ts';
 import { skills } from './skills.ts';
+import { switches } from './switches.ts';
 import { tasks } from './tasks.ts';
 import { told } from './told.ts';
 import { trackers } from './trackers.ts';
@@ -49,6 +50,7 @@ export const PARTS: readonly Part[] = [
     vault,
     connection,
   ],
-  ...[imports, house, trackers, followed, drafts, automations, reminders, limits, longWork, schedule, mail],
+  ...[imports, house, trackers, followed, switches, drafts, automations],
+  ...[reminders, limits, longWork, schedule, mail],
   ...MIDDLE,
 ];

@@ -12,6 +12,7 @@ import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
+import { featuresModule } from './features/module.ts';
 import { findModule } from './find/module.ts';
 import { type Address, PORT } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -47,6 +48,7 @@ import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
+import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
@@ -251,6 +253,12 @@ export const modules = (o: {
       }),
       whenPaused: true,
     },
+    // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
+    ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
+    // The switches of the parts that are on trial (L95b).
+    ...(o.waits === undefined
+      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
+      : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.

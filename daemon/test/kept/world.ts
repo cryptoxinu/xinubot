@@ -11,7 +11,7 @@ import { fileJobsModule } from '../../src/file-jobs/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
-import { startFixtureWeb } from '../support/fixture-web.ts';
+import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { trashIn } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -30,7 +30,8 @@ import { TRIP } from './parts/tasks.ts';
 import { listens } from './said.ts';
 import { plays, remembers } from './talk.ts';
 
-type Options = NonNullable<Parameters<typeof wholeDaemon>[2]>;
+/** `web`: the internet of a test that has laid something out there. */
+export type WorldOptions = NonNullable<Parameters<typeof wholeDaemon>[2]> & { web?: FixtureWeb };
 
 const nothing = (): Promise<void> => Promise.resolve();
 
@@ -38,8 +39,8 @@ const nothing = (): Promise<void> => Promise.resolve();
  * Starts the daemon as it ships under a Xinu Host of this version, with every part's words for the model and a board on
  * which its tool can write.
  */
-export async function world(t: TestContext, version: string, o: Options): Promise<World> {
-  const web = await startFixtureWeb(t);
+export async function world(t: TestContext, version: string, o: WorldOptions): Promise<World> {
+  const web = o.web ?? (await startFixtureWeb(t));
   const sent: string[] = [];
   const over = Promise.withResolvers<void>();
   const does = async (args: JsonObject) => {
@@ -77,8 +78,8 @@ export async function world(t: TestContext, version: string, o: Options): Promis
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
-    ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, appVersion: version, ...o },
-    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true },
+    ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
+    ...{ fixtures: { ...eyes.fixtures, ...desk.fixtures }, sees: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -135,9 +136,33 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'backup',
     'push',
     'scheduler',
+    'shipped',
     'attention',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
+}
+
+/** A signature counts for one epoch, so after a restore and after a way back the owner signs what they had set up once more. */
+export async function signsAgain(d: WholeDaemon): Promise<void> {
+  d.signIn();
+  // The upkeep does this every ten minutes: all that the bots had is one change, which is signed once.
+  d.store.tx((t) => {
+    d.host.port('policyChanges').offerAgain(t);
+  });
+  const { pending } = (await d.phone.call('GET', '/policy')) as unknown as { pending: Asked[] };
+  const rights = pending.find((p) => p.items?.every((i) => i.kind === 'bot_permission'));
+  await confirms(d, rights ?? assert.fail('nobody asks for the rights of the bots'));
+  await d.host.port('hostRules').ask();
+}
+interface Asked {
+  pendingId: string;
+  diffDigest: string;
+  policyVersion: number;
+  items?: { kind: string }[];
+}
+async function confirms(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Asked): Promise<void> {
+  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await d.phone.change('POST', '/policy/confirm', { authority: authority as unknown as JsonObject });
 }
 
 const latest = (d: WholeDaemon): string => d.lines.slice(-8).join('');
@@ -173,9 +198,7 @@ function hands(d: WholeDaemon): Omit<World, 't' | 'd' | 'version' | 'web' | 'hea
     },
     async sign(item) {
       const asked = await d.phone.change('POST', '/policy/pending', { items: [item] });
-      const { pendingId = '', diffDigest = '', policyVersion = 0 } = asked;
-      const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
-      await d.phone.change('POST', '/policy/confirm', { authority: authority as unknown as JsonObject });
+      await confirms(d, asked as unknown as Asked);
     },
   };
 }

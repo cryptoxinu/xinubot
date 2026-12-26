@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 import { checkWorkflow } from '../../src/workflows.ts';
-import { cleanEnv, scratchDir } from '../helpers.ts';
+import { cleanEnv, scratchDir, scratchRepo } from '../helpers.ts';
 
 const FILE = '.github/workflows/testflight.yml';
 interface Step {
@@ -48,6 +48,84 @@ test('no package is installed where the certificate is, and the keychain always 
     fetched.map((u) => u.split('@')[0]),
     ['actions/attest-build-provenance'],
   );
+});
+
+test('what the job with the packages made comes in as the project and nothing else', (t) => {
+  assert.ok(
+    flow.jobs['upload']?.steps.some((s) =>
+      /take-project\.sh "\$RUNNER_TEMP\/in\/project\.tar"/.test(s.run ?? ''),
+    ),
+  );
+  const tool = 'apps/ios/Tools/take-project.sh';
+  const settings = 'apps/ios/Config/Identity.xcconfig';
+  const project = 'apps/ios/XinuPhone.xcodeproj/project.pbxproj';
+  const takes = (makes: (dir: string, write: (path: string, text: string) => void) => string[]) => {
+    const { dir, git, write, commit } = scratchRepo(t);
+    write(tool, readFileSync(join(ROOT, tool), 'utf8'));
+    chmodSync(join(dir, tool), 0o755);
+    for (const path of [settings, 'apps/ios/Tools/archive.sh']) write(path, 'ours');
+    commit('ours');
+    const made = scratchDir(t);
+    const put = (path: string, text: string): void => {
+      mkdirSync(join(made, path, '..'), { recursive: true });
+      writeFileSync(join(made, path), text);
+    };
+    put(project, 'a project');
+    put(settings, 'ours');
+    const tar = join(scratchDir(t), 'project.tar');
+    const packed = spawnSync('tar', ['-cPf', tar, ...makes(made, put)], { cwd: made, encoding: 'utf8' });
+    assert.equal(packed.status, 0, packed.stderr);
+    const done = spawnSync(join(dir, tool), [tar], { encoding: 'utf8', env: cleanEnv() });
+    return { ...done, dir, changed: git('status', '--short') };
+  };
+  const both = ['apps/ios/XinuPhone.xcodeproj', 'apps/ios/Config'];
+  const well = takes((_, put) => {
+    put('apps/ios/Config/XinuPhone-Info.plist', 'a list');
+    return both;
+  });
+  assert.equal(well.status, 0, well.stderr);
+  assert.equal(readFileSync(join(well.dir, project), 'utf8'), 'a project');
+  assert.ok(existsSync(join(well.dir, 'apps/ios/Config/XinuPhone-Info.plist')));
+
+  const other = /^error: the project holds a file for another place$/m;
+  const refused: [RegExp, Parameters<typeof takes>[0]][] = [
+    [
+      other,
+      (_, put) => {
+        put('apps/ios/Tools/archive.sh', 'theirs');
+        return [...both, 'apps/ios/Tools/archive.sh'];
+      },
+    ],
+    [
+      other,
+      (_, put) => {
+        put('apps/ios/Tools/archive.sh', 'theirs');
+        return [...both, 'apps/ios/Config/../Tools/archive.sh'];
+      },
+    ],
+    [other, (dir) => [...both, join(dir, project)]],
+    [
+      /^error: the project holds a link$/m,
+      (dir) => {
+        symlinkSync('../Tools', join(dir, 'apps/ios/Config/out'));
+        return both;
+      },
+    ],
+    [
+      /^error: the project changes a file of the commit$/m,
+      (_, put) => {
+        put(settings, 'theirs');
+        return both;
+      },
+    ],
+  ];
+  for (const [why, makes] of refused) {
+    const no = takes(makes);
+    assert.notEqual(no.status, 0);
+    assert.match(no.stderr, why);
+    assert.equal(readFileSync(join(no.dir, 'apps/ios/Tools/archive.sh'), 'utf8'), 'ours');
+    if (why === other) assert.equal(no.changed, '');
+  }
 });
 
 test('a script whose output is also written down cannot fail unseen', () => {
