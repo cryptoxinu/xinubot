@@ -1,7 +1,8 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import { type ModelRole, type OwnChoice, ownModels } from '../bots/bot-file.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
-import { type PartChange, modelPart, withModels, withPartBack } from '../bots/model-part.ts';
+import { type PartChange, modelPart, sameOf, withModels, withPartBack } from '../bots/model-part.ts';
 import type { Roster } from '../bots/roster.ts';
 import { providersOf } from '../bots/space-files.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -110,6 +111,17 @@ export class Places {
       r.prepare("SELECT 1 AS n FROM threads WHERE id = ? AND model_choice = 'writing'").get([id]) !==
         undefined;
     return isWriting ? 'writing' : null;
+  }
+
+  /**
+   * Whether what a change made of this place is still there. In the file of a bot its spare models count too, although
+   * without a first one they are no choice.
+   */
+  stands(t: Tx, { after, part, ...place }: Step): boolean {
+    if (canonicalJson(this.read(t, place) as Json) !== canonicalJson(after as Json)) return false;
+    if (place.scope !== 'bot' || part === undefined) return true;
+    const text = this.#o.home()?.view(t)?.read(fileOf(place.id)) ?? null;
+    return text !== null && sameOf(IN_BOT[place.role], modelPart(text), part.after);
   }
 
   /** What was chosen for the newest message of a run that has a choice. */

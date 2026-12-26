@@ -224,6 +224,34 @@ test('undo: a bot has its spare models back, with what the owner wrote beside th
   d.script.check();
 });
 
+test('undo: spare models that were added since stay, and the bot is named as one that keeps its own', async (t) => {
+  const d = await twoModels(t, MAKES_ADA);
+  await madeAda(d);
+  const path = 'bots/ada/BOT.yaml';
+  const file = async (): Promise<{ text: string; commit: string }> =>
+    (await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`)) as never;
+  /** Without a first model, so for a choice of one nothing has changed. */
+  const addSpare = async (): Promise<string> => {
+    const { text, commit } = await file();
+    const added = `${text.trimEnd()}\nmodel:\n  fallback: [other/second]\n`;
+    await d.phone.change('POST', '/home/file', { path, text: added, baseCommit: commit });
+    return (await file()).text;
+  };
+  await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
+  const all = await apply(d.phone, await preview(d.phone));
+  const own = await addSpare();
+  assert.deepEqual((await undo(d.phone, all['changeId']))['left'], ['ada']);
+  assert.equal((await file()).text, own);
+
+  // The same for a change of this bot alone.
+  await choose(d.phone, { scope: 'bot', id: 'ada', choice: fixed(main) });
+  const { changeId } = await choose(d.phone, { scope: 'bot', id: 'ada', choice: null });
+  assert.doesNotMatch((await file()).text, /fallback/);
+  const again = await addSpare();
+  await assert.rejects(undo(d.phone, changeId), refused('conflict'));
+  assert.equal((await file()).text, again);
+});
+
 test('everyone: bots that keep their own are shown to keep it, and an undo leaves what was chosen since', async (t) => {
   const d = await twoModels(t, MAKES_ADA);
   await madeAda(d);

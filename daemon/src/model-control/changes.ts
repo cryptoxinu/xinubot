@@ -140,8 +140,7 @@ export class Changes {
     if (row.state !== 'applied')
       throw stale(row.state === 'undone' ? 'this was taken back already' : 'this was never put in force');
     const stands = (s: Step): boolean =>
-      (s.scope !== 'bot' || (this.#o.roster()?.find(t, s.id) ?? null) !== null) &&
-      same(places.read(t, s), s.after);
+      (s.scope !== 'bot' || (this.#o.roster()?.find(t, s.id) ?? null) !== null) && places.stands(t, s);
     const [main, ...others] = row.steps;
     if (main === undefined || !stands(main)) throw stale('this has been changed again since');
     const back = [main, ...others.filter(stands)];
