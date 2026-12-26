@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,7 +12,6 @@ import {
   registerPlanDoor,
 } from '../../src/models/plan-door.ts';
 import { itemsInForce } from '../../src/policy/signed-items.ts';
-import { forgetAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { contextPolicy } from '../../src/runtime/provider-check.ts';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -524,25 +522,28 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
       },
       resultOk(),
     ]);
-  const transport = new PlanProbe([answers('From the plan.'), isFull]);
+  const isSilent: Step = () => new Promise(() => undefined);
+  const transport = new PlanProbe([answers('From the plan.'), isFull, isSilent]);
   const program = new Program();
   program.models = [
     { id: 'big', efforts: [], takesImages: false, contextTokens: 200_000, maxOutputTokens: 16_000 },
   ];
-  // As the door of the vendor does, it takes everything away that was kept of the sign-in.
-  program.forget = async (id) => {
-    await rm(loginDir(id), { recursive: true, force: true });
-    d.store.tx((x) => forgetAccount(x, id));
-  };
-  const d: WholeDaemon = await wholeDaemon(t, [says('fake', 'From the key.'), says('fake', 'Again.')], {
+  program.forget = (id) => d.host.port('claudePlan').signOut(id);
+  // A sign-in that was made after the copy of an update, and has no account after the way back.
+  const lost = loginDir('acc_00000000000000000000000009');
+  mkdirSync(lost, { recursive: true });
+  const key = ['From the key.', 'Again.', 'Still here.'].map((x) => says('fake', x));
+  const d: WholeDaemon = await wholeDaemon(t, key, {
     rules: program.with.rules,
     signIns: [{ ...SECOND, slug: 'anthropic', wire: 'anthropic', label: 'Claude key' }],
     swap: (m) =>
       m.name === 'claude-plan'
-        ? claudePlanModule({ transport, loginDir, workDir: () => join(base, 'work') })
+        ? claudePlanModule({ transport, loginRoot: join(base, 'login'), workDir: () => join(base, 'work') })
         : m,
   });
   await d.host.need('bots');
+  await d.host.need('claude-plan');
+  await until('the folder without an account is gone', () => !existsSync(lost));
   const talk = await d.thread();
   const last = (): string =>
     String(d.rows("SELECT blocks FROM messages WHERE role = 'bot'").at(-1)?.['blocks']);
@@ -587,14 +588,20 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   assert.equal(typeof held.fullAgainAt, 'number');
   assert.equal((await not())?.until, held.fullAgainAt);
 
-  // Taken away, nothing of it is left, and the talk goes on.
+  // Taken away in the middle of an answer, nothing of it is left, and the next model answers that message too.
+  d.store.tx((x) => x.prepare('DELETE FROM breakers').run([]));
+  const { runId } = await d.phone.send(talk, 'One more');
+  await until('the plan is at work', () => transport.sessions.length === 3);
   await d.phone.change('DELETE', `/models/sign-ins/${id}`, {});
   await until('the plan is gone', () => plans(d).length === 0);
   assert.deepEqual(program.done, [`sign_out ${id}`]);
   assert.equal(existsSync(loginDir(id)), false);
   assert.deepEqual(d.rows('SELECT key FROM meta WHERE instr(key, ?) > 0', id), []);
+  assert.deepEqual(d.rows('SELECT provider FROM breakers WHERE instr(provider, ?) > 0', id), []);
   assert.equal(await not(), undefined, 'the picker does not name it any more');
-  assert.equal(await d.ask(talk, 'Still there?'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /Again\./);
-  assert.equal(transport.sessions.length, 2, 'the plan was asked twice and never after its end');
+  assert.equal(await d.ask(talk, 'Still there?'), 'succeeded', d.lines.slice(-10).join(''));
+  assert.match(last(), /Still here\./);
+  assert.equal(transport.sessions.length, 3, 'the plan was asked three times and never after its end');
 });

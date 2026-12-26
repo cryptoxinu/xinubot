@@ -47,6 +47,7 @@ import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import type { NoteOf } from '../pictures.ts';
+import { signedOut } from '../plan-logins.ts';
 import type { Ready } from './install.ts';
 import { lockdown } from './lockdown.ts';
 import { buildUserMessage } from './message.ts';
@@ -96,6 +97,11 @@ export interface RuntimeDeps {
   startupMs?: number | undefined;
   /** What makes a turn admissible on the subscription: provider, space policy and live billing (A4, A7). */
   admit: AdmitDeps;
+  /**
+   * Says that a run is about to work with this sign-in, and how it is ended when the owner takes the sign-in away. It
+   * gives back what is to be called once the run is over, and throws when the sign-in is on its way out (LN-42).
+   */
+  begins?: ((profile: string, end: () => Promise<void>) => () => void) | undefined;
   /** Where this profile's Claude Code login lives (no secret; Claude Code owns it there). */
   loginDir: (profile: string) => string;
   /** The child's empty working folder for this thread. */
@@ -193,6 +199,12 @@ interface Turn {
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
   readonly #stop = new AbortController();
+  /** Aborted when the owner takes the sign-in away: the plan ends here, and the next model goes on (LN-42). */
+  readonly #left = new AbortController();
+  /** The start of a child that is under way, which a sign-out waits for so that nothing makes the folder anew. */
+  #opening: Promise<void> | null = null;
+  /** To be called when this is over; null before the first turn. */
+  #over: (() => void) | null = null;
   readonly #steered: Part[] = [];
   readonly #spend = new TurnSpend();
   #spec: SessionSpec | null = null;
@@ -248,7 +260,24 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #turnTotalCostUsd: number | null = null;
 
   constructor(deps: RuntimeDeps) {
-    this.#deps = deps;
+    // What a child still says of a sign-in that is gone would hold it back, or name its owner, once more.
+    const { signal } = this.#left;
+    const { rememberAccount, reportBillingLapsed } = deps;
+    this.#deps = {
+      ...deps,
+      reportLimit: (p, resetsAt) => {
+        if (!signal.aborted) deps.reportLimit(p, resetsAt);
+      },
+      reportSignInLost: (p, why) => {
+        if (!signal.aborted) deps.reportSignInLost(p, why);
+      },
+      reportBillingLapsed: (p, why) => {
+        if (!signal.aborted) reportBillingLapsed?.(p, why);
+      },
+      rememberAccount: (profile, account) => {
+        if (!signal.aborted) rememberAccount?.(profile, account);
+      },
+    };
   }
 
   async start(spec: SessionSpec): Promise<SessionHandle> {
@@ -290,12 +319,48 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue.finish();
     await session?.close().catch(() => undefined);
     await this.#reader?.catch(() => undefined);
+    this.#over?.();
     this.#reader = null;
     // The normal end of a run comes through here (the worker's `finally`), so the child's working folder must be
     // removed here too, not only on a mid-run close — otherwise every finished turn leaves its scratch on disk
     // (LN-10, LN-16). Best-effort: a failure to remove must not break the stop.
     if (this.#plan !== null)
       await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  /**
+   * The owner takes the sign-in away. The turn ends as at a limit, so that the next model takes the message; a call that
+   * waits for the owner's yes goes on waiting. Comes back when the child is gone.
+   */
+  async #leave(): Promise<void> {
+    this.#left.abort();
+    this.#clearLimitWait();
+    const { code, message, details } = signedOut();
+    this.#queue.push(
+      this.#pendingWait === null
+        ? { type: 'done', reason: 'error', error: bodyOf(code, message, details) }
+        : this.#terminal(null),
+    );
+    this.#queue.finish();
+    await this.#opening?.catch(() => undefined);
+    await this.#closeSession();
+  }
+
+  /** Rejects once the run is stopped, or once its sign-in is taken away. `end` when nobody listens any more. */
+  #untilStopped(signal: AbortSignal): { over: Promise<never>; end: () => void } {
+    const { promise: over, reject } = Promise.withResolvers<never>();
+    const left = this.#left.signal;
+    const onStop = (): void => reject(new LeaseLost());
+    const onLeft = (): void => reject(signedOut());
+    if (left.aborted) onLeft();
+    else if (signal.aborted) onStop();
+    signal.addEventListener('abort', onStop, { once: true });
+    left.addEventListener('abort', onLeft, { once: true });
+    const end = (): void => {
+      signal.removeEventListener('abort', onStop);
+      left.removeEventListener('abort', onLeft);
+    };
+    return { over, end };
   }
 
   async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
@@ -349,6 +414,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   async *#turn(input: TurnInput, ctx: RunContext, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
+    // First of all, as a plan that the owner signed out of is no refusal: the next model takes the message, and what the
+    // owner has approved meanwhile runs there (LN-42).
+    if (this.#left.signal.aborted) throw signedOut();
+    this.#over ??= this.#deps.begins?.(this.#here().plan.profile, () => this.#leave()) ?? null;
     // Attendance, the space policy and billing can change between turns, so admission runs on every turn (A4, A7).
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
     if (!decision.ok) {
@@ -421,6 +490,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
 
     const session = this.#session;
+    if (this.#left.signal.aborted) {
+      this.#close(turn, 'failed', null);
+      throw signedOut();
+    }
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
 
     // The owner stop reaches the turn through the run's abort signal, and must reach the *opening* too: a stop while the
@@ -573,7 +646,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return { handover: null, fresh: false }; // the live session already holds this history; send only the new input
     }
     await this.#closeSession();
-    await this.#openSession(ctx, signal);
+    this.#opening = this.#openSession(ctx, signal);
+    await this.#opening;
     this.#identity = want;
     return {
       handover: buildHandover(spec.history, {
@@ -657,6 +731,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);
     const gate = toolGate({ expected: this.#expected, onBypass: (name) => this.#onBypass(name) });
+    // It was taken away while the folders were made; the sign-out waits, and removes them.
+    if (this.#left.signal.aborted) throw signedOut();
     const options = lockdown(plan, {
       server,
       canUseTool: gate,
@@ -676,15 +752,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#deps.clock,
       this.#deps.startupMs,
     );
-    let onAbort: (() => void) | null = null;
-    const onStop = new Promise<never>((_, reject) => {
-      onAbort = (): void => reject(new LeaseLost());
-      if (signal.aborted) onAbort();
-      else signal.addEventListener('abort', onAbort, { once: true });
-    });
+    const stopped = this.#untilStopped(signal);
     let result;
     try {
-      result = await Promise.race([session.initializationResult(), deadline, onStop]);
+      result = await Promise.race([session.initializationResult(), deadline, stopped.over]);
     } catch (e) {
       await this.#closeSession();
       if (e instanceof LeaseLost || signal.aborted) throw e;
@@ -708,7 +779,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       throw asStart;
     } finally {
       cancelDeadline();
-      if (onAbort !== null) signal.removeEventListener('abort', onAbort);
+      stopped.end();
     }
     // A swap to another login lapses the signed billing, so the next turn re-checks it (LN-4). The published account
     // block carries no stable id, so identity is the owner's email and organization together; a change in either, once
@@ -748,14 +819,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const session = this.#session;
     if (iterator === null || session === null)
       return { type: 'done', reason: 'error', error: bodyOf('provider_error', 'claude-plan has no session') };
-    let aborted: (() => void) | null = null;
-    const onStop = new Promise<never>((_, reject) => {
-      aborted = (): void => reject(new LeaseLost());
-      if (signal.aborted) aborted();
-      else signal.addEventListener('abort', aborted, { once: true });
-    });
+    const stopped = this.#untilStopped(signal);
     try {
-      const init = await Promise.race([readInit(iterator, this.#deps.clock, this.#deps.startupMs), onStop]);
+      const init = await Promise.race([
+        readInit(iterator, this.#deps.clock, this.#deps.startupMs),
+        stopped.over,
+      ]);
       verifyInit(init, this.#initExpectation(), this.#deps.log);
       this.#alive = true;
       this.#verified = true;
@@ -773,7 +842,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
           : bodyOf('provider_error', errorFields(e).error);
       return { type: 'done', reason: 'error', error: body };
     } finally {
-      if (aborted !== null) signal.removeEventListener('abort', aborted);
+      stopped.end();
     }
   }
 

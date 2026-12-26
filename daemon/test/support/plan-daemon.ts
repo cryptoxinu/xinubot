@@ -237,7 +237,7 @@ export async function planDaemon(
           // A properly set-up plan login: billable on the plan, overage off. (The module default refuses; audit N1.)
           // A test of the lane gate routing an unproven login to native overrides this with a not-plan-safe reader.
           billing: o.billing ?? (() => ({ planOnly: true, overageEnabled: false })),
-          loginDir: (p) => join(base, 'login', p),
+          loginRoot: join(base, 'login'),
           workDir: (thread) => join(base, 'work', thread),
         });
       if (force && m.name === 'agent-loop') return forceLane(m);

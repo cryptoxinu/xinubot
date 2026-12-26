@@ -25,6 +25,7 @@ import type { GuardedDialer } from '../../web/egress/dialer.ts';
 import { Http } from '../../web/http.ts';
 import { Contexts } from '../context.ts';
 import { noteReader } from '../pictures.ts';
+import { PlanLogins } from '../plan-logins.ts';
 import { registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
@@ -82,6 +83,11 @@ export interface ClaudePlanStatus {
    * whose held-path names the limit and its reset to the owner on every message, not only the first (LN-33).
    */
   planLimited(profile: string): number | null;
+  /**
+   * Ends every turn that runs on this sign-in, and takes away all that is kept of it: the folder of the vendor's login,
+   * what holds it back, and whose it was (LN-42). The door of the sign-ins calls it, as often as it likes.
+   */
+  signOut(profile: string): Promise<void>;
 }
 
 declare module '../../host.ts' {
@@ -112,8 +118,8 @@ export interface ClaudePlanOptions {
   trains?: (profile: string) => 'no' | 'yes' | 'unknown';
   /** Where to root the per-profile login folder when no explicit function is given. The work folder defaults elsewhere. */
   dataDir?: string;
-  /** The per-sign-in settings folder, kept across turns (it holds the login). Default: under `dataDir`, mode 0700. */
-  loginDir?: (profile: string) => string;
+  /** The folder with a settings folder for each sign-in, kept across turns (it holds the login). Default: under `dataDir`. */
+  loginRoot?: string;
   /**
    * The child's working folder (its `cwd`), made 0700 before each session and removed on close (LN-10, LN-16). The
    * default is a neutral random name in the system temp folder, carrying no account name or thread id — the vendor
@@ -166,7 +172,7 @@ const DEFAULT_MAX_TURNS = 24;
  */
 function loginAccountOf(account: string | undefined, fallback: string): string {
   const name = account !== undefined && account !== '' ? account : fallback;
-  // The name becomes a path segment of the login folder (`loginDir(name)`), so a `..` or a separator would point the
+  // The name becomes a path segment of the login folder (`PlanLogins.folder`), so a `..` or a separator would point the
   // sign-in at the parent of the login root or at another folder altogether. Refuse anything that is not a plain name
   // (LN-3).
   if (name === '.' || name === '..' || /[/\\]/.test(name) || name.includes('..'))
@@ -225,7 +231,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   const baseEnv = cleanEnv(o.baseEnv ?? process.env);
   const maxTurns = o.maxTurns ?? DEFAULT_MAX_TURNS;
   const dataDir = o.dataDir ?? '.xinu';
-  const loginDir = o.loginDir ?? ((p: string): string => `${dataDir}/claude/logins/${p}`);
+  let logins: PlanLogins | null = null;
   // A neutral random name in the system temp folder, with no account name or thread id in the path (LN-16): the vendor
   // writes the whole cwd into its own system text, which does not pass our outbound filter, so the path must not carry
   // anything of the owner. Made and removed per session by the runtime.
@@ -280,6 +286,11 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
+      const signIns = new PlanLogins({
+        ...{ root: o.loginRoot ?? join(dataDir, 'claude', 'logins'), store: () => h.store, clock: h.clock },
+        ...{ log: () => h.log, letGo: (profile) => breakers.forget(profile) },
+      });
+      logins = signIns;
       const planProfile = (p: { provider: string; profile: string }): Profile => ({
         provider: p.provider,
         profile: p.profile,
@@ -356,7 +367,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
             first === undefined
               ? admit
               : { ...admit, subscriptionProvider: providerOf(first.profile ?? first.provider) },
-          loginDir,
+          loginDir: (profile) => signIns.folder(profile),
+          begins: (profile, end) => signIns.begins(profile, end),
           workDir,
           trains,
           image,
@@ -452,6 +464,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         lastError: () => lastError,
         billingSafe: (profile) => admit.billing(profile).planOnly,
         planLimited: limitedUntil,
+        signOut: (profile) => signIns.signOut(profile),
         startInstall: () => {
           if (installing !== null) return; // one is already running (installs are serialized anyway)
           installing = 'starting';
@@ -490,7 +503,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
       // `xinu runtime login <account>` reaches the lane here (LN-3). The account names the sign-in, so the settings
-      // folder is `loginDir(account)` — the very folder the runtime opens the child against, keyed by the account/
+      // folder is `PlanLogins.folder(account)` — the very folder the runtime opens the child against, keyed by the account/
       // profile, not the provider slug. It makes that folder 0700, names the installed program's full path so the owner
       // knows which binary to run `/login` with, and starts (or, by default, names) the vendor's own unmodified sign-in
       // there; it reads, copies and prints no token.
@@ -511,13 +524,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
             provider: signIn.provider,
             account,
             program,
-            ...(await login({ loginDir: loginDir(account), program })),
+            ...(await login({ loginDir: signIns.folder(account), program })),
           };
         },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
     },
-    async work(_h: Host, t: Try) {
+    async work(h: Host, t: Try) {
+      // A folder that cannot be read keeps no plan from answering.
+      await logins?.sweep().catch((e: unknown) => h.log.error('claude-plan.sweep', e));
       if (transport !== null) return; // injected in tests, or already loaded
       const ready = await verifyInstalled({
         dataDir,

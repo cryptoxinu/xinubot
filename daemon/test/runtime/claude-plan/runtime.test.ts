@@ -18,6 +18,7 @@ import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import { signedOut } from '../../../src/runtime/plan-logins.ts';
 import type { Called, Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkAccount,
@@ -94,6 +95,7 @@ function makeRuntime(o: {
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
+  begins?: RuntimeDeps['begins'];
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -139,6 +141,7 @@ function makeRuntime(o: {
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
     ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
+    ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -1374,6 +1377,74 @@ test('LN-24: an owner stop during initializationResult ends the turn at once', a
   await started.catch(() => undefined);
   assert.equal(done(events).reason, 'interrupted', 'the stop unblocks the init wait without the deadline');
   assert.equal(m.transport.sessions[0]?.closed, true, 'the child was closed on the stop');
+});
+
+/** A turn whose sign-in the owner takes away while the child is where `at` keeps it. */
+async function takenAway(at: Partial<Parameters<typeof makeRuntime>[0]>): Promise<{
+  events: RuntimeEvent[];
+  taken: boolean;
+  m: Made;
+  reports: string[];
+}> {
+  const reports: string[] = [];
+  let end = (): Promise<void> => assert.fail('nobody said that the sign-in is in use');
+  let isOver = false;
+  const m = makeRuntime({
+    onTurn: () => new Promise(() => undefined),
+    begins: (_, e) => {
+      end = e;
+      return () => (isOver = true);
+    },
+    reportLimit: () => reports.push('limit'),
+    reportSignInLost: () => reports.push('sign_in'),
+    reportBillingLapsed: () => reports.push('billing'),
+    ...at,
+  });
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS }));
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await settle();
+  await end();
+  assert.equal(m.transport.sessions.at(-1)?.closed ?? true, true, 'it comes back when the child is gone');
+  const events = (await ran) as RuntimeEvent[];
+  assert.equal(isOver, false);
+  await m.rt.stop();
+  assert.equal(isOver, true, 'and says that it is over');
+  return { events, taken: w.taken(), m, reports };
+}
+
+test('LN-42: a sign-in that is taken away ends its turn wherever that is, and the next model goes on', async () => {
+  const limited: SdkMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } };
+  const places = {
+    'while it opens': { initHangs: true },
+    'before it is ready': { init: null },
+    'in the middle of an answer': { onTurn: () => [say('Half of')] },
+    // The hold of that limit would stand against a sign-in that is gone.
+    'after a limit that waits for its result': { onTurn: () => [limited] },
+  };
+  for (const [place, at] of Object.entries(places)) {
+    const { events, taken, reports } = await takenAway(at);
+    const d = done(events);
+    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_quota'], place);
+    assert.equal(d.error?.details?.['ownText'], true, 'only this form hands the message on');
+    assert.deepEqual(reports, [], `${place}: nothing is held against a sign-in that is gone`);
+    assert.equal(taken, place !== 'while it opens', place);
+  }
+});
+
+test('LN-42: a sign-in on its way out opens no child, and the message is left for the next model', async () => {
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    begins: () => {
+      throw signedOut();
+    },
+    // What was signed of its bill went with it. As a refusal the message would end here.
+    admit: { ...fakeAdmit(), billing: () => ({ planOnly: false, overageEnabled: false }) },
+  });
+  const { events, taken } = await turn(m);
+  assert.equal(done(events).error?.code, 'provider_quota');
+  assert.deepEqual([m.transport.sessions.length, taken], [0, false]);
 });
 
 test('§5.8: words steered in while a turn is under way are carried to the child, not dropped', async () => {
