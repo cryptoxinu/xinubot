@@ -159,7 +159,10 @@ export function mountReads(p: Parts): void {
       const parts = p.owners.now('healthParts');
       const trouble = h().optional('pushStatus')?.trouble() ?? null;
       const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
-      const own = parts?.components() ?? [];
+      // Whether a notice can go out is known here at once, so what was reported of it says nothing more.
+      const own = (parts?.components() ?? []).filter((c) => c.component !== 'push.key');
+      // Without room on the disk little else works, so the owner reads it before all the rest.
+      const disk = own.filter((c) => c.component === 'disk');
       const modules = h()
         .health()
         .filter((m) => m.state !== 'ready' || !own.some((c) => c.component === m.module))
@@ -180,7 +183,7 @@ export function mountReads(p: Parts): void {
         numbers('vault.catch', p.late.counts),
       ];
       return ok({
-        components: [...modules, ...push, ...vault, ...own],
+        components: [...disk, ...modules, ...push, ...vault, ...own.filter((c) => !disk.includes(c))],
         dates: parts?.dates() ?? [],
       });
     },

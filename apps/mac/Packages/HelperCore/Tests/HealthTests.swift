@@ -543,6 +543,23 @@ private func findings(
     #expect(said(inputs) == ["address"])
   }
 
+  /// It is the first thing to read, and the menu names it.
+  @Test func aFullDiskStandsFirst() {
+    var inputs = HealthInputs()
+    #expect(diskLine(healthRows(inputs)) == nil)
+    let update = HealthComponent(component: "update", state: "ok")
+    for (state, weight, word) in [
+      ("degraded", HealthRow.Weight.fault, "nearly full"), ("critical", .critical, "is full"),
+    ] {
+      inputs.reported = [update, .init(component: "disk", state: state, detail: "No room.")]
+      let rows = healthRows(inputs)
+      #expect(rows.first?.component == "disk" && rows.first?.sentence == "No room.")
+      #expect(rows.first?.weight == weight)
+      #expect(rows.filter { $0.component == "disk" }.count == 1)
+      #expect(diskLine(rows)?.contains(word) == true)
+    }
+  }
+
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()
     change(&inputs)
@@ -577,7 +594,8 @@ private func findings(
     let unknown = PostureFinding(check: "sip", state: .unknown, critical: true, sentence: "?")
     #expect(row("posture.sip") { $0.posture = [unknown] }?.weight == .notice)
     for (name, state) in [
-      ("module.engine", "starting"), ("module.engine", "degraded"), ("disk", "low"),
+      ("module.engine", "starting"), ("module.engine", "degraded"), ("disk", "degraded"),
+      ("disk", "critical"),
       ("audit", "broken"), ("job.backup", "failing"), ("accounts", "needs_sign_in"),
     ] {
       let row = row(name) { $0.reported = [.init(component: name, state: state)] }
