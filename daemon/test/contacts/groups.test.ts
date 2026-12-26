@@ -288,6 +288,21 @@ test('group.grows: it is looked at every hour too, and a group that is gone is s
   assert.match(told()[1] ?? '', /no group “Team” any more.*“primary” asks again/);
 });
 
+test('group.grows: where the owner cannot be told, nobody new is reached', async (t) => {
+  const { x, book, allowed, says, told } = await team(t);
+  const w = await allowed('Team');
+  const archive = (at: number | null) =>
+    x.tx((tx) => void tx.prepare('UPDATE threads SET archived_at = ?').run([at]));
+  archive(x.clock.now());
+  book.people.push({ name: 'Rex Holt', mails: ['rex@holt.example'], groups: [TEAM] });
+  await x.clock.advance(LATER);
+  assert.deepEqual([await says(w, 'rex@holt.example'), await says(w, DANA), told()], ['ask', 'allow', []]);
+  archive(null);
+  await x.clock.advance(LATER);
+  assert.deepEqual([await says(w, 'rex@holt.example'), told().length], ['allow', 1]);
+  await w.end();
+});
+
 test('group.sheet: whoever came between the sheet and the signature is told of, whatever the sheet says by then', async (t) => {
   const { x, book, stage, sign, told } = await team(t);
   const offer = await stage('Team');

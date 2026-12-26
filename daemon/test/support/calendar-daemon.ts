@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
+import type { Tool } from '../../src/tools/types.ts';
 import type { DaemonProcess } from './daemon-process.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
 import { type CalendarProvider, FakeCalendars } from './fake-calendar/index.ts';
@@ -41,13 +42,17 @@ export async function connectCalendar(
 export async function calendarDaemon(
   t: TestContext,
   turns: (seen: Seen) => Turn | undefined,
-  o: { spaces?: string[]; zone: string },
+  o: { spaces?: string[]; zone: string; tools?: Tool[]; rules?: () => void },
 ): Promise<CalendarDaemon> {
   const web = await startFixtureWeb(t);
   const auth = signInsOf(web);
   const calendars = new FakeCalendars(web, systemClock, auth);
   const d = await wholeDaemon(t, turns, {
-    ...{ web, rules: mayConnect },
+    ...{ web, tools: o.tools ?? [] },
+    rules() {
+      mayConnect();
+      o.rules?.();
+    },
     ...(o.spaces === undefined ? {} : { spaces: o.spaces }),
   });
   for (const name of ['connections', 'calendar-contacts'])
