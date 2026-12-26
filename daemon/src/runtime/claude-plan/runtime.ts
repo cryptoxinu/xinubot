@@ -110,8 +110,15 @@ export interface RuntimeDeps {
   reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
   reportSignInLost: (p: { provider: string; profile: string }, why: string) => void;
-  /** Clears the sign-in mark on the next good answer (LN-7), the counterpart to {@link reportSignInLost}. */
-  reportSignInOk?: ((p: { provider: string; profile: string }) => void) | undefined;
+  /**
+   * Clears the sign-in mark on the next good answer (LN-7), the counterpart to {@link reportSignInLost}. Given the
+   * sign-in's heard-generation as it stood when this turn's request began ({@link heardSignIn}), so a good answer clears
+   * only the card open at the start, never a newer lost-login card raised while this turn was in flight (BR8-7).
+   * Returns false when something newer stands against the sign-in, so the caller leaves the fresher card open.
+   */
+  reportSignInOk?: ((p: { provider: string; profile: string }, heardSignIn: number) => boolean) | undefined;
+  /** Reads the sign-in's current heard-generation, captured at a turn's start for {@link reportSignInOk} (BR8-7). */
+  heardSignIn?: ((p: { provider: string; profile: string }) => number) | undefined;
   /**
    * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
    * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
@@ -242,6 +249,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #openTools = 0;
   /** A sign-in error seen on an assistant frame this turn; the terminal is `provider_auth` even with no HTTP status (LN-7). */
   #signInError: string | null = null;
+  /** The sign-in's heard-generation at this turn's start, so a good answer clears only the card open then (BR8-7). */
+  #signInHeardAtStart = 0;
   /** True once the plan limit seen this turn is a bought-credits requirement, told as a limit not a credit error (LN-20). */
   #creditsRequired = false;
   /** The SDK's running total cost at this turn's result, for the vendor estimate (A7); null until the result arrives. */
@@ -266,6 +275,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
       workDir: this.#deps.workDir(spec.threadId),
     };
     this.#expected = new Set(spec.prefix.tools.map((t) => mcpName(t.name)));
+    // Capture the sign-in's heard-generation at the turn's start, before any child opens, so a good answer clears only
+    // the sign_in card that was open when this request began — not one a newer lost-login raised while this turn was in
+    // flight (BR8-7, the same before/after shape the native lane uses in client.ts). Read at the end it would always
+    // equal the current generation and so clear even a freshly raised card.
+    this.#signInHeardAtStart =
+      this.#deps.heardSignIn?.({ provider: this.#deps.admit.subscriptionProvider, profile }) ?? 0;
     return Promise.resolve({ sessionId: spec.sessionId, resumed: spec.history.length > 0 });
   }
 
@@ -642,9 +657,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
       maySee: (labels: Labels | undefined): boolean => {
         if (labels === undefined) return true;
         const policy = contextPolicy(labels, ctx.run.space);
-        return this.#deps.admit
-          .allowed(spec.chain, policy)
-          .some((r) => r.provider === this.#deps.admit.subscriptionProvider);
+        // The child runs the chosen model, chain[0]. A result this context allows only to another sign-in or model of
+        // the same provider must still be withheld, so filter the chosen model alone, not the whole chain (EN-17, N6).
+        const self = spec.chain[0];
+        return (
+          self !== undefined &&
+          this.#deps.admit
+            .allowed([self], policy)
+            .some((r) => r.provider === this.#deps.admit.subscriptionProvider)
+        );
       },
       // The id is built from the STEP, not the run: one send is one step, so two sends in a run (e.g. before and after an
       // approval, each a fresh runtime whose counter restarts at 1) get distinct ids and never two results of one id —
@@ -719,17 +740,22 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const account = result.account;
     const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
     const swapped = account !== null && prior !== null && accountDiffers(prior, account);
+    // Lapse the signed billing BEFORE the new identity is remembered (BR8-2). The lapse and the remember are two
+    // separate store transactions, so a crash between them must not leave the new login stored as the one the owner
+    // signed plan-only: with the lapse first, a crash leaves the OLD identity and the lapse, so the next turn sees the
+    // swap again and the plan stays held until the owner signs afresh; with the remember first, a crash would store the
+    // new login with the old signed yes still in force and run it without a fresh choice.
+    if (swapped) this.#lapseBilling(plan.profile, 'the signed-in account changed');
     // Remember the new identity even on a swap, so a later swap back is seen as a change too.
     if (account !== null) {
       this.#account = account;
       this.#deps.rememberAccount?.(plan.profile, account);
     }
     if (swapped) {
-      // A different login answered than the one the owner signed as plan-only. Lapse the billing, close the child
-      // (nothing is pushed to the unexpected login), and END this turn as a held plan so the worker hands it to the
-      // owner's next model — rather than failing the turn, which left the owner's message answered by nobody until the
-      // message after it (LN-4). The owner message is not consumed, so the next model picks it up here.
-      this.#lapseBilling(plan.profile, 'the signed-in account changed');
+      // A different login answered than the one the owner signed as plan-only. The billing is already lapsed above;
+      // close the child (nothing is pushed to the unexpected login), and END this turn as a held plan so the worker
+      // hands it to the owner's next model — rather than failing the turn, which left the owner's message answered by
+      // nobody until the message after it (LN-4). The owner message is not consumed, so the next model picks it up here.
       await this.#closeSession();
       throw new XinuError(
         'provider_quota',
@@ -765,14 +791,20 @@ export class ClaudePlanRuntime implements AgentRuntime {
     } catch (e) {
       await this.#closeSession();
       if (e instanceof LeaseLost || signal.aborted) return { type: 'done', reason: 'interrupted' };
-      // A hung start, or a reached-limit frame before `init`, ends as a held limit and hands on to the next model (LN-33).
-      const limit = this.#startLimitBody(e);
-      if (limit !== null) return { type: 'done', reason: 'error', error: limit };
-      const body =
+      // A hung start, a reached-limit frame before `init`, or a raw error thrown reading the first frame (the child died
+      // or the transport broke before `init`) all end as a held limit that hands on to the next model (LN-33, BR8-5):
+      // dead-ending the owner's message on a bare start failure, with no next model, is worse than a brief hold and a
+      // fall. A structured error of our own — a wrong model or tool list from verifyInit, readInit's own `unsupported`,
+      // a limit frame — is kept as-is so the owner reads the real reason (or the hold fires through #startLimitBody).
+      const start =
         e instanceof XinuError
-          ? bodyOf(e.code, e.message, e.details)
-          : bodyOf('provider_error', errorFields(e).error);
-      return { type: 'done', reason: 'error', error: body };
+          ? e
+          : new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`, {
+              startTimeout: true,
+            });
+      const limit = this.#startLimitBody(start);
+      if (limit !== null) return { type: 'done', reason: 'error', error: limit };
+      return { type: 'done', reason: 'error', error: bodyOf(start.code, start.message, start.details) };
     } finally {
       if (aborted !== null) signal.removeEventListener('abort', aborted);
     }
@@ -831,8 +863,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // Record the call, and its result when there is one, in this turn's history so a later session's handover is told
     // the tool ran (N3). A call that only waits for the owner carries no result yet; its record is the call alone.
     const labels = report.result?.labels ?? NONE;
+    // Store redaction on the model's own output before it is recorded, so a secret the model wrote into a tool's
+    // arguments never reaches a saved step (BR8-3). What the program is sent is already redacted on the way out, and
+    // tool results are cleaned where they are recorded, so what is left here is the model's own text -- parity with the
+    // native lane (answer.ts redactJson(.., 'store')).
+    const args = this.#deps.redactor.redactJson(report.args, 'store').value;
     this.#toolParts.push(
-      part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels),
+      part('bot', { type: 'tool_call', id: report.callId, name: report.name, args }, labels),
     );
     if (report.result !== null) this.#toolParts.push(resultPart(report.callId, report.result));
     // Write the call (and its result) into the open step now, not only when the whole turn closes (LN-8): if the daemon
@@ -865,6 +902,16 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #settleSignIn(turn: Turn, lost: boolean): void {
     const { spec, plan } = this.#here();
     const accountId = plan.profile;
+    // On a good answer, clear the sign-in mark the turn carried from its start. The clear reports whether anything
+    // newer now stands against the sign-in — a lost-login raised while this turn was in flight. Only when nothing newer
+    // stands may the open card be superseded, so an older finishing turn never wipes a fresher lost-login card (BR8-7).
+    const mayClearCard =
+      lost ||
+      (this.#deps.reportSignInOk?.(
+        { provider: this.#deps.admit.subscriptionProvider, profile: accountId },
+        this.#signInHeardAtStart,
+      ) ??
+        true);
     turn.ctx.commit((t) => {
       const open = t
         .prepare("SELECT id, body FROM cards WHERE kind = 'sign_in' AND state = 'open'")
@@ -879,10 +926,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
               body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' },
             },
           });
-      } else for (const r of open) t.updateCard(String(r['id']), { state: 'superseded' });
+      } else if (mayClearCard) for (const r of open) t.updateCard(String(r['id']), { state: 'superseded' });
     });
-    if (!lost)
-      this.#deps.reportSignInOk?.({ provider: this.#deps.admit.subscriptionProvider, profile: accountId });
   }
 
   /** Force-close the child if it has not stopped on its own within the grace window (after a stop or a wait, LN-18). */
@@ -1380,7 +1425,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // next model must read it as done, not run it again (LN-29). Only the assistant's words are dropped on failure,
     // since there was no answer. A turn that only waited keeps its calls, so a later session is told the tool ran.
     const toolParts = this.#toolParts;
-    const words = status === 'done' && turn.said.trim() !== '' ? [textPart('bot', turn.said, labels)] : [];
+    // Store redaction on the answer text before it is recorded (BR8-3), on the whole accumulated string so a secret
+    // split across two deltas is still caught. The tool-call arguments were cleaned as each tool finished.
+    const said = this.#deps.redactor.redact(turn.said, 'store').text;
+    const words = status === 'done' && said.trim() !== '' ? [textPart('bot', said, labels)] : [];
     const parts = [...toolParts, ...words];
     const output: Entry | null =
       parts.length > 0 ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id } : null;
