@@ -67,7 +67,7 @@ test('push: a reminder rings on a closed phone, with its words sealed, and not w
   // Both are done on the Mac. The phone's own notice goes as well, of which there is no row here.
   const mac = x.clients.device('mac');
   mac.daemonPub = x.phone.daemonPub;
-  await x.phone.enrol(mac.offer({ approve: true, hostInstalled: true }));
+  await x.phone.enrol(mac.offer({ hostInstalled: true }));
   await mac.wait();
   for (const { body } of [cat, plants])
     await mac.change('POST', `/reminders/${body.bot}/${body.slug}/state`, {
