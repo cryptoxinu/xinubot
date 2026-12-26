@@ -142,7 +142,8 @@ import XinuProtocol
     model.leaveChoice()
     slow.resume()
     await saving.value
-    #expect(bench.place.load() == before && before?.folder()?.lastPathComponent == "disk")
+    #expect(bench.place.load() == before)
+    #expect(try before?.folder()?.lastPathComponent == "disk")
     #expect(model.stage == .kept)
   }
 
