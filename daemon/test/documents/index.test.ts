@@ -4,10 +4,10 @@ import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
 import type { PurgePlace } from '../../src/ports.ts';
+import { purgeOwn } from '../../src/store/purge.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
-import { NOTHING_LEFT } from '../../src/store/purge.ts';
 import { typed } from '../support/temp-store.ts';
 import { makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf, makeWord, para } from '../fixtures/workbooks/docs.ts';
@@ -37,6 +37,17 @@ async function lab(t: TestContext) {
       assert.equal(c.isError, false, words(c));
     },
     rows: () => x.p.read((r) => r.prepare('SELECT * FROM doc_files ORDER BY id').all()),
+    /** Purges the messages of a conversation. A file that was never read has no reference yet that would go with them. */
+    forgets: (thread: string): void =>
+      x.p.tx((tx) => {
+        const all = tx.prepare('SELECT id FROM messages WHERE thread_id = ?').all([thread]);
+        purgeOwn(
+          tx,
+          'messages',
+          all.map((m) => String(m['id'])),
+          'tmb_x',
+        );
+      }),
     /** A message of the owner with a file. The run that it starts is left alone. */
     sends: async (thread: string, bytes: Buffer, name: string): Promise<string> => {
       const blob = await x.sent(bytes);
@@ -272,15 +283,10 @@ test('index.scope: a purge while a file is read or its entries are given leaves 
 });
 
 test('index.scope: a file that is forgotten while it is read for the first time, or while it waits, is not indexed', async (t) => {
-  const { x, index, sends, rows } = await lab(t);
+  const { x, index, sends, forgets, rows } = await lab(t);
   const [work, home, later] = [x.p.thread(), x.p.thread('home'), x.p.thread('home')];
   await sends(work, GUESTS, 'guests.xlsx');
   await until('the file of the one space', () => index.whole.size === 1);
-  /** What a purge leaves of the messages of a conversation. Their file had no reference yet that it could take. */
-  const forgets = (thread: string): void =>
-    x.p.tx((tx) =>
-      tx.prepare('UPDATE messages SET blocks = ? WHERE thread_id = ?').run([NOTHING_LEFT, thread]),
-    );
   const found = (word: string, space: string, thread: string): number =>
     index.find(word, { space, thread }).length;
 
@@ -317,14 +323,12 @@ test('index.scope: a file that is forgotten while it is read for the first time,
 });
 
 test('index.scope: a file that is forgotten in one message while it is read stays for another one of the same space', async (t) => {
-  const { x, index, sends } = await lab(t);
+  const { x, index, sends, forgets } = await lab(t);
   const [first, second] = [x.p.thread(), x.p.thread()];
   x.runner.after = async () => {
     x.runner.after = () => Promise.resolve();
     await sends(second, GUESTS, 'guests.xlsx');
-    x.p.tx((tx) =>
-      tx.prepare('UPDATE messages SET blocks = ? WHERE thread_id = ?').run([NOTHING_LEFT, first]),
-    );
+    forgets(first);
   };
   await sends(first, GUESTS, 'guests.xlsx');
   await until('its entries', () => index.whole.size === 1);

@@ -147,7 +147,7 @@ test('query.conditions: a thousandth that is nothing changes no comparison of tw
     ['lt', `${midnight}.001`, 'abc'],
     ['lt', `${midnight}.000`, 'ab'],
   ] as const)
-    assert.equal((await meeting(at, 'At', op, value)).rows.join(''), is, `${op} ${value}`);
+    assert.deepEqual((await meeting(at, 'At', op, value)).rows, [...is], `${op} ${value}`);
 });
 
 test('query.conditions: true and false are read as such in a long column as in a short one', async () => {
@@ -156,7 +156,8 @@ test('query.conditions: true and false are read as such in a long column as in a
     const bytes = csv(`Name,Paid\n${lines.join('\n')}\n`);
     const [t] = await tablesIn(bytes);
     assert.equal(t?.columns[1]?.type, 'bool', String(rows));
-    assert.equal((await meeting(bytes, 'Paid', 'eq', true)).rows.length, Math.ceil(rows / 2));
+    const paid = await ask(bytes, { table: t.id, where: [{ field: 'Paid', op: 'eq', value: true }] });
+    assert.equal(paid.total, Math.ceil(rows / 2));
   }
 });
 

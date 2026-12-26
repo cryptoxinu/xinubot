@@ -138,7 +138,6 @@ function valueTest(value: string | number | boolean): (v: Value) => Found {
       : [...new Set([written?.point, written?.comma])].flatMap((d) => (d == null ? [] : (parse(d) ?? [])));
   const moment = typeof value === 'string' ? dateText(text) : null;
   const [days, time] = [[...new Set(Object.values(moment?.days ?? {}))], moment?.time ?? ''];
-  const clockOf = (at: string): string => fullMoment(at).slice(10);
   const meets = <T>(all: readonly T[], is: (one: T) => boolean): Found =>
     all.some(is) && (all.length === 1 || 'ambiguous');
   return (v) => {
@@ -151,7 +150,7 @@ function valueTest(value: string | number | boolean): (v: Value) => Found {
       if (time === '' || isDay === false) return isDay;
       // A cell with the day alone does not say whether it is that time of it.
       if (v.kind === 'date') return 'ambiguous';
-      return clockOf(v.text) === clockOf(`T${time}`) && isDay;
+      return fullMoment(v.text) === fullMoment(`${v.text.slice(0, 10)}T${time}`) && isDay;
     }
     if (v.kind !== 'text') return v.kind !== 'empty' && folded(v.text) === folded(text);
     if (folded(v.text) === folded(text)) return true;

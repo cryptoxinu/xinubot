@@ -224,8 +224,9 @@ function withNumbers(names: readonly string[]): string[] {
 
 /** Whether a row has a cell between the edges. */
 function isInside(grid: Grid, at: number, { left, right }: Range): boolean {
-  let [low, end] = grid.bounds(at);
-  for (let high = end; low < high;) {
+  const [from, end] = grid.bounds(at);
+  let [low, high] = [from, end];
+  while (low < high) {
     const middle = (low + high) >> 1;
     if (grid.columnOf(middle) < left) low = middle + 1;
     else high = middle;
