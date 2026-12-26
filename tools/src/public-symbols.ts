@@ -21,6 +21,17 @@ const CLASS = /^_OBJC_(?:CLASS|METACLASS|EHTYPE)_\$_/;
 const SWIFT = /^_+(?:\$[sS]|swift_)/;
 /** What the compiler writes for a constant text, list or number. */
 const CONSTANT = /^_(?:__CFConstantStringClassReference|__NS\w+0__struct|OBJC_CLASS_\$_NSConstant\w+)$/;
+/**
+ * Names that stand whole in no header, each from its one library. Apple's headers put `OS_dispatch_queue` and
+ * `OS_dispatch_source` together with a macro (dispatch/queue.h and source.h, os/object.h), and the last is the class that
+ * the compiler of Swift sets above each class without another one above it.
+ */
+const PUT_TOGETHER: readonly string[] = [
+  '_OBJC_CLASS_$_OS_dispatch_queue from libSystem',
+  '_OBJC_CLASS_$_OS_dispatch_source from libSystem',
+  '_OBJC_CLASS_$__TtCs12_SwiftObject from libswiftCore',
+  '_OBJC_METACLASS_$__TtCs12_SwiftObject from libswiftCore',
+];
 
 /** The answer of `nm -u -m`, read strictly: a line of another form is an error, not one symbol less. */
 export function linkedIn(text: string): Linked[] {
@@ -45,7 +56,8 @@ export function undeclared(
   return linked
     .filter(({ name, from }) => {
       if (BY_NAME.includes(name)) return true;
-      if (SWIFT.test(name) || CONSTANT.test(name)) return false;
+      if (SWIFT.test(name) || CONSTANT.test(name) || PUT_TOGETHER.includes(`${name} from ${from}`))
+        return false;
       const word = CLASS.test(name) ? name.replace(CLASS, '') : name.slice(1);
       return (CLASS.test(name) || frameworks.has(from)) && !declared.has(word);
     })

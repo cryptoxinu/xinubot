@@ -49,6 +49,24 @@ test('public_symbols: a class or call that no header declares is named, and so i
   );
 });
 
+test('public_symbols: four names that no header holds whole pass, from their own library only, and no others of it', () => {
+  const four = [
+    ['_OBJC_CLASS_$_OS_dispatch_queue', 'libSystem'],
+    ['_OBJC_CLASS_$_OS_dispatch_source', 'libSystem'],
+    ['_OBJC_CLASS_$__TtCs12_SwiftObject', 'libswiftCore'],
+    ['_OBJC_METACLASS_$__TtCs12_SwiftObject', 'libswiftCore'],
+  ] as const;
+  for (const [name, from] of four) {
+    assert.deepEqual(problems(line(name, from)), []);
+    assert.deepEqual(problems(line(name, 'libHidden')), [`${name} from libHidden`]);
+  }
+  const others = [
+    ['_OBJC_CLASS_$_OS_dispatch_hidden', 'libSystem'],
+    ['_OBJC_CLASS_$__TtCs12_HiddenObject', 'libswiftCore'],
+  ] as const;
+  for (const [name, from] of others) assert.deepEqual(problems(line(name, from)), [`${name} from ${from}`]);
+});
+
 test('public_symbols: an answer of nm in another form is an error, and so is an empty one', () => {
   assert.throws(() => linkedIn('U _VZErrorDomain\n'), /nobody knows: U _VZErrorDomain/);
   assert.throws(() => linkedIn('\n'), /names no linked symbol/);
