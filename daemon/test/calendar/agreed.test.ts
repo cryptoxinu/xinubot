@@ -350,7 +350,7 @@ test('calendar.modes, full access is for the owner’s own calendar, a hundred t
       [{ attendees: [DANA] }, 'floor.invitation'],
       [{ recurrence: 'FREQ=DAILY' }, 'floor.many_events'],
       [{ recurrence: 'FREQ=DAILY;COUNT=21' }, 'floor.many_events'],
-    ] as const) {
+    ] as [JsonObject, string][]) {
       const c = await go(w, more);
       assert.ok(asks(c), `${floor}: ${textOf(c)}`);
       assert.deepEqual(floorsOf(x, c), [floor]);
@@ -446,7 +446,8 @@ both(
     });
     book.put({ title: 'Files', start: at('14:00'), guests: guests(DANA), files: true });
     x.grant({
-      ...{ tool: 'calendar', operation: 'update', covers: ['invitation'], coversTainted: true },
+      ...{ tool: 'calendar', operation: 'update', covers: ['invitation'] },
+      ...{ coversTainted: true, coversDisclosure: true },
       subject: { kind: 'recipients', account, handles: [DANA, LEE] },
     });
     const w = await x.atWork();
