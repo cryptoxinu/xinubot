@@ -7309,8 +7309,9 @@ time it was taken in time, and the first one, the answer and the fact that memor
 
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
-   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
-   one.
+   events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
+   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
+   of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
@@ -8413,6 +8414,38 @@ end of the time, another account).
 
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
+
+**R-605. A file is found over a list of places, and what is built of L47 differs from its brief in these points.** The
+owner judges it by one sentence, such as "the lease from last spring": the right file first, with where it lies and why
+it is meant.
+
+1. **A place is a source with one port.** `search`, `check` and `fetch`, made anew at each search for the space of the
+   run: the chats and what bots have read, each mailbox, each account with cloud files, each folder that the owner
+   opened. Another place adds a source and changes nothing else. A place that is switched off, paused, signed out, late
+   or not there is named with that word. None is passed over, and the model cannot leave one out.
+2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
+   asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
+   without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
+   finds nothing would leave the owner with nothing.
+4. **The name goes before the text.** A file that has every word in its name stands before a newer one that only speaks
+   of it. When days were asked for, a file outside them gets nothing for being new. The version that is shown is the
+   newest of those that fit equally well.
+5. **The folders of this Mac are asked through `system.file_find`.** Spotlight gives paths and types. The daemon holds
+   each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
+   does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
+   "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
+   the inside of packages, keys and the files of password programs are never offered.
+6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
+   no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
+   A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
+   one in a folder of this Mac the bot is told the path at which its tools read it.
+7. **A file goes to the chat, to the work of a run or to a draft.** An errand comes with L46. The command line shows the
+   card and cannot answer it.
+
+*Tests:* `find.fifty`, `find.rank.*`, `find.sources.*`, `find.accounts.*`, `find.folders.*`, `find.scope`, `find.card.*`,
+`find.pick.*`, `find.load`, `daemon.find.*`, `FileFindTests` and `FoundFiles` in Swift, and the task K32.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test

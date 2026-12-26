@@ -72,6 +72,8 @@ export type PictureId = string;
 
 export type DocEditId = string;
 
+export type FindId = string;
+
 export type RoomId = string;
 
 export type HouseLinkId = string;
@@ -1581,7 +1583,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "files" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -2068,6 +2070,52 @@ export interface ReminderCard {
   late?: boolean;
   every?: string;
   source?: string;
+}
+
+/** Why a file was meant. `picked_before`: the owner chose it for words like these. */
+export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before" | "unknown";
+
+export interface FileVersion {
+  id: string;
+  name: string;
+  changedAt: Millis;
+  size: number;
+  place: string;
+}
+
+export interface FileCandidate {
+  id: string;
+  name: string;
+  kind: "pdf" | "document" | "sheet" | "slides" | "picture" | "scan" | "archive" | "other" | "unknown";
+  changedAt: Millis;
+  size: number;
+  place: string;
+  why: FileWhy[];
+  chosenAt?: Millis;
+  sharedBy?: string;
+  notDownloaded?: boolean;
+  versions: FileVersion[];
+}
+
+export interface LookedPlace {
+  label: string;
+  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
+  found: number;
+  namesOnly?: boolean;
+  cut?: boolean;
+}
+
+/** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
+export interface FilesCard {
+  findId: FindId;
+  request: string;
+  for: "chat" | "work" | "draft" | "unknown";
+  candidates: FileCandidate[];
+  more: number;
+  looked: LookedPlace[];
+  waits?: boolean;
+  chosen?: string;
+  problem?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -4297,6 +4345,32 @@ export interface FilePlace {
   othersRead: boolean;
 }
 
+/** Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it. */
+export interface FileFindParams {
+  path: string;
+  words: string[];
+  from?: Millis;
+  until?: Millis;
+  who?: string;
+  limit: number;
+  timeoutMs: number;
+}
+
+/** type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from. */
+export interface FileFound {
+  path: string;
+  type: string;
+  textless?: boolean;
+  from?: string;
+}
+
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+export interface FileFindResult {
+  hits: FileFound[];
+  covered: boolean;
+  truncated: boolean;
+}
+
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
 export interface FilePublishParams {
   path: string;
@@ -5510,6 +5584,7 @@ export type CardRecord =
   | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
+  | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -5544,6 +5619,7 @@ export interface ReceivedTypes {
   "DocFileId": DocFileId;
   "PictureId": PictureId;
   "DocEditId": DocEditId;
+  "FindId": FindId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
   "PartId": PartId;
@@ -5870,6 +5946,11 @@ export interface ReceivedTypes {
   "HouseCard": HouseCard;
   "ViewCard": ViewCard;
   "ReminderCard": ReminderCard;
+  "FileWhy": FileWhy;
+  "FileVersion": FileVersion;
+  "FileCandidate": FileCandidate;
+  "LookedPlace": LookedPlace;
+  "FilesCard": FilesCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "LinkChoiceRequest": LinkChoiceRequest;
@@ -6184,6 +6265,9 @@ export interface ReceivedTypes {
   "SessionState": SessionState;
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;
+  "FileFindParams": FileFindParams;
+  "FileFound": FileFound;
+  "FileFindResult": FileFindResult;
   "FilePublishParams": FilePublishParams;
   "MediaConvertParams": MediaConvertParams;
   "MediaPageParams": MediaPageParams;

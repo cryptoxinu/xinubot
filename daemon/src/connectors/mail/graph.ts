@@ -8,6 +8,7 @@ import {
   type Provider,
   ProviderRefused,
   type Refusal,
+  eachOf,
   idIn,
   isObject,
   listIn,
@@ -28,6 +29,7 @@ import {
 } from './headers.ts';
 import type {
   Changes,
+  Filed,
   Head,
   Linked,
   MailAttachment,
@@ -43,6 +45,8 @@ import type {
 
 const ME = '/v1.0/me';
 const PAGE = 100;
+/** One less than Microsoft allows at one mailbox, so that a question of somebody else still finds a place. */
+const AT_ONCE = 3;
 const MOST_PAGES = 100;
 const MOST_CHANGES = 2000;
 /** Looked through for one that was sent by a send of ours. */
@@ -138,8 +142,10 @@ export class Graph implements MailBackend {
     }
   }
 
-  async search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
-    const words = queryOf(q);
+  search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]> {
+    return this.#found(c, queryOf(q), limit);
+  }
+  async #found(c: Credentials, words: string, limit: number): Promise<Head[]> {
     const folders = await this.#folders(c);
     // A search has an order of its own, and Microsoft takes no other beside it.
     const query =
@@ -170,6 +176,24 @@ export class Graph implements MailBackend {
     }
   }
 
+  async files(c: Credentials, q: MailQuery, limit: number): Promise<Filed[]> {
+    const heads = await this.#found(c, queryOf({ ...q, hasAttachment: true }, orNamed), limit);
+    const all = await eachOf(heads, AT_ONCE, async (h): Promise<Filed | null> => {
+      try {
+        return { ...h, attachments: await this.#attachments(c, h.id) };
+      } catch (e) {
+        // Somebody has deleted it since it was found.
+        if (e instanceof XinuError && e.code === 'not_found') return null;
+        throw e;
+      }
+    });
+    return all.filter((m) => m !== null);
+  }
+  async filed(c: Credentials, id: string): Promise<Filed> {
+    const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: HEADS });
+    const head = headOf(m, await this.#folders(c));
+    return { ...head, attachments: await this.#attachments(c, head.id) };
+  }
   async message(c: Credentials, id: string): Promise<Whole> {
     // The mail alone, and then its folders: more than four questions at once are refused for one mailbox.
     const m = await this.#client.json(c, `${ME}/messages/${idIn(id)}`, { $select: WHOLE });
@@ -390,14 +414,17 @@ const timeOf = (at: number): string => new Date(at).toISOString().replace(/\.\d+
 const CONVERSATION = /^[\w+/=-]{1,500}$/;
 
 /** The search of Microsoft (KQL). Each value stands in quotes, so that no word in it is a command. */
-export function queryOf(q: MailQuery): string {
-  const value = (s: string): string =>
-    `"${s
-      .replaceAll(/["\\*():<>=]/g, ' ')
-      .replaceAll(/\s+/g, ' ')
-      .trim()}"`;
+const value = (s: string): string =>
+  `"${s
+    .replaceAll(/["\\*():<>=]/g, ' ')
+    .replaceAll(/\s+/g, ' ')
+    .trim()}"`;
+/** In the mail, or in the name of a file of it: Microsoft looks at that only when it is asked to. */
+const orNamed = (word: string): string => `(${value(word)} OR attachment:${value(word)})`;
+/** `wordOf`: how one word of the text is asked for. */
+export function queryOf(q: MailQuery, wordOf = value): string {
   return [
-    ...(q.text === undefined ? [] : wordsOf(q.text).map(value)),
+    ...(q.text === undefined ? [] : wordsOf(q.text).map((w) => wordOf(w))),
     ...(q.from === undefined ? [] : [`from:${value(q.from)}`]),
     ...(q.to === undefined ? [] : [`(to:${value(q.to)} OR cc:${value(q.to)})`]),
     ...(q.subject === undefined ? [] : [`subject:${value(q.subject)}`]),
