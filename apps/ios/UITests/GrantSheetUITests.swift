@@ -62,6 +62,20 @@ final class GrantSheetUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 0)
   }
 
+  /// Full access is one signature, and one tap takes it back without a face.
+  func testFullAccessIsSignedOnceAndTakenBackWithATap() {
+    start("talks", ["XINU_OPEN": "access"])
+    tap("access.on")
+    see("signing.sheet")
+    XCTAssertEqual(fact("faces"), 0)
+    approve()
+    see("access.send.known")
+    stays("faces", 1)
+    tap("access.off")
+    see("access.on")
+    XCTAssertEqual(fact("faces"), 1)
+  }
+
   func testClosingSignsNothing() {
     sheet("card.approval")
     pullDown("signing.sheet")

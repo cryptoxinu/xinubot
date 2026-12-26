@@ -116,9 +116,9 @@ test('contacts.first_and_fifth', async (t) => {
     const isFirst = async (call: Call, more: Partial<ProposedAction> = {}): Promise<boolean> =>
       ruleIds(await judge(call, NO_LABELS, EVERYTHING, more)).includes('floor.first_contact');
     assert.equal(await isFirst(send(mail(p.mail))), false);
-    // The domain is written in any case; the part before the sign is not ours to read.
+    // Nobody is somebody else for being written in capitals (R-536).
     assert.equal(await isFirst(send(mail(p.mail, { to: [' sam@KNOWN.example '] }))), false);
-    assert.equal(await isFirst(send(mail(p.mail, { to: ['Sam@known.example'] }))), true);
+    assert.equal(await isFirst(send(mail(p.mail, { to: ['Sam@known.example'] }))), false);
     for (const field of ['to', 'cc', 'bcc'] as const) {
       const added = { ...reply(p.mail), [field]: ['sam@known.example', 'new@else.example'] };
       assert.equal(await isFirst(send(added)), true, field);

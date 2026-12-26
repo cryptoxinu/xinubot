@@ -801,13 +801,15 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var diffBlob: Sha256?
   public var contradicts: String?
   public var oneLine: String?
+  public var fullAccess: Bool?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, fullAccess: Bool? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
     self.contradicts = contradicts
     self.oneLine = oneLine
+    self.fullAccess = fullAccess
   }
 }
 

@@ -79,6 +79,7 @@ struct SetUpPage: View {
     case .limits: "Choose the amounts"
     case .modelKey: "Add a key"
     case .ask: "Ask something"
+    case .access: "Choose"
     default: "Look again"
     }
   }
@@ -88,6 +89,7 @@ struct SetUpPage: View {
     case .limits: go(.limits)
     case .modelKey: go(.key)
     case .ask: ask()
+    case .access: go(.access(nil))
     default: Task { await model.read(from: workspace) }
     }
   }

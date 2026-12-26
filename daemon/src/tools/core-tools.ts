@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FilePlace } from '@xinu/proto';
 import { onArchive, registerSystemJob } from '../engine/module.ts';
@@ -18,16 +19,19 @@ import {
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
-import { filesWriteTool, folderSubjects } from './files/files-write.ts';
+import type { StoreAccess } from '../policy/facts.ts';
+import { filesWriteTool, folderSubjects, touchedBy } from './files/files-write.ts';
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
-import { type FileParts, textAt } from './files/parts.ts';
+import { OutsideFiles, type Quarantined, macQuarantine } from './files/outside.ts';
+import type { FileParts } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
-import { type ToTrash, macTrash } from './files/trash.ts';
+import { rescueCopies } from './files/rescue.ts';
+import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { mandateTool } from './mandate/mandate.ts';
-import { FileGuard, type PathGuard } from './paths/guard.ts';
+import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
 
 export { registerDigestGaps } from './cards/digest.ts';
 export { registerCardKind } from './cards/kinds.ts';
@@ -48,9 +52,11 @@ const AGE_MS = 7 * 24 * 60 * 60_000;
 /** Files, cards and questions: what every bot can do without leaving its conversation. The shell is a module of its own. */
 export function coreToolsModule(o: {
   folder: string;
-  toTrash?: ToTrash;
+  /** Not given by itself: `main.ts` hands over the one of the Mac, and a test has to say which it means. */
+  toTrash: ToTrash;
   /** For tests, which mount nothing and have no Xinu Host. */
   volumes?: VolumeReader;
+  quarantined?: Quarantined;
   helper?: Pick<Helper, 'call'>;
 }): DaemonModule {
   let kept: KeptFiles | null = null;
@@ -66,17 +72,18 @@ export function coreToolsModule(o: {
       });
       const workspaces = new RunWorkspaces({
         ...{ dataRoot: o.folder, blobs: () => h.port('blobs'), store: () => h.store },
+        rescue: (runId, copies) => rescueCopies({ store: h.store, kept: keeper, toTrash }, runId, copies),
       });
       const guard = new FileGuard({
         ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
-      const toTrash = o.toTrash ?? macTrash();
+      const { toTrash } = o;
       const diskOf = macVolumes(o.volumes);
       const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
       const keeper = new KeptFiles({
         ...{ store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock, log: h.log },
-        ...{ folders, guard, toTrash },
+        ...{ folders, guard, toTrash, folder: join(o.folder, 'kept') },
         async publish(p) {
           try {
             await host().call('system.file_publish', { ...p });
@@ -99,6 +106,9 @@ export function coreToolsModule(o: {
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
         room: () => h.port('quotas').assertRoom('files'),
+        outside: new OutsideFiles({
+          ...{ store: () => h.store, clock: h.clock, quarantined: o.quarantined ?? macQuarantine },
+        }),
       };
       h.provide('workspace', workspaces);
       h.provide('pathGuard', guard);
@@ -127,9 +137,18 @@ export function coreToolsModule(o: {
       const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
       const placeOf = placeFinder({ diskOf, ask });
       registerStoreAccess('files_write', async (target) => {
-        const folder = folders.list().find((f) => f.id === textAt(target, 'folderId'));
-        if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
-        return accessAt(await placeOf(textAt(target, 'path')), folder);
+        const found: StoreAccess[] = [];
+        const all = folders.list().sort((a, b) => b.path.length - a.path.length);
+        // A workspace is nobody's but the bot's, and what leaves it for a folder is judged by the folder.
+        const isOutside = (path: string): boolean => !isIn(path, join(realpathSync(o.folder), 'workspaces'));
+        for (const path of touchedBy(target).filter(isOutside)) {
+          const folder = all.find((f) => isIn(path, f.path));
+          if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
+          found.push(accessAt(await placeOf(path), folder));
+        }
+        const [first] = found;
+        if (first === undefined) throw new XinuError('invalid_argument', 'it names no file');
+        return found.find((x) => x.access !== 'only_owner') ?? first;
       });
       registerFolderPlace(async (path) => {
         // The folder itself counts, too: what it is called, and what a service left in it.

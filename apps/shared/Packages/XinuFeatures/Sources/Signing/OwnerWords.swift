@@ -5,8 +5,10 @@ import XinuSync
 
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
-  static func title(_ body: OwnerBody) -> String {
+  /// `change`: the text that is signed with it, where there is one.
+  static func title(_ body: OwnerBody, _ change: String? = nil) -> String {
     switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
     case .proposal(let proposal):
@@ -31,8 +33,9 @@ enum OwnerWords {
   }
 
   /// What stands on the button that signs it.
-  static func act(_ body: OwnerBody) -> String {
+  static func act(_ body: OwnerBody, _ change: String? = nil) -> String {
     switch body {
+    case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
     case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
@@ -54,6 +57,7 @@ enum OwnerWords {
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {
+      // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
         [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]

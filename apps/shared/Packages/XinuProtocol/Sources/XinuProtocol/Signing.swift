@@ -461,6 +461,7 @@ public enum Condition: String, Codable, Sendable, CaseIterable {
   case sameText = "same_text"
   case desktopCommit = "desktop_commit"
   case bulkTrash = "bulk_trash"
+  case bulkMove = "bulk_move"
   case errand = "errand"
   case newBot = "new_bot"
 }

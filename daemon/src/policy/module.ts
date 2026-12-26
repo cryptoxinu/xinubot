@@ -13,7 +13,8 @@ import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
 import { PolicyChanges } from './changes.ts';
-import { StoredContactsSent } from './contacts-sent.ts';
+import { StoredAccess } from './access.ts';
+import { StoredCorrespondents } from './correspondents.ts';
 import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
 import { takeBackRules } from './disowned.ts';
@@ -163,7 +164,10 @@ function build(h: Host, dir: DataDir) {
   h.provide('grants', grants);
   h.provide('mandates', mandates);
   h.provide('policyChanges', changes);
-  h.provide('contactsSent', new StoredContactsSent(store));
+  const correspondents = new StoredCorrespondents(store, clock);
+  h.provide('contactsSent', correspondents);
+  h.provide('correspondents', correspondents);
+  h.provide('access', new StoredAccess(store));
   h.provide('trust', trust);
   h.provide('hostRules', hostRules);
 

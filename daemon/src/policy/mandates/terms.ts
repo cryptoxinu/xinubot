@@ -28,6 +28,8 @@ const COVERED_BY: Readonly<Record<Condition, readonly Kind[]>> = {
   same_text: PEOPLE,
   desktop_commit: ['app'],
   bulk_trash: ['folder'],
+  // What full access may move at once and in a day is asked for beyond that, each time.
+  bulk_move: [],
   errand: ['errand'],
   // Its first sheet is its creation.
   new_bot: [],

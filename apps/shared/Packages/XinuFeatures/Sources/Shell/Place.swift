@@ -17,6 +17,10 @@ public enum Place: Hashable, Sendable {
   case mandates
   case mac
   case device
+  /// What every bot may do without asking, or one of them.
+  case access(Slug?)
+  /// What was written in talks that a backup did not have.
+  case leftOver
   case setUp
   case key
   case limits
@@ -132,6 +136,8 @@ struct PhoneShell: View {
       case "mandates": return .mandates
       case "mac": return .mac
       case "device": return .device
+      case "access": return .access(nil)
+      case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "setup": return .setUp
       case "key": return .key
       case "limits": return .limits
@@ -151,8 +157,9 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
-    /// "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", the name of a surface,
-    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>", the name of
+    /// a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the
+    /// rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -192,6 +199,7 @@ struct PlaceView: View {
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mandates: MandatesScreen(stage: stage, bots: roster.faces)
+    case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .device: DevicePage(workspace: workspace, stage: stage)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
@@ -201,6 +209,7 @@ struct PlaceView: View {
     case .waiting: WaitingRulePage(workspace: workspace, stage: stage, go: go)
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
+    case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .update: UpdateScreen(stage: stage)
     case .surface(let route): stage.catalog.screen(route, stage)
     }

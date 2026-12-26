@@ -24,6 +24,8 @@ export interface FileChange {
 /** What bots had before their signatures ended, asked for as one change: at which epoch of the data it was. */
 export interface Again {
   epoch: number;
+  /** Not that, but what a newer version can do beyond what the owner signed for: the digest of its list. */
+  manifest?: string;
 }
 /** The run that asked in a talk with the owner. What it says of itself is only shown. */
 export interface Asked {
@@ -39,7 +41,7 @@ const TAKEN_BACK =
   'A device that was not yours had changed this. It is shut until you sign what was there before, or set it anew.';
 export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): string =>
   textOf([
-    ...(w.again === undefined ? [] : [[AGAIN]]),
+    ...(w.again === undefined || w.again.manifest !== undefined ? [] : [[AGAIN]]),
     ...(w.takenBack === true ? [[TAKEN_BACK]] : []),
     ...itemTexts(r, w.items),
   ]);

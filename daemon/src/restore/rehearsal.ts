@@ -7,6 +7,7 @@ import { identityFrom } from '../helper/identity.ts';
 import { rehearse } from '../host.ts';
 import { createLogger } from '../log.ts';
 import { modules } from '../modules.ts';
+import { noTrash } from '../tools/files/trash.ts';
 import { PatternRedactor } from '../redact/pattern-redactor.ts';
 import { openDataDir } from '../store/datadir.ts';
 import { openStore } from '../store/index.ts';
@@ -30,6 +31,7 @@ export async function rehearseIn(root: string): Promise<RestoreReport> {
     const link = noHost();
     const entries = modules({
       ...{ dir, redactor, address: { port: 0 }, link: () => link, shutdown: none, parts: () => [] },
+      toTrash: noTrash,
     });
     await rehearse({ clock: systemClock, log, entries, store });
   } finally {

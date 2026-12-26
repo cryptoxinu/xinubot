@@ -477,8 +477,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
     ...{ schema, effect, labels: OWN },
     ...more,
   });
-  const changes = (name: string, schema: JsonObject): Operation =>
-    op(schema, (args, ctx) => effectOf(name, args, ctx));
+  const changes = (name: string, schema: JsonObject, more?: Partial<Operation>): Operation =>
+    op(schema, (args, ctx) => effectOf(name, args, ctx), more);
 
   return {
     name: SCHEDULE,
@@ -511,6 +511,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
           },
           'text',
         ),
+        // A reminder speaks to the owner alone.
+        { reach: 'own' },
       ),
       disable: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       run_now: op(only({ slug: SLUG }, 'slug'), 'internal_write'),

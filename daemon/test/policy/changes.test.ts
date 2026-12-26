@@ -19,7 +19,7 @@ test('policy.confirm', async (t) => {
     const { p } = await changesStart(t);
     const w = await p.atWork();
     const a = await stage(p, setting('block'), setting('always_ask', 'primary/work/fixture_other.do'));
-    assert.equal(a.diff.split('\n').length, 2);
+    assert.equal(a.diff.split('\n').filter((line) => line.includes(' -> ')).length, 2);
     assert.equal(itemOf(p, SEND), null);
     assert.equal((await p.judge(w.ctx, send(reply(p.mail)))).answer, 'ask');
     assert.deepEqual(await confirm(p, a), {
@@ -376,7 +376,7 @@ test('host_approval', async (t) => {
     'its grant counts for nothing',
   );
   const on = await stage(p, setting('allow', HOST));
-  assert.match(on.diff, /\(loosens\)\nAccepted risk 20:/);
+  assert.match(on.diff, /\(loosens\)\nTouch ID on the Mac .*\nAccepted risk 20:/);
   await assert.rejects(confirm(p, on, {}, mac), { code: 'policy_blocked' });
   assert.equal(allowed(), false);
   p.tx((t) => p.port('grants').revoke(t, planted, 'owner'));

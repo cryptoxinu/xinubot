@@ -173,6 +173,7 @@ enum GrantWords {
     case .sameText: "The same text to many people"
     case .desktopCommit: "The step in an app that sends, deletes or confirms"
     case .bulkTrash: "To move many things to the Trash at once"
+    case .bulkMove: "To move many files at once"
     case .errand: "The last step of an errand on a site"
     case .newBot: "To make a new bot"
     }

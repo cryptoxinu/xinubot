@@ -223,6 +223,7 @@ test('disowned.rules: what a stranger at Xinu Host loosened is as the owner had 
   assert.deepEqual(String(open?.['diff']).split('\n'), [
     'A device that was not yours had changed this. It is shut until you sign what was there before, or set it anew.',
     'bot_permission primary.mode: "read_only" -> not set (loosens)',
+    'The bot primary asks first, before anything has an effect outside.',
   ]);
 
   const text = told(d).join('\n');

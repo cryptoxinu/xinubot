@@ -108,6 +108,7 @@ export interface Labels {
   private: boolean;
   untrusted: boolean;
   privateSources: string[];
+  ownFiles?: boolean;
 }
 
 export interface Attachment {
@@ -232,7 +233,7 @@ export interface WroteFirstClass {
 export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
 
 /** A reason to ask that a term of a mandate may cover (R-154). */
-export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "errand" | "new_bot";
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
 
 export interface GrantErrand {
   digest: string;
@@ -2268,6 +2269,7 @@ export interface ProposalCard {
   diffBlob?: Sha256;
   contradicts?: string;
   oneLine?: string;
+  fullAccess?: boolean;
 }
 
 /** replaces is the id of the grant that ends. */
@@ -2866,7 +2868,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }

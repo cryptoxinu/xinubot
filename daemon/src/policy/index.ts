@@ -2,9 +2,11 @@ import type { LabelStore } from '../tools/types.ts';
 import type { PolicyChanges } from './changes.ts';
 import type { Mandates } from './mandates/index.ts';
 import type {
+  Access,
   AuditLog,
   AutomationDigests,
   ContactsSent,
+  Correspondents,
   Grants,
   OwnerAuthority,
   Policy,
@@ -17,8 +19,10 @@ export * from './types.ts';
 export type { Forgotten, Mandates, Proposer, Work } from './mandates/index.ts';
 export { type Ask, type Condition, type SignatureReason, signature, term } from './asks.ts';
 export {
+  accessManifest,
   onPolicyChange,
   onPolicyConfirm,
+  registerAudience,
   registerContactsGroup,
   registerFacts,
   registerFloor,
@@ -45,6 +49,8 @@ declare module '../host.ts' {
     /** The same object as `audit`, with what only its owner and a purge need. */
     auditLog: AuditLog;
     contactsSent: ContactsSent;
+    correspondents: Correspondents;
+    access: Access;
     grants: Grants;
     /** Changes of the policy that wait for the owner, for the lane whose files hold some of it (L11). */
     policyChanges: Pick<

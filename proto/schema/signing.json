@@ -169,6 +169,7 @@
         "same_text",
         "desktop_commit",
         "bulk_trash",
+        "bulk_move",
         "errand",
         "new_bot"
       ]
