@@ -3,11 +3,17 @@ import { join, relative } from 'node:path';
 import { ROOT, isMain, report, type Finding } from './src/lib.ts';
 import { STORE, sealedSql } from './src/sealed-sql.ts';
 
-/** The one folder that may tell the platforms apart. */
+/** The one folder of what ships that may tell the platforms apart. */
 const COMPAT = 'apps/shared/Packages/XinuPlatform/Sources/Compat/';
 
 /** The way back of a sign-in: one request on 127.0.0.1, open only while the owner signs in (SEC-164). */
 const LOOPBACK = 'apps/shared/Packages/XinuFeatures/Sources/Connections/Loopback.swift';
+
+/** What takes the pictures for the tests of every package. It is no part of a release: each file is whole in `#if DEBUG`. */
+const PICTURES = /^apps\/shared\/Packages\/Look\/Sources\/Look\/Testing\/[^/]+\.swift$/;
+const isNoRelease = (text: string): boolean =>
+  /^#if DEBUG\b[^\n|]*\n/.test(text) && !/^#(?:else|elseif)\b/m.test(text) && /\n#endif\s*$/.test(text);
+const isPicture = (file: string, text: string): boolean => PICTURES.test(file) && isNoRelease(text);
 
 /** The files of the shared packages that ship; tests may ask where they run. */
 const SHIPPED = /^apps\/shared\/Packages\/[^/]+\/(?!Tests\/|\.build\/).*\.swift$/;
@@ -20,12 +26,12 @@ const RULES: readonly {
   {
     rule: 'platform',
     pattern: /^\s*#(?:else)?if\b.*\b(?:os|canImport|targetEnvironment)\s*\(/,
-    isAllowed: (file) => file.startsWith(COMPAT),
+    isAllowed: (file, text) => file.startsWith(COMPAT) || isPicture(file, text),
   },
   {
     rule: 'platform',
     pattern: /^\s*(?:@\w+\s+|public\s+|internal\s+)*import\s+(?:\w+\s+)?(?:UIKit|AppKit)\b/,
-    isAllowed: (file) => file.startsWith(COMPAT),
+    isAllowed: (file, text) => file.startsWith(COMPAT) || isPicture(file, text),
   },
   // Nothing else in an app of the owner waits for a connection.
   {
