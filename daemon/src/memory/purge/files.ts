@@ -9,6 +9,7 @@ import type { PlaceItem } from '../../ports.ts';
 import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
 import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
+import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
@@ -55,7 +56,8 @@ export async function searchBlobs(
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
-         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'`,
+         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
+           AND media_type <> '${PART_TYPE}'`,
       )
       .all([LARGEST]),
   );
@@ -136,11 +138,14 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
-/** Where a model has read the items, or was the one who wrote them, and since when. */
+/**
+ * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
+ * when it left after that.
+ */
 export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
   return r
     .prepare(
-      `SELECT thread_id, min(at) AS since FROM (
+      `WITH RECURSIVE had (thread_id, since) AS (SELECT thread_id, min(at) FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
            WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
@@ -151,7 +156,10 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
            FROM drafts d WHERE d.id IN ${REFS}
          UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE s.id IN ${REFS})
-       GROUP BY thread_id`,
+       GROUP BY thread_id
+       UNION SELECT t.id, t.created_at FROM had JOIN threads t ON t.forked_from = had.thread_id
+         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since)
+       SELECT thread_id, min(since) AS since FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
     .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
@@ -163,7 +171,8 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
  *
  * What only waits for the sweep goes with every purge: a step that a night has shortened or let go, or a call as it stood
  * while it waited. No row names it, so nobody could say whose it is, and it can hold the item in other words. An upload
- * that the owner has not sent yet stays.
+ * that the owner has not sent yet stays. A part of one goes, as it says nothing of what it is a part of: its device brings
+ * that file again.
  */
 export function removeBlobs(
   t: Tx,
@@ -185,8 +194,9 @@ export function removeBlobs(
   for (const sha of beside) letGoIn(t, sha);
   const left = t
     .prepare(
-      `SELECT sha256 FROM blobs WHERE refs = 0 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
-         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND (media_type = '${PART_TYPE}'
+         OR NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
+         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json')))`,
     )
     .all([JSON.stringify(beside)]);
   const alone = new Set(left.map((x) => String(x['sha256'])));
@@ -335,7 +345,7 @@ export async function searchHome(
     short: readonly string[];
     taught?: TaughtBy;
     refs?: readonly string[];
-    along?: ReadonlyMap<string, readonly Said[]>;
+    along?: ReadonlyMap<string, { said: readonly Said[]; only: string | null }>;
   },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
@@ -394,8 +404,8 @@ export async function searchHome(
             .join(' '),
         );
       // Of a line that can only be of another space the owner is asked.
-      const ofFacts = (along?.get(path) ?? []).flatMap((v) => {
-        const isOf = ofSpace(path, text, v.space);
+      const ofFacts = (along?.get(path)?.said ?? []).flatMap((v) => {
+        const isOf = ofSpace(path, text, v.space, along?.get(path)?.only ?? null);
         return spansOf(lines, wordsIn([v.text])).filter(
           (s) => isOneLine(s) && isOf(lines[s.from]?.raw ?? ''),
         );

@@ -11,9 +11,10 @@ import { openText } from './plain/text.ts';
 import { openSlides } from './pptx/read.ts';
 import { type FindArgs, type SampleArgs, find, sample } from './query/look.ts';
 import { runQuery } from './query/run.ts';
+import { type WholeArgs, wholeTable } from './query/whole.ts';
 import { docSigned, isFirstLook, officeSigned } from './reads-signed.ts';
 import type { Given, InputName, Request } from './request.ts';
-import { type Doc, type ReadArgs, readDoc } from './text.ts';
+import { type Doc, type ReadArgs, barePages, readDoc, withScans } from './text.ts';
 import type { FileFacts, SheetQuery } from './types.ts';
 import { type Book, openWorkbook } from './xlsx/workbook.ts';
 
@@ -21,15 +22,23 @@ import { type Book, openWorkbook } from './xlsx/workbook.ts';
 interface Parted {
   separator?: Separator;
 }
+/** The words of pages that are pictures, as they were recognised before (L48b), by the number of the page. */
+interface Scanned {
+  scans?: Record<number, string>;
+}
 /** What is asked of one file. */
 export type Ask =
   | ({ op: 'describe'; after?: string } & Parted)
   | ({ op: 'sample' } & SampleArgs & Parted)
   | ({ op: 'query'; query: SheetQuery } & Parted)
   | ({ op: 'find' } & FindArgs & Parted)
-  | ({ op: 'read' } & ReadArgs)
+  /** Every row of a table, for code. No model is given it. */
+  | ({ op: 'rows' } & WholeArgs & Parted)
+  | ({ op: 'read' } & ReadArgs & Scanned)
   /** Nothing but the entries for the search. */
-  | { op: 'index' };
+  | ({ op: 'index' } & Scanned)
+  /** Which pages of a PDF have no text of their own. */
+  | { op: 'bare' };
 
 /** Entries for the search, and whether all that the file holds is in them. */
 export interface Entries {
@@ -62,6 +71,8 @@ export type Opened = { book: Book } | { doc: Doc };
 export interface Opening extends Pick<Given, 'hasOwnFlag'> {
   today: string;
   separator?: Separator | undefined;
+  /** Who asks knows the names of its columns. */
+  isExport?: boolean;
 }
 /** Decides by the bytes what a file is. A name can say anything. */
 export async function open(bytes: Buffer, name: string, o: Opening): Promise<Opened> {
@@ -101,7 +112,7 @@ export async function open(bytes: Buffer, name: string, o: Opening): Promise<Ope
 /** Names of files that hold a table as text. */
 const TABLES = new Set(['csv', 'tsv', 'tab', 'psv']);
 /** A web page, a table or another text. A letter with some commas is no table, whatever asks for it. */
-function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening): Opened {
+function openPlain(bytes: Buffer, suffix: string, { today, separator, isExport }: Opening): Opened {
   const text = decoded(bytes);
   if (separator !== undefined) return { book: readCsv(text, separator === 'tab', today, separator) };
   const head = text.bytes.subarray(0, 4096).toString('utf8');
@@ -111,7 +122,9 @@ function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening)
   const { mark, share, lines } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
-  const isTable = isNamed ? mark === null || share >= 0.5 : mark !== null && share >= 0.8 && lines > 1;
+  // An export of a bank can have more lines around its table than in it.
+  const isAlike = share >= 0.5 || isExport === true;
+  const isTable = isNamed ? mark === null || isAlike : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
     ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
     : { doc: openText(text.bytes.toString('utf8'), text) };
@@ -128,12 +141,13 @@ export async function parse(
   bytesOf: (name: InputName) => Buffer,
 ): Promise<Parsed> {
   const { ask, files, today, withEntries } = request;
+  const isExport = ask.op === 'rows' && ask.names !== undefined;
   const read = (name: InputName, separator?: Separator): Promise<Opened> => {
     const [given, bytes] = [files[name], bytesOf(name)];
     if (given === undefined || bytes.length === 0) throw broken('it is empty');
     if (bytes.length > LIMITS.placeBytes)
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
-    return open(bytes, given.name, { ...given, today, separator });
+    return open(bytes, given.name, { ...given, today, separator, isExport });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
   let other: Book | undefined;
@@ -166,7 +180,8 @@ async function answer(
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
-    const { doc } = opened;
+    if (ask.op === 'bare') return { answer: json(await barePages(opened.doc)) };
+    const doc = 'scans' in ask ? withScans(opened.doc, ask.scans) : opened.doc;
     if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
       throw new DocFault(
@@ -198,7 +213,10 @@ async function answer(
       return { answer: json(await runQuery(book, tag, ask.query, other)) };
     case 'find':
       return { answer: json(await find(book, ask)) };
+    case 'rows':
+      return { answer: json(await wholeTable(book, ask)) };
     case 'read':
+    case 'bare':
       throw new DocFault(
         'unsupported',
         `this is a ${book.kind} file. Use the tool sheet, which works out its figures`,

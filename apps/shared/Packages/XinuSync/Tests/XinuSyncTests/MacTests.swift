@@ -132,6 +132,32 @@ import XinuStore
     #expect(workspace.newDevices.isEmpty)
   }
 
+  /// The daemon says of which new device this one cannot say that it is the owner's.
+  @Test func whatWouldBeRefusedIsKnownBeforehand() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let card = { (about: DeviceId) in
+      CardRecord(
+        id: "crd_\(about)", threadId: thread, state: .open, createdBy: .engine,
+        body: .notice(
+          NoticeCard(
+            code: "device_enrolled", text: "A device was added.", actions: [.ack, .notMe],
+            device: NoticeDevice(id: about, shownTo: ["dev_1"]))))
+    }
+    await daemon.set {
+      $0.notByYou = [NotByYou(deviceId: "dev_3", why: "Say on another one that this was you")]
+    }
+    await daemon.enrol(other: "dev_3", name: "Another phone")
+    try await eventually("heard") {
+      workspace.whyNoOK(card("dev_3")) == "Say on another one that this was you"
+    }
+    #expect(workspace.whyNoOK(card("dev_4")) == nil && workspace.canApprove)
+    await daemon.set { $0.notByYou = [] }
+    await workspace.checkDevices()
+    #expect(workspace.whyNoOK(card("dev_3")) == nil)
+    await workspace.close()
+  }
+
   @Test func thisWasNotMeEndsTheOther() async throws {
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
@@ -185,7 +211,7 @@ import XinuStore
     #expect(try await again.store.composer(thread).text.text == "the password is on the note")
   }
 
-  /// The daemon drops an upload that no message named for a day. This device still has it.
+  /// A file goes up with its message and not before. Until then this device alone has it, also when it starts anew.
   @Test func aFileOfYesterdaysDraftStillArrives() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -199,8 +225,8 @@ import XinuStore
     try await eventually("the words are there") {
       await daemon.state["unsent:\(thread)"] != nil
     }
+    #expect(await daemon.blob(file.blob) == nil)
     await workspace.close()
-    await daemon.forgetFiles()
 
     let again = try await device.relaunched().open()
     #expect(try await again.store.composer(thread).text == words)
@@ -272,14 +298,14 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     let secret = "not-a-real-key-\(UUID().uuidString)"
-    try await workspace.keep(secret: secret, as: .provider("anthropic"))
+    try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
     #expect(await daemon.settings.secrets == ["provider.anthropic": secret])
     #expect(try await workspace.store.outbox().isEmpty)
     await daemon.turn { $0.unreachable = .noInternet }
     await daemon.cut()
     try await eventually("gone") { !workspace.link.isLive }
     do {
-      try await workspace.keep(secret: secret, as: .provider("anthropic"))
+      try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
       Issue.record("it needs a connection")
     } catch { #expect(!"\(error)".contains(secret)) }
     await workspace.close()

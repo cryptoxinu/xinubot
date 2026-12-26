@@ -12,7 +12,8 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { boundIn, checkFor, holdsAlways } from './checks.ts';
+import { actBanIn, isOnlySites, siteBanIn } from './bans.ts';
+import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
@@ -332,7 +333,10 @@ function provenCheck(
   const { isBounded, isRefused } = boundIn(words);
   const isOfBound =
     c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
-  if (c.kind === 'limit' && !holdsAlways(words, sources)) return undefined;
+  if (c.kind === 'limit' && !mayBeLimit(words, sources)) return undefined;
+  // What holds at some time or place alone is no check for always, whoever proposes it.
+  const asks = c.kind === 'ask_before' || c.kind === 'ask_site';
+  if (!asks && isPartlyOnly(words, sources)) return undefined;
   if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
@@ -347,17 +351,28 @@ function provenCheck(
     case 'in_order':
       return c;
     case 'never_act':
+      if (!low.includes(c.act)) return undefined;
+      return actBanIn(words)?.isWhole === true ? c : { kind: 'ask_before', act: c.act };
     case 'ask_before':
       return low.includes(c.act) ? c : undefined;
     case 'only_sites':
-      return c.origins.every(at) ? c : undefined;
-    case 'never_site':
+      return c.origins.every(at) && isOnlySites(words, sources) ? c : undefined;
+    case 'never_site': {
+      if (!at(c.origin)) return undefined;
+      const site = sources.find((s) => s.origin === c.origin);
+      return site !== undefined && siteBanIn(words, site)?.isWhole === true
+        ? c
+        : { kind: 'ask_site', origin: c.origin };
+    }
+    case 'ask_site':
       return at(c.origin) ? c : undefined;
     // Which account is meant is L89e's to find.
     case 'account_at':
       return undefined;
     case 'leave_out':
-      return known(c.field) && low.includes(c.value.toLowerCase()) ? c : undefined;
+      return known(c.field) && low.includes(c.value.toLowerCase()) && !isPartlyWithout(words, c.value)
+        ? c
+        : undefined;
     case 'limit':
       return known(c.field) && low.replace(/[.,'\s]/g, '').includes(c.value.split(' ')[0] ?? '?')
         ? c

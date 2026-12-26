@@ -29,9 +29,15 @@ const CLI: RouteId[] = [
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
   ] as const),
-  'POST /policy/pending/{id}/decline',
-  ...(['POST /blobs', 'WS /stream', 'POST /sync/ledger'] as const),
+  ...([
+    'POST /policy/pending/{id}/decline',
+    'POST /mandates/{id}/shrink',
+    'POST /mandates/{id}/stop',
+  ] as const),
+  ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test'] as const),
+  // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
+  ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
@@ -95,7 +101,7 @@ test('permissions.table: a command line answers questions and notices only, and 
 test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
   const done: string[] = [];
   const own = ALL.filter(
-    ({ route }) => route.approvalKey?.some((k) => k !== 'approval' && k !== 'grant') === true,
+    ({ route }) => route.approvalKey?.some((k) => !['approval', 'grant', 'mandate'].includes(k)) === true,
   );
   const { g, phone, add } = await paired(t, {
     wire: () => {

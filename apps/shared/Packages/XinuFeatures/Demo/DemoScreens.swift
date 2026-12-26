@@ -3,6 +3,7 @@
   import SwiftUI
   import XinuCards
   import XinuFeatures
+  import XinuRooms
 
   /// Screens whose data no host sends yet, with invented content. Only the demo registers them, so no other build has a
   /// button that leads to them.
@@ -271,7 +272,6 @@
       case ("setup", _): go(to: .setUp)
       case ("models", _): go(to: .models)
       case ("limits", _): go(to: .limits)
-      case ("key", _): go(to: .key)
       case ("waiting", _): go(to: .waiting)
       case ("folder", _): go(to: .folder)
       case ("kept", _): go(to: .kept)
@@ -296,8 +296,13 @@
         fill(true)
       case "search": search()
       case "item": openItem()
+      case _ where layer.hasPrefix("held."):
+        let name = String(layer.dropFirst(5))
+        let part = rooms?.rooms.flatMap(\.parts).first { $0.name == name }
+        if let part { rooms?.open(part.id) }
       case "sidebar": toggleSidebar()
       case "sign": signFirst()
+      case "card": openCard()
       default: togglePanel(layer)
       }
     }

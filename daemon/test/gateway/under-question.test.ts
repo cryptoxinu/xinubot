@@ -21,6 +21,8 @@ test('under_question.table: each route that changes something has its way while 
   const of = (way: Way): string[] => CHANGING.flatMap(({ id }) => (wayOf(id) === way ? [id] : []));
   assert.deepEqual(of('back').sort(), [
     'POST /blobs',
+    'POST /blobs/join',
+    'POST /blobs/parts',
     'POST /devices/enrol',
     'POST /memory/audience',
     'POST /models/choice',
@@ -29,16 +31,24 @@ test('under_question.table: each route that changes something has its way while 
     'POST /runs/{id}/steer',
     'POST /threads/{id}/messages',
   ]);
-  // What every talk reads later. Of one from Xinu Host, which waits for nothing, the card names it.
+  // What every talk reads later, and what holds for every answer. Of one from Xinu Host, which waits for nothing, the card names it.
   assert.deepEqual(of('kept').sort(), [
     'POST /bots/{slug}/files',
     'POST /home/file',
     'POST /memory/facts',
+    'POST /models/automatic',
+    'POST /reminders/{bot}/{slug}/state',
     'POST /rules/{bot}/apply',
+    'POST /runtime/install/{runtime}',
   ]);
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',
+    'POST /mandates/pending',
+    'POST /mandates/confirm',
+    'PUT /automations/{bot}/{slug}',
+    'POST /automations/enable',
+    'POST /reminders',
     'POST /folders/{id}/close',
     'POST /memory/purge',
     'POST /resume',

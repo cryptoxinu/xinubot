@@ -47,6 +47,7 @@
         ("decisions", resolved),
         ("tries", seen.count { $0.path.hasSuffix("/decision") }),
         ("grants", decisions.count { $0.grant != nil }),
+        ("sheets", decisions.count { $0.selection != nil }),
         ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
         ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
         ("pauses", seen.count { $0.path == "/pause" }),
@@ -132,6 +133,10 @@
     /// For pictures: the pairing stands at "scan" or at "digits", and that of a Mac at "offer".
     public func pair(upTo step: String?) async {
       if step == "offer" || step == "digits-here" {
+        // One that is paired asks for a new key on a live line.
+        while case .open(let workspace) = client.phase, !workspace.link.isLive {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
         while client.beginOffer(name: "Desk Mac") != .begun {
           try? await Task.sleep(for: .milliseconds(50))
         }

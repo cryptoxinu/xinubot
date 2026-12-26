@@ -13,11 +13,12 @@ import type { Account, ConnectionReason, SignInAnswer, Use } from './types.ts';
 
 FAULT: defineFaultPoints('connections.take', [...['in_force']]);
 
-/** Why no account of this service may be let in now, or null. A model provider is never held back (rule 4). */
+/** Why no account of this service may be let in now, or null. A model provider is never held back (rule 4), nor is an open service. */
 export function heldBack(space: string, service: string): ConnectionReason | null {
   // What nobody describes is held to be an account like any other.
-  const d = { id: service, group: descriptorNamed(service)?.group ?? ('other' as const) };
-  if (d.group === 'models') return null;
+  const known = descriptorNamed(service);
+  const d = { id: service, group: known?.group ?? ('other' as const) };
+  if (d.group === 'models' || known?.isOpen === true) return null;
   for (const g of allGuards()) {
     const reason = g(space, d);
     if (reason !== null) return reason;
@@ -61,6 +62,7 @@ export class Taking {
     return this.done(attempt, x, back ?? []);
   }
   still(t: Tx, attempt: Attempt): Account {
+    this.#attempts.mustBeNewest(attempt);
     if (!stillHolds(t, attempt.stamp))
       throw new XinuError('conflict', 'something has changed meanwhile, so nothing was stored');
     return rowOf(t, attempt.rootId);
@@ -135,6 +137,7 @@ export class Taking {
         },
       });
     }
+    x.keep?.(t);
     this.#p.audit()?.append(t, {
       kind: 'sign_in',
       body: { account: root.id, service: c.service, by: attempt.by.deviceId },

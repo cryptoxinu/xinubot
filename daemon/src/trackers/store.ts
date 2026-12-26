@@ -1,0 +1,417 @@
+import type { Json, Labels, Origin } from '@xinu/proto';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { NewId } from '../ids.ts';
+import { modeOf } from '../policy/settings.ts';
+import type { Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import {
+  type Revision,
+  deciders,
+  findCollection,
+  findRow,
+  liveRows,
+  maySee,
+  revisionsOf,
+  standing,
+} from './rows.ts';
+import { isApproved, keepsDrafts } from './drafts.ts';
+import type { Keeper, WrittenBy } from './keeper.ts';
+import { checkedValues, fieldIn, refuse } from './schema.ts';
+import {
+  type Ask,
+  type Collection,
+  type Evidence,
+  type RowOf,
+  type Values,
+  type WriteRequest,
+  type WriteResult,
+  type Written,
+  isEmpty,
+  textOf,
+} from './types.ts';
+import { keyText, same } from './values.ts';
+
+FAULT: defineFaultPoints('trackers', ['tracker_after_row', 'tracker_after_history', 'tracker_after_event']);
+
+export interface StoreParts {
+  clock: Clock;
+  newId: NewId;
+  /** Makes a tracker of this name from its template when there is one. Null: there is none. */
+  fromTemplate(t: Tx, w: { space: string; slug: string; changeId: string } & By): Collection | null;
+  /** One change of a field that waits for the owner. Null: they did not want it before, from the same place. */
+  ask(t: Tx, c: Collection, asks: readonly Ask[], from: { runId?: string }): string | null;
+  /** The device on which the owner typed or spoke this message in this space, with nothing of another hand in it. */
+  saidOn(r: Reader, messageId: string, space: string): string | null;
+  /** The part that checks the rows of this tracker. Null: none does. */
+  keeperOf(slug: string, by: WrittenBy): Keeper | null;
+}
+export interface By {
+  runId?: string;
+  deviceId?: string;
+}
+
+/** What a run is, as far as a row needs it. */
+const runOf = (r: Reader, id: string): { bot: string; space: string } | null => {
+  const row = r.prepare('SELECT bot, space FROM runs WHERE id = ?').get([id]);
+  return row === undefined ? null : { bot: String(row['bot']), space: String(row['space']) };
+};
+
+/** Rule 7. A private tracker is not there for a bot that may not see it. */
+export function requireSight(r: Reader, c: Collection | null, slug: string, bot: string): Collection {
+  if (c === null || !maySee(r, c, bot))
+    throw new XinuError('not_found', 'there is no such tracker in this space', { collection: slug });
+  return c;
+}
+export function requireRight(r: Reader, c: Collection, bot: string): void {
+  if (!c.schema.writers.includes(bot))
+    throw new XinuError(
+      'policy_blocked',
+      `only ${c.schema.writers.join(', ') || 'the owner'} may change it`,
+      {
+        reason: 'not_a_writer',
+      },
+    );
+  if (modeOf(r, bot) === 'read_only')
+    throw new XinuError('policy_blocked', 'this bot only reads', { reason: 'read_only' });
+}
+
+/** The rows of one tracker by their key, for a write of many. */
+export class Keys {
+  readonly #by = new Map<string, string>();
+  readonly #c: Collection;
+  constructor(r: Reader, c: Collection) {
+    this.#c = c;
+    for (const row of liveRows(r, c)) this.add(row.id, row.data);
+  }
+  of(data: Values): string {
+    return JSON.stringify(this.#c.schema.key.map((k) => keyText(data[k])));
+  }
+  find(data: Values): string | null {
+    return this.#by.get(this.of(data)) ?? null;
+  }
+  /** The first keeps the key: two rows of one key come from a tracker whose key was changed. */
+  add(id: string, data: Values): void {
+    const key = this.of(data);
+    if (!this.#by.has(key)) this.#by.set(key, id);
+  }
+  move(id: string, from: Values, to: Values): void {
+    if (this.#by.get(this.of(from)) === id) this.#by.delete(this.of(from));
+    this.add(id, to);
+  }
+}
+
+/** The current row, for an answer to somebody who saw an older one. */
+export const inTheWay = (row: RowOf, reason: string): XinuError =>
+  new XinuError('conflict', 'the row is another one by now', {
+    ...{ reason, id: row.id, rev: row.rev, data: row.data, removed: row.deletedAt !== null },
+  });
+
+interface Way {
+  /** Asks for many rows at once are collected by the caller. */
+  asks?: Ask[];
+  keys?: Keys;
+  /** Protected fields of a new row are filled: the owner has given the file for it (rule 42). */
+  given?: boolean;
+  /** Code copies the row out of a file. */
+  isList?: boolean;
+}
+
+const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
+function writtenBy(w: WriteRequest, way: Way): WrittenBy {
+  if (way.isList === true) return 'list';
+  if (w.said !== undefined) return 'said';
+  // The device itself is the place that a value typed by hand is from. One that was proposed has another.
+  if (w.deviceId !== undefined) return w.evidence.every((e) => e.ref === w.deviceId) ? 'hand' : 'taken';
+  return w.runId === undefined ? 'system' : 'run';
+}
+
+/** The only writer of rows. */
+export class RecordStore {
+  readonly #p: StoreParts;
+  constructor(p: StoreParts) {
+    this.#p = p;
+  }
+
+  /** One id for all that one change writes. */
+  newChange(): string {
+    return this.#p.newId('rec').slice(4);
+  }
+
+  /** Lets a change go by the name of the card that offers its Undo. */
+  rename(t: Tx, from: string, to: string): void {
+    t.prepare('UPDATE record_history SET change_id = ? WHERE change_id = ?').run([to, from]);
+    t.prepare('UPDATE collections SET made_by = ? WHERE made_by = ?').run([to, from]);
+  }
+
+  /** The tracker, made from its template when this is its first row (rule 44). */
+  collectionFor(t: Tx, w: { space: string; slug: string; changeId: string } & By): Collection | null {
+    return findCollection(t, w.space, w.slug) ?? this.#p.fromTemplate(t, w);
+  }
+
+  write(t: Tx, w: WriteRequest, way: Way = {}): WriteResult {
+    const changeId = w.changeId ?? this.newChange();
+    const by = this.#by(t, w);
+    // Whatever was made for a write that is refused goes with it.
+    return t.savepoint(() => {
+      const found = this.collectionFor(t, { space: w.space, slug: w.collection, changeId, ...by });
+      const run = w.runId === undefined ? null : runOf(t, w.runId);
+      if (run !== null && run.space !== w.space)
+        throw new XinuError('policy_blocked', 'a run writes in its own space', { reason: 'space' });
+      const isTheirs = w.said !== undefined || w.deviceId !== undefined;
+      const c = isTheirs || run === null ? found : requireSight(t, found, w.collection, run.bot);
+      if (c === null)
+        throw new XinuError('not_found', 'there is no such tracker in this space', {
+          collection: w.collection,
+        });
+      if (!isTheirs && run !== null) requireRight(t, c, run.bot);
+      return this.#write(t, c, { ...w, ...by, changeId }, way);
+    });
+  }
+
+  /** Whose write it is. The owner's word needs a message of theirs or a device in their hand. */
+  #by(t: Tx, w: WriteRequest): By {
+    if (w.said !== undefined) {
+      const deviceId = this.#p.saidOn(t, w.said, w.space);
+      if (deviceId === null || w.origin !== 'owner' || w.deviceId !== undefined)
+        throw new XinuError('policy_blocked', 'these are not the words of the owner', { reason: 'not_said' });
+      return { deviceId };
+    }
+    if (w.origin === 'owner' && w.deviceId === undefined)
+      throw new XinuError('policy_blocked', 'only the owner writes as the owner', {
+        reason: 'not_the_owner',
+      });
+    return {
+      ...(w.deviceId === undefined ? {} : { deviceId: w.deviceId }),
+      ...(w.runId === undefined ? {} : { runId: w.runId }),
+    };
+  }
+
+  #write(t: Tx, c: Collection, w: WriteRequest & { changeId: string }, way: Way): WriteResult {
+    const { schema } = c;
+    for (const f of Object.keys({ ...w.key, ...w.values }))
+      // Not even in a clean run: only a hand on a device says that something is approved (rule 34).
+      if (schema.owner_only.includes(f) && (w.deviceId === undefined || w.said !== undefined))
+        throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
+    const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
+    const odd = Object.keys(checked.key).find((k) => !schema.key.includes(k));
+    if (odd !== undefined) refuse(odd, 'is no field of the key');
+    const how = writtenBy(w, way);
+    const keeper = this.#p.keeperOf(c.slug, how);
+    const named = w.recordId === undefined ? null : this.#byId(t, c, w.recordId);
+    const { key, values: given } =
+      keeper?.row(t, {
+        ...{ ...checked, collection: c, by: how, now: named?.data ?? null },
+        ...(w.runId === undefined ? {} : { runId: w.runId }),
+        ...(w.said === undefined ? {} : { said: w.said }),
+      }) ?? checked;
+    const values = cleaned(t, given);
+    this.#requirePeople(t, c, { ...key, ...values });
+
+    const row = named ?? this.#byKey(t, c, key, way);
+    if (row === null && w.recordId === undefined && w.rev !== undefined)
+      throw new XinuError('conflict', 'the row is not there any more', { reason: 'removed' });
+    if (row !== null && w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
+    // A new row by hand, and there is one: the owner has not seen what they would write over.
+    if (row !== null && w.recordId === undefined && w.deviceId !== undefined && w.said === undefined)
+      throw inTheWay(row, 'exists');
+    if (row !== null && !isByHand(how) && keeper?.isOlder(row.data, values) === true)
+      return {
+        record: { id: row.id, rev: row.rev, change: 'unchanged' },
+        ...{ proposals: [], empty: [], older: true },
+      };
+    const wanted = row === null ? { ...cleaned(t, key), ...values } : values;
+    if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
+      refuse(schema.key[0] ?? 'key', 'has to say which row it is');
+
+    const was: Values = row?.data ?? {};
+    const by = row === null ? new Map<string, Revision>() : deciders(revisionsOf(t, row.id));
+    const [take, asks, empty]: [Values, Omit<Ask, 'recordId'>[], string[]] = [{}, [], []];
+    const evidence: Evidence[] = w.evidence.filter((e) => e.field === undefined);
+    // What the owner approved stays as they approved it, whoever wants it otherwise. Code counts beside it.
+    const stands = keepsDrafts(c) && isApproved(was) && w.origin !== 'system';
+    for (const [field, after] of Object.entries(wanted)) {
+      const before = was[field] ?? null;
+      if (same(before, after)) continue;
+      const isKey = row === null && schema.key.includes(field);
+      const isProtected = schema.protected.includes(field);
+      let own = w.evidence.filter((e) => e.field === field);
+      if (isProtected && own.length === 0 && (isKey || isOwner(w.origin)))
+        own = w.evidence.slice(0, 1).map((e) => ({ ...e, field }));
+      if (isProtected && own.length === 0) {
+        empty.push(field);
+        continue;
+      }
+      const theirs = by.get(field)?.origin === 'owner';
+      const fromOutside = w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted;
+      const waits =
+        !isOwner(w.origin) &&
+        !isKey &&
+        (stands || (fromOutside && (theirs || (isProtected && !(row === null && way.given === true)))));
+      if (waits)
+        asks.push({
+          ...{ field, before, after, origin: w.origin, labels: w.labels },
+          evidence: own.length > 0 ? own : evidence,
+        });
+      else {
+        take[field] = after;
+        evidence.push(...own);
+      }
+    }
+    if (evidence.length === 0 && Object.keys(take).length > 0)
+      throw new XinuError('invalid_argument', 'a value needs a place that it is from', { field: 'evidence' });
+
+    const record = this.#put(t, c, { ...w, take, evidence, row }, way);
+    const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
+    if (way.asks !== undefined) way.asks.push(...waiting);
+    const from = w.runId === undefined ? {} : { runId: w.runId };
+    const proposals =
+      way.asks === undefined ? waiting.flatMap((a) => this.#p.ask(t, c, [a], from) ?? []) : [];
+    return { record, proposals, empty };
+  }
+
+  #put(
+    t: Tx,
+    c: Collection,
+    w: WriteRequest & { changeId: string; take: Values; row: RowOf | null },
+    way: Way,
+  ): Written {
+    const { row, take } = w;
+    if (row !== null && Object.keys(take).length === 0)
+      return { id: row.id, rev: row.rev, change: 'unchanged' };
+    const data = withValues(row?.data ?? {}, take);
+    if (row !== null && c.schema.key.some((k) => k in take)) {
+      const other = (way.keys ?? new Keys(t, c)).find(data);
+      if (other !== null && other !== row.id)
+        throw new XinuError('conflict', 'another row has this key', { reason: 'key_taken', id: other });
+      if (c.schema.key.every((k) => isEmpty(data[k])))
+        refuse(c.schema.key[0] ?? 'key', 'has to say which row it is');
+    }
+    const id = row?.id ?? this.#p.newId('rec');
+    if (row === null) {
+      t.prepare(
+        `INSERT INTO records (id, space, collection, data, rev, origin, labels, updated_at, created_at)
+         VALUES (?, ?, ?, '{}', 0, ?, '{}', ?, ?)`,
+      ).run([id, c.space, c.slug, w.origin, this.#p.clock.now(), this.#p.clock.now()]);
+      way.keys?.add(id, data);
+    } else way.keys?.move(id, row.data, data);
+    const before =
+      row === null ? null : Object.fromEntries(Object.keys(take).map((f) => [f, row.data[f] ?? null]));
+    const after = row === null ? withValues({}, take) : take;
+    const { rev } = this.revise(t, { ...w, id, data, before, after });
+    return { id, rev, change: row === null ? 'added' : 'changed' };
+  }
+
+  /** The row, its revision and the event, in one transaction (rule 4). */
+  revise(
+    t: Tx,
+    w: {
+      id: string;
+      data: Values;
+      before: Values | null;
+      after: Values | null;
+      origin: Origin;
+      labels: Labels;
+      evidence: readonly Evidence[];
+      changeId: string;
+    } & By,
+  ): { rev: number; revision: string } {
+    const now = this.#p.clock.now();
+    const row = findRow(t, w.id);
+    if (row === null) throw new XinuError('not_found', 'there is no such row');
+    const [rev, revision] = [row.rev + 1, this.newChange()];
+    t.prepare(
+      'UPDATE records SET data = ?, rev = ?, deleted_at = ?, updated_at = ?, updated_by_run = ? WHERE id = ?',
+    ).run([...[JSON.stringify(w.data), rev, w.after === null ? now : null, now, w.runId ?? null, w.id]]);
+    FAULT: fault('tracker_after_row');
+    t.prepare(
+      `INSERT INTO record_history (id, record_id, rev, before, after, evidence, run_id, device_id, change_id, origin,
+         labels, at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run([
+      ...[revision, w.id, rev, JSON.stringify(w.before), JSON.stringify(w.after), JSON.stringify(w.evidence)],
+      ...[w.runId ?? null, w.deviceId ?? null, w.changeId, w.origin, JSON.stringify(w.labels), now, now],
+    ]);
+    FAULT: fault('tracker_after_history');
+    settle(t, w.id);
+    t.append({
+      type: 'record.changed',
+      payload: { space: row.space, collection: row.collection, recordId: w.id, rev },
+    });
+    FAULT: fault('tracker_after_event');
+    return { rev, revision };
+  }
+
+  /** Rule 5: the row stays with its history, and Undo brings it back. */
+  remove(
+    t: Tx,
+    c: Collection,
+    w: { recordId: string; rev?: number; origin: Origin; labels: Labels; evidence: Evidence[] } & By,
+  ): Written {
+    const row = this.#byId(t, c, w.recordId);
+    if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
+    const fromOutside = w.origin === 'untrusted' || w.labels.untrusted;
+    const isTheirs = (): boolean =>
+      [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');
+    // Taking a row away would replace all that the owner wrote in it (rule 12).
+    if (!isOwner(w.origin) && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
+      throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
+        reason: 'owner_values',
+      });
+    const { rev } = this.revise(t, {
+      ...{ ...w, id: row.id, data: row.data, before: {}, after: null, changeId: this.newChange() },
+    });
+    return { id: row.id, rev, change: 'removed' };
+  }
+
+  #byId(t: Tx, c: Collection, id: string): RowOf {
+    const row = findRow(t, id);
+    if (row === null || row.space !== c.space || row.collection !== c.slug)
+      throw new XinuError('not_found', 'there is no such row');
+    if (row.deletedAt !== null) throw inTheWay(row, 'removed');
+    return row;
+  }
+  #byKey(t: Tx, c: Collection, key: Values, way: Way): RowOf | null {
+    const id = (way.keys ?? new Keys(t, c)).find(key);
+    return id === null ? null : findRow(t, id);
+  }
+  /** A person is one of the same space. */
+  #requirePeople(t: Tx, c: Collection, values: Values): void {
+    for (const [name, v] of Object.entries(values))
+      if (
+        fieldIn(c, name)?.type === 'person' &&
+        !isEmpty(v) &&
+        t.prepare('SELECT 1 AS n FROM entities WHERE id = ? AND space = ?').get([textOf(v), c.space]) ===
+          undefined
+      )
+        refuse(name, 'is a person that this space does not know');
+  }
+}
+
+const isOwner = (o: Origin): boolean => o === 'owner';
+
+/** The data with these values; what is empty is not there. */
+export const withValues = (data: Values, values: Values): Values =>
+  Object.fromEntries(Object.entries({ ...data, ...values }).filter(([, v]) => !isEmpty(v)));
+
+/** No secret is kept in a row. An amount or a day holds none. */
+const cleaned = (t: Tx, values: Values): Values =>
+  Object.fromEntries(
+    Object.entries(values).map(([k, v]): [string, Json] => [
+      k,
+      typeof v === 'string' ? t.clean(v) : (v ?? null),
+    ]),
+  );
+
+/** Works out again whose word a row is and what it may be shown to. */
+export function settle(t: Tx, id: string): void {
+  const row = findRow(t, id);
+  if (row === null) return;
+  const { origin, labels } = standing(row.data, deciders(revisionsOf(t, id)));
+  t.prepare('UPDATE records SET origin = ?, labels = ? WHERE id = ?').run([
+    origin,
+    JSON.stringify(labels),
+    id,
+  ]);
+}

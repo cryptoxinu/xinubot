@@ -131,6 +131,9 @@ public struct Prices: Decodable, Sendable, Equatable {
   public struct Missing: Decodable, Sendable, Hashable {
     public let provider: String
     public let model: String
+    public init(provider: String, model: String) {
+      (self.provider, self.model) = (provider, model)
+    }
   }
   public let missing: [Missing]
 }
@@ -161,23 +164,7 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let words: [String]?
     public let folder: Folder?
     public let automations: [AutomationRef]?
-    /// A permission is signed on its own sheet.
-    public let grant: JSONValue?
-    /// What the owner asked the permission to cover besides.
-    public let switches: Switches?
     public var id: String { pendingId }
-
-    /// The permission as it would be signed.
-    public var permission: GrantBody? {
-      guard var body: GrantBody = grant.flatMap(Lenient.decode) else { return nil }
-      body.coversTainted = switches?.tainted == true
-      body.coversDisclosure = switches?.disclosure == true
-      return body
-    }
-  }
-  public struct Switches: Decodable, Sendable, Equatable {
-    public let tainted: Bool
-    public let disclosure: Bool
   }
   public let policyVersion: Int
   public let pending: [Change]
@@ -205,24 +192,4 @@ extension Workspace {
     }
     return answer
   }
-}
-
-/// What `GET /models` answers: the models that a key opens, and an entry for each space that the owner may sign.
-public struct ModelOffer: Decodable, Sendable {
-  public struct Model: Decodable, Sendable { public let model: String }
-  public struct Suggestion: Decodable, Sendable {
-    public let space: Slug
-    public let entry: JSONObject
-  }
-  public let models: [Model]
-  public let suggested: [Suggestion]
-}
-
-/// What `GET /models/choice` answers, as far as a sentence needs it.
-public struct ModelChoice: Decodable, Sendable {
-  public struct Resolved: Decodable, Sendable {
-    /// One sentence, which begins with the name of the model.
-    public let why: String
-  }
-  public let resolved: Resolved
 }

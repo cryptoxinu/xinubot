@@ -4,6 +4,7 @@ import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import type { Store } from '../store/index.ts';
+import { Http } from '../web/http.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
 import { namedOfConnections, withoutNames } from './disowned.ts';
@@ -11,7 +12,9 @@ import { Flow } from './flow.ts';
 import { Guides } from './guides.ts';
 import { Health } from './health.ts';
 import { TokenAddress } from './oauth.ts';
+import { OpenServices } from './open-services.ts';
 import { serviceAsker } from './outside.ts';
+import { ClientDocument } from './client-metadata.ts';
 import type { AccountHolds, Parts } from './parts.ts';
 import { Pauses } from './pause.ts';
 import { guardNames, refuseOrphans, registerConnectGuard } from './registry.ts';
@@ -24,6 +27,8 @@ import { Views } from './views.ts';
 declare module '../host.ts' {
   interface PortMap {
     connections: Connections;
+    /** The public services that ask for no account, each with its switch (R-590). */
+    openServices: OpenServices;
     /** L19a. */
     accountHolds: AccountHolds;
   }
@@ -38,6 +43,8 @@ export function connectionsModule(o: {
   ca?: string;
   /** A build in which only made-up accounts can be connected. */
   isTest: boolean;
+  /** Only a test gives it: where our own document is published. */
+  document?: string;
 }): DaemonModule {
   let made: { flow: Flow; health: Health; removals: Removals; access: Access; port: Connections } | null =
     null;
@@ -48,15 +55,17 @@ export function connectionsModule(o: {
     wire(h) {
       const store = (): Store => h.store;
       const { clock } = h;
-      const ask = serviceAsker({
+      const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
+      const ask = serviceAsker(http);
       const parts: Parts = {
         ...{ clock, store, ask, log: () => h.log, newId: idMaker(clock) },
         ...{ tokens: new TokenAddress({ ask, clock }), bundles: new Bundles(() => h.port('helper')) },
         ...{ signals: () => h.optional('signals'), grants: () => h.optional('grants') },
         ...{ audit: () => h.optional('audit'), holds: () => h.optional('accountHolds') },
+        document: new ClientDocument(http, o.document),
       };
       const calls = new Calls(parts.log);
       const access = new Access(parts);
@@ -82,6 +91,7 @@ export function connectionsModule(o: {
       const port = new Connections(parts, all);
       made = { flow, health, removals, access, port };
       h.provide('connections', port);
+      h.provide('openServices', new OpenServices(parts));
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));

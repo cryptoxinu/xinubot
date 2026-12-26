@@ -120,6 +120,24 @@ struct TransportTests {
     }
   }
 
+  @Test("link.parts: a file of a message goes from the disk, and its share grows on the way")
+  func share() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let file = Server.bytes(8 * LinkLimits.piece)
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try file.write(to: source)
+    let range = LinkLimits.piece..<file.count
+    let told = Mutex<[Double]>([])
+    let (sum, _) = try await host.phone(phone).upload(
+      request("POST", "/sum"), .slice(source, range), name: "part", nonce: "n"
+    ) { share in told.withLock { $0.append(share) } }
+    #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file[range]))
+    #expect(told.withLock { Set($0.filter { $0 > 0 && $0 < 1 }).count } > 3)
+    #expect(told.withLock { $0.max() } == 1)
+  }
+
   @Test("link.parts: more parts than the host has streams leave room for everything else")
   func manyParts() async throws {
     let host = try await host()

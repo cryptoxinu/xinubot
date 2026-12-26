@@ -68,7 +68,9 @@ public struct CardFrame: View {
 
   /// On the full screen itself there is nothing left to open.
   private var actions: [CardAction] {
-    stage.catalog.actions(card, status).filter { action in
+    var status = status
+    status.fillsInMessages = stage.host.fillsInMessages
+    return stage.catalog.actions(card, status).filter { action in
       if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
     }
   }
@@ -94,6 +96,7 @@ extension CardRecord {
     case .approval(let body): body.expiresAt
     case .challenge(let body): body.pinnedUntil
     case .grantRenewal(let body): body.dueAt
+    case .mandate(let body): body.dueAt
     default: nil
     }
   }
@@ -359,13 +362,13 @@ extension CardAction {
 }
 
 /// What a page that a bot made is called, and when it was read.
-struct PageTitle: PreferenceKey, Equatable {
-  let title: String
-  let note: String?
+public struct PageTitle: PreferenceKey, Equatable, Sendable {
+  public let title: String
+  public let note: String?
 
-  static let defaultValue: PageTitle? = nil
+  public static let defaultValue: PageTitle? = nil
 
-  static func reduce(value: inout PageTitle?, nextValue: () -> PageTitle?) {
+  public static func reduce(value: inout PageTitle?, nextValue: () -> PageTitle?) {
     value = value ?? nextValue()
   }
 }

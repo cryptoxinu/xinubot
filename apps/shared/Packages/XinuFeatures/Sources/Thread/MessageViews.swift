@@ -19,12 +19,12 @@ struct OwnerBubble: View {
   var body: some View {
     TalkSide(isOwner: true) {
       VStack(alignment: .trailing, spacing: Space.sender) {
-        ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+        ForEach(Array(TalkPart.parts(of: blocks).enumerated()), id: \.offset) { _, part in
           Group {
-            switch block {
-            case .text(let text): OwnerText(block: text, message: message, stage: stage)
-            case .attachment(let file): AttachmentView(file: file, stage: stage)
-            default: EmptyView()
+            switch part {
+            case .words(let block): OwnerText(block: block, message: message, stage: stage)
+            case .pictures(let files): PictureStrip(files: files, stage: stage, isOwners: true)
+            case .file(let file): FileView(file: file, stage: stage)
             }
           }
           .accessibilityValue(isSending ? Text("Sending") : Text(verbatim: ""))
@@ -35,30 +35,30 @@ struct OwnerBubble: View {
   }
 }
 
-/// A picture as a picture, any other file as a row.
-struct AttachmentView: View {
-  let file: AttachmentBlock
-  let stage: Stage
-  @State private var drawn = DrawnFile()
+/// A message as it is drawn: its pictures in one row, any other file for itself.
+enum TalkPart: Equatable {
+  case words(TextBlock)
+  case pictures([ShownFile])
+  case file(ShownFile)
 
-  private var shown: ShownFile { ShownFile(file) }
-
-  var body: some View {
-    Group {
-      if let image = drawn.image(of: shown) {
-        image.resizable().scaledToFit().frame(maxHeight: Size.picture)
-          .clipped(to: .bubble)
-          .accessibilityLabel(Text("Picture: \(file.name)"))
-      } else {
-        FileView(file: shown, stage: stage, hasPage: !shown.isPicture)
+  static func parts(of blocks: [MessageBlock]) -> [TalkPart] {
+    var parts: [TalkPart] = []
+    for block in blocks {
+      switch block {
+      case .text(let text): parts.append(.words(text))
+      case .attachment(let block):
+        let file = ShownFile(block)
+        if !file.isPicture {
+          parts.append(.file(file))
+        } else if case .pictures(let before)? = parts.last {
+          parts[parts.count - 1] = .pictures(before + [file])
+        } else {
+          parts.append(.pictures([file]))
+        }
+      default: break
       }
     }
-    .draws(shown, from: stage, into: $drawn) {
-      guard shown.isPicture, let data = try? await stage.host.unaskedBlob(file.blob) else {
-        return nil
-      }
-      return await Compat.picture(data, longest: Int(Size.column) * 3)
-    }
+    return parts
   }
 }
 
@@ -90,10 +90,14 @@ struct MessageView: View {
   let bot: BotFace
   let stage: Stage
   let quote: (String) -> Void
+  /// Opens a new thread that goes on from here. Nil while the Mac cannot make one.
+  var goOn: (() -> Void)?
+  /// It was said in the thread that this one goes on from.
+  var isEarlier = false
 
   var body: some View {
     Group {
-      if let tap {
+      if let tap = message.tap {
         // Code wrote it for the owner's tap, so it never looks like the owner's own words.
         EventLine(Text("You tapped \u{201C}\(Text(MarkedText.attributed(tap)))\u{201D}"))
       } else {
@@ -101,11 +105,21 @@ struct MessageView: View {
       }
     }
     .contextMenu {
-      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(words) }
-      if message.role == .bot {
-        Button("Quote", systemImage: "text.quote") { quote(words) }
+      let offers = MessageOffer.on(message, isEarlier: isEarlier)
+      Button("Copy", systemImage: "doc.on.doc") { Compat.copy(message.words) }
+      if offers.contains(.quote) {
+        Button("Quote", systemImage: "text.quote") { quote(message.words) }
       }
-      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+      if offers.contains(.goOn) {
+        Button {
+          goOn?()
+        } label: {
+          Label("New thread from here", systemImage: "arrow.triangle.branch")
+          Text("Begins with what was said up to this message.")
+        }
+        .disabled(goOn == nil)
+      }
+      if offers.contains(.save) {
         Button {
           Task { await stage.perform(VaultAct.save(message.id), card: nil) }
         } label: {
@@ -113,7 +127,7 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
-      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
+      if offers.contains(.forget) { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }
@@ -134,38 +148,25 @@ struct MessageView: View {
     }
   }
 
-  private var words: String { MarkedText.words(of: message.blocks) }
-
-  /// The label of the button, where this message is a tap on a view.
-  private var tap: String? {
-    for case .viewAction(let block) in message.blocks { return block.label }
-    return nil
-  }
-
   @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
     switch role {
     case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
     case .bot: botBlocks
-    case .peer: PeerNote(text: words)
-    default: EventLine(Text(MarkedText.attributed(words)))
-    }
-  }
-
-  private var holdsSaved: Bool {
-    message.blocks.contains {
-      if case .text(let text) = $0 {
-        text.ranges?.contains { $0.kind == .vault } == true
-      } else {
-        false
-      }
+    case .peer: PeerNote(text: message.words)
+    default: EventLine(Text(MarkedText.attributed(message.words)))
     }
   }
 
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {
-      if !words.isEmpty { BotWords(text: words) }
-      ForEach(files, id: \.blob) { file in
-        TalkSide(isOwner: false) { AttachmentView(file: file, stage: stage) }
+      if !message.words.isEmpty { BotWords(text: message.words) }
+      ForEach(Array(TalkPart.parts(of: message.blocks).enumerated()), id: \.offset) { _, part in
+        switch part {
+        case .words: EmptyView()
+        case .pictures(let files):
+          TalkSide(isOwner: false) { PictureStrip(files: files, stage: stage) }
+        case .file(let file): TalkSide(isOwner: false) { FileView(file: file, stage: stage) }
+        }
       }
       ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
         ReceiptView(receipt: receipt, bot: bot, stage: stage)
@@ -175,10 +176,6 @@ struct MessageView: View {
 
   private var receipts: [ReceiptBlock] {
     message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
-  }
-
-  private var files: [AttachmentBlock] {
-    message.blocks.compactMap { if case .attachment(let file) = $0 { file } else { nil } }
   }
 }
 
@@ -208,6 +205,9 @@ struct WaitingMessage: View {
   let stage: Stage
   let outbox: any Outbox
   let isLive: Bool
+  /// How far its files are, by digest.
+  let shares: UploadShares
+  let takeBack: () -> Void
 
   var body: some View {
     VStack(alignment: .trailing, spacing: Space.tight) {
@@ -218,6 +218,9 @@ struct WaitingMessage: View {
       .contextMenu {
         Button("Copy", systemImage: "doc.on.doc") {
           Compat.copy(MarkedText.words(of: item.blocks))
+        }
+        if item.state == .queued {
+          Button("Take back", systemImage: "arrow.uturn.backward", action: takeBack)
         }
       }
       if let words {
@@ -251,13 +254,25 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
-    case .queued, .sending: isLive ? nil : "Waiting to send"
+    case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil
     case .expired, .kept: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"
     }
+  }
+
+  /// Nil when nothing of it has to go up first. Only what is being sent now is counted: a picture that is in the
+  /// message twice goes once.
+  static func progress(_ files: [Sha256], _ shares: [Sha256: Double]) -> String? {
+    let all = Set(files)
+    let up = all.filter { shares[$0] == 1 }.count
+    guard up < all.count else { return nil }
+    if all.count > 1 { return "Sending \(up + 1) of \(all.count)" }
+    let share = all.first.flatMap { shares[$0] } ?? 0
+    return share > 0
+      ? "Sending, \(share.formatted(.percent.precision(.fractionLength(0))))" : "Sending"
   }
 }
 

@@ -65,6 +65,10 @@ export interface ModelInfo {
   priced: boolean;
   /** The levels of effort that the model really has, in rising order. Empty without `reasoning`. */
   efforts: Effort[];
+  /** Which of these numbers nobody has told: they are our own cautious ones. */
+  assumed?: ('contextTokens' | 'maxOutputTokens')[];
+  /** The vendor has refused it to the plan of this sign-in. */
+  notInPlan?: true;
 }
 export interface ModelEntry extends ModelInfo {
   verified: boolean;
@@ -170,8 +174,8 @@ export interface Skipped {
 }
 
 export interface ModelRequest {
-  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). */
-  threadId?: string;
+  /** The conversation that it is of, for what must not go out in it (`Redactor.withhold`). No request goes without. */
+  threadId: string;
   chain: ModelRef[];
   /** What this step has left before this request. A limit of one of them is not gone around either (R-148). */
   left?: readonly ModelRef[];

@@ -49,6 +49,7 @@ struct MacSigning<Page: View>: View {
     }
     .accessibilityElement(children: .contain)
     .accessibilityLabel("Xinu Bot asks")
+    .onFront { model.isInFront($0) }
     .accessibilityAction(.escape) { model.dismiss() }
   }
 }
@@ -106,6 +107,7 @@ private struct MacSigningFoot: View {
           Pill("Done", size: .large, id: "signing.done") { model.dismiss() }.fixedSize()
         } else if case .refused = model.content {
           Spacer(minLength: 0)
+          StopRun(model: model).frame(minHeight: Size.pillLarge)
           Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }.fixedSize()
         } else {
           // Very large letters in a small window have no room for all of it on one line.
@@ -136,7 +138,9 @@ private struct MacSigningFoot: View {
   /// Until everything is read, the way to the end stands where the wider choices come. On a line of its own it would take
   /// that line from the facts, and hide the end of some that fit.
   @ViewBuilder private var further: some View {
-    if !model.wasReadToTheEnd, let hint = model.hint {
+    if model.handsOver {
+      EmptyView()
+    } else if !model.wasReadToTheEnd, let hint = model.hint {
       VStack(alignment: .leading, spacing: 0) {
         QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
           .frame(minHeight: Size.target)
@@ -173,8 +177,8 @@ private struct MacSigningFoot: View {
 
   @ViewBuilder private var notNow: some View {
     if model.approval == nil {
-      word("Not now", id: "signing.not_now") { model.dismiss() }
-    } else if model.choice == .once {
+      word(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
+    } else if model.choice == .once || model.handsOver {
       word("Not now", id: "signing.deny") { Task { await model.deny() } }
     } else {
       word("Back", id: "signing.back") { turn(.once) }

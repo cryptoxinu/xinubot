@@ -38,11 +38,11 @@ struct Daemon: Sendable {
   var spoken = Spoken()
   var now: @Sendable () -> Date = { Date() }
 
-  /// The same daemon by another way.
+  /// The same daemon by another way, with what is known of it: an older one is spared the same things there.
   func over(_ other: any Transport) -> Daemon {
     Daemon(
       transport: other, signer: signer, deviceId: deviceId, daemonPub: daemonPub, epoch: epoch,
-      now: now)
+      spoken: spoken, now: now)
   }
 
   static let prefix = "/v1"
@@ -144,15 +144,6 @@ struct Daemon: Sendable {
     return answer.body
   }
 
-  /// A file from the disk, named by the digest of its bytes.
-  func upload(_ file: URL, size: Int, digest: Sha256) async throws {
-    let (request, nonce) = try signed(
-      "POST", "/blobs", .file(file, size: size), digest: digest, type: "application/octet-stream",
-      mutation: false)
-    let answer = try await transport.send(request)
-    try check(answer, digest: sha256Hex(answer.body), nonce)
-  }
-
   /// The bytes go to the file as they come. They count only when this returns, which gives their digest.
   func fetch(_ path: String, to file: BodyFile, atMost limit: Int?) async throws -> Sha256 {
     var (request, nonce) = try signed(
@@ -164,7 +155,8 @@ struct Daemon: Sendable {
     return digest
   }
 
-  private func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
+  /// Throws unless it is a good answer that the pinned key signed.
+  func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
     do { try Self.check(answer, digest: digest, nonce, daemonPub) } catch DaemonError.unsigned(
       let error)
     {
@@ -200,11 +192,12 @@ struct Daemon: Sendable {
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
     try signed(
-      method, path, .data(body), digest: sha256Hex(body), type: type, mutation: mutation)
+      method, path, .data(body), digest: sha256Hex(body), type: body.isEmpty ? nil : type,
+      mutation: mutation)
   }
 
-  private func signed(
-    _ method: String, _ path: String, _ body: WireBody, digest: String, type: String,
+  func signed(
+    _ method: String, _ path: String, _ body: WireBody, digest: String, type: String?,
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
     let nonce = Wire.nonce()
@@ -217,7 +210,7 @@ struct Daemon: Sendable {
       "X-Xinu-Device": deviceId, "X-Xinu-Time": String(time), "X-Xinu-Nonce": nonce,
       "X-Xinu-Body": digest, "X-Xinu-Sig": try signer.sign(Data(text.utf8)),
     ]
-    if !body.isEmpty { headers["Content-Type"] = type }
+    if let type { headers["Content-Type"] = type }
     if mutation, let epoch { headers["X-Xinu-Epoch"] = String(epoch) }
     return (WireRequest(method: method, path: path, headers: headers, body: body), nonce)
   }
@@ -232,11 +225,11 @@ struct Daemon: Sendable {
     return verifySignature(text, word, daemonPub)
   }
 
-  /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
+  /// Opens the stream, or another line: the daemon's challenge, then this device's signature over it and the cursor.
   func stream(
-    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+    _ path: String = "/stream", epoch: Int, after: Int, speaking range: ProtocolRange = .own
   ) async throws -> any Socket {
-    let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
+    let (request, nonce) = try signed("GET", path, Data(), mutation: false)
     let socket = try await transport.open(request)
     // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
     return try await withTaskCancellationHandler {

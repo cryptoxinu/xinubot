@@ -584,13 +584,13 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,790: tools 3,200 (pins included), harness rules
-840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+**R-072. Prefix budget.** The cap is 8,100 tokens and the parts sum to 7,890: tools 3,200 (pins included), harness rules
+840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500 (400 until CHANGES 1036, with the caps 1,100 lower), connector
 index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
-any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 11,500 tokens.
+any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
 trace, and must reach 70 percent from turn three where the provider reports it; where it does not, the result is
@@ -1111,7 +1111,8 @@ open, never as merged. Cache tables and blobs only they use are left out of a se
 `yes` or `unknown` a provider receives only context of class `public`, on any path: turns, retries, fail-over,
 compaction, summaries, children, the reviewer, embeddings, the wiki, vendor runtimes (R-262). This is about models. What
 a listed search provider or page reader may be sent follows R-023. The owner may sign an entry as `no` when their contract says so. This replaces the special
-rule for Telegram. Telegram: the owner first opens the new bot through a one-use link from their own Telegram, and only
+rule for Telegram. (R-563 lets an entry cover every model of one sign-in at one address, within a signed price; what it says
+of training holds for those too.) Telegram: the owner first opens the new bot through a one-use link from their own Telegram, and only
 a connection of that user counts. After a gap or a change of rights a chat's stored history is withheld until that chat
 delivers again or the owner says "Keep". A deletion seen at the service is a ledger line; one that could not be seen is
 a limit stated on the sheet. Leaving a group is part of what the owner signs at set-up.
@@ -1209,8 +1210,8 @@ not read is listed as not read.
 and at most 3 in week 6. The usage screen names the rule that asked most often this week, with "Change this rule". Slack
 digests say which range they cover and what they left out; nothing claims completeness after a gap.
 
-**R-124. The directory.** It starts with the few services the owner names, each proven by a real sign-in; others are
-added by address. An entry is of the kind OAuth, key or closed, and each kind has its own probe. Before the one
+**R-124. The directory.** It starts with the few services the owner names, each proven by a real sign-in (changed by
+R-587); others are added by address. An entry is of the kind OAuth, key or closed, and each kind has its own probe. Before the one
 signature a pending connection may do only discovery, consent, identity and the list of tools; it is discarded if the
 owner declines. The signature names the exact tools reviewed; every changed or added one is `block`. A missing `iss` is
 refused only when the server advertised it. The weekly probe is a job of `evals.yml` without secrets.
@@ -4017,6 +4018,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
+   So the small question fills two packets each way, and a request that was given up leads to the other relay, when the daemon
+   answers there.
 3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
    after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
@@ -4026,7 +4029,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds, so candidates are dialled side by side with a limit of ours.
 
 **R-356. The relay of our own** is the folder `relay/`: the maker's `iroh-relay`, pinned by version and digest, behind a door
-of ours in one small container. The owner puts it on Railway, where they have a plan; any host for containers will do.
+of ours in one small container. The owner puts it on Railway, where they have a plan. Another platform needs a front that
+sets `x-real-ip` itself, by which the door tells callers apart.
 
 1. **Who may use it.** The hosts are named by public key in the setting `HOST_KEYS`. Each host sends a signed list of its
    devices' link keys over plain HTTPS to `POST /keys`: at each change, when its place in the relay comes back, and every
@@ -4034,7 +4038,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    daemon to be reachable first.
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
-   for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
+   for each key (`http`) a new phone works within a second and a lost one is cut off at the next list (R-585).
 3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
    again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
@@ -4043,7 +4047,8 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
    has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
    one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
-   ended without a byte. **The month's limit is R-363.**
+   ended without a byte. An address from which a listed key or a list came in the last day keeps the pace and the 8 places of
+   one address, and a crowd of strangers takes nothing from it. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -7674,14 +7679,74 @@ Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBa
 Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own_bot.*`; in Swift `PermissionsTests`,
 `StrangeAddressTests`, `MemoryTests`, `NewBotTests`, and `ServerTests` against the real daemon.
 
+**R-571. What a bot writes into a tracker says where it stood, and what stood nowhere stays empty.** L24 rule 11 asks for a
+source at every protected field and leaves open what counts as one.
+
+1. A run in which the owner takes part and nothing from outside has been read has one source without naming it: the owner's
+   message. Its rows are those of the bot, with the evidence `owner`.
+2. A run that names a `source` can name only what a result of this run gave it. A number, an amount or an address that does
+   not stand in that source is left empty and counted.
+3. Once something from outside was read, a protected value without a source counts only when it stands in the owner's own
+   words of this talk. It is then a proposal and not a change.
+4. A run without the owner has the run itself as its source, and a protected field stays empty.
+
+Tests: `evidence.fields`, `origin.taint`, `protected.proposal`.
+
+**R-572. What the owner attaches to an order is theirs, and what they decided is not replaced or removed by a list.** L24
+rules 12 and 42 leave open whose word a list is, and what happens to a row that the owner wrote in.
+
+1. The rows of a file or of pasted lines in the message that asks have the origin `imported`: they fill every field of a new
+   row, and they are not what the owner typed. A later value by hand wins over them.
+2. A value that the owner wrote is replaced only through a proposal, one for the whole list, each value to tick. The same
+   value from the same place is not offered again after a no.
+3. A run that has read something from outside removes no row in which a value of the owner stands. It is refused with
+   `policy_blocked` and the reason `owner_values`, and the bot says so.
+
+Tests: `fill.checks`, `fill.owner_values`, `origin.owner_wins`.
+
+**R-573. A private talk writes into no tracker.** A row outlives the talk and is read by other bots, which is what a private
+talk promises not to do. The tool answers `notYet: private_chat`, as memory does, and the bot offers to write it down in an
+ordinary talk. Reading is allowed.
+
+Tests: `private.tracker`.
+
+**R-574. A skill is found by its meaning too, and its words are enough when the model sleeps.** Fills the port `similar`
+that entry 380 left open. The rule for words stays as it is and is what counts whenever the other cannot answer.
+
+1. **The model is the one of memory.** There is no second one and no request to anybody. The question's vector is made once
+   and serves recall and the skills. It stays on the Mac, like all vectors.
+2. **Nothing of a skill is made at a question.** What the skills say is made when one is saved or switched on, and when the
+   model wakes. A message waits at most 50 ms. The model that is missing, asleep, late or failing leaves the words alone, and
+   says so only where memory already does. The vectors are held in memory: no table, no migration.
+3. **What is hard is to tell whether any skill is meant,** and less which one: in our own sets the right one is mostly the
+   nearest. All is seen from the middle of everyday talk (`skills/everyday.ts`), so that what all sentences have in common
+   counts for nothing. Four signals are weighed together: how near the skill is, half as a whole and half by its nearest
+   sentence; how far it leads the second; how near the message is to everyday talk; and whether it asks how something is.
+   The words count when the skills are put in order. The weights are fitted to the model that ships, and so that a hint is
+   rather missing than wrong (entry 938). Another model needs a new fit, measured with `evals/live/skills/meaning.ts`.
+4. **What a skill is not for** wins when it is clearly nearer than what it is for, or when the words say so.
+5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
+   are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.
+   Being found gives no right: it is a hint for the model, and loading, vouching and approvals are as they were.
+
+6. **The hint is a pointer, and the index is what the model finds a skill by** (entry 1036). Every skill that is on has its
+   line in the index as long as about 60 fit, and lines are shortened before one is left out. Of those that have none, the
+   three nearest to a message stand beside it with theirs. The index itself never depends on a message: it would leave the
+   cache, and a conversation keeps the one that it began with.
+
+Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
+`evals/test/skills/meaning.test.ts`.
+
 **R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
 or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
 
 1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
-   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   spoke on a device of their own. The last three messages of that chat since its last reset count, and answers to the
+   bot's question.
    What was pasted, quoted, forwarded or sent by somebody else's device never counts.
 2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
-   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left
+   that has this very kind: a second one with a calendar says nothing about "my mail".
 3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
 4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
    the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
@@ -7707,17 +7772,19 @@ Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sen
 1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
    reading of the ledger hides the thing again.
 2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
-   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+   line itself names. A line of a journal or a correction that names none is of the only space that the bot has, and of
+   none when it has two; no bot reads it then. The owner's own two files hold for every space.
 3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
-   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+   hold something else too, and so is each message of that space that says them; the undo brings all of it back. The words
+   stay in the thread, where the owner reads them.
 4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
    in a block.
 5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
-   the new pair on a new card.
+   the new pair on a new card. The same holds when they choose another place for it. The card says it in words.
 6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
 
 Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
-`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, `proposal.place`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
@@ -7730,10 +7797,6 @@ it alone allows anything.
 3. "This was not me" always stops what the device began.
 
 Tests: `policy.device_gone`, `device_work.*`, `removal.app`.
-
-**R-579. Setting up a runtime or a plan has a use of its own, `setup`.** The routes that install a runtime, and those that
-begin or end the sign-in of a plan, are for the owner's phone, the Mac app and the command line. A node, a device that is
-shared or belongs to a friend, and anything that a bot can start are refused.
 
 **R-580. A file that something starts by itself asks every time, with full access or without.** The audit of L42b saw
 that a permission for a folder let a bot write a git hook or a `.command` there, and nobody was asked.
@@ -7775,11 +7838,114 @@ same watch with a tool asks.
 outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
 record, however many of them share the same bytes.
 
+**R-585. A removed device hears of it over the relay that is chosen, and can do nothing else there.** Under "Our relay only"
+nothing goes over the free relay, not even this word.
+
+1. **Our relay goes on admitting the key** of a removed device, for one purpose: to hear that it was removed. The host says it,
+   signed and encrypted, and closes. The key goes a day after the word was said, since it may have been lost on its way, and 30
+   days after the removal at the latest.
+2. **It is bounded at the relay,** not only at the host: 64,000 bytes a day in both directions together, 10 seconds for each
+   connection, and the places and the pace of a stranger. Beyond that it is refused until the next day by UTC.
+3. **From the moment of the removal.** With the list that says so, a connection that is open gets these bounds, and one whose key
+   is on no list any more is ended.
+4. **A relay that is no longer used** gets a last list that lets nobody in, tried once a minute, ten times.
+5. When the word was said is held in the memory of `xinu-link`. After a restart it counts as not said, and the 30 days hold.
+
+Tests: `relay/test/door/`, `relay.removed`, `relay.left`, `link.revoked`.
+
+**R-587. The list of services ships filled, and says of each one whether somebody has tried it.** It changes R-124, by which
+an entry came only after a real sign-in. The desk chooses well-known services, and each address, issuer and way of signing in
+is looked at from outside. One that nobody of ours has signed in to is marked "Not tried by us yet" and takes two signatures,
+for its address and then for its tools. The first sign-in of the owner that works, with its tools signed, counts as the proof
+for this service on this Mac from then on: another account there takes one signature, and "Always" is not taken along.
+
 **R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
 daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no
 rescue when its workspace is cleaned, and no notice comes each time that a file was saved which a bot had looked at. A folder
 or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
 `access.rescue_newer`.
+
+**R-590. Weather, places and opening hours come from two public services that ask for no account.** The terms were read on
+25 December 2026.
+
+1. **The weather: Open-Meteo.** Free without a key for use that is not commercial, up to 10,000 requests a day, data under
+   CC BY 4.0 with a link. One request gives the hours, the days, the rain and the time zone of the place, and the same maker
+   finds towns by name. Weighed and not taken: **MET Norway**, as free, but it asks each program for an address of
+   whoever runs it, and has neither time zones nor a search for towns; and the **US National Weather Service**, for one
+   country only. Whoever makes a commercial product of this program needs a plan of Open-Meteo or another row.
+2. **Places: the public Nominatim of OpenStreetMap.** It knows names, kinds, addresses and opening hours. Its rules are
+   kept in code: at most one request in 1.1 seconds from this Mac, every answer kept (fresh for a day, at most a week), no
+   suggestions while somebody types, no areas read in rows, the program named by its name alone, the source named on each
+   card. Weighed and not taken: the public **Overpass** server, whose operators ask programs not to build on it, and
+   **Photon**, which gives no opening hours. The policy (https://operations.osmfoundation.org/policies/nominatim/) wants
+   programs able to leave the service: each is one row of `origins.json` behind one reader, and an update changes it.
+3. **One tap each, and a switch.** The first question asks the owner, on one card together with the place when that is
+   missing too. The yes is a row under Connections, `Weather` or `Places`, that can be paused and removed. A yes from the
+   command line does not count, and a run that nobody attends does not ask. Under the signed choice of full access the row
+   is turned on without a question. This takes the place of the policy item `weather.source`. Such a row holds no account of
+   the owner, so the guard of the backup lets it pass and the setup does not count it.
+4. **What leaves.** For the weather a town, a postcode or a place rounded to a tenth of a degree, never a street. For
+   places what is looked for, and near what; the area around it has its middle rounded to a hundredth of a degree. A
+   text with a secret, an e-mail address or a telephone number is refused. Nothing of a space set to "This Mac only" leaves.
+5. **Worked out in code, and never guessed.** Whether it will be wet, and whether a place is open, is decided by code. Hours
+   are read by a strict part of the grammar; what is not understood as a whole is shown as it is written. They count by the
+   clock of the place, from its country and state; where two clocks are possible only what is true by both is said. On
+   25 December and 1 January nothing is called open unless its hours name holidays. Hours that are missing are
+   read on the place's own page with `web_fetch`, or said to be unknown. No package for time zones by map was added: the one
+   that fits is under CC0-1.0, which is not on the list of licences.
+6. **Honest about age.** A forecast is fresh for 30 minutes. When the service is silent the last one counts for 6 hours, and
+   the answer says how old it is.
+7. **Units** follow the owner's word, which is kept with the switch, else the time zone of the phone.
+
+Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
+`lookups.live_set`.
+
+**R-592. A row of money holds what the owner said, and nothing that a bot worked out.** R-507 has a model's row pass only when
+its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
+
+1. **The words that count** are those that the owner typed or spoke in the messages that the run answers, and for a row
+   that code reads out of a sentence, those of the message that it stands in. A run that answers nobody writes nothing here
+   (`policy_blocked`, `not_said`), and neither does a system (`reads_only`).
+2. **What has to stand there:** every quantity and amount, the name of the account and of the instrument, and the remark. A
+   number said as "12.4k", "three thousand" or "2 Mio" is that number. What a write leaves as it was is not looked at
+   again.
+3. **The currency** has to be named, by its code, its sign or its name. When the owner names none, it is the one in which all
+   their figures of this space are; with none or several there, the bot asks (`which_currency`).
+4. **What the owner need not say, code completes.** `source` is always code's. The day is today in the owner's zone, and none to
+   come. A part of a name that was left out comes from the one row that fits the rest; when several fit, the bot asks
+   (`which_row`). A row that had only a part of its name gets the rest and does not become two.
+5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
+   neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
+6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
+   it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
+7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
+   reads it.
+8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.
+
+*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `daemon.money_views`.
+
+**R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
+
+1. **Only a file that the owner gave,** with a message, pasted, or in a folder that they opened, and only in a run that
+   answers them. One that a mail or a page brought is refused, whoever asks.
+2. **Nine checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
+   there twice, a file without rows, and the date. The first that fails is named, and nothing at all is written.
+3. **A total that the file states is worked out again,** for each currency, and an opening balance with the sum of what moved has
+   to give the closing one. The value of holdings may differ by half of the smallest unit for each line, which is what
+   rounding gives; nothing else may differ. A file whose total cannot be worked out, because it holds no value or several
+   currencies with one sum, is written, and the line says that the total was not checked.
+4. **The file says how its numbers are written.** A cell such as `1.200` is settled by the other cells of the file, and
+   refused when they do not settle it. A date with dots has the day first. One with slashes that can be read in two ways is
+   refused.
+5. **What the file does not say, the owner does:** the account, the day and the currency go in as `every`, and only when they
+   stand in the owner's words. What the file says goes before it.
+6. **A bank's own number of a payment is its mark** when each line has one and all differ. Otherwise the mark is made of the
+   line, with a count for lines that are alike, so that two coffees on one day are two and the same file again is none.
+7. **The closing balance goes into the accounts** when the file gives its day. It is part of the same change, and one Undo
+   takes all of it back.
+8. **What is left out is counted** and said: lines of cash among holdings, which have no quantity.
+
+*Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
 ## 32. Keeping it growing
 
@@ -7927,3 +8093,285 @@ work. Health and `docs/operations` say so.
    three that such a network can open to everybody.
 
 Tests: `watch.*`, `alarm.*`, `open.*` (L08).
+
+## 34. Which model answers: the picker and "Automatic"
+
+The product lets its owner switch between the models of a company, small to strong, with a plan or a key, and add the
+open models behind another key. Bots may move within that by themselves, and the presets work without a decision of
+anybody's. R-148 gave one resolver, five places for a choice and the bounds between sign-ins. It left out how a run gets a
+small or a strong model without anybody choosing, and there was no screen.
+
+**R-563. "Automatic" chooses by the task, in code, and only inside the owner's bounds.** It adds a third mode to a
+choice of R-148, beside `fixed` and `balanced`. Everything R-148, R-114 and R-117 say stays in force around it: the
+signed entry of a space, the spending limits, the hops between sign-ins.
+
+1. **What it is.** A choice `{ mode: "automatic", refs: [] }` can stand at each place where a choice can stand. It is
+   the **preset**: a space whose signed entries give no model a role is on Automatic. An entry that names the roles
+   `primary`, `writing` or `background`, as before, stays what it was.
+2. **Four strengths.** Each model has one: `small`, `middle`, `strong`, `top`. Where the vendor has families, they stand
+   in the dated list `daemon/data/vendor-models.json` as a word of the name, a strength and a few words on what it is
+   good for; so a new version of a known family has its place on the day its catalogue lists it. No id and no family is
+   named in code. Of a provider without families (Ambient) the models are ranked by the price that its catalogue
+   states: the cheapest third is small, the dearest third strong, the rest middle; of two, the cheaper is small and the
+   dearer both others. A model that costs more than 30 dollars for a million tokens of output is `top`, whatever its
+   name. A model whose family is not known and that has no price counts as dear, never as small: Automatic does not take
+   it until the list or a price says what it is. Where two words of families fit one name, the dearer one counts.
+3. **What decides, in this order.** The first that applies wins.
+
+   | | Fact | Strength | Said as |
+   |---|---|---|---|
+   | a | The owner names a model for this message ("use Opus for this") | that model, bounds or not | you asked for it |
+   | b | The run is a part of the work that a bot handed on | what the bot asked for, by point 6 | it is a part of the work |
+   | c | Work in the background; an automation | small; middle | |
+   | d | Writing to other people | strong | it writes in your name |
+   | e | The owner asks for care or speed: "think hard", "take your time"; "quick question" | strong, or `top` where the owner has allowed Automatic one; small | you asked for care; for a quick answer |
+   | f | A greeting, a thank-you, a sum, a time, one word to translate | small | it is a quick question |
+   | g | Three or more things asked for in a list, or a word for hard work: compare, plan, analyse, debug, review | strong | this is hard work |
+   | h | A short message (at most 120 characters) within 30 minutes of an answer to hard work | strong | it goes on with hard work |
+   | i | Anything else | middle | it is an ordinary question |
+
+   Only the owner's own typed or spoken words count, and of those the first and the last 300 characters outside quotes
+   and code: a long pasted text lifts nothing by its length or its words. The words are English; a message in another
+   language is told apart by its form (c, g with a list, h) and is else ordinary. No model is ever asked which model to
+   ask.
+4. **What bounds it.** (1) The policy of the space, as always. (2) The owner's list of what Automatic may take, by
+   family; `top` is off until the owner turns it on, all else is on. (3) **"Careful from":** once the spending of the
+   day has reached this amount, Automatic takes only small models and plans. Preset: 60 percent of the limit of the day
+   that the owner signed, so that a day of hard questions does not leave the bot without an answer in the evening. The
+   line under the answer then says that it is because of money, also when that led to another company, and under hard
+   work it carries one button, "Use the strong model today anyway": it lifts "careful from" until the day ends, and
+   nothing else. The signed limits of the day, the month and the run stay above it. (4) A request that would take more
+   than a third of what the run or the day has left goes one strength down. A strength that nobody in the bounds has
+   becomes the next lower one, and only when there is none the next higher one. What a part of the work may have at most
+   (point 6) holds for its whole chain, stand-ins too, as long as anything within it can answer.
+5. **Which vendor.** One that the owner puts first; else a plan that has room, as its use costs nothing more; else the
+   provider whose entry was signed first. All strengths of a talk come from there as long as it has a model that
+   answers. When a model of a talk has answered within 5 minutes and going down to a smaller one would cost more than
+   staying, as the new one has to read the whole talk afresh, it stays.
+6. **A bot's own wish.** `spawn_task` can ask for a part of the work to be done by a small, a middle or a strong model
+   (`tier`: `background`, `primary`, `strong`). It is a wish: it holds inside the bounds of point 4, never reaches `top`
+   by itself, and never more than the run that hands it on may have: at most that run's strength when it is no talk of
+   the owner's own, and in a talk with text from outside `strong` is not asked for at all (it counts as `primary`).
+   Where the owner has chosen one model it changes nothing but `background`. A bot cannot change a
+   choice, the list or an amount; it can put up the card of L40, rule 9.
+7. **Text from outside moves nothing.** When a talk holds text from outside (its label `untrusted`, a file in the
+   message included): its vendor stays the one that answered last, unless that one cannot answer now by its own state (a
+   limit, an outage, a lost sign-in, seen before the run begins); the chain of the run holds only models of the same
+   vendor that cost no more than the first; a handed-on part gets at most the strength and the price of the run that
+   hands it on. The strength is still read from the owner's own words (point 3), which no page can write. When nobody of
+   that shorter chain answers, the run ends with a plain sentence and the next message is decided anew.
+8. **What the owner sees.** Under an answer that Automatic gave, one quiet line made by code: "Opus 5.6, because this is
+   hard work". When another one had to answer, the same line says why and until when. It is stored with the message
+   (`messages.answered_by`, metadata); of several messages of one run the last one shows it. No card and no notice is made for it. A fixed choice has no such line; its name
+   stands in the head of the talk.
+9. **"Use Opus for this" always wins** over Automatic, its list and "careful from", and over any choice at a wider place.
+   It holds for that message. Said alone it holds for the talk. A family alone means its newest that
+   may be used, and a version that is said means that version. It does not win over the policy of the space or a signed limit; then the line says so.
+10. **Writing to other people** gets the best model inside the bounds, and nobody stands in for it: rule 4 of L40 holds,
+    with its card.
+
+**The doors.** A sign-in is added, seen and taken away on one page, from the apps. A key at a vendor's own address needs
+the key alone; Ambient's address is known (`daemon/data/vendor-models.json`) and can be changed; any other compatible
+endpoint needs its address. A key goes by `POST /secrets/{name}`, never through a model or a talk. A plan is opened by its
+vendor's own program: each program registers one `PlanDoor` (state, begin, stop, sign out, models), and the page draws
+what it says, so the Claude plan (L39) and the OpenAI plan (L32) need no page of their own. A plan answers only a message
+that the owner has just written: for a timer, a routine, a watcher or a part handed on Automatic takes another way that is
+allowed, and the line says so. Before anything private goes to a plan the owner confirms once, with the signature on the
+entry of the space, that training on content is switched off there. Taking a sign-in away stops its
+use at once and deletes its key; what it cost stays counted.
+
+`POST /models/doors/{id}` is the one way in which a sign-in is made, a plan's as well, and `DELETE /models/sign-ins/{id}`
+the one way in which it goes; L39 and L32 build none. A plan that was begun and at which nobody has signed in is gone on
+with, so a repeat, a second tap or a crash in the middle makes one account. The daemon writes its settings, and a request
+that brings a key or an address is refused. Each plan has a slug of its own, so what the owner signs of one account ("paid
+extra use is off", with the account and the time of that word) is never overwritten by another, and a later signature for
+something else carries the old time along. A plan is used only when it is signed and its program says that somebody is
+signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
+tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
+restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
+that the vendor refuses to a plan stays in the picker as "Not in your plan", and nothing takes it: because its program
+lists it so (`PlanModel.notInPlan`), or because a request ended with "no such model". The second is kept for that
+sign-in (`meta`) for a day, as a plan can grow, or until somebody signs in anew.
+
+**"Every model of this sign-in".** A sign-in is of use with all its models, and one Face ID for each new one is too much. So a
+signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
+its address, or the program of its plan) and the dearest output that it covers (`outputUpTo`, 30 dollars for a million
+tokens). It is the preset of a sign-in that is added from the apps, and the sheet says it in one sentence with the vendor
+and the money: "Personal may use every model of OpenAI through this sign-in, also those that come later, within your limit
+of 5 dollars a day." The owner can choose single models instead. The reason that it is enough: a new model of the same
+sign-in sends the words to the same vendor on the same terms, so only what it costs changes, and the signed limits hold
+that.
+
+This changes what an entry of R-114 can say, and nothing about `trains`, the classes of data, the spaces or the sign-ins:
+a model that `everyModel` covers is one that the entry names, and every other condition is asked as before. **An entry
+without the field means what it meant: the models that it names and no others.** Never covered, so always a yes of its own
+(the model named in `models`):
+
+- another vendor, or the same sign-in at another address than `at`;
+- a model of the class `top`: by its family, or because it costs more than `outputUpTo`. Automatic takes such a one only
+  when the entry names it with `"automatic": true`, which is the owner's switch "Fable for Automatic" and has its own
+  signature. A later version needs one too: until then it has a row of its own, off, beside the one that is signed;
+- a model that is paid by use and whose price is not known;
+- in a context that is not public, a model whose conditions differ from those of its vendor: one marked so in the dated
+  list, or a variant with a `:` in its id, which gateways use for free or relayed versions.
+
+**A catalogue is text from outside and can never widen this.** What counts is read at each request from the id, our own
+dated list and the highest price that was ever seen, never from a display name or a description:
+
+- an id is compared without its case, its marks and look-alike characters; one with characters that no id needs is not
+  covered;
+- a model that has once been `top` or above `outputUpTo` at this vendor stays outside, also when its catalogue later states
+  a lower price (`prices` keeps every row). Only our own list or the owner's own price takes it back in;
+- a model that becomes dearer than `outputUpTo` drops out at that moment and is shown with its reason;
+- the family decides before the price: a catalogue that states 1 dollar for a model of a `top` family changes nothing.
+
+**A new model** that is covered can be used on the day it appears. One that is not covered stands in the picker with its
+reason and one button, which puts down the change of the entry for one signature.
+
+*Not taken.* A small model that sorts the messages: it costs a request and 1 to 2 seconds for each message, and what it
+reads can be written by others. A score learned from thumbs: there are no figures yet. Letting a run change to a stronger
+model in the middle: whatever the tools bring in could then cause it; a part handed on by `spawn_task` does the same
+inside point 7.
+
+*Tests:* `automatic.table` (every row of point 3 and 4 with its reason, and the pairs of facts that meet),
+`automatic.outside` (random talks with outside text: never dearer, never another vendor), `automatic.owner_words` (a page,
+a mail and a pasted text that say "use the best model"), `automatic.whole` (the whole daemon: preset, line, "use X for
+this", handed-on part, careful, stand-in), `every_model.*` (a renamed, re-priced and re-classed model, another address, no
+price, a private space, an entry of before), `picker.*`, `doors.*`, `migration.automatic`.
+
+**R-579. The owner sets up a plan from the phone, the Mac or the command line, and nobody else does.** The pinned program
+of a plan has to be fetched, and somebody has to sign in at it. Both needed a Terminal on the Mac.
+
+1. **A use of its own for these routes: `setup`.** It covers the routes that put the program of a plan in place and those
+   that begin or end a sign-in there: `POST /runtime/install/{runtime}`, `POST /models/doors/{id}` and
+   `POST /models/sign-ins/{id}`. The owner's phone, the Mac app and the owner's command line have it. A node, a device of
+   somebody else and anything that a bot can start never have it, and a device that is in question is refused.
+2. **What it can do is narrow.** An install takes only bytes whose digest stands in the source. A sign-in makes a folder,
+   hands on the page of the vendor and passes on the code that this page showed. No answer holds a token, the code is kept
+   nowhere, and a page that is not one of the vendor is not handed on. A command line opens only the way to a plan: a key
+   and an address are for the apps, and so is taking a sign-in away.
+3. **One way.** The doors of R-563 are the only way to sign in; the route `POST /runtime/login/{account}` is gone. The
+   picker offers "Set up Claude" and "Set up ChatGPT". One tap makes the sign-in, fetches the program when it is missing,
+   and opens the page. Then comes the question who may use it. `xinu runtime status`, `install`, `login` and `logout` do
+   the same at the command line.
+4. **The program is asked first who is signed in.** Somebody who is in already sees no page. Only a sign-in with a plan
+   counts, not one that pays by use. When another account signs in, the word on paid extra use counts no longer and has to
+   be signed again.
+5. **An update that pins another version fetches it by itself** as long as somebody is signed in at this plan. Without
+   that nothing is ever fetched unasked, also not for an account that has signed out.
+6. **Signing out goes through the program,** which keeps the login where the system wants it, and only then the folder
+   goes. From the sign-out on nothing uses the login, whatever the vendor answers. When the vendor could not be told, what
+   is needed for that stays and it is tried again, for a day at most; then all of it goes, and the owner is told in one
+   line at which page of the vendor they can end it.
+
+*Tests:* `permissions` (every route and kind of device), `runtime.setup` (the phone against the whole daemon with a pretended
+registry: status, install, sign-in, each to its end), `runtime.stranger` (a device in question is refused), `cli.runtime`
+(the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
+end of the time, another account).
+
+**R-599. What a view reads from a source, and what a query can say.** Completes R-411.
+
+1. **A closed list, and one more name: `file`.** Its rows are those of one table of a file that the bot can open with the
+   tool `sheet`: a file of this conversation, one that the bot has saved, or one in a folder that is open to this space.
+   Today `tracker`, `reminders` and `file` answer. A name of the list that no lane has built yet stands as "not yet".
+2. **A query is data that one schema allows.** A field that is not in the schema is refused before anything is read. It
+   can choose rows (`where`, `since`), make one row for each day, week or month with the sums of fields (`by`, `sum`),
+   order and end them (`sort`, `limit`) and say which field stands where (`fields`, `as`). It names no space, no bot, no
+   address, and no SQL.
+3. **The walls are those of the lane that owns the rows.** The bot, the space and the conversation come from the call and
+   never from the query. A source names the tool that reads the same rows, and a run that may not use that tool cannot read
+   them through a view. A private tracker is to a bot that may not see it as one that nobody has made.
+4. **A block with a source has the rows of the source,** all of them and in their order. A row that the bot sends beside it
+   lends only what the source does not hold, such as why it stands out. An empty cell stays empty: a sum counts it as not
+   known, and amounts in two currencies are never added up.
+5. **What was read marks the view.** The labels of the rows go into the view, its card, its conversation and the answer of
+   the tool, also when the view was sent back.
+6. **When rows are not to be had,** the bot is told why, once. The second time the view goes out without that part, or with
+   the rows that the bot itself has sent. A change of another part leaves what was drawn as it was.
+7. **No tap changes a row yet.** Until the route `record` is there (R-413), an action that would write into a source says
+   "not yet".
+
+*Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
+the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
+
+**R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
+credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
+environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
+
+1. **A service that has no call that writes.** There is nothing to refuse, and often no test environment. In its place
+   stand the whole published list of its calls, checked by us, and a first report that the owner reads before a row is
+   written. A call that is new in that list closes the connection until it was looked at.
+2. **Reading limited by the plan and not by the key.** This counts for rule 1 of L43 while all of these hold: the plan
+   holds no product that moves money, a transfer was tried on the test environment and was refused, and our own list of
+   calls holds only calls that read. Any change of the plan or of its products closes the connection until it is checked
+   again. The page of the connection says so to the owner in one plain sentence.
+
+Both only where the bank or the broker takes its password on its own page. A connection that is closed deletes no row:
+what was read stays with its day, and files and the owner's words go on (R-507).
+
+*Tests:* `views.no_write_call` (a new call in the list closes; no row before the owner read the first report),
+`views.plan_limited` (a product that moves money, a changed plan and a missing refusal each close; the sentence is on the
+page), `views.own_page` (a page that is not the bank's own is refused).
+
+## 35. After the audits of what is built
+
+**R-531. A login made by naming a site serves what the owner began.** With R-498 a site is connected when he names it,
+and he signs in there once. The audit of L17 showed that from then on every run of that bot acted there as him, also
+one that a mail or a timer began, and that a task given on by the bot, or a sentence such as "never go there again",
+connected a site as well. Settled:
+
+1. The bot he has named a site to may use the login he made there until he signs a list (`browser.account.<id>`), in
+   runs whose root is his own message and in no automation. A signed list always wins, also one whose signature no
+   longer holds.
+2. A bot that was only given a task by that bot may not. Naming counts in the talk where he named it, and nowhere
+   above or below it. A login of the vault proves a site only for the bot he talks to.
+3. An automation of a bot he named the site to asks once: a card "Use your login at <site> also in runs that begin by
+   themselves" that leads to the signed list. His "no" stands until he changes the list in Settings. A run of the
+   program, or of a mail, never asks and never gets in.
+4. Two questions, two answers. **Connecting:** a sentence that forbids a site connects nothing, in any talk of the
+   space, and here a doubt counts as "no": then the bot asks him. **Ending:** a login made by naming ends only at a
+   plain "no" to the site itself ("don't use X", "stay away from X", "skip X", "X: no", "log out of X"). On a doubt it
+   stays: "find me a non-stop flight on X" ends nothing. When one ends, he is told in one line in the talk where he
+   said it, with the way back. Code reads both by a reviewed list in English, German, French and Spanish. A list that
+   he signed is his to change, so no sentence ends that.
+5. "His own message" is the message that began the root run. A tap on a view is stored under his name and is not his
+   word (R-414), and a talk in which a command line, or a device in question (R-541), had a word is not his alone (R-264): neither gets the login of a
+   site that he only named. A bot on a list that he signed keeps it.
+
+Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).
+
+**R-540. The owner's own message is the yes for looking things up.** "Compare flights on these three sites" asked again at
+each field and each press once something private stood in the context. Told is told (R-547): an act that only looks
+something up on a site goes without a card when the owner's yes for the task is there. Settled:
+
+1. **What a lookup is.** It searches, sorts, filters, turns a page, makes a choice in a search, applies a code to a
+   price, or takes one of what was found to look at it. Code decides that from the form, the fields it sends and reviewed
+   lists of words in English, German, French and Spanish, never from what a page says of itself. A form that asks who
+   somebody is, a card field, words that bind or cost something, a part of the page that cannot be read: then it is no
+   lookup, and it is judged as before. **A lookup is only what is known as one.** A control that the lists of what changes
+   something name is none, whatever stands behind the word ("Delete details", "Reset all settings"). Where the owner is
+   signed in, a choice in a menu, a list or a dialog has to belong to a search, to a field for a place or to a panel of
+   filters, and "Continue" to a form that searches; any other asks. "Confirm", "OK", "Done" and "Continue" in a dialog mean
+   what the dialog says: a calendar or a count of travellers, known by every word of it, goes on, and a dialog that code
+   cannot place asks. A needless question costs the owner a tap; a wrong yes may cost them an account.
+2. **Whose yes.** One of three: the owner named the site, by its address or by its name as a place to look, in a message
+   of this task, and that is their last word on it ("skip Kayak" is a no, and a town after "in", "from" or "to" names no
+   site); they are signed in there and began the task themselves; or they gave
+   a grant. A doubt, a tap on a view, an automation without a grant and a talk in which a command line, or a device that
+   the owner has not called theirs, had a word are no yes, for a press as for typing (R-531, points 4 and 5; R-541).
+   Nor is a word in what a device began that was removed since (R-578), and work of a mandate looks things up only where
+   its sheet says so.
+3. **A site that nobody named asks once** for the task, not for each act: "Let Primary search on <site>?", with "For the
+   rest of this task", "Always on this site", "Never" and "No". It covers lookups on that site and nothing else. After a
+   "No" the bot goes on with another source and says that this one is left out.
+4. **What may be typed.** Words the owner used in this task beside everyday words, days, numbers and codes of places;
+   what is remembered, not sensitive, open to this bot and says nothing of who the owner is or how they are reached; and what
+   stood in a public result of this task. At most 512 characters for one site in one task. Any other text is judged as
+   before, so a page that asks for an address gets none without a card.
+5. **What stays a question or the owner's own:** booking, buying, paying, sending, signing in, contact and payment fields,
+   settings, and every site that controls Xinu Bot or this Mac.
+6. **A search without an answer** is no unclear effect: nothing hangs on it, so the bot looks at the page and goes on. Any
+   other press without an answer is unclear, and is never told as done or made again.
+
+Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
+`act.unclear`, `site.session` (L17).

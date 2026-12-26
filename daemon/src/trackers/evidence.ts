@@ -1,0 +1,186 @@
+import type { Json, Labels, Origin } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { compare, parse } from '../documents/decimal.ts';
+import { numberText } from '../documents/numbers.ts';
+import type { Reader } from '../engine/rows.ts';
+import type { BlobStore } from '../store/index.ts';
+import { isPictureFile } from '../tools/files/kinds.ts';
+import type { StoredCall } from '../tools/stored.ts';
+import { askedBy } from './said.ts';
+import { refuse } from './schema.ts';
+import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
+import { digitsOf, folded } from './values.ts';
+
+/** Which tool gave it says what kind of place it was. What nobody named is a text. */
+const KINDS: readonly [RegExp, Evidence['kind']][] = [
+  [/^mail$/, 'mail'],
+  [/^calendar$/, 'event'],
+  [/^slack$/, 'slack'],
+  [/^(?:web_search|web_fetch|browser)$/, 'web'],
+  [/^(?:files|sheet|doc)$/, 'file'],
+  [/^look$/, 'picture'],
+  [/^(?:mcp:|contacts$|reminders$|notes$)/, 'connection'],
+];
+/** What a bot wrote itself, or has read out of a tracker, is no place that a value is from. */
+const NO_SOURCE = new Set(['tracker', 'tool_search', 'send_card', 'draft_message', 'files_write', 'skill']);
+
+interface Source {
+  kind: Evidence['kind'];
+  text: string;
+  at: number;
+}
+/** The result of this run in which a reference stands, the newest first. */
+function resultWith(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string, ref: string): Source | null {
+  const steps = r
+    .prepare(
+      `SELECT tool, result_blob, ended_at FROM steps
+       WHERE run_id = ? AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY n DESC`,
+    )
+    .all([runId]);
+  for (const s of steps) {
+    const bytes = blobs.readNow(String(s['result_blob']));
+    if (bytes === null) continue;
+    const { call, result } = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
+    // `tool_call` calls others by their names, and those stand in what was stored.
+    const tool = call.name === '' ? String(s['tool']) : call.name;
+    if (result === undefined || result.isError || NO_SOURCE.has(tool)) continue;
+    const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+    if (!text.includes(ref)) continue;
+    return {
+      ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
+      at: Number(s['ended_at'] ?? 0),
+    };
+  }
+  return null;
+}
+
+/** The message in which the owner gave this picture to the run, or null. */
+export const givenIn = (r: Reader, runId: string, blob: string): string | null =>
+  askedBy(r, runId).findLast(
+    (m) =>
+      m.isTheirs &&
+      m.blocks.some((b) => b.type === 'attachment' && b.blob === blob && isPictureFile(b.name, b.mediaType)),
+  )?.id ?? null;
+
+/** Whether a text says this value. Only what can be compared is: a day has too many forms to say that it does not. */
+function says(text: string, f: FieldDef, v: Json): boolean {
+  switch (f.type) {
+    case 'number':
+      return numbersIn(text).some((n) => sameNumber(n, textOf(v)));
+    case 'money': {
+      const { minor, currency } = v as { minor: number; currency: string };
+      const digits = parse(String(minor));
+      if (digits === null) return false;
+      const whole = numbersIn(text);
+      const places = digitsOf(currency);
+      return whole.some((n) => {
+        const x = parse(n);
+        return x !== null && compare({ c: x.c * 10n ** BigInt(places), e: x.e }, digits) === 0;
+      });
+    }
+    case 'url':
+      return text.includes(textOf(v)) || text.includes(textOf(v).replace(/\/$/, ''));
+    case 'text':
+    case 'select':
+    case 'date':
+    case 'datetime':
+    case 'person':
+      return true;
+  }
+}
+const sameNumber = (a: string, b: string): boolean => {
+  const [x, y] = [parse(a), parse(b)];
+  return x !== null && y !== null && compare(x, y) === 0;
+};
+/** Every number in a text, in each way that it can be read. */
+export const numbersIn = (text: string): string[] =>
+  [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) => {
+    const all = [m, ...m.split(/\s+/)];
+    return all.flatMap((x) => {
+      const n = numberText(x.trim());
+      return [n?.point, n?.comma].flatMap((d) => (d == null ? [] : [d]));
+    });
+  });
+
+/** Where the values of one write are from, and whose word they are. */
+export interface Found {
+  origin: Origin;
+  evidence: Evidence[];
+  /** Values that the named place does not hold. They are not written. */
+  unsaid: string[];
+}
+
+/**
+ * The evidence of what a bot writes (rule 10). With `source` it is the result of this run in which that reference stands,
+ * or a picture that the owner gave with what the run answers. `photo`: all that was read in that one, else null.
+ * Without one it is the message of the owner that the run answers. In a talk that has read something from outside nobody
+ * can tell whose value it is, so a protected one then needs a source, or to stand in the words of the owner.
+ */
+export function evidenceFor(
+  r: Reader,
+  blobs: Pick<BlobStore, 'readNow'>,
+  w: {
+    collection: Collection;
+    values: Values;
+    source: string | undefined;
+    photo?: string | null;
+    runId: string;
+    labels: Labels;
+    now: number;
+  },
+): Found {
+  const { collection, values, source, photo = null, runId, labels, now } = w;
+  const origin: Origin = labels.untrusted ? 'untrusted' : 'agent';
+  const fields = Object.entries(values).flatMap(([name, v]) => {
+    const f = collection.schema.fields.find((x) => x.name === name);
+    return f === undefined || isEmpty(v) ? [] : [{ f, v }];
+  });
+  const protectedOnes = (of: Evidence, holds: (f: FieldDef, v: Json) => boolean): Evidence[] =>
+    Object.entries(values).flatMap(([name, v]) => {
+      const f = collection.schema.fields.find((x) => x.name === name);
+      if (f === undefined || !collection.schema.protected.includes(name)) return [];
+      return isEmpty(v) || holds(f, v) ? [{ ...of, field: name }] : [];
+    });
+  if (source !== undefined) {
+    const message = photo === null ? null : givenIn(r, runId, source);
+    const found: Source | null =
+      message !== null && photo !== null
+        ? { kind: 'picture', text: photo, at: now }
+        : resultWith(r, blobs, runId, source);
+    if (found === null)
+      return refuse('source', 'is a reference that a result of this run gave, such as the id of a mail');
+    const of: Evidence = {
+      ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
+      observedAt: found.at === 0 ? now : found.at,
+    };
+    const unsaid = fields.flatMap(({ f, v }) => (says(found.text, f, v) ? [] : [f.name]));
+    // What was read in a picture goes with the message that brought it.
+    const brought: Evidence[] =
+      message === null ? [] : [{ kind: 'owner', ref: message, digest: '', observedAt: now }];
+    return {
+      // What a model or this Mac has read in a picture is nobody's word, so a protected value waits for the owner.
+      origin: message === null ? origin : 'untrusted',
+      evidence: [of, ...brought, ...protectedOnes(of, () => true)],
+      unsaid,
+    };
+  }
+  const asked = askedBy(r, runId).filter((m) => m.isTheirs);
+  const last = asked.at(-1);
+  if (last === undefined) {
+    const of: Evidence = { kind: 'text', ref: runId, digest: '', observedAt: now };
+    return { origin, evidence: [of], unsaid: [] };
+  }
+  const words = asked.map((m) => m.words).join('\n');
+  const of: Evidence = { kind: 'owner', ref: last.id, digest: sha256Hex(last.words), observedAt: now };
+  const isTheirWord = (f: FieldDef, v: Json): boolean =>
+    f.type === 'text' || f.type === 'select'
+      ? folded(words).includes(folded(textOf(v)))
+      : f.type === 'number' || f.type === 'money' || f.type === 'url'
+        ? says(words, f, v)
+        : false;
+  return {
+    origin,
+    evidence: [of, ...protectedOnes(of, labels.untrusted ? isTheirWord : () => true)],
+    unsaid: [],
+  };
+}

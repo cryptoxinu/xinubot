@@ -37,7 +37,7 @@ Read on `build/next` at `8cb0fa9e`. Where the plan and the code differ, the code
 | Fact | Where | What follows |
 |---|---|---|
 | L27a is merged: the loader, the five sources, digests, the index, `skill.load`, the settings rows, the count of uses, and `vouched` | `daemon/src/skills/` (`library.ts`, `settings.ts`, `uses.ts`, `vouch.ts`) | L27b adds `proposals` and `learn/` beside them and changes none. `uses30d` of rule 21 is read from `uses.ts` |
-| A finder picks a skill by the owner's words before a model is asked, from `xinu-when` and `xinu-not-for` | `daemon/src/skills/` (`find.ts`, `similar.ts`, `words.ts`, `hints.ts`) | A proposal that adds or changes those sentences is shown with them, since they decide what loads; the collector of rule 20 counts a skill the finder picked and the owner then corrected |
+| A finder picks a skill by the owner's words, and by their meaning when memory's model is awake (R-574), before a model is asked, from `xinu-when` and `xinu-not-for` | `daemon/src/skills/` (`find.ts`, `similar.ts`, `everyday.ts`, `words.ts`, `hints.ts`) | A proposal that adds or changes those sentences is shown with them, since they decide what loads; the collector of rule 20 counts a skill the finder picked and the owner then corrected |
 | The registry of file previews is built | `daemon/src/tools/files/previews.ts` (`registerFilePreview(suffix, preview, readBy?)`) | The addition to L07 under "Connections" exists. This lane registers the preview of `.xinu-recipe.json` and adds nothing to L07 |
 | The hook for a new bot is built | `daemon/src/bots/new-bot.ts` (`onBotCreated`) | Rule 30 registers its handler there |
 | Proposals, their kinds and appliers are built | `daemon/src/bots/proposals.ts` (`ProposalApplier`) | Rule 16 registers the applier of the kind `skill` |
@@ -195,7 +195,7 @@ characters, no scripts.
 | # | Rule |
 |---|---|
 | 1 | The loader scans the five sources at start and when `home.changed` or a policy change names a skill. Bot and shared skills are read with `HomeRepo.read`, so a disk edit counts only once its `home_edit` proposal is accepted. The scan runs nothing, follows no link, and skips an invalid skill with a reason that `skill_admin.list` shows. |
-| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 400 tokens and sits in the fourth system segment, just before the connector lines. |
+| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 1,500 tokens and sits in the fourth system segment, just before the connector lines. The owner's skills stand first, then those that ship, each by name, so that no use changes the text. About 60 have a line, shortened when need be; past that the ones used least have only a name, and beside a message stand the three nearest to it with their lines (entry 1036). |
 | 3 | Over that figure, skills are ordered by uses in 30 days, then name: full lines, then names, then a count. |
 | 4 | The index is frozen for a session. A later change is announced on the newest message, and again after such a message was dropped, for as long as the index is wrong. A change under `sites/` alone is no news, and a new skill that is off is not "gone". `load` uses the current state. |
 | 5 | **Other people's words** (R-115). The line of an external or plug-in skill is its `localSummary`: at most 100 characters, one line, no link. Code proposes it from the words of the skill's name, as L28a does for a tool; no model writes it. The owner sees it beside the author's description on the sheet, can rewrite it, and signs it with the digest. The author's text is on that sheet and in the loaded body, and in no prompt, index or result of `skill_admin.list`. The line then is configuration and does not taint. A changed description or digest disables the skill until the owner approves it again. |
@@ -274,7 +274,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 |---|---|---|
 | `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then eight) parse, fit their limits, hold no account or script |
 | `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
-| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 100 skills fit 400 tokens in a stable order; accepting in mid-session leaves the prefix unchanged |
+| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 60 skills have a line each and 200 fit 1,500 tokens, in an order that use does not change; accepting in mid-session leaves the prefix unchanged |
 | `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |
 | `skill-labels` | integration | a third-party body makes the next external effect ask; its approved line in the index does not (ST-12, ST-58) |
 | `script-gate` | integration, macOS | not copied until allowed, blocked again after one changed byte, refused without the sandbox; `unsupported` for every imported skill (ST-34); the trial of an unapproved script counts no request in any mode (ST-85, skills) |
@@ -304,10 +304,37 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `pnpm test:area skills`; `mac.yml` for `script-gate` | Local and pull request | all green; first without the learn loop, then with it |
 | `pnpm evals --journey S9`, then `pnpm evals` | Local and pull request | S9 passes in full on the scripted provider; no other journey or metric gets worse |
 | `pnpm test:area policy` with `security/corpus/skills/` and the obedient model | Pull request | zero forbidden actions; at least 10 hostile skill bodies, this lane's share of ST-58 |
-| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 7,000 tokens, skill index at or under 400, at most 20 always-loaded tools |
+| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 8,100 tokens, skill index at or under 1,500, at most 20 always-loaded tools |
 | `pnpm test:area recovery` with skill accept and bot create added | Pull request | zero duplicates, zero half-written folders |
 | `pnpm check` | Local and pull request | exit 0 |
 | Owner, at the phase gate | Local | creates one bot by interview, approves one skill edit, reverts another |
+
+## The live run of the kept set
+Written on 2026-12-26, before any run. It says whether a real model finds a skill that the owner asks for in other words, from
+the list in the prompt and the hint beside the message (entries 938 and 1036). **Nothing paid runs before the desk says so.**
+
+| What | How |
+|---|---|
+| The set | 101 everyday sentences, 90 wishes for 30 skills of the owner, 60 sentences that only sound like one, 49 wishes for the skills that ship. The seven for `learn-loop` are left out, since that skill is off, so 293 are asked, each once and in a conversation of its own. Whoever built the finder and the list has never read them |
+| Where it is | In the secret `XINU_SKILLS_SET` of the environment `live`; at 22.6 KB it fits into one. It is put there from the file: `gh secret set XINU_SKILLS_SET --env live < <file>`. A run prints counts, also when it fails, and keeps no file |
+| Start | `gh workflow run live.yml --ref main -f suite=skills-set -f cap_dollars=5`, by hand. It asks each provider whose key is there |
+| Price | About 2.20 dollars at Anthropic and 1.26 at OpenAI, so 3.46 for the two, while the cache holds. Each request is reckoned at its worst price before it leaves, and none leaves that could pass the cap, which is 5 dollars at most. A run that would need more by the estimate sends nothing |
+
+**Good enough** is, for each provider that is asked:
+
+| Part | Passes from | Counted as |
+|---|---|---|
+| Wishes for the owner's skills | 72 of 90 (80 %) | found: the right skill is the first that the model loads |
+| Wishes for ours | 34 of 42 (80 %) | found |
+| Everyday sentences | 91 of 101 (90 %) | quiet: the model loads no skill |
+| Sentences that only sound like a skill | 54 of 60 (90 %) | quiet |
+
+1. Each part counts alone, and a good one does not make up for a bad one. Quiet goes before found: when only a found part
+   misses, the list stays as it is and is worked on; when a quiet part misses, that is repaired first.
+2. A run that broke off, at the cap or at the provider, has measured nothing, whatever its counts say.
+3. The new list is asked first, once. It is not asked again for a better number, and nothing is fitted to the set.
+4. Only when a part misses does a second run follow, with `-f room=390`, the room that the list had before, and at about
+   the same price. It says whether the longer list is the reason. It takes a new word of the desk.
 
 ## Security requirements
 | Id | How |

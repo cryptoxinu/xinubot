@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -13,7 +13,7 @@ import { markedRows } from './support/database.ts';
 import { changes, rowsHeld } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
-import { fill, heldIn } from './support/seed.ts';
+import { fill, heldIn, ifThere } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
 
 const A = newMark('A');
@@ -143,6 +143,20 @@ test('isolation.seeder: a new table with a key of two columns, a key to a number
   } finally {
     db.close();
   }
+});
+
+test('isolation.gone: what went between the list and the look is told as gone, and any other fault as one', (t) => {
+  const folder = tempRoot(t);
+  mkdirSync(folder, { recursive: true });
+  const [stays, goes] = [join(folder, 'stays.json'), join(folder, 'goes.json')];
+  for (const path of [stays, goes]) writeFileSync(path, 'held');
+  rmSync(goes);
+  assert.deepEqual(
+    [stays, goes].map((path) => ifThere(() => String(readFileSync(path)))),
+    ['held', null],
+  );
+  // A file where the list had a folder is no file that is gone.
+  assert.throws(() => ifThere(() => readFileSync(join(stays, 'below'))), { code: 'ENOTDIR' });
 });
 
 test('isolation.copy: a copy has every row, also when the log goes into the database while it is taken', (t) => {

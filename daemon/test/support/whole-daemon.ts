@@ -1,4 +1,6 @@
 import './not-the-owners.ts';
+import assert from 'node:assert/strict';
+import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
@@ -104,9 +106,9 @@ export interface WholeDaemon {
   signIn(): void;
   /**
    * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
-   * the run of the first.
+   * the run of the first. `task` signs the grant that the card offers.
    */
-  approve(shown?: ApprovalCard, by?: ScriptedDevice): Promise<string>;
+  approve(shown?: ApprovalCard, by?: ScriptedDevice, decision?: 'once' | 'task'): Promise<string>;
   /** Another device of the owner; it is not paired yet. */
   device(kind: DeviceKind): ScriptedDevice;
   stop(): Promise<void>;
@@ -123,7 +125,7 @@ type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities'>;
   key?: string;
   /** The signed day/month spending ceiling in micros. Default $100 when the whole `real` option is absent. */
   dayMicro?: number;
@@ -159,6 +161,8 @@ export async function wholeDaemon(
      * the script is asked by the chat alone.
      */
     background?: boolean;
+    /** The model `main` can see pictures. */
+    sees?: true;
     /** `turns` answers also what is asked about an answer that may turn the order down. */
     judge?: true;
     tools?: Tool[];
@@ -187,7 +191,11 @@ export async function wholeDaemon(
     signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
     secrets?: Record<string, string>;
+    /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
+    browser?: Omit<BrowserOptions, 'folder'>;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
@@ -236,12 +244,14 @@ export async function wholeDaemon(
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
   const known = more.flatMap((s) =>
-    [s.model, ...(s.background === undefined ? [] : [s.background])].map((model) => ({
+    [s.model, ...(s.others ?? []), ...(s.background === undefined ? [] : [s.background])].map((model) => ({
       ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
     })),
   );
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
-    ...{ ...main, provider: 'fake', model, capabilities: ['cache' as const] },
+    ...{ ...main, provider: 'fake', model },
+    capabilities:
+      o.sees === true && model === 'main' ? ['cache' as const, 'images' as const] : ['cache' as const],
   }));
   const script = new ScriptedProvider(
     {
@@ -291,6 +301,7 @@ export async function wholeDaemon(
         role: 'primary',
         ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
       },
+      ...(o.sees === true ? { capabilities: ['cache', 'images'] } : {}),
     }));
     for (const s of [...first, ...more]) {
       const isFirst = first.includes(s);
@@ -328,13 +339,21 @@ export async function wholeDaemon(
     },
   });
   const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
+  const browser = o.browser === undefined ? {} : { browser: o.browser };
   const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
   const running = await start({
     ...{ clock, log },
     entries: [
       ...shipped(
         {
-          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...{
+            dir,
+            redactor,
+            address,
+            connections: { directory: o.directory },
+            ...(web === undefined ? {} : { web }),
+          },
+          ...browser,
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
@@ -416,17 +435,34 @@ export async function wholeDaemon(
       db.close();
     }
   };
-  const yes = async (card: ApprovalCard, digest: string, by: ScriptedDevice): Promise<void> => {
+  const yes = async (
+    card: ApprovalCard,
+    digest: string,
+    by: ScriptedDevice,
+    decision: 'once' | 'task',
+  ): Promise<void> => {
     const { actionId, epoch, expiresAt, policyVersion } = card;
     const said: ApprovalBody = {
-      ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
+      ...{ v: 1, kind: 'approval', actionId, digest, decision, expiresAt, epoch, policyVersion },
       ...{ deviceId: by.id, nonce: by.nonce() },
     };
-    const body = canonicalJson(said as unknown as JsonObject);
     if (by.approve === null) throw new Error('this device cannot approve');
-    const { keyId } = by.approve;
-    const authority = { kind: 'approval', body, keyId, signature: by.approve.sign(body) };
-    await by.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+    const key = by.approve;
+    const signed = (kind: 'approval' | 'grant', given: object): JsonObject => {
+      const body = canonicalJson(given as JsonObject);
+      return { kind, body, keyId: key.keyId, signature: key.sign(body) };
+    };
+    const grant = decision === 'once' ? undefined : (card.grant ?? assert.fail('the card offers no grant'));
+    // A daemon that is a process of its own keeps its database to itself, so only an answer that needs the run asks for it.
+    const runOf = (): string =>
+      String(rows('SELECT run_id FROM actions WHERE id = ?', actionId)[0]?.['run_id']);
+    const own = { deviceId: by.id, nonce: by.nonce(), issuedAt: clock.now() };
+    await by.change('POST', `/actions/${actionId}/decision`, {
+      ...{ decision, authority: signed('approval', said) },
+      ...(grant === undefined
+        ? {}
+        : { grant: signed('grant', { ...grant, scope: 'task', runId: runOf(), ...own }) }),
+    });
   };
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
@@ -465,16 +501,18 @@ export async function wholeDaemon(
       const look = process === null ? state : heard;
       const end = clock.elapsed() + 30_000;
       while (process !== null && moves.includes(heard()) && clock.elapsed() < end) await phone.sync();
-      await until('the run rests', () => !moves.includes(look()));
+      // A Chrome that starts beside other work takes its time.
+      const ms = o.browser === undefined ? 15_000 : 120_000;
+      await until('the run rests', () => !moves.includes(look()), ms);
       return look();
     },
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
     device: (kind) => clients.device(kind),
-    async approve(shown, by = phone) {
+    async approve(shown, by = phone, decision = 'once') {
       if (shown !== undefined) {
-        await yes(shown, sha256Hex(shown.digestInput), by);
+        await yes(shown, sha256Hex(shown.digestInput), by, decision);
         return '';
       }
       const [card] = rows(
@@ -482,7 +520,7 @@ export async function wholeDaemon(
          WHERE c.kind = 'approval' AND c.state = 'open'`,
       );
       if (card === undefined) throw new Error('nothing waits for a yes');
-      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by);
+      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by, decision);
       return String(card['run_id']);
     },
     async asProcess(env = {}, main) {

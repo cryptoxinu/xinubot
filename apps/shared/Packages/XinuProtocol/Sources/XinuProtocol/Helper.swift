@@ -196,6 +196,71 @@ public struct FilePublishParams: Codable, Sendable, Equatable {
   }
 }
 
+public struct MediaConvertParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+
+  public init(blob: Sha256) {
+    self.blob = blob
+  }
+}
+
+public struct MediaPageParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var page: Int
+
+  public init(blob: Sha256, page: Int) {
+    self.blob = blob
+    self.page = page
+  }
+}
+
+/// page: of a PDF. A picture has none.
+public struct MediaTextParams: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var page: Int?
+
+  public init(blob: Sha256, page: Int? = nil) {
+    self.blob = blob
+    self.page = page
+  }
+}
+
+/// A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
+public struct MediaCopy: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var size: Int
+  public var width: Int
+  public var height: Int
+  public var takenAt: String?
+  public var pages: Int?
+
+  public init(blob: Sha256, size: Int, width: Int, height: Int, takenAt: String? = nil, pages: Int? = nil) {
+    self.blob = blob
+    self.size = size
+    self.width = width
+    self.height = height
+    self.takenAt = takenAt
+    self.pages = pages
+  }
+}
+
+/// The words that the system reads in a picture, by lines. confidence: 0 to 100, how sure it is. coverage: 0 to 100, how much of the picture the lines take. careful: false when only the quick reader has answered, which misses words; then nothing may be concluded from what is not there.
+public struct MediaText: Codable, Sendable, Equatable {
+  public var text: String
+  public var confidence: Int
+  public var coverage: Int
+  public var careful: Bool
+  public var pages: Int?
+
+  public init(text: String, confidence: Int, coverage: Int, careful: Bool, pages: Int? = nil) {
+    self.text = text
+    self.confidence = confidence
+    self.coverage = coverage
+    self.careful = careful
+    self.pages = pages
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -1982,14 +2047,16 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-/// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
+/// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on.
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
   public var relays: [LinkRelay]
+  public var choice: LinkChoice?
 
-  public init(id: LinkKey, relays: [LinkRelay]) {
+  public init(id: LinkKey, relays: [LinkRelay], choice: LinkChoice? = nil) {
     self.id = id
     self.relays = relays
+    self.choice = choice
   }
 }
 
@@ -2069,13 +2136,17 @@ public struct LinkSeen: Codable, Sendable, Equatable {
   public var freeOn: Bool
   public var ownOn: Bool
   public var ownRefused: Bool?
+  public var clockOff: Bool?
+  public var own: String?
   public var month: LinkMonth?
 
-  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, month: LinkMonth? = nil) {
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, clockOff: Bool? = nil, own: String? = nil, month: LinkMonth? = nil) {
     self.free = free
     self.freeOn = freeOn
     self.ownOn = ownOn
     self.ownRefused = ownRefused
+    self.clockOff = clockOff
+    self.own = own
     self.month = month
   }
 }
@@ -2099,14 +2170,16 @@ public struct LinkDialed: Codable, Sendable, Equatable {
   }
 }
 
-/// `word` is the signature of the daemon over the proof body of the revoked device, without refs.
+/// `word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585).
 public struct LinkGone: Codable, Sendable, Equatable {
   public var key: LinkKey
   public var word: String
+  public var until: Millis?
 
-  public init(key: LinkKey, word: String) {
+  public init(key: LinkKey, word: String, until: Millis? = nil) {
     self.key = key
     self.word = word
+    self.until = until
   }
 }
 
@@ -3101,6 +3174,9 @@ public struct MacStopParams: Codable, Sendable, Equatable {
 
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
+  case mediaConvert = "media.convert"
+  case mediaText = "media.text"
+  case mediaPage = "media.page"
   case systemSessionState = "system.session_state"
   case systemFilePlace = "system.file_place"
   case systemFilePublish = "system.file_publish"

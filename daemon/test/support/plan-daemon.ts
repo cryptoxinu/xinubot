@@ -19,8 +19,10 @@ import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { Run, RunPlan } from '../../src/engine/types.ts';
 import type { DaemonModule } from '../../src/host.ts';
+import { rememberAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { mcpName } from '../../src/runtime/claude-plan/tool-server.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import type {
   SdkInitMessage,
   SdkInitResult,
@@ -35,6 +37,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
+import type { Eyes } from '../pictures/support/eyes.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 /** A result frame that ends the model's turn cleanly, at zero vendor cost unless a test says otherwise. */
@@ -201,16 +204,25 @@ function forceLane(m: DaemonModule): DaemonModule {
   };
 }
 
-/** Makes the first account the owner's plan at the program `claude`, so that the planner itself chooses the lane. */
-export function planSignIn(d: WholeDaemon): string {
-  const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
+/**
+ * Makes an account, the first one if none is named, the owner's plan at the program `claude`, at which the owner has
+ * signed in, so that the planner itself chooses the lane.
+ */
+export function planSignIn(
+  d: WholeDaemon,
+  o: { account: string; slug: string; model: string } = {
+    ...{ account: String(d.rows('SELECT id FROM accounts')[0]?.['id']), slug: 'fake', model: 'main' },
+  },
+): string {
+  const { account, slug, model } = o;
   const provider = {
-    ...{ slug: 'fake', kind: 'plan_login', runtime: 'claude' },
-    models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
+    ...{ slug, kind: 'plan_login', runtime: 'claude' },
+    models: [{ id: model, contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
   };
-  d.store.tx((tx) =>
-    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]),
-  );
+  d.store.tx((tx) => {
+    rememberAccount(tx, account, { email: 'owner@example.test', organization: 'Acme' }, 0);
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([JSON.stringify({ provider }), account]);
+  });
   return account;
 }
 
@@ -245,6 +257,10 @@ export async function planDaemon(
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    /** The part of Xinu Host that reads pictures. */
+    eyes?: Eyes;
+    /** The model of the plan sees no pictures. */
+    blind?: true;
     /** The signed day/month spending ceiling in micros. Default $100; set low to refuse a priced fallback (BR8-4). */
     dayMicro?: number;
     /** Restart on an existing data folder and its base (EN-18): the engine recovers the run the last daemon left. */
@@ -261,6 +277,8 @@ export async function planDaemon(
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
+    ...(o.eyes === undefined ? {} : { fixtures: o.eyes.fixtures }),
+    ...(o.eyes === undefined || o.blind === true ? {} : { sees: true }),
     ...(o.judge === undefined ? {} : { judge: o.judge }),
     ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
@@ -273,12 +291,13 @@ export async function planDaemon(
           // A properly set-up plan login: billable on the plan, overage off. (The module default refuses; audit N1.)
           // A test of the lane gate routing an unproven login to native overrides this with a not-plan-safe reader.
           billing: o.billing ?? (() => ({ planOnly: true, overageEnabled: false })),
-          loginDir: (p) => join(base, 'login', p),
+          loginRoot: join(base, 'login'),
           workDir: (thread) => join(base, 'work', thread),
         });
       if (force && m.name === 'agent-loop') return forceLane(m);
       return m;
     },
   });
+  if (o.eyes !== undefined) o.eyes.folder = dataDir(d.root).blobs;
   return { ...d, probe, base };
 }

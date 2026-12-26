@@ -1,7 +1,9 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { attendedTime, isSetBack } from '../engine/periods.ts';
+import { automationWork } from '../engine/registry.ts';
+import { type Reader, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
@@ -9,6 +11,7 @@ import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
 import { type AccessAnswer, isNewSinceSigned, leavesOwner, startsByItself } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
+import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
@@ -19,6 +22,8 @@ const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId })
 
 /** Writes that only speak to the owner, or keep what the owner said from others, and so go on in `read_only`. */
 const TO_OWNER = new Set(['ask_owner', 'send_card', 'vault_catch']);
+/** Looking for a tool gives none. */
+const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
 
 /** A refusal of an action that has no subject names its exact target. */
 export const exactTarget = (target: JsonObject): JsonObject => ({
@@ -59,6 +64,7 @@ function settingBlock(c: Case): Fired | null {
     return fired(3, 'mode.read_only');
   if (c.account !== null && (c.account.paused || c.account.removing)) return fired(3, 'account.paused');
   if (!mayUse(c, run.bot)) return fired(3, 'bot_permission');
+  if (!inAutomation(c)) return fired(3, 'automation_tools');
   // A child has no more than each of those that asked for it.
   for (let up = run.parentId; up !== undefined;) {
     const parent = findRun(t, up);
@@ -74,6 +80,14 @@ function settingBlock(c: Case): Fired | null {
 const staysHere = (c: Case): boolean =>
   [c.run.space, ...c.a.labels.spaces].some((space) => isLocalOnly(c.t, space));
 
+/** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
+function inAutomation(c: Case): boolean {
+  const { a, t, run } = c;
+  const root = run.rootId === run.id ? run : findRun(t, run.rootId);
+  const work = root === null ? null : automationWork(t, root);
+  return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
+}
+
 /** A server's tools are the bot's only when it may use the server, reads included (L28a). */
 function mayUse(c: Case, bot: string): boolean {
   if (!c.external && mcpServer(c.a.tool) === null) return true;
@@ -81,10 +95,16 @@ function mayUse(c: Case, bot: string): boolean {
   return tools === null || names(tools, c.a.tool, c.a.operation);
 }
 
-/** Rule 27: nobody is there, and the owner has been silent for too long. */
+/** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
+  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
+}
+/** The same for one act each time that it is judged. */
+function actOf({ a, run }: Case): string {
+  const { tool, operation, target } = a;
+  return sha256Hex(canonicalJson({ run: run.id, tool, operation, target, payload: sha256Hex(a.payload) }));
 }
 
 /** What a run has heard that could have come from somebody else, by the rule that then asks. */
@@ -120,12 +140,28 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
 }
 
 /**
+ * Whether the owner's own words began it, and not a time, a mail, the program or a tap on a view, whose words are those
+ * of a program (R-414). Every run that a device asks for has the owner as its source, so the message itself is looked at.
+ */
+export function isBegunByOwner(r: Reader, root: Run): boolean {
+  if (root.source !== 'owner' || root.automation !== undefined) return false;
+  const first = r
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id LIMIT 1")
+    .get([root.id]);
+  return first?.['source'] === 'owner';
+}
+/** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
+export const isFromOwner = (r: Reader, run: Run): boolean =>
+  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
+
+/**
  * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the
  * tool, or by the tool and its operation. Any other is read in other talks later.
  */
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
+  'mandate.propose',
 ]);
 
 /**
@@ -157,6 +193,7 @@ export function startOf(
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
   if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   if (leavesOwner(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.sends')] };
+  if (run.mandate !== undefined) return ofMandate(c, run.mandate);
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (c.isLeftBehind) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'device_gone')] };
@@ -184,6 +221,28 @@ function byAccess({ a }: Case, access: AccessAnswer): { answer: 'allow' | 'ask';
     answer: 'ask',
     rules: [`full_access.show.${access.because}`, ...shared].map((id) => fired(5, id)),
   };
+}
+
+/**
+ * Work of a mandate does outside what its sheet names, and nothing by its mode or because it is free: a change of the
+ * owner's own things goes where the sheet says that it may write, and all else needs a term (R-153, point 5).
+ */
+function ofMandate(c: Case, mandate: string): { answer: 'allow' | 'ask'; rules: Fired[] } {
+  const free = freeRule(c);
+  const isNamed = free !== null && mayWrite(c, mandate);
+  return isNamed
+    ? { answer: 'allow', rules: [fired(5, free)] }
+    : { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mandate.sheet')] };
+}
+function mayWrite(c: Case, mandate: string): boolean {
+  const m = findMandate(c.t, mandate);
+  if (m?.space !== c.run.space || !inForce(c.t, mandate, attendedTime(c.t, c.now))) return false;
+  const places = [
+    ...(c.a.store === undefined ? [] : [c.a.store.ref]),
+    ...(c.account === null ? [] : [`account:${c.account.id}`]),
+    ...c.subjects.flatMap((s) => (s.kind === 'folder' ? [`folder:${s.folderId}`] : [])),
+  ];
+  return places.some((p) => m.reach.writes.includes(p));
 }
 
 /**

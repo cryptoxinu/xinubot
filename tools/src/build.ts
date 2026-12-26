@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
@@ -37,8 +37,10 @@ export const FILES = [
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
+  ['daemon/src/tools/schedule', 'schedule-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
+  ['.', 'recipes/trackers'],
   ['.', 'recipes/voices'],
 ] as const;
 
@@ -60,6 +62,12 @@ const OF_SCANS = ['jbig2.wasm', 'openjpeg.wasm', 'LICENSE_JBIG2', 'LICENSE_OPENJ
 const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
   /^Foxit.*\.pfb$|^LICENSE_FOXIT$/.test(name),
 );
+
+/** What drives Chrome. It finds its own files by their place on the disk, so it stays a package beside the bundle. */
+const PLAYWRIGHT = 'playwright-core';
+const playwright = dirname(fromDaemon.resolve(`${PLAYWRIGHT}/package.json`));
+/** Its installers, its viewer and its types: nobody here uses them. */
+const LEFT_OUT = new Set(['bin', 'cli.js', 'index.d.ts', 'types', 'lib/vite', 'lib/xdg-open']);
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
@@ -94,8 +102,8 @@ export async function buildBundles(o: {
         logLevel: 'warning',
         metafile: true,
         banner: { js: REQUIRE },
-        // Only for drawing pages of a PDF, which nobody does here.
-        external: ['@napi-rs/canvas'],
+        // The first is only for drawing pages of a PDF, which nobody does here.
+        external: ['@napi-rs/canvas', PLAYWRIGHT],
         // What the owner runs has no named places where a test stops the process, and no simulated house.
         dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
@@ -106,6 +114,7 @@ export async function buildBundles(o: {
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
+    { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
     { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
     ...FOXIT.map((name) => ({
       from: join(PDFJS, 'standard_fonts', name),
@@ -116,7 +125,7 @@ export async function buildBundles(o: {
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(from, to, { recursive: true });
+    cpSync(from, to, { recursive: true, filter: (path) => !LEFT_OUT.has(relative(playwright, path)) });
   }
   const licences = join(o.outDir, 'licences');
   rmSync(licences, { recursive: true, force: true });

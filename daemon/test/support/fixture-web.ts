@@ -36,7 +36,7 @@ export interface FixtureWeb {
   /** Where it listens on this Mac. */
   port: number;
   url(host: string, path: string): string;
-  /** `/path` for every host, `host/path` for one, or `host` for whatever else is asked for there. */
+  /** `/path` for every host, `host/path` for one, or `host` or `host/*` for whatever else is asked for there. */
   set(path: string, b: Behaviour): void;
   hits(path?: string): number;
   asked: Asked[];
@@ -61,9 +61,14 @@ export const RELEASE_HOSTS = ['github.com', 'objects.githubusercontent.com'];
 const SIGN_INS = [
   ...['accounts.google.com', 'oauth2.googleapis.com', 'login.microsoftonline.com', 'slack.com'],
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
-  // And where they keep the mail (`fake-mail`).
-  ...['gmail.googleapis.com', 'graph.microsoft.com'],
+  // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
+  ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
+  ...['gmail.googleapis.com', 'mail.me.com'],
 ];
+/** The makers of things whose accounts the house can use. */
+const MAKERS = ['api.lifx.com'];
+/** The public services that ask for no account (`lookup-answers`). */
+const OPEN_SERVICES = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'];
 
 let made: { key: string; cert: string } | null = null;
 /** One certificate for all names of a test process, and for this Mac. Its key is gone with the process. */
@@ -71,7 +76,7 @@ export function certificate(): { key: string; cert: string } {
   if (made !== null) return made;
   const folder = mkdtempSync(join(tmpdir(), 'xinu-cert-'));
   try {
-    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS]
+    const names = [...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...SIGN_INS, ...MAKERS, ...OPEN_SERVICES]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
       .concat(',IP:127.0.0.1');
@@ -107,6 +112,8 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...SERVICES.flatMap((h) => [`api.${h}`, `r.${h}`]),
     ...RELEASE_HOSTS,
     ...SIGN_INS,
+    ...MAKERS,
+    ...OPEN_SERVICES,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   const behaviours = new Map<string, Behaviour>();
@@ -126,7 +133,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
       };
       asked.push(one);
       const plain = path.replace(/[?#].*$/, '');
-      const b = [host + path, host + plain, path, plain, host]
+      const b = [host + path, host + plain, path, plain, `${host}/*`, host]
         .map((k) => behaviours.get(k))
         .find((x) => x !== undefined);
       const n = asked.filter((x) => x.host === host && x.path.replace(/[?#].*$/, '') === plain).length;

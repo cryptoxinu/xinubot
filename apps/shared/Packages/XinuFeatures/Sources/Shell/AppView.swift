@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuReminders
 import XinuRooms
 import XinuSync
 
@@ -35,9 +36,17 @@ public struct AppView: View {
         }
         .tint(Tint.ink)
       }
+      .cover(item: offering) { item in
+        OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
+      }
       .task { await client.start() }
+      .onChange(of: isOpen) { if !isOpen { desk.rest() } }
+      .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
+
+  private var isOpen: Bool { if case .open = client.phase { true } else { false } }
+  private var isUnpaired: Bool { if case .unpaired = client.phase { true } else { false } }
 
   private struct PairingItem: Identifiable {
     let pairing: Pairing
@@ -46,6 +55,17 @@ public struct AppView: View {
 
   private var pairing: Binding<PairingItem?> {
     Binding(get: { client.pairing.map(PairingItem.init) }, set: { _ in })
+  }
+
+  private struct OfferingItem: Identifiable {
+    let offering: Offering
+    var id: ObjectIdentifier { ObjectIdentifier(offering) }
+  }
+
+  /// Of a Mac that is paired already it lies over the open app. The first one has the window.
+  private var offering: Binding<OfferingItem?> {
+    Binding(
+      get: { isOpen ? client.offering.map(OfferingItem.init) : nil }, set: { _ in })
   }
 
   /// The iPhone scans a code. A Mac shows one.
@@ -160,6 +180,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
@@ -213,7 +234,8 @@ struct HouseLayer: ViewModifier {
 
   private var held: Binding<Held?> {
     Binding(
-      get: { rooms.opensOnPage ? nil : rooms.opened.map(Held.init) },
+      // The window of the Mac shows it under its tile.
+      get: { Compat.isPhone ? rooms.opened.map(Held.init) : nil },
       set: { rooms.opened = $0?.id })
   }
 
@@ -227,6 +249,7 @@ struct StageLayer: ViewModifier {
   @Bindable var stage: Stage
   let workspace: Workspace
   let roster: RosterModel
+  @Environment(RoomsModel.self) private var rooms: RoomsModel?
 
   func body(content: Content) -> some View {
     content
@@ -238,6 +261,7 @@ struct StageLayer: ViewModifier {
           ) {
             stage.open(nil)
           }
+          .opensUnderTile(rooms)
           .inlineTitle()
           .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -277,7 +301,10 @@ struct StageLayer: ViewModifier {
 
   private var opened: Binding<OpenedItem?> {
     Binding(
-      get: { stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil },
+      // The window of the Mac has it beside the talk.
+      get: {
+        Compat.isPhone && stage.signing == nil ? stage.opened.map(OpenedItem.init) : nil
+      },
       set: { stage.open($0?.id) })
   }
 
@@ -322,42 +349,38 @@ struct LinkQuestion: View {
 
 /// A card on its own, kept up to date while it is open.
 struct OpenedCard: View {
+  enum Place { case sheet, page, panel }
+
   let id: CardId
   /// Where a link says that it is. Its older events are read when the card is not here.
   var thread: ThreadId?
   let stage: Stage
   let workspace: Workspace
   let roster: RosterModel
-  var isPage = false
+  var place = Place.sheet
   let close: () -> Void
   @State private var model: ThreadModel?
   @State private var isGone = false
 
   var body: some View {
     Group {
-      if let model, let card = model.content.cards.first(where: { $0.id == id }) {
-        CardScreen(
-          CardFrame(
-            card: card, status: model.status(of: card, now: workspace.now()),
-            bot: roster.face(of: card.threadId), stage: stage,
-            labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
-            fullScreen: true),
-          kind: Words.kind(card.kind), isPage: isPage, close: close)
-      } else if isGone || model?.isLoaded == true {
-        VStack {
-          Hero(
-            .app, state: .idle, title: Text("This item is no longer here"),
-            line: Text("It was answered, or it ran out."))
+      if place == .panel {
+        CardPanelFrame(
+          bot: roster.face(of: card?.threadId ?? thread ?? ""),
+          kind: card.map { Words.kind($0.kind) }
+        ) {
+          if let whole { whole } else { noCard }
         }
-        .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+      } else if let card, let whole {
+        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
       } else {
-        ProgressView()
+        noCard
       }
     }
     .environment(
       \.openURL,
       OpenURLAction { url in
-        if !isPage { close() }
+        if place == .sheet { close() }
         stage.follow(url)
         return .handled
       }
@@ -370,6 +393,29 @@ struct OpenedCard: View {
       let model = ThreadModel(card.threadId, workspace: workspace, card: id)
       self.model = model
       await model.follow()
+    }
+  }
+
+  private var card: CardRecord? { model?.content.cards.first { $0.id == id } }
+
+  private var whole: CardFrame? {
+    guard let model, let card else { return nil }
+    return CardFrame(
+      card: card, status: model.status(of: card, now: workspace.now()),
+      bot: roster.face(of: card.threadId), stage: stage, labels: model.content.thread?.labels,
+      thisDevice: workspace.deviceId, fullScreen: true)
+  }
+
+  @ViewBuilder private var noCard: some View {
+    if isGone || model?.isLoaded == true {
+      VStack {
+        Hero(
+          .app, state: .idle, title: Text("This item is no longer here"),
+          line: Text("It was answered, or it ran out."))
+      }
+      .frame(maxHeight: .infinity).accessibilityIdentifier("card.gone")
+    } else {
+      ProgressView().frame(maxWidth: .infinity)
     }
   }
 }

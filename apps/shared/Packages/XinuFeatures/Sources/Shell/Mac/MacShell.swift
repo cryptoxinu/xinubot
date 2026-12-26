@@ -30,8 +30,10 @@ struct MacShell: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
         .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
+        // On the page of the rooms and beside a card in a talk.
+        .opensUnderTile(rooms)
       if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
-        surface(panel).frame(width: plan.panel).besideTheTalk()
+        beside(panel).frame(width: plan.panel).besideTheTalk()
           .transition(.move(edge: .trailing))
       }
     }
@@ -56,6 +58,8 @@ struct MacShell: View {
       desk.stage = stage
       desk.roster = roster
       desk.rooms = rooms
+      // Back from the lock, the keyboard is where it was.
+      if desk.isInTalk { desk.write() }
     }
     .onChange(of: stage.surface) { _, route in
       if let route, desk.take(route) { stage.surface = nil }
@@ -63,6 +67,13 @@ struct MacShell: View {
     .onChange(of: stage.signing?.id) { _, id in
       desk.isSigning = id != nil
       if id == nil, desk.isInTalk { desk.write() }
+      openCard()
+    }
+    .onChange(of: stage.opened, initial: true) { openCard() }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      desk.go(to: .thread(talk))
     }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
@@ -101,10 +112,21 @@ struct MacShell: View {
     desk.go(to: .setUp)
   }
 
+  /// While something is signed the card waits.
+  private func openCard() {
+    guard stage.signing == nil, let card = stage.opened else { return }
+    let thread = stage.openedThread
+    stage.open(nil)
+    desk.isSigning = false
+    desk.open(card: card, in: thread)
+  }
+
   /// Escape: one thing at a time, the topmost first.
   private func leave() {
     guard !desk.isSigning else { return }
-    if desk.sidebarFloats {
+    if rooms.opened != nil {
+      rooms.opened = nil
+    } else if desk.sidebarFloats {
       desk.sidebarFloats = false
     } else if desk.isSearching {
       desk.isSearching = false
@@ -138,7 +160,8 @@ struct MacShell: View {
         ThreadScreen(
           id, bot: roster.face(of: id), state: roster.state(of: id),
           threads: roster.siblings(of: id), stage: stage, workspace: workspace,
-          isBlocked: roster.setUp.isBlocked, openThread: { desk.go(.thread($0)) },
+          isBlocked: roster.setUp.isBlocked, reading: desk.reading[id],
+          openThread: { desk.go(.thread($0)) },
           go: { desk.go(to: $0) }
         ) {
           if let bot = roster.threads[id]?.thread.bot { desk.go(to: .bot(bot)) }
@@ -218,11 +241,20 @@ struct MacShell: View {
   /// A computer covers everything. Anything else leaves the sidebar where it is.
   @ViewBuilder private func full(_ panel: SurfaceRoute, isDocked: Bool) -> some View {
     if desk.isTakenOver {
-      surface(panel).transition(.opacity)
+      beside(panel).transition(.opacity)
     } else {
-      surface(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.buttonsRow)
+      beside(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.buttonsRow)
         .background(Tint.canvas).padding(.leading, isDocked ? Size.sidebar : 0)
         .transition(.opacity)
+    }
+  }
+
+  @ViewBuilder private func beside(_ route: SurfaceRoute) -> some View {
+    if route.surface == Stage.cardSurface {
+      CardPanel(route: route, stage: stage, workspace: workspace, roster: roster)
+        .opensUnderTile(rooms).id(route).accessibilityHidden(desk.isSigning)
+    } else {
+      surface(route)
     }
   }
 

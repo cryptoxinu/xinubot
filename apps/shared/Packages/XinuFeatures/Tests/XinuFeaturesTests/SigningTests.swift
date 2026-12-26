@@ -49,7 +49,7 @@ import XinuVerify
     let sent = try await decisions(demo)[0]
     #expect(sent.decision == .once)
     #expect(sent.grant == nil)
-    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail: mara@pension-alder.example"])
   }
 
   /// The Mac whose code was scanned is let in with one look at the face, and only by a page that was read (L35, rule 3).
@@ -154,8 +154,12 @@ import XinuVerify
     await model.sign()
     #expect(model.problem == nil)
     try await eventually("one decision") { try await decisions(demo).count == 1 }
-    let grant = try #require(try await decisions(demo)[0].grant)
-    guard case .grant(let body) = try parseSignedBody(grant.body, expected: [.grant]) else {
+    let sent = try await decisions(demo)[0]
+    #expect(sent.grant == nil)
+    let selection = try #require(sent.selection)
+    #expect(selection.terms.count == 1)
+    guard case .grant(let body) = try parseSignedBody(selection.terms[0].body, expected: [.grant])
+    else {
       Issue.record("no grant")
       return
     }
@@ -163,6 +167,8 @@ import XinuVerify
     #expect(!body.coversDisclosure)
     #expect(body.scope == .standing)
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+    // The daemon took the sheet, with what was on it before.
+    #expect(await demo.daemon.mandates.first?.terms.count == 2)
   }
 
   @Test func forThisTaskNamesTheTask() async throws {

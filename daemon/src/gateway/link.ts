@@ -28,6 +28,8 @@ export const NOT_OPEN =
 const LAST_WORDS_MS = 500;
 /** So many revoked devices still hear that they were. */
 const MAX_GONE = 200;
+/** Our relay lets one in for so long, to hear it (R-585). */
+const HEARS_MS = 30 * 86_400_000;
 const RETRY_MS = [100, 250, 500, 1000, 5000];
 const LINK_KEY = /^[0-9a-f]{64}$/;
 
@@ -234,20 +236,24 @@ export class Admission implements LinkAdmission {
    * call is closed with the daemon's own word on it instead. One that only a restore revoked pairs again and keeps what
    * it has.
    */
-  #gone(listed: ReadonlySet<string>): { key: string; word: string }[] {
+  #gone(listed: ReadonlySet<string>): NonNullable<LinkList['gone']> {
     const ledger = this.#h().optional('ledgerPort');
     const rows = this.#h().store.readTx((r) =>
       r
         .prepare(
-          `SELECT id, sign_key_id, link_pub FROM devices WHERE state = 'revoked' AND link_pub IS NOT NULL
+          `SELECT id, sign_key_id, link_pub, revoked_at FROM devices
+           WHERE state = 'revoked' AND link_pub IS NOT NULL
            ORDER BY revoked_at DESC, id LIMIT ${MAX_GONE}`,
         )
         .all(),
     );
     return rows
-      .map((r) => ({ id: String(r['id']), key: String(r['link_pub']), sign: String(r['sign_key_id']) }))
+      .map((r) => ({
+        ...{ id: String(r['id']), key: String(r['link_pub']), sign: String(r['sign_key_id']) },
+        until: Number(r['revoked_at']) + HEARS_MS,
+      }))
       .filter((d) => !listed.has(d.key) && (ledger === null || ledger.revoked(d.id, d.sign)))
-      .map((d) => ({ key: d.key, word: this.#word(d.id) }));
+      .map((d) => ({ key: d.key, word: this.#word(d.id), until: d.until }));
   }
 
   #word(id: string): string {

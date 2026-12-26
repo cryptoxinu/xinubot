@@ -5,13 +5,23 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
+import { familyOf } from './families.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
+import { planDoors } from './plan-door.ts';
+import { isRefusedInPlan } from './plan-refusals.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
-import type { ModelEntry, ModelInfo } from './types.ts';
-import { type VendorList, ageOfLimits, knownModels, publishedPrices } from './vendor-list.ts';
+import type { ConfiguredModel, ModelEntry, ModelInfo } from './types.ts';
+import {
+  type Strength,
+  type VendorList,
+  ageOfLimits,
+  knownModels,
+  publishedPrices,
+  vendorAt,
+} from './vendor-list.ts';
 
 const FETCH_MS = 10_000;
 /** After a failure; the last wait repeats. */
@@ -28,6 +38,42 @@ export type Lookup =
 /** The provider said that it has no such model. One object for each time it did. */
 export interface Denial {
   at: number;
+}
+
+/** What a model of a plan is taken to hold when neither its program nor our list says it. Its entry says so. */
+const ASSUMED_CONTEXT = 128_000;
+/** The same for the longest answer, by the class of the model: low, as an answer that is cut costs more than a short one. */
+const ASSUMED_OUTPUT: Readonly<Record<Strength, number>> = {
+  ...{ small: 8_000, middle: 16_000, strong: 16_000, top: 16_000 },
+};
+type Offered = ConfiguredModel & Pick<ModelInfo, 'assumed' | 'notInPlan'>;
+/** What the owner's settings name; for a plan what its program says, once it has said something. */
+function configured(p: Profile, list: VendorList): Offered[] {
+  const said = p.kind === 'plan_login' ? (planDoors.get(p.runtime)?.models(p.profile) ?? []) : [];
+  if (said.length === 0) return p.models;
+  return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens, notInPlan }) => {
+    const known = p.models.find((m) => m.id === id);
+    const [context, output] = [
+      contextTokens ?? known?.contextTokens,
+      maxOutputTokens ?? known?.maxOutputTokens,
+    ];
+    const assumed = [
+      ...(context === undefined ? (['contextTokens'] as const) : []),
+      ...(output === undefined ? (['maxOutputTokens'] as const) : []),
+    ];
+    return {
+      ...{ id, efforts },
+      contextTokens: context ?? ASSUMED_CONTEXT,
+      maxOutputTokens: output ?? ASSUMED_OUTPUT[familyOf(vendorAt(list, p), id)?.strength ?? 'middle'],
+      ...(assumed.length === 0 ? {} : { assumed }),
+      ...(notInPlan === undefined ? {} : { notInPlan }),
+      capabilities: [
+        ...(takesImages ? (['images'] as const) : []),
+        ...(efforts.length > 0 ? (['reasoning'] as const) : []),
+        ...(known?.capabilities ?? []).filter((c) => c !== 'images' && c !== 'reasoning'),
+      ],
+    };
+  });
 }
 
 interface Listed {
@@ -63,6 +109,8 @@ interface CatalogueOptions {
   list: VendorList;
   filter: Pick<PolicyFilter, 'outdated'>;
   key: (p: EndpointProfile) => Promise<string | null>;
+  /** Its list was read with the key that it has now. */
+  onRead?: (p: EndpointProfile) => void;
 }
 
 export class Catalogue {
@@ -71,6 +119,8 @@ export class Catalogue {
   readonly #running = new Map<string, Promise<void>>();
   readonly #timers = new Map<string, { cancel(): void }>();
   readonly #failures = new Map<string, number>();
+  /** The key, by its number, with which each was last asked for its list. */
+  readonly #asked = new Map<string, number>();
   /** Models that a provider said it does not have, by profile. */
   readonly #denied = new Map<string, Map<string, Denial>>();
   #signal: AbortSignal = AbortSignal.abort();
@@ -121,6 +171,12 @@ export class Catalogue {
       );
   }
 
+  /** Whether nobody has asked for its list yet with the key that it has now. */
+  isNew(p: Profile): boolean {
+    const key = profileKey(p);
+    return p.kind === 'endpoint' && !this.#listed.has(key) && this.#asked.get(key) !== p.binding;
+  }
+
   /** Fetches when no list was read yet. */
   want(p: Profile): void {
     if (!this.#listed.has(profileKey(p))) this.soon(p);
@@ -145,6 +201,19 @@ export class Catalogue {
     return run;
   }
 
+  /** A sign-in has a new key. `found`: the list that it opened just now; without it the list is read again. */
+  renewed(profile: string, found: FoundModel[] | null): void {
+    const p = this.#o.profiles.read().profiles.find((x) => x.profile === profile);
+    if (p === undefined || p.kind === 'plan_login') return;
+    if (found === null) {
+      if (!p.paused) this.refresh(p).catch(() => undefined); // it has told the health list
+      return;
+    }
+    this.#timers.get(profileKey(p))?.cancel();
+    this.#asked.set(profileKey(p), p.binding);
+    this.#took(p, found, this.#o.clock.now());
+  }
+
   /** What this key opens. Nothing of it is kept, and the health list is not told. */
   async look(p: EndpointProfile, key: string): Promise<FoundModel[]> {
     const abort = new AbortController();
@@ -164,32 +233,18 @@ export class Catalogue {
 
   async #fetch(p: EndpointProfile): Promise<void> {
     const key = profileKey(p);
-    const { clock, health, breakers } = this.#o;
+    const { clock, health } = this.#o;
     const began = clock.now();
     this.#timers.get(key)?.cancel();
+    this.#asked.set(key, p.binding);
     this.#publish(p);
     const abort = new AbortController();
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
     try {
       const found = await this.#read(p, this.#o.key(p), abort.signal);
-      this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
-      this.#failures.delete(key);
-      this.#o
-        .log()
-        .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
-      const denied = this.#denied.get(key) ?? new Map<string, Denial>();
-      for (const [model, { at }] of denied) {
-        if (at >= began) continue;
-        denied.delete(model);
-        if (this.#lists(p, model) === true) health.set(`${key}/${model}`, 'ok', '');
-      }
-      this.#state(p, found);
-      this.#review(p);
-      // A list that can be read ends no limit and no refused sign-in of the requests.
-      if (breakers.clean(p)) health.set(key, 'ok', '');
-      health.set(listOf(p), 'ok', '');
-      this.#later(p, denied.size > 0 ? NOT_SOONER_MS : AGAIN_MS);
+      // Meanwhile another key was handed over, which opened a list of its own.
+      if (this.#asked.get(key) === p.binding) this.#took(p, found, began);
     } catch (e) {
       const n = this.#failures.get(key) ?? 0;
       this.#failures.set(key, n + 1);
@@ -207,6 +262,30 @@ export class Catalogue {
       stop();
       this.#signal.removeEventListener('abort', stop);
     }
+  }
+
+  /** `began`: when it was asked for. */
+  #took(p: EndpointProfile, found: FoundModel[], began: number): void {
+    const key = profileKey(p);
+    const { clock, health, breakers } = this.#o;
+    this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
+    this.#failures.delete(key);
+    this.#o.onRead?.(p);
+    this.#o
+      .log()
+      .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
+    const denied = this.#denied.get(key) ?? new Map<string, Denial>();
+    for (const [model, { at }] of denied) {
+      if (at >= began) continue;
+      denied.delete(model);
+      if (this.#lists(p, model) === true) health.set(`${key}/${model}`, 'ok', '');
+    }
+    this.#state(p, found);
+    this.#review(p);
+    // A list that can be read ends no limit and no refused sign-in of the requests.
+    if (breakers.clean(p)) health.set(key, 'ok', '');
+    health.set(listOf(p), 'ok', '');
+    this.#later(p, denied.size > 0 ? NOT_SOONER_MS : AGAIN_MS);
   }
 
   #again(before: Profile): void {
@@ -322,7 +401,7 @@ export class Catalogue {
 
   /** From the owner's settings first, then the provider's catalogue, then the published list. */
   #entry(p: Profile, id: string, verified: boolean): ModelEntry | null {
-    const set = p.models.find((m) => m.id === id);
+    const set = configured(p, this.#o.list).find((m) => m.id === id);
     const models = this.#listed.get(profileKey(p))?.models;
     const found = models?.get(id) ?? (models === undefined ? undefined : this.#dated(models, id));
     const plan = p.kind === 'plan_login';
@@ -340,9 +419,16 @@ export class Catalogue {
       ? (set?.efforts ?? found?.efforts ?? known?.efforts ?? ['low', 'medium', 'high'])
       : [];
     const minTokens = known?.cacheMinTokens ?? 1024;
+    const { store, clock } = this.#o;
+    const isRefused =
+      set?.notInPlan === true ||
+      (plan &&
+        store().readTx((r) => isRefusedInPlan(r, { profile: p.profile, model: id, now: clock.now() })));
     const explicit = !plan && p.wire === 'anthropic';
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
+      ...(set?.assumed === undefined ? {} : { assumed: set.assumed }),
+      ...(isRefused ? { notInPlan: true as const } : {}),
       // A plan is paid already: its turns are counted and cost nothing more.
       priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),
       structured: found?.structured ?? (!plan && p.wire !== 'openai_compatible'),
@@ -366,12 +452,22 @@ export class Catalogue {
   /** What one profile offers. */
   modelsOf(p: Profile): ModelInfo[] {
     const listed = this.#listed.get(profileKey(p))?.models;
-    const ids = new Set([...p.models.map((m) => m.id), ...(listed?.keys() ?? [])]);
+    // Until its own list could be read, the one that ships says what the vendor offers.
+    const { clock, list } = this.#o;
+    const shipped = p.kind === 'plan_login' ? [] : knownModels(list, p, clock.now()).map((m) => m.id);
+    const ids = new Set([...configured(p, list).map((m) => m.id), ...(listed?.keys() ?? shipped)]);
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
       if (found.state !== 'ok') return [];
       const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = found.entry;
-      return [{ provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts }];
+      const { assumed, notInPlan } = found.entry;
+      return [
+        {
+          ...{ provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts },
+          ...(assumed === undefined ? {} : { assumed }),
+          ...(notInPlan === undefined ? {} : { notInPlan }),
+        },
+      ];
     });
   }
 }

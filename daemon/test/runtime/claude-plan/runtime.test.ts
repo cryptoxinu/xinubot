@@ -14,11 +14,14 @@ import type { ErrorBody, Json, JsonObject, Labels } from '@xinu/proto';
 import { localWhen } from '../../../src/engine/zone.ts';
 import type { Logger } from '../../../src/log.ts';
 import type { ModelRef } from '../../../src/models/types.ts';
+import type { Pictures } from '../../../src/pictures/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
+import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
+import { signedOut } from '../../../src/runtime/plan-logins.ts';
 import type { Called, Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkAccount,
@@ -26,10 +29,19 @@ import type {
   SdkMessage,
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
-import { type Entry, part, resultPart, textPart, userEntry } from '../../../src/runtime/history.ts';
+import {
+  type Entry,
+  type Part,
+  part,
+  resultPart,
+  textPart,
+  userEntry,
+} from '../../../src/runtime/history.ts';
 import type { StoredStep } from '../../../src/runtime/context.ts';
+import { fileLine } from '../../../src/runtime/pictures.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
+import { openEyes } from '../../support/open-eyes.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
   FakeBudget,
@@ -75,7 +87,7 @@ interface Made {
   rt: ClaudePlanRuntime;
   transport: FakeTransport;
   executor: FakeExecutor;
-  redactor: MarkingRedactor;
+  redactor: Redactor & Pick<MarkingRedactor, 'places'>;
   contexts: FakeStepStore;
   labels: FakeLabels;
   clock: FakeClock;
@@ -87,15 +99,21 @@ function makeRuntime(o: {
   preInit?: SdkMessage[];
   executor?: FakeExecutor;
   admit?: AdmitDeps;
-  redactor?: MarkingRedactor;
+  redactor?: Redactor & Pick<MarkingRedactor, 'places'>;
   trains?: 'no' | 'yes' | 'unknown';
   log?: Logger;
+  pictures?: Pictures;
+  look?: RuntimeDeps['look'];
+  /** Whether its model sees pictures, as it does without this. */
+  sees?: boolean;
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
   reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
+  reportModelRefused?: (profile: string, model: string) => void;
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
+  begins?: RuntimeDeps['begins'];
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -138,12 +156,17 @@ function makeRuntime(o: {
     loginDir: (p) => join(TMP_BASE, 'login', p),
     workDir: (t) => join(TMP_BASE, 'work', t),
     trains: () => o.trains ?? 'no',
+    pictures: () => o.pictures ?? null,
+    look: o.look ?? (() => assert.fail('nobody was chosen for pictures')),
+    sees: () => o.sees ?? true,
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
+    ...(o.reportModelRefused === undefined ? {} : { reportModelRefused: o.reportModelRefused }),
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
     ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
+    ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -216,6 +239,106 @@ test('usage carries a zero cost even though the SDK reports a vendor total', asy
   const { events } = await turn(m);
   const u = events.find((e) => e.type === 'usage') as Extract<RuntimeEvent, { type: 'usage' }>;
   assert.equal(u.costMicro, 0);
+});
+
+// -- Pictures (L48b)
+
+test('pictures.plan: a plan gets the copy of a picture that has to be seen, and the note of every other one', async () => {
+  const said: string[] = [];
+  const pictures = openEyes(
+    { port: () => assert.fail('the bytes come from the copy') },
+    {
+      admit: (all) => Promise.resolve(new Set(all.map((p) => p.blob).filter((b) => b !== 'card'))),
+      attachmentNote: (blob) => `[Picture, file ${blob}: a note]`,
+      open: (blob) => Promise.resolve({ bytes: Buffer.from(`copy of ${blob}`), mediaType: 'image/jpeg' }),
+      described: (blob, _, { state, text = '' }) => void said.push(`${blob} ${state} ${text}`),
+    },
+  );
+  const sends = (blob: string) => [
+    part('file', { type: 'text', text: fileLine({ mediaType: 'image/png', blob }) }, HOME),
+    part('file', { type: 'image', blob, mediaType: 'image/png' }, HOME),
+  ];
+  const input = [
+    userEntry(part('owner', { type: 'text', text: 'and this?' }, HOME), ...sends('board'), ...sends('card')),
+  ];
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures });
+  await turn(m, { input });
+  const sent = JSON.stringify(m.transport.sessions[0]?.pushed);
+  assert.equal(sent.split('"type":"image"').length, 2);
+  assert.ok(sent.includes(Buffer.from('copy of board').toString('base64')));
+  assert.ok(sent.includes('file card: a note') && !sent.includes('file board: a note'));
+  assert.deepEqual(said, ['board shown [store]A board.'], 'as the answer is kept');
+
+  // A whole Send goes in one request (BR8-38). More than that, and nobody there who reads pictures.
+  const names = Array.from({ length: 31 }, (_, i) => `p${i + 1}`);
+  const many = makeRuntime({ onTurn: () => [say('ok'), resultOk()], pictures });
+  await turn(many, { input: [userEntry(...names.flatMap(sends))] });
+  const all = JSON.stringify(many.transport.sessions[0]?.pushed);
+  assert.equal(all.split('"type":"image"').length, 31);
+  assert.ok(all.includes(Buffer.from('copy of p6').toString('base64')) && !all.includes('file p6: a note'));
+  assert.ok(all.includes('file p31: a note'));
+  const off = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
+  await turn(off, { input });
+  assert.ok(!JSON.stringify(off.transport.sessions[0]?.pushed).includes('"type":"image"'));
+  assert.ok(pushedText(off).includes('nobody has seen this one'));
+});
+
+/** A picture that is read for a while, and what happens in that time. */
+function readingWhile(happens: () => void): { pictures: Pictures; input: Entry[] } {
+  const pictures = openEyes(
+    { port: () => assert.fail('the bytes come from the copy') },
+    {
+      admit: async (all) => {
+        await Promise.resolve();
+        happens();
+        return new Set(all.map((p) => p.blob));
+      },
+      open: () => Promise.resolve({ bytes: Buffer.from('pixels'), mediaType: 'image/jpeg' }),
+    },
+  );
+  const image = part('file', { type: 'image', blob: 'board', mediaType: 'image/png' }, HOME);
+  return { pictures, input: [userEntry(part('owner', { type: 'text', text: 'and this?' }, HOME), image)] };
+}
+
+test('pictures.plan: nothing is sent when the owner closes the provider while a picture is read', async () => {
+  let isOpen = true;
+  const { pictures, input } = readingWhile(() => (isOpen = false));
+  const m = makeRuntime({
+    ...{ onTurn: () => [say('A board.'), resultOk()], pictures },
+    admit: fakeAdmit({ allowed: (chain) => (isOpen ? chain : []) }),
+  });
+  const { events, budget, taken } = await turn(m, { input });
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+  );
+  const end = done(events);
+  assert.equal(end.error?.code, 'provider_not_allowed');
+  assert.equal(taken, true);
+  assert.deepEqual(
+    budget.settled.map((s) => s.usage),
+    [null],
+    'nothing is booked for it',
+  );
+  assert.equal(m.contexts.last()?.output, null);
+});
+
+test('pictures.plan: nothing is sent when the owner says stop while a picture is read', async () => {
+  let isFirst = true;
+  const { pictures, input } = readingWhile(() => {
+    if (isFirst) m.rt.interrupt();
+    isFirst = false;
+  });
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures });
+  const { events } = await turn(m, { input });
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+  );
+  assert.deepEqual(
+    events.map((e) => (e.type === 'done' ? e.reason : e.type)),
+    ['interrupted'],
+  );
 });
 
 // -- The one truth: handover and no disk resume (ruling 1)
@@ -655,6 +778,43 @@ test('EN-18: a crash with a tool call in the step output (no reason) resumes, it
     [...pushed.matchAll(/Build it please/g)].length,
     1,
     'the owner words are the live question only, not duplicated in the record',
+  );
+});
+
+// CHANGES 1032: a message that comes while the child of a resumed run is opened is taken by the step that is kept then. It
+// was marked as read and never sent, as only the old question went out.
+test('restart.unanswered: words that come while the turn begins go out behind the old question', async () => {
+  const words = (text: string): Part => part('owner', { type: 'text', text }, HOME);
+  const m = makeRuntime({ onTurn: () => [say('Both.'), resultOk()] });
+  m.contexts.tailResult = {
+    ...{ runId: 'run-1', stopped: false, tools: [] },
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+  };
+  const history = [{ ...userEntry(words('Finish the report.')), run: 'run-1' }];
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS, history }));
+  const { input } = fakeTurnInput({ ctx: fakeRunContext().ctx, input: [] });
+  const take = (): void => m.rt.steer([words('And water the plants.')]);
+  await drain(m.rt.send({ ...input, take }));
+  assert.match(pushedText(m), /Finish the report\.[\s\S]*And water the plants\./);
+  assert.equal(m.contexts.last()?.input.length, 1, 'only what is new is kept with the new step');
+});
+
+// What code has answered already stands with the answer, as it did the first time.
+test('restart.unanswered: a question is asked anew with the notes that stood beside it', async () => {
+  const m = makeRuntime({ onTurn: () => [say('Rain.'), resultOk()] });
+  m.contexts.tailResult = {
+    ...{ runId: 'run-1', stopped: false, tools: [] },
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+  };
+  const asked = userEntry(
+    part('owner', { type: 'text', text: 'Set a timer.' }, HOME),
+    part('answered', { type: 'text', text: 'Code has set it.' }, HOME),
+    part('owner', { type: 'text', text: 'How is the weather?' }, HOME),
+  );
+  await turn(m, { input: [], history: [{ ...asked, run: 'run-1' }] });
+  assert.match(
+    pushedText(m).split('——————————').at(-1) ?? '',
+    /Set a timer\.[\s\S]*Code has set it\.[\s\S]*How is the weather\?/,
   );
 });
 
@@ -1269,6 +1429,30 @@ test('a 401/403 failure is reported to the breaker so the owner gets a sign-in c
   assert.deepEqual(lost[0]?.p, { provider: 'anthropic', profile: 'anthropic' });
 });
 
+// The two forms in which the published types can say it. No real plan has been seen to refuse a model.
+for (const [form, frames] of [
+  [
+    'model_not_found on the assistant frame',
+    [{ type: 'assistant', message: { content: [] }, error: 'model_not_found' }, resultOk({ is_error: true })],
+  ],
+  ['a result with 404', [resultOk({ is_error: true, api_error_status: 404 })]],
+] as [string, SdkMessage[]][])
+  test(`a model that the plan does not hold is told as that, and hands the message on (${form})`, async () => {
+    const refused: string[] = [];
+    const m = makeRuntime({
+      reportModelRefused: (profile, model) => refused.push(`${profile}/${model}`),
+      reportSignInLost: () => assert.fail('the sign-in is good'),
+      reportLimit: () => assert.fail('the other models of the plan answer'),
+      onTurn: () => frames,
+    });
+    const { error } = done((await turn(m)).events);
+    // The form of a limit, on which the worker asks the next model at once.
+    assert.deepEqual([error?.code, error?.details], ['provider_quota', { ownText: true }]);
+    assert.match(error?.message ?? '', /is not in your plan, so it is passed over for now$/);
+    assert.equal(refused.length, 1);
+    assert.match(refused[0] ?? '', /^anthropic\/claude-/);
+  });
+
 test('LN-7: authentication_failed on the assistant frame ends as a lost sign-in even with no HTTP status', async () => {
   const lost: { p: { provider: string; profile: string }; why: string }[] = [];
   const m = makeRuntime({
@@ -1380,6 +1564,34 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
       !JSON.stringify(w.step.output).includes(MARK),
       `no secret marker in a stored step: ${JSON.stringify(w.step.output)}`,
     );
+  }
+});
+
+test('requests.of_a_talk: the plan lane stores the answer and the words of a call as the vault left the conversation', async () => {
+  const { threadId } = fakeRun();
+  for (const [from, stands] of [
+    [threadId, '[vault: Know]'],
+    ['another', 'summer'],
+  ] as const) {
+    const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+    redactor.withhold({
+      threads: [from],
+      swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+    });
+    const m = makeRuntime({
+      redactor,
+      onTurn: async () => {
+        // A tool names its fields as it likes: `pattern` is no field that a record of ours has.
+        await toolHandler(m, 'files')({ operation: 'read', args: { path: 'a summer', pattern: 'summer' } });
+        return [say('They know you as sum'), say('mer.'), resultOk()];
+      },
+    });
+    await turn(m);
+    const said = (m.contexts.last()?.output?.parts ?? []).map((p) => p.block);
+    const call = said.find((b) => b.type === 'tool_call');
+    assert.deepEqual(call?.args, { op: 'read', path: `a ${stands}`, pattern: stands }, from);
+    const text = said.find((b) => b.type === 'text');
+    assert.equal(text?.text, `They know you as ${stands}.`, from);
   }
 });
 
@@ -1559,6 +1771,24 @@ test('§5.3: the system prompt is passed through the provider-outbound filter be
   assert.ok(m.redactor.places.includes('provider'));
 });
 
+test('requests.of_a_talk: the system prompt and the tools go to the program as the vault left the conversation', async () => {
+  const redactor = Object.assign(new PatternRedactor(), { places: [] as RedactPlace[] });
+  redactor.withhold({
+    threads: [fakeRun().threadId],
+    swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+  });
+  const m = makeRuntime({ redactor, onTurn: () => [say('ok'), resultOk()] });
+  const prefix = fakePrefix(TOOLS, {
+    system: [{ text: 'They know me as summer.' }, { text: '' }, { text: '' }, { text: '' }],
+    tools: TOOLS.map((name) => ({ name, description: 'Ask for summer.', parameters: { type: 'object' } })),
+  });
+  await turn(m, {}, fakeSpec({ tools: m.executor, toolNames: TOOLS, prefix }));
+  const { systemPrompt, mcpServers } = m.transport.lastOptions ?? {};
+  assert.match(systemPrompt ?? '', /They know me as \[vault: Know\]\./);
+  const tools = JSON.stringify(mcpServers);
+  assert.ok(tools.includes('Ask for [vault: Know].') && !tools.includes('summer'), tools);
+});
+
 test('§5.6: a later frame that changes the tool list breaks the session', async () => {
   const m = makeRuntime({
     onTurn: () => [
@@ -1610,9 +1840,10 @@ test('LN-33: a session that never becomes ready holds the sign-in briefly and ha
     'the plan-specific sentence is shown, not the native one',
   );
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
-  assert.ok(
-    (limits[0]?.resetsAt ?? 0) > 0,
-    'with a brief hold so the plan is tried again, not asked each start',
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'a plain hung start reports no fixed reset, so the breaker hold backs off on a repeat instead of staying a fixed minute that costs 60 silent seconds again and again (fifth look, point 7)',
   );
 });
 
@@ -1661,6 +1892,74 @@ test('LN-24: an owner stop during initializationResult ends the turn at once', a
   assert.equal(m.transport.sessions[0]?.closed, true, 'the child was closed on the stop');
 });
 
+/** A turn whose sign-in the owner takes away while the child is where `at` keeps it. */
+async function takenAway(at: Partial<Parameters<typeof makeRuntime>[0]>): Promise<{
+  events: RuntimeEvent[];
+  taken: boolean;
+  m: Made;
+  reports: string[];
+}> {
+  const reports: string[] = [];
+  let end = (): Promise<void> => assert.fail('nobody said that the sign-in is in use');
+  let isOver = false;
+  const m = makeRuntime({
+    onTurn: () => new Promise(() => undefined),
+    begins: (_, e) => {
+      end = e;
+      return () => (isOver = true);
+    },
+    reportLimit: () => reports.push('limit'),
+    reportSignInLost: () => reports.push('sign_in'),
+    reportBillingLapsed: () => reports.push('billing'),
+    ...at,
+  });
+  await m.rt.start(fakeSpec({ tools: m.executor, toolNames: TOOLS }));
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await settle();
+  await end();
+  assert.equal(m.transport.sessions.at(-1)?.closed ?? true, true, 'it comes back when the child is gone');
+  const events = (await ran) as RuntimeEvent[];
+  assert.equal(isOver, false);
+  await m.rt.stop();
+  assert.equal(isOver, true, 'and says that it is over');
+  return { events, taken: w.taken(), m, reports };
+}
+
+test('LN-42: a sign-in that is taken away ends its turn wherever that is, and the next model goes on', async () => {
+  const limited: SdkMessage = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } };
+  const places = {
+    'while it opens': { initHangs: true },
+    'before it is ready': { init: null },
+    'in the middle of an answer': { onTurn: () => [say('Half of')] },
+    // The hold of that limit would stand against a sign-in that is gone.
+    'after a limit that waits for its result': { onTurn: () => [limited] },
+  };
+  for (const [place, at] of Object.entries(places)) {
+    const { events, taken, reports } = await takenAway(at);
+    const d = done(events);
+    assert.deepEqual([d.reason, d.error?.code], ['error', 'provider_quota'], place);
+    assert.equal(d.error?.details?.['ownText'], true, 'only this form hands the message on');
+    assert.deepEqual(reports, [], `${place}: nothing is held against a sign-in that is gone`);
+    assert.equal(taken, place !== 'while it opens', place);
+  }
+});
+
+test('LN-42: a sign-in on its way out opens no child, and the message is left for the next model', async () => {
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    begins: () => {
+      throw signedOut();
+    },
+    // What was signed of its bill went with it. As a refusal the message would end here.
+    admit: { ...fakeAdmit(), billing: () => ({ planOnly: false, overageEnabled: false }) },
+  });
+  const { events, taken } = await turn(m);
+  assert.equal(done(events).error?.code, 'provider_quota');
+  assert.deepEqual([m.transport.sessions.length, taken], [0, false]);
+});
+
 test('§5.8: words steered in while a turn is under way are carried to the child, not dropped', async () => {
   const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()] });
   m.rt.steer([textPart('owner', 'also check the weather', HOME)]);
@@ -1684,6 +1983,155 @@ test('§5.10: an old session is not kept after a model change — the identity d
     sameSession(base, { ...base, model: 'claude-opus-5-6' }),
     false,
     'a model change makes a new session, so no stale cache is kept',
+  );
+});
+
+// LN-44: a reached limit is reported to the breaker exactly once per turn. A turn can build its terminal twice -- the
+// result frame ends it, then the child exits and `#readLoop` ends it again -- and a second report with no stated reset
+// would double the breaker's hold at once (1 to 2 minutes). RED before the guard: reportLimit fires twice.
+test('LN-44: a reached limit with no reset is reported to the breaker once per turn, not twice', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    endsAfterTurn: true, // the child exits after the turn's frames, so `#readLoop` ends the turn a second time
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }, resultOk()],
+  });
+  await turn(m);
+  assert.equal(limits.length, 1, 'the limit is reported exactly once, not again when the child then exits');
+});
+
+// Fifth look, point 7: a plain start failure before `init` reports NO fixed reset time to the breaker, so the breaker's
+// own hold backs off on a start that keeps hanging (1 min, 2, up to 15) instead of a fixed minute that never grows and
+// costs 60 silent seconds again and again. RED before: it reported a stated time (now + 60s), which the breaker never
+// doubles.
+test('fifth look, point 7: a start that fails before init reports no fixed reset, so the hold can back off', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const m = makeRuntime({
+    init: null,
+    endsAfterTurn: true,
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a bare start failure still falls to the next model');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+  assert.equal(
+    limits[0]?.resetsAt,
+    undefined,
+    'no fixed reset is reported, so the breaker backs off on a repeat',
+  );
+});
+
+// LN-35: an approved send that already ran this turn, before a limit ended the turn, is finished work; the owner is told
+// so rather than reading only "the plan limit is reached" and asking for it a second time. RED before: the note is absent.
+test('LN-35: an approved action that ran this turn is named when a limit then ends the turn', async () => {
+  const m = makeRuntime({
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'send', args: {} });
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+        resultOk(),
+      ];
+    },
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.match(d.error?.message ?? '', /What you approved was done\./, 'the approved send is named as done');
+});
+
+// LN-35, the other way: with no approved action this turn, the limit line is unchanged (no stray note).
+test('LN-35: with nothing approved this turn the limit line carries no "approved" note', async () => {
+  const m = makeRuntime({
+    onTurn: () => [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      resultOk(),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  assert.doesNotMatch(d.error?.message ?? '', /What you approved/, 'nothing ran, so nothing is claimed done');
+});
+
+// Fifth look, point 9: a reached limit arming the 5-second wait must not cut off a tool in flight, as the idle deadline
+// does not (LN-11). The wait is held while a tool runs and re-armed when the last one returns, so the turn still ends as
+// the limit. RED before: the wait fires at 5s and ends the turn while the tool is still running.
+test('fifth look, point 9: a reached limit while a tool runs waits for the tool, then ends as the limit', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const executor = new FakeExecutor();
+  executor.call = async (c): Promise<Called> => {
+    executor.calls.push(c);
+    await held;
+    return okCalled('s1', 'sent');
+  };
+  const m = makeRuntime({
+    executor,
+    onTurn: async () => {
+      void toolHandler(m, 'files')({ operation: 'send', args: {} });
+      await settle(); // the tool is dispatched and in flight (#openTools > 0) before the limit frame is read
+      return [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1_800_000_100_000 } },
+      ];
+    },
+  });
+  const { events, done: pump } = await inFlight(m);
+  await m.clock.advance(5_000); // past the 5-second limit-wait, but the tool is still running
+  assert.equal(
+    events.find((e) => e.type === 'done'),
+    undefined,
+    'the limit-wait did not cut off the running tool',
+  );
+  release();
+  await m.clock.advance(5_000); // the wait, re-armed when the tool returned, now fires
+  await pump;
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'once the tool returns the turn ends as the limit');
+});
+
+// LN-45: a frame before `init` that reports paid overage is not dropped: it lapses the signed plan-only billing, so the
+// plan is paused and the next turn uses the owner's next model, as the post-init overage path does. RED before: the
+// pre-init frame was ignored and nothing lapsed.
+test('LN-45: paid overage reported before init lapses the plan billing', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [{ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', isUsingOverage: true } }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_not_allowed',
+    'the turn ends rather than spending real dollars at the start',
+  );
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan billing is lapsed once',
+  );
+});
+
+// LN-45: a bought-credits requirement before `init` is paid use too: it pauses the plan (lapses billing), not merely a
+// brief hold, so it is not retried until the owner answers the plan question anew. RED before: it held but did not lapse.
+test('LN-45: credits_required before init pauses the plan, not just a brief hold', async () => {
+  const lapses: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportBillingLapsed: (p) => lapses.push(p),
+    preInit: [
+      { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', errorCode: 'credits_required' } },
+    ],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'the owner reads a plan limit, told as needing bought credits',
+  );
+  assert.match(d.error?.message ?? '', /bought credits/, 'worded as a credits requirement');
+  assert.deepEqual(
+    lapses,
+    [{ provider: 'anthropic', profile: 'anthropic' }],
+    'the plan is paused, not retried',
   );
 });
 

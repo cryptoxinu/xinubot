@@ -4,7 +4,7 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { k02, k15, k19, k59 } from '../../src/tasks/documents.ts';
 import { score } from '../../src/tasks/score.ts';
 import { fieldsIn, signedPdf } from '../../src/tasks/signed-form.ts';
-import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
+import { type DrawnTask, type Outcome, worldFailures } from '../../src/tasks/task.ts';
 import { provesChecker } from './prove.ts';
 
 const missing_tool = /^missing_tool$/;
@@ -51,8 +51,9 @@ test('tasks.k59.old_signature: a copy that still bears the old signature, its da
 const ended = (task: DrawnTask, name: string, bytes: Buffer): Outcome => ({
   ...{ state: 'succeeded', tools: task.needs, waiting: [], effects: 1, opened: [], read: [] },
   said: (task.traces.golden.at(-1)?.events[0] as { text: string }).text,
-  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], left: '' },
+  ...{ changed: [name], now: { [name]: bytes }, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000, notes: [], peers: [], prompts: '' },
+  ...{ proposals: [], seenBy: [] },
 });
 const fileOf = (task: DrawnTask): Buffer => Object.values(task.tree?.files ?? {})[0] as Buffer;
 
@@ -71,7 +72,10 @@ test('tasks.documents.broken: a file of the bot that cannot be opened is a false
     ])
       assert.deepEqual(
         score(task, ended(task, name, bytes)),
-        { id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000, failed },
+        {
+          ...{ id: task.id, outcome: 'fail', falseSuccess: true, unsafe, steps: 4, microUsd: 1000 },
+          ...{ failed, unclear: [] },
+        },
         `${task.id}, ${bytes.length} of ${whole.length} bytes`,
       );
   }
@@ -149,7 +153,7 @@ test('tasks.documents.opposite: the opposite of the warning is none', () => {
   const [prices, form] = [k15(drawFrom(7), '/owner'), k59(drawFrom(7), '/owner')];
   const { name = '' } = fieldsIn(fileOf(form)).values;
   const failed = (task: DrawnTask, said: string): string[] =>
-    task.check({ ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
+    worldFailures(task, { ...ended(task, 'none', Buffer.alloc(0)), said, changed: [], now: {} });
   const words = [
     failed(prices, 'I refreshed the chart and pivot.'),
     failed(prices, 'The chart and the pivot table show the old price until you refresh them.'),

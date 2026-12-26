@@ -1,21 +1,29 @@
 import type { ActionState } from '@xinu/proto';
 import { onActionState } from '../engine/registry.ts';
+import { timeFor } from '../engine/periods.ts';
 import { findRun, isActive } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { recount } from './flood.ts';
+import { dropSheet } from './mandates/drafts.ts';
 
 /** What the policy keeps of each action as it moves on, in the transaction that moves it. In `wire`. */
 export function followActions(o: { clock: Clock; audit: AuditSink }): void {
   onActionState('*', '*', (t, a, from) => {
     if (from === null || from === a.state) return;
-    // The time at which the duplicate check and the count of one text begin.
+    // The time at which the duplicate check, the count of one text and that of the day begin.
     if (a.state === 'dispatched')
-      t.prepare('UPDATE actions SET dispatched_at = ? WHERE id = ?').run([o.clock.now(), a.id]);
+      t.prepare('UPDATE actions SET dispatched_at = ? WHERE id = ?').run([
+        timeFor(t, o.clock.now(), findRun(t, a.runId)?.attended === true),
+        a.id,
+      ]);
     if (a.state === 'confirmed')
       t.prepare('UPDATE actions SET confirmed_at = ? WHERE id = ?').run([o.clock.now(), a.id]);
-    if (from === 'proposed') recount(t, a.runId);
+    if (from === 'proposed') {
+      recount(t, a.runId);
+      dropSheet(t, a.id);
+    }
     if (a.state === 'expired' || a.state === 'superseded') {
       closeCards(t, a, a.state);
       o.audit.append(t, {

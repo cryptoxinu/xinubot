@@ -59,7 +59,10 @@ export const wordsOnly = (args: unknown): ActionFacts => ({
 
 /** The name of a path that the model can use again: from the run's `files/`, or the whole of it. */
 export function nameOf({ real, inWorkspace }: Resolved): string {
-  if (inWorkspace === undefined) return real;
+  return inWorkspace === undefined ? real : nameInWorkspace(inWorkspace);
+}
+/** The same for a path from the root of the workspace, as `Workspace.place` gives it. */
+export function nameInWorkspace(inWorkspace: string): string {
   if (inWorkspace === 'files') return '.';
   return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
 }

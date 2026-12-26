@@ -37,7 +37,9 @@ struct YouPage: View {
           PageCard(
             "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
           ) { go(.memory(nil)) }
-          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+          PageCard(
+            "dollarsign.circle", "Models", line: "Who answers, and what it costs", id: "you.models"
+          ) {
             go(.models)
           }
           PageCard(
@@ -52,10 +54,14 @@ struct YouPage: View {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
           PageCard(
+            "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
+          ) { go(.mandates) }
+          PageCard(
             Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
           ) { go(.mac) }
           PageCard(
-            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)", line: device,
+            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
+            line: String(localized: workspace.approving.short),
             id: "you.device"
           ) { go(.device) }
         }
@@ -93,9 +99,5 @@ struct YouPage: View {
     case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
-  }
-
-  private var device: String {
-    workspace.canApprove ? "It can approve." : "It cannot approve. Pair it again."
   }
 }

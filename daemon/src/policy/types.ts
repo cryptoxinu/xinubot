@@ -8,6 +8,7 @@ import type {
   GrantSwitch,
   JsonObject,
   Labels,
+  MandateOffer,
   Mode,
   OwnerBody,
   OwnerSigned,
@@ -24,9 +25,12 @@ export type { EffectFacts, SignedAuthority, StoreAccess };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
-/** What `Tool.facts` states in code. All but the first and the last are a floor (L06). */
+/** What `Tool.facts` states in code. The first three are hard blocks and the last a tightener; the rest are a floor (L06). */
 export type Risk =
   | 'purchase'
+  /** On a page: a signature or a consent that binds, and a new account or password. Both are the owner's alone. */
+  | 'sign'
+  | 'password_change'
   | 'credential_release'
   | 'automation_change'
   | 'new_bot'
@@ -76,6 +80,15 @@ export type Sink =
   | { kind: 'send' | 'own_account_read' | 'listed_reader' | 'other'; names: string }
   | { kind: 'listed_search'; names: string; query: string };
 
+export interface TypedText {
+  origin: string;
+  text: string;
+  /** Code fixed this very text for this site before a page was read, so it is the owner's order (R-378, point 3). */
+  planned?: true;
+  /** It stood in a public result that this task has read, as the tool found in what is stored of it. */
+  fromResults?: true;
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -85,7 +98,7 @@ export interface StoredFacts extends EffectFacts {
   eachAddress?: true;
   sink?: Sink;
   /** Text for a field of a page. The target names the same `origin`, so that it is signed. */
-  typed?: { origin: string; text: string };
+  typed?: TypedText;
   recipients?: { account: string; handle: string }[];
   /** The handles that wrote in the thread a send answers. */
   repliedTo?: string[];
@@ -134,6 +147,8 @@ export interface Decision {
   /** The actions and hand-offs that the duplicate check found. */
   earlier: string[];
   grantId?: string;
+  /** The term whose number of the day alone stopped it: "From now on" changes that number. */
+  limitedBy?: string;
   choices: ApprovalDecision[];
   /** What was read of the place it writes to. The engine keeps it in the facts of the action, not in the decision. */
   store?: StoreAccess;
@@ -150,8 +165,13 @@ export interface ApprovalOffer {
   covers: GrantSwitch[];
   /** What `ApprovalBody.despite` must name. */
   earlier: EarlierCopy[];
-  /** With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
+  /** For "This task". With `deviceId` and `nonce` empty and `issuedAt` 0: the device sets these three when it signs. */
   grant?: GrantBody;
+  /**
+   * For "From now on": the sheet that this work stands under with this act as one term more, or, with `why` `number`, with
+   * a higher number for the day. Without the choice, the sheet that is full.
+   */
+  selection?: MandateOffer;
 }
 
 /** What a judgement at dispatch leaves for the transaction that ends the action, since its own is taken back. */
@@ -298,6 +318,8 @@ export interface Grants {
   suspendAll(t: Tx): void;
   /** In the transaction that removes a bot: its grants end, and so does every change that waits for it. */
   endBot(t: Tx, bot: string): void;
+  /** In the transaction in which the tool of a server becomes another one: what was allowed of it, and what waits. */
+  endTool(t: Tx, tool: string, reason: string): void;
 }
 
 export type OwnerKind = OwnerBody['kind'];

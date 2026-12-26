@@ -79,7 +79,11 @@ export async function ask(d: ScriptedDevice, id: RouteId, path: string, forged: 
   if (method !== 'WS') {
     const body: JsonObject | null = sampleBody(id);
     const sent =
-      id === 'POST /blobs' ? new TextEncoder().encode('bytes') : method === 'GET' ? null : (body ?? {});
+      id === 'POST /blobs' || id === 'POST /blobs/parts'
+        ? new TextEncoder().encode('bytes')
+        : method === 'GET'
+          ? null
+          : (body ?? {});
     return heard(d.raw(method, path, sent, forged));
   }
   try {
@@ -164,6 +168,24 @@ const SIGNED: Record<Own, JsonObject> = {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,
   },
+  mandate: {
+    ...{ pendingId: 'prp_1', mandateId: 'mnd_1', version: 1, baseRevision: 0, bot: 'main', space: 'work' },
+    ...{ everyday: true, purpose: 'A thing', purposeBy: 'owner', grants: ['ab'], report: 'brief' },
+    reach: { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 },
+    balance: { modelDayMicro: 1, modelMonthMicro: 1 },
+    ...{ awayDays: 3, notAfter: 1 },
+  },
+};
+/** Where a route takes what the owner signed. */
+const inBody = (id: RouteId, signed: JsonObject): JsonObject => {
+  if (id === 'POST /mandates/confirm')
+    return { selections: [{ pendingId: 'prp_1', sheet: signed, terms: [] }] };
+  if (id === 'POST /actions/{id}/decision')
+    return {
+      ...{ decision: 'always', authority: { ...signed, kind: 'approval' } },
+      selection: { pendingId: 'prp_1', sheet: signed, terms: [] },
+    };
+  return { [id === 'POST /devices/enrol' ? 'owner' : 'authority']: signed };
 };
 
 /** A device of the other owner that carries a yes which the approval key of `as` has signed. */
@@ -175,8 +197,7 @@ async function foreignSignatures(as: Installation, other: Installation): Promise
       for (const kind of ROUTES[id].approvalKey ?? []) {
         if (kind === 'approval' || kind === 'grant') continue; // Bound to one action: `policy` tests every key there.
         const signed = device.own({ kind, ...SIGNED[kind] }, as.phone.approve) as unknown as JsonObject;
-        const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
-        const body = { ...sampleBody(id), clientOpId: randomUUID(), [field]: signed };
+        const body = { ...sampleBody(id), clientOpId: randomUUID(), ...inBody(id, signed) };
         const a = await device.raw(ROUTES[id].method, addressOf(id, other), body);
         const place = { kind: 'route', name: id };
         const how = `signed ${kind} with the approval key of ${as.id}: ${a.status} ${codeOf(a)}`;

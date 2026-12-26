@@ -41,19 +41,22 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
   'told_facts',
-  ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
+  // Without it what the owner wants less of would ring again after a restore.
+  'attention_rates',
+  ...['mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
-  ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
-  // The entries of the search that belong to them are in `chunks`.
-  'doc_files',
+  ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
+  // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
+  ...['blob_notes', 'picture_refs', 'picture_reads'],
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);

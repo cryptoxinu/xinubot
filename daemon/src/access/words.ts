@@ -6,6 +6,7 @@ const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
   'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const CHANGE =
@@ -13,14 +14,23 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const BROWSE =
+  'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
+const LOOKUPS =
+  'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const TRACKERS =
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
+const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
+const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
 /**
  * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
@@ -54,6 +64,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.sample': DOCUMENTS,
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
+  'pictures.look': PICTURES,
   'docs.edit': PAPERS,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
@@ -68,6 +79,13 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'browse.open': BROWSE,
+  'browse.read': BROWSE,
+  'browse.picture': BROWSE,
+  'browse.save': BROWSE,
+  'browse.close': BROWSE,
+  'weather.forecast': LOOKUPS,
+  'places.find': LOOKUPS,
   'mail.search': MAIL,
   'mail.read': MAIL,
   'mail.thread': MAIL,
@@ -92,6 +110,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'tasks.create': TOGETHER,
   'tasks.update': TOGETHER,
   'tasks.hand_on': TOGETHER,
+  'trackers.list': TRACKERS,
+  'trackers.query': TRACKERS,
+  'trackers.upsert': TRACKERS,
+  'trackers.remove': TRACKERS,
+  'trackers.define': TRACKERS,
+  'trackers.fill': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,
@@ -100,12 +124,21 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'schedule.list': PLANS,
+  'schedule.guide': PLANS,
+  'schedule.try': PLANS,
+  'schedule.remind': PLANS,
+  'schedule.stop': PLANS,
+  'schedule.start': PLANS,
+  'mandate.see': SHEETS,
+  'mandate.propose': SHEETS,
 };
 
 const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
+  media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
@@ -116,12 +149,18 @@ const NEVER: Readonly<Record<string, string>> = {
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
+  'browser.act':
+    'Pressing and filling in on websites, except for looking something up where you told it to look',
+  'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   outside_text:
     'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',
   'bot_admin.create': 'Making a new bot. You sign its page once',
+  'schedule.create': PLANNING,
+  'schedule.update': PLANNING,
+  'schedule.enable': PLANNING,
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

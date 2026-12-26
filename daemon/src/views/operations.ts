@@ -1,9 +1,9 @@
-import type { Json, JsonObject, View, ViewCard } from '@xinu/proto';
+import type { Block, Json, JsonObject, Labels, View, ViewCard } from '@xinu/proto';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
 import type { Tx } from '../store/index.ts';
-import type { ToolContext, ToolResult } from '../tools/types.ts';
+import type { CardBody, ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { resultsOf } from './agree.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
@@ -13,6 +13,7 @@ import { help } from './help.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
 import { picturesFor } from './pictures.ts';
 import { type Fault, Report, type Typed } from './report.ts';
+import { type Sources, readSources } from './read-sources.ts';
 import { omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
 import { askedToRead, keptBlocks, namesOf, readBack } from './read-back.ts';
@@ -84,6 +85,12 @@ const saidOf = (view: StoredView, value: Json, isError = false): ToolResult => (
   ...{ origin: view.untrusted ? 'untrusted' : 'system', labels: view.labels },
 });
 
+/** The same for what was read out of its sources on the way. */
+const withLabels = (r: ToolResult, labels: Labels): ToolResult => ({
+  ...{ ...r, labels },
+  ...(labels.untrusted ? { origin: 'untrusted' } : {}),
+});
+
 const cardBody = (whole: View, asPage: boolean): { body: JsonObject; fallback: string } => {
   const { body, fallback } = cardOf(whole, asPage);
   return { body: { ...body }, fallback };
@@ -112,21 +119,24 @@ class BotViews {
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
     const id = this.#p.rows().newId();
-    const found = checkView(raw, await this.#around(raw, ctx, { id, rev: 1, last }));
+    const read = await readSources(this.#p.host(), raw, ctx);
+    const found = checkView(raw, await this.#around(raw, ctx, read, { id, rev: 1, last }));
     const { whole } = found;
-    if (whole === undefined) return this.#sendBack('view', ctx, found);
-    const cardId = ctx.cards.create('view', (t, labels) => ({
+    if (whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
+    const made: CardBody = (t, labels) => ({
       ...cardBody(whole, asPage),
       then: (card) => {
         const { bot, space, threadId } = ctx;
         const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
         this.#p.rows().add(t, row, { by: 'bot', labels });
       },
-    }));
+    });
+    const cardId = ctx.cards.create('view', made, read.labels);
     this.#sentBack.delete(`view ${ctx.runId}`);
     if (!asPage) this.#keepWarnings(whole, ctx.runId);
     const added = lacks.map(() => ({ path: 'blocks', code: 'warned' as const }));
-    return said(answerOf({ ...found, mended: [...added, ...found.mended] }, whole, cardId));
+    const answer = answerOf({ ...found, mended: [...added, ...found.mended] }, whole, cardId, read);
+    return withLabels(said(answer), read.labels);
   }
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
@@ -141,14 +151,15 @@ class BotViews {
     const now = changed(before.whole, ops, report);
     if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
     const { view: raw, parts } = now;
-    const around = await this.#around(raw, ctx, { id: before.id, rev: before.rev + 1, last: false });
+    const read = await readSources(this.#p.host(), raw, ctx);
+    const around = await this.#around(raw, ctx, read, { id: before.id, rev: before.rev + 1, last: false });
     const found = checkView(raw, {
       ...{ ...around, out: standsOut(before.whole), asked: this.#wasAsked(before.whole, around, ctx.runId) },
-      stood: resultsOf(before.whole),
+      ...{ stood: resultsOf(before.whole), untouched: untouched(before.whole, raw) },
       untrusted: around.untrusted || before.untrusted,
     });
     // A part that is at fault never takes the place of one that was right.
-    if (found.whole === undefined) return this.#sendBack('change', ctx, found);
+    if (found.whole === undefined) return withLabels(this.#sendBack('change', ctx, found), read.labels);
     // What was not sent again is as old as it was.
     const fresh = allFresh(before.whole, found.whole, parts);
     const asOf = Math.min(
@@ -157,13 +168,16 @@ class BotViews {
     );
     const whole: View = { ...found.whole, asOf };
     this.#sentBack.delete(`change ${ctx.runId}`);
-    if (sameView(before.whole, whole)) return said(answerOf(found, before.whole, before.cardId));
+    const answer = (now: View): ToolResult =>
+      withLabels(said(answerOf(found, now, before.cardId, read)), read.labels);
+    if (sameView(before.whole, whole)) return answer(before.whole);
     const page = this.#isPage(before);
-    ctx.cards.update(before.cardId, (t, labels) => ({
+    const made: CardBody = (t, labels) => ({
       ...cardBody(whole, page),
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
-    }));
-    return said(answerOf(found, whole, before.cardId));
+    });
+    ctx.cards.update(before.cardId, made, read.labels);
+    return answer(whole);
   }
 
   /** What a change does not touch is asked about no second time. */
@@ -251,6 +265,7 @@ class BotViews {
   async #around(
     raw: Json,
     ctx: ToolContext,
+    read: Sources,
     o: { id: string; rev: number; last: boolean },
   ): Promise<CheckContext> {
     const h = this.#p.host();
@@ -260,10 +275,10 @@ class BotViews {
     return h.store.readTx((r) => ({
       zone: ownerZone(r),
       ...{ ...o, by: 'bot', bot: { id: ctx.bot, name: nameOf(h, r, ctx.bot) } },
-      ...{ now, today: dayOf(now, ownerZone(r)).name, untrusted: labels.untrusted, drawn: DRAWN },
+      ...{ now, today: dayOf(now, ownerZone(r)).name, drawn: DRAWN },
+      untrusted: labels.untrusted || read.labels.untrusted,
       picture: (blob) => pictures.has(blob),
-      // L90b registers the sources. Until then a part that names one stands as "not yet".
-      rows: () => null,
+      rows: ({ id }) => read.answers.get(id) ?? null,
     }));
   }
 
@@ -281,6 +296,13 @@ class BotViews {
     const lesson = lessonJson(lessonOf(found.faults, found.kinds));
     return said(lesson, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
   }
+}
+
+/** The blocks of a view that stand in a change of it word for word. */
+function untouched(before: View, now: JsonObject): ReadonlyMap<string, Block> {
+  const { blocks } = now;
+  const said = new Set((Array.isArray(blocks) ? blocks : []).map((b) => JSON.stringify(b)));
+  return new Map(before.blocks.filter((b) => said.has(JSON.stringify(b))).map((b) => [b.id, b]));
 }
 
 const withBlocks = (view: Json, more: Json[]): Json =>
@@ -305,15 +327,20 @@ const typedOf = (typed: readonly Typed[]): Json[] =>
     .map(({ path, sent, is }) => (is === undefined ? path : { path, sent: sent ?? null, drawn: is }));
 
 /** The result of the step, which is the record of the run: what code changed, and what it left out and why (rule 10). */
-function answerOf(found: ViewCheck, whole: View, cardId: string): Json {
+function answerOf(found: ViewCheck, whole: View, cardId: string, { answers }: Sources): Json {
   const { mended, faults } = found;
   const out = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b.id] : []));
   const undrawn = whole.blocks.flatMap((b) => (DRAWN.has(b.type) ? [] : [b.id]));
   const lacks = [...new Set([...out, ...found.leftOut, ...undrawn])];
+  const read = [...answers].flatMap(([id, a]): [string, Json][] =>
+    a === null ? [] : [[id, 'rows' in a ? a.rows.length : a.refused]],
+  );
   return {
     ...{ viewId: whole.id, rev: whole.rev, cardId },
     mended: mended.slice(0, 20).map((m) => ({ ...m })),
     leftOut: lacks,
+    // How many rows each source gave, or why it gave none: the bot may not have seen them itself.
+    ...(read.length === 0 ? {} : { read: Object.fromEntries(read) }),
     // A figure that the bot typed though code could have worked it out (R-405).
     ...((found.typed ?? []).length === 0 ? {} : { typed: typedOf(found.typed ?? []) }),
     ...(found.look === undefined ? {} : { look: found.look }),

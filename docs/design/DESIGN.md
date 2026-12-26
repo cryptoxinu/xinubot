@@ -427,8 +427,8 @@ What follows says how those two look.
 
 ### iPhone
 
-- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of eight cards: Needs you, Vault, Routines,
-  Ideas, Models, Connections, This Mac, This phone.
+- **Home is the roster.** No tab bar. "You" (top left) opens a sheet of cards: Needs you, Without asking, Vault,
+  Routines, Ideas, Models, Connections, This Mac, This phone.
 - **Where the rest lives:** people and voices in "Memory" (a bot's page, or "…" in the chat); standing rules and what
   bots may do in a bot's page under "May use", and for items in "Vault"; tasks and automations in "Routines"; trackers
   on the bot that keeps them and in search; the log of what was done, and health, in "This Mac"; usage in "Models". A
@@ -734,7 +734,7 @@ R-489); the words for every fault are R-488.
 |---|---|
 | Home, iPhone | A strip between the pinned bots and the rows, as soon as one device exists: a card of radius 22 with "Rooms" semibold and one `small` line at the right ("5 on · door locked"), then four discs of 44 with their names in 11.5 medium and a fifth with `chevron.right` and "All rooms". The four are the things he switched most in 14 days. A tap on a disc switches; a tap on the card's head opens Rooms |
 | Rooms, iPhone | Its own screen. The header pill says "Rooms"; `plus` and `ellipsis` at the right. One sentence in `heading` that says what is so and names a thing in trouble ("5 things are on. The front door is locked. Desk lamp does not answer."). It starts 128 from the top of the screen, clear of the top bar; the fade under the top bar is drawn only while the page is scrolled. Then the three words Rooms, Routines and History as tabs, then each room: its name in 15 semibold, the count that is on at the right in `small` `text2`, and its tiles two across, 8 apart. At the end one `small` line: "13 things in 6 rooms". Where the page goes on, the next room shows half behind the composer. The composer says "Tell <name> what to do at home", where the name is the bot that keeps the house |
-| Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles |
+| Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles. Command R opens it, and "Add a Device…" in the menu File opens it with the page for a new device |
 | In the talk | A card `house`: what was done in semibold, the tiles it touched on `fillSoft` with radius 18, one `text2` sentence for what was left out and why, and "Undo" with `arrow.uturn.backward` |
 
 ### The tile
@@ -776,8 +776,10 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
   made by code, and the pill is `faint`. What is signed names the door and the act.
 - Under every thing one `text2` line that says why it is as it is ("On since 18:42, by Evening") and the word
   "History" with `chevron.right`. No list of options: the rest is said in the talk.
-- **Mac:** the same thing as a popover 232 wide, radius 24, `pop` shadow, under its tile; the bar 96 by 160. For a
-  lock the system's own Touch ID line names the door and the act: "Xinu Bot wants to unlock Front door".
+- **Mac:** the same thing as a popover 232 wide, radius 24, `pop` shadow, under its tile; the bar 96 by 160. It stands
+  under the tile that was touched, on the page and on a card in the talk alike. Escape or a click beside it closes
+  it, and nothing else with it. For a lock the system's own Touch ID line names the door and the act: "Xinu Bot
+  wants to unlock Front door".
 
 ### A lock, asked for in words
 
@@ -811,7 +813,8 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
   "Add".
 - **A code** is read by the camera on a screen of its own: a finder of radius 30, four corners, "Point at the code"
   and the word "Type the eleven digits". On the Mac it is typed on a plain sheet. A code and a maker's key are
-  never typed into the composer; the field for them is 52 high, radius 16, on `fillSoft`, in the mono face.
+  never typed into the composer; the field for them is 52 high, radius 16, on `fillSoft`, in the mono face. No
+  sheet of the Mac can be pulled down, so this one and "What is connected" have "Close", and Escape does the same.
 - **A thing that lives in another home app** is shared from there with a code that app shows. The bot gives that
   app's own steps as a numbered list in one bubble, the last step in the words of the button, and under it the
   black pill "Scan the code" ("Type the code" on the Mac).

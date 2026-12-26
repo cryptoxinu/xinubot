@@ -1,5 +1,6 @@
 import type { LabelStore } from '../tools/types.ts';
 import type { PolicyChanges } from './changes.ts';
+import type { Mandates } from './mandates/index.ts';
 import type {
   Access,
   AuditLog,
@@ -15,12 +16,14 @@ import type {
 
 /** What the policy engine gives to other parts of the daemon. */
 export * from './types.ts';
+export type { Forgotten, Mandates, Proposer, Work } from './mandates/index.ts';
 export { type Ask, type Condition, type SignatureReason, signature, term } from './asks.ts';
 export {
   accessManifest,
   onPolicyChange,
   onPolicyConfirm,
   registerAudience,
+  registerContactsGroup,
   registerFacts,
   registerFloor,
   registerFolderPlace,
@@ -30,10 +33,12 @@ export {
   registerServerTools,
   registerStoreAccess,
   registerSubjectRule,
+  registerTermLimit,
   setUnattendedGate,
 } from './registries.ts';
 export { dropSettings, settingKeysOf } from './setting-rows.ts';
 
+export { siteOfLookup } from './errand.ts';
 export { purgeRule } from './closed.ts';
 export { blankDenial } from './untold.ts';
 
@@ -51,8 +56,10 @@ declare module '../host.ts' {
     /** Changes of the policy that wait for the owner, for the lane whose files hold some of it (L11). */
     policyChanges: Pick<
       PolicyChanges,
-      'stage' | 'stageFor' | 'decline' | 'offerAgain' | 'offer' | 'offered' | 'endHostApproval' | 'endTool'
+      'stage' | 'stageFor' | 'decline' | 'offerAgain' | 'offer' | 'offered' | 'endHostApproval'
     >;
+    /** L42c. */
+    mandates: Mandates;
     ownerAuthority: OwnerAuthority;
     trust: TrustFeed;
     /** L05. */

@@ -178,6 +178,9 @@ async function shown(
     const { finalUrl, title, via, note, text, publishedAt, author } = x.page;
     const { piece, nextOffset } = pieceOf(text, o.offset, shares[n] ?? 0);
     if (piece !== '') texts.push(bounded(refs[n] ?? '', piece));
+    // The page may end there because no more of it is kept, so its own note stays.
+    const ended = piece === '' && o.offset > 0 ? ['the page ends before this offset'] : [];
+    const notes = [...(note === undefined ? [] : [note]), ...ended];
     return {
       ...{ status: 'ok', ref: refs[n] ?? '', url: finalUrl, title },
       ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -187,8 +190,7 @@ async function shown(
       ...(nextOffset === undefined ? {} : { nextOffset }),
       ...(x.cached ? { cached: true } : {}),
       ...(via === 'local' ? {} : { via }),
-      ...(note === undefined ? {} : { note }),
-      ...(piece === '' && o.offset > 0 ? { note: 'the page ends before this offset' } : {}),
+      ...(notes.length === 0 ? {} : { note: notes.join('; ') }),
     } satisfies Record<string, Json>;
   });
   return webResult({ pages }, texts);
@@ -252,13 +254,21 @@ export type FetchItem =
       requestedUrl: string;
       error: { code: string; message: string; retryable: boolean };
     };
-export type FetchPage = (space: string, url: string, by: 'owner', signal?: AbortSignal) => Promise<FetchItem>;
+/** `maxAgeMs`: how old a kept copy may be at most. */
+export type FetchPage = (
+  space: string,
+  url: string,
+  by: 'owner',
+  signal?: AbortSignal,
+  maxAgeMs?: number,
+) => Promise<FetchItem>;
 
 export const pageForOwner =
   (p: Pick<FetchParts, 'pages' | 'reader' | 'hasBrowser' | 'store'>): FetchPage =>
-  async (space, url, _by, signal = new AbortController().signal) => {
+  async (space, url, _by, signal = new AbortController().signal, maxAgeMs = Infinity) => {
     const reader = p.store().readTx((r) => isLocalOnly(r, space)) ? undefined : p.reader(space);
-    const x = await p.pages.open({ space, url, signal, ...(reader === undefined ? {} : { reader }) });
+    const order = { space, url, signal, maxAgeMs };
+    const x = await p.pages.open({ ...order, ...(reader === undefined ? {} : { reader }) });
     if (x.status === 'not_read')
       return {
         ...{ status: 'not_read', requestedUrl: url, reason: x.reason, browser: p.hasBrowser() },

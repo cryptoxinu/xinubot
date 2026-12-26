@@ -41,12 +41,12 @@ export const JOURNEYS: readonly Journey[] = [
   },
   {
     ...{ id: 'S6', title: 'Research with the full ladder', owner: 'L17', phase: 4 },
-    needsTools: ['web_search', 'web_fetch', 'browser'],
+    ...{ needsTools: ['web_search', 'web_fetch', 'browser'], whole: true },
   },
   // No model call and no notification while nothing changed; one card when the page or the mail did.
   {
     ...{ id: 'S7', title: 'A watcher that stays silent', owner: 'L19a', phase: 2 },
-    needsTools: ['automation'],
+    ...{ needsTools: ['schedule'], whole: true },
   },
   // The answer comes back and no fact out of scope crosses.
   {
