@@ -169,6 +169,8 @@ test('capture.correct: after the clock was put back it is still the newest line,
   x.tracker('runs', RUNS);
   const thread = x.chat();
   const ran = (): unknown[] => x.data().map((d) => d['distance']);
+  // The price of a model has a day too, and stays in the past.
+  x.clock.set(7 * 60 * 60_000);
   await x.hears(thread, 'ran 5k');
   x.clock.set(-3 * 60 * 60_000);
   await x.hears(thread, 'ran 7k');
