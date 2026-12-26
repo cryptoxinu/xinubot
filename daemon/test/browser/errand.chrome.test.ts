@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, before, describe, test } from 'node:test';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
+import { LeaseLost } from '../../src/engine/types.ts';
 import {
   type BrowserLab,
   type Facts,
@@ -165,6 +166,35 @@ describe('an errand on pages of real Chrome', { skip: noChrome }, () => {
     const v = await x.p.atWork();
     assert.match((await x.open(v, 'https://news.example.com/')).outline, /Welcome back/);
     await v.end();
+  });
+
+  test('refusal.after_press: a site that refuses what was pressed gets no "done", and a search goes on elsewhere', async () => {
+    const no = { status: 429, body: page('Slow down', 'Later') };
+    x.web.set('/no-search', no);
+    const w = await asked(`Search ${SITE} for a tent`);
+    const o = await at(w, '/tents', SEARCH.replace('/found', '/no-search'));
+    const c = await press(w, o, 'Search');
+    assert.match(words(c), /answered 429.*another source/);
+    assert.doesNotMatch(words(c), /done|submitted/);
+    assert.deepEqual([x.web.hits('/no-search'), x.actionOf(c).state], [1, 'failed']);
+    assert.equal((await w.end()).state, 'succeeded');
+
+    x.web.set('/no-send', no);
+    const v = await asked(`Write to ${SITE}`);
+    const form = await at(
+      v,
+      '/write',
+      '<form method=post action="/no-send"><label>Message <textarea name=m>Hello</textarea></label><button>Send</button></form>',
+    );
+    const sent = await press(v, form, 'Send');
+    cardOf(sent);
+    const told = await x.answer(v, sent).then(words, (e: unknown) => {
+      assert.ok(e instanceof LeaseLost, String(e));
+      return '';
+    });
+    assert.doesNotMatch(told, /done: submitted/);
+    assert.deepEqual([x.web.hits('/no-send'), x.actionOf(sent).state], [1, 'unconfirmed']);
+    assert.equal((await v.end()).state, 'outcome_unknown');
   });
 
   test('a rule against programs is a text of the page: it ends nothing', async () => {

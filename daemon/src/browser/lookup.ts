@@ -65,13 +65,18 @@ interface Found {
  * to a search. Code goes by the form, its fields and the reviewed words, never by what the page says of itself. What is
  * not clear is null, and then the act stays what it was.
  */
-export function lookupOf(a: BrowserAct, f: ControlFacts, given: readonly string[]): Found | null {
+export function lookupOf(
+  a: BrowserAct,
+  f: ControlFacts,
+  given: readonly string[],
+  isChoice: boolean,
+): Found | null {
   const { page } = f;
   if (page === undefined) return null;
   // Enter in a field presses the button of its form, and the name of the field says nothing of that.
   const enters = isEnterInField(a, f);
   const words = enters ? (f.form?.submits ?? []).flatMap(asName) : given;
-  if (isChoiceOf(a, f)) return choiceOf(f, words);
+  if (isChoice) return choiceOf(f, words);
   if (!asksNothing(f, page) || words.length === 0) return null;
   const looks = (reason: string): Found => ({ class: 'lookup', reason });
   const isAccount = f.isAccount === true;
@@ -107,11 +112,6 @@ const each = (words: readonly string[], fits: (n: readonly string[]) => boolean)
     .join(' ')
     .split(' | ')
     .every((n) => fits(n.split(' ')));
-
-const isChoiceOf = (a: BrowserAct, f: ControlFacts): boolean =>
-  a.kind === 'select' ||
-  ((a.kind === 'click' || (a.kind === 'key' && a.key === 'Space')) &&
-    ['checkbox', 'radio', 'option', 'menuitemradio', 'menuitemcheckbox', 'slider'].includes(f.role));
 
 /** A tick or an entry of a list. In a public tab nobody is there for whom it could be saved. */
 function choiceOf(f: ControlFacts, words: readonly string[]): Found | null {
@@ -159,6 +159,7 @@ const asName = (n: string, i: number): string[] => [...(i === 0 ? [] : ['|']), .
 const isEnterInField = (a: BrowserAct, f: ControlFacts): boolean =>
   a.kind === 'key' &&
   a.key === 'Enter' &&
+  f.takesText &&
   ['textbox', 'searchbox', 'combobox', 'spinbutton'].includes(f.role);
 
 /** What goes with the press: nothing that says who somebody is, and nothing written to anybody. */

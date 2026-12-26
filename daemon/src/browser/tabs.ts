@@ -74,7 +74,7 @@ export class Tabs {
   readonly #all = new Map<string, OpenTab>();
   /** Where the tabs were that are closed, for the answer to whoever still names one. */
   readonly #ends = new Map<string, { runId: string | null; address: string }>();
-  readonly #closing = new Set<Promise<void>>();
+  readonly #closing = new Map<string, Promise<void>>();
   /** Pages under way, by the tab: a place is given on only when its page is there and closed again. */
   readonly #making = new Map<OpenTab, Promise<PageView>>();
 
@@ -170,21 +170,25 @@ export class Tabs {
       if (this.#all.get(o.id) !== o) this.get(o.id);
       if (o.hold !== null && !holder)
         throw new XinuError('lease_limit', 'something else works in this tab now', { reason: o.hold });
-      if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
-      return this.line.during(o.id, async () => {
-        this.#touch(o);
-        try {
-          const page = await this.#pageOf(o, opens);
-          return await act(page);
-        } catch (e) {
-          if (o.page?.page.isClosed() === true) o.page = null;
-          throw e;
-        } finally {
-          this.#note(o);
-          this.#touch(o);
-          this.#p.pages.used();
-        }
-      });
+      const done = this.#keepAlive(o);
+      try {
+        if (!this.line.holds(o.id)) await this.line.enter(wantOf(o), { wait: true, signal });
+        return await this.line.during(o.id, async () => {
+          try {
+            const page = await this.#pageOf(o, opens);
+            signal.throwIfAborted();
+            return await act(page);
+          } catch (e) {
+            if (o.page?.page.isClosed() === true) o.page = null;
+            throw e;
+          } finally {
+            this.#note(o);
+            this.#p.pages.used();
+          }
+        });
+      } finally {
+        done();
+      }
     });
     o.queue = work.catch(() => undefined);
     return work;
@@ -212,6 +216,26 @@ export class Tabs {
   #gone(o: OpenTab): never {
     this.get(o.id);
     throw new XinuError('not_found', 'this tab is closed');
+  }
+  /** Its lease does not run out while something is done in it or waits for its place there. Call it at the end. */
+  #keepAlive(o: OpenTab): () => void {
+    let timer: { cancel(): void };
+    const again = (): void => {
+      timer = this.#p.clock.setTimer(IDLE_MS / 4, () => {
+        try {
+          this.#touch(o);
+        } catch {
+          // Nothing could be written in this moment. It is tried twice more before the lease runs out.
+        }
+        again();
+      });
+    };
+    this.#touch(o);
+    again();
+    return () => {
+      timer.cancel();
+      this.#touch(o);
+    };
   }
   #touch(o: OpenTab): void {
     o.usedAt = this.#p.clock.now();
@@ -270,15 +294,15 @@ export class Tabs {
     await this.close(id);
     this.#p.leases().release(id);
   }
-  /** Its lease has ended, or ends right after. */
+  /** Its lease has ended, or ends right after. Resolves when its page is gone, whoever closed it. */
   close(id: string): Promise<void> {
     const o = this.#all.get(id);
-    if (o === undefined) return Promise.resolve();
+    if (o === undefined) return this.#closing.get(id) ?? Promise.resolve();
     this.#all.delete(id);
     if (this.#ends.size >= KEPT_ENDS) this.#ends.delete([...this.#ends.keys()][0] ?? '');
     this.#ends.set(id, { runId: o.runId, address: o.address });
-    const work = this.#close(o).finally(() => this.#closing.delete(work));
-    this.#closing.add(work);
+    const work = this.#close(o).finally(() => this.#closing.delete(id));
+    this.#closing.set(id, work);
     return work;
   }
   async #close(o: OpenTab): Promise<void> {
@@ -296,11 +320,14 @@ export class Tabs {
     }
   }
 
-  /** Chrome is gone, and nobody asked for it: the leases stand, and what waited for the owner has ended (rule 15). */
-  lostAll(): void {
+  /**
+   * Chrome is gone, and nobody asked for it: the leases stand, and what waited for the owner has ended (rule 15). `but`:
+   * the tab whose page is being made anew at this moment. It keeps its place, or its new page would stand beside the line.
+   */
+  lostAll(but?: OpenTab): void {
     const had = this.all.map((o) => o.id);
     this.#without(had);
-    this.line.emptied();
+    this.line.emptied(but?.id);
   }
   #without(ids: readonly string[]): void {
     for (const id of ids) {
@@ -317,7 +344,7 @@ export class Tabs {
     const all = this.all;
     this.#without(all.map((o) => o.id));
     await Promise.all(all.map((o) => this.release(o.id).catch(() => undefined)));
-    await Promise.all(this.#closing);
+    await Promise.all(this.#closing.values());
   }
 }
 

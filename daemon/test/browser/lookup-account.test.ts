@@ -146,6 +146,7 @@ test('dialog.field: the list under a field for a place belongs to a search, and 
 
 test('act.unclear: only a press that looks something up may end without an answer', () => {
   const of = (is: string) => ({ target: { class: is } });
+  const click = { kind: 'click', ref: 'e1' } as const;
   assert.deepEqual(
     [
       mayEndUnclear('act', of('lookup')),
@@ -158,19 +159,18 @@ test('act.unclear: only a press that looks something up may end without an answe
   );
   for (const is of ['write', 'unclassified'])
     assert.throws(
-      () => refuseUnclear('unverified', 'act', of(is)),
+      () => refuseUnclear('unverified', click, of(is)),
       (e: unknown) => (e as { details?: { applied?: unknown } }).details?.applied === 'unknown',
       is,
     );
-  // A text stands in its field, a lookup is made again, and what the page answered is known.
+  // A lookup is made again, and what the page answered is known.
   for (const [outcome, is] of [
     ['unverified', 'lookup'],
-    ['unverified', 'read'],
     ['navigated', 'write'],
     ['no_change', 'write'],
   ] as const)
-    assert.doesNotThrow(() => refuseUnclear(outcome, 'act', of(is)));
-  assert.doesNotThrow(() => refuseUnclear('unverified', 'act', undefined));
+    assert.doesNotThrow(() => refuseUnclear(outcome, click, of(is)));
+  assert.doesNotThrow(() => refuseUnclear('unverified', click, undefined));
 });
 
 test('account.fields: a form that asks for more than a search is none, whatever its button says', () => {

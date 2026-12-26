@@ -27,6 +27,9 @@ test('lookup.names: a search, a step, a sort, a filter and a result look somethi
     'write',
   );
   assert.equal(classOf('From', { ...field, form: search({ submits: [] }) }, 'Enter'), 'write');
+  // A button that says it is a field is pressed itself.
+  const says = { role: 'textbox', takesText: false, form: search({ submits: ['Search'] }) };
+  assert.notEqual(classOf('Delete all', says, 'Enter'), 'lookup');
   // A button of a page that draws its form by itself.
   assert.equal(classOf('Search', { tag: 'fli-button' }), 'lookup');
   assert.equal(classOf('Do it', { tag: 'fli-button' }), 'unclassified');
@@ -112,6 +115,12 @@ test('lookup.choices: a filter is a read in public and a lookup in an account, a
   assert.equal(classOf('Share my trips', { ...box, isAccount: true }), 'write');
   const day = { role: 'option', tag: 'div', isAccount: true };
   assert.equal(classOf('2 adults', { ...day, standsIn: 'travellers' }), 'lookup');
+  // By an arrow as by a click: the slider of a filter asks nothing, and one that stands alone does.
+  const slider = { role: 'slider', tag: 'input', inputType: 'range', isAccount: true };
+  for (const kind of ['ArrowRight', 'type', 'click']) {
+    assert.equal(classOf('Price up to', { ...slider, isOfFilter: true }, kind), 'lookup', kind);
+    assert.equal(classOf('Volume', slider, kind), 'write', kind);
+  }
   assert.equal(classOf('2 adults', { ...day, standsIn: 'unplaced' }), 'write');
   assert.equal(classOf('2 adults', day), 'write');
   assert.equal(classOf('Done', { standsIn: 'unplaced', form: form({ hasTypedText: true }) }), 'lookup');

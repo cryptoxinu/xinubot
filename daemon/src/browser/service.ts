@@ -151,7 +151,7 @@ export class Browser implements BrowserService {
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       adopt: (from, make) => this.tabs.adopt(from, make),
-      lost: () => this.#lost(),
+      lost: (o) => this.#lost(o),
       born: (page) => this.files.watch(page),
     });
     this.tabs = new Tabs({
@@ -318,8 +318,7 @@ export class Browser implements BrowserService {
     return this.tabs.use(
       o,
       async (page) => {
-        if (this.#frozen.has(o.space) && more.asOwner !== true)
-          throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
+        if (more.asOwner !== true) this.#requireFree(o);
         if (o.runId !== null) this.#last.set(o.space, o.id);
         const site = this.siteOf(o);
         if (site !== null && more.opens !== true && more.asOwner !== true && !this.sites.isKnown(site)) {
@@ -334,6 +333,11 @@ export class Browser implements BrowserService {
       },
       { signal: this.#stop.signal, ...more },
     );
+  }
+  /** The owner can take over at any moment, also while something waits for a control of the page. */
+  #requireFree(o: OpenTab): void {
+    if (this.#frozen.has(o.space))
+      throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
   }
   async #identify(o: OpenTab, site: Site, page: PageView): Promise<void> {
     try {
@@ -452,7 +456,9 @@ export class Browser implements BrowserService {
       async (page) => {
         // Once before the page is touched at all, and once more when the pointer is there.
         const check = async (): Promise<void> => {
-          order.check(await page.judgedNow(id, act), page);
+          const now = await page.judgedNow(id, act);
+          this.#requireFree(o);
+          order.check(now, page);
         };
         await check();
         const paths = files.length === 0 ? [] : await this.files.lay(o.id, files);
@@ -480,7 +486,9 @@ export class Browser implements BrowserService {
       o,
       async (page) => {
         const check = async (): Promise<void> => {
-          order.check(await page.judgedNow(order.id, order.act), page);
+          const now = await page.judgedNow(order.id, order.act);
+          this.#requireFree(o);
+          order.check(now, page);
         };
         await check();
         return this.files.take(page, o.runId ?? 'owner', () => page.act(order.id, order.act, [], check));
@@ -582,9 +590,9 @@ export class Browser implements BrowserService {
 
   // What happens beside a run.
 
-  #lost(): void {
+  #lost(but?: OpenTab): void {
     this.sites.forget();
-    this.tabs.lostAll();
+    this.tabs.lostAll(but);
     this.#changed();
   }
   /** The daemon calls it with what was committed. */

@@ -94,9 +94,44 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     const d = await x.b(v, 'open', { url: url('/guarded') });
     await x.browser.running.close({ atOnce: true });
     x.browser.tabs.lostAll();
-    refusedWith(await x.goOn(v, d, 'answer'), 'challenge_lost', /nothing was sent/);
+    refusedWith(await x.goOn(v, d, 'answer'), 'challenge_lost', /sent nothing; open the address again/);
     assert.equal(open().length, 0);
     await v.end();
+  });
+
+  test('restart.lost_challenge: a check that comes after a press never ends in "nothing was sent"', async () => {
+    isPassed = false;
+    x.web.set('/ask', {
+      body: '<title>Ask</title><form method=post action="/taken"><label>Text <input name=t></label><button>Send</button></form>',
+    });
+    x.web.set('/taken', { status: 303, headers: { location: '/guarded' } });
+    const pressed = async () => {
+      const w = await x.p.atWork();
+      const { facts, outline } = await x.open(w, url('/ask'));
+      const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Send') });
+      assert.equal(c.wait?.needs, 'approval', words(c));
+      const waits = await x.answer(w, c);
+      assert.equal(waits.wait?.needs, 'challenge', words(waits));
+      return { w, c: waits };
+    };
+    const { w, c } = await pressed();
+    await x.browser.running.close({ atOnce: true });
+    x.browser.tabs.lostAll();
+    const lost = await x.goOn(w, c, 'answer');
+    refusedWith(lost, 'challenge_lost', /The press was made before the check.*do not press it again/);
+    assert.doesNotMatch(words(lost), /nothing|open the address again/);
+    assert.deepEqual([x.web.hits('/taken'), x.actionOf(c).state], [1, 'confirmed']);
+    await w.end();
+
+    // The owner does not pass it: what went before is told then too.
+    const two = await pressed();
+    const [card] = open();
+    x.p.tx((t) => t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null }));
+    x.browser.challenges.giveUp(card?.id ?? '');
+    await new Promise((resolve) => setImmediate(resolve));
+    refusedWith(await x.goOn(two.w, two.c, 'answer'), 'challenge', /did not pass.*The press was made/);
+    assert.equal(x.web.hits('/taken'), 2);
+    await two.w.end();
   });
 
   test('a site that asks for a person again and again is not opened a fourth time', async () => {
@@ -147,7 +182,7 @@ describe('a site asks for a person', { skip: noChrome }, () => {
           done += 1;
         } catch (e) {
           if (codeIs('challenge')(e)) refused += 1;
-          else assert.ok(codeIs('stale_reference')(e), String(e));
+          else assert.ok(codeIs('stale_reference')(e) || codeIs('invalid_argument')(e), String(e));
         }
       }
     });

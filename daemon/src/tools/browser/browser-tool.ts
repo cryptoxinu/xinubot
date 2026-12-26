@@ -20,6 +20,7 @@ import { isGivenByOwner } from '../../web/address-record.ts';
 
 import { readWhole, sha256 } from '../files/hash.ts';
 import { NONE } from '../labels.ts';
+import { NeverBegun, requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
@@ -64,7 +65,13 @@ interface Held {
   cardId: string;
   /** It never got to its address, so that is opened when the check is passed. */
   url?: string;
+  /** The check came after something was pressed. */
+  pressed: Pressed;
 }
+/** Whether this call has pressed something before its check came. After a restart that is not always known. */
+type Pressed = 'yes' | 'maybe' | 'lookup' | 'no';
+/** Nothing hangs on a press that only looks something up, and it can be made again. */
+const pressedAs = (c: unknown): Pressed => (c === 'lookup' ? 'lookup' : 'yes');
 
 const id = { type: 'string', maxLength: 40 };
 const object = (properties: JsonObject, required: string[]): JsonObject => ({
@@ -200,6 +207,7 @@ export function browserTool(p: BrowserToolParts): Tool {
     try {
       return await work();
     } catch (e) {
+      if (e instanceof NeverBegun) throw e;
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
       const said = { ...plain(`${known.code}: ${known.message}`), isError: true };
       if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
@@ -222,7 +230,9 @@ export function browserTool(p: BrowserToolParts): Tool {
       };
     }
     const { cardId, until } = card;
-    held.set(ctx.stepId, { tab: o, cardId, ...(url === undefined ? {} : { url }) });
+    // An act says how it ended. Of one whose check stood in the page before, nothing is told but the check.
+    const pressed = facts['outcome'] === undefined ? 'no' : pressedAs(ctx.approved?.target['class']);
+    held.set(ctx.stepId, { tab: o, cardId, pressed, ...(url === undefined ? {} : { url }) });
     const note =
       'the site asks for a person; the owner has a card for it, and this goes on by itself after that';
     return {
@@ -293,20 +303,32 @@ export function browserTool(p: BrowserToolParts): Tool {
       const order = {
         ...{ id: snapshotId, act: a, files },
         check: (now: Judged, where: { url: string }) => {
+          requireGoing(ctx);
           first(now, where);
           at.touched = true;
         },
       };
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
-      refuseUnclear(done.outcome, op, ctx.approved);
+      refuseUnclear(done.outcome, a, ctx.approved);
       const facts = { ...(done as unknown as JsonObject), tab: o.id };
       const out = seen === undefined ? result(browser.labelsOf(o), facts) : await page(o, seen, ctx, facts);
       if (ctx.approved === undefined) return out;
+      if (seen?.refusal !== undefined) return refusedAfter(op, out, ctx);
       // That it was pressed is all that is known; what the site made of it is on the page.
       const ref = { origin: o.page?.origin ?? at.origin, outcome: done.outcome };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
+  };
+  /**
+   * The site answered an approved press with a refusal. A lookup came to nothing, and the task goes on elsewhere. Of
+   * anything else nobody knows whether the site has it, and a receipt would say that it is done.
+   */
+  const refusedAfter = (op: string, out: ToolResult, ctx: ToolContext): ToolResult => {
+    if (mayEndUnclear(op, ctx.approved)) return { ...out, applied: false };
+    const [said] = out.content;
+    const why = said?.type === 'text' ? said.text.replace(/^tool_failed: /, '') : 'the site refused it';
+    throw new XinuError('tool_failed', why, { applied: 'unknown' });
   };
   const downloaded = async (
     o: OpenTab,
@@ -406,29 +428,40 @@ export function browserTool(p: BrowserToolParts): Tool {
       return page(o, await browser.look(o, { ...where, signal: ctx.signal }), ctx);
     },
 
-    async resume(_op, _args, ctx, end) {
+    async resume(op, _args, ctx, end) {
       const h = held.get(end.stepId);
       held.delete(end.stepId);
-      return h === undefined ? lost() : resumed(h, ctx, end);
+      return h === undefined ? lost(op === 'act' ? wasPressed(end.stepId) : 'no') : resumed(h, ctx, end);
     },
   };
 
-  async function resumed({ tab, cardId, url }: Held, ctx: ToolContext, end: WaitEnd): Promise<ToolResult> {
+  /** What the row of its action says. A press that needed no approval has none, and neither has one that never was. */
+  function wasPressed(stepId: string): Pressed {
+    const its = "SELECT json_extract(target, '$.class') AS class FROM actions WHERE step_id = ?";
+    const row = p.store().readTx((r) => r.prepare(its).get([stepId]));
+    return row === undefined ? 'maybe' : pressedAs(row['class']);
+  }
+  async function resumed(h: Held, ctx: ToolContext, end: WaitEnd): Promise<ToolResult> {
+    const { tab, cardId, url, pressed } = h;
     if (browser.challenges.isWaiting(tab.id)) {
-      const said = 'the check still waits for the owner; `snapshot` of this tab waits for it again';
-      if (end.by === 'owner_message') return result(browser.labelsOf(tab), { tab: tab.id, note: said });
+      const said = 'the check still waits for the owner; `snapshot` of this tab waits for it again.';
+      if (end.by === 'owner_message')
+        return result(browser.labelsOf(tab), { tab: tab.id, note: `${said}${BEFORE[pressed]}` });
       await browser.challenges.look(tab.id, { asked: true });
     }
     const how = browser.challenges.endOf(cardId);
-    if (how === 'lost') return lost();
+    if (how === 'lost') return lost(pressed);
     if (how !== 'solved') {
       await browser.drop(tab);
       const why =
         how === null ? 'the time for the check is over' : 'the owner did not pass the check of this site';
-      return { ...plain(`challenge: ${why}. ${ELSEWHERE}`), isError: true };
+      return { ...plain(`challenge: ${why}. ${ELSEWHERE}${BEFORE[pressed]}`), isError: true };
     }
     const seen = url === undefined ? browser.look(tab, ctx) : browser.visit(tab, url, ctx);
-    return page(tab, await seen, ctx, { check: 'passed' });
+    return page(tab, await seen, ctx, {
+      check: 'passed',
+      ...(pressed === 'yes' ? { pressedBefore: true } : {}),
+    });
   }
   function effectOf(op: string, args: unknown, ctx: ToolContext): 'read' | 'external_effect' {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
@@ -453,12 +486,25 @@ const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 M
 const plain = (text: string): ToolResult => ({
   ...{ content: [{ type: 'text', text }], origin: 'system', labels: NONE },
 });
-const lost = (): ToolResult => ({
-  ...plain(
-    'challenge_lost: the browser ended while the check waited for the owner. What stood in the page is gone and nothing was sent; open the address again',
-  ),
-  isError: true,
-});
+const NOT_TWICE =
+  'so the site may have it already: do not press it again before you know, and if you cannot find out, tell the owner.';
+/** Of a check that came after a press nobody may say that nothing was sent: that would make it be sent twice (rule 14). */
+const BEFORE: Readonly<Record<Pressed, string>> = {
+  yes: ` The press was made before the check came, ${NOT_TWICE}`,
+  maybe: ` The press may have been made before the check came, ${NOT_TWICE}`,
+  lookup: '',
+  no: '',
+};
+const lost = (pressed: Pressed): ToolResult => {
+  const next: Readonly<Record<Pressed, string>> = {
+    ...BEFORE,
+    lookup: ' It only looked something up: open the address again.',
+    no: ' This call sent nothing; open the address again.',
+  };
+  const text =
+    'challenge_lost: the browser ended while the check waited for the owner, and what stood in the page is gone.';
+  return { ...plain(`${text}${next[pressed]}`), isError: true };
+};
 
 /** The facts as the first block, and what the page says in a block that no page can end. */
 export function result(labels: Labels, facts: JsonObject, outline?: string): ToolResult {

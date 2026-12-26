@@ -75,10 +75,12 @@ type Approved = { target: JsonObject } | undefined;
  */
 export const mayEndUnclear = (op: string, approved: Approved): boolean =>
   op === 'act' && approved?.target['class'] === 'lookup';
-/** For an approved act that the page gave no answer to. A text that was typed stands in its field, and that is all it was. */
-export function refuseUnclear(outcome: string, op: string, approved: Approved): void {
-  if (outcome !== 'unverified' || approved === undefined || mayEndUnclear(op, approved)) return;
-  if (approved.target['class'] === 'read') return;
+/** What it gives the site stands in a field of the page, and that is all it was. Whatever is pressed may do more. */
+const FILLS: ReadonlySet<BrowserAct['kind']> = new Set(['type', 'select']);
+/** For an approved act that the page gave no answer to: of a press nobody may say "done" (rule 19). */
+export function refuseUnclear(outcome: string, act: BrowserAct, approved: Approved): void {
+  if (outcome !== 'unverified' || approved === undefined || mayEndUnclear('act', approved)) return;
+  if (FILLS.has(act.kind) && approved.target['class'] === 'read') return;
   throw new XinuError('tool_failed', 'the page gave no answer after it', { applied: 'unknown' });
 }
 

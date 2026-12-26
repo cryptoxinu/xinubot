@@ -10,6 +10,7 @@ import type {
   Response,
 } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
+import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { isChallenge } from '../../web/fetch/signals.ts';
@@ -21,6 +22,7 @@ import {
   type PaymentFacts,
   type SiteRule,
   classify,
+  isAdjustingKey,
   paymentFacts,
 } from '../classify.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
@@ -43,6 +45,7 @@ import {
   readControl,
   readField,
   readMoney,
+  readFocus,
   readSignIn,
   uncover,
 } from './in-page.ts';
@@ -455,7 +458,7 @@ export class Tab {
       ...(href === null ? {} : { hrefOrigin: href.origin, hrefScheme: href.protocol.slice(0, -1) }),
       ...(origin === this.origin ? {} : { frameOrigin: origin }),
       ...{ submits: raw.submits, opensMenu: raw.opensMenu, isPaging: raw.isPaging, isTab: raw.isTab },
-      ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser },
+      ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser, takesText: raw.takesText },
       // On a site where the owner is signed in, a dialog can ask for more than cookies.
       inNotice: raw.inConsent || (raw.inNotice && this.#p.isPublic),
       ...{ isAccount: !this.#p.isPublic, page: about },
@@ -522,6 +525,7 @@ export class Tab {
   #judge(k: Known | null, a: BrowserAct): Judged {
     const origin = k?.facts?.origin ?? this.origin;
     const { facts = null, line = null, raw = null, url = null } = k ?? {};
+    if (a.kind === 'type' && raw !== null && !raw.takesText) throw noField();
     return { ...classify(a, facts, this.#p.siteRule(origin)), ...{ origin, facts, line, raw, url } };
   }
 
@@ -617,6 +621,13 @@ export class Tab {
     const all = await Promise.all(this.#checks().map((f) => this.#soon(f.evaluate('document.hasFocus()'))));
     return all.includes(true);
   }
+  /** Whether an arrow would change a choice now. A part of the page that does not say so counts as one. */
+  async #isOnChoice(): Promise<boolean> {
+    const [top, ...inside] = await Promise.all(
+      this.page.frames().map((f) => this.#soon(f.evaluate(readFocus))),
+    );
+    return top === 'frame' ? inside.some((s) => s === null || s === 'choice') : top !== 'other';
+  }
   /**
    * Until the element can take what comes to it. Nothing is pressed or typed here, so what ends here was not given to
    * the page. The library's own trial press is not used: its events can be heard by a page that listens early enough.
@@ -626,11 +637,13 @@ export class Tab {
     if (a.kind === 'key' && target === null) {
       // Nobody can say where the next field is, and it could be the one of the check.
       if ((a.key === 'Tab' && this.#checks().length > 0) || (await this.#isInCheck())) throw ofTheCheck();
+      if (!this.#p.isPublic && isAdjustingKey(a) && (await this.#isOnChoice())) throw onChoice();
       return;
     }
     if (a.kind === 'scroll' && target === null) return;
     if (target === null) throw stale();
     const raw = 'ref' in a && a.ref !== undefined ? (look.known.get(a.ref)?.raw ?? null) : null;
+    if (a.kind === 'type' && raw?.takesText !== true) throw noField();
     const points = a.kind === 'click' || (a.kind === 'upload' && raw?.inputType !== 'file');
     if (points || a.kind === 'hover' || a.kind === 'scroll') await target.hover({ timeout, trial: true });
     else await target.waitFor({ state: a.kind === 'upload' ? 'attached' : 'visible', timeout });
@@ -1046,11 +1059,12 @@ const ROLES: Partial<Record<string, string>> = {
   ...{ checkbox: 'checkbox', radio: 'radio', search: 'searchbox', number: 'spinbutton', range: 'slider' },
 };
 const noop = (): null => null;
-/** These give something to the page. What only moves or types is not looked at twice. */
+/** These give something to the page, so they are looked at once more right before. */
 const CHANGES: ReadonlySet<BrowserAct['kind']> = new Set<BrowserAct['kind']>([
   'click',
   'key',
   'select',
+  'type',
   'upload',
 ]);
 const UNREAD = 'a part of this page cannot be read; a screenshot shows it, unless it holds a field';
@@ -1173,9 +1187,17 @@ function openFailure(why: string): XinuError {
   if (/closed|crashed/i.test(why)) return new XinuError('tool_failed', 'the browser ended');
   return new XinuError('tool_failed', 'the page does not open');
 }
+const noField = (): XinuError =>
+  new XinuError('invalid_argument', 'this is no field for text: click it, or name the field');
+const onChoice = (): XinuError =>
+  new XinuError(
+    'invalid_argument',
+    'this key would change the choice that has the focus: name its ref, or scroll',
+  );
 const NOT_USABLE = 'the element is hidden, covered or cannot be used now';
 /** It ended before anything was given to the page, and says so. */
-function notGiven(e: unknown, isGone: boolean): XinuError {
+function notGiven(e: unknown, isGone: boolean): Error {
+  if (e instanceof EffectNotApplied) return e;
   if (e instanceof XinuError) return new XinuError(e.code, e.message, { ...e.details, applied: false });
   const why = firstLine(e);
   const say = isGone

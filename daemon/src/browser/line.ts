@@ -149,9 +149,9 @@ export class Line {
     this.#waiting.find((w) => w.id === id)?.refused(new XinuError('not_found', 'this tab is closed'));
     this.pass();
   }
-  /** The browser is gone and every tab with it. Whoever waits goes on waiting. */
-  emptied(): void {
-    this.#held.clear();
+  /** The browser is gone and every tab with it but `but`, whose page is just being made. Whoever waits goes on waiting. */
+  emptied(but?: string): void {
+    for (const id of [...this.#held.keys()]) if (id !== but) this.#held.delete(id);
     this.pass();
   }
 

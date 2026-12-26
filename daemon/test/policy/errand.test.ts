@@ -259,6 +259,8 @@ test('errand.account: in a site where the owner is signed in the yes is that the
   account(p, id, 'site');
   p.tx((t) => t.prepare('UPDATE accounts SET origin_url = ? WHERE id = ?').run([CARS, id]));
   assert.equal(said(await judge(press(CARS, { account: id }), labels)), 'allow errand.account');
+  // A frame of somebody else in that tab is not the site that they connected.
+  assert.match(said(await judge(press(FLY, { account: id }), labels)), /^ask errand\.site/);
   assert.match(
     said(await judge(press(CARS, { account: id }), labels, { source: 'automation' })),
     /^ask errand\.site/,

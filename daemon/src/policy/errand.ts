@@ -67,7 +67,7 @@ function yesFor(c: Case, origin: string): Yes | null {
   if (!isBegunByOwner(c.t, readRun(c.t, c.run.rootId))) return null;
   const said = lastWord(c, origin);
   if (said !== null) return said === 'names' ? 'named' : null;
-  return c.account?.kind === 'site' || isConnected(c, origin) ? 'account' : null;
+  return isConnected(c, origin) ? 'account' : null;
 }
 
 /** The owner's last word on this site in the talk of this task, by its address or by its name. */

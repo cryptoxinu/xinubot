@@ -6,6 +6,7 @@ import { NONE } from '../../src/tools/labels.ts';
 import {
   type BrowserLab,
   type Facts,
+  SPACE,
   browserLab,
   factsOf,
   outlineOf,
@@ -96,6 +97,61 @@ describe('the tool browser', { skip: noChrome }, () => {
     await w.end();
     assert.equal(x.browser.tabs.ofRun(w.run.id).length, 0, 'its tabs end with the run');
   });
+
+  test('act.field_only: a space typed on a button sends nothing, orders nothing and asks nobody', async () => {
+    x.web.set('/shop', {
+      body: `<title>Shop</title><form method=post action="/ordered"><button>Place order</button></form>
+      <form method=post action="/ordered"><button>Send</button></form>`,
+    });
+    x.web.set('/ordered', { body: page('Thanks', 'It is on its way') });
+    const w = await x.p.atWork();
+    const { facts, outline } = await x.open(w, at('/shop'));
+    for (const name of ['Place order', 'Send']) {
+      const c = await x.act(w, facts, { kind: 'type', ref: refIn(outline, 'button', name), text: ' ' });
+      refusedWith(c, 'invalid_argument', /no field for text/);
+    }
+    await x.b(w, 'snapshot', { tab: facts.tab });
+    assert.deepEqual([x.web.hits('/ordered'), x.p.cards('approval').length], [0, 0]);
+    await w.end();
+  });
+
+  for (const by of ['stop', 'takeover'] as const)
+    test(`act.not_begun: what waits for its button is not pressed after a ${by}`, async () => {
+      x.web.set('/later', {
+        body: `<title>Later</title><form method=post action="/late-sent"><button>Send</button></form>`,
+      });
+      x.web.set('/late-sent', { body: page('Thanks', 'We have it') });
+      const w = await x.p.atWork();
+      const { facts, outline } = await x.open(w, at('/later'));
+      const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Send') });
+      assert.equal(c.wait?.needs, 'approval', words(c));
+      const tab = x.browser.tabs.get(facts.tab).page ?? assert.fail('it has no page');
+      // Something lies over the button, so the press waits.
+      const lid = `document.body.insertAdjacentHTML('beforeend','<div id=lid style="position:fixed;inset:0"></div>')`;
+      await tab.page.evaluate(lid);
+      let looks = 0;
+      const look = tab.judgedNow.bind(tab);
+      tab.judgedNow = async (...a) => {
+        const now = await look(...a);
+        looks += 1;
+        return now;
+      };
+      // A run that is stopped may be over before its tool.
+      const done = x.answer(w, c).catch(() => null);
+      await until('the press waits for its button', () => looks === 1);
+      if (by === 'stop') x.p.port('engine').cancel(w.run.id, 'owner');
+      else x.browser.freeze(SPACE, true);
+      await tab.page.evaluate(`document.getElementById('lid').remove()`);
+      const ended = await done;
+      await until('the row is written', () => x.actionOf(c).state !== 'dispatched');
+      assert.equal(looks, 2, 'the button was free, and it was looked at once more');
+      assert.deepEqual([x.web.hits('/late-sent'), x.actionOf(c).state], [0, 'failed']);
+      if (by === 'takeover') {
+        assert.match(words(ended ?? assert.fail('it has no result')), /the owner has the browser now/);
+        x.browser.freeze(SPACE, false);
+      }
+      await w.end();
+    });
 
   // What the site may have got is never told as "nothing was done".
   for (const [path, name] of [
