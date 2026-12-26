@@ -3,6 +3,7 @@ import { type Column, inspect } from './columns.ts';
 import { dateText } from './dates.ts';
 import type { Grid } from './grid.ts';
 import { LIMITS, tooLarge, wrong } from './limits.ts';
+import { numberText } from './numbers.ts';
 import {
   type Range,
   cellsOf,
@@ -250,6 +251,22 @@ const rowsIn = (grid: Grid, top: number, bottom: number, range: Range): number[]
   return rows;
 };
 
+/** So many rows say how the amounts of a table are written. */
+const ROWS_FOR_COMMAS = 500;
+/** Whether its texts have amounts that are one with a comma before the fraction alone, and none with a point there. */
+function writesCommas(grid: Grid, range: Range, rows: readonly number[]): boolean {
+  let commas = 0;
+  for (const at of rows.slice(0, ROWS_FOR_COMMAS))
+    for (let column = range.left; column <= range.right; column++) {
+      const text = grid.textOf(grid.findIn(at, column)) ?? '';
+      const n = numberText(text);
+      if (n === null) continue;
+      if (n.comma === null) return false;
+      if (n.point === null) commas++;
+    }
+  return commas > 0;
+}
+
 type Made = Pick<Table, 'id' | 'grid' | 'range' | 'kind' | 'headerRows'> & {
   marked?: number;
   readings?: readonly Reading[];
@@ -264,6 +281,7 @@ function build(book: Book, o: Made): Table {
   const isText = book.kind === 'csv' || book.kind === 'tsv';
   const over = (rows: readonly number[]): ((i: number) => Column) => {
     const known: Column[] = [];
+    let hasCommas: boolean | undefined;
     return (i) =>
       (known[i] ??= inspect({
         ...{
@@ -274,6 +292,7 @@ function build(book: Book, o: Made): Table {
           isText,
           today: book.today,
         },
+        hasCommas: () => (hasCommas ??= writesCommas(grid, range, rows)),
         cells: (call) => {
           for (const at of rows) {
             const cell = grid.findIn(at, range.left + i);

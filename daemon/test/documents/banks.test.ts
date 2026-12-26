@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CellValue, SheetQuery } from '../../src/documents/types.ts';
-import { ask, csv, tablesIn } from './support/books.ts';
+import { ask, csv, refuses, tablesIn } from './support/books.ts';
 
 /**
  * What German banks give as a file of the movements of an account, in the shapes of nine of them: old letters, lines
@@ -23,10 +23,12 @@ interface Said {
   exact: boolean;
   notes: string;
 }
+/** Named as a bank names it: with lines above its table only the name says that it is one. */
+const NAME = 'umsaetze.csv';
 /** An answer over the table with the most rows. */
 async function answer(bytes: Buffer, q: Partial<SheetQuery>): Promise<Said> {
-  const [t] = (await tablesIn(bytes)).toSorted((a, b) => b.rows - a.rows);
-  const r = await ask(bytes, { table: t?.id ?? '', ...q });
+  const [t] = (await tablesIn(bytes, NAME)).toSorted((a, b) => b.rows - a.rows);
+  const r = await ask(bytes, { table: t?.id ?? '', ...q }, NAME);
   return { rows: r.rows.map((row) => row.map(plain)), exact: r.exact, notes: r.notes.join('\n') };
 }
 const sum = (column: string, more: Partial<SheetQuery> = {}): Partial<SheetQuery> => ({
@@ -253,6 +255,32 @@ test('banks.sums: debit and credit in two columns, with the balance in the last 
   );
 });
 
+test('banks.days: points in a day and commas in the amounts say that it begins with the day', async () => {
+  const table = (days: string[], amounts: string[]): Buffer =>
+    csv(`Tag;Betrag\n${days.map((d, i) => `${d};${amounts[i] ?? ''}`).join('\n')}\n`);
+  const first = async (bytes: Buffer): Promise<Said> =>
+    answer(bytes, sum('Betrag', { where: [{ field: 'Tag', op: 'eq', value: '2024-02-05' }] }));
+  // One month, so that no day alone says what stands in front.
+  for (const days of [
+    ['01.02.24', '05.02.24', '13.02.24'],
+    ['01.02.2024', '05.02.2024', '12.02.2024'],
+  ]) {
+    const r = await first(table(days, ['3.412,75', '-7,80', '-84,15']));
+    assert.deepEqual([r.rows, r.exact], [[['-7.8']], true], r.notes);
+    // Amounts with a point, or with nothing that says it, leave it to whoever asks.
+    for (const amounts of [
+      ['3412.75', '-7.80', '-84.15'],
+      ['3412', '-7', '-84'],
+    ])
+      await refuses(first(table(days, amounts)), /"Tag" .*can be read two ways/);
+  }
+  // Strokes are written in either order, whatever the amounts look like.
+  await refuses(
+    first(table(['01/02/2024', '05/02/2024', '12/02/2024'], ['3.412,75', '-7,80', '-84,15'])),
+    /"Tag" .*can be read two ways/,
+  );
+});
+
 test('banks.letters: where nobody can be sure of the letter the figure stands as it is, beside the other one', async () => {
   // Without the day on which a bank counts it, this can be the list of a bookkeeper, where "S" can add.
   const bytes = latin([
@@ -279,7 +307,7 @@ test('banks.letters: where nobody can be sure of the letter the figure stands as
   );
   const out = await answer(bytes, sum('Betrag', { where: [{ field: 'Soll/Haben', op: 'eq', value: 'S' }] }));
   assert.deepEqual([out.rows, out.exact], [[['1341.95']], true], out.notes);
-  assert.match(out.notes, /went out \("S"\) in "Soll\/Haben"; it is given without a sign/);
+  assert.match(out.notes, /went out \("S" in "Soll\/Haben"\); it is given without a sign/);
   // A list whose letters are left away, and one by size.
   const list = await answer(bytes, { columns: ['Zweck', 'Betrag'] });
   assert.equal(list.exact, false, list.notes);
