@@ -62,16 +62,17 @@ export interface Row {
 }
 const COLUMNS =
   "SELECT id, label, paused, state, config FROM accounts WHERE kind = 'provider' AND state <> 'removing'";
+const textOr = (v: unknown, other: string): string => (typeof v === 'string' ? v : other);
 export function rowOf(x: Record<string, unknown>): Row {
   const { provider = {} } = JSON.parse(String(x['config'])) as { provider?: Record<string, unknown> };
-  const [id, slug] = [String(x['id']), String(provider['slug'] ?? '')];
+  const [id, slug] = [String(x['id']), textOr(provider['slug'], '')];
   const isPlan = provider['kind'] === 'plan_login';
   return {
     ...{ id, slug, label: String(x['label']), isPaused: x['paused'] === 1 },
     waitsForKey: x['state'] === 'needs_sign_in',
     runtime: isPlan ? (PLAN_RUNTIMES.find((r) => r === provider['runtime']) ?? null) : null,
-    auth: isPlan ? 'plan' : String(provider['auth'] ?? 'api_key'),
-    keyName: String(provider['keyName'] ?? `provider.${slug}.${id}`),
+    auth: isPlan ? 'plan' : textOr(provider['auth'], 'api_key'),
+    keyName: textOr(provider['keyName'], `provider.${slug}.${id}`),
   };
 }
 export const rowsOf = (r: Reader): Row[] =>
@@ -218,11 +219,11 @@ export class SignIns {
       case 'lost':
         return { state: 'lost', text: `Signed out ${this.#when(r, s.since)}. Sign in again` };
       case 'waiting': {
-        const { step: _, ...what } = s;
+        const what = given(s, 'verificationUrl', 'userCode', 'command');
         return { state: 'waiting', text: 'Waits for you to sign in', ...what };
       }
       case 'signed_in': {
-        const { step: _, ...who } = s;
+        const who = given(s, 'plan', 'email');
         const room = door.room(id);
         if (room === null) {
           const own = this.#o.control().profiles();
@@ -436,6 +437,10 @@ export class SignIns {
     this.#o.connections().remove(t, id);
   }
 }
+
+/** Those of these fields that are there. */
+const given = <T extends object, K extends keyof T>(from: T, ...names: K[]): Pick<T, K> =>
+  Object.fromEntries(names.flatMap((k) => (from[k] === undefined ? [] : [[k, from[k]]]))) as Pick<T, K>;
 
 /** Whether an entry gives nothing to any other place than this one. */
 function isOnlyFor(value: unknown, place: string | undefined): boolean {

@@ -128,7 +128,12 @@ function lastIn(r: Reader, threadId: string | undefined, known: readonly KnownKi
 }
 
 /** What the run that hands a part on has itself, and so may ask for. */
-function aboveOf(r: Reader, parent: Run, labels: Labels, known: readonly KnownKind[]): Facts['above'] {
+function aboveOf(
+  r: Reader,
+  parent: Run,
+  labels: Labels,
+  known: readonly KnownKind[],
+): NonNullable<Facts['above']> {
   const own: Strength = parent.tier === 'background' ? 'small' : (parent.strength ?? 'middle');
   const mayHave = isOwnersTalk(parent) && !labels.untrusted ? 'strong' : own;
   const row = r

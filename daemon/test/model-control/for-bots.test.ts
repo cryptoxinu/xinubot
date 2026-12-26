@@ -38,7 +38,7 @@ test('for_bots: a wish that reaches the bot becomes the card, marked, and only t
   await d.ask(id, 'Switch to second for everyone');
   const [card] = open(d, id);
   assert.equal(card?.body['title'], 'Which model should everyone use?');
-  assert.deepEqual([card.body['wish'], card.body['actions']], [second, ['change_for_everyone']]);
+  assert.deepEqual([card.body['wish'], card.body['actions']], [second, ['automatic', 'change_for_everyone']]);
   assert.equal((card.body['options'] as unknown[]).length, 2);
   assert.match(told(d), /Nothing has changed yet/);
   assert.deepEqual([choices(d), lines(d, id)], [[], []]);

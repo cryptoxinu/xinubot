@@ -432,8 +432,15 @@ export class Catalogue {
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
       if (found.state !== 'ok') return [];
-      const { verified: _, cache: __, structured: ___, ...info } = found.entry;
-      return [info];
+      const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts } = found.entry;
+      const { assumed, notInPlan } = found.entry;
+      return [
+        {
+          ...{ provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts },
+          ...(assumed === undefined ? {} : { assumed }),
+          ...(notInPlan === undefined ? {} : { notInPlan }),
+        },
+      ];
     });
   }
 }

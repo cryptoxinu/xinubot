@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MessageRecord } from '@xinu/proto';
 import { NONE } from '../../src/tools/labels.ts';
 import type { ScriptError, Turn } from '../support/scripted-provider/script.ts';
 import { ITS_ID, leftToAutomatic, picker, price, threeModels } from '../support/three-models.ts';
@@ -16,7 +15,7 @@ const out = (model: string, error: ScriptError): Turn => ({ expect: { model }, e
 const under = (d: WholeDaemon, threadId: string): (string | null)[] =>
   d.phone
     .applied()
-    .flatMap((e) => (e.type === 'message.created' ? [(e.payload as { message: MessageRecord }).message] : []))
+    .flatMap((e) => (e.type === 'message.created' ? [e.payload.message] : []))
     .filter((m) => m.threadId === threadId && m.role === 'bot')
     .map((m) => m.answeredBy?.line ?? null);
 const taint = (d: WholeDaemon, threadId: string): void =>
@@ -69,8 +68,8 @@ test('automatic.said: "use automatic" and "use the same model as before" in plai
 });
 
 test('automatic.outside_whole: what came from outside keeps the talk with its company when that has a model left', async (t) => {
-  const capacity: ScriptError = { code: 'provider_capacity', retryAfterMs: 3_600_000 };
-  const d = await threeModels(t, [by('plain-1'), out('plain-1', capacity), by('swift-1')]);
+  // An outage would hold the whole company.
+  const d = await threeModels(t, [by('plain-1'), out('plain-1', { code: 'model_missing' }), by('swift-1')]);
   const id = await leftToAutomatic(d);
   await d.ask(id, 'Where should we eat in Rome?');
   taint(d, id);

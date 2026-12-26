@@ -55,7 +55,7 @@ test('entry.check: a yes for every model that says no place or no price is not p
   const bad: JsonObject[] = [
     ...[{ everyModel: true }, { everyModel: [] }, { everyModel: { [ID]: true } }],
     ...[{ everyModel: { [ID]: { at: '', outputUpTo: 30 } } }, { everyModel: { [ID]: { at: 'x' } } }],
-    { everyModel: { [ID]: { at: 'x', outputUpTo: 1e999 } } },
+    { everyModel: { [ID]: { at: 'x', outputUpTo: Number.POSITIVE_INFINITY } } },
   ];
   for (const v of bad) assert.throws(() => checkEntry(v), { code: 'invalid_argument' }, JSON.stringify(v));
 });

@@ -45,8 +45,8 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   });
 
   mount<RouteInput<ModelAutomaticRequest>, Json>('POST /models/automatic', {
-    handle(t, { body: { clientOpId: _, ...change } }) {
-      setBounds(t, p, change);
+    handle(t, { body }) {
+      setBounds(t, p, body);
       return ok(automaticOf(t, p, { space: HOME_SPACE }, isAutomatic(t)));
     },
   });

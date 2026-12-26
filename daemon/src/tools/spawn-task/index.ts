@@ -19,7 +19,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
   return {
     name: 'spawn_task',
     description:
-      'Work on the side, for more than a few steps (or task.handoff to the right bot). It sees only instructions; sensitive things for another bot need a yes. tools: "<tool>" or "<tool>.<operation>". Say in one sentence what started and end; the result comes by itself.',
+      'Work on the side, beyond a few steps (or task.handoff to the right bot). It sees only instructions; sensitive things for another bot need a yes. tools: "<tool>" or "<tool>.<operation>". Say in a sentence what started and end; the result comes by itself.',
     load: 'always',
     operations: {
       spawn: {

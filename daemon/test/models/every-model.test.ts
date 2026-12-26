@@ -80,7 +80,7 @@ test('every_model.covers: a model that nobody named, up to the price that was si
   x.sign(yes(x), { signed: false });
   assert.equal(x.may('swift-9', OPEN), false);
   // What is no whole yes is none.
-  for (const bad of [{ at: '' }, { outputUpTo: 0 }, { outputUpTo: 1.5 }]) {
+  for (const bad of [{ at: '' }, { outputUpTo: 0 }, { outputUpTo: -30 }]) {
     x.sign(yes(x, bad));
     assert.equal(x.may('swift-9'), false, JSON.stringify(bad));
   }

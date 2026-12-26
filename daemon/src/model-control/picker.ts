@@ -74,7 +74,7 @@ function groupsOf(
     const isOneOfSeveral = group.some((b) => b !== k && b.ref.model === k.ref.model);
     const signIn = isOneOfSeveral && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
     const skipped = o.control().choices([k.ref], policy)[0]?.skipped;
-    const not = notNow(k, {
+    const not = notNow({
       skipped,
       plan: planOut(o.control(), k),
       standing: o.facts().standing(k.ref, space),
@@ -132,16 +132,13 @@ const UNCOVERED: Readonly<Record<NonNullable<Standing['why']>, PickerModelNot>> 
   own_terms: { text: 'Its conditions can differ from those of the others', help: 'allow' },
 };
 
-function notNow(
-  k: KnownKind,
-  o: {
-    skipped: Skipped | undefined;
-    plan: ReturnType<typeof planOut>;
-    standing: Standing;
-    space: string;
-    time: { now: number; zone: string };
-  },
-): PickerModelNot | null {
+function notNow(o: {
+  skipped: Skipped | undefined;
+  plan: ReturnType<typeof planOut>;
+  standing: Standing;
+  space: string;
+  time: { now: number; zone: string };
+}): PickerModelNot | null {
   const { skipped, plan, standing, space, time } = o;
   if (skipped?.detail === EXTRA_USE_OPEN) return { text: capital(EXTRA_USE_OPEN), help: 'allow' };
   if (skipped?.why === 'policy') {

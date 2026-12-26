@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
@@ -15,11 +16,12 @@ import { itemsInForce } from '../../src/policy/signed-items.ts';
 import { forgetAccount } from '../../src/runtime/claude-plan/billing.ts';
 import { claudePlanModule } from '../../src/runtime/claude-plan/module.ts';
 import { contextPolicy } from '../../src/runtime/provider-check.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { until } from '../support/engine-start.ts';
 import { PlanProbe, type Step, answers, resultOk } from '../support/plan-daemon.ts';
 import { accountId } from '../support/sign-in.ts';
-import { cardAbout, letIn } from '../support/strangers.ts';
+import { cardAbout, pairAtHost } from '../support/strangers.ts';
 import { ITS_ID, doors, picker, threeModels } from '../support/three-models.ts';
 import { SECOND, fixed, main, says, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -189,13 +191,17 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
     [begun.state, begun.verificationUrl, begun.userCode],
     ['waiting', waiting.verificationUrl, waiting.userCode],
   );
-  const kept = d.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'");
-  for (const { name } of kept)
-    assert.equal(
-      JSON.stringify(d.rows(`SELECT * FROM "${String(name)}"`)).includes(waiting.userCode),
-      false,
-      String(name),
-    );
+  // Every table, those too that only the store reads.
+  const db = new DatabaseSync(dataDir(d.root).database, { readOnly: true, timeout: 5_000 });
+  const kept = db
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")
+    .all();
+  assert.ok(kept.length > 20);
+  for (const { name } of kept) {
+    const all = JSON.stringify(db.prepare(`SELECT * FROM "${String(name)}"`).all());
+    assert.equal(all.includes(waiting.userCode), false, String(name));
+  }
+  db.close();
   assert.equal((await does('cancel')).state, 'signed_out');
 
   const text = async (): Promise<[string, string]> => {
@@ -275,14 +281,14 @@ test('doors.once: a repeat, a second tap, two taps at once and a crash in the mi
     taps.map((x) => x.id),
     [first.id, first.id],
   );
-  const mac = await letIn(d, d.phone);
+  const other = await pairAtHost(d);
   await assert.rejects(
-    mac.change('POST', '/models/doors/claude-plan', {}),
+    other.change('POST', '/models/doors/claude-plan', {}),
     'it is not known to be the owner’s',
   );
   await d.thread();
-  await d.phone.answer(cardAbout(d, mac), { action: 'ack' });
-  await Promise.all([open(d, 'claude-plan'), mac.change('POST', '/models/doors/claude-plan', {})]);
+  await d.phone.answer(cardAbout(d, other), { action: 'ack' });
+  await Promise.all([open(d, 'claude-plan'), other.change('POST', '/models/doors/claude-plan', {})]);
   assert.deepEqual(plans(d), [first.id], 'two devices at once');
   // The daemon ends between the account and the sign-in, and the owner taps once more.
   await d.stop();
@@ -346,6 +352,8 @@ test('doors.end: a plan that is taken away is signed out whatever its program sa
   await d.stop();
   program.isStuck = false;
   d = await wholeDaemon(t, [], { ...program.with, root: d.root });
+  // Its turn to begin comes within the first minute, or as soon as somebody opens the page.
+  await d.host.need('connections');
   await until('it goes on after a start', () => plans(d).length === 0);
   assert.deepEqual(program.signIns.get(id), { step: 'signed_out' });
 });
@@ -383,7 +391,7 @@ test('doors.settings: the daemon writes the settings of a plan, and a request th
     { key: 'a-key-of-the-test' },
     { token: 'a-token-of-the-test' },
   ])
-    await assert.rejects(open(d, 'claude-plan', body as Record<string, string | boolean>), {
+    await assert.rejects(open(d, 'claude-plan', body), {
       code: 'invalid_argument',
     });
   assert.deepEqual(plans(d), []);

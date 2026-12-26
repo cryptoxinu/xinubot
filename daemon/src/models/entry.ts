@@ -10,6 +10,8 @@ import type { Profile, Profiles } from './profiles.ts';
 import { type VendorList, vendorAt } from './vendor-list.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The model that an item of `models` names. */
+const named = (m: JsonObject): string => (typeof m['model'] === 'string' ? m['model'] : '');
 const spaceName = (space: string): string => space.replace(/^./, (c) => c.toUpperCase());
 
 /** The owner is asked for no entry whose socket others could answer at, nor for a yes that would mean nothing. */
@@ -42,14 +44,14 @@ export function entryWith(before: unknown, p: Profile, space: string, a: Allowed
   const had = isObject(before) ? before : {};
   const [every, profiles] = [had['everyModel'], had['profiles']];
   const there = (Array.isArray(had['models']) ? had['models'] : []).filter(isObject);
-  const kept = a.every === false ? there.filter((m) => a.models.includes(String(m['model']))) : there;
+  const kept = a.every === false ? there.filter((m) => a.models.includes(named(m))) : there;
   const models = [
     ...kept,
     ...a.models.filter((id) => !kept.some((m) => m['model'] === id)).map((model) => ({ model })),
   ];
   const marked = models.map((m): JsonObject => {
-    if (a.automatic === undefined || !a.models.includes(String(m['model']))) return m;
-    const { automatic: _, ...rest } = m as JsonObject;
+    if (a.automatic === undefined || !a.models.includes(named(m))) return m;
+    const rest = Object.fromEntries(Object.entries(m).filter(([k]) => k !== 'automatic'));
     return a.automatic ? { ...rest, automatic: true } : rest;
   });
   const yes =
@@ -105,8 +107,9 @@ export function entryWords(
     ];
   });
   const taken = (Array.isArray(models) ? models : [])
-    .filter((m) => isObject(m) && m['automatic'] === true)
-    .map((m) => modelName(String((m as JsonObject)['model'])));
+    .filter(isObject)
+    .filter((m) => m['automatic'] === true)
+    .map((m) => modelName(named(m)));
   return [
     ...all,
     ...(taken.length === 0
