@@ -229,6 +229,13 @@ test('page.one_signature: what is chosen at the Mac is one card, and nothing of 
     d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 6144 }),
     refused('invalid_argument'),
   );
+  // A size that there is, on a Mac that is too small for it.
+  vm.about = { ...vm.about, memoryMb: 24 * 1024 };
+  await assert.rejects(
+    d.mac.call('daemon.mac_ask', { space: 'work', memoryMb: 8192 }),
+    refused('invalid_argument'),
+  );
+  vm.about = { ...vm.about, memoryMb: 48 * 1024 };
   await assert.rejects(d.mac.call('daemon.mac_ask', { space: 'elsewhere' }), refused('invalid_argument'));
   assert.deepEqual(waiting(d), []);
 
