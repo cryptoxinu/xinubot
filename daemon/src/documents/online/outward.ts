@@ -33,11 +33,11 @@ export function handsOut(formula: string): string[] {
 
 const MOST = 20;
 /** Every formula of the file that does, as nobody here follows which of them reads the cells of an edit. */
-export function sendsOf(pages: Pages): string[] {
+export function sendsOf(pages: Pages, waysOut: (formula: string) => string[] = handsOut): string[] {
   const out: string[] = [];
   for (const page of pages.values())
     for (const [cell, formula] of page.grid.formulas) {
-      const by = handsOut(formula);
+      const by = waysOut(formula);
       if (by.length > 0) out.push(`${placeOf(page, cell)} (${by.join(', ')})`);
       if (out.length >= MOST) return out;
     }

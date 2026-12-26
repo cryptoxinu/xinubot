@@ -52,6 +52,8 @@ export interface Book {
   online?: ReadonlyMap<string, OnlineSheet>;
   /** Of a sheet online: the ranges that have a name. */
   ranges?: readonly { name: string; sheetId: number; at: Range }[];
+  /** Of a workbook that is changed at its service: how a formula hands on what it reads, also by a name or a link. */
+  waysOut?: (formula: string) => string[];
   /** What was guessed about the file itself, and what is known of it. */
   doubts: readonly string[];
   notes: readonly string[];

@@ -1,10 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
 import { flushFolder } from '../bots/git/objects.ts';
+import { appliedOf, headOf } from '../bots/home-log.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { AccountNote } from '../restore/journal.ts';
+import { RULES_FILES } from '../policy/file-state.ts';
+import { type RulesEdits, rulesEdits } from '../policy/rules-files.ts';
 import { snapshotOf } from '../restore/fetch.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
@@ -12,6 +24,7 @@ import { knowsAll } from '../store/migrate.ts';
 import { addedSince } from './aside.ts';
 import { HELD, cloneFile, copyFolder, sizeOf } from './folders.ts';
 import { takenAway } from './taken.ts';
+import { type Went, wentSince } from './went.ts';
 
 /** `previous/snapshot/snapshot.json`, written last: without it the copy is not whole and counts as none. */
 export interface SnapshotNote {
@@ -131,6 +144,7 @@ export async function makeSnapshot(o: {
     mkdirSync(to.folders, { mode: 0o700 });
     for (const [name, { stays }] of Object.entries(HELD))
       await copyFolder(join(o.root, name), join(to.folders, name), stays);
+    await copyRules(join(o.root, 'home', 'rules'), to.rules);
     for (const f of [to.blobs, to.folders, folder]) flushFolder(f);
     const { schemaVersion, epoch } = facts;
     const folders = Object.keys(HELD);
@@ -143,6 +157,15 @@ export async function makeSnapshot(o: {
     drop(o.root);
     throw diskError(e);
   }
+}
+
+/** They stand in no history, and an edit in one of them may wait for the owner. */
+async function copyRules(from: string, to: string): Promise<void> {
+  mkdirSync(to, { mode: 0o700 });
+  for (const file of RULES_FILES)
+    if (lstatSync(join(from, file), { throwIfNoEntry: false })?.isFile() === true)
+      await cloneFile(join(from, file), join(to, file));
+  flushFolder(to);
 }
 
 function factsOf(database: string): CopyFacts {
@@ -184,16 +207,47 @@ export function accountNotes(r: Reader): AccountNote[] {
 }
 
 /** What the data that a way back leaves behind says, as the data that comes back cannot know it. */
-export interface Left extends ReturnType<typeof takenAway> {
+export interface Left extends ReturnType<typeof takenAway>, RulesEdits {
   epoch: number;
   accounts: AccountNote[] | null;
   added: UpdateAdded;
+  /** What was sent since. Null: it cannot be read here. */
+  went: Went | null;
+  /** The commits that the files of `home/` were made from. While one takes the place of the other these are two. */
+  shown: string[];
 }
 /** The same for a database that is open here. */
 export const leftNow = (r: Reader, root: string, epoch: number, since: number): Left => ({
-  ...{ epoch, accounts: accountNotes(r), added: addedSince(r, since) },
-  ...takenAway(r, snapshotOf(root).database, since),
+  ...{ epoch, accounts: accountNotes(r) },
+  ...leftIn(r, root, since),
 });
+/** What is found by holding it against the copy. */
+function leftIn(r: Reader, root: string, since: number): Omit<Left, 'epoch' | 'accounts'> {
+  let copy: SqlDriver | null = null;
+  try {
+    copy = openDatabase(snapshotOf(root).database, { waitMs: 1000, readOnly: true });
+  } catch {
+    // Without a copy that can be read there is no way back either.
+  }
+  try {
+    return {
+      added: addedSince(r, since),
+      went: wentSince(r, since),
+      shown: shownIn(r),
+      ...rulesEdits(r, copy, join(root, 'home')),
+      ...takenAway(r, copy, since),
+    };
+  } finally {
+    copy?.close();
+  }
+}
+function shownIn(r: Reader): string[] {
+  try {
+    return [...new Set([headOf(r), appliedOf(r)])].filter((c) => c !== null);
+  } catch {
+    return [];
+  }
+}
 
 /** Of a database that a newer build has changed, and that only it can open. Null: it cannot be read here. */
 export function leftBehind(root: string, database: string, since: number): Left | null {
@@ -208,12 +262,7 @@ export function leftBehind(root: string, database: string, since: number): Left 
       // The newer build keeps them in another way. Each account then asks for a sign-in, and no slot is guessed.
     }
     if (!Number.isSafeInteger(epoch)) return null;
-    return {
-      epoch,
-      accounts,
-      added: addedSince(db, since),
-      ...takenAway(db, snapshotOf(root).database, since),
-    };
+    return { epoch, accounts, ...leftIn(db, root, since) };
   } catch {
     return null;
   } finally {

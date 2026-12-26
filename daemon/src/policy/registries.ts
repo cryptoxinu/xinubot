@@ -48,6 +48,8 @@ export interface WorkRules {
   wordsOf(r: Reader, ruleId: string): WorkWords | null;
   /** Told of a call that is over and was no action, in the transaction that keeps its result. */
   came(t: Tx, a: ProposedAction, came: WorkCame, now: number): void;
+  /** Where the work of a run stands, for the end of a result. Words of code alone. Null: there is nothing to say. */
+  stands(t: Tx, runId: string, now: number): string | null;
 }
 /** Whether somebody is in a group of the owner's own contacts. */
 export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;

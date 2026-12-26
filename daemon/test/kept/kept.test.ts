@@ -118,6 +118,16 @@ test('kept: every release is opened by the build of today, and works there as it
     },
   );
 
+  await t.test(
+    'kept.first_mail: an installation of the first versions tells of the account and the draft alone, and is whole',
+    async (one) => {
+      const { w, found } = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      const { account, card } = found['mail'] ?? {};
+      assert.ok(typeof account === 'string' && typeof card === 'string');
+      assert.deepEqual(await triesParts({ w, found: { mail: { account, card } } }, { only: ['mail'] }), []);
+    },
+  );
+
   await t.test('kept.small: it takes little room in the repository', () => {
     const largest = readKeep(today)
       .map(({ path, content }) => ({ path, packed: gzipSync(content).length, open: content.length }))
