@@ -8,6 +8,7 @@ import { type Calls, during } from './calls.ts';
 import { mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
+import { bundleForgotten, leftBundles } from './leftover.ts';
 import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
@@ -411,6 +412,7 @@ export class Connections {
   }
   async #putInOrder(): Promise<void> {
     this.#o.removals.resume();
+    await this.#forgetLeft();
     const store = this.#p.store();
     for (const a of store.readTx(allRows)) {
       if (a.connection === null || !isRoot(a)) continue;
@@ -429,9 +431,23 @@ export class Connections {
     this.#p.store().tx((t) => settleCards(t, this.#p.clock));
   }
 
+  /** Sign-ins without a row. What the helper does not delete now is tried again in an hour. */
+  async #forgetLeft(): Promise<void> {
+    const store = this.#p.store();
+    for (const id of store.readTx(leftBundles)) {
+      try {
+        if (store.readTx((r) => findRow(r, id)) === null) await this.#o.bundles.delete(id);
+        store.tx((t) => bundleForgotten(t, id, this.#p.clock.now()));
+      } catch (e) {
+        this.#p.log().error('connections.forget', e, { account: id });
+      }
+    }
+  }
+
   /** Cards ahead of an end, and rows that nobody finished. */
   async tidy(): Promise<void> {
     const { clock } = this.#p;
+    await this.#forgetLeft();
     const old = this.#p.store().tx((t) => {
       settleCards(t, clock);
       const isOld = (a: Account): boolean =>

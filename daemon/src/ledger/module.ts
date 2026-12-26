@@ -35,7 +35,13 @@ export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModul
       h.provide('ledgerReplay', made);
       registerResumeGuard('ledger', (r) => {
         const count = made.awaited(r).length;
-        if (count === 0) return null;
+        if (count === 0)
+          return made.owes()
+            ? {
+                reason: 'ledger_owed',
+                text: 'something that you removed is still being removed here. Try again in a moment',
+              }
+            : null;
         const who = count === 1 ? 'one device' : `${count} devices`;
         return {
           reason: 'ledger_missing',

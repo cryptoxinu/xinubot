@@ -6,10 +6,12 @@ import { EXPECTED_BACK } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { formerKeys } from '../gateway/meta.ts';
+import { forgetBundles } from '../connections/leftover.ts';
 import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { hearAgain } from '../ledger/clients.ts';
 import { emptyCache } from '../store/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
@@ -48,7 +50,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       ...{ expired, unconfirmed, grantsSuspended: grants, devicesRevoked: devices.length },
       draftsExpired: expireDrafts(t),
       automationsHeld: holdAutomations(t, at, zone),
-      accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null),
+      accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
     closeCards(t);
     t.prepare('DELETE FROM cursors').run();
@@ -65,6 +67,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       putMeta(t, 'former_identity_keys', JSON.stringify(keys), at);
       // Without the ledger only the devices know what was purged after the set was made (S2).
       if (f.ledgerCopy === 'missing') waitFor(t, devices, at);
+      hearAgain(t, at);
     }
     const facts = { epoch, setAt: f.setAt, auditN: f.auditHead.n };
     noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at, ...facts }, did);
@@ -152,7 +155,7 @@ function endAccounts(t: Tx): string[] {
  * After a rollback the secrets are as they were a moment ago, and the rows are older. So what L33 noted decides (rule
  * 42), and nothing here ends anything at a service.
  */
-function settleAccounts(t: Tx, notes: AccountNote[] | null): string[] {
+function settleAccounts(t: Tx, notes: AccountNote[] | null, at: number): string[] {
   const set = (id: string, path: string, value: string | number): void =>
     void t
       .prepare('UPDATE accounts SET config = json_set(config, ?, json(?)) WHERE id = ?')
@@ -184,5 +187,18 @@ function settleAccounts(t: Tx, notes: AccountNote[] | null): string[] {
       set(id, '$.connection.localOnly', 'true');
     }
   }
-  return notes.filter((n) => n.state === 'needs_sign_in' && n.suite === undefined).map((n) => n.id);
+  const here = new Set(rows.map((row) => String(row['id'])));
+  const since = notes.filter((n) => !here.has(n.id));
+  // A part has no bundle of its own: with its suite it goes too, and of one that stays the bundle stays.
+  forgetBundles(
+    t,
+    since.filter((n) => n.suite === undefined).map((n) => n.id),
+    at,
+  );
+  const isNew = new Set(since.map((n) => n.id));
+  const mustSignIn = (n: AccountNote): boolean =>
+    isNew.has(n.id)
+      ? n.state !== 'removing' && (n.suite === undefined || !isNew.has(n.suite))
+      : n.state === 'needs_sign_in' && n.suite === undefined;
+  return notes.filter(mustSignIn).map((n) => n.id);
 }

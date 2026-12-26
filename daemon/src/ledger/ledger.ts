@@ -39,6 +39,8 @@ FAULT: defineFaultPoints('ledger', [
 
 const NOTED = 'ledger_n';
 const SYNCED = 'ledger_synced';
+/** The highest number that was ever used, where the file made anew ends before it. */
+const LAST = 'ledger_last';
 /** The kinds that a client keeps too, each with the daemon's word. */
 const PROVEN = new Set(['purge', 'device', 'key'] as const);
 const AGAIN_MS = 30_000;
@@ -136,14 +138,16 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   #inTx(t: Tx, entry: TrustEntry | PurgeEntry): void {
     const known = this.#file.find(entry);
     const n = this.#add({ entry }, notedIn(t));
+    // Before anything else can fail: from here on the line is on the disk.
+    if (known === null) {
+      const open = openOf(t);
+      open.afterRollback.push(() => {
+        this.#owed.add(n);
+        queueMicrotask(() => void this.settle());
+      });
+      open.afterCommit.push(() => void this.copyOut());
+    }
     this.#note(t);
-    if (known !== null) return;
-    const open = openOf(t);
-    open.afterRollback.push(() => {
-      this.#owed.add(n);
-      queueMicrotask(() => void this.settle());
-    });
-    open.afterCommit.push(() => void this.copyOut());
   }
   deviceRevoked(t: Tx, deviceId: string, keyIds: string[], notMe?: readonly string[]): void {
     this.#inTx(t, {
@@ -243,8 +247,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   /** Before anything listens: the file made whole, and everything done again that this database lacks (rule 20). */
   async reconcile(told?: (done: Replayed) => Promise<void>): Promise<Replayed> {
     const { store, log, clock } = this.#p;
-    const { noted, all, own } = store().readTx((r) => ({
-      ...{ noted: notedIn(r), all: mustReplayAll(r) },
+    const { noted, last, all, own } = store().readTx((r) => ({
+      ...{ noted: notedIn(r), last: Number(metaOf(r, LAST) ?? 0), all: mustReplayAll(r) },
       own: [...trustIn(r), ...[...this.#purges.values()].flatMap((by) => by.entries(r))],
     }));
     const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...own]
@@ -259,7 +263,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         });
         return false;
       });
-    this.#file.startAfter(noted);
+    this.#file.startAfter(Math.max(noted, last));
     const found = this.#found;
     const isShort = this.#file.head() < noted;
     const isFirst = found === 'missing' && noted === 0;
@@ -274,7 +278,9 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       // Before the file is whole again: killed in between, the next start would see nothing wrong with it.
       if (!isFirst) store().tx((t) => noteRemovesNothing(t, RUNS_AFTER_REBUILD, clock.now()));
       const kept = LedgerFile.salvage(this.#p.path).filter((l) => this.#isOurs(l));
-      if (kept.length + known.length > 0) this.#file.rewrite([...kept, ...known]);
+      // Of a broken one nothing stays, not even when no line of it can be read.
+      if (found === 'broken' || kept.length + known.length > 0) this.#file.rewrite([...kept, ...known]);
+      if (this.#file.head() < noted) store().tx((t) => putMeta(t, LAST, Math.max(noted, last), clock.now()));
     } else for (const line of known) if (this.#file.find(line.entry) === null) this.#file.add(line);
 
     const from = all || isDamaged || found === 'missing' ? 0 : noted;
@@ -377,6 +383,10 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   awaited(r: Reader): string[] {
     return this.#clients.awaited(r, (id) => this.#file.names(id));
   }
+  /** Whether something that was removed elsewhere is still to be removed here. */
+  owes(): boolean {
+    return this.#owed.size > 0;
+  }
   pending(deviceId: string): boolean {
     return this.#p.store().readTx((r) => this.#clients.pending(r, deviceId));
   }
@@ -385,27 +395,33 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     const isFirst = this.#clients.isFirst(t, deviceId);
     const answer = { applied: [] as string[], open: [] as string[] };
     const taken: { n: number; entry: LedgerEntry }[] = [];
-    for (const e of entries) {
-      if (this.#file.numberOf(e.kind, e.id) !== null) answer.applied.push(e.id);
-      else if (!isFirst) answer.open.push(e.id);
-      else {
-        const entry = this.#clients.entry(e);
-        taken.push({ n: this.#add({ entry, proof: e.proof }, notedIn(t)), entry });
-        answer.applied.push(e.id);
-      }
-    }
-    if (isFirst) this.#clients.merge(t, deviceId, taken);
-    if (taken.length === 0) return answer;
-    for (const { n } of taken) this.#owed.add(n);
+    const owed: number[] = [];
+    // Before the first line, as a later one may fail: those that are on the disk by then are done all the same.
     const go = (): void => {
+      if (taken.length === 0) return;
       void this.settle();
       void this.copyOut();
     };
     openOf(t).afterCommit.push(go);
     openOf(t).afterRollback.push(() => {
-      this.#clients.undo(deviceId);
+      if (isFirst) this.#clients.undo(deviceId);
       queueMicrotask(go);
     });
+    for (const e of entries) {
+      const known = this.#file.numberOf(e.kind, e.id);
+      if (known !== null) {
+        answer.applied.push(e.id);
+        if (this.#owed.has(known)) owed.push(known);
+      } else if (!isFirst) answer.open.push(e.id);
+      else {
+        const entry = this.#clients.entry(e);
+        const n = this.#add({ entry, proof: e.proof }, notedIn(t));
+        this.#owed.add(n);
+        taken.push({ n, entry });
+        answer.applied.push(e.id);
+      }
+    }
+    if (isFirst) this.#clients.merge(t, deviceId, taken, owed);
     return answer;
   }
   unproven(t: Tx, deviceId: string, entries: ClientEntry[]): void {
