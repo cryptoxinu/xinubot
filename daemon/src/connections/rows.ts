@@ -59,6 +59,13 @@ export function signInOf(r: Reader, a: Account): string {
   const root = rootOf(r, a);
   return `${epochOf(r)}.${root.binding}.${stateOf(root).inForce}`;
 }
+/**
+ * The one rule for work that belongs to one sign-in: whoever has signed in since, be it the same person, had not been asked
+ * what was asked of the one before. Throws once it is over.
+ */
+export function mustBeSignIn(r: Reader, a: Account, signIn: string): void {
+  if (signInOf(r, a) !== signIn) throw new XinuError('superseded', 'it was signed in again since');
+}
 export const isRoot = (a: Account): boolean => a.connection?.suite === undefined;
 export function holderOf(r: Reader, identity: string): Account | null {
   const row = r.prepare('SELECT * FROM accounts WHERE identity_key = ?').get([identity]);

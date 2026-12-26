@@ -17,6 +17,11 @@ enum NeedWords {
     }
   }
 
+  /// The words name where an act goes or which site asks. That is never cut: by it the owner decides whom to trust.
+  static func namesPlace(_ card: CardRecord) -> Bool {
+    [CardKind.approval, .challenge].map(\.rawValue).contains(card.kind)
+  }
+
   private static func approval(_ card: CardRecord) -> VerifiedApproval? {
     guard let model = try? ApprovalModule.model(card) else { return nil }
     return try? model.check.get()
@@ -44,6 +49,7 @@ enum NeedWords {
         return words.prefix(1).uppercased() + words.dropFirst()
       } ?? "A sheet that cannot be signed"
     case .reminder(let reminder): return reminder.text
+    case .errand(let errand): return ErrandWords.question(errand)
     case .modelPicker(let picker): return picker.title
     case .house(let house): return house.line
     case .file(let file): return file.name
@@ -72,6 +78,7 @@ enum NeedWords {
           + (all.count == 1 ? "" : ", and \(all.count - 1) more")
       }
     case .reminder(let reminder): return ReminderModule.line(reminder, now: .now)
+    case .errand(let errand): return "\(errand.purpose) (\(ErrandWords.site(errand.site)))"
     case .files(let files): return files.request
     case .signIn(let account):
       return account.name.map { ConnectionWords.card(account, $0) }

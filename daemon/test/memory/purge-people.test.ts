@@ -94,6 +94,36 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   assert.equal(x.store.readTx((r) => people.find(r, WORK, 'Dana'))[0]?.entityId, dana);
 });
 
+test('purge.people: what another address book has as well stays, whichever of them made the row', async (t) => {
+  const { x, people, reads, all } = await begun(t);
+  const dana = reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
+  assert.equal(reads(OTHER, card('z1', 'Dana Reed', 'dana', 'reed')), dana);
+  // The one calls them so, and the other one otherwise.
+  const kim = reads(ACCOUNT, card('c2', 'Kim Quokkatown', 'kim'));
+  assert.equal(reads(OTHER, card('z2', 'Kim', 'kim')), kim);
+  // The owner has said who may see what, and still nobody but the book has the address.
+  const ben = reads(ACCOUNT, card('c3', 'Ben Quokkatown', 'ben.quokkatown'));
+  x.tx((tx) => tx.prepare('UPDATE entities SET audience_confirmed = 1 WHERE id = ?').run([ben]));
+
+  await forget(x, `from:${ACCOUNT}`);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  const left = (): [string, string[]][] =>
+    all()
+      .filter((p) => p.name !== '')
+      .map((p) => [p.name, p.handles.map((h) => h.value).sort()]);
+  assert.deepEqual(left().sort(), [
+    ['Dana Reed', ['dana@post.example', 'reed@post.example']],
+    ['Kim', ['kim@post.example']],
+  ]);
+  assert.deepEqual(
+    x.store.readTx((r) => [people.get(r, WORK, dana)?.entityId, people.get(r, WORK, kim)?.entityId]),
+    [dana, kim],
+  );
+  await forget(x, `from:${OTHER}`);
+  assert.deepEqual(left(), []);
+});
+
 test('purge.people: what the button of a card needs goes with the card, and that of another one stays', async (t) => {
   const { x } = await begun(t);
   const [gone, stays] = [undoRow(x, 'Quokkatown'), undoRow(x, 'Dentist')];

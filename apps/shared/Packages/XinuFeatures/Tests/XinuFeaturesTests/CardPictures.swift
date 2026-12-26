@@ -87,6 +87,18 @@ import XinuProtocol
       ])
   }
 
+  /// A better way that a bot proposes: one that changes, one with a program from elsewhere, and one that ends.
+  @Test(arguments: Self.sizes) func whatABotWouldDoBetter(size: DynamicTypeSize) {
+    let program = ProposedProgram(path: "scripts/sort.sh", trial: .ended, exitCode: 0)
+    expectAlike(
+      "better", size,
+      [
+        Shown(body: Samples.betterWay()),
+        Shown(body: Samples.betterWay(pasted: ["A web page"], programs: [program])),
+        Shown(body: Samples.betterWay(becomes: .off)),
+      ])
+  }
+
   @Test(arguments: Self.sizes) func whatWasDoneAtHome(size: DynamicTypeSize) {
     let until = Self.now.millis + 600_000
     expectAlike(

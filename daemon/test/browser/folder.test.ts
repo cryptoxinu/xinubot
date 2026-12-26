@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
+import type { Proc } from '../../src/browser/chrome/system.ts';
+import { FakeClock, settle } from '../support/fake-clock.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const FOLDER = '/d/profiles/work';
+const BOOT = 'boot-1';
+
+/** A Mac with invented processes. */
+function mac(t: TestContext) {
+  const records = mkdtempSync(join(tmpdir(), 'xinu-folder-'));
+  t.after(() => rmSync(records, { recursive: true, force: true }));
+  const clock = new FakeClock();
+  const s = {
+    ps: [] as Proc[],
+    /** Those that a signal reached, one after the other. */
+    ended: [] as number[],
+    orders: 0,
+    looks: 0,
+    /** What the next answer of the Mac waits for. */
+    waits: null as Promise<void> | null,
+    isSilent: false,
+  };
+  const system = {
+    boot: () => Promise.resolve(BOOT),
+    async processesOf() {
+      s.looks += 1;
+      const { waits } = s;
+      s.waits = null;
+      await waits;
+      if (s.isSilent) throw new Error('/bin/ps gave no answer');
+      return [...s.ps];
+    },
+    end(ps: readonly Proc[], _signal: string, may = () => true) {
+      s.orders += 1;
+      if (may()) {
+        s.ended.push(...ps.map((p) => p.pid));
+        s.ps = s.ps.filter((p) => !ps.some((x) => x.pid === p.pid));
+      }
+      return Promise.resolve();
+    },
+  };
+  const now = Math.floor(clock.now() / 1000);
+  const proc = (pid: number, ppid: number, pgid = pid, startedAt = now): Proc => ({
+    ...{ pid, ppid, pgid, startedAt, command: `chrome --user-data-dir=${FOLDER}` },
+  });
+  const record = (pid: number, more: object = {}): void => {
+    mkdirSync(records, { recursive: true });
+    const text = JSON.stringify({ pid, startedAt: now, role: 'browser', group: true, boot: BOOT, ...more });
+    writeFileSync(join(records, `${pid}.json`), text);
+  };
+  return { clock, s, now, proc, record, folder: () => new ProfileFolder({ clock, system, records }, FOLDER) };
+}
+const never = (): Promise<never> => new Promise(() => undefined);
+
+test('folder.whose: ended is the child that came with the launch, what hangs below it and its group, and nobody else', async (t) => {
+  const { clock, s, now, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  const own = [proc(71, process.pid), proc(72, 71, 71), proc(73, 1, 71), proc(74, 73)];
+  const others = [
+    proc(80, 1),
+    proc(81, 80, 80),
+    proc(82, 1, 82, now + 30),
+    // Its number is that of a group of ours, but it began before that.
+    proc(83, 1, 71, now - 60),
+  ];
+  // Begun by this program, but in its own group: a tool that it runs, and no browser.
+  others.push(proc(84, process.pid, process.pid));
+  s.ps = [...others.slice(-1), ...own, ...others.slice(0, -1)];
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.equal(await work, 'other');
+  assert.deepEqual(
+    [s.ended, s.ps.map((p) => p.pid), f.isClear],
+    [[71, 72, 73, 74], [84, 80, 81, 82, 83], true],
+  );
+});
+
+test('folder.group: what has lost its parent is still ours, and a number that somebody else has by now is not', async (t) => {
+  const { clock, s, now, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  s.ps = [proc(71, process.pid), proc(72, 71, 71)];
+  assert.deepEqual((await f.processes()).length, 2);
+  // The first is gone, and one that nobody had seen has the kernel for its parent.
+  s.ps = [proc(75, 1, 71, now + 1)];
+  const work = f.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await work, s.ended], ['gone', [75]]);
+
+  const g = folder();
+  g.begins(never());
+  s.ps = [proc(91, process.pid)];
+  await g.processes();
+  s.ps = [proc(91, 1, 91, now + 9), proc(92, 91, 91, now + 9)];
+  const again = g.clear();
+  await clock.advance(1000);
+  assert.deepEqual([await again, s.ended], ['other', [75]]);
+});
+
+test('folder.evidence: that nothing is there is no end of a launch that can still come', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  let isOver = false;
+  const work = f.clear().then(() => (isOver = true));
+  await clock.advance(5000);
+  assert.deepEqual([isOver, f.isClear], [false, false]);
+  // It comes late, and is ended.
+  s.ps = [proc(71, process.pid)];
+  await clock.advance(1000);
+  await work;
+  assert.deepEqual([s.ended, f.isClear], [[71], true]);
+
+  // The library says that nothing came of it.
+  const launch = Promise.withResolvers<void>();
+  const g = folder();
+  g.begins(launch.promise);
+  const failed = g.clear();
+  await clock.advance(1000);
+  assert.equal(g.isClear, false);
+  launch.reject(new Error('no such file'));
+  await clock.advance(1000);
+  assert.deepEqual([await failed, g.isClear], ['gone', true]);
+
+  // It did open, and nobody is there any more. A word that comes while the Mac answers waits for the next look.
+  const opened = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  const o = folder();
+  o.begins(opened.promise);
+  s.waits = answer.promise;
+  const [before, over] = [s.looks, o.clear()];
+  opened.resolve();
+  await settle();
+  answer.resolve();
+  await clock.advance(1000);
+  assert.deepEqual([await over, s.looks - before], ['gone', 2]);
+  // With somebody there who can be what it left, that is not known.
+  const u = folder();
+  u.begins(Promise.resolve());
+  s.ps = [proc(72, 1, 72, Math.floor(clock.now() / 1000))];
+  const unsure = assert.rejects(u.clear(), codeIs('conflict'));
+  await clock.advance(20_000);
+  await unsure;
+  s.ps = [];
+
+  // Nobody ever says it: then it is not over, also not after all its time.
+  const h = folder();
+  h.begins(never());
+  const unknown = assert.rejects(h.clear(), codeIs('conflict'));
+  await clock.advance(80_000);
+  await unknown;
+  assert.equal(h.isClear, false);
+});
+
+test('folder.unknown: a Mac that does not answer has not said that nothing is there', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  s.ps = [proc(71, process.pid)];
+  await f.processes();
+  s.isSilent = true;
+  const work = assert.rejects(f.clear(), /no answer/);
+  await clock.advance(5000);
+  await work;
+  assert.deepEqual([f.isClear, s.ended], [false, []]);
+  // One that never comes back counts the same.
+  s.isSilent = false;
+  s.waits = never();
+  const next = f.clear();
+  await clock.advance(30_000);
+  assert.deepEqual([await next, f.isClear, s.ended], ['gone', true, [71]]);
+  // And before a start: then none begins.
+  s.isSilent = true;
+  await assert.rejects(folder().prepare(new AbortController().signal), /no answer/);
+});
+
+test('folder.once: whoever asks while one is at work waits for that one', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  s.ps = [proc(71, process.pid)];
+  const all = [f.clear(), f.clear(), f.clear()];
+  await clock.advance(1000);
+  assert.deepEqual([await Promise.all(all), s.orders, s.looks], [['gone', 'gone', 'gone'], 1, 2]);
+  assert.equal(await f.clear(), 'gone');
+  assert.equal(s.looks, 2, 'what is over is not looked for');
+});
+
+test('folder.released: what comes back late ends nothing of whoever has the folder now', async (t) => {
+  const { clock, s, proc, folder } = mac(t);
+  const f = folder();
+  f.begins(never());
+  s.ps = [proc(71, process.pid)];
+  await f.processes();
+  const look = Promise.withResolvers<void>();
+  s.waits = look.promise;
+  const work = assert.rejects(f.clear(), codeIs('tool_failed'));
+  await settle();
+  f.release();
+  look.resolve();
+  await clock.advance(1000);
+  await work;
+  assert.deepEqual(s.ended, []);
+});
+
+test('folder.prepare: what a crash left is ended by our record of it, and nothing without one', async (t) => {
+  const { clock, s, now, proc, record, folder } = mac(t);
+  const { signal } = new AbortController();
+  // The whole of it, and only what is left of its group.
+  for (const ps of [[proc(71, 1), proc(72, 71, 71)], [proc(72, 1, 71, now + 2)]]) {
+    record(71);
+    s.ps = ps;
+    const work = folder().prepare(signal);
+    await clock.advance(1000);
+    await work;
+    assert.deepEqual(
+      s.ended.splice(0),
+      ps.map((p) => p.pid),
+    );
+  }
+  for (const more of [{ startedAt: now - 5 }, { role: 'job' }, { boot: 'boot-0' }]) {
+    record(71, more);
+    s.ps = [proc(71, 1)];
+    await assert.rejects(folder().prepare(signal), codeIs('conflict'));
+  }
+  // Even a child of this program: no launch of this start began it.
+  s.ps = [proc(90, process.pid)];
+  await assert.rejects(folder().prepare(signal), codeIs('conflict'));
+  assert.deepEqual(s.ended, []);
+  // One of ours beside it is ended, and the start fails for the other.
+  record(71);
+  s.ps = [proc(71, 1), proc(80, 1)];
+  const work = assert.rejects(folder().prepare(signal), codeIs('conflict'));
+  await clock.advance(1000);
+  await work;
+  assert.deepEqual([s.ended, s.ps.map((p) => p.pid)], [[71], [80]]);
+});

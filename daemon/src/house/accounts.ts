@@ -3,7 +3,15 @@ import { ConnectionError, reasonOf } from '../connections/oauth.ts';
 import { registerConnectGuard, registerConnectionSource } from '../connections/registry.ts';
 import { allRows, findRow, stateOf } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
-import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../connections/types.ts';
+import type {
+  Account,
+  AskService,
+  ConnectionDescriptor,
+  ConnectionReason,
+  Credentials,
+  ServiceAsk,
+  ServiceSaid,
+} from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { sha256Hex } from '@xinu/proto/signing';
@@ -11,11 +19,22 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Description } from './describe/check.ts';
-import { type Kept, calledOf, dropOwn, keptAs, noteLeft, ownNamed, ownOnes, slugs } from './describe/own.ts';
+import {
+  type Kept,
+  calledOf,
+  dropOwn,
+  keptAs,
+  noteLeft,
+  ownNamed,
+  ownOnes,
+  removeByOf,
+  slugs,
+} from './describe/own.ts';
+import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import type { PartRow } from './rows.ts';
-import { goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
+import { AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
 /** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
 export const HOUSE_MAKER = 'house_maker';
@@ -52,6 +71,19 @@ export interface AccountsOptions {
   dropped: (t: Tx, slug: string) => void;
   /** Whether it goes on is another now. */
   other: () => void;
+  /** The way to one thing at home. Without it none of these is asked for anything. */
+  near?: NearWay;
+}
+
+/** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
+export type NearAsk = 'question' | 'act';
+export interface NearWay {
+  /** As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. */
+  ask: (thing: string, q: ServiceAsk, what: NearAsk) => Promise<ServiceSaid>;
+  /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
+  stop: (thing: string) => Promise<void>;
+  /** Nothing that ran for this thing goes on. */
+  leave: (t: Tx, thing: string) => void;
 }
 
 /** The things of the house that are reached through the account of their maker (R-467, point 5). */
@@ -73,11 +105,13 @@ export class Accounts {
         ...this.#o
           .store()
           .readTx(ownOnes)
+          .filter((d) => this.#isOpen(d))
           .map((d) => this.#ofBot(d)),
       ],
       get: (a) => {
         const d = this.#descriptionOf(a);
-        if (d !== undefined) return ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d);
+        if (d !== undefined && this.#isOpen(d))
+          return ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d);
         const slug = slugOf(a);
         const row = this.#o.store().readTx((r) => keptAs(r, slug));
         return row === null ? null : this.#notInForce(slug, row);
@@ -88,6 +122,8 @@ export class Accounts {
     );
   }
 
+  /** Where nothing speaks to a thing at home, a connector for one is not offered. One that is there can be taken away. */
+  #isOpen = (d: Description): boolean => nearOf(d) === null || this.#o.near !== undefined;
   /** One that a bot has written: the owner signed what it does, and nobody of ours has seen it work. */
   #ofBot(d: Description): ConnectionDescriptor {
     return {
@@ -96,7 +132,7 @@ export class Accounts {
       drop: (t) => this.#drop(t, d.slug),
     };
   }
-  /** The check of this version refuses it. It does nothing any more, and can be taken away like every other. */
+  /** The check of this version refuses it, or it is not open here. It does nothing any more, and can be taken away like every other. */
   #notInForce(slug: string, { called, removeBy }: Kept): ConnectionDescriptor {
     return {
       ...{ id: `${HOUSE_MAKER}.${slug}`, name: called, group: 'other', accountKind: HOUSE_MAKER },
@@ -108,9 +144,11 @@ export class Accounts {
   }
   #ends(): Required<Pick<ConnectionDescriptor, 'stop' | 'forget'>> {
     return {
-      stop: () => {
+      stop: async (a) => {
         this.#o.other();
-        return Promise.resolve();
+        const { origin } = this.#o.store().readTx((r) => keptAs(r, slugOf(a))) ?? { origin: '' };
+        const thing = nearOf({ origin });
+        if (thing !== null) await this.#o.near?.stop(thing);
       },
       forget: (a) => {
         this.#looked.delete(a.id);
@@ -128,12 +166,19 @@ export class Accounts {
     };
   }
   #descriptor(d: Description): ConnectionDescriptor {
-    const list = (c: Credentials): Promise<Thing[]> => this.#list(d, c);
+    // Why a thing at home was not asked says nothing of its key, which stays for the next try.
+    const list = (c: Credentials): Promise<Thing[]> =>
+      this.#list(d, c).catch((e: unknown) => {
+        const isSilent = nearOf(d) !== null && e instanceof XinuError && reasonOf(e) === null;
+        throw isSilent ? new ConnectionError('server_unreachable') : e;
+      });
     return {
       ...{ id: serviceOf(d), name: d.name, group: 'other', accountKind: HOUSE_MAKER },
-      ...{ route: 'built_in', signIn: 'key', can: d.can, removeBy: d.key.removeBy },
-      entries: [{ name: KEY, label: d.key.label, secret: true }],
-      ...(d.key.page === undefined ? {} : { keyPage: d.key.page }),
+      ...{ route: 'built_in', can: d.can, removeBy: removeByOf(d) },
+      ...(d.key === undefined
+        ? { signIn: 'none' }
+        : { signIn: 'key', entries: [{ name: KEY, label: d.key.label, secret: true }] }),
+      ...(d.key?.page === undefined ? {} : { keyPage: d.key.page }),
       // A maker's interface seldom says whose account it is. What it has says enough to who looks at it.
       identity: () => Promise.resolve(null),
       async proof(_a, c) {
@@ -155,7 +200,7 @@ export class Accounts {
       },
       catchUp: (a) => this.look(a.id),
       ...this.#ends(),
-      note: goesThrough(d.name),
+      ...(nearOf(d) === null ? { note: goesThrough(d.name) } : { note: AT_HOME, isOftenOff: true }),
     };
   }
 
@@ -166,6 +211,9 @@ export class Accounts {
       (a) => a.kind === HOUSE_MAKER && a.id !== but && a.connection?.service === service,
     );
     if (isUsed || keptAs(t, slug) === null) return;
+    const { origin } = keptAs(t, slug) ?? { origin: '' };
+    const thing = nearOf({ origin });
+    if (thing !== null) this.#o.near?.leave(t, thing);
     dropOwn(t, slug);
     this.#o.connections().endOffersOf(t, service);
     this.#o.dropped(t, slug);
@@ -176,10 +224,17 @@ export class Accounts {
   }
 
   #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
-    const { connections, clock } = this.#o;
-    return within(clock, LIST_MS, signal, (s) =>
-      thingsOf(d, { ask: (q) => connections().ask(q), c, signal: s }),
+    return within(this.#o.clock, LIST_MS, signal, (s) =>
+      thingsOf(d, { ask: this.#wayTo(d, 'question'), c, signal: s }),
     );
+  }
+
+  #wayTo(d: Description, what: NearAsk): AskService {
+    const thing = nearOf(d);
+    if (thing === null) return (q) => this.#o.connections().ask(q);
+    const { near } = this.#o;
+    if (near === undefined) throw new ConnectionError('not_supported');
+    return (q) => near.ask(thing, q, what);
   }
 
   /**
@@ -212,7 +267,7 @@ export class Accounts {
       });
       connections().noteSync(id);
     } catch (e) {
-      if (reasonOf(e) !== null) store().tx((t) => this.#o.silent(t, id));
+      if (reasonOf(e) !== null || nearOf(d) !== null) store().tx((t) => this.#o.silent(t, id));
       throw e;
     }
   }
@@ -250,7 +305,7 @@ export class Accounts {
     const done = await this.#met(account, () =>
       connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, m.deadlineMs, signal, (s) =>
-          doneAt(d, { ask: (q) => connections().ask(q), c, signal: s }, { ref, ability, value, quiet }),
+          doneAt(d, { ask: this.#wayTo(d, 'act'), c, signal: s }, { ref, ability, value, quiet }),
         ),
       ),
     );

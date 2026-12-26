@@ -9,6 +9,9 @@ struct UpdateLook: Equatable {
   /// What the owner can do here.
   enum Step: Equatable {
     case install(UpdateOffer)
+    /// Signed now, and put in place in a quiet hour of the night.
+    case tonight(UpdateOffer)
+    case notTonight
     case back(UpdatePrevious)
     /// The newer version once more, while the one before waits. Nothing is lost with it, so it needs no signature.
     case again(String)
@@ -22,6 +25,8 @@ struct UpdateLook: Equatable {
   var isBusy = false
   var notes: String?
   var step: Step?
+  /// What stands beside the main step while a newer version is there.
+  var later: Step?
   /// The way back while nothing is wrong. It stands apart from the main step.
   var other: UpdatePrevious?
   /// When it was looked for a release, and what else is there that is old.
@@ -64,7 +69,10 @@ struct UpdateLook: Equatable {
 
   private static func page(_ status: UpdateStatus, _ link: LinkState, at time: Date) -> UpdateLook {
     if link == .updateWaits || status.state?.state == .waitsForOwner { return waiting(status) }
-    if let state = status.state, state.state == .trial { return trial(state, status) }
+    if let state = status.state, state.state == .trial {
+      return trial(state, status, isPaused: link == .paused)
+    }
+    if let state = status.state, state.state == .tonight { return night(state, status, at: time) }
     return resting(status, at: time)
   }
 
@@ -155,12 +163,43 @@ struct UpdateLook: Equatable {
   }
 
   /// The bots work on it. It stays when they have done so for ten minutes.
-  private static func trial(_ state: UpdateState, _ status: UpdateStatus) -> UpdateLook {
+  private static func trial(_ state: UpdateState, _ status: UpdateStatus, isPaused: Bool)
+    -> UpdateLook
+  {
     UpdateLook(
       title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
-      text:
-        "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
+      text: isPaused
+        ? "Your bots are paused, so the trial waits for them. Once you let them go on, it stays after ten minutes without a fault. If it falls before that, the version before returns by itself."
+        : "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
       other: status.previous)
+  }
+
+  /// The owner has signed, and nothing is asked of them any more.
+  private static func night(_ state: UpdateState, _ status: UpdateStatus, at time: Date)
+    -> UpdateLook
+  {
+    let from = state.from.map { Date(millis: $0) }.flatMap { $0 > time ? $0 : nil }
+    let hour = from.map { " after \($0.formatted(date: .omitted, time: .shortened))" } ?? ""
+    var look = UpdateLook(
+      title: "\(state.version.map { "Version \($0)" } ?? "The new version") comes tonight",
+      text:
+        "Your Mac puts it in place in a quiet hour\(hour), when no bot is at work. If there is no quiet hour, nothing changes and you are told.",
+      tone: .good, notes: status.available.flatMap { $0.notes.isEmpty ? nil : $0.notes },
+      step: status.available.map(Step.install))
+    look.later = .notTonight
+    return look
+  }
+
+  /// What the entry of this page says while something waits here for the owner. Otherwise nothing.
+  static func waits(_ status: UpdateStatus?) -> String? {
+    guard let status else { return nil }
+    switch status.state?.state {
+    case .waitsForOwner, .rescue: return "Xinu Bot needs you"
+    case .tonight, .checking, .verified, .installing, .trial: return nil
+    default:
+      guard status.ways == .ready else { return nil }
+      return status.available.map { "Version \($0.version) is there" }
+    }
   }
 
   /// Nothing but this page answers.
@@ -200,7 +239,7 @@ struct UpdateLook: Equatable {
       look.title = "Version \(offer.version) is available"
       look.notes = offer.notes.isEmpty ? nil : offer.notes
       look.text = "Your Mac runs \(status.current.version). Nothing is downloaded before you sign."
-      if status.ways == .ready { look.step = .install(offer) }
+      if status.ways == .ready { (look.step, look.later) = (.install(offer), .tonight(offer)) }
     } else if let last, time.timeIntervalSince(last) < looksOld {
       look.text = "This is the newest version."
       look.tone = .good
@@ -282,6 +321,8 @@ struct UpdateLook: Equatable {
       "The copy of your data from before the update is not whole, and the version before cannot read what is there now."
     case "not_restored": "Your data from before the update could not be put back yet."
     case "falls": "It falls each time it starts."
+    case "no_quiet": "There was no quiet hour in the night."
+    case "order_gone": "Xinu Host was started again in between, so it no longer had your signature."
     case "power": "Your Mac went off in the middle of it."
     default: ""
     }

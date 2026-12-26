@@ -269,7 +269,8 @@ struct DraftNotes: View {
     case .replyWindow: "The time for an answer here has passed"
     case .outOfScope, .noRight: "This account may not write here"
     case .switchedOff: "Sending is switched off for this account"
-    case .tooLarge: "This is too large for the mail service. Take out a file, or send it by hand"
+    case .tooLarge:
+      "This is too large to go from here. Edit the draft and take out a file, or send it by hand"
     case .copyOnly, .unsupported: "This can only be copied and sent by hand"
     default: "This cannot be sent from here"
     }
@@ -341,10 +342,7 @@ private struct DraftEditor: View {
               model.card.answer(
                 "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
           }
-        ForEach(Array(Addressed(model.draft.target).attachments.enumerated()), id: \.offset) {
-          _, file in
-          FileRow(file: ShownFile(file), stage: context.stage)
-        }
+        files
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
         if typing.isBehind {
@@ -367,6 +365,26 @@ private struct DraftEditor: View {
     }
   }
 
+  /// Each file can be taken out, and put back until the changes are saved.
+  @ViewBuilder private var files: some View {
+    ForEach(Array(typing.filesLeft.enumerated()), id: \.offset) { at, file in
+      VStack(alignment: .leading, spacing: Space.xs) {
+        FileRow(file: ShownFile(file), stage: context.stage)
+        WordButton("Take out", id: "draft.file.out.\(at)") { typing.takeOut(file) }
+          .accessibilityLabel(Text("Take out \(file.name)"))
+      }
+    }
+    ForEach(Array(typing.now.without.enumerated()), id: \.offset) { at, file in
+      HStack(alignment: .firstTextBaseline, spacing: Space.l) {
+        Text(MarkedText.attributed(String(localized: "\(file.name) does not go along"))).exactly()
+          .font(Letters.small).foregroundStyle(Tint.text2)
+        Spacer(minLength: 0)
+        WordButton("Put back", id: "draft.file.back.\(at)") { typing.putBack(file) }
+          .accessibilityLabel(Text("Put back \(file.name)"))
+      }
+    }
+  }
+
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
@@ -375,35 +393,22 @@ private struct DraftEditor: View {
     }
   }
 
-  private var newTarget: SendTarget? {
-    guard var mail else { return nil }
-    mail.to = Self.list(typing.now.to)
-    mail.cc = Self.list(typing.now.copies)
-    mail.subject = typing.now.subject
-    return .mail(mail)
-  }
+  private var newTarget: SendTarget { typing.target(of: model.draft) }
 
   private var isChanged: Bool {
-    typing.now.text != model.draft.text || (newTarget.map { $0 != model.draft.target } ?? false)
-  }
-
-  private static func list(_ text: String) -> [String] {
-    text.split(whereSeparator: { ",;\n".contains($0) }).map {
-      $0.trimmingCharacters(in: .whitespaces)
-    }
-    .filter { !$0.isEmpty }
+    typing.now.text != model.draft.text || newTarget != model.draft.target
   }
 
   private func save() {
     var fields: JSONObject = [
       "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
     ]
-    if let target = newTarget, target != model.draft.target,
-      let data = try? JSONEncoder().encode(target),
+    let target = newTarget
+    if target != model.draft.target, let data = try? JSONEncoder().encode(target),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     {
       fields["target"] = value
-      fields["subject"] = .string(typing.now.subject)
+      if mail != nil { fields["subject"] = .string(typing.now.subject) }
     }
     context.perform(model.card.answer("edit", fields))
   }

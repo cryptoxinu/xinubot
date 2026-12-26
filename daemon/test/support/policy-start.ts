@@ -51,6 +51,7 @@ import { type AtWork, type EngineTest, GB, atWork, rest } from './engine-start.t
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { signSheet } from './mandates.ts';
+import { quickStore } from './quick-store.ts';
 import { ScriptedWorker } from './scripted-worker.ts';
 import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from './signer.ts';
 import { NO_LABELS, typed } from './temp-store.ts';
@@ -211,13 +212,13 @@ export async function policyStart(
     late?: (dir: DataDir) => DaemonModule[];
     /** Modules that need the folder and nothing of the tools. */
     beside?: (dir: DataDir) => DaemonModule[];
-    /** Which build this is, and the starters that it has. */
-    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf'>>;
+    /** Which build this is, the starters that it has, and the room that it finds. */
+    ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf' | 'free'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
   } = {},
 ): Promise<PolicyTest> {
-  const f = o.dir === undefined ? fakeStart(t) : fakeStart(t, o.dir);
+  const f = fakeStart(t, { dir: o.dir, open: quickStore });
   const labels = new FakeLabels();
   const worker = new ScriptedWorker();
   const service = new Counting();

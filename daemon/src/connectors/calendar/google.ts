@@ -9,6 +9,7 @@ import {
   isObject,
   listIn,
   objectIn,
+  pageIn,
   textIn,
 } from '../shared/api-reader.ts';
 import { type ApiWriter, ChangedMeanwhile, lookAfter } from '../shared/api-writer.ts';
@@ -17,7 +18,7 @@ import {
   type EventTime,
   type TimeRange,
   instantIn,
-  isSameTime,
+  isSameClock,
   midnightOf,
   timedAt,
   utcOf,
@@ -38,6 +39,7 @@ import {
   type Listed,
   type Response,
   type Seen,
+  type Wrote,
 } from './types.ts';
 
 // The Calendar API of Google, version 3, as Google publishes it.
@@ -99,8 +101,9 @@ export class GoogleCalendar implements CalendarBackend {
 
   async calendars(c: Credentials): Promise<Calendars> {
     const { items, all } = await this.#pages(c, `${BASE}/users/me/calendarList`, { maxResults: PAGE });
-    const calendars = items
-      .filter((x) => x['deleted'] !== true && x['hidden'] !== true && textIn(x, 'id') !== '')
+    const named = items.filter((x) => textIn(x, 'id') !== '');
+    const calendars = named
+      .filter((x) => x['deleted'] !== true && x['hidden'] !== true)
       .map((x) => {
         const [id, role] = [textIn(x, 'id'), textIn(x, 'accessRole')];
         const [isOwn, writable] = [role === 'owner', role === 'owner' || role === 'writer'];
@@ -113,7 +116,7 @@ export class GoogleCalendar implements CalendarBackend {
           ...(isPersons ? { person: id } : {}),
         };
       });
-    return { calendars, all };
+    return { calendars, all: all && named.length === items.length };
   }
   async me(c: Credentials): Promise<string> {
     return textIn(await this.#client.json(c, `${BASE}/users/me/calendarList/primary`), 'id');
@@ -180,13 +183,23 @@ export class GoogleCalendar implements CalendarBackend {
         query: { sendUpdates: d.attendees.length === 0 ? 'none' : 'all' },
         body: { id, ...bodyOf(d, []) },
       });
-      return written(body, cal, zone) ?? (await lookAfter('event', () => this.get(c, cal, id, zone)));
+      return await this.#wrote(c, cal, id, body, zone);
     } catch (e) {
-      // It is there under this very id, so an earlier try of the same action has made it.
-      if (e instanceof ProviderRefused && e.status === 409)
-        return lookAfter('event', () => this.get(c, cal, id, zone));
-      throw e;
+      if (!(e instanceof ProviderRefused && e.status === 409)) throw e;
     }
+    // It is there under this very id, so an earlier try of the same has made it.
+    const there = await lookAfter('event', () => this.#client.json(c, eventPath(cal, id)));
+    if (there['status'] === 'cancelled')
+      throw new XinuError('conflict', 'an earlier try has made this very event, and it was deleted since');
+    return this.#wrote(c, cal, id, null, zone);
+  }
+  /** What the service said with the change, or else what a look after it finds. */
+  async #wrote(
+    ...[c, cal, id, body, zone]: [Credentials, CalendarInfo, string, JsonObject | null, string]
+  ): Promise<Wrote> {
+    const event = written(body, cal, zone);
+    if (event !== null) return { event, isOurs: true };
+    return { event: await lookAfter('event', () => this.get(c, cal, id, zone)), isOurs: false };
   }
   async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
     try {
@@ -206,14 +219,16 @@ export class GoogleCalendar implements CalendarBackend {
       query: { sendUpdates: tells(there, d) ? 'all' : 'none' },
       ...{ body: bodyOf(d, there, now), version: at.version },
     });
-    return written(body, cal, zone) ?? lookAfter('event', () => this.get(c, cal, at.id, zone));
+    return this.#wrote(c, cal, at.id, body, zone);
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string> {
     const now = await this.#asLooked(c, cal, at);
     await this.#client.send(c, 'DELETE', eventPath(cal, at.id), {
       query: { sendUpdates: tells(listIn(now, 'attendees'), {}) ? 'all' : 'none' },
       version: at.version,
     });
+    // It keeps the whole of it, and nobody can change what is deleted.
+    return '';
   }
   async respond(
     c: Credentials,
@@ -240,7 +255,7 @@ export class GoogleCalendar implements CalendarBackend {
 
   /** It keeps every rule as it is written, and the days that were taken out of a series too, at the times that they had. */
   check(d: EventChanges, e: FoundEvent | null): void {
-    if (e?.fixedDays === true && d.start !== undefined && !isSameTime(d.start, e.start))
+    if (e?.fixedDays === true && d.start !== undefined && !isSameClock(d.start, e.start))
       throw new XinuError(
         'unsupported',
         'single days were taken out of this series or put into it, so its time is changed in Google Calendar',
@@ -293,15 +308,18 @@ export class GoogleCalendar implements CalendarBackend {
     most = Infinity,
   ): Promise<{ items: JsonObject[]; all: boolean }> {
     const items: JsonObject[] = [];
+    let isWhole = true;
     let pageToken = '';
     for (let n = 0; n < MOST_PAGES; n += 1) {
       const page = await this.#client.json(c, path, {
         ...query,
         ...(pageToken === '' ? {} : { pageToken }),
       });
-      items.push(...listIn(page, 'items'));
+      const got = pageIn(page, 'items', { mayLack: true });
+      items.push(...got.items);
+      isWhole &&= got.isWhole;
       pageToken = textIn(page, 'nextPageToken');
-      if (pageToken === '' || items.length >= most) return { items, all: true };
+      if (pageToken === '' || items.length >= most) return { items, all: isWhole };
     }
     return { items, all: false };
   }

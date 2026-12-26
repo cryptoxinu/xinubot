@@ -131,6 +131,12 @@ extension StrangeAddress {
     }
   }
 
+  /// Where a form is, where it is typed, whose programs run there and where the terms are read.
+  static func all(in record: ErrandRecord) -> [StrangeAddress] {
+    let sites = [record.instruction.site] + record.receives + record.scripts.origins
+    return unique((sites + record.consents.compactMap(\.link)).flatMap(all(in:)))
+  }
+
   /// In free text a word with a dot can be a file or the end of a sentence. So there only what is a web address or that
   /// of a person counts with any letter, and every other word with a dot when it mixes alphabets or is in code.
   static func all(in text: String) -> [StrangeAddress] {

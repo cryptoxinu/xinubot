@@ -20,6 +20,21 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
   ...['expected', 'given', 'pasted', 'wrote'],
+  // Of a form on the web: what it asks, what the owner and the site say, and what is typed there.
+  ...[
+    'address',
+    'draft',
+    'help',
+    'last',
+    'metric',
+    'names',
+    'period',
+    'proposedBy',
+    'said',
+    'shown',
+    'topic',
+  ],
+  ...['variant', 'what'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -27,6 +42,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
 /** Everything below them is content, by whatever name. With a point: under this parent alone. */
 export const WHOLE: ReadonlySet<string> = new Set([
   ...['args', 'cells', 'claims', 'fields', 'notes', 'query', 'target', 'task.body', 'values'],
+  // Elsewhere `from` is a number or a kind.
+  ...['changes.from', 'mail.from'],
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
@@ -39,6 +56,8 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
+  // Of a form on the web: sites, digests and pictures.
+  ...['after', 'before', 'file', 'formDigest', 'origins', 'receives', 'termsDigest'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
   'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.

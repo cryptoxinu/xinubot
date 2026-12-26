@@ -53,6 +53,7 @@ function lab(most = 3) {
       await settle();
       open.delete(page);
     },
+    during: (_page, work) => work,
     endPublic: (run) => {
       log.push(`public ${run ?? 'owner'}`);
       return Promise.resolve();

@@ -7,10 +7,11 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 
-/** Under whose signal a piece of work runs, and whose account it was when it was looked at. */
+/** Under whose signal a piece of work runs, and whose account it was when it was looked at, or under which very sign-in. */
 export interface Under {
   signal?: AbortSignal;
   binding?: number;
+  signIn?: string;
 }
 export interface WorkParts {
   clock: Clock;
@@ -75,7 +76,7 @@ export class AccountWork {
             return got;
           },
           o.signal,
-          o.binding,
+          o.signIn ?? o.binding,
         );
       } catch (e) {
         if (under.signal?.aborted === true && o.signal?.aborted !== true) throw new WasStopped();

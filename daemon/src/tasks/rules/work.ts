@@ -83,10 +83,11 @@ function noteCame(t: Tx, tasks: readonly AtWork[], p: Proposed, how: WorkCame, a
 /** What the end of an action says of the step that it was for. Undefined: it is not over, or it was taken back. */
 function cameOf({ state, receipt }: Action): WorkCame | undefined {
   switch (state) {
-    case 'confirmed':
-      return (receipt?.ref as { outcome?: unknown } | undefined)?.outcome === 'unverified'
-        ? { is: 'unknown' }
-        : { is: 'done' };
+    case 'confirmed': {
+      // Of one that was done in part nobody knows here whether the step is over.
+      const ref = receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
+      return ref?.outcome === 'unverified' || ref?.part === true ? { is: 'unknown' } : { is: 'done' };
+    }
     case 'unconfirmed':
       return { is: 'unknown' };
     case 'failed':

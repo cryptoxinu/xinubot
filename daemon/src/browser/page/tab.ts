@@ -9,7 +9,9 @@ import type {
   Request,
   Response,
 } from 'playwright-core';
+import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../../clock.ts';
+import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { isChallenge } from '../../web/fetch/signals.ts';
@@ -20,8 +22,10 @@ import {
   type ControlFacts,
   type PaymentFacts,
   type SiteRule,
+  chargesOn,
   classify,
   isAdjustingKey,
+  moneyLines,
   paymentFacts,
 } from '../classify.ts';
 import type { FormAsks, PageFacts } from '../lookup.ts';
@@ -32,9 +36,10 @@ import { NOT_USABLE, actFailure, blocked, notGiven, openFailure, unreadable } fr
 import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
-import { Guard, type GuardRules } from './guard.ts';
+import { type Going, Guard, type GuardRules } from './guard.ts';
 import {
   type RawAsk,
+  type RawCarried,
   type RawControl,
   type RawField,
   type RawMoney,
@@ -43,6 +48,7 @@ import {
   coverWhole,
   maybeClosed,
   readAround,
+  readCarried,
   readControl,
   readField,
   readMoney,
@@ -64,16 +70,29 @@ const OPEN_MS = 30_000;
 const ACT_MS = 15_000;
 /** With less than this left nothing is given to the page any more: it could not say what became of it. */
 const LEAST_MS = 2000;
+/** For so long a control may be out of reach after the last look at the page. Then the page is looked at once more. */
+const AT_ONCE_MS = 500;
 /** Until then what a page loads by itself after it has opened counts to it. */
 const SETTLE_MS = 5000;
 /** On the longest side of a picture. The window has fewer. */
 const MOST_PIXELS = 1280;
 const TYPED_LIKE_A_PERSON = 200;
+/** Of the words of a page with a form, and of the pages that its steps lead to. */
+const MOST_TEXT = 20_000;
+const MOST_STEPS = 20;
 /** How often it is looked whether the site has answered what a press sent. */
 const ANSWER_MS = 100;
 /** What sends by itself what it was given. */
 const SENDS: ReadonlySet<BrowserAct['kind']> = new Set(['click', 'key', 'upload']);
 
+/** The form that a press is to send. */
+interface Sending {
+  isReal: boolean;
+  method: string;
+  action: string;
+  /** What stands in its fields, as one line each. No secret is among them. */
+  values: string[];
+}
 /** An address, a mark of the last answer to it, and what it began with. */
 interface Answer {
   status: number;
@@ -181,6 +200,12 @@ export class Tab {
   /** What the last press has sent, in its order. */
   #sent: PressRequest[] = [];
   #isPressing = false;
+  /** What stood in the form that the last press was to send, and where that goes. */
+  #form: Sending | null = null;
+  /** What was typed for the owner, or stands in the form of the last press: it goes to nobody else. */
+  #keeps: string[] = [];
+  /** Where the page wanted to send it, and was not let. */
+  #strayed: string | null = null;
   #dialog: { type: string; message: string } | null = null;
 
   private constructor(page: Page, p: TabParts, guard: Guard) {
@@ -250,11 +275,28 @@ export class Tab {
   get origin(): string {
     return originOf(this.page.url());
   }
-  get lastRequest(): { status: number; method: string } | null {
-    const sent =
-      this.#sent.findLast((s) => s.kind === 'page') ??
-      this.#sent.findLast((s) => s.kind === 'form' && s.isOwn);
-    return sent?.status == null ? null : { status: sent.status, method: sent.request.method() };
+  /**
+   * The answer to the very request that carried the form of the last press. A request carries it when most of what stood in
+   * the form is in it, or when it is the one that Chrome makes of that form. Whatever else the page asks for beside it
+   * proves nothing, and one that fails beside it leaves it open.
+   */
+  get #answerToForm(): Pick<FormFacts, 'pressed' | 'lastRequest' | 'strayed'> {
+    const unsure = {
+      pressed: 'unsure' as const,
+      ...(this.#strayed === null ? {} : { strayed: this.#strayed }),
+    };
+    if (this.#sent.length === 0) return this.#strayed === null ? { pressed: 'nothing' } : unsure;
+    const form = this.#form;
+    const mine = this.#sent.filter((s) => s.isOwn && form !== null && isOfForm(s.request, form));
+    const last = mine.at(-1);
+    if (last === undefined) return unsure;
+    const beside = this.#sent.filter((s) => s.isOwn && s.kind === 'form' && !mine.includes(s));
+    const isKnown = mine.every((s) => s.isOver && s.status !== null && !LED_ON.has(s.status));
+    const answer = { status: last.status ?? 0, method: last.request.method() };
+    const isOne = mine.every((s) => isNo(s.status) === isNo(last.status));
+    // Taken, and then something that belongs to it failed: nobody can say what that was.
+    const isDoubtful = !isNo(last.status) && beside.some((s) => s.status === null || isNo(s.status));
+    return isKnown && isOne && !isDoubtful ? { pressed: 'seen', lastRequest: answer } : unsure;
   }
   /** What is known of the answers to the last press. A page that comes is the answer to all that went before it. */
   get #answers(): Sent {
@@ -306,7 +348,9 @@ export class Tab {
     this.#guard.take();
     for (let n = 1; ; n++) {
       try {
-        [this.#answer, this.#sent] = [null, []];
+        [this.#answer, this.#sent, this.#form, this.#strayed] = [null, [], null, null];
+        this.#keeps = [];
+        await this.#guard.letGo();
         await this.page.goto(url, { waitUntil: 'domcontentloaded', timeout: OPEN_MS });
         break;
       } catch (e) {
@@ -398,12 +442,7 @@ export class Tab {
       this.#documentsOf(),
       this.#hasClosedPart(),
     ]);
-    const money = paymentFacts({
-      texts: documents.said.map((d) => d.text),
-      fields: sum(documents.said.map((d) => d.fields)),
-      frames: page.frames().filter((f) => isPaymentFrame(f.url())).length,
-      unreadable: documents.unread,
-    });
+    const money = this.#moneyOf(documents);
     const about = pageFacts(documents, hasUnread);
     const known = new Map<string, Known>();
     const controls = lines.filter(isControl);
@@ -613,12 +652,7 @@ export class Tab {
     if (raw === null || this.#look?.id !== snapshotId) throw stale();
     if (then.raw !== null && identityOf(raw) !== identityOf(then.raw)) throw stale();
     const frame = then.line.frame === null ? this.page.mainFrame() : (frames.get(then.line.frame) ?? null);
-    const money = paymentFacts({
-      texts: documents.said.map((d) => d.text),
-      fields: sum(documents.said.map((d) => d.fields)),
-      frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
-      unreadable: documents.unread,
-    });
+    const money = this.#moneyOf(documents);
     const about = pageFacts(documents, this.#look.hasUnread);
     const known = this.#knownOf(then.line, raw, frame, { money, about });
     this.#look.known.set(ref, known);
@@ -630,13 +664,14 @@ export class Tab {
   /**
    * Does it. Whoever calls has judged it, and has what is asked for in hand. `again` looks once more when the pointer is
    * there and before anything is pressed. An error with `applied: false` proves that the page was given nothing; after
-   * any other one it may have taken it.
+   * any other one it may have taken it. `to`: the origins that what stands in the form may go to, and no other.
    */
   async act(
     snapshotId: string,
     a: BrowserAct,
     files: readonly string[] = [],
     again: () => Promise<unknown> = () => Promise.resolve(),
+    to?: readonly string[],
   ): Promise<{
     outcome: Outcome;
     dialog?: { type: string; message: string; answered: 'dismissed' };
@@ -649,23 +684,54 @@ export class Tab {
     const [documents, before] = [this.#documents, this.#before];
     this.#dialog = null;
     this.#guard.take();
-    if (SENDS.has(a.kind)) this.#sent = [];
+    if (SENDS.has(a.kind)) [this.#sent, this.#form, this.#strayed] = [[], null, null];
     const end = this.#p.clock.elapsed() + ACT_MS;
     // Zero would be no limit at all for the library.
     const left = (): number => Math.max(1, end - this.#p.clock.elapsed());
     try {
       await this.#reach(a, target, look, left);
-      if (CHANGES.has(a.kind)) await again();
-      if (left() < LEAST_MS) throw new XinuError('tool_failed', NOT_USABLE);
+      if (to !== undefined) await this.#guard.hold((r) => this.#strays(r, to));
     } catch (e) {
       throw notGiven(e, this.page.isClosed());
     }
-    this.#isPressing = SENDS.has(a.kind);
+    const isSigned = a.kind === 'click' && to !== undefined;
+    const go = async (): Promise<void> => {
+      try {
+        if (CHANGES.has(a.kind)) await again();
+        if (left() < LEAST_MS) throw new XinuError('tool_failed', NOT_USABLE);
+      } catch (e) {
+        throw notGiven(e, this.page.isClosed());
+      }
+      if (SENDS.has(a.kind))
+        this.#form = 'ref' in a && a.ref !== undefined ? this.#sendingOf(look, a.ref) : null;
+      this.#isPressing = SENDS.has(a.kind);
+      if (to !== undefined)
+        this.#keeps = unique([
+          ...this.#keeps,
+          ...(this.#form?.values ?? []),
+          ...(a.kind === 'type' ? [flat(a.text)] : []),
+        ]);
+      if (!isSigned || target === null) return this.#do(a, target, look, files, left);
+      // A page that covers the control when it is about to be pressed must not have that long to become another one.
+      // What the press leads to is waited for below.
+      await target.click({ timeout: Math.min(left(), AT_ONCE_MS), noWaitAfter: true }).catch((e: unknown) => {
+        if (!isPressed(e)) throw e;
+      });
+    };
     try {
-      await this.#do(a, target, look, files, left);
+      for (;;) {
+        try {
+          await go();
+          break;
+        } catch (e) {
+          if (!isSigned || !isLate(e)) throw e;
+          this.#isPressing = false;
+          if (left() < LEAST_MS + AT_ONCE_MS) throw notGiven(e, this.page.isClosed());
+        }
+      }
     } catch (e) {
       this.#isPressing = false;
-      if (e instanceof XinuError) throw e;
+      if (e instanceof XinuError || e instanceof EffectNotApplied) throw e;
       if (this.page.isClosed()) throw new XinuError('tool_failed', 'the page is gone');
       throw actFailure(e);
     }
@@ -686,6 +752,33 @@ export class Tab {
       ...(dialog === null ? {} : { dialog: { ...dialog, answered: 'dismissed' as const } }),
       ...(SENDS.has(a.kind) ? { sent: this.#answers } : {}),
     };
+  }
+
+  #sendingOf(look: Look, ref: string): Sending | null {
+    const known = look.known.get(ref);
+    const form = known?.raw?.form;
+    if (form == null) return null;
+    const at = (known === undefined ? null : this.#frameAt(known))?.url() ?? this.url;
+    const said = form.fields.flatMap((f) =>
+      f.value === null || f.isFilled === false ? [] : [flat(f.value)],
+    );
+    return {
+      ...{ isReal: form.isReal, method: form.method, action: URL.parse(form.action, at)?.href ?? '' },
+      values: unique(said.filter((v) => v.length >= 3)),
+    };
+  }
+  /** Why this may not leave while a form is sent: its values go to nobody who is not on the sheet. */
+  #strays(r: Going, to: readonly string[]): string | null {
+    const url = URL.parse(r.url);
+    if (url === null || !/^https?:$/.test(url.protocol) || to.includes(url.origin)) return null;
+    const isAsking = ['GET', 'HEAD', 'OPTIONS'].includes(r.method);
+    const isOfSite = to.some((o) => isOneSite(siteOf(r.url), siteOf(o)));
+    if (!r.isDocument && isOfSite) return null;
+    const holds = this.#keeps.some((v) => v.length >= 4 && isIn(v, r.url, r.body));
+    const isUnread = r.hasBody && r.body === undefined;
+    if (!holds && !isUnread && (isAsking || !r.isDocument)) return null;
+    this.#strayed ??= url.host.slice(0, 200);
+    return 'it is not on the sheet that was signed';
   }
 
   #checks(): Frame[] {
@@ -1018,7 +1111,7 @@ export class Tab {
     const name = isField ? label : ownLabel || visibleText;
     const role =
       ROLES[tag] ?? (BUTTONS.has(inputType) ? 'button' : isField ? (ROLES[inputType] ?? 'textbox') : '');
-    return { origin: url.origin, path: url.pathname, role, label: name, secret: isSecret };
+    return { origin: url.origin, path: url.pathname, role, label: name.slice(0, 200), secret: isSecret };
   }
   /** The innermost frame at this place, and the place inside it. */
   async #frameUnder(at: { x: number; y: number } | null): Promise<[Frame, { x: number; y: number } | null]> {
@@ -1037,30 +1130,108 @@ export class Tab {
 
   /** Every field that a person can fill in on this page, and every control that could send it (L46). */
   async form(): Promise<FormFacts> {
-    const look = await this.#lookNow();
-    const fn = readField as unknown as (e: unknown) => RawField;
-    const [fields, around] = await Promise.all([
+    return this.#formOf(await this.#lookNow());
+  }
+  /** The same page read once more under the references of before, and every field of its documents beside them. */
+  async formNow(snapshotId: string): Promise<FormFacts> {
+    const look = this.#look;
+    if (look?.id !== snapshotId) throw stale();
+    const documents = await this.#documentsOf();
+    const money = this.#moneyOf(documents);
+    const about = pageFacts(documents, look.hasUnread);
+    const frames = await this.#framesOf(
+      [...look.frames.keys()].map((ref) => ({ role: 'iframe', ref }) as Line),
+    );
+    await Promise.all(
+      [...look.known].map(async ([ref, k]) => {
+        const { frame } = k.line;
+        const at = frame === null ? this.page.mainFrame() : (frames.get(frame) ?? null);
+        const now = this.#knownOf(k.line, await this.#rawOf(ref), at, { money, about });
+        // Another thing under the same reference is another page.
+        if (k.raw !== null && now.raw !== null && identityOf(k.raw) !== identityOf(now.raw)) throw stale();
+        look.known.set(ref, now);
+      }),
+    );
+    if (this.#look !== look) throw stale();
+    look.money = money;
+    return this.#formOf(look, documents);
+  }
+  #moneyOf({ said, unread }: { said: RawMoney[]; unread: number }): PaymentFacts {
+    return paymentFacts({
+      ...{ texts: said.map((d) => d.text), fields: sum(said.map((d) => d.fields)), unreadable: unread },
+      frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
+    });
+  }
+  async #formOf(look: Look, read?: { said: RawMoney[] }): Promise<FormFacts> {
+    const { said } = read ?? (await this.#documentsOf());
+    const fn = readField as unknown as (e: unknown, keeps: boolean) => RawField;
+    let unread = look.hasUnread && look.challenge === null ? 1 : 0;
+    const [fields, around, carried] = await Promise.all([
       Promise.all(
         [...look.known].map(async ([ref, k]): Promise<FormField[]> => {
           const { raw, facts, line } = k;
-          if (raw === null || facts === null || look.guarded.has(line.frame ?? '')) return [];
-          if (!['input', 'select', 'textarea'].includes(raw.tag) && !FIELDS.has(line.role)) return [];
+          if (look.guarded.has(line.frame ?? '')) return [];
+          // A choice belongs to its list, which says all of them.
+          if (line.role === 'option') return [];
+          const isField = FIELDS.has(line.role) || TICKED.has(line.role);
+          if (raw === null || facts === null) {
+            if (isField) unread += 1;
+            return [];
+          }
+          if (!['input', 'select', 'textarea'].includes(raw.tag) && !isField) return [];
           if (['submit', 'button', 'image', 'reset', 'hidden'].includes(raw.inputType)) return [];
-          const f = await this.#soon(this.page.getByRef(ref).evaluate(fn, undefined, { timeout: TELL_MS }));
+          const f = await this.#soon(
+            this.page.getByRef(ref).evaluate(fn, !raw.isSecret, { timeout: TELL_MS }),
+          );
+          if (f === null) unread += 1;
           return f === null ? [] : [fieldOf(ref, facts.origin, f, raw)];
         }),
       ),
       Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readAround)).then((x) => ({ f, x })))),
+      Promise.all(this.page.frames().map((f) => this.#soon(f.evaluate(readCarried)).then((x) => ({ f, x })))),
     ]);
+    unread += carried.filter(
+      ({ f, x }) => x === null && !f.isDetached() && !isChallengeFrame(f.url()),
+    ).length;
+    const beside = besideFields(
+      carried.flatMap(({ f, x }) =>
+        isChallengeFrame(f.url())
+          ? []
+          : (x ?? []).map((c) => ({ ...c, key: `${originOf(f.url())}/${c.key}` })),
+      ),
+      fields.flat().filter((f) => f.visible),
+    );
     const with_ = around.filter(({ f, x }) => x?.hasFields === true && !isChallengeFrame(f.url()));
     const step = around.map(({ x }) => x?.step ?? '').find((s) => s !== '');
+    const steps = unique(around.flatMap(({ x }) => x?.steps ?? [])).filter(
+      (u) => originOf(u) === this.origin,
+    );
+    const signIn = await this.asksToSignIn();
     const known = [...look.known].filter(([, k]) => !look.guarded.has(k.line.frame ?? ''));
     const forms = known.flatMap(([, k]) => k.facts?.form ?? []);
-    const { lastRequest } = this;
+    const texts = said.map((d) => d.text);
     return {
-      ...{ url: this.url, origin: this.origin, fields: fields.flat() },
-      sendsTo: unique(forms.map((f) => f.actionOrigin)),
+      ...{ snapshotId: look.id, url: this.url, origin: this.origin, fields: fields.flat() },
+      sendsTo: unique(forms.map((f) => f.actionOrigin)).toSorted(),
+      sendsAt: unique(
+        known.flatMap(([, k]) => {
+          const form = k.raw?.form;
+          if (form?.isReal !== true || k.facts?.submits !== true) return [];
+          return [
+            `${form.method.toUpperCase()} ${URL.parse(form.action, this.#frameAt(k)?.url())?.href ?? ''}`,
+          ];
+        }),
+      ),
+      ...{ ...beside, unread },
       ...(step === undefined ? {} : { stepText: step }),
+      ...(steps.length === 0 ? {} : { steps: steps.slice(0, MOST_STEPS) }),
+      ...(look.challenge === null ? {} : { challenge: look.challenge }),
+      ...(signIn === null ? {} : { signIn }),
+      count: sum(with_.map(({ x }) => x?.count ?? 0)),
+      text: said
+        .map((d) => d.text)
+        .join('\n')
+        .slice(0, MOST_TEXT),
       documents: unique(with_.map(({ f }) => originOf(f.url()))),
       scripts: unique(with_.flatMap(({ x }) => x?.scripts ?? [])),
       controls: known.flatMap(([ref, k]) =>
@@ -1068,9 +1239,14 @@ export class Tab {
           ? []
           : [{ ref, name: k.line.name, class: this.#classOf(ref, k), submits: k.facts.submits === true }],
       ),
-      payment: look.money,
-      ...(lastRequest === null ? {} : { lastRequest }),
+      payment: { ...look.money, chargeWords: chargesOn(texts) },
+      money: moneyLines(texts),
+      ...{ said: this.#saidBy(said), ...this.#answerToForm },
     };
+  }
+  /** What each document says, by whose it is. Without the frames there is only one. */
+  #saidBy(said: readonly RawMoney[]): { origin: string; text: string }[] {
+    return said.map((d) => ({ origin: d.origin, text: d.text.slice(0, MOST_TEXT) }));
   }
   #classOf(ref: string, k: Known): ControlClass {
     return this.#judge(k, { kind: 'click', ref }).class;
@@ -1134,12 +1310,71 @@ function pageFacts(
   };
 }
 const unique = (all: readonly string[]): string[] => [...new Set(all)];
+
+/** What would go out beside the fields that somebody can look at and answer. */
+function besideFields(
+  carried: readonly RawCarried[],
+  fields: readonly FormField[],
+): Pick<FormFacts, 'along' | 'loose'> {
+  const known = new Map<string, number>();
+  for (const f of fields) known.set(f.key, (known.get(f.key) ?? 0) + 1);
+  const rest = carried.filter((c) => {
+    const left = known.get(c.key) ?? 0;
+    known.set(c.key, left - 1);
+    return left < 1;
+  });
+  return {
+    along: rest.filter((c) => c.isKept).map((c) => ({ name: c.name, digest: sha256Hex(c.value) })),
+    loose: unique(rest.filter((c) => !c.isKept && (c.isFilled || c.required)).map((c) => c.name)),
+  };
+}
+const flat = (s: string): string => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
+/** All that is said in a body, whichever of the usual ways it is written in. */
+function wordsIn(url: string, body: string | undefined): string {
+  const said: string[] = [];
+  const query = URL.parse(url)?.searchParams;
+  if (query !== undefined) said.push(...query.values());
+  if (body !== undefined) {
+    said.push(body, ...new URLSearchParams(body).values());
+    try {
+      JSON.parse(body, (_, v: unknown) => {
+        if (typeof v === 'string' || typeof v === 'number') said.push(String(v));
+        return v;
+      });
+    } catch {
+      // It is written in another way.
+    }
+  }
+  return flat(said.join('\n'));
+}
+const isIn = (value: string, url: string, body: string | undefined): boolean =>
+  wordsIn(url, body).includes(value);
+/** Whether this request took the form along. */
+function isOfForm(q: Request, form: Sending): boolean {
+  const body = q.postData() ?? undefined;
+  const said = wordsIn(q.url(), body);
+  const there = form.values.filter((v) => said.includes(v)).length;
+  if (form.values.length > 0 && there * 2 > form.values.length) return true;
+  // A body with a file in it is not always told. That it goes to the address of the form as the form does is as good.
+  return (
+    form.isReal &&
+    q.isNavigationRequest() &&
+    q.method() === 'POST' &&
+    form.method === 'post' &&
+    q.url() === form.action
+  );
+}
+const isLate = (e: unknown): boolean =>
+  e instanceof Error && !(e instanceof XinuError) && e.message.includes('Timeout');
+/** The time was over when the button of the mouse had gone down already. Before that the page was given nothing. */
+const isPressed = (e: unknown): boolean =>
+  isLate(e) && e instanceof Error && e.message.includes('performing click action');
 function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl): FormField {
   const value = raw.isSecret
     ? ''
     : ['checkbox', 'radio'].includes(f.inputType)
       ? String(raw.isChecked)
-      : raw.value;
+      : f.value;
   return {
     ...{ ref, key: `${frameOrigin}/${f.key}`, frameOrigin, label: f.label, tag: f.tag },
     ...{ required: f.required, visible: f.visible, value },
@@ -1150,9 +1385,19 @@ function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl)
     ...(f.maxLength < 0 ? {} : { maxLength: f.maxLength }),
     ...(f.pattern === '' ? {} : { pattern: f.pattern }),
     ...(f.accept === '' ? {} : { accept: f.accept.split(',').map((a) => a.trim()) }),
+    ...(f.group === '' ? {} : { group: `${frameOrigin}/${f.group}`, legend: f.legend }),
+    ...(f.choice === '' ? {} : { choice: f.choice }),
+    ...(f.isCut ? { isCut: true as const } : {}),
+    ...(f.takesSeveral ? { takesSeveral: true as const } : {}),
+    ...(f.invalid === '' ? {} : { invalid: f.invalid }),
+    ...(f.error === '' ? {} : { error: f.error }),
+    ...(f.link === '' ? {} : { link: f.link }),
+    ...(f.isOff ? { isOff: true as const } : {}),
   };
 }
 
+/** A person ticks these, whoever has drawn them. */
+const TICKED: ReadonlySet<string> = new Set(['checkbox', 'radio', 'switch']);
 const BUTTONS = new Set(['submit', 'button', 'image', 'reset']);
 const ROLES: Partial<Record<string, string>> = {
   ...{ a: 'link', button: 'button', select: 'combobox', summary: 'button', textarea: 'textbox' },
@@ -1240,6 +1485,8 @@ const identityOf = (r: RawControl): string =>
   JSON.stringify([
     ...[r.tag, r.inputType, r.visibleText, r.ownLabel, r.href, r.submits, r.opensFileChooser, r.isSecret],
     ...[r.form?.isReal, r.form?.method, r.form?.action, r.form?.passwordFields],
+    // What a button sends of its own.
+    ...(r.submits ? [r.name, r.value] : []),
   ]);
 
 /** A secret is never in the outline, and a field that nobody could look at counts as one (rule 17). */

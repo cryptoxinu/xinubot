@@ -55,6 +55,16 @@ const valueIn = (h: unknown): string | null => {
 };
 
 /**
+ * What stands in every way to write this address, for the database to look for first: its domain can be written in two, and
+ * the database knows the capitals of plain letters alone.
+ */
+function partOf(handle: string): string {
+  const at = handle.lastIndexOf('@');
+  if (at < 0) return handle;
+  const local = handle.slice(0, at + 1);
+  return /^[\x20-\x7e]*$/.test(local) ? local : '@';
+}
+/**
  * The people of this space who have exactly this address now. A row that was joined to another one is not among them: it
  * stays as it was for a split alone, and what it says of somebody holds no more.
  */
@@ -65,7 +75,7 @@ const holdersOf = (r: Reader, space: string, handle: string): Row[] =>
        WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0
        ORDER BY e.id`,
     )
-    .all([space, handleOf(handle)])
+    .all([space, partOf(handleOf(handle))])
     .filter((x) => isIn(x['handle'], handle));
 
 /** The person of this space with exactly this address, or null. */

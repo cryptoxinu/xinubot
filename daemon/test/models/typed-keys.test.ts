@@ -75,3 +75,36 @@ test('typed_keys.set_up: it opens no space, and "Set up" names it as the next st
   const its = { provider: 'anthropic', model: 'any' };
   assert.deepEqual(d.host.port('allowedChain')([its], work), []);
 });
+
+test('typed_keys.labels: Xinu Host is told what each key is for, also one that two sign-ins share, and never a value', async (t) => {
+  const its = { ...SECOND, slug: 'gateway', label: 'My gateway' };
+  const d = await wholeDaemon(t, [], { signIns: [its] });
+  await type(d, NAME, 'typed-at-the-mac');
+  await until('the sign-in is there', () => signIns(d).length === 1);
+  const labels = async () => {
+    const answer = await d.mac.call('daemon.secret_labels', {});
+    assert.doesNotMatch(JSON.stringify(answer), /typed-at-the-mac/);
+    return new Map(answer.items.map((x) => [x.name, x.label]));
+  };
+  const first = await labels();
+  assert.equal(first.get(NAME), 'Claude key');
+  assert.equal(first.get('provider.b'), 'My gateway');
+  const idOf = (letter: string): string => `acc_${letter.repeat(26)}`;
+  const add = (id: string, kind: string, state: string, label: string, config: object) =>
+    d.store.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+           VALUES (?, 'personal', ?, ?, ?, 0, 1, 1, 1, ?, 0)`,
+        )
+        .run([id, kind, label, state, JSON.stringify(config)]),
+    );
+  const provider = { slug: 'anthropic-9', wire: 'anthropic', auth: 'api_key', keyName: NAME };
+  add(idOf('2'), 'provider', 'ok', 'Second', { provider });
+  add(idOf('3'), 'site', 'ok', 'Library', {});
+  add(idOf('4'), 'site', 'removing', 'Old library', {});
+  const then = await labels();
+  assert.deepEqual(then.get(NAME)?.split(' and ').sort(), ['Claude key', 'Second']);
+  assert.equal(then.get(`site.${idOf('3')}`), 'Library');
+  assert.ok(!then.has(`site.${idOf('4')}`));
+});

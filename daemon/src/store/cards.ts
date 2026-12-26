@@ -54,6 +54,7 @@ export const CREATORS = {
   notice: ['engine'],
   mandate: ['engine'],
   reminder: ['engine'],
+  errand: ['engine'],
   model_picker: ['engine'],
   house: ['engine'],
 } as const satisfies Record<CardKind, readonly NewCard['createdBy'][]>;
@@ -89,6 +90,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   model_picker: valid.validateModelPickerCard,
   mandate: valid.validateMandateCard,
   reminder: valid.validateReminderCard,
+  errand: valid.validateErrandCard,
   house: valid.validateHouseCard,
   view: valid.validateViewCard,
   files: valid.validateFilesCard,

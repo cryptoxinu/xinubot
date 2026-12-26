@@ -127,7 +127,7 @@ public final class RosterModel {
   }
   private static let order: [CardKind] = [
     .approval, .challenge, .signIn, .question, .files, .draft, .reminder, .proposal,
-    .mandate, .grantRenewal, .notice,
+    .mandate, .errand, .grantRenewal, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count
@@ -158,8 +158,7 @@ public final class RosterModel {
   func line(_ entry: Entry) -> Line {
     if let card = entry.needs.first {
       return Line(
-        words: NeedWords.whole(card), rank: .needs, isWhole: card.kind == CardKind.approval.rawValue
-      )
+        words: NeedWords.whole(card), rank: .needs, isWhole: NeedWords.namesPlace(card))
     }
     let rank: Line.Rank = entry.isUnread ? .unread : .plain
     if workspace.link.isLive, let run = entry.run {

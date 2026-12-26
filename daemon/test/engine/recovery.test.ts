@@ -143,7 +143,11 @@ test('recovery.receipt_lost', async (t) => {
       await x.crash();
       await x.clock.advance(60_000);
       assert.equal(x.service.done.length, 1);
-      assert.equal(x.cards('notice').length, canLook ? 0 : 1);
+      // Its run was over before anybody knew, so a card says how it ended.
+      assert.deepEqual(
+        x.cards('notice').map((c) => c.body['code']),
+        [canLook ? 'outcome_done' : 'outcome_unknown'],
+      );
     });
 });
 
@@ -152,7 +156,7 @@ test('recovery.errand_release', async (t) => {
     await t.test(canLook ? 'the site can be asked' : 'it cannot', async (t) => {
       const x = await engineStart(t);
       x.service.canLook = canLook;
-      const target = { kind: 'site', origin: 'https://forms.example.com', formKey: 'form-1' };
+      const target = { kind: 'site', origin: 'https://forms.example.com', formDigest: 'form-1' };
       const release = (n: string, text: string) => ({
         ...{ target, binding: 0, text, intentId: `errand:ern_1:${n}` },
         stepId: x.e.newId('stp'),

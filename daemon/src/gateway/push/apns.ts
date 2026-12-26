@@ -101,6 +101,7 @@ export class Apns {
   /** The new token that is being made. All who need one wait for the same. */
   #making: Promise<string> | null = null;
   #renewed = Number.NEGATIVE_INFINITY;
+  #isClosed = false;
 
   constructor(o: {
     clock: Clock;
@@ -129,7 +130,14 @@ export class Apns {
     return this.#read(newer === token ? first : await this.#once(q, newer));
   }
 
+  /** After `close`, when the module begins again. */
+  open(): void {
+    this.#isClosed = false;
+  }
+
+  /** What still wants to go out is told that there is no connection, until `open`. */
   close(): void {
+    this.#isClosed = true;
     for (const { s, idle } of this.#sessions.values()) {
       idle?.cancel();
       s.destroy();
@@ -187,6 +195,7 @@ export class Apns {
     const s = connect(origin, this.#ca === undefined ? {} : { ca: this.#ca });
     const held: Held = { s, idle: null, used: now };
     const drop = (): void => {
+      held.idle?.cancel();
       if (this.#sessions.get(origin) === held) this.#sessions.delete(origin);
     };
     s.on('error', drop);
@@ -209,6 +218,8 @@ export class Apns {
   async #once(q: ApnsRequest, token: string): Promise<Raw> {
     const origin = Object.hasOwn(this.#origins, q.environment) ? this.#origins[q.environment] : undefined;
     if (origin === undefined) return { status: 400, reason: 'no such environment' };
+    // It may have waited for its token meanwhile. A connection made now would be closed by nobody.
+    if (this.#isClosed) return { status: 0, reason: 'no connection' };
     const authorization = `bearer ${token}`;
     const session = this.#session(origin);
     let isSent = false;

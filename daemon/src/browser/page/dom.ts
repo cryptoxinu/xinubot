@@ -30,6 +30,9 @@ export interface Dom {
   form?: Dom | null;
   labels?: ArrayLike<Dom> | null;
   options?: ArrayLike<Dom & { text: string; selected: boolean }>;
+  files?: ArrayLike<{ name: string }> | null;
+  noValidate?: boolean;
+  validationMessage?: string;
   elements?: ArrayLike<Dom>;
   isContentEditable?: boolean;
   parentElement: Dom | null;
@@ -65,4 +68,5 @@ declare global {
   var document: DomDocument;
   var scrollX: number;
   var scrollY: number;
+  function getComputedStyle(el: Dom): { opacity: string };
 }

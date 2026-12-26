@@ -18,6 +18,6 @@ export default async function* report(source: AsyncIterable<TestEvent>): AsyncGe
     const skipped = skip !== undefined || todo !== undefined;
     // What was left out inside of a case is told as well.
     if ((nesting > 0 && !skipped) || details.type === 'suite') continue;
-    yield `${JSON.stringify({ test: { name, file: entryFile ?? name, ok: event.type === 'test:pass', skipped, ms: Math.round(details.duration_ms) } })}\n`;
+    yield `${JSON.stringify({ test: { name, file: entryFile ?? name, ok: event.type === 'test:pass', skipped, ms: Math.round(details.duration_ms), ...(skip === undefined ? {} : { why: skip }) } })}\n`;
   }
 }

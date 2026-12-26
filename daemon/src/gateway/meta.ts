@@ -18,6 +18,7 @@ export type MetaKey =
   | `digest_done:${string}`
   | `house_step:${string}`
   | `house_connector:${string}`
+  | `house_near:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
   | `blob_upload:${string}`;

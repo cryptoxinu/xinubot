@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
@@ -58,6 +59,8 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
+/** Whose copy an entry of `earlier` is. A draft can be several, and all but the first have a number behind its id. */
+export const COPY_OF = (id: string): string => `substr(${id}, 1, instr(${id} || ':', ':') - 1)`;
 /**
  * The runs that worked on a message: the one that read it, those that took its order up again, and guests called with it. A
  * checkpoint goes with what it was made of, and takes nothing of its run along.
@@ -181,6 +184,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR ${TELLS_OF_LINK}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
+             OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -257,7 +261,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                OR (e.type = 'message.block' AND j.key = 'messageId' AND j.atom IN ${REFS})
                OR (e.type = 'run.leg' AND j.key = 'runId' AND j.atom IN ${TOLD_BY})
                OR (j.key = 'card' AND EXISTS (SELECT 1 FROM json_each(j.value, '$.body.earlier') b
-                 WHERE json_extract(b.value, '$.id') IN ${REFS})))`,
+                 WHERE ${COPY_OF("json_extract(b.value, '$.id')")} IN ${REFS})))`,
     remove: own('events'),
   },
   {
@@ -293,6 +297,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'actions.target actions.payload_blob actions.facts actions.receipt', table: 'actions' },
     ...{ kind: 'action', ids: 'act_', key: 'x.id', at: 'x.created_at', blobs: ['payload_blob'] },
+    // What was typed into a form stands in them, and digests of it.
+    goes: `SELECT id AS ref FROM actions WHERE target ->> 'errandId' IN ${REFS}`,
     remove: (t, keys, id) => keys.forEach((k) => o.action(t, k, id)),
   },
   {
@@ -384,9 +390,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ at: 'x.at', remove: (t, keys, id) => o.audit(t, keys.map(Number), id) },
   },
   {
-    ...{ name: 'entities.name entities.handles', table: 'entities', kind: 'person', ids: 'ent_' },
+    ...{ name: 'entities.name entities.handles entities.card_names' },
+    ...{ table: 'entities', kind: 'person', ids: 'ent_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE entities SET name = '', handles = '[]' WHERE id = :key",
+    remove: "UPDATE entities SET name = '', handles = '[]', card_names = '{}' WHERE id = :key",
   },
   {
     ...{ name: 'contacts_sent.handle', table: 'contacts_sent', kind: 'person', ids: 'sent:' },
@@ -397,6 +404,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...errandRows,
   ...fileJobRows,
   ...foundRows,
   ...pictureRows,

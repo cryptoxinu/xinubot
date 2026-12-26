@@ -6,7 +6,7 @@ import { XinuError } from '../../errors.ts';
 import { MAIL_KEYS, type MailSwitch, mailKey, mailSwitchIn } from '../../policy/mail-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../../policy/registries.ts';
 import { dropSettings, settingKeysOf } from '../../policy/setting-rows.ts';
-import { signedId, signedItem } from '../../policy/signed-items.ts';
+import { signedItem, signingOf } from '../../policy/signed-items.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Drafts } from '../../voices/drafts.ts';
 import { notedFrom } from './index.ts';
@@ -19,17 +19,19 @@ export const isOn = (r: Reader, account: string, of: MailSwitch): boolean =>
   signedItem(r, 'thing_setting', mailKey(account, of)) === true;
 
 /**
- * The one time that the owner has switched it on which counts now: each has a name of its own. Null while it is off. What
- * was found under one of them is nothing under the next.
+ * The one time that the owner has switched it on which counts now: each has a name of its own, and its moment. Null while
+ * it is off. What was found under one of them is nothing under the next.
  */
-export function activationOf(r: Reader, account: string, of: MailSwitch): string | null {
-  return isOn(r, account, of) ? signedId(r, 'thing_setting', mailKey(account, of)) : null;
+export function activationOf(r: Reader, account: string, of: MailSwitch): { id: string; at: number } | null {
+  return isOn(r, account, of) ? signingOf(r, 'thing_setting', mailKey(account, of)) : null;
 }
 
 export interface SwitchParts {
   drafts: () => Pick<Drafts, 'mayGoAgain'> | null;
   /** Asks the service for the address of this account once more. */
   read: (a: Account) => void;
+  /** Somebody may wait for new mail, so it is looked at once: the sooner its place is known, the less is in doubt. */
+  waited: () => void;
 }
 function check(r: Reader, { key, value }: ChangedItem, p: SwitchParts): void {
   const named = mailSwitchIn(key);
@@ -74,6 +76,8 @@ export function registerMailSwitches(p: SwitchParts): void {
   onPolicyConfirm('thing_setting', MAIL_KEYS, (t, item) => {
     const { key, value } = item as unknown as ChangedItem;
     const named = mailSwitchIn(key);
-    if (value === true && named?.of === 'sends') p.drafts()?.mayGoAgain(t, named.account);
+    if (value !== true || named === null) return;
+    if (named.of === 'sends') p.drafts()?.mayGoAgain(t, named.account);
+    else p.waited();
   });
 }

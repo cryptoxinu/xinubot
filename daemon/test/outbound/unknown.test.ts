@@ -22,6 +22,7 @@ import type { Draft } from '../../src/voices/types.ts';
 const notices = (x: OutboundTest, code: string): number =>
   x.openCards('notice').filter((c) => c.body['code'] === code).length;
 const KIM = 'kim@other.example';
+const HOUR = 60 * 60_000;
 /** The owner's answer on the notice, signed as the route takes it. */
 const settle = (x: OutboundTest, actionId: string, to: 'confirmed' | 'failed'): void =>
   x.tx((tx) => x.port('actionStates').resolve(tx, actionId, to, 'owner'));
@@ -580,6 +581,85 @@ test('outbound.was: what a draft was when older data brought it back asks for go
   // With its content the evidence goes, too.
   x.tx((tx) => x.port('drafts').purge(tx, d.id, 'tmb_1'));
   assert.deepEqual((await same()).earlier, []);
+});
+
+test('outbound.was: a day after it was sent as something else, what it was before still asks', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const words = x.shown(d);
+  setBack(x);
+  await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  const p = await x.send(x.now(d));
+  assert.deepEqual([x.states(d)[0], p.earlier.map((e) => e.id)], ['sent', [d.id]]);
+  const same = async (): Promise<[string[], string[]]> => {
+    const one = await x.mail({ brief: 'once more' });
+    const q = await x.prepare(one, { text: words });
+    await x.tap(one, { action: 'discard', rev: x.now(one).rev });
+    return [q.earlier.map((e) => e.id), dupRules(q)];
+  };
+  // It went just now, and that is the copy which is named.
+  assert.deepEqual(await same(), [[p.actionId], ['dup.recent']]);
+  // Later that one says nothing any more. What may have gone before the restore was another message to the same person.
+  await x.wait(25 * HOUR);
+  assert.deepEqual(await same(), [[d.id], ['dup.unresolved']]);
+});
+
+test('outbound.was: the same words ask also when another signature block stands below them by now', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const words = x.shown(d);
+  setBack(x);
+  x.channel.block = 'Sam Doe\nAcorn Works, Example Street 2';
+  const other = await x.mail({ brief: 'once more' });
+  const p = await x.prepare(other, { text: words });
+  assert.ok(p.text.endsWith('Street 2'));
+  assert.deepEqual([p.earlier.map((e) => e.id), dupRules(p)], [[d.id], ['dup.unresolved']]);
+  // Without any block, and other words are another message still.
+  await x.tap(other, { action: 'signature', rev: x.now(other).rev, on: false });
+  assert.deepEqual(
+    (await x.prepare(x.now(other), { text: words })).earlier.map((e) => e.id),
+    [d.id],
+  );
+  assert.deepEqual((await x.prepare(x.now(other), { text: 'Something else entirely.' })).earlier, []);
+});
+
+test('outbound.was: once a draft is deleted, no other card says any more to whom one of its copies went', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const words = x.shown(d);
+  setBack(x);
+  await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  const target = x.now(d).target as unknown as JsonObject;
+  await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: words, target: { ...target, to: [KIM] } });
+  setBack(x);
+  // The second message that it was has a number behind its id.
+  const second = `${d.id}:1`;
+  const other = await x.mail({ brief: 'to Kim', recipients: [{ handle: KIM }] });
+  await x.prepare(other, { text: words });
+  const said = (): [cards: number, events: number] => [
+    x.count(
+      `SELECT count(*) AS n FROM cards c, json_each(c.body, '$.earlier') e
+       WHERE e.value ->> 'id' = '${second}' AND e.value ->> 'to' IS NOT NULL`,
+    ),
+    x.count(
+      `SELECT count(*) AS n FROM events v, json_each(v.payload, '$.card.body.earlier') e
+       WHERE e.value ->> 'id' = '${second}' AND e.value ->> 'to' IS NOT NULL`,
+    ),
+  ];
+  assert.ok(
+    said().every((n) => n > 0),
+    said().join(),
+  );
+  const purger = x.port('purger');
+  const g = await purger.gather([d.id]);
+  await purger.written(x.tx((tx) => purger.begin(tx, g, false)));
+  await purger.idle();
+  assert.deepEqual(said(), [0, 0]);
+  assert.deepEqual(
+    x.card(other).body.earlier.map((e) => [e.id, e.to]),
+    [[second, undefined]],
+    'that there was one is still said',
+  );
 });
 
 test('outbound.was: a rewrite by the bot takes nothing away of what its draft was', async (t) => {

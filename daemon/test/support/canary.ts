@@ -30,6 +30,7 @@ const ulid = (prefix: string, n: number): string => `${prefix}_01JZ${String(n).p
 const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
 const HOUSE_PART = ulid('prt', 1);
+const ERRAND = ulid('ern', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
@@ -90,6 +91,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
   doc_files: { kind: 'xlsx' },
+  errands: { id: ERRAND, state: 'accepted', step: 'accepted' },
+  errand_lines: { errand_id: ERRAND, state: 'released' },
   picture_refs: { state: 'described', blob: 'a-picture' },
   blob_notes: { blob: 'a-picture', hides: '[]' },
   picture_reads: { kind: 'turn' },

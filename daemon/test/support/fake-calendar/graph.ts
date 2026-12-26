@@ -127,7 +127,7 @@ const calendarOf =
   (book: Book) =>
   (c: Cal): JsonObject => ({
     ...{ id: plainId(c), name: c.name, isDefaultCalendar: c.usual, canEdit: c.role !== 'reader' },
-    owner: { name: 'x', address: c.owner ?? book.person.email },
+    ...(c.hidesOwner === true ? {} : { owner: { name: 'x', address: c.owner ?? book.person.email } }),
   });
 function paged(book: Book, path: string, query: URLSearchParams, all: JsonObject[]): Answer {
   const at = Number(query.get('$skip') ?? 0);

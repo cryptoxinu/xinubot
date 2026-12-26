@@ -95,7 +95,8 @@ private struct ChangeCard: View {
     VStack(alignment: .leading, spacing: Space.m) {
       TileRow(
         change.folder == nil ? "checkmark.shield" : "folder",
-        title: Text(MarkedText.attributed(OwnerWords.lines(change).joined(separator: "\n"))),
+        title: Text(
+          address: MarkedText.attributed(OwnerWords.lines(change).joined(separator: "\n"))),
         line: Text(
           change.fromDisk
             ? "Changed in a file on your Mac. Waits for your OK." : "Waits for your OK."))

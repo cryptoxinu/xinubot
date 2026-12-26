@@ -344,7 +344,7 @@ public struct FeatureChange: Codable, Sendable, Equatable {
   }
 }
 
-/// news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
+/// news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner.
 public struct UpdateStatus: Codable, Sendable, Equatable {
   public var current: UpdateCurrent
   public var available: UpdateOffer?
@@ -357,8 +357,9 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var aside: [UpdateAside]?
   public var news: [UpdateNews]?
   public var bots: [UpdateOfBot]?
+  public var upkeep: [DateRow]?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil, news: [UpdateNews]? = nil, bots: [UpdateOfBot]? = nil) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil, again: String? = nil, aside: [UpdateAside]? = nil, news: [UpdateNews]? = nil, bots: [UpdateOfBot]? = nil, upkeep: [DateRow]? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
@@ -370,6 +371,7 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
     self.aside = aside
     self.news = news
     self.bots = bots
+    self.upkeep = upkeep
   }
 
   public enum Ways: OpenEnum {
@@ -6586,6 +6588,92 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct ErrandsQuery: Codable, Sendable, Equatable {
+  public var space: Slug?
+  public var before: Millis?
+  public var beforeId: ErrandId?
+  public var limit: Int?
+
+  public init(space: Slug? = nil, before: Millis? = nil, beforeId: ErrandId? = nil, limit: Int? = nil) {
+    self.space = space
+    self.before = before
+    self.beforeId = beforeId
+    self.limit = limit
+  }
+}
+
+public struct ErrandEntry: Codable, Sendable, Equatable {
+  public var errandId: ErrandId
+  public var space: Slug
+  public var bot: Slug
+  public var threadId: ThreadId
+  public var cardId: CardId?
+  public var site: String
+  public var address: String
+  public var purpose: String
+  public var `for`: RecordId?
+  public var state: ErrandState
+  public var at: Millis
+  public var pressed: Bool
+  public var resolved: Resolved?
+  public var reference: String?
+  public var files: [ErrandFile]
+  public var followUpDue: Millis?
+
+  public init(errandId: ErrandId, space: Slug, bot: Slug, threadId: ThreadId, cardId: CardId? = nil, site: String, address: String, purpose: String, `for`: RecordId? = nil, state: ErrandState, at: Millis, pressed: Bool, resolved: Resolved? = nil, reference: String? = nil, files: [ErrandFile], followUpDue: Millis? = nil) {
+    self.errandId = errandId
+    self.space = space
+    self.bot = bot
+    self.threadId = threadId
+    self.cardId = cardId
+    self.site = site
+    self.address = address
+    self.purpose = purpose
+    self.`for` = `for`
+    self.state = state
+    self.at = at
+    self.pressed = pressed
+    self.resolved = resolved
+    self.reference = reference
+    self.files = files
+    self.followUpDue = followUpDue
+  }
+
+  public enum Resolved: OpenEnum {
+    case arrived
+    case notArrived
+    case unknown(String)
+
+    public static let known: [Self] = [.arrived, .notArrived]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "arrived": self = .arrived
+      case "not_arrived": self = .notArrived
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .arrived: "arrived"
+      case .notArrived: "not_arrived"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ErrandsAnswer: Codable, Sendable, Equatable {
+  public var errands: [ErrandEntry]
+  public var more: Bool
+
+  public init(errands: [ErrandEntry], more: Bool) {
+    self.errands = errands
+    self.more = more
+  }
+}
+
 public struct MandatePendingRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var draft: MandateDraft
@@ -7268,6 +7356,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant", "mandate"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),
     Route(method: "POST", path: "/grants/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/errands", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/mandates", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/mandates/pending", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),
@@ -7384,6 +7473,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/update/tonight", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/features", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/features/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

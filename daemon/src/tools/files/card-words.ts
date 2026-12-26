@@ -42,18 +42,28 @@ function within(lines: readonly string[], most: number): string[] {
   const fits = lines.filter((line) => (size += Buffer.byteLength(line) + 1) <= most);
   return fits.length < lines.length ? [...fits, '… and more, which does not fit here'] : fits;
 }
+/** Each group has its share of the place, and what one leaves goes to those after it, so that none pushes another out. */
+function eachWithin(groups: readonly (readonly string[])[], most: number): string[] {
+  const full = groups.filter((g) => g.length > 0);
+  let rest = most;
+  return full.flatMap((group, i) => {
+    const fits = within(group, rest / (full.length - i));
+    rest -= sizeOf(fits);
+    return fits;
+  });
+}
 /**
  * The words of a card. `what` is cut first, for the warnings and the end, which says what Undo can do, matter most on a
- * long one.
+ * long one. `warnings`: in groups, each with its heading, those on what leads outside first.
  */
 export function onCard(o: {
   head: readonly string[];
   what: readonly string[];
-  warnings: readonly string[];
+  warnings: readonly (readonly string[])[];
   end?: readonly string[];
 }): string {
   const { head, end = [] } = o;
-  const warnings = within(o.warnings, MOST_WARNINGS);
+  const warnings = eachWithin(o.warnings, MOST_WARNINGS);
   const what = within(o.what, MOST_WORDS - sizeOf([...head, ...warnings, ...end]));
   return [...head, ...what, ...warnings, ...end].join('\n');
 }

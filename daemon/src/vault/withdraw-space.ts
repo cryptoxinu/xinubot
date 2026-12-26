@@ -23,6 +23,7 @@ import {
   neutral,
   rewrite,
 } from './withdraw-entry.ts';
+import { OF_ERRANDS } from './withdraw-errands.ts';
 import { OF_HOUSE } from './withdraw-house.ts';
 import { isObject, isSame, parsed } from './withdraw-values.ts';
 
@@ -225,10 +226,10 @@ export const OF_SPACE = {
     ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
   entities: {
-    columns: ['name', 'handles'],
+    columns: ['name', 'handles', 'card_names'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => {
-      rewrite(t, 'entities', x, ['name'], swaps);
+      rewrite(t, 'entities', x, ['name', 'card_names'], swaps);
       // Nobody is reached at a stand-in.
       const handles = (parsed(x['handles']) as Json[]).filter((h) =>
         isSame(swapped(h, swaps, { whole: 'all' }), h),
@@ -317,6 +318,7 @@ export const OF_SPACE = {
     },
   },
   ...OF_HOUSE,
+  ...OF_ERRANDS,
   grants: {
     ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
     ...signed('permission'),

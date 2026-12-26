@@ -21,12 +21,18 @@ const SAFETY = new Set([
 ]);
 /** Worth one quiet notice: bots stand still, or money runs out. Every other notice waits in the inbox. */
 const WORTH_KNOWING = new Set([
+  // Of something the bot had said last that nobody knows it yet, and it was not done, or not all of it.
+  'outcome_not_done',
   ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.
   'connection_broke',
+  // Every bot stands still after a way back, and only the owner can help.
+  'update_rest_waits',
   ...['sandbox_off', 'held_summary', 'away_report'],
+  // Told once, for a release that repairs a fault in safety. Any other release is a line on its page (R-568).
+  'update_safety',
 ]);
 
 /** The level that a thing asks for by its kind; null: it stays a card, or a row. */

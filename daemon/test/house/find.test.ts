@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type AddressInfo, Socket, createServer } from 'node:net';
 import { test } from 'node:test';
-import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds } from '@matter/general';
+import { DnsCodec, DnsMessageType, DnsRecordClass, DnsRecordType, Seconds, TxtRecord } from '@matter/general';
 import type { Candidate } from '@xinu/proto/house';
 import { silentThing } from '../../../fakes/house/index.ts';
 import { FakeClock } from '../support/fake-clock.ts';
@@ -155,6 +155,7 @@ test('house.find: of a flood of 20,000 names no more than the limit are held and
         return () => undefined;
       },
       ask: () => Promise.resolve(),
+      hear: () => () => undefined,
     },
     tell: { candidate: (c) => void listed.add(c.key), heard: () => undefined },
   });
@@ -294,5 +295,138 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
   await clock.advance(130_000);
   says('after');
   assert.deepEqual([signs.at(-1)?.name, signs.filter((s) => s.gone === true).length], ['after', MOST]);
+  close();
+});
+
+test('house.find.where: a thing is where it answers now, and one name at two addresses is nowhere', async (t) => {
+  const r = await runningHouse(t);
+  const { others } = r.house;
+  const lamp = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: 8080, address: '127.0.0.3' };
+  others.add(lamp);
+  await r.event('candidate', (e) => e.candidate.key === 'wled:lamp');
+  const where = () => r.ask('where', { key: 'wled:lamp' });
+  assert.deepEqual(await where(), { found: 'here', address: '127.0.0.3', port: 8080, interface: null });
+
+  // It got another address, and nobody said goodbye for the one before.
+  others.vanish(lamp);
+  const moved = { ...lamp, address: '127.0.0.4' };
+  others.add(moved);
+  assert.deepEqual(await where(), { found: 'here', address: '127.0.0.4', port: 8080, interface: null });
+
+  others.add({ ...lamp, host: 'other', address: '127.0.0.5' });
+  assert.deepEqual(await where(), { found: 'twice' });
+  assert.deepEqual(await r.ask('where', { key: 'wled:fan' }), { found: 'none' });
+  assert.deepEqual(await r.ask('where', { key: 'nothing' }), { found: 'none' });
+});
+
+test('house.find.where: what counts is what a thing says of itself, not under which name', async (t) => {
+  const r = await runningHouse(t);
+  const { others } = r.house;
+  const lamp = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: 80, text: { mac: 'aabbccddeeff' } };
+  others.add(lamp);
+  await r.event('candidate', (e) => e.candidate.key === 'wled:aabbccddeeff');
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'here');
+  others.add({ ...lamp, name: 'copy', host: 'copy', address: '127.0.0.6' });
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'twice');
+  // Two ports of one address are no better: nobody can say which of them the owner has chosen.
+  others.vanish({ ...lamp, name: 'copy', host: 'copy', address: '127.0.0.6' });
+  others.add({ ...lamp, name: 'copy', port: 81 });
+  assert.equal((await r.ask('where', { key: 'wled:aabbccddeeff' })).found, 'twice');
+});
+
+/** What answers in one time of listening after the other, as the network would give it. */
+async function whereIn(windows: readonly Partial<Sign>[][], known?: string): Promise<[unknown, number]> {
+  const clock = new FakeClock();
+  let listens = 0;
+  const finder = new Finder({
+    ...{ clock, drivers: [], tell: { candidate: () => undefined, heard: () => undefined } },
+    signs: {
+      ...{ open: () => () => undefined, ask: () => Promise.resolve() },
+      hear(_, tell) {
+        for (const s of windows[listens] ?? [])
+          tell({ type: 'wled', name: 'lamp', host: 'lamp', address: '192.0.2.20', port: 80, text: {}, ...s });
+        listens += 1;
+        return () => undefined;
+      },
+    },
+  });
+  const found = finder.where('wled:lamp', (address) => address === known);
+  await clock.advance(5_000);
+  return [await found, listens];
+}
+
+test('house.find.where: only at its known address one time of listening is enough, as the real one may be silent for a moment', async () => {
+  const lamp = { address: '192.0.2.20', port: 80 };
+  assert.deepEqual(await whereIn([[{}], []], '192.0.2.20'), [lamp, 1]);
+  assert.deepEqual(await whereIn([[{}], []]), [lamp, 2]);
+  // The one that has its name answers at once, and the thing itself a second later.
+  const copy = { address: '192.0.2.30', host: 'copy' };
+  assert.deepEqual(await whereIn([[copy], [{}]], '192.0.2.20'), ['twice', 2]);
+  assert.deepEqual(await whereIn([[copy], [{}]]), ['twice', 2]);
+  assert.deepEqual(await whereIn([[], [{}]], '192.0.2.20'), [lamp, 2]);
+  assert.deepEqual(await whereIn([[], []]), ['none', 2]);
+});
+
+test('house.find.where: a second device is one over whichever family it answers, and one device may answer over both', async () => {
+  const six = { address: 'fe80::20%en0' };
+  assert.deepEqual(await whereIn([[six, {}]]), [{ address: '192.0.2.20', port: 80 }, 2]);
+  assert.deepEqual(await whereIn([[six]]), [{ address: 'fe80::20%en0', port: 80 }, 2]);
+  for (const other of [{ host: 'copy' }, { port: 81 }])
+    assert.equal((await whereIn([[{ ...six, ...other }, {}]]))[0], 'twice', JSON.stringify(other));
+});
+
+test('house.find.where: the place and the name of a thing count only when one answer has both', async () => {
+  const clock = new FakeClock();
+  let hear: (d: Datagram) => void = () => undefined;
+  let asked = 0;
+  const dialer: LocalDialer = {
+    own: () => ['192.0.2.10'],
+    interface: () => null,
+    udp: (to) =>
+      Promise.resolve({
+        ...{ port: 1, family: 4, close: () => Promise.resolve() },
+        send: () => Promise.resolve(void (asked += 1)),
+        onDatagram: (fn: (d: Datagram) => void) => {
+          if (to === 'mdns') hear = fn;
+          return () => undefined;
+        },
+      } satisfies DatagramSocket),
+  };
+  const source = dialedSigns({ dialer, clock, log: lines() });
+  const close = source.open([{ name: 'wled', bonjour: '_wled._tcp' }], () => undefined);
+  await clock.advance(1);
+  const type = ['_wled._tcp', 'local'].join('.');
+  const whole = `lamp.${type}`;
+  const base = { ttl: Seconds(120), recordClass: DnsRecordClass.IN };
+  const name = { ...base, name: type, recordType: DnsRecordType.PTR, value: whole };
+  const place = {
+    ...{ ...base, name: whole, recordType: DnsRecordType.SRV },
+    value: { priority: 0, weight: 0, port: 80, target: ['lamp', 'local'].join('.') },
+  };
+  const text = TxtRecord(whole, ['mac=aabbccddeeff'], Seconds(120));
+  type Answers = NonNullable<Parameters<typeof DnsCodec.encode>[0]['answers']>;
+  const says = (address: string, answers: Answers): void =>
+    hear({
+      ...{ address, port: 5353 },
+      data: DnsCodec.encode({ messageType: DnsMessageType.Response, answers }) as Uint8Array,
+    });
+  // The lamp itself was heard before.
+  says('192.0.2.20', [name, place, text]);
+  const found: Sign[] = [];
+  const end = source.hear('wled', (s) => void found.push(s));
+  await clock.advance(1);
+  const before = asked;
+  // Another one says only where it is, and would get the name that the lamp gave.
+  says('192.0.2.30', [name, place]);
+  says('192.0.2.30', [text]);
+  assert.equal(found.length, 0);
+  await clock.advance(1);
+  assert.equal(asked, before + 1, 'both are asked for, once');
+  says('192.0.2.30', [name, place, text]);
+  assert.deepEqual(
+    found.map((s) => [s.address, s.text['mac']]),
+    [['192.0.2.30', 'aabbccddeeff']],
+  );
+  end();
   close();
 });

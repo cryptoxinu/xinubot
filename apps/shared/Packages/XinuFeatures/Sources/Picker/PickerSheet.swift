@@ -85,7 +85,7 @@ struct PickerHead: View {
   var body: some View {
     HStack(spacing: Space.xs) {
       RoundButton("Back", "chevron.left", place: .flat, id: "picker.back", action: back)
-      Text(title).font(Letters.heading).foregroundStyle(Tint.ink)
+      Text(exactly: title).font(Letters.heading).foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
     }
     .padding(.horizontal, Space.s)

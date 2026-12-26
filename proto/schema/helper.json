@@ -493,7 +493,7 @@
       }
     },
     "ReleaseEntry": {
-      "description": "Xinu Host in release.json. sha256 is that of the disk image.",
+      "description": "Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety.",
       "type": "object",
       "additionalProperties": false,
       "required": ["bundleId", "version", "build", "commit", "sha256", "size", "minMacos"],
@@ -506,7 +506,8 @@
         "size": { "type": "integer", "minimum": 0 },
         "minMacos": { "type": "string", "maxLength": 32 },
         "schemaVersion": { "type": "integer", "minimum": 0 },
-        "notes": { "type": "string", "maxLength": 4000 }
+        "notes": { "type": "string", "maxLength": 4000 },
+        "safety": { "type": "string", "maxLength": 64 }
       }
     },
     "UpdateOrderParams": {
@@ -533,7 +534,7 @@
       "properties": { "authority": { "$ref": "signing.json#/$defs/OwnerSigned" } }
     },
     "UpdateSeen": {
-      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits.",
+      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "updater", "repository"],
@@ -549,7 +550,8 @@
         "to": { "type": "string" },
         "reason": { "type": "string" },
         "previous": { "type": "string" },
-        "again": { "type": "string" }
+        "again": { "type": "string" },
+        "ordered": { "type": "string", "maxLength": 64 }
       }
     },
     "PolicyRule": {
@@ -1330,6 +1332,24 @@
         "mark": { "$ref": "common.json#/$defs/Base64Url32" }
       }
     },
+    "NearStartParams": {
+      "description": "One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot", "port", "word", "mark"],
+      "properties": {
+        "slot": { "type": "integer", "minimum": 1, "maximum": 4 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "word": { "$ref": "common.json#/$defs/Base64Url32" },
+        "mark": { "$ref": "common.json#/$defs/Base64Url32" }
+      }
+    },
+    "NearStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slot"],
+      "properties": { "slot": { "type": "integer", "minimum": 1, "maximum": 4 } }
+    },
     "AlarmDevicesParams": {
       "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
       "type": "object",
@@ -1793,6 +1813,19 @@
       "required": ["items"],
       "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/LossItem" } } }
     },
+    "SecretLabel": {
+      "description": "name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label"],
+      "properties": { "name": { "type": "string" }, "label": { "type": "string" } }
+    },
+    "SecretLabels": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/SecretLabel" } } }
+    },
     "BackupConfigureParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2163,6 +2196,12 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.update.forget": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.policy_known": {
       "from": "daemon",
       "changes": false,
@@ -2481,6 +2520,18 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "near.start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "near.stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NearStopParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.alarm_devices": {
       "from": "daemon",
       "changes": true,
@@ -2708,6 +2759,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/SecretName" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.secret_labels": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/SecretLabels" }
     },
     "daemon.shutdown": {
       "from": "helper",

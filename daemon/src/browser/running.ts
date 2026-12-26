@@ -1,10 +1,11 @@
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { pause, withDeadline } from '../clock.ts';
+import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Chrome, ChromeStart } from './chrome/chrome.ts';
-import type { BrowserSystem, Proc } from './chrome/system.ts';
+import type { ProfileFolder } from './chrome/folder.ts';
+import type { BrowserSystem } from './chrome/system.ts';
 
 const GB = 1024 ** 3;
 /** 07, section 11: measured by spike E3 with the advertising hosts blocked. */
@@ -24,9 +25,8 @@ const UPDATE_MS = 15 * 60_000;
 export const MOST_WAIT_MS = 4 * 60_000;
 /** A start that was told to end and has not so long after that is looked into, and again after the same time. */
 export const STUCK_MS = 2 * 60_000;
-/** So long the Mac has to say which processes there are, and to end them. What comes later ends nothing. */
+/** So long has the watch to see that a start is over. */
 export const LEFT_MS = 25_000;
-const LEFT_AGAIN_MS = 500;
 /** So long does whoever closes it wait for one that is only starting. */
 const END_MS = 30_000;
 
@@ -58,18 +58,10 @@ interface Starting {
   stop: AbortController;
   /** Nothing waits for it any more, and it may touch nothing that others use. */
   letGo: AbortController;
-  /** The folders on which it has begun a Chrome. */
-  launches: Map<string, Launch>;
-  /** Those that it is known to have begun, each by its number and its start. */
-  own: Set<string>;
+  /** Where it begins its Chromes: one for each check of the version, and its own. */
+  folders: Set<ProfileFolder>;
   /** Resolves when another one may start. */
   over: PromiseWithResolvers<void>;
-}
-interface Launch {
-  /** In seconds, as the Mac gives the start of a process. */
-  since: number;
-  /** The library does not know yet how it went, so a process can still come. */
-  isPending: boolean;
 }
 interface Off {
   say: string;
@@ -86,6 +78,8 @@ interface Off {
 export class Running {
   readonly #p: RunningParts;
   #now: { key: string; chrome: Chrome } | null = null;
+  /** One that is no longer used and was not seen to end. No other one starts before that. */
+  #leaving: Chrome | null = null;
   /**
    * One that is starting. `stop` ends it: whoever closes the browser means that one too. It stands here until nothing of
    * it is at work any more, also when nobody waits for it: until then no other Chrome starts, and no profile is cleared.
@@ -143,9 +137,10 @@ export class Running {
 
   /**
    * The Chrome of this profile, started if need be. Another one that is open is closed before. After its time it fails for
-   * whoever asked, and what it had started is told to end.
+   * whoever asked, and what it had started is told to end. `isWanted`: asked after each wait, so that none starts for a
+   * tab that was closed meanwhile, as by a pause.
    */
-  async need(key: string): Promise<Chrome> {
+  async need(key: string, isWanted = (): boolean => true): Promise<Chrome> {
     this.#rest?.cancel();
     const { clock } = this.#p;
     const end = clock.elapsed() + MOST_WAIT_MS;
@@ -153,22 +148,31 @@ export class Running {
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
       withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
+      if (!isWanted()) throw new XinuError('tool_failed', 'the browser was closed');
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
       if (other === null) break;
+      if (this.#off?.isStuck === true) throw new XinuError('tool_failed', this.#off.say);
       if (other.key === key && !other.stop.signal.aborted) return inTime(other.work);
       await inTime(other.over.promise);
     }
     const [stop, letGo] = [new AbortController(), new AbortController()];
     const over = Promise.withResolvers<void>();
-    const how = { key, stop, letGo, over, launches: new Map<string, Launch>(), own: new Set<string>() };
+    const how = { key, stop, letGo, over, folders: new Set<ProfileFolder>() };
     // Whoever waits for one that is let go waits no longer.
     const isLetGo = new Promise<never>((_, no) => {
       letGo.signal.addEventListener('abort', () => no(late()), { once: true });
     });
-    const opened = this.#open(how).finally(() => {
-      this.#ended(how);
-    });
+    const opened = this.#open(how).then(
+      (c) => {
+        this.#ended(how);
+        return c;
+      },
+      (e: unknown) => {
+        this.#failed(how);
+        throw e;
+      },
+    );
     const work = Promise.race([opened, isLetGo]);
     this.#starting = { ...how, work };
     stop.signal.addEventListener('abort', () => this.#told(how), { once: true });
@@ -179,6 +183,13 @@ export class Running {
     });
   }
 
+  /** Nobody waits for it any more. It is over when that was seen, and not before. */
+  #failed(it: Omit<Starting, 'work'>): void {
+    if (this.#starting?.over !== it.over) return;
+    if (isClear(it)) return this.#ended(it);
+    it.stop.abort(new Late());
+    void this.#lookAtStuck();
+  }
   /** It is over, or it is let go: another one may start, and what was said of it counts no more. */
   #ended({ over }: Pick<Starting, 'over'>): void {
     if (this.#starting?.over !== over) return;
@@ -205,67 +216,52 @@ export class Running {
     this.#stuck = this.#p.clock.setTimer(STUCK_MS, () => void this.#lookAtStuck());
   }
   /**
-   * A start that was told to end and does not. When all that is left of it are processes that it began itself, they are ended
-   * by their own numbers, and the browser works again. Else it stays off, for a second Chrome beside it could be ended with
-   * it, and the owner reads what they can do.
+   * A start that was told to end and does not, or of which nobody has seen the end. When all that it began is seen to be
+   * over, the browser works again. Else it stays off, for only one Chrome may run, and the owner reads what they can do.
    */
   async #lookAtStuck(): Promise<void> {
     const it = this.#starting;
     if (it === null) return;
-    const { clock } = this.#p;
-    const end = clock.elapsed() + LEFT_MS;
+    this.#stuck?.cancel();
+    this.#stuck = null;
     const mine = (this.#clearing = {});
-    // Asked after each wait and right before each signal: it can end by itself meanwhile, and the next one begins then.
-    const may = (): boolean => this.#clearing === mine && clock.elapsed() < end;
-    const left = await withDeadline(clock, LEFT_MS, this.#clearLeft(it, may), () => new Late()).catch(
-      () => 'unknown' as const,
+    // Each ends only what is its own, so what comes of it later does no harm to anybody.
+    const all = Promise.all([...it.folders].map((f) => f.clear()));
+    const isOver = await withDeadline(this.#p.clock, LEFT_MS, all, () => new Late()).then(
+      () => isClear(it),
+      () => false,
     );
+    // It can have ended by itself meanwhile, and the next one is at work.
     if (this.#clearing !== mine) return;
     this.#clearing = null;
-    if (left === 'none') {
+    if (isOver) {
       const why = new Late();
       it.stop.abort(why);
+      for (const f of it.folders) f.release();
       it.letGo.abort(why);
       return this.#ended(it);
     }
-    const say = left === 'other' ? STUCK_BESIDE : STUCK;
-    if (this.#off?.say !== say) this.#switchOff({ say, isStuck: true }, 'critical');
+    if (this.#off?.isStuck !== true) this.#switchOff({ say: STUCK, isStuck: true }, 'critical');
     if (!this.#isStopped) this.#lookLater();
-  }
-  /**
-   * What is left of it on its folders, after its own processes were ended. `other`: one of which nobody can show that this
-   * start began it, however young it is, and then none is ended.
-   */
-  async #clearLeft({ launches, own }: Starting, may: () => boolean): Promise<'none' | 'other' | 'unknown'> {
-    const { system, clock } = this.#p;
-    // It has begun nothing yet, so what it waits for is the end of the one before it.
-    if (launches.size === 0) return 'unknown';
-    for (const [folder, { since, isPending }] of launches) {
-      for (let isSeen = false; ; await pause(clock, LEFT_AGAIN_MS)) {
-        const left = await system.processesOf(folder);
-        if (!may()) return 'unknown';
-        if (left.length === 0) {
-          // The library is still at it, and its Chrome could come when another one has the folder.
-          if (isPending && !isSeen) return 'unknown';
-          break;
-        }
-        noteOwn(left, since, own);
-        if (!left.every((p) => own.has(nameOf(p)))) return 'other';
-        isSeen = true;
-        await system.end(left, 'SIGKILL', may);
-        if (!may()) return 'unknown';
-      }
-    }
-    return 'none';
   }
 
   async #open(it: Omit<Starting, 'work'>): Promise<Chrome> {
     const { key, stop } = it;
     const { signal } = stop;
-    await this.#closeOpen();
+    await this.#closeOpen().catch((e: unknown) => {
+      // Asked again at the next use, whatever this says.
+      this.#switchOff({ say: LEAVING, until: this.#p.clock.now() + CALM_MS }, 'degraded');
+      throw e;
+    });
+    if (this.#off?.say === LEAVING) this.#off = null;
     signal.throwIfAborted();
     const app = await this.#checked(it);
-    const chrome = await this.#start(app, join(this.#p.profiles, key), it, signal);
+    const chrome = await this.#start(app, join(this.#p.profiles, key), it, signal).catch((e: unknown) => {
+      // Said also where the owner looks, and tried again by itself: that program may have ended by then.
+      if (e instanceof XinuError && e.details?.['reason'] === 'beside')
+        this.#switchOff({ say: BESIDE, until: this.#p.clock.now() + CALM_MS }, 'degraded');
+      throw e;
+    });
     if (signal.aborted) await chrome.close();
     signal.throwIfAborted();
     this.#now = { key, chrome };
@@ -277,18 +273,11 @@ export class Running {
 
   #start(app: string, profile: string, it: Omit<Starting, 'work'>, signal: AbortSignal): Promise<Chrome> {
     const { clock, downloads } = this.#p;
-    const letGo = it.letGo.signal;
     let mine: Chrome | null = null;
     const begun = this.#p.start({
-      ...{ app, profile, downloads, signal, letGo, refuses: (h: string) => this.#p.refuses(h) },
+      ...{ app, profile, downloads, signal, refuses: (h: string) => this.#p.refuses(h) },
       onStop: () => this.#told(it),
-      onLaunch: (launch) => {
-        const since = it.launches.get(profile)?.since ?? Math.floor(clock.now() / 1000) - 1;
-        const one: Launch = { since, isPending: true };
-        it.launches.set(profile, one);
-        const done = (): void => void (one.isPending = false);
-        launch.then(done, done);
-      },
+      onFolder: (folder) => void it.folders.add(folder),
       onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
       onGone: () => {
         if (mine === null || this.#now?.chrome !== mine) return;
@@ -309,12 +298,16 @@ export class Running {
     const app = this.#p.app();
     if (app === null) throw new XinuError('unsupported', NO_CHROME, { notYet: 'chrome' });
     const { system } = this.#p;
+    const { signal } = it.stop;
     const version = await system.version(app);
+    signal.throwIfAborted();
     const isOther = this.#off?.version !== undefined && this.#off.version !== version;
     if (isOther) this.#off = null;
     const { why } = this;
     if (why !== null) throw new XinuError('tool_failed', why);
-    if (!(await system.isSafe(app)) || !(await system.isGenuine(app))) {
+    const isGood = (await system.isSafe(app)) && (await system.isGenuine(app));
+    signal.throwIfAborted();
+    if (!isGood) {
       const say =
         'This is not the Chrome that Google signed, or others can change it. The browser stays off.';
       // Looked at again later: while Chrome updates itself its signature does not hold for a moment.
@@ -353,6 +346,8 @@ export class Running {
       );
       // The next start may be at work on the same folder.
       letGo.throwIfAborted();
+      // One of which nobody saw the end: no other one begins beside it.
+      if (!isClear(it)) throw new XinuError('tool_failed', 'the browser that was tried out does not end');
       // This one has ended after all. The time of the next one is its own.
       if (!signal.aborted) this.#inTimeAgain(it);
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -409,7 +404,7 @@ export class Running {
     this.#rest = null;
     if (this.#now === null || this.#p.inUse()) return;
     this.#rest = this.#p.clock.setTimer(REST_MS, () => {
-      if (!this.#p.inUse()) void this.close();
+      if (!this.#p.inUse()) void this.close().catch(() => undefined);
       else this.used();
     });
   }
@@ -441,10 +436,12 @@ export class Running {
       this.#switchOff({ say, until: first + HOUR }, 'critical');
     }
     this.#p.lost('memory');
-    await chrome.close({ atOnce: true });
+    // Whether it did end is asked again before the next one starts.
+    await chrome.close({ atOnce: true }).catch(() => undefined);
   }
 
   #gone(): void {
+    if (this.#now !== null) this.#leaving = this.#now.chrome;
     this.#now = null;
     this.#rest?.cancel();
     this.#watch?.cancel();
@@ -462,14 +459,17 @@ export class Running {
     await withDeadline(this.#p.clock, END_MS, under.over.promise, still);
   }
   async #closeOpen(o: { atOnce?: true } = {}): Promise<void> {
-    const { chrome } = this;
     this.#gone();
-    await chrome?.close(o);
+    const last = this.#leaving;
+    await last?.close(o);
+    if (this.#leaving === last) this.#leaving = null;
   }
 
   /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
   async clear(space: string): Promise<void> {
-    if ([this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space)) await this.close();
+    // One that was not seen to end can be on any of them.
+    const isInUse = [this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space);
+    if (isInUse || this.#leaving !== null) await this.close();
     await rm(join(this.#p.profiles, space), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   /** What the tries of a daemon that ended in the middle have left. */
@@ -487,25 +487,17 @@ export class Running {
 }
 
 class Late extends Error {}
-const nameOf = (p: Proc): string => `${p.pid} ${p.startedAt}`;
-/**
- * Adds those that a start began: a child of this very program that began since, on a folder that only it has, and whatever
- * hangs below it. That a process is young, or names the folder, says nothing of who began it.
- */
-function noteOwn(ps: readonly Proc[], since: number, own: Set<string>): void {
-  for (const p of ps) if (p.ppid === process.pid && p.startedAt >= since) own.add(nameOf(p));
-  for (let before = -1; before !== own.size;) {
-    before = own.size;
-    const pids = new Set(ps.filter((p) => own.has(nameOf(p))).map((p) => p.pid));
-    for (const p of ps) if (pids.has(p.ppid)) own.add(nameOf(p));
-  }
-}
+/** Nothing that it began can still be there, or come. */
+const isClear = ({ folders }: Pick<Starting, 'folders'>): boolean => [...folders].every((f) => f.isClear);
 /** For the owner, on the page of health, and for the bot that wanted a page. */
 export const STUCK =
   'The browser was starting and does not come to its end, so it stays off. Restart Xinu Bot, and it works again.';
-/** The same where a process is there that nobody can show to be ours. A restart alone would not end that one. */
-export const STUCK_BESIDE =
-  'The browser does not come to its end, and another program is at work in its folder, so it stays off. Quit that program or restart the Mac, and then restart Xinu Bot.';
+/** The same for one that was open. */
+export const LEAVING =
+  'The browser that was open does not come to its end, so no other one starts. I try again by myself. If this stays, restart Xinu Bot.';
+/** The same where a program has the folder that nobody can show to be ours. It is not ended for that. */
+export const BESIDE =
+  'Another program is at work in the folder of the browser, so it stays off. Quit that program or restart the Mac. I try again by myself.';
 export const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
 
 /** In the owner's own folder of apps, or in that of the Mac. */

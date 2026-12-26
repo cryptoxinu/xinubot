@@ -1078,6 +1078,7 @@
         ]
       case .grantRenewal: return [renewal(), renewal(1), renewal(20), renewal(0)]
       case .mandate: return mandates
+      case .errand: return errands
       case .house:
         let strange = HouseCardPart(
           id: Self.housePart(1), name: trick, kind: HouseKind(rawValue: "hologram"), icon: word,

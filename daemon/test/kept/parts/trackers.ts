@@ -52,8 +52,8 @@ export const trackers: Part = {
   async tries(w, { id, data, history }) {
     const { trackers: all } = await w.d.phone.call('GET', '/trackers');
     assert.deepEqual(
-      (all as { slug: string; rows: number }[])
-        .filter((x) => x.slug === 'answers')
+      (all as { space: string; slug: string; rows: number }[])
+        .filter((x) => x.space === 'personal' && x.slug === 'answers')
         .map((x) => [x.slug, x.rows]),
       [['answers', 1]],
     );

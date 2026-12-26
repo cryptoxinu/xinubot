@@ -18,11 +18,11 @@ import XinuSigning
 
   private func expectAlike(
     _ name: String, _ size: DynamicTypeSize, _ view: some View,
-    hasField: Bool = false
+    hasField: Bool = false, hasMenu: Bool = false
   ) {
     let problems = LookPicture.check(
       view.padding(.vertical, Space.l), "\(name)-\(size == .large ? "usual" : "largest")",
-      size: size, hasField: hasField)
+      size: size, hasField: hasField, hasMenu: hasMenu)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
@@ -47,7 +47,7 @@ import XinuSigning
   @Test(arguments: Self.sizes) func theBounds(size: DynamicTypeSize) async throws {
     let picker = try await PickerScene("models_careful").picker(.everyone)
     picker.show(.bounds)
-    expectAlike("picker-bounds", size, PickerPages(model: picker))
+    expectAlike("picker-bounds", size, PickerPages(model: picker), hasMenu: true)
   }
 
   @Test(arguments: Self.sizes) func forEveryone(size: DynamicTypeSize) async throws {
