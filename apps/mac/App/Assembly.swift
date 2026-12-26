@@ -1,6 +1,7 @@
 import AppKit
 import Backup
 import DaemonHost
+import Docs
 import Foundation
 import HelperCore
 import PermissionGuide
@@ -81,8 +82,23 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let run = RunFolder(data: data)
-    let secrets = Secrets(vault: outside.vault)
+    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
+    let log = DaemonLog(folder: data.appending(path: "logs"))
+    let isOurs = { @Sendable in
+      StartGate.isDaemonOurs(path: path(bundle.bundleURL), files: files, config: config, code: code)
+    }
+    // The profile waits for what is measured at the server (L92j), and without one the program is never started. The network
+    // is read from the same day on: until then this Mac says that it knows none, so nobody can turn on a house that would
+    // not start.
+    let housePlan: LaunchPlan? = nil
+    let reader: any NetworkReading = housePlan == nil ? NoNetwork() : SystemNetwork()
+    let house = HouseKeeper(
+      .init(
+        plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
+        clock: clock, home: { reader.facts()?.home }, log: { log.write($0) }))
+    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
+    let vault = VaultSealer(
+      host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
     let kit = GuestKit(
       program: bundle.bundleURL.appending(path: "Contents/MacOS/xinu-guest"),
       scripts: bundle.resourceURL!.appending(path: "GuestKit"),
@@ -95,12 +111,15 @@ struct Assembly {
         table: SystemProcesses(), clock: clock, kit: { await kit.disk(in: $0) },
         keepLogin: { try secrets.keepGuestLogin(of: $0, $1) }))
     let handlers: [String: any NamespaceHandling] = [
+      "house": house,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "vm": machine,
+      "docs": DocsDesk(
+        data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
+        clock: clock),
       "media": MediaDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
-      "vault": VaultSealer(
-        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
+      "vault": vault, "cred": LoginDesk(state: state, vault: vault, clock: clock),
     ]
     let link = LinkKeeper(
       .init(
@@ -121,8 +140,7 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault)))
-    let log = DaemonLog(folder: data.appending(path: "logs"))
+        signer: EnclaveHostSigner(vault: outside.vault), network: { await network.mark() }))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
@@ -138,14 +156,11 @@ struct Assembly {
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: SystemProcesses(), launchd: outside.launchd,
         launcher: Launcher(plan: plan, log: { log.write($0) }),
-        isOurs: {
-          StartGate.isDaemonOurs(
-            path: path(bundle.bundleURL), files: files, config: config, code: code)
-        }, notices: notices, labels: [config.agentLabel],
+        isOurs: isOurs, notices: notices, labels: [config.agentLabel],
         restore: .init(
           isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
           staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
-        link: link, machine: machine))
+        link: link, house: house, network: network, machine: machine))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
       wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },

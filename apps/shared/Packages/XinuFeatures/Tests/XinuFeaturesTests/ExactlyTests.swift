@@ -15,8 +15,8 @@
   /// long word is broken, so each text that names an address, an amount or a person has to say that it is `exactly()`
   /// this.
   @MainActor @Suite struct ExactlyTests {
-    private static let host = "internationalrestaurantreservations.example"
-    private static let account = "conversationpartner@\(host)"
+    private nonisolated static let host = "internationalrestaurantreservations.example"
+    private nonisolated static let account = "conversationpartner@\(host)"
     private let samples = Samples()
     private let bot = BotFace(
       slug: "poppy", name: "Internationalisation Representative", shape: .egg, colour: .tomato)

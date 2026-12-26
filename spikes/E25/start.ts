@@ -4,6 +4,7 @@ import type { Duplex } from 'node:stream';
 import type { HouseEvent } from '@xinu/proto/house';
 import { systemClock } from '../../daemon/src/clock.ts';
 import { HouseClient } from '../../daemon/src/house/links.ts';
+import { type SaidHome, sayHome } from '../../daemon/src/house/local/home-news.ts';
 import { serveSecrets } from '../../daemon/src/house/local/secrets.ts';
 import type { SecretSide } from '../../daemon/src/house/ports.ts';
 import { SANDBOX, houseProfile, nodeHere } from './profile.ts';
@@ -51,6 +52,8 @@ export async function startHouse(o: {
   dir: string;
   args: readonly string[];
   secrets: SecretSide;
+  /** What stands in the place of Xinu Host says it at the start and every 30 seconds. */
+  home?: () => SaidHome;
   sandbox?: { loopback: boolean; more?: readonly string[] };
   flags?: readonly string[];
 }): Promise<Running> {
@@ -77,6 +80,12 @@ export async function startHouse(o: {
   );
   const [stream, secrets] = [child.stdio[3], child.stdio[4]] as unknown as [Duplex, Duplex];
   serveSecrets(secrets, o.secrets);
+  const { home } = o;
+  if (home !== undefined) {
+    sayHome(secrets, home());
+    const again = setInterval(() => sayHome(secrets, home()), 30_000);
+    void exit.then(() => clearInterval(again));
+  }
   stream.on('error', () => undefined);
   const events: Running['events'] = [];
   const client = new HouseClient({

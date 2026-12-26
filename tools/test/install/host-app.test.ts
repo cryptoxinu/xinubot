@@ -61,7 +61,8 @@ function lab(t: TestContext, o: { program?: string } = {}) {
     write(join(app, 'Contents/Resources/GuestKit', name), 'of the disk for the guest');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of [
-    ...['Xinu Host', 'xinu-guest', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop', 'xinu-vm'],
+    ...['Xinu Host', 'xinu-docs', 'xinu-guest', 'xinu-link', 'xinu-media', 'xinu-place', 'xinu-stop'],
+    'xinu-vm',
   ])
     program(join(app, 'Contents/MacOS', name));
 

@@ -1,6 +1,8 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
+import { loopRunOf } from '../../skills/learn/limits.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
 import { type ListedSkill, NONE } from '../../skills/types.ts';
@@ -8,6 +10,8 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../files/parts.ts';
+import { SAID_WHY } from '../../tasks/plan-types.ts';
+import type { GivenUp } from '../../tasks/rules/work.ts';
 import { TEACH_AS, type TeachAsk } from '../../tasks/teach/kinds.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
@@ -23,6 +27,8 @@ export interface SkillToolParts {
 export interface TaskPort {
   /** Keeps what the owner said in these messages of theirs. It takes ids, a kind and a number, and no word (R-372). */
   teach(ctx: ToolContext, ask: TeachAsk): Promise<{ task?: string; messageId: string; said: string[] }>;
+  /** The bot says that a step of its task cannot be done. It throws where the record says otherwise. */
+  close(ctx: ToolContext, said: GivenUp): void;
   /** A task was loaded: its inputs as code found them, and the line that names it. Null for any other skill. */
   loaded(
     ctx: ToolContext,
@@ -84,9 +90,19 @@ export function skillTool(o: SkillToolParts): Tool {
     return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
   }
 
-  /** A skill that only the owner calls is loaded when their last message says so. */
+  function close(a: GivenUp, ctx: ToolContext): ToolResult {
+    const tasks = o.tasks();
+    if (tasks === null) throw new XinuError('unsupported', 'Tasks are off', { notYet: 'tasks' });
+    tasks.close(ctx, a);
+    const note = 'It counts as not done, and the owner reads that with your reason. Go on with the rest.';
+    return { origin: 'system', labels: NONE, content: facts({ step: a.step, closed: true, note }) };
+  }
+
+  /** A skill that only the owner calls is loaded when their last message says so, and ours by the work it is made for. */
   function requireCalled(ref: ListedSkill, ctx: ToolContext): void {
     if (ref.onlyByName !== true) return;
+    const isOurs = ref.origin === 'builtin' && ref.name === LEARN_LOOP;
+    if (isOurs && o.store().readTx((r) => loopRunOf(r, ctx.runId)) !== null) return;
     if (
       !isCalled(
         o.store().readTx((r) => lastWords(r, ctx.threadId)),
@@ -148,12 +164,31 @@ export function skillTool(o: SkillToolParts): Tool {
           additionalProperties: false,
         },
       },
+      close: {
+        effect: 'internal_write',
+        labels: 'per_result',
+        schema: {
+          type: 'object',
+          properties: {
+            step: {
+              ...{ type: 'integer', minimum: 1, maximum: 200 },
+              description: 'The number of a step of the task at work that cannot be done',
+            },
+            why: { type: 'string', enum: [...SAID_WHY] },
+            task: { type: 'string', minLength: 1, maxLength: 64 },
+          },
+          required: ['step', 'why'],
+          additionalProperties: false,
+        },
+      },
     },
-    run: (op, args, ctx) =>
-      op === 'teach'
-        ? teach(args as TeachAsk, ctx)
-        : load((args as Record<string, string>)['name'] ?? '', ctx),
-    summary: (op) => (op === 'load' ? 'Reading how this is done' : 'Learning a task'),
+    run(op, args, ctx) {
+      if (op === 'teach') return teach(args as TeachAsk, ctx);
+      if (op === 'close') return Promise.try(() => close(args as GivenUp, ctx));
+      return load((args as Record<string, string>)['name'] ?? '', ctx);
+    },
+    summary: (op) =>
+      op === 'load' ? 'Reading how this is done' : op === 'close' ? 'Leaving out a step' : 'Learning a task',
   };
 }
 

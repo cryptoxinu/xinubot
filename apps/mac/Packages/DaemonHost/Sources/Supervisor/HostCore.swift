@@ -97,6 +97,9 @@ public final class HostCore: Sendable {
     }
     /// The way in for the owner's devices.
     public var link: LinkKeeper?
+    /// The program that speaks with the devices at home, and the network this Mac stands in.
+    public var house: HouseKeeper?
+    public var network: NetworkWatch?
     /// The program that runs the bot's Mac. Its guest never outlives the daemon that asked for it.
     public var machine: MachineKeeper?
 
@@ -105,7 +108,8 @@ public final class HostCore: Sendable {
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
       notices: any Notifying, labels: [String], restore: Restoring = .init(),
-      link: LinkKeeper? = nil, machine: MachineKeeper? = nil
+      link: LinkKeeper? = nil, house: HouseKeeper? = nil, network: NetworkWatch? = nil,
+      machine: MachineKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -120,6 +124,8 @@ public final class HostCore: Sendable {
       self.labels = labels
       self.restore = restore
       self.link = link
+      self.house = house
+      self.network = network
       self.machine = machine
     }
   }
@@ -152,7 +158,8 @@ public final class HostCore: Sendable {
   public init(_ parts: Parts) {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
-    let machine = parts.machine
+    let (house, network, machine) = (parts.house, parts.network, parts.machine)
+    let (mac, restore) = (service.mac, parts.restore)
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
@@ -162,18 +169,22 @@ public final class HostCore: Sendable {
             machine?.met()
             greeted()
             Self.tell(peer, line, service)
+            Task { await network?.greeted() }
           }
           line.now.withLock { $0 = nil }
           await machine?.left()
+          // It has nobody to speak to any more, whatever became of the daemon.
+          await house?.stop()
         },
         askToEnd: {
           guard let peer = line.peer else { return }
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, staysDown: parts.restore.staysDown,
-        beforeStart: parts.restore.beforeStart, run: parts.run, table: parts.table,
-        clock: parts.clock))
+        isRecorded: { Self.writeDown(parts) }, staysDown: restore.staysDown,
+        // The daemon may have ended because its volume went away.
+        beforeStart: { mac.closedVolume?.sentence ?? restore.beforeStart() }, run: parts.run,
+        table: parts.table, clock: parts.clock))
   }
 
   /// This process, so that Stop finds it.
@@ -199,6 +210,13 @@ public final class HostCore: Sendable {
         throw HelperFailure(.toolFailed, "Xinu Bot is not running")
       }
       return try await peer.call(.daemonLinkSeen, seen)
+    }
+    let house = parts.house
+    await parts.network?.leaves { await house?.leaves(by: $0) }
+    await parts.network?.begin { seen in
+      guard let peer = line.peer else { return false }
+      let done: Done = try await peer.call(.daemonNetworkMoved, seen)
+      return done.ok
     }
     await supervisor.start()
   }

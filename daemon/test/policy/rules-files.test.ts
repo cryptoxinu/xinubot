@@ -6,7 +6,8 @@ import type { GrantBody, JsonObject } from '@xinu/proto';
 import { parseDocument, stringify } from 'yaml';
 import { jobs } from '../../src/engine/registry.ts';
 import { keepState, readState } from '../../src/policy/file-state.ts';
-import { RulesFiles } from '../../src/policy/rules-files.ts';
+import { RulesFiles, rulesEdits } from '../../src/policy/rules-files.ts';
+import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { reply, send } from '../fakes/fixture-tools.ts';
 import { rest } from '../support/engine-start.ts';
 import { SEND, changesStart, confirm, itemOf, setting, stage } from '../support/policy-changes.ts';
@@ -74,6 +75,31 @@ const thread = (p: PolicyTest, id: string): Pick<GrantBody, 'tool' | 'operation'
   assert.ok(subject !== null);
   return { tool, operation, subject };
 };
+
+test('files.way_back: an edit comes along when the older data has the rules that it was made on', async (t) => {
+  const { p, path, edit, look } = await start(t);
+  await confirm(p, await stage(p, setting(15, 'undo_seconds')));
+  const { root } = p.f.dir;
+  const store = p.f.store ?? assert.fail();
+  await store.snapshotInto(join(root, 'older.db'));
+  const older = openDatabase(join(root, 'older.db'), { waitMs: 0, readOnly: true });
+  t.after(() => older.close());
+  const found = (then: typeof older | null = older): ReturnType<typeof rulesEdits> =>
+    store.readTx((r) => rulesEdits(r, then, join(root, 'home')));
+  assert.deepEqual(found(), { edits: [], lies: [] });
+  edit('rules', setTo('undo_seconds', 12));
+  assert.deepEqual(found(), { edits: ['rules.yaml'], lies: [] });
+  assert.deepEqual(found(null), { edits: [], lies: ['rules.yaml'] });
+  assert.deepEqual(rulesEdits(null, older, join(root, 'home')).edits, []);
+
+  // It is written anew with a rule that the older data does not have. An edit of that file would bring the rule along.
+  rmSync(path('rules'));
+  await confirm(p, await stage(p, setting('always_ask', OTHER)));
+  await look();
+  assert.deepEqual(found(), { edits: [], lies: [] });
+  edit('rules', setTo('undo_seconds', 12));
+  assert.deepEqual(found(), { edits: [], lies: ['rules.yaml'] });
+});
 
 test('files.edits', async (t) => {
   await t.test('an edit stays, and a change made in the app is not taken for one', async (t) => {

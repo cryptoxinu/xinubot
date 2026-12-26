@@ -15,9 +15,9 @@ const HTTPS = 443;
 
 export interface Ask {
   url: URL;
-  method?: 'GET' | 'POST' | 'PUT' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   signal: AbortSignal;
   asker: Omit<Asker, 'client'>;
   /** From the start to the last byte. */
@@ -41,7 +41,10 @@ export interface Ask {
    * may stay open behind it, and is closed (L28a).
    */
   read?: (part: Buffer) => boolean;
-  /** Called when the line to the site stands. Before that, nothing of the question has gone out. */
+  /**
+   * Called when the line to the site stands. Before that, nothing of the question has gone out, and when it throws, nothing
+   * ever does.
+   */
   onLine?: () => void;
 }
 export interface Got {
@@ -128,12 +131,11 @@ export class Http {
     });
     socket.on('error', reject);
     tls.on('error', reject);
-    tls.once('secureConnect', () => a.onLine?.());
     let answers = false;
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
     signal.addEventListener('abort', () => reject(broken()), { once: true });
-    const body = a.body === undefined ? undefined : Buffer.from(a.body);
+    const body = typeof a.body === 'string' ? Buffer.from(a.body) : a.body;
     // Node takes a connection for a used one, and ends it, when something can be read before the request has begun: a
     // site that is quicker than this process would fail. It does not look behind a plain stream.
     const line = Duplex.from({ readable: tls, writable: tls } as unknown as Parameters<
@@ -166,7 +168,14 @@ export class Http {
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
       collect(res, a, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
     });
-    req.end(body);
+    tls.once('secureConnect', () => {
+      try {
+        a.onLine?.();
+      } catch (e) {
+        return reject(e);
+      }
+      req.end(body);
+    });
     return promise;
   }
 }

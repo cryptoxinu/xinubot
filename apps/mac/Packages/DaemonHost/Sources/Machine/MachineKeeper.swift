@@ -172,7 +172,7 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.policyBlocked, "this Mac was made for another space")
     }
     let (process, record) = try launch(
-      as: "machine",
+      as: .machine,
       in: MachineSandbox(
         work: .run(way: parts.way), folder: Disk.path(guest.files.root), kit: kit.map(Disk.path)))
     run = Run(attempt: p.attempt, process: process)
@@ -238,7 +238,7 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   /// `xinu-vm`, written down before it gets its first order.
-  func launch(as role: String, in box: MachineSandbox) throws -> (
+  func launch(as child: HostChild, in box: MachineSandbox) throws -> (
     process: any RunningDaemon, record: ProcessRecord
   ) {
     guard parts.isOurs() else {
@@ -248,24 +248,17 @@ public actor MachineKeeper: NamespaceHandling {
       throw HelperFailure(.toolFailed, "its program did not start")
     }
     // Without its record Stop would not find it, so it gets no order and no guest.
-    guard let record = record(process, role) else {
+    guard let record = parts.run.add(child, process, parts.table) else {
       process.signal(SIGKILL)
       throw HelperFailure(.toolFailed, "its program could not be written down")
     }
     return (process, record)
   }
 
-  private func record(_ process: any RunningDaemon, _ role: String) -> ProcessRecord? {
-    guard case .there(let facts) = parts.table.look(process.pid) else { return nil }
-    let new = ProcessRecord(
-      pid: process.pid, facts, role: role, group: true, boot: parts.table.boot())
-    return (try? parts.run.add(new)) == nil ? nil : new
-  }
-
   /// One of an earlier Xinu Host may still shut its guest down. Two on one disk would destroy it.
   var isLeftRunning: Bool {
     let records = parts.run.records().all.filter {
-      $0.role == "machine" && $0.pid != run?.process.pid
+      $0.role == HostChild.machine.rawValue && $0.pid != run?.process.pid
     }
     for record in records { parts.run.settle(record, parts.table) }
     return records.contains { parts.table.remains(of: $0).state != .gone }

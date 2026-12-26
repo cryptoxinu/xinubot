@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { subjectOf } from '../../src/connectors/mail/headers.ts';
 import { linesOf, paramOf, partsOf, sizeOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
 import { rangesOf } from '../../src/connectors/mail/imap/session.ts';
 import {
@@ -10,6 +11,7 @@ import {
   piecesOf,
   valuesIn,
 } from '../../src/connectors/mail/imap/wire.ts';
+import { writtenOut } from '../../src/connectors/mail/letter.ts';
 
 /** An answer that comes in pieces of so many bytes. */
 const read = (all: string, size = all.length, most = 10_000): Promise<Answer> => {
@@ -119,6 +121,60 @@ test('imap.parts: what a mail is made of, whose name may be written in each of t
   ]);
   assert.equal(paramOf(cut, 'name'), 'Grün.pdf');
   assert.equal(paramOf(new Map([['name', '=?utf-8?Q?a=C3=A4?=']]), 'name'), 'aä');
+});
+
+test('imap.parts: a file that goes out from here is read under the very name that was approved', () => {
+  const data = Buffer.from('x');
+  for (const name of [
+    ...['café.pdf', '契約書.pdf', 'plan "1"; b.pdf', "it's 100%.pdf", '👩‍🚀.pdf', 'file'],
+    // With each of its spaces, and with the sign for a letter that nobody could read, which can stand in a name.
+    ...['a  b   c.pdf', 'é  b.pdf', 'plan \ufffd.pdf', '\ufffd.pdf'],
+    // As long as the contract allows it, in letters that need two places each.
+    `${'👩'.repeat(251)}.pdf`,
+    `${'契約書'.repeat(83)}.pdf`,
+  ]) {
+    const raw = writtenOut({
+      ...{ from: { address: 'sam@firm.example', name: null }, to: ['dana@firm.example'], cc: [], bcc: [] },
+      ...{ subject: 'The file', key: 'act_01JZ0000000000000000000000', at: 0, text: data },
+      files: [{ name, mediaType: 'application/pdf', data }],
+    }).toString('latin1');
+    const [, said = ''] = /Content-Disposition: attachment; ((?:.|\r\n )*)/.exec(raw) ?? [];
+    // As a server tells of it: each name of a value, and then the value, without the quotes.
+    const params = [...said.matchAll(/([\w*]+)=(?:"([^"]*)"|([^;\s]*))/g)].flatMap(
+      ([, key = '', quoted, bare = '']) => [key, quoted ?? bare],
+    );
+    const [part] = partsOf([
+      ...['application', 'pdf', null, null, null, 'base64', '4', null],
+      ...[['attachment', params], null, null],
+    ]);
+    assert.equal(part?.name, name);
+  }
+  // One that cannot be read says less than the plain one.
+  const broken = new Map([
+    ['filename', 'a.pdf'],
+    ['filename*', "utf-8''"],
+  ]);
+  assert.equal(paramOf(broken, 'filename'), 'a.pdf');
+  broken.set('filename*', "utf-8''%FF.pdf");
+  assert.equal(paramOf(broken, 'filename'), 'a.pdf');
+});
+
+test('imap.parts: a subject that goes out from here is read as the very one that was approved', () => {
+  const data = Buffer.from('x');
+  for (const subject of [
+    'a  b   c',
+    'Größe  1',
+    'x'.repeat(1500),
+    'é '.repeat(700).trim(),
+    '👩‍🚀'.repeat(300),
+  ]) {
+    const raw = writtenOut({
+      ...{ from: { address: 'sam@firm.example', name: null }, to: ['dana@firm.example'], cc: [], bcc: [] },
+      ...{ subject, key: 'act_01JZ0000000000000000000000', at: 0, text: data, files: [] },
+    });
+    const line = linesOf(raw).find((l) => l.name === 'Subject');
+    assert.equal(subjectOf(line?.value ?? ''), subject);
+  }
 });
 
 test('imap.parts: bytes and lines as they were before they were sent', () => {

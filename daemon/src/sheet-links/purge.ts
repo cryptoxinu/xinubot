@@ -1,4 +1,5 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
+import type { Row, Tx } from '../store/index.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const LINK = "'shl:' || l.space || '/' || l.collection";
@@ -15,6 +16,41 @@ const ENDS = `
     OR EXISTS (SELECT 1 FROM doc_files d WHERE d.id IN ${REFS} AND d.space = l.space
       AND d.place = 'folder:' || l.folder_id || '/' || l.rel_path)`;
 
+/** Whether a card tells of a link, open or settled: each names the file, so it goes with the link and with the tracker. */
+export const TELLS_OF_LINK = `(kind = 'notice'
+  AND body ->> 'code' IN ('sheet_follows', 'sheet_step', 'sheet_held', 'sheet_stands')
+  AND (EXISTS (SELECT 1 FROM json_each(labels, '$.privateSources') s
+      WHERE 'shl:' || substr(s.value, 9) IN ${REFS} OR 'col:' || substr(s.value, 9) IN ${REFS})
+    OR EXISTS (SELECT 1 FROM sheet_links l WHERE ${LINK} IN ${REFS} AND labels ->> '$.spaces[0]' = l.space
+      AND l.rel_path <> '' AND instr(body ->> 'text',
+        replace(l.rel_path, rtrim(l.rel_path, replace(l.rel_path, '/', '')), '')) > 0)))`;
+
+/** It stays until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
+const ENDED = `last = NULL, seen = NULL, state = 'ended',
+  why = CASE state WHEN 'known' THEN NULL WHEN 'ended' THEN why ELSE 'gone' END`;
+/** Without its words nothing can go on from it. The changes by which its lists came in name the cards that say so. */
+const END = `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', ${ENDED}
+  WHERE space || '/' || collection = :key`;
+/**
+ * Ends the link of this tracker with all that it knew of the lines, as the next step would bring them back. The owner can
+ * let it go on from another version of the file, so it stays known which one was dealt with last.
+ */
+export function endLink(t: Tx, { space, collection }: Row): void {
+  t.prepare('DELETE FROM sheet_base WHERE space = ? AND collection = ?').run([
+    String(space),
+    String(collection),
+  ]);
+  t.prepare(`UPDATE sheet_links SET ${ENDED} WHERE space = ? AND collection = ?`).run([
+    String(space),
+    String(collection),
+  ]);
+}
+/** The same for a link that has such words itself, as in the name of its file. */
+export function forgetLink(t: Tx, x: Row): void {
+  endLink(t, x);
+  t.prepare(END).run({ key: `${String(x['space'])}/${String(x['collection'])}` });
+}
+
 /** What a purge takes out of the links, also while their module is off. */
 export const sheetLinkRows: RowPlace[] = [
   {
@@ -26,12 +62,10 @@ export const sheetLinkRows: RowPlace[] = [
     remove: 'DELETE FROM sheet_base WHERE rowid = :key',
   },
   {
-    // It stays without its words until the owner was told that it ended. Of one that nobody followed there is nothing to say.
     ...{ name: 'sheet_links.rel_path sheet_links.place sheet_links.columns', table: 'sheet_links' },
     ...{ kind: 'record', ids: 'shl:', key: "x.space || '/' || x.collection", at: 'x.created_at' },
     title: "'The sheet that a tracker follows'",
     goes: `SELECT 'shl:' || space || '/' || collection AS ref FROM (${ENDS})`,
-    remove: `UPDATE sheet_links SET rel_path = '', place = '{}', columns = '{}', fills = '[]', last = NULL,
-               seen = NULL, why = iif(state = 'known', NULL, 'gone'), state = 'ended' WHERE space || '/' || collection = :key`,
+    remove: END,
   },
 ];

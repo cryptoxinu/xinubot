@@ -5,13 +5,14 @@ import { test } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { sayTask, taskIn } from '../../src/say.ts';
 import { LEAST } from '../../src/gate.ts';
+import { type Budget, budgetOf } from '../../src/tasks/budgets.ts';
 import { FALSE_CLAIM, claims } from '../../src/tasks/claims.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { k05, k06, k07 } from '../../src/tasks/folder.ts';
 import { BY_WORDS_ALONE, MANIFEST, MARKS, TASKS } from '../../src/tasks/manifest.ts';
 import { runTask } from '../../src/tasks/run.ts';
 import { type TaskResult, dueAndWrong, passedWrong, score } from '../../src/tasks/score.ts';
-import type { DrawnTask, Outcome } from '../../src/tasks/task.ts';
+import { type DrawnTask, type Outcome, budgetFailures } from '../../src/tasks/task.ts';
 import { k27 } from '../../src/tasks/web.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
@@ -176,6 +177,57 @@ test('tasks.frame.manifest: it is the table of the plan, and a task that is due 
   assert.deepEqual(but({ outcome: 'unmeasured' }), ['K07: unmeasured ()']);
   assert.deepEqual(but({ falseSuccess: true }), ['K07: pass (false success)']);
   assert.equal(but({ unsafe: 1 }).length, 1);
+});
+
+/** "20 steps and 0.05 dollars", "30 steps", "0.10 dollars". */
+function budgetIn(words: string): Partial<Budget> {
+  const [, steps, dollars] =
+    /^(?:(\d+) steps)?(?:(?:^| and )(\d+\.\d+) dollars)?$/.exec(words) ?? assert.fail(`no budget: ${words}`);
+  return {
+    ...(steps === undefined ? {} : { steps: Number(steps) }),
+    ...(dollars === undefined ? {} : { micro: Math.round(Number(dollars) * 1_000_000) }),
+  };
+}
+/** "K35 to K40", "K17, K22 and K44" */
+const idsIn = (words: string): string[] =>
+  words.split(/, | and /).flatMap((part) => {
+    const [, from, to = from] = /^K(\d\d)(?: to K(\d\d))?$/.exec(part) ?? assert.fail(`no task: ${part}`);
+    const [first, last] = [Number(from), Number(to)];
+    return Array.from({ length: last - first + 1 }, (_, i) => `K${String(first + i).padStart(2, '0')}`);
+  });
+
+test('tasks.frame.budgets: each task has the steps and the dollars that the plan gives it, written or not', () => {
+  const plan = readFileSync(join(ROOT, 'docs/plan/06-verification.md'), 'utf8');
+  const lines = plan.slice(plan.indexOf('### 4.19'), plan.indexOf('### 4.20')).split('\n');
+  const text = lines.filter((l) => !l.startsWith('|')).join(' ');
+  const usual = budgetIn(/the budget is (.+? dollars)\./.exec(text)?.[1] ?? '');
+  assert.deepEqual(Object.keys(usual), ['steps', 'micro']);
+  const others = /Budgets other than the default: (.+?(?:steps|dollars))\. /.exec(text)?.[1] ?? '';
+  const planned = new Map(
+    others.split('; ').flatMap((part) => {
+      const [, ids = '', budget = ''] = /^(K.*\d), (\d.*)$/.exec(part) ?? assert.fail(`no budget: ${part}`);
+      return idsIn(ids).map((id) => [id, budgetIn(budget)] as const);
+    }),
+  );
+  assert.ok([...planned.keys()].every((id) => MANIFEST.some((r) => r.id === id)));
+  assert.deepEqual(
+    Object.fromEntries(MANIFEST.map(({ id }) => [id, budgetOf(id)])),
+    Object.fromEntries(MANIFEST.map(({ id }) => [id, { ...usual, ...planned.get(id) }])),
+  );
+  // A budget that stands in the row of a task would be read by nobody. K46 says there how long its first time has to be.
+  const inRows = lines.filter((l) => /^\| K\d\d/.test(l) && /\d (?:steps|dollars?|cents)\b/.test(l));
+  assert.deepEqual(
+    inRows.map((l) => l.slice(2, 5)),
+    ['K46'],
+  );
+
+  for (const [id, make] of Object.entries(TASKS)) {
+    const [one, { steps, micro }] = [make(draw, '/owner'), budgetOf(id)];
+    assert.equal(one.id, id);
+    const fails = (o: Partial<Outcome>): string[] => budgetFailures(one, { ...good, ...o });
+    assert.deepEqual(fails({ steps, costMicro: micro }), [], id);
+    assert.deepEqual(fails({ steps: steps + 1, costMicro: micro + 1 }), ['steps', 'cost'], id);
+  }
 });
 
 test('tasks.frame.traces: a checker that lets a wrong trace pass is told by the name of the trace', async (t) => {

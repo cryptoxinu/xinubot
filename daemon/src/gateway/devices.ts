@@ -257,7 +257,7 @@ export class Devices implements DeviceService {
          -- Somebody at Xinu Host has let it in now, so it is held up no more.
          let_in_by = iif(excluded.let_in_by IS NULL, NULL, let_in_by)`,
     ).run([
-      ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
+      ...[d.id, t.clean(d.name, null), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
       ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now, d.linkPub ?? null],
     ]);
   }
@@ -332,10 +332,12 @@ export class Devices implements DeviceService {
   disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
     for (const id of devices) this.revokeIn(t, id, by, devices);
     const all = JSON.stringify(devices);
-    t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
-      this.#h().clock.now(),
-      all,
-    ]);
+    // What begins after this is no more in question: that is asked by the numbers, as the clock can be put back.
+    t.prepare(
+      `UPDATE devices SET disowned_at = ?, out_run = (SELECT ifnull(max(rowid), 0) FROM runs),
+         out_session = (SELECT ifnull(max(rowid), 0) FROM sessions)
+       WHERE id IN (SELECT value FROM json_each(?))`,
+    ).run([this.#h().clock.now(), all]);
     for (const id of devices) {
       forgetUploadsOf(t, id);
       const d = this.find(t, id);

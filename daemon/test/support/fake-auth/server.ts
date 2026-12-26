@@ -60,7 +60,6 @@ interface Code {
   challenge: string;
   used: boolean;
 }
-const token = (kind: string): string => `${kind}-${randomBytes(12).toString('hex')}`;
 const json = (body: JsonObject, status = 200): Answer => ({
   ...{ status, type: 'application/json', body: JSON.stringify(body) },
 });
@@ -74,6 +73,9 @@ export class FakeAuth {
   readonly clients = new Map<string, string | null>();
   readonly #codes = new Map<string, Code>();
   readonly #clock: Clock;
+  /** Its tokens are plain words, for an installation that is kept: that is public, and a scan for secrets reads it. */
+  isPlain = false;
+  #given = 0;
   /** How often codes and refresh tokens were exchanged, and which ends were asked for. */
   readonly count = { exchanges: 0, renewals: 0, revocations: 0 };
   /** Nothing answers. */
@@ -96,7 +98,7 @@ export class FakeAuth {
   constructor(web: FixtureWeb, clock: Clock, profile: Profile) {
     [this.#clock, this.profile] = [clock, profile];
     const at = (url: string): string => url.replace(/^https:\/\//, '');
-    web.set(at(profile.token), (_, r) => this.#answer(() => this.#token(r)));
+    web.set(at(profile.token), (_, r) => this.#answer(() => this.#exchanged(r)));
     if (profile.revoke !== undefined)
       web.set(at(profile.revoke), (_, r) => this.#answer(() => this.#revoke(r)));
     web.set(`api.example.com/${profile.id}`, (_, r) =>
@@ -107,6 +109,10 @@ export class FakeAuth {
     );
   }
 
+  #token(kind: string): string {
+    this.#given += 1;
+    return `${kind}-${this.isPlain ? 'x'.repeat(this.#given) : randomBytes(12).toString('hex')}`;
+  }
   #answer(fn: () => Answer | Promise<Answer>): Answer | Promise<Answer> {
     return this.down ? { status: 503, body: 'try again later' } : fn();
   }
@@ -129,7 +135,7 @@ export class FakeAuth {
       throw new Error('invalid_request');
     if (o.refuse !== undefined && p.keeps?.test(o.refuse) === true) throw new Error(o.refuse);
     if (o.refuse !== undefined) return { state, error: o.refuse };
-    const code = token('code');
+    const code = this.#token('code');
     const isAsked = q('prompt').split(' ').includes('select_account');
     const person = isAsked ? o.as : (this.browser ?? o.as);
     const scopes = q(p.scopeParam ?? 'scope')
@@ -148,7 +154,7 @@ export class FakeAuth {
     return redirect.ports === 'any' || redirect.ports.includes(Number(at.port));
   }
 
-  async #token(r: Asked): Promise<Answer> {
+  async #exchanged(r: Asked): Promise<Answer> {
     const q = Object.fromEntries(new URLSearchParams(r.body));
     const { client_id: client = '', client_secret: secret } = q;
     if (!this.clients.has(client)) return this.#no('invalid_client');
@@ -196,14 +202,14 @@ export class FakeAuth {
     return this.#give(grant, next);
   }
   #newRefresh(g: Grant): string {
-    const refresh = token('refresh');
+    const refresh = this.#token('refresh');
     const { refreshEnds } = this.profile;
     g.refresh.set(refresh, refreshEnds === undefined ? Infinity : this.#clock.now() + refreshEnds * 1000);
     return refresh;
   }
   #give(g: Grant, refresh: string | undefined): Answer {
     const p = this.profile;
-    const access = token('access');
+    const access = this.#token('access');
     g.access.set(access, this.#clock.now() + p.lasts * 1000);
     const given: JsonObject = {
       ...{ access_token: access, token_type: 'Bearer', expires_in: p.lasts },
@@ -213,7 +219,9 @@ export class FakeAuth {
     if (p.tokensIn !== undefined) return json({ ok: true, [p.tokensIn]: { ...given, id: g.person.id } });
     const claims = p.claims?.(g.person, g.client);
     const id =
-      claims === undefined ? {} : { id_token: `${part({ alg: 'RS256' })}.${part(claims)}.signature` };
+      claims === undefined
+        ? {}
+        : { id_token: `${part(this.isPlain ? {} : { alg: 'RS256' })}.${part(claims)}.signature` };
     return json({ ...given, ...id });
   }
 

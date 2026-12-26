@@ -206,6 +206,8 @@ export async function wholeDaemon(
       free?: () => Promise<number>;
       trialMs?: number;
     };
+    /** The version of Xinu Host where no update is played. */
+    appVersion?: string;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -272,6 +274,7 @@ export async function wholeDaemon(
   const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.appVersion === undefined ? {} : { appVersion: o.appVersion }),
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
     ...(vault === undefined ? {} : { vault }),
@@ -442,10 +445,12 @@ export async function wholeDaemon(
     by: ScriptedDevice,
     decision: 'once' | 'task',
   ): Promise<void> => {
-    const { actionId, epoch, expiresAt, policyVersion } = card;
+    const { actionId, epoch, expiresAt, policyVersion, earlier } = card;
     const said: ApprovalBody = {
       ...{ v: 1, kind: 'approval', actionId, digest, decision, expiresAt, epoch, policyVersion },
       ...{ deviceId: by.id, nonce: by.nonce() },
+      // The owner has seen on the card what may have gone before, and says yes despite it.
+      ...(earlier.length === 0 ? {} : { despite: earlier.map((e) => e.id) }),
     };
     if (by.approve === null) throw new Error('this device cannot approve');
     const key = by.approve;
@@ -500,11 +505,11 @@ export async function wholeDaemon(
         return last?.needs === 'child' ? 'running' : (last?.state ?? 'queued');
       };
       const look = process === null ? state : heard;
-      const end = clock.elapsed() + 30_000;
+      // A daemon that is a process of its own shares the machine with the other tests, and reading a table starts one more.
+      const end = clock.elapsed() + 120_000;
       while (process !== null && moves.includes(heard()) && clock.elapsed() < end) await phone.sync();
-      // A Chrome that starts beside other work takes its time.
-      const ms = o.browser === undefined ? 15_000 : 120_000;
-      await until('the run rests', () => !moves.includes(look()), ms);
+      // The other tests share the machine, and a run with a crash or a Chrome in it takes long enough by itself.
+      await until(`the run rests, which was ${look()}`, () => !moves.includes(look()), 120_000);
       return look();
     },
     async ask(threadId, text) {

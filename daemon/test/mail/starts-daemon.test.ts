@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { DigestCard, JsonObject, Labels } from '@xinu/proto';
+import type { DigestCard, DraftCard, JsonObject, Labels } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
+import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, allowMail, mailDaemon, switchMail, tapSend } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -58,6 +59,7 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   const box = mails.box(sam);
   box.put({ at: Date.now() - DAY, subject: 'Of old', headers: proofLines('google', 'firm.example') });
   const { mail: account } = await x.connect('google', sam);
+  await switchMail(d, account, 'starts_work');
   await x.make(
     automation({
       ...{ slug: 'dana', name: 'Mail of Dana', prompt: 'Say in one line what Dana wants.', tools: ['mail'] },
@@ -206,6 +208,52 @@ test('gather.morning: what waits is found by code, the card is held against the 
   const kept = JSON.stringify(d.rows("SELECT position FROM cursors WHERE account_id = 'aut:primary/post'"));
   assert.doesNotMatch(kept, /The key|The rent|Where is it/);
   assert.deepEqual(mails.writes(), []);
+});
+
+test('daemon.mail_morning: what waited in the morning is answered with one mail, and the next morning is quiet', async (t) => {
+  const x = await desk(t);
+  const { d, mails, next } = x;
+  assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
+  const now = d.host.clock.now();
+  mails.box(sam).put({
+    ...{ id: 'key-1', thread: 'key', at: now - 60 * MINUTE, subject: 'The key', text: 'Where is it?' },
+    headers: proofLines('google', 'firm.example'),
+  });
+  const { mail: account } = await x.connect('google', sam);
+  await allowMail(x, 'google', sam, account);
+  await x.make(gather());
+  next.push(digest(item('mail-1', { title: 'Dana asks for the key' })), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 1);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 1);
+
+  const text = "The key's at the front desk, so just ask there.";
+  next.push(
+    call('draft_message', {
+      ...{ op: 'draft', channel: 'mail', recipients: [{ handle: 'dana@firm.example' }] },
+      ...{ brief: 'the key is at the front desk' },
+      thread: { channel: 'mail', account, threadId: 'key', messageId: 'key-1' },
+    }),
+    ...[says(JSON.stringify({ text, missing: [] })), says('It is on the card.')],
+  );
+  assert.equal(await d.ask(await d.thread(), 'Answer Dana that the key is at the front desk.'), 'succeeded');
+  const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft'");
+  const card = JSON.parse(String(row?.['body'])) as DraftCard;
+  assert.equal(mails.taken.length, 0);
+  await tapSend(d, card);
+  await d.waited(10_500);
+  await until('it has gone', () => d.rows("SELECT id FROM drafts WHERE state = 'sent'").length === 1);
+  const [mail, ...more] = mails.taken;
+  assert.deepEqual([more, mail?.text, lineIn(mail?.lines ?? [], 'to')], [[], card.text, 'dana@firm.example']);
+  assert.equal(mails.box(sam).find('sent-1')?.thread, 'key');
+
+  // Nothing waits any more: no model is asked and no card comes.
+  const asked = d.script.seen.length;
+  await x.app.run('post');
+  await over(x, 'post', 2);
+  assert.deepEqual([x.states('post')[1], d.script.seen.length], ['gated_out', asked]);
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 1);
+  assert.equal(mails.taken.length, 1);
 });
 
 test('digest.asks_owner: what the owner has answered since asks nothing, and a made-up mail is no item', async (t) => {

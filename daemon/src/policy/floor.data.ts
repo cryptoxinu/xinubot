@@ -26,6 +26,7 @@ export const FLOOR_CONDITIONS = {
   'floor.package': 'This brings in a package that was not used before.',
   'floor.several_people': 'This goes to more than one person.',
   'floor.group': 'This goes to a group.',
+  'floor.other_people': 'This does not go to exactly the people of the conversation it answers.',
   'floor.invitation': 'This answers an invitation, or changes who is invited.',
   'floor.text': 'This is a text message.',
   'floor.errand': 'This is the last step of an errand on a site.',

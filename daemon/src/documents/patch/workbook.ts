@@ -4,6 +4,7 @@ import type { OwnersWord } from '../signed.ts';
 import { type Moment, instantOf } from '../dates.ts';
 import type { CellValue } from '../types.ts';
 import type { Format } from '../formats.ts';
+import { digitsOf } from '../digits.ts';
 import { letterOf } from '../refs.ts';
 import { Unsigned } from '../unsign/unsign.ts';
 import { type WaysOut, waysOutOf } from './functions.ts';
@@ -34,7 +35,10 @@ export type SpanKind =
   | 'row'
   | 'place'
   | 'range'
-  | 'formula';
+  | 'formula'
+  /** Of a chart that reads other cells now: the points that it kept. Of a pivot table: that it is worked out anew. */
+  | 'points'
+  | 'refresh';
 export type Put = (part: string, span: Span<SpanKind>) => void;
 
 export interface Patched {
@@ -208,18 +212,6 @@ export function contentOf(
     type: ' t="inlineStr"',
     body: `<${p}is><${p}t xml:space="preserve">${escaped(value)}</${p}t></${p}is>`,
   };
-}
-export function digitsOf(n: string, ref: string): string {
-  if (!/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(n) || !Number.isFinite(Number(n)))
-    throw wrong(`the new value of ${ref} is no number`);
-  if (
-    n
-      .replace(/[eE].*$/, '')
-      .replaceAll(/[-.]/g, '')
-      .replace(/^0+/, '').length > 15
-  )
-    throw wrong(`the new number of ${ref} has more than the 15 digits that a workbook keeps`);
-  return n;
 }
 
 const withoutType = (attributes: string): string =>

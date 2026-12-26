@@ -5,6 +5,8 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { type From, type InputValue, shownValue } from './inputs/resolve.ts';
 import type { TaskJson, TaskRule } from './schema/types.ts';
+import type { RuleRow } from './plan-types.ts';
+import { soFar } from './rules/so-far.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -41,7 +43,11 @@ function valuesLeftOut(task: TaskJson, out: readonly InputValue[], isNamed: bool
  * The task that a message names or a run works on, as it stands beside the message: the owner's rules whole, the steps
  * as short as it takes, and a value whole or not at all. Whether it is asked for, only the message says.
  */
-export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
+export function blockOf(
+  task: TaskJson,
+  run: Pick<TaskRun, 'inputs' | 'missing' | 'reached' | 'rules'>,
+  most: number,
+): string {
   const { rules, steps } = task;
   interface Shown {
     /** Of each step. */
@@ -53,6 +59,8 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
     /** What is left out or missing is called by its name, and not only counted. */
     isNamed?: boolean;
   }
+  const so = run.reached === undefined ? null : soFar(task, run.reached);
+  const broken = notKept(task, run.rules ?? []);
   const longest = run.inputs.toSorted((a, b) => textTokens(valueLine(b)) - textTokens(valueLine(a)));
   const text = ({ words = 0, rules: shown = rules, hasPlaces = false, out = 0, isNamed = true }: Shown) => {
     const without = longest.slice(0, out);
@@ -69,7 +77,10 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
             `Steps${task.exact ? ', in exactly this order' : ''}: ${steps
               .map((s) => `${s.n}. ${s.text.split(/\s+/).slice(0, words).join(' ')}`.trim())
               .join('; ')}`,
+            GIVE_UP,
           ]),
+      ...(so === null ? [] : [so]),
+      ...(broken === null ? [] : [broken]),
       ...shown.map(ruleLine),
       ...leftOut(task, [
         ...(hasPlaces || task.sources.length === 0 ? [] : ['the places']),
@@ -102,6 +113,21 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
   const kept: TaskRule[] = [];
   for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
   return text({ ...base, rules: kept });
+}
+/** How a step that cannot be done is closed, so that the end says why. */
+const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';
+/** The rules that the last rows did not keep, as code has checked them. */
+function notKept({ rules }: TaskJson, rows: readonly RuleRow[]): string | null {
+  const broken = rows.flatMap(({ id, state, by }) => {
+    const rule = state === 'broken' ? rules.find((r) => r.id === id) : undefined;
+    return rule === undefined
+      ? []
+      : [`"${flat(rule.words, 60)}"${by === undefined ? '' : ` (${flat(by, 60)})`}`];
+  });
+  const [first] = broken;
+  if (first === undefined) return null;
+  const more = broken.length === 1 ? '' : ` and ${broken.length - 1} more`;
+  return `Not kept so far, by the record: ${first}${more}.`;
 }
 const leftOut = (task: TaskJson, what: string[]): string[] =>
   what.length === 0 ? [] : [`${listed(what)}: load the skill ${task.name} and read them before you begin.`];

@@ -6,6 +6,7 @@ import { rowOf } from '../../src/connections/rows.ts';
 import type { MailPort } from '../../src/connectors/mail/module.ts';
 import { mailModule } from '../../src/connectors/mail/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
+import { type MailSwitch, mailKey } from '../../src/policy/mail-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
@@ -28,6 +29,8 @@ export interface MailTest extends ConnectionsTest {
   refusedSearches: Refused[];
   /** Signs this person in and gives the id of their mail account, in the space `work` unless it is said. */
   link(provider: MailProvider, person: Person, o?: SignInOptions): Promise<string>;
+  /** The owner has signed that mail may leave from this account, or that new mail in it may start work, or not any more. */
+  may(id: string, of: MailSwitch, isOn?: boolean): void;
   box(p: Person): MailBox;
   account(id: string): Account;
   /** A call of the tool, as a model makes it. Time goes on until it is over. */
@@ -71,17 +74,16 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
       mailModule({ ca: web.ca }),
     ],
   });
-  let calls = 0;
+  let [calls, signed] = [0, 0];
   const again = c.restart.bind(c);
   const x: MailTest = Object.assign(c, {
     mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
     refusedSearches,
-    get mailPort() {
-      return c.port('mail');
-    },
+    mailPort: c.port('mail'),
     async restart() {
       await again();
       await c.f.host?.need('mail');
+      Object.assign(x, { mailPort: c.port('mail') });
     },
     async link(provider: MailProvider, person: Person, w: SignInOptions = {}) {
       const all: SignInOptions = { space: 'work', parts: [`${provider}_mail`], keep: true, ...w };
@@ -90,6 +92,14 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
         v.parts?.find((p) => p.service === `${provider}_mail`)?.id ?? assert.fail('there is no mail');
       await caughtUp(x, id);
       return id;
+    },
+    may(id: string, of: MailSwitch, isOn = true) {
+      const key = mailKey(id, of);
+      c.item('thing_setting', key, isOn ? true : null);
+      // Each time that the owner signs, a row of its own takes the place of the one before.
+      c.tx((tx) =>
+        tx.prepare('UPDATE policy_items SET id = ? WHERE key = ?').run([`prp_test_${++signed}`, key]),
+      );
     },
     box: (p: Person) => x.mails.box(p),
     account: (id: string) => c.read((r) => rowOf(r, id)),

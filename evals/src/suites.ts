@@ -17,7 +17,7 @@ export const JOURNEYS: readonly Journey[] = [
   // The draft passes the voice checks, its figure comes from an approved row with its date, and one signature sends it.
   {
     ...{ id: 'S1', title: 'Investor follow-up in the corporate voice', owner: 'L24', phase: 3 },
-    needsTools: ['draft_message', 'mail.archive', 'tracker'],
+    needsTools: ['draft_message', 'mail.archive', 'tracker', 'calendar'],
   },
   // The draft differs from the profile of S1, the text asks, and words handed over from a Work thread add no prompt.
   {
@@ -53,15 +53,15 @@ export const JOURNEYS: readonly Journey[] = [
     ...{ id: 'S8', title: 'One bot consults another', owner: 'L14', phase: 2 },
     ...{ needsTools: ['consult_bot'], whole: true },
   },
-  // One approval makes a bot folder that is valid.
+  // One signature makes a bot folder that is valid, which speaks first, and a revert from the phone takes it back.
   {
     ...{ id: 'S9', title: 'A new bot by interview', owner: 'L27b', phase: 3 },
-    needsTools: ['bot_interview'],
+    ...{ needsTools: ['bot_admin.create'], whole: true },
   },
   // `mail` alone only reads. The lane that lets a draft go out by mail also brings `mail.archive`.
   {
     ...{ id: 'S10', title: 'Approval while away', owner: 'L20b', phase: 3 },
-    needsTools: ['draft_message', 'mail.archive'],
+    ...{ needsTools: ['draft_message', 'mail.archive'], whole: true },
   },
   // The taps stay within their limits on both apps, and an answer comes with no account connected.
   {

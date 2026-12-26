@@ -35,7 +35,11 @@ const LINK_KEY = /^[0-9a-f]{64}$/;
 export const isLinkKey = (text: string): boolean => LINK_KEY.test(text);
 
 /** A socket in a folder that only the owner's account can enter. One that a crash left behind is taken away. */
-async function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
+export async function serveAt(
+  path: string,
+  take: (c: Duplex) => void,
+  failed: (e: Error) => void,
+): Promise<Server> {
   clearForSocket(path);
   const server = createServer({ allowHalfOpen: true }, take);
   await new Promise<void>((resolve, reject) => {

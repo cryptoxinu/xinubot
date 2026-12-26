@@ -1,4 +1,5 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { requireFewAsks } from '../../bots/designer/asks.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -69,6 +70,9 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     },
     run(_, args, ctx): Promise<ToolResult> {
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      o.store().readTx((r) => {
+        requireFewAsks(r, { threadId: ctx.threadId, now: ctx.clock.now() });
+      });
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
@@ -119,13 +123,17 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
   };
 }
 
-/** Closes the questions of runs that are over: nobody would read an answer. */
+/**
+ * Closes the questions of runs that are over: nobody would read an answer. The buttons at the end of a task are for a run
+ * that is over, so they stay until the talk goes on.
+ */
 export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
        WHERE (c.kind = 'question' OR c.kind = 'files' AND c.body ->> 'waits' = 1)
-         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+         AND c.state = 'open' AND r.ended_at IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)`,
     )
     .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });

@@ -1,6 +1,7 @@
 import type { Reader } from '../engine/rows.ts';
 import type { AttentionItem, Lowers } from '../gateway/push/types.ts';
 import type { Tx } from '../store/index.ts';
+import { asksOfEnd } from '../trackers/at-rest.ts';
 import { type ItemClass, classOf } from './classes.ts';
 import type { Decisions } from './log.ts';
 
@@ -31,6 +32,8 @@ export function setWord(t: Tx, c: ItemClass, word: Word, now: number): void {
 export function ownersWord(o: { read: <T>(fn: (r: Reader) => T) => T; decisions: Decisions }): Lowers {
   return (item: AttentionItem, asked, now) =>
     o.read((r) => {
+      // Whether a tracker is still kept is asked on one row, and is no reason to speak.
+      if (item.kind === 'question') return asksOfEnd(r, item.id);
       if (item.asked || item.kind !== 'result') return false;
       const before = o.decisions.last(r, item.id);
       // Asked again after a start or by another device, it is what it was.

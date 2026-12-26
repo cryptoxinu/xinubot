@@ -30,3 +30,8 @@ some of book, buy, send, submit, delete: `["book","buy"]`,
 
 A word such as `[vault: Rondo code]` stands for something secret that the owner has given. Copy it as it is. Dots stand
 for something that was not kept.
+
+When a part `done` is there, the owner did not teach: they asked for these things once, they are done, and the same job
+is to be kept for another time. Then `when` is their words for what they asked, as short as it can be, and what will be
+another one next time (a place, days, an amount, a name) is an input and stands in no other part. The sites in `done`
+are added by code: name a source only where the owner named it.

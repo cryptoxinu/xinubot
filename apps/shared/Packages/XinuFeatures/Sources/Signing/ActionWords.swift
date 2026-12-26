@@ -230,7 +230,8 @@ enum ActionWords {
   static func fields(_ target: JSONObject) -> [Field] {
     var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
-    let known = names.compactMap { key, name in
+    if sender(target) != nil { shownElsewhere.insert("from") }
+    let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
       target[key].flatMap { time(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
@@ -307,7 +308,20 @@ enum ActionWords {
 
   /// Nil for a connector, whose account has a mere number here: `fields` names it by what the owner knows.
   static func account(_ target: JSONObject) -> String? {
-    isOfConnector(target) ? nil : target["account"].flatMap(value)
+    isOfConnector(target) ? nil : sender(target) ?? target["account"].flatMap(value)
+  }
+
+  /// From whom a mail goes, in place of the number of its account. Nil when anything else stands there: `fields` has it
+  /// then, as it is.
+  private static func sender(_ target: JSONObject) -> String? {
+    guard case .object(let from)? = target["from"], case .string(let address)? = from["address"],
+      !address.isEmpty, Set(from.keys).isSubset(of: ["address", "name"])
+    else { return nil }
+    switch from["name"] {
+    case nil: return address
+    case .string(let name)?: return name.isEmpty ? address : "\(name)\n\(address)"
+    default: return nil
+    }
   }
 
   /// Every attachment. When one of them holds anything else than name, digest and size this is empty, and `fields` has

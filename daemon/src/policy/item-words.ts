@@ -3,6 +3,7 @@ import { modelName, vendorName } from '../models/names.ts';
 import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
+import { mailSwitchIn } from './mail-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -134,6 +135,13 @@ function setting(key: string, value: Json): string {
   if (key.startsWith(MAC_KEYS)) {
     const space = upper(named(spaceOfMacKey(key) ?? key));
     return `The bot's own Mac for ${space} is switched ${value === true ? 'on' : 'off'}`;
+  }
+  const mail = mailSwitchIn(key);
+  if (mail !== null) {
+    const isOn = value === true;
+    return mail.of === 'sends'
+      ? `Mail ${isOn ? 'may go out from one of your accounts' : 'no longer goes out from one of your accounts'}`
+      : `New mail in one of your accounts ${isOn ? 'may start work' : 'starts no work any more'}`;
   }
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;

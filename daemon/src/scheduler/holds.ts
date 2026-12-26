@@ -21,6 +21,7 @@ import { nextFiring } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { findTrigger } from './registries.ts';
+import { isOurs } from './right.ts';
 import {
   type Hold,
   type HoldCause,
@@ -217,7 +218,10 @@ export class StoredHolds implements Holds {
       t.prepare('DELETE FROM meta WHERE key = ?').run([key]);
       return;
     }
-    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const a = inForce(this.#p, t, s);
+    // Whatever it serves says so itself, with a button to go on.
+    if (isOurs(a)) return;
+    const name = a?.name ?? s.slug;
     const text = `“${name}” stands still. ${s.holds.map((h) => holdWords(h.cause)).join(' ')}`;
     if (isOpen) return void t.updateCard(there, { body: { code: HELD, text, actions: ['open', 'ack'] } });
     const threadId = tellIn(this.#p, t, s);

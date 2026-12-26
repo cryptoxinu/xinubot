@@ -167,6 +167,8 @@ export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' 
 export interface ConnectionDescriptor {
   id: string;
   name: string;
+  /** Of one that a bot has written: its name without the host. It leads here only when nothing else is called like it. */
+  bareName?: string;
   aliases?: string[];
   suite?: string;
   group: Group;
@@ -193,11 +195,18 @@ export interface ConnectionDescriptor {
   proof(a: Account, c: Credentials): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
+  /**
+   * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the
+   * owner has allowed for it alone ends.
+   */
+  otherPerson?(t: Tx, a: Account): void;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
   /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
   revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
+  /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
+  drop?(t: Tx): void;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
   /** It is found and cannot be connected; `note` says why (rule 36). */
@@ -219,6 +228,8 @@ export interface ConnectionDescriptor {
    * whose config names what was signed of this one row. Without it the second row begins with the config of the first.
    */
   another?(t: Tx): Pick<Begun, 'config' | 'made'>;
+  /** It reads, and changes something only once the owner has switched that on for this account (`use`). */
+  isWrittenOnlyIfAllowed?: true;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */

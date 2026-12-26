@@ -7,6 +7,7 @@ import { shownDiff } from './long-diff.ts';
 import { type Makers, type NewBot, makeBot, newFrom, requireNew, shortOfNew, textOfNew } from './new-bot.ts';
 import type { ProposalApplier, Proposals } from './proposals.ts';
 import type { Skipped } from './recipe.ts';
+import type { FromStarter } from './shipped.ts';
 
 /** Asks for a bot that came as a recipe. The owner reads all of its folder, and signs that. */
 export function queueRecipe(
@@ -34,7 +35,8 @@ export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplie
   kind,
   apply(t, p, { authority, deviceId }) {
     if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
-    const { recipeBlob, text = p.diff } = (p.change ?? {}) as { recipeBlob?: string; text?: string };
+    const change = (p.change ?? {}) as { recipeBlob?: string; text?: string; starter?: FromStarter };
+    const { recipeBlob, text = p.diff, starter } = change;
     if (shownDiff(text, shortOfNew(newFrom(text))).diff !== p.diff)
       throw new XinuError('approval_mismatch', 'this is not the bot as it was shown');
     const { body, keyId, signature } = authority;
@@ -43,7 +45,10 @@ export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplie
       actor: { kind: 'owner', deviceId },
       origin:
         kind === 'recipe' ? 'imported' : p.origin === 'owner' ? 'owner' : p.tainted ? 'untrusted' : 'agent',
-      ...(recipeBlob === undefined ? {} : { told: { recipeBlob } }),
+      told: {
+        ...(recipeBlob === undefined ? {} : { recipeBlob }),
+        ...(starter === undefined ? {} : { starter }),
+      },
     });
     return { commit };
   },

@@ -1,11 +1,14 @@
-import type { Origin, SendTarget } from '@xinu/proto';
+import type { JsonObject, Origin, SendTarget } from '@xinu/proto';
+import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
+import type { CallContext } from '../ports.ts';
 import type { Drafts } from './drafts.ts';
+import type { Editor } from './editing.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { ImportReport, SampleBatch } from './samples.ts';
-import type { Account, Attachment, Channel, Excerpt, Recipient, Task, ThreadRef } from './types.ts';
+import type { Account, Attachment, Channel, Draft, Excerpt, Recipient, Task, ThreadRef } from './types.ts';
 
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
@@ -65,6 +68,12 @@ export const peopleSource = (kind: string): PeopleSource | null => people.get(ki
 export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
 
+/** What a tap on a draft does that another part of the daemon knows (L13b): send now, undo, hand off. */
+export type DraftAnswer = (t: Tx, d: Draft, answer: JsonObject, c: CallContext) => ReturnType<CardAnswer>;
+const answers = new Registry<string, DraftAnswer>('answer of a draft');
+export const registerDraftAnswer = (action: string, fn: DraftAnswer): void => answers.add(action, fn);
+export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
+
 /** L21. Without it a person is joined here, by the one address that the owner said yes to. */
 export interface PeopleJoin {
   merge(t: Tx, into: string, from: string, by: 'owner' | 'code'): unknown;
@@ -80,6 +89,9 @@ export interface PeopleJoin {
 export interface VoicesPort {
   /** For the samplers of the connectors: offers the owner's own messages as exemplars. */
   importSamples(i: SampleBatch): ImportReport;
+  edit: Editor;
+  /** Reads the thread and the target of a draft again, and puts on its card what has changed. */
+  look(draftId: string): Promise<void>;
 }
 declare module '../host.ts' {
   interface PortMap {

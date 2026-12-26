@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { test } from 'node:test';
 import { Strangers, inQuestion } from '../../src/engine/in-question.ts';
-import type { Run } from '../../src/engine/types.ts';
 import { heardStranger } from '../../src/runtime/input.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
@@ -93,7 +92,12 @@ function rows() {
       });
     },
     out: (device: string, at: number) =>
-      db.prepare('UPDATE devices SET disowned_at = ? WHERE id = ?').run(at, id('dev', device)),
+      db
+        .prepare(
+          `UPDATE devices SET disowned_at = ?, out_run = (SELECT ifnull(max(rowid), 0) FROM runs),
+             out_session = (SELECT ifnull(max(rowid), 0) FROM sessions) WHERE id = ?`,
+        )
+        .run(at, id('dev', device)),
     vouched: (device: string) =>
       db.prepare('UPDATE devices SET vouched_at = 1 WHERE id = ?').run(id('dev', device)),
   };
@@ -104,8 +108,8 @@ function rows() {
   x.talk('two');
   return x;
 }
-const goesOn = (r: Tx, run: string, talk: string, createdAt: number, session: number): boolean =>
-  heardStranger(r, { id: run, threadId: id('thr', talk), createdAt } as Run, session);
+const goesOn = (r: Tx, run: string, talk: string, session: string): boolean =>
+  heardStranger(r, { id: run, threadId: id('thr', talk) }, session);
 
 test('in_question.ends: with "This was not me" for the runs that begin after it, and for no other', () => {
   const x = rows();
@@ -119,11 +123,11 @@ test('in_question.ends: with "This was not me" for the runs that begin after it,
   );
   assert.equal(inQuestion(x.r, before, 150), false);
   x.out('s1', 400);
-  // Also one of the same moment: which of the two was first nobody can say.
-  const [same, next] = [x.run('d', 'one', 400), x.run('e', 'one', 401)];
+  // What came after it says the number of a run, also in the same moment and once the clock was put back.
+  const [same, next] = [x.run('d', 'one', 400), x.run('e', 'one', 150)];
   assert.deepEqual(
     [heard, after, same, next].map((run) => inQuestion(x.r, run)),
-    [true, true, true, false],
+    [true, true, false, false],
   );
   // The word of another one that is still asked about counts on.
   x.says('s2', next, 'one', 500);
@@ -143,6 +147,7 @@ test('in_question.above: what a run above had heard goes down with it, and what 
     [above, helper, later].map((run) => inQuestion(x.r, run)),
     [true, true, true],
   );
+  x.session('first', 'one', 50, 'new', above);
   x.out('s1', 300);
   const [child, next] = [x.run('d', 'two', 400, above), x.run('e', 'one', 500)];
   assert.deepEqual(
@@ -150,8 +155,7 @@ test('in_question.above: what a run above had heard goes down with it, and what 
     [true, false],
   );
   // And its talk is begun again for that, though the stranger never wrote there.
-  x.session('first', 'one', 50, 'new', above);
-  assert.equal(goesOn(x.r, next, 'one', 500, 50), true);
+  assert.equal(goesOn(x.r, next, 'one', 'first'), true);
 });
 
 test('in_question.handed_on: the result of what another bot was given comes back with what was said there', () => {
@@ -166,13 +170,14 @@ test('in_question.handed_on: the result of what another bot was given comes back
     [told, later].map((run) => inQuestion(x.r, run)),
     [true, true],
   );
+  x.session('first', 'one', 300, 'new', later);
   x.out('s1', 400);
   const next = x.run('f', 'one', 500);
   assert.deepEqual(
     [later, next].map((run) => inQuestion(x.r, run)),
     [true, false],
   );
-  assert.equal(goesOn(x.r, next, 'one', 500, 300), true);
+  assert.equal(goesOn(x.r, next, 'one', 'first'), true);
 });
 
 test('in_question.given: a talk to which work was given holds what was known where it came from, and nothing later', () => {
@@ -184,10 +189,11 @@ test('in_question.given: a talk to which work was given holds what was known whe
   x.run('c', 'two', 150, gives, true);
   const after = x.run('d', 'two', 200);
   assert.deepEqual([inQuestion(x.r, before, 130), inQuestion(x.r, after)], [false, true]);
+  x.session('first', 'two', 150, 'new', before);
   x.out('s1', 300);
   const next = x.run('e', 'two', 400);
   assert.equal(inQuestion(x.r, next), false);
-  assert.equal(goesOn(x.r, next, 'two', 400, 150), true);
+  assert.equal(goesOn(x.r, next, 'two', 'first'), true);
   // Said there after it was given away.
   x.says('s2', x.run('f', 'one', 500), 'one', 500);
   assert.deepEqual([inQuestion(x.r, next), inQuestion(x.r, x.run('g', 'one', 600))], [false, true]);
@@ -200,14 +206,15 @@ test('in_question.compacted: a run that goes on over the answer hands on nothing
   x.session('first', 'one', 100, 'new', run);
   x.out('s1', 200);
   // For itself one new session is enough, else it would lose its work each time that it waits.
-  assert.equal(goesOn(x.r, run, 'one', 100, 100), true);
-  x.session('compacted', 'one', 250, 'compaction', run);
-  assert.equal(goesOn(x.r, run, 'one', 100, 250), false);
+  assert.equal(goesOn(x.r, run, 'one', 'first'), true);
+  // Also when the clock was put back since.
+  x.session('compacted', 'one', 150, 'compaction', run);
+  assert.equal(goesOn(x.r, run, 'one', 'compacted'), false);
   const next = x.run('b', 'one', 300);
-  assert.equal(goesOn(x.r, next, 'one', 300, 250), true);
+  assert.equal(goesOn(x.r, next, 'one', 'compacted'), true);
   x.session('clean', 'one', 310, 'purge', next);
-  assert.equal(goesOn(x.r, next, 'one', 300, 310), false);
-  assert.equal(goesOn(x.r, x.run('c', 'one', 400), 'one', 400, 310), false);
+  assert.equal(goesOn(x.r, next, 'one', 'clean'), false);
+  assert.equal(goesOn(x.r, x.run('c', 'one', 400), 'one', 'clean'), false);
 });
 
 test('in_question.reset: a reset begins with nothing', () => {
@@ -226,7 +233,7 @@ test('in_question.quick: no table is gone through, however long the talk is', ()
   x.out('s1', 200);
   x.asked.length = 0;
   inQuestion(x.r, run);
-  goesOn(x.r, run, 'one', 300, 250);
+  goesOn(x.r, run, 'one', 'none');
   assert.ok(x.asked.length >= 5);
   for (const sql of x.asked) {
     const plan = x.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all();

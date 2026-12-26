@@ -241,7 +241,7 @@ test('rows.around: a picture and the order of the formulas go down as well', asy
   assert.deepEqual(order, ['D7', 'D4', 'D3', 'D2', 'D5', 'D6']);
 });
 
-test('rows.told: a typed total, a formula that reads only the last row, and a chart that ends there are named', async () => {
+test('rows.told: a typed total and a formula that reads only the last row are named', async () => {
   const x = await added(
     makeBook({
       sheets: [
@@ -262,14 +262,8 @@ test('rows.told: a typed total, a formula that reads only the last row, and a ch
   );
   assert.deepEqual(await rowsOf(x, 6, 6), ['Total|6||15.5']);
   assert.match(x.told.notes.join(), /read the old last row and not the new ones.*Sums!A1, Sums!B1/);
-
-  const chart = [...files(false)].find((f) => f.file === 'chart.xlsx') ?? assert.fail('chart.xlsx');
-  const [table] = await tablesIn(chart.bytes);
-  const y = await added(chart.bytes, table?.id ?? '', [await newRow(chart.bytes, 0)]);
-  assert.match(y.told.notes.join(), /the new rows are not in the chart/);
-  assert.deepEqual(y.told.notUpdated, []);
 });
-test('rows.told: a chart and a pivot table that read the data through a name take the new rows in, and are old until the app draws them', async () => {
+test('rows.told: a chart and a pivot table that read the data through a name take the new rows in', async () => {
   const names = '<definedNames><definedName name="Goods">Data!$A$1:$C$11</definedName></definedNames>';
   const parts: Record<string, [part: string, from: string | RegExp, to: string]> = {
     'chart.xlsx': ['xl/charts/chart1.xml', /Data![^<]+/g, 'Goods'],
@@ -289,7 +283,10 @@ test('rows.told: a chart and a pivot table that read the data through a name tak
     const table = { sheet: 'Data', range: 'A1:E11', headerRows: 1 };
     const x = await added(old, table, [await newRow(old, 0)]);
     assert.match(await x.part('xl/workbook.xml'), />Data!\$A\$1:\$C\$12</, file);
-    assert.match(x.told.notUpdated.join(), /^the (?:chart on "Data"|pivot table "PivotTable1" on "Pivot")$/);
+    if (file === 'pivot.xlsx') {
+      assert.deepEqual(x.told.notUpdated, ['the pivot table "PivotTable1" on "Pivot"']);
+      assert.match(await x.part(part), / refreshOnLoad="1"/);
+    } else assert.doesNotMatch(await x.part(part), /Cache>/);
     assert.doesNotMatch(x.told.notes.join(), /the new rows are not in/, file);
   }
 });

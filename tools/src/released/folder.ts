@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
-import { existsSync, globSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { globSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { shippedMigrations } from '../../../daemon/src/store/migrate.ts';
 import { readRaw } from '../../../proto/src/schema.ts';
-import { PROTOCOL } from '../../../proto/src/wire.ts';
+import type { ProtocolRange } from '../../../proto/gen/ts/index.ts';
 import type { KeptMigration } from './migrations.ts';
 import type { KeptProtocol } from './proto-diff.ts';
+
+export { byVersion, releasesIn } from './versions.ts';
 
 /** What a release leaves behind in `releases/<version>/` (R-566). All of it is made once and never again. */
 export const INSTALLATION = 'installation.xkeep';
@@ -21,8 +23,9 @@ export interface MadeFrom {
   files: Record<string, string>;
 }
 
-const SOURCES = ['daemon/src', 'proto/schema', 'recipes'] as const;
-const VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+export const SOURCES = ['daemon/src', 'proto/schema', 'recipes'] as const;
+/** The digests of the manifests that a release shipped. The act writes it among the sources, and no installation has it. */
+export const SHIPPED = 'daemon/src/access/manifests/shipped.json';
 
 export const digestOf = (bytes: Buffer | string): string => createHash('sha256').update(bytes).digest('hex');
 
@@ -34,23 +37,15 @@ export function filesOf(root: string, folder: string): Record<string, string> {
   return Object.fromEntries(paths.map((p) => [p, digestOf(readFileSync(join(root, folder, p)))]));
 }
 
-const partsOf = (version: string): number[] => (VERSION.exec(version) ?? []).slice(1).map(Number);
-/** The newest first. */
-export function byVersion(a: string, b: string): number {
-  const [x, y] = [partsOf(a), partsOf(b)];
-  const at = x.findIndex((n, i) => n !== y[i]);
-  return at < 0 ? 0 : (y[at] ?? 0) - (x[at] ?? 0);
+/** Read and not imported: the act runs in one checkout and asks about the commit of another. */
+export function protocolIn(root: string): ProtocolRange {
+  const wire = readFileSync(join(root, 'proto/src/wire.ts'), 'utf8');
+  const [, min, max] = /^export const PROTOCOL: .+ = \{ min: (\d+), max: (\d+) \};$/m.exec(wire) ?? [];
+  if (min === undefined || max === undefined) throw new Error('proto/src/wire.ts does not say PROTOCOL');
+  return { min: Number(min), max: Number(max) };
 }
-
-export const releasesIn = (root: string): string[] =>
-  existsSync(join(root, 'releases'))
-    ? readdirSync(join(root, 'releases'))
-        .filter((name) => VERSION.test(name))
-        .sort(byVersion)
-    : [];
-
 export const protocolNow = (root: string): KeptProtocol => ({
-  protocol: { ...PROTOCOL },
+  protocol: protocolIn(root),
   files: readRaw(root),
 });
 export const migrationsNow = (root: string): KeptMigration[] =>

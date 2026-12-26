@@ -20,9 +20,11 @@ const isEmpty = (v: unknown): boolean =>
 /** An event that names anybody else tells them of it. */
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
+/** A file at a service, by an account that the owner has let edit. The tool names it only then. */
+const isOnline = ({ target }: ProposedAction): boolean => target['online'] === true;
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
-const keepsInFolder = (a: ProposedAction): boolean =>
-  a.keepsEarlier === true && a.plain === true && a.subject?.kind === 'folder';
+const keepsInFolder = (a: ProposedAction): boolean => keepsPlain(a) && a.subject?.kind === 'folder';
+const keepsPlain = (a: ProposedAction): boolean => a.keepsEarlier === true && a.plain === true;
 
 /**
  * What needs no approval on day one (R-155), of the effects that go to a store: adding to the owner's own, where it can be
@@ -38,16 +40,25 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
-  ...['sheet.edit', 'sheet.create', 'sheet.undo', 'doc.edit', 'doc.create', 'doc.pdf'].map(
-    (operation): [string, Item] => [operation, { item: 'file', holds: keepsInFolder }],
-  ),
+  ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
+    operation,
+    { item: 'file', holds: keepsInFolder },
+  ]),
+  ...['sheet.edit', 'sheet.undo', 'doc.edit'].map((operation): [string, Item] => [
+    operation,
+    { item: 'file', holds: (a) => (isOnline(a) ? keepsPlain(a) : keepsInFolder(a)) },
+  ]),
 ]);
 
 /**
  * They change the owner's own things too, but only full access lets them go unasked (R-163), and the changes of a file
  * that are not free for want of a kept version. What goes to the Trash states with `trashes` how much it is.
  */
-const WITH_ACCESS: ReadonlySet<string> = new Set(['mail.trash', 'files_write.move', 'files_write.trash']);
+const WITH_ACCESS: ReadonlySet<string> = new Set([
+  ...['mail.trash', 'files_write.move', 'files_write.trash'],
+  // Of a command only an install is an effect outside. It says so of packages pinned by digest and out for a week.
+  'shell.run',
+]);
 
 /** For the test that holds the rows against what is registered. */
 export const FREE_OPERATIONS: readonly string[] = [...ROWS.keys()];

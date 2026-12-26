@@ -372,6 +372,37 @@ private final class HeldClock: Clock {
     #expect(PartTrouble.all(flow).isEmpty)
   }
 
+  /// "Allow" brings back what a part could do. That bots may change files is a choice of its own.
+  @Test func allowingNeverLetsBotsEdit() async throws {
+    let scene = try await ConnectionsScene()
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    scene.demo.connections.turn { state in
+      for at in state.rows.indices {
+        guard let last = state.rows[at].parts?.indices.last else { continue }
+        state.rows[at].parts?[last].edits = .off
+        state.rows[at].parts?[last].words = "working"
+      }
+    }
+    await scene.model.load()
+    let part = try #require(flow.row?.parts?.last?.id)
+    func uses() async -> [Bool] {
+      await scene.asked("/\(part)/oauth/start").map {
+        String(decoding: $0.body, as: UTF8.self).contains("read_write")
+      }
+    }
+    await flow.allow(part)
+    #expect(await uses() == [false])
+    // The owner wants it, the service says no, and the owner tries that once more.
+    await flow.letEdit(part, true)
+    await flow.allow(part)
+    #expect(await uses() == [false, true, true])
+    // The owner has switched it off since, so nothing asks for it again.
+    await flow.letEdit(part, false)
+    await flow.allow(part)
+    #expect(await uses() == [false, true, true, false])
+  }
+
   @Test func aGuardLetsNothingBegin() async throws {
     let scene = try await ConnectionsScene()
     scene.demo.connections.turn { $0.guardReason = "restore_not_proven" }
@@ -761,6 +792,26 @@ private final class HeldClock: Clock {
     await flow.remove(nil)
     #expect(flow.isDone)
     #expect(scene.model.unfinished.isEmpty)
+  }
+
+  @Test func whatWasSignedAndNeverConnectedGoesWithOneButton() async throws {
+    let scene = try await ConnectionsScene()
+    let own = "house_maker.own_halden"
+    scene.demo.connections.turn { state in
+      state.services.append(
+        ServiceView(
+          id: own, name: "Halden (api.example.com)", aliases: [], group: "other",
+          route: "built_in", setup: .none, available: true, signIn: .key, canRemove: true))
+    }
+    await scene.model.load()
+    // One of ours has no such button, and nothing is sent for it.
+    await scene.flow(.service("notes")).removeService()
+    #expect(await scene.demo.daemon.seen.filter { $0.method == "DELETE" }.isEmpty)
+    let flow = scene.flow(.service(own))
+    await flow.removeService()
+    #expect(await scene.asked("/accounts/\(own)").map(\.method) == ["DELETE"])
+    #expect(flow.isDone)
+    #expect(scene.model.service(own) == nil)
   }
 
   @Test func aSecondTryTakesThePlaceOfTheFirst() async throws {

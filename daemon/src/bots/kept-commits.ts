@@ -42,10 +42,24 @@ export function keepChanges(
   base: string | null,
   blobs: ReadonlyMap<string, string | null>,
 ): void {
-  const { objects } = r;
+  r.keep(name, commitOn(r.objects, base, blobs));
+}
+function commitOn(objects: Objects, base: string | null, blobs: ReadonlyMap<string, string | null>): string {
   const on = base === null ? null : readCommit(objects, base);
   const tree = changedTree(objects, on?.tree ?? null, blobs);
-  r.keep(name, writeCommit(objects, { tree, parent: base, at: on?.at ?? 0, message: 'made by hand\n' }));
+  return writeCommit(objects, { tree, parent: base, at: on?.at ?? 0, message: 'made by hand\n' });
+}
+/** The same for texts that stand in no commit yet. Nothing names it so far. */
+export function handCommit(
+  objects: Objects,
+  base: string,
+  texts: ReadonlyMap<string, string | null>,
+): string {
+  const blobs = [...texts].map(([path, text]): [string, string | null] => [
+    path,
+    text === null ? null : objects.write('blob', Buffer.from(text)),
+  ]);
+  return commitOn(objects, base, new Map(blobs));
 }
 
 /** What a change of the history does to the message of a commit, which has the place of a file by this name. */

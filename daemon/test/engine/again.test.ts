@@ -11,12 +11,15 @@ const up = (x: EngineTest, id: string): TakenUp => {
   x.tx((t) => void (got = x.e.signals.takeUp(t, id)));
   return got;
 };
-/** An order that was turned down, and the talk it stands in. */
-async function declined(t: TestContext): Promise<{ x: EngineTest; thread: string; id: string }> {
+/** An order that was turned down, or whose connection broke, and the talk it stands in. */
+async function declined(
+  t: TestContext,
+  reason = 'declined',
+): Promise<{ x: EngineTest; thread: string; id: string }> {
   const x = await engineStart(t);
   const thread = x.thread();
   const w = await atWork(x, () => x.say(thread, ORDER));
-  const { id } = await w.end({ state: 'failed', reason: 'declined' });
+  const { id } = await w.end({ state: 'failed', reason });
   // No two runs of a talk begin in the same millisecond.
   await x.clock.advance(1);
   return { x, thread, id };
@@ -71,6 +74,17 @@ test('again.gone_on: nothing begins once the talk has gone on, or when there is 
     assert.deepEqual(up(got.x, got.id), { not: 'gone_on' }, name);
     await rest();
     assert.equal(allRuns(got.x).length, before, name);
+  }
+});
+
+test('again.broke: an order that a model has not answered is taken up like one that was turned down', async (t) => {
+  for (const reason of ['connection_broke', 'model_silent']) {
+    const { x, id } = await declined(t, reason);
+    const w = await atWork(x, () => {
+      assert.ok('runId' in up(x, id), reason);
+    });
+    assert.equal(w.run.rootId, id);
+    await w.end();
   }
 });
 

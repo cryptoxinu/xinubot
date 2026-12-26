@@ -20,6 +20,8 @@ public struct LaunchPlan: Sendable, Equatable {
   public let environment: [String: String]
   /// The data folder. Every place that the environment names lies in it.
   let data: URL
+  /// macOS lends it the permissions of this app.
+  let keepsResponsibility: Bool
 
   /// Without an address the daemon opens no port at all, and is reached over its socket alone (R-351). `rescues`: it fell
   /// too often, so it only says what is wrong and does nothing else (R-542).
@@ -33,11 +35,24 @@ public struct LaunchPlan: Sendable, Equatable {
       data: data)
   }
 
-  /// The one place that makes a launch configuration, for the daemon and for any other program that is started for it.
+  /// `xinu-house`. macOS counts what it does as done by this app, with every permission that this app has, so there is no
+  /// other way to start it than inside its profile (R-462, point 8).
+  init(house program: [String], profile: String, data: URL) {
+    self.init(
+      program: "/usr/bin/sandbox-exec", arguments: ["-p", profile] + program, data: data,
+      keepsResponsibility: HostChild.house.keepsResponsibility)
+  }
+
   init(program: String, arguments: [String], data: URL) {
+    self.init(program: program, arguments: arguments, data: data, keepsResponsibility: false)
+  }
+
+  /// The one place that makes a launch configuration, for the daemon and for any other program that is started for it.
+  private init(program: String, arguments: [String], data: URL, keepsResponsibility: Bool) {
     self.program = program
     self.arguments = arguments
     self.data = data
+    self.keepsResponsibility = keepsResponsibility
     let place = { (parts: [String]) in Self.path(DataRoot.folder(parts, in: data)) }
     environment = [
       "HOME": place(DataRoot.home), "TMPDIR": place(DataRoot.temporary) + "/",
@@ -103,7 +118,14 @@ public struct Launcher: DaemonLaunching {
   }
 
   public func launch(rescues: Bool) throws -> any RunningDaemon {
-    let plan = plan(rescues)
+    try Self.start(plan(rescues), log: log)
+  }
+
+  /// `given`: an open connection that the program finds as its descriptor 3. Its channel to this app is then the
+  /// descriptor 4. It stays the caller's to close.
+  static func start(
+    _ plan: LaunchPlan, given: Int32? = nil, log: @escaping @Sendable (Data) -> Void
+  ) throws -> any RunningDaemon {
     try DataRoot.prepare(plan.data)
     let pair = try ChannelPair()
     var output: [Int32] = [-1, -1]
@@ -117,8 +139,16 @@ public struct Launcher: DaemonLaunching {
       close(pair.theirs)
       close(output[1])
     }
+    // Out of the way of the numbers that they get in the program.
+    var high: [Int32] = []
+    defer { for one in high { close(one) } }
     do {
-      let pid = try spawn(plan, channel: pair.theirs, output: output[1])
+      for one in [given, pair.theirs].compactMap(\.self) {
+        let copy = fcntl(one, F_DUPFD_CLOEXEC, 10)
+        guard copy >= 0 else { throw LaunchFault.system("fcntl", errno) }
+        high.append(copy)
+      }
+      let pid = try spawn(plan, channels: high, output: output[1])
       return SpawnedDaemon(
         pid: pid, channel: LineChannel(descriptor: pair.ours), output: output[0], log: log)
     } catch {
@@ -128,7 +158,7 @@ public struct Launcher: DaemonLaunching {
     }
   }
 
-  private func spawn(_ plan: LaunchPlan, channel: Int32, output: Int32) throws -> Int32 {
+  private static func spawn(_ plan: LaunchPlan, channels: [Int32], output: Int32) throws -> Int32 {
     var actions: posix_spawn_file_actions_t?
     var attributes: posix_spawnattr_t?
     posix_spawn_file_actions_init(&actions)
@@ -137,14 +167,16 @@ public struct Launcher: DaemonLaunching {
       posix_spawn_file_actions_destroy(&actions)
       posix_spawnattr_destroy(&attributes)
     }
-    // Only descriptors 0 to 3 reach it; the flag below closes every other one.
+    // Only descriptors 0 to 2 and its channels, from 3 on, reach it; the flag below closes every other one.
     var results = [
       posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
       posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0),
       posix_spawn_file_actions_adddup2(&actions, output, 2),
-      posix_spawn_file_actions_adddup2(&actions, channel, 3),
       posix_spawn_file_actions_addchdir(&actions, "/"),
     ]
+    for (n, channel) in channels.enumerated() {
+      results.append(posix_spawn_file_actions_adddup2(&actions, channel, Int32(3 + n)))
+    }
     var all = sigset_t()
     var none = sigset_t()
     sigfillset(&all)
@@ -160,7 +192,7 @@ public struct Launcher: DaemonLaunching {
             | POSIX_SPAWN_SETSIGMASK)),
     ]
     if let fault = results.first(where: { $0 != 0 }) { throw LaunchFault.system("prepare", fault) }
-    try Self.disclaim(&attributes)
+    if !plan.keepsResponsibility { try disclaim(&attributes) }
 
     var pid: Int32 = 0
     let status = withStrings([plan.program] + plan.arguments) { arguments in
@@ -183,6 +215,19 @@ public struct Launcher: DaemonLaunching {
     guard unsafeBitCast(symbol, to: Call.self)(&attributes, 1) == 0 else {
       throw LaunchFault.cannotDisclaim
     }
+  }
+}
+
+/// Starts `xinu-house`.
+protocol HouseLaunching: Sendable {
+  /// `daemon`: the connection to the daemon, which the program gets as its own.
+  func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon
+}
+struct HouseLauncher: HouseLaunching {
+  /// Gets what the program writes. It names no device by the rules of the daemon's log.
+  let log: @Sendable (Data) -> Void
+  func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon {
+    try Launcher.start(plan, given: daemon, log: log)
   }
 }
 

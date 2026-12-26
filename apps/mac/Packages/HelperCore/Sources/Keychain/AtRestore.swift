@@ -15,6 +15,8 @@ enum AtRestore {
     case .link: self = .ends
     case .backup: self = .mayChange
     case .push, .provider, .site: self = .stays
+    // On the same Mac they go with the devices of the backup, which nobody else can speak to. Another Mac has none.
+    case .house: self = .stays
     case nil:
       switch name {
       case Secrets.vaultPoint: self = .mayChange
@@ -29,6 +31,8 @@ enum AtRestore {
       case EnclaveHostSigner.name: self = .stays
       // The disk of the bot's Mac stays where it is (`Aside.stays`), and nothing else opens it.
       case _ where name.hasPrefix(Secrets.guest): self = .stays
+      // The same Mac stands in the same home.
+      case Secrets.network: self = .stays
       // From a device that the owner was still asked about (R-541). No device outlives a restore.
       case _ where name.hasPrefix(Secrets.waiting): self = .ends
       default: return nil

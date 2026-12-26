@@ -20,7 +20,7 @@ interface Lab {
   s: TempStore;
   thread: string;
   /** Stores a message of the owner, and gives it with the run that will read it. */
-  say(text: string): { messageId: string; runId: string };
+  say(text: string, device?: string): { messageId: string; runId: string };
   /** That run has read what waited, and is over. */
   over(runId: string): void;
   answer(text: string): void;
@@ -35,10 +35,10 @@ function lab(t: TestContext): Lab {
   let n = 0;
   return {
     ...{ s, thread },
-    say: (text) =>
+    say: (text, deviceId = DEVICE) =>
       s.store.tx((tx) =>
         tx.acceptOwnerMessage({
-          ...{ deviceId: DEVICE, clientOpId: `op-${++n}`, threadId: thread, blocks: typed(text) },
+          ...{ deviceId, clientOpId: `op-${++n}`, threadId: thread, blocks: typed(text) },
         }),
       ),
     over: (runId) =>
@@ -187,6 +187,33 @@ test('clock_back.reset: a word on a command line counts from the reset on, whate
   before.putBack();
   reset(before);
   assert.equal(heard(before, earlier), null, 'the reset has ended it');
+});
+
+test('clock_back.not_me: a run that begins after "This was not me" is trusted again, whatever the clock showed then', (t) => {
+  const x = lab(t);
+  const program = 'dev_01JZ0000000000000000000009';
+  x.s.store.tx((tx) => {
+    const add = tx.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+         last_seen_at, created_at) VALUES (?1, ?1, ?2, 0, 'enrolled', ?1, ?1, '[]', '[]', 0, 0)`,
+    );
+    add.run([DEVICE, 'phone']);
+    add.run([program, 'cli']);
+  });
+  const first = x.say('Look at the folder.', program).runId;
+  x.over(first);
+  x.s.store.tx((tx) =>
+    tx
+      .prepare(
+        `UPDATE devices SET disowned_at = ?, out_run = (SELECT max(rowid) FROM runs), out_session = 0 WHERE id = ?`,
+      )
+      .run([x.s.clock.now(), program]),
+  );
+  x.putBack();
+  const later = x.say('Look at it now.').runId;
+  x.s.store.readTx((r) => {
+    assert.deepEqual([doubtOf(r, readRun(r, first)), doubtOf(r, readRun(r, later))], ['cli_cap', null]);
+  });
 });
 
 test('clock_back.harm: an order that a judge found to be harm stands before the word that points at it', (t) => {

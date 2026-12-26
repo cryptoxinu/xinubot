@@ -27,6 +27,7 @@ import {
   provedBy,
   saidByGoogle,
   subjectOf,
+  typedLine,
   valuesOf,
 } from './headers.ts';
 import type {
@@ -455,7 +456,7 @@ function partsOf(payload: JsonObject | undefined): Part[] {
     const type = textIn(p, 'mimeType').toLowerCase();
     const inner = listIn(p, 'parts');
     const lines = linesIn(p);
-    const name = lineOf(decodedWords(textIn(p, 'filename')), 255);
+    const name = typedLine(decodedWords(textIn(p, 'filename')), 255);
     // A mail that is attached has parts of its own, and is one file here.
     if (inner.length > 0 && !(type === 'message/rfc822' && p !== payload)) {
       open.unshift(...inner);

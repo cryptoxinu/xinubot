@@ -71,3 +71,34 @@ private final class InterruptedVault: SecretVault {
     #expect(try secrets.list().isEmpty)
   }
 }
+
+@Suite("house.keys") struct HouseKeyTests {
+  private let vault = MemoryVault()
+  private let secrets: Secrets
+  init() { secrets = Secrets(vault: vault) }
+
+  @Test func theKeysOfTheHouseAreForItsProgramAndNotForTheDaemon() throws {
+    for name in ["house.fabric", "house.link.a1"] {
+      try secrets.houseStore(name, Data("key".utf8))
+      #expect(try secrets.houseRead(name) == Data("key".utf8))
+      #expect(throws: HelperFailure.self) { try secrets.get(name) }
+      #expect(throws: HelperFailure.self) { try secrets.put(name, .string("x")) }
+      #expect(throws: HelperFailure.self) { try secrets.store(name, "{}") }
+      #expect(throws: HelperFailure.self) { try secrets.delete(name) }
+    }
+    #expect(try secrets.list().isEmpty, "the owner typed none of them")
+    try secrets.houseStore("house.fabric", Data())
+    #expect(try secrets.houseRead("house.fabric") == nil)
+    for name in ["house", "house.other", "house.link", "house.x.a", "provider.a", "network.mark"] {
+      #expect(throws: HelperFailure.self, "\(name)") { try secrets.houseRead(name) }
+      #expect(throws: HelperFailure.self, "\(name)") { try secrets.houseStore(name, Data([1])) }
+    }
+  }
+
+  @Test func theKeyOfTheMarkIsMadeOnceAndHasNoName() throws {
+    let key = try secrets.networkKey()
+    #expect(try key.count == 32 && secrets.networkKey() == key)
+    #expect(throws: HelperFailure.self) { try secrets.get("network.mark") }
+    #expect(try secrets.list().isEmpty)
+  }
+}

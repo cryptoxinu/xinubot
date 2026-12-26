@@ -17,6 +17,7 @@ export type MetaKey =
   | 'successors'
   | `digest_done:${string}`
   | `house_step:${string}`
+  | `house_connector:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
   | `blob_upload:${string}`;

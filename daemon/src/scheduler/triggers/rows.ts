@@ -53,13 +53,14 @@ export function findWatched(r: Reader, w: Place): Watched | null {
   return row === undefined ? null : watchedOf(row);
 }
 
+/** What a source was last like is of no conversation. */
 export function putWatched(t: Tx, w: Watched, now: number): void {
   t.prepare(
     `INSERT INTO watches (bot, automation, member, source, account_id, arming, state, next_at, failures, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run([
     ...[w.bot, w.slug, w.member, w.source, w.accountId, w.arming],
-    ...[w.state === null ? null : t.clean(w.state), w.nextAt, w.failures, now],
+    ...[w.state === null ? null : t.clean(w.state, null), w.nextAt, w.failures, now],
   ]);
 }
 export function patchWatched(
@@ -71,7 +72,7 @@ export function patchWatched(
     `UPDATE watches SET state = ifnull(?, state), next_at = ?, failures = ?
      WHERE bot = ? AND automation = ? AND member = ?`,
   ).run([
-    ...[state === undefined ? null : t.clean(JSON.stringify(state)), nextAt, failures],
+    ...[state === undefined ? null : t.clean(JSON.stringify(state), null), nextAt, failures],
     ...[w.bot, w.slug, w.member],
   ]);
 }

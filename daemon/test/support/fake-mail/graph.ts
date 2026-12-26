@@ -86,8 +86,16 @@ export class FakeGraph {
     if (path === '')
       return json({
         displayName: box.name,
-        ...{ mail: box.person.email, userPrincipalName: `upn-${box.person.email}`, otherMails: [] },
-        proxyAddresses: [`SMTP:${box.person.email}`, ...box.aliases.map((a) => `smtp:${a}`), 'EUM:100;x=y'],
+        ...{
+          mail: box.address ?? box.person.email,
+          userPrincipalName: `upn-${box.person.email}`,
+          otherMails: [],
+        },
+        proxyAddresses: [
+          `SMTP:${box.address ?? box.person.email}`,
+          ...box.aliases.map((a) => `smtp:${a}`),
+          'EUM:100;x=y',
+        ],
       });
     if (path === '/messages')
       return this.#list(

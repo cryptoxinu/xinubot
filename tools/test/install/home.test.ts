@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import {
   chmodSync,
   copyFileSync,
@@ -31,6 +33,7 @@ const LABEL = 'local.xinubot.open-volume.xinubot';
 const JOB = `Library/LaunchDaemons/${LABEL}.plist`;
 const USER = { uid: 777, guid: 'A'.repeat(36), token: true };
 const EMPTY = ['Application Support', 'LaunchDaemons'];
+const TCC = 'Library/Application Support/com.apple.TCC/TCC.db';
 const YES = { answer: 'xinubot\n' };
 
 type Lab = ReturnType<typeof homeLab>;
@@ -55,6 +58,14 @@ const stops = (l: Lab, args: string[], why: RegExp, how: { answer?: string } = Y
   assert.deepEqual(all(l), before, String(why));
 };
 
+/** Its question says this, and any answer but the name changes nothing. */
+const asks = (l: Lab, what: RegExp): void => {
+  const before = all(l);
+  const r = l.run(['--remove'], { answer: 'no\n' });
+  assert.deepEqual([r.status, what.test(r.text)], [0, true], `${String(what)} in ${r.text}`);
+  assert.deepEqual(all(l), before);
+};
+
 test('home-setup: --dry-run shows the steps and changes nothing', mac, (t) => {
   const l = homeLab(t);
   const before = all(l);
@@ -62,6 +73,7 @@ test('home-setup: --dry-run shows the steps and changes nothing', mac, (t) => {
   assert.equal(r.status, 0, r.text);
   const steps = [
     '-addUser',
+    '-secureTokenOn',
     'openssl',
     'addVolume',
     LABEL,
@@ -99,6 +111,8 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   assert.deepEqual(now.excluded, [l.at(MADE, 'volume.key'), l.at(PLACE), l.at(MAC)]);
   assert.equal(readFileSync(l.at('install.log'), 'utf8'), `--account xinubot ${l.image}\n`);
   assert.match(r.text, /The key of the volume has no copy/);
+  assert.match(r.text, /Now sign in as Xinu Bot, open Xinu Host/);
+  assert.equal(l.steps().trimEnd().split('\n').at(-1)?.trim(), '-k', 'macOS still knows the password');
 
   // The key lies in one file that only root can read. No other file, no word and no argument has it.
   assert.equal(statSync(l.at(MADE, 'volume.key')).mode & 0o777, 0o400);
@@ -185,7 +199,7 @@ test('home-setup: when one volume does not open the other one does, and the job 
   rmSync(l.at(MAC, 'disk.img'));
   // The list knows the volume, and this Mac does not have it.
   l.change((m) => m.volumes.pop());
-  for (const args of [['--remove'], []]) stops(l, args, /is on the list and not on this Mac/);
+  stops(l, [], /is on the list and not on this Mac/);
 });
 
 test('home-setup: root goes by no path through the home folder of the account', mac, (t) => {
@@ -197,7 +211,7 @@ test('home-setup: root goes by no path through the home folder of the account', 
   }
   const home = steps.filter((s) => s.includes(l.at(HOME)));
   // As the account, or only looking.
-  const rest = home.filter((s) => !/^(-u xinubot |\/bin\/sh -c if \[ -d |\/bin\/ls -A )/.test(s));
+  const rest = home.filter((s) => !/^(-u xinubot |\/bin\/sh -c if \[ -d |\/bin\/ls -Aq )/.test(s));
   assert.ok(home.length > 2);
   assert.deepEqual(rest, []);
 });
@@ -335,13 +349,13 @@ test('home-setup: a volume that is not surely found or not surely ours stops it'
   l.change((m) => (m.listing = box(named, named)));
   stops(l, ['--remove'], /two volumes/);
   // It lies on a disk that is not attached.
+  l.shut();
   l.change((m) => (m.listing = box({ Name: 'Data', APFSVolumeUUID: '0'.repeat(36) })));
-  stops(l, ['--remove'], /not on this Mac.*its key stays/s);
+  asks(l, /THE KEY OF A VOLUME THAT IS NOT ON THIS MAC NOW/);
   l.change((m) => delete m.listing);
   // Ours is gone, and another one has its name.
   l.change((m) => m.volumes.forEach((v) => (v.uuid = 'F'.repeat(36))));
-  l.change((m) => (m.open = {}));
-  stops(l, ['--remove'], /not on this Mac/);
+  asks(l, /THE KEY OF A VOLUME THAT IS NOT ON THIS MAC NOW/);
   l.change((m) => m.volumes.forEach((v) => (v.uuid = ours.uuid)));
   // Made, and cut off before its identity was noted: the key says whether it is ours.
   writeList(
@@ -410,17 +424,17 @@ test('home-setup: something else at the place, a closed volume and a long list o
   assert.equal(l.run().status, 0);
   assert.deepEqual(l.mac, now);
   l.change((m) => (m.open = { ...open, [l.at(HOME, 'share')]: 'x'.repeat(36) }));
-  stops(l, ['--remove'], /something else is open inside/);
+  stops(l, ['--remove'], /Something else is open inside/);
 });
 
 test('home-setup: it begins only where it can end well', mac, (t) => {
   const foreign = { uuid: 'A'.repeat(36), name: 'XinuBot-xinubot', key: '', locked: false, options: [] };
   const cases: [Partial<FakeMac>, RegExp][] = [
     [{ fileVault: false }, /FileVault is off/],
-    [{ freeGb: 139 }, /only 139 GB .* and 140 are needed: 40 for .* and 100 that stay for the other work/],
+    [{ freeGb: 139 }, /Only 139 GB .* and 140 are needed: 40 for .* and 100 that stay for the other work/],
     [{ users: { xinubot: USER } }, /a user xinubot that this script did not make/],
     [{ volumes: [foreign] }, /this script did not make it/],
-    [{ ssh: 'all' }, /every user of this Mac may sign in by SSH/],
+    [{ ssh: 'all' }, /Every user of this Mac may sign in by SSH/],
   ];
   for (const [state, why] of cases) stops(homeLab(t, state), [], why);
   assert.equal(homeLab(t, { freeGb: 140 }).run().status, 0);
@@ -435,14 +449,14 @@ test('home-setup: it begins only where it can end well', mac, (t) => {
     stops(l, args, /home-setup/);
   stops(l, [l.at('none.dmg')], /no such image/);
   const good = readFileSync(l.at('scripts/verify-release.sh'), 'utf8');
-  writeFileSync(l.at('scripts/verify-release.sh'), `#!/bin/bash\n[ "$1" != '${l.image}' ]\n`);
-  stops(l, [l.image], /not a release of Xinu Bot/);
+  writeFileSync(l.at('scripts/verify-release.sh'), `#!/bin/bash\necho no release\nexit 1\n`);
+  stops(l, [l.image], /The app of this image cannot be installed now\. This is why: no release/);
   writeFileSync(l.at('scripts/verify-release.sh'), good);
   chmodSync(l.at('Library/Application Support'), 0o775);
-  stops(l, [], /others than root may change/);
+  stops(l, [], /Others than root may change/);
   chmodSync(l.at('Library/Application Support'), 0o755);
   writeFileSync(l.at('refused'), '');
-  stops(l, [], /not an administrator/);
+  stops(l, [], /did not take the password of admin/);
 });
 
 test(
@@ -450,7 +464,8 @@ test(
   mac,
   (t) => {
     const l = homeLab(t);
-    mkdirSync(l.at('Users/other'));
+    // Closed to every user by its mode, and the account can enter it all the same.
+    mkdirSync(l.at('Users/other'), { mode: 0o700 });
     const r = l.run([l.image]);
     assert.equal(r.status, 1);
     assert.match(r.text, /chmod \+a "xinubot deny .*Users\/other/);
@@ -498,6 +513,173 @@ test(
     const real = join(ROOT, 'scripts/install-mac.sh');
     copyFileSync(real, l.at('scripts/install-mac.sh'));
     if (!readFileSync(real, 'utf8').includes('--account <name>')) stops(l, [l.image], /is too old/);
-    else assert.doesNotMatch(l.run(['--dry-run', l.image]).text, /is too old/);
+    // It takes the words, looks at the image, and finds that there is nothing in it.
+    else stops(l, [l.image], /cannot be installed now\. This is why: .*the image does not open/);
   },
 );
+
+test('home-setup: whatever is in the way is told at once, before the first password', mac, (t) => {
+  const l = homeLab(t, { fileVault: false, freeGb: 100, ssh: 'all', me: { admin: true, token: false } });
+  mkdirSync(l.at('Users/other one'));
+  mkdirSync(l.at(HOME));
+  mkdirSync(l.at(TCC, '..'), { recursive: true });
+  writeFileSync(l.at(TCC), 'x', { mode: 0 });
+  execFileSync('/bin/chmod', ['+a', 'everyone allow add_file', l.at('Library/LaunchDaemons')]);
+  const before = all(l);
+  const r = l.run([l.at('none.dmg')]);
+  assert.equal(r.status, 1);
+  const reasons = [
+    /FileVault is off/,
+    /admin cannot unlock this disk after a restart/,
+    /Terminal may not see the whole disk yet/,
+    /no such image/,
+    /Others than root may change .*LaunchDaemons/,
+    /Only 100 GB .*Make room for 40 GB more/,
+    /may sign in by SSH/,
+    /left from an earlier user/,
+    /sudo chmod o-x \S*Users\/other\\ one$/,
+  ];
+  const told = r.text.split('\n').filter((x) => /^ {2}\d+\. /.test(x));
+  assert.equal(told.length, reasons.length, r.text);
+  for (const [n, why] of reasons.entries()) assert.match(told[n] ?? '', why);
+  assert.deepEqual([l.steps(), all(l)], ['', before], 'root was asked, or something was changed');
+  execFileSync('/bin/chmod', ['-N', l.at('Library/LaunchDaemons')]);
+
+  stops(homeLab(t, { me: { admin: false, token: true } }), [], /admin is no administrator/);
+});
+
+test(
+  'home-setup: it says which passwords come, and asks for the right to unlock the disk itself',
+  mac,
+  (t) => {
+    const l = homeLab(t, { wrongPassword: true });
+    const told = (text: string) => [...text.matchAll(/^ {2}\d+\. (.*)$/gm)].map((m) => m[1] ?? '');
+    const words = [/^your own password, the one of admin/, /^a NEW password.*opens the whole disk/];
+    const first = l.run([l.image]);
+    const wants = [...words, /^your own once more/, /^the new one of Xinu Bot once more/];
+    assert.equal(told(first.text).length, wants.length, first.text);
+    for (const [n, what] of wants.entries()) assert.match(told(first.text)[n] ?? '', what);
+    assert.match(first.text, /You will be asked for 4 passwords, in this order/);
+    // The user is made without a word of the administrator's, so the only question there is the one for the new password.
+    const steps = l.steps().split('\n');
+    const userAt = steps.findIndex((x) => x.includes('-addUser'));
+    assert.match(steps[userAt] ?? '', / -GID 12 -password - *$/);
+    assert.match(first.text, /Make the standard user [^]*Let Xinu Bot unlock this disk/);
+    // A wrong password there: nothing goes on without that right, and the next run asks for those two again.
+    assert.deepEqual([first.status, l.mac.volumes, l.mac.users['xinubot']?.token], [1, [], false]);
+    assert.match(first.text, /one of the two passwords was not the right one/);
+    l.change((m) => delete m.wrongPassword);
+    const second = l.run([l.image]);
+    assert.equal(second.status, 0, second.text);
+    assert.match(second.text, /You will be asked for 3 passwords, in this order/);
+    assert.equal(l.mac.users['xinubot']?.token, true);
+    // All is done, and only the administrator is asked.
+    const third = l.run([l.image]);
+    assert.match(third.text, /You will be asked for 1 password\. /);
+    assert.doesNotMatch(l.steps(), /sysadminctl/);
+  },
+);
+
+test('home-setup: without an image it says what to do next, and nothing about an app', mac, (t) => {
+  const r = homeLab(t).run();
+  assert.equal(r.status, 0, r.text);
+  assert.match(r.text, /The app is still missing\. Run the same command again/);
+  assert.doesNotMatch(r.text, /open Xinu Host/);
+});
+
+test('home-setup: --remove leaves a session of the account alone', mac, (t) => {
+  const l = made(homeLab(t));
+  l.change((m) => (m.signedIn = 'seen'));
+  stops(l, ['--remove'], /Xinu Bot is signed in\. Choose Xinu Bot at the lock screen/);
+  assert.equal(l.steps(), '', 'a password was asked for');
+  l.change((m) => (m.signedIn = 'hidden'));
+  stops(l, ['--remove'], /Xinu Bot is signed in/);
+  // No answer is no "no".
+  l.change((m) => (m.signedIn = 'unknown'));
+  stops(l, ['--remove'], /launchd does not say whether a session of xinubot is there/);
+  l.change((m) => (m.signedIn = false));
+  mkdirSync(l.at(TCC, '..'), { recursive: true });
+  writeFileSync(l.at(TCC), 'x', { mode: 0 });
+  stops(l, ['--remove'], /Terminal may not see the whole disk yet/);
+  assert.equal(l.steps(), '', 'a password was asked for');
+  rmSync(l.at(TCC, '..'), { recursive: true });
+  assert.equal(l.run(['--remove'], YES).status, 0);
+});
+
+test('home-setup: a folder that cannot be read is not taken for an empty one', mac, (t) => {
+  const l = made(homeLab(t));
+  const beside = l.at(HOME, 'Library/Application Support/XinuBot');
+  mkdirSync(beside, { recursive: true });
+  writeFileSync(join(beside, 'xinu.db'), 'x');
+  chmodSync(beside, 0);
+  const before = l.mac;
+  for (const [args, why] of [
+    [['--remove'], /root could not look at .*XinuBot/],
+    [[], /it is not known whether .*XinuBot holds data/],
+  ] as const) {
+    const r = l.run([...args], YES);
+    assert.deepEqual([r.status, why.test(r.text)], [1, true], r.text);
+    assert.deepEqual(l.mac, before);
+  }
+  chmodSync(beside, 0o700);
+});
+
+test(
+  'home-setup: --remove goes on without a volume that is gone, and leaves another one of its name',
+  mac,
+  (t) => {
+    const l = made(homeLab(t));
+    l.shut();
+    const other = { uuid: 'F'.repeat(36), name: 'XinuBot-xinubot', key: 'k', locked: true, options: [] };
+    l.change((m) => Object.assign(m, { volumes: [other], open: {} }));
+    asks(l, /THE KEY OF A VOLUME .*\n.*the key of another volume that is not on this Mac now/);
+    const r = l.run(['--remove'], YES);
+    assert.equal(r.status, 0, r.text);
+    assert.deepEqual([l.mac.volumes, l.mac.users, l.mac.jobs], [[other], {}, []]);
+    assert.deepEqual(files(l.at('Library')), EMPTY);
+  },
+);
+
+test('home-setup: no timetable and no mail waits for the next account of that name', mac, (t) => {
+  const l = made(homeLab(t));
+  const theirs = ['at/tabs/other', 'mail/other'];
+  for (const f of [...theirs, 'at/tabs/xinubot', 'mail/xinubot']) writeFileSync(l.at('var', f), 'x');
+  // It says what stays, and shows no sign of a file name that could wipe a line of the question.
+  mkdirSync(l.at('Library/Application Support/Xinu Bot/models'), { recursive: true });
+  writeFileSync(l.at(HOME, 'a\u001B[2Kb'), 'x');
+  asks(l, /In it: a\?\[2Kb/);
+  const r = l.run(['--remove'], YES);
+  assert.equal(r.status, 0, r.text);
+  for (const f of theirs) assert.ok(existsSync(l.at('var', f)), f);
+  assert.deepEqual([readdirSync(l.at('var/at/tabs')), readdirSync(l.at('var/mail'))], [['other'], ['other']]);
+  assert.match(r.text, /What stays is the reader, .*Xinu\\ Bot\/models/);
+});
+
+test('home-setup: it stops where Time Machine would still copy, and in a second window', mac, async (t) => {
+  const l = homeLab(t, { copies: true });
+  assert.match(l.run().text, /Time Machine would still copy the key or the volume/);
+  l.change((m) => delete m.copies);
+  const window = spawn('/bin/bash', [
+    '-c',
+    'exec 8<"$0"; /usr/bin/lockf -s -t 0 8 && echo held; read -r _',
+    l.at('Library'),
+  ]);
+  try {
+    await once(window.stdout, 'data');
+    stops(l, [], /this runs already, in another window/);
+  } finally {
+    window.stdin.end();
+    await once(window, 'exit');
+  }
+  made(l);
+});
+
+test('home-setup: an empty new password gets no right to unlock the disk', mac, (t) => {
+  const l = homeLab(t, { emptyPassword: true });
+  const r = l.run([l.image]);
+  assert.equal(r.status, 1);
+  assert.match(r.text, /password of Xinu Bot is empty.*sudo passwd xinubot/);
+  assert.deepEqual([l.mac.users['xinubot']?.token, l.mac.volumes], [false, []]);
+  l.change((m) => delete m.emptyPassword);
+  made(l);
+});

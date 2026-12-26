@@ -1,8 +1,12 @@
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
+import { registerJob } from '../scheduler/registries.ts';
+import type { WatchFolder } from '../scheduler/triggers/folder-ears.ts';
+import { registerTriggerSource } from '../scheduler/triggers/port.ts';
 import { FOLLOWS, Follower, HELD, STEPPED, type SheetLinks } from './follow.ts';
-import { whenASheetChanges } from './starts.ts';
+import { SheetSource } from './source.ts';
+import { FOLLOW, SOURCE, STANDS, Starts, followParts, linkIn } from './starts.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -11,31 +15,81 @@ declare module '../host.ts' {
 }
 
 const noButton = (): XinuError => new XinuError('unsupported', 'this notice has no such button');
+/** What may have stopped the automation of a link, or let it go on, or have ended the link itself. */
+const MOVES_IT: ReadonlySet<string> = new Set([
+  ...['automation.changed', 'bot.changed'],
+  ...['vault.saved', 'vault.changed'],
+]);
 
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */
-export function sheetLinksModule(): DaemonModule {
-  const stopping = new AbortController();
-  let work: Promise<void> = Promise.resolve();
+export function sheetLinksModule(o: { watchFolder?: WatchFolder } = {}): DaemonModule {
+  let settleNow = (): void => undefined;
+  let source: SheetSource | null = null;
+  let isOpen = false;
+  let isDue = false;
+  /** After the transaction that it is called in, and once for all that happens in the meantime. */
+  const settle = (): void => {
+    if (!isOpen || isDue) return;
+    isDue = true;
+    queueMicrotask(() => {
+      isDue = false;
+      if (isOpen) settleNow();
+    });
+  };
   return {
     name: 'sheet-links',
     core: false,
-    requires: ['trackers'],
+    requires: ['trackers', 'ownJobs'],
     wire(h) {
+      const own = new Starts({
+        ...{ clock: h.clock, store: () => h.store, jobs: () => h.port('ownJobs') },
+        log: (error) => h.log.error('sheet_links.starts', error),
+      });
       const follower = new Follower({
-        ...{ clock: h.clock, store: () => h.store },
+        ...{ clock: h.clock, store: () => h.store, starts: () => own },
         async workbooks() {
           const books = h.optional('workbooks');
           return books === null || (await h.need('documents')) === 'off' ? null : books;
         },
         writer: () => h.port('trackers').sheet,
-        log: (error, at) => h.log.error('sheet_links.step', error, at),
       });
+      settleNow = () => {
+        try {
+          follower.tellNow();
+        } catch (e) {
+          h.log.error('sheet_links.ended', e);
+        }
+        // Whatever has ended has no automation any more.
+        own.settle();
+      };
+      const tellSource = (): void => h.optional('sourceChanged')?.(`registered:${SOURCE}`);
+      source = new SheetSource({
+        ...{ clock: h.clock, store: () => h.store, tell: tellSource },
+        news: (at) => follower.news(at),
+        ...(o.watchFolder === undefined ? {} : { watch: o.watchFolder }),
+      });
+      registerTriggerSource(`registered:${SOURCE}`, source);
+      registerJob(
+        FOLLOW,
+        async (_, params, signal) => {
+          const at = linkIn(params);
+          if (at !== null) await follower.look(at, signal);
+          return { result: 'nothing' };
+        },
+        followParts,
+      );
       h.provide('sheetLinks', follower);
       h.extend('trackers', (x) => x.onUndone((t, change) => follower.undone(t, change)));
       h.extend('devices', (d) =>
         d.onDisowned((t, { devices, runs }) => follower.takeBack(t, [...devices, ...runs])),
       );
-      h.extend('purger', (p) => p.onDone((t) => follower.tellEnded(t)));
+      h.extend('purger', (p) =>
+        p.onDone((t) => {
+          follower.tellEnded(t);
+          // The purge has the files of `home/` in its hands, so theirs go right after it.
+          settle();
+        }),
+      );
       onNoticeAction(FOLLOWS, (t, card, action) => {
         if (action !== 'undo') throw noButton();
         follower.undoFollow(t, card.id);
@@ -46,18 +100,35 @@ export function sheetLinksModule(): DaemonModule {
         h.port('trackers').undoChange(t, card.id, c.deviceId);
         return 'final';
       });
-      onNoticeAction(HELD, (t, card, action) => {
-        follower.answered(t, card.id, action);
+      onNoticeAction(HELD, (t, card, action, c) => {
+        follower.answered(t, card.id, action, c.deviceId);
+        // The file is the one that it has looked at already.
+        tellSource();
         return 'final';
       });
-      whenASheetChanges(() => {
-        work = follower.look(stopping.signal);
-        return work;
+      onNoticeAction(STANDS, (t, card, action) => {
+        if (action !== 'go_on' && action !== 'unfollow') throw noButton();
+        const link = own.answered(t, card.id);
+        if (action === 'go_on') own.begin(t, link);
+        else follower.stop(t, link);
+        return 'final';
       });
     },
-    async stop() {
-      stopping.abort();
-      await work.catch(() => undefined);
+    async work(h, attempt) {
+      // Before it no bot is there that could have one.
+      await Promise.all([h.need('bots'), h.need('scheduler'), h.need('triggers')]);
+      if (attempt.signal.aborted) return;
+      isOpen = true;
+      settleNow();
+      const undo = h.store.onCommit((events) => {
+        if (events.some((e) => MOVES_IT.has(e.type))) settle();
+      });
+      attempt.signal.addEventListener('abort', () => (undo(), void (isOpen = false)), { once: true });
+    },
+    stop() {
+      isOpen = false;
+      source?.close();
+      return Promise.resolve();
     },
   };
 }

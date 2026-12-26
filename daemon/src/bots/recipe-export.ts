@@ -81,6 +81,7 @@ export function recipeOf(
   }));
   const automations = folders('automations').flatMap(([job, files]) => {
     const made = jobFrom(files.find((f) => f.path === 'automation.json')?.text, job, space);
+    if (made === null) return [];
     if (typeof made === 'string') {
       leave(made);
       return [];
@@ -133,7 +134,7 @@ function skillPlain(text: string): string {
 }
 
 /** The job, or why it stays. */
-function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string {
+function jobFrom(text: string | undefined, slug: string, space: string): JsonObject | string | null {
   let job: Json;
   try {
     job = JSON.parse(text ?? '') as Json;
@@ -141,6 +142,8 @@ function jobFrom(text: string | undefined, slug: string, space: string): JsonObj
     return 'unreadable';
   }
   if (typeof job !== 'object' || job === null || Array.isArray(job)) return 'unreadable';
+  // Code has made it for something of this installation, so it is nothing of the bot.
+  if (job['provenance'] === 'system') return null;
   const spaces = spacesIn(job);
   return spaces.every((s) => s === space) ? (plainJob({ ...job, slug }, space) as JsonObject) : 'other_space';
 }

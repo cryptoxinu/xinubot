@@ -60,7 +60,11 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
   const text = textOfNew(bot);
   const id = o.queue.queue(t, {
     ...{ kind: 'bot', target: `bots/${slug}`, diff: text, short: shortOfNew(bot) },
-    ...{ origin: 'owner', tainted: false, source: { deviceId }, change: { text } },
+    ...{ origin: 'owner', tainted: false, source: { deviceId } },
+    change: {
+      text,
+      ...(wish.starter === undefined ? {} : { starter: startsFrom(wish.starter, o.version()) }),
+    },
     // The owner may want today what they turned down yesterday.
     same: { text, wish: wish.clientOpId },
     spaces: spacesOfFiles(t, { home: o.repo(), roster: o.roster }, bot.files, spaces),
@@ -72,6 +76,9 @@ export function askForBot(t: Tx, o: OwnBotParts, wish: NewBotRequest, deviceId: 
   void change;
   return { slug, proposal };
 }
+
+/** So that a later version of the starter can be joined with what the owner wrote below it (R-567). */
+const startsFrom = (slug: string, version: string) => ({ slug, version, soul: starter(slug).profile.soul });
 
 /** A starter keeps its character, and what the owner wrote stands below it. */
 function recipeOf(wish: NewBotRequest, name: string): BotRecipe {

@@ -1,5 +1,7 @@
+import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
+import { threadOfMessage } from '../../store/talks.ts';
 import type { Home } from '../schema/types.ts';
 import type { Wish } from './asks.ts';
 
@@ -14,13 +16,18 @@ export interface TaughtRow {
   state: TaughtState;
   /** The owner has tapped for it on a card. */
   isTapped: boolean;
+  /** Nobody said that it is to be kept: the bot picks up by itself what it did for these words. */
+  isPickedUp: boolean;
 }
+/** What a row holds then, in the place of the buttons of a card. */
+const PICKED_UP = JSON.stringify({ do: 'pick_up' });
 
 const rowOf = (x: Record<string, unknown>): TaughtRow => ({
   ...{ messageId: String(x['message_id']), start: Number(x['from_at']), end: Number(x['to_at']) },
   ...{ home: x['home'] as Home, state: x['state'] as TaughtState },
   task: typeof x['task'] === 'string' ? x['task'] : null,
   isTapped: x['state'] === 'open' && x['card_id'] !== null,
+  isPickedUp: x['card_id'] === null && x['wish'] === PICKED_UP,
 });
 
 /** Which statements of these messages have been seen, so that a sentence teaches once. */
@@ -39,12 +46,14 @@ export const openRows = (r: Reader): TaughtRow[] =>
 
 export function markTaught(
   t: Tx,
-  s: Omit<TaughtRow, 'task' | 'isTapped'> & {
+  s: Omit<TaughtRow, 'task' | 'isTapped' | 'isPickedUp'> & {
     task?: string | null;
+    isPickedUp?: boolean;
     card?: { id: string; options: Record<string, Wish> };
   },
   at: number,
 ): void {
+  const mark = s.isPickedUp === true ? PICKED_UP : null;
   t.prepare(
     `INSERT INTO taught (message_id, from_at, to_at, home, task, state, card_id, wish, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -52,8 +61,18 @@ export function markTaught(
        task = excluded.task, state = excluded.state, card_id = excluded.card_id, wish = excluded.wish`,
   ).run([
     ...[s.messageId, s.start, s.end, s.home, s.task ?? null, s.state, s.card?.id ?? null],
-    ...[s.card === undefined ? null : t.clean(JSON.stringify(s.card.options)), at],
+    ...[s.card === undefined ? mark : JSON.stringify(cleaned(t, s.card.options, s.messageId)), at],
   ]);
+}
+/** A button is found by its words, so they are cleaned as those of the card are. */
+function cleaned(t: Tx, options: Record<string, Wish>, messageId: string): JsonObject {
+  const thread = threadOfMessage(t, messageId);
+  return Object.fromEntries(
+    Object.entries(options).map(([words, does]) => [
+      t.clean(words, thread),
+      t.cleanJson(does as unknown as JsonObject, thread),
+    ]),
+  );
 }
 /** The statement that a card asks about, with what each of its buttons does. */
 export function askedBy(r: Reader, cardId: string): (TaughtRow & { options: Record<string, Wish> }) | null {

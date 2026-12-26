@@ -206,6 +206,23 @@ test('tables: a table that goes on below a blank row says so in each answer abou
   assert.deepEqual([whole.total, whole.exact], [3, true]);
 });
 
+test('tables: rows below a blank row with an empty column between their cells count once', async () => {
+  const bytes = oneSheet([
+    ['Item', 'Note', 'Qty'],
+    ['a', 'x', 1],
+    ['b', 'y', 2],
+    [],
+    ['c', null, 7],
+    ['d', null, 8],
+  ]);
+  const all = await ask(bytes, sum('Data!A1:C3', 'Qty'));
+  assert.deepEqual(all.rows, [[{ n: '18' }]]);
+  assert.match(
+    all.notes.join(),
+    /2 rows below a blank row were counted: A5:C5, A6:C6\. Without them, "s" is 3\./,
+  );
+});
+
 test('tables: the first row of data does not vanish into the names of the columns', async () => {
   const gap = await tablesIn(csv('Name,,City\nAda,x,Rom\nBen,y,Oslo\nEve,z,Bonn\n'));
   assert.deepEqual([gap[0]?.rows, gap[0]?.headerRows], [3, 1]);

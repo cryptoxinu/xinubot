@@ -7,7 +7,7 @@ import type { DaemonModule, Host } from '../../src/host.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import type { StillTrue } from '../../src/scheduler/registries.ts';
 import { type Occurrence, occurrencesWhere } from '../../src/scheduler/rows.ts';
-import type { WatchFolder } from '../../src/scheduler/triggers/file.ts';
+import type { WatchFolder } from '../../src/scheduler/triggers/folder-ears.ts';
 import { triggersModule } from '../../src/scheduler/triggers/module.ts';
 import {
   type FoundFiring,
@@ -34,7 +34,7 @@ export class Feed implements TriggerSource {
   every: number | null = 5;
   fails: (() => Error) | null = null;
   /** A look waits for it. */
-  waits: Promise<unknown> | null = null;
+  gate: Promise<unknown> | null = null;
   /** A time that it knows. */
   at: number | null = null;
   /** For one that has to ask its service before the work. */
@@ -59,8 +59,8 @@ export class Feed implements TriggerSource {
   async poll(w: Watch, state: Json | null): Promise<Look> {
     this.looks.push(w.slug);
     const { seen } = state as { seen: number };
-    const [upTo, fails, waits] = [Math.min(this.items.length, seen + this.page), this.fails, this.waits];
-    await waits;
+    const [upTo, fails, gate] = [Math.min(this.items.length, seen + this.page), this.fails, this.gate];
+    await gate;
     if (fails !== null) throw fails();
     return {
       firings: this.items.slice(seen, upTo),
@@ -104,9 +104,13 @@ export async function triggersLab(
   } = {},
 ): Promise<TriggersLab> {
   const secrets = new Map<string, string>();
+  const triggers: DaemonModule[] = [];
   const lab = await schedulerLab(t, {
     needs: ['triggers'],
-    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir, hookPort: 0 })],
+    modules: (dir) => {
+      triggers.push(triggersModule({ ...o, dir, hookPort: 0 }));
+      return [...(o.modules?.(dir) ?? []), ...triggers.slice(-1)];
+    },
     wire(h) {
       h.provide('secretSource', {
         get(name) {
@@ -126,6 +130,12 @@ export async function triggersLab(
     },
   });
   const { b } = lab;
+  const abandon = b.f.abandon.bind(b.f);
+  b.f.abandon = () => {
+    abandon();
+    // The system takes back the port of a process that was killed. Here it would stay open, and this file would not end.
+    void triggers.at(-1)?.stop?.(0);
+  };
   b.tx((x) => {
     for (const [kind, account] of Object.entries(ACCOUNTS))
       x.prepare(

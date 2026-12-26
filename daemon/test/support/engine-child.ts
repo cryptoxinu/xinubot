@@ -312,7 +312,7 @@ async function decide(): Promise<void> {
   for (const a of read((r) =>
     actionsWhere(r, "state = 'approved' AND operation = 'card_send' AND undo_until IS NULL"),
   ))
-    host.port('signals').sendNow(a.id);
+    host.store.tx((tx) => host.port('signals').sendNow(tx, a.id));
 }
 
 /** A send that did not go out leaves its draft open (rule 34), and the owner sends it once more. */

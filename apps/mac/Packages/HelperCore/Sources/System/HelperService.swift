@@ -5,6 +5,11 @@ import XinuProtocol
 /// The operations of one namespace. The lane that owns it registers one.
 public protocol NamespaceHandling: Sendable {
   func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue
+  /// The channel has ended, and with it whatever was held for the daemon at its other end.
+  func ended()
+}
+extension NamespaceHandling {
+  public func ended() {}
 }
 
 /// Everything the helper is made of. The app makes one; each channel gets a session of it.
@@ -34,6 +39,8 @@ public final class HelperService: Sendable {
     /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
     public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
     public var signer: (any HostSigning)?
+    /// The network this Mac stands in. Nil when it is in none, or nobody can tell.
+    public var network: @Sendable () async -> NetworkMark?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -46,7 +53,8 @@ public final class HelperService: Sendable {
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
       dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
-      signer: (any HostSigning)? = nil
+      signer: (any HostSigning)? = nil,
+      network: @escaping @Sendable () async -> NetworkMark? = { nil }
     ) {
       self.state = state
       self.secrets = secrets
@@ -68,6 +76,7 @@ public final class HelperService: Sendable {
       self.place = place
       self.dial = dial
       self.signer = signer
+      self.network = network
     }
   }
 
@@ -78,6 +87,7 @@ public final class HelperService: Sendable {
   /// The epoch that the daemon which runs now has named. Nil before that.
   private let namedEpoch = Mutex<Int?>(nil)
   public var secrets: Secrets { parts.secrets }
+  public var mac: any MacFacts { parts.mac }
   public let switches: Switches
   public let pairing: PairingDesk
   public let offers: OfferDesk
@@ -149,6 +159,7 @@ public final class HelperService: Sendable {
     noteEpoch(nil)
     let end = await peer.run()
     session.end()
+    for handler in parts.handlers.values { handler.ended() }
     noteEpoch(nil)
     await pairing.lost(peer)
     await offers.lost(peer)
@@ -201,10 +212,14 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // The media tool reads nothing but files that the daemon has already, and the vault takes in what the owner gives from
-    // the first start, so there is no right that the owner could withhold. A bot's Mac is made and deleted at this Mac
-    // alone, and until then `vm` starts nothing.
-    guard ["media", "vault", "vm"].contains(namespace) || service.switches.isOn(namespace) else {
+    // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
+    // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
+    // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is. A bot's Mac is
+    // made and deleted at this Mac alone, and until then `vm` starts nothing.
+    guard
+      ["cred", "docs", "house", "media", "vault", "vm"].contains(namespace)
+        || service.switches.isOn(namespace)
+    else {
       throw switchedOff(namespace)
     }
     if namespace == "cred", hasCriticalFault() {
@@ -244,7 +259,7 @@ final class HelperSession: Sendable {
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
-        freeOutsideBytes: parts.mac.freeOutsideBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
         memory: parts.mac.memory()))
   }
 
@@ -312,6 +327,7 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemNetworkMark: return try jsonValue(NetworkSeen(mark: await parts.network()))
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices
       try parts.state.change { $0.alarmDevices = list }

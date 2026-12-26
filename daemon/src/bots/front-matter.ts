@@ -10,6 +10,9 @@ export function frontOf(text: string): Record<string, unknown> {
   return typeof front === 'object' && front !== null && !Array.isArray(front) ? { ...front } : {};
 }
 
+/** What stands below it. */
+export const bodyOf = (text: string): string => text.replace(FRONT, '');
+
 /** Sets one field of it, or takes it away. What is empty after that goes too, and the rest is written in one form. */
 export function withFront(text: string, path: readonly string[], value: Json | undefined): string {
   const found = FRONT.exec(text);

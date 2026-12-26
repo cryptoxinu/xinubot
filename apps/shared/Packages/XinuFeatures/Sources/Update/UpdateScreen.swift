@@ -20,6 +20,7 @@ enum UpdateSurface: Surface {
 @MainActor @Observable
 final class UpdateModel {
   private(set) var status: UpdateStatus?
+  private(set) var features: [FeatureState] = []
   private(set) var problem: String?
   @ObservationIgnored private let stage: Stage
 
@@ -27,6 +28,15 @@ final class UpdateModel {
 
   var look: UpdateLook {
     .now(status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
+  }
+
+  /// While the Mac waits for the owner's word it answers nothing of this.
+  private var isAtWork: Bool { stage.host.link.isLive && !look.isBusy }
+  var bots: [GrowthWords.Bot] { isAtWork ? GrowthWords.bots(status) : [] }
+  var trials: [GrowthWords.Trial] { isAtWork ? GrowthWords.trials(features) : [] }
+  /// What waits has the notes of all that it would bring, so what came before is told only without it.
+  var news: [UpdateNews] {
+    isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
   }
 
   /// Where the newest Mac app lies. A build that was not told has no button for it.
@@ -40,6 +50,7 @@ final class UpdateModel {
   /// What it said last stays while the Mac is away: during an update that is most of the time.
   func read() async {
     if let now = try? await stage.host.updateStatus() { status = now }
+    if isAtWork, let now = try? await stage.host.features() { features = now }
   }
 
   /// Runs while the page is open.
@@ -72,10 +83,25 @@ final class UpdateModel {
   /// The owner has said yes to it. What went wrong is said on the page.
   func delete(_ aside: UpdateLook.Aside) async { await ask("DELETE /update/aside/\(aside.id)") }
 
-  private func ask(_ route: String) async {
+  func compare(_ bot: GrowthWords.Bot) async {
+    await stage.perform(OfferSurface.open(bot), card: nil)
+  }
+
+  func undo(_ version: String, of bot: Slug) async {
+    await ask("POST /bots/\(bot)/shipped/\(version)/undo")
+  }
+
+  /// Without a bot it holds for all of them.
+  func turn(_ feature: String, on: Bool, for bot: Slug?) async {
+    var body: JSONObject = ["on": .bool(on)]
+    if let bot { body["bot"] = .string(bot) }
+    await ask("POST /features/\(feature)", body)
+  }
+
+  private func ask(_ route: String, _ body: JSONObject = [:]) async {
     problem = nil
     do {
-      _ = try await stage.host.now(Mutation(kind: .other, route: route))
+      _ = try await stage.host.now(Mutation(kind: .other, route: route, body: body))
       await read()
     } catch { problem = Words.problem(error) }
   }
@@ -103,10 +129,25 @@ struct UpdateScreen: View {
           .app, state: look.isBusy ? .working : Self.state(look.tone),
           title: Text(verbatim: look.title), line: look.text.map { Text(verbatim: $0) })
         if let notes = look.notes {
-          note("What is new", id: "update.notes") { Text(MarkedText.attributed(notes)) }
+          UpdateCard(title: "What is new", id: "update.notes") {
+            Text(MarkedText.attributed(notes))
+          }
+        }
+        NewsParts(news: model.news)
+        ForEach(model.bots) { bot in
+          BotPart(bot: bot) {
+            Task { await model.compare(bot) }
+          } undo: { version in
+            Task { await model.undo(version, of: bot.slug) }
+          }
+        }
+        ForEach(model.trials) { trial in
+          TrialPart(trial: trial) { on, bot in
+            Task { await model.turn(trial.id, on: on, for: bot) }
+          }
         }
         ForEach(look.asides) { aside in
-          note(aside.title, id: "update.aside") {
+          UpdateCard(title: aside.title, id: "update.aside") {
             Text(verbatim: aside.text)
             Pill("Delete it", .danger, size: .small, id: "update.aside.delete") { goes = aside }
               .padding(.top, Space.xs)
@@ -148,19 +189,6 @@ struct UpdateScreen: View {
       Text("What came in between the update and your way back is then gone for good.")
     }
     .task { await model.follow() }
-  }
-
-  private func note(
-    _ title: String, id: String, @ViewBuilder words: () -> some View
-  ) -> some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      Text(verbatim: title).font(Letters.second.medium).foregroundStyle(Tint.text2)
-      words()
-    }
-    .font(Letters.message).foregroundStyle(Tint.ink).multilineTextAlignment(.leading)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(Space.l).ground(.card)
-    .accessibilityElement(children: .contain).accessibilityIdentifier(id)
   }
 
   @ViewBuilder private func small(_ words: String?, id: String) -> some View {

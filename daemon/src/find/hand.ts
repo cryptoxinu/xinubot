@@ -9,7 +9,7 @@ import { without } from '../voices/without.ts';
 import { cardOf, inWords } from './card.ts';
 import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
 import { sourcesFor } from './sources.ts';
-import type { Asker, FileSource } from './types.ts';
+import type { Asker, FileSource, OnlineAt } from './types.ts';
 
 /** A larger file is not brought here (rule 15). */
 export const MOST_BYTES = 50 * 1024 * 1024;
@@ -44,10 +44,10 @@ const WORDS: Readonly<Record<Why, string>> = {
 export class NotHad extends Error {
   readonly why: Why;
   readonly now: Partial<FileKey>;
-  /** Of a file that is too large for a copy: where the tools can read it. */
-  readonly liesAt: string | undefined;
+  /** Of a file that no copy is made of: where the tools can read it. */
+  readonly liesAt: string | OnlineAt | undefined;
 
-  constructor(why: Why, now: Partial<FileKey> = {}, liesAt?: string) {
+  constructor(why: Why, now: Partial<FileKey> = {}, liesAt?: string | OnlineAt) {
     super(WORDS[why]);
     this.why = why;
     this.now = now;
@@ -76,8 +76,8 @@ export interface Handed {
   labels: Labels;
   cardId: string;
   draftRev?: number;
-  /** Where the file itself lies, when that is in a folder on this Mac. */
-  liesAt?: string;
+  /** Where the file itself lies, when that is in a folder on this Mac or in an account with files. */
+  liesAt?: string | OnlineAt;
 }
 
 /** Takes a file that the owner has tapped, and nothing else: no function here is given a name, a place or a goal. */
@@ -109,13 +109,14 @@ export class Hands {
       (key.version !== undefined && now.version !== key.version) ||
       (key.digest !== undefined && now.digest !== undefined && now.digest !== key.digest);
     if (isOther) throw new NotHad('changed', now);
-    const liesAt = source.pathOf?.(key.ref);
-    if (now.size > MOST_BYTES) throw new NotHad('too_large', {}, liesAt);
+    const [path, online] = [source.pathOf?.(key.ref), source.onlineOf?.(key.ref)];
+    const liesAt = path ?? online;
+    if (now.size > MOST_BYTES) throw new NotHad('too_large', {}, path);
     const {
       blob,
       labels,
       name = key.name,
-    } = await reached(signal, () => source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }));
+    } = await reached(signal, () => source.fetch(key.ref, { maxBytes: MOST_BYTES, signal }), online);
     // A digest of the place's own kind says nothing of ours.
     if (key.digest !== undefined && /^[0-9a-f]{64}$/.test(key.digest) && key.digest !== blob)
       throw new NotHad('changed', now);
@@ -310,7 +311,7 @@ function withoutVersion(f: FileCandidate, id: string): FileCandidate[] {
   return next === undefined ? [] : [{ ...f, ...next, versions: rest }];
 }
 /** A place that does not answer now is no reason to say that the file is gone. */
-async function reached<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+async function reached<T>(signal: AbortSignal, work: () => Promise<T>, online?: OnlineAt): Promise<T> {
   try {
     return await work();
   } catch (e) {
@@ -321,7 +322,8 @@ async function reached<T>(signal: AbortSignal, work: () => Promise<T>): Promise<
       if (e.code === 'policy_blocked' || e.code === 'paused') throw new NotHad('not_allowed');
       if (e.code === 'disk_low') throw new NotHad('no_room');
       if (e.code === 'invalid_argument' && /large/.test(e.message)) throw new NotHad('too_large');
-      if (e.code === 'unsupported') throw new NotHad(/large/.test(e.message) ? 'too_large' : 'only_there');
+      if (e.code === 'unsupported')
+        throw /large/.test(e.message) ? new NotHad('too_large') : new NotHad('only_there', {}, online);
       if (e.code === 'conflict' && /changed/.test(e.message)) throw new NotHad('changed');
     }
     throw new NotHad('unreachable');

@@ -5,10 +5,14 @@ const VIEWS = 'Show you tables, charts and small screens it puts together, and c
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
-  'Read documents and tables you send or that lie in those folders, and work out figures from them';
+  'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
+const PAGES =
+  'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const ONLINE =
+  'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -58,8 +62,13 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
+  'skills.close': 'Note a step of a task you taught it that it could not do, with the reason, and tell you',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
+  'skills.propose':
+    'Show you a better way to do something it does for you, which it keeps only when you say so',
+  'skills.learn':
+    'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
@@ -69,12 +78,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'sheets.query': DOCUMENTS,
   'sheets.find': DOCUMENTS,
   'pictures.look': PICTURES,
-  'docs.edit': PAPERS,
+  'docs.edit_online': ONLINE,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
-  'sheets.edit': PAPERS,
+  'sheets.edit_online': ONLINE,
   'sheets.create': PAPERS,
-  'sheets.undo': PAPERS,
+  'sheets.undo_online': ONLINE,
+  'filejobs.start': PAGES,
+  'filejobs.status': PAGES,
+  'filejobs.cancel': PAGES,
+  'filejobs.save': PAPERS,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,
@@ -149,7 +162,11 @@ const NEVER: Readonly<Record<string, string>> = {
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   vm: 'Giving the bot a Mac of its own, or setting it back',
+  docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  house:
+    'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
+  cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
@@ -160,6 +177,7 @@ const NEVER: Readonly<Record<string, string>> = {
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
+  'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
   'browser.act':
     'Pressing and filling in on websites, except for looking something up where you told it to look',
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',

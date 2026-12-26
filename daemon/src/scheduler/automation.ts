@@ -3,7 +3,7 @@ import { canonicalJson } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { JSONSchema, ModelRef } from '../models/types.ts';
 import { argsFault } from '../tools/schema.ts';
-import { parseCron } from './cron.ts';
+import { type CronMore, STEPS, parseCron } from './cron.ts';
 
 export interface AutomationId {
   bot: string;
@@ -66,7 +66,7 @@ type Extract =
   { type: 'text' } | { type: 'css'; selector: string } | { type: 'json_pointer'; pointer: string };
 type Filter = { field: string; op: 'contains' | 'equals' | 'above' | 'below'; value: string | number }[];
 export type Trigger =
-  | { kind: 'cron'; expr: string; tz: string; window?: number }
+  | ({ kind: 'cron'; expr: string; tz: string; window?: number } & CronMore)
   /** `local`: `2027-01-19T09:00`, for a time on the clock of the owner that goes with them. */
   | { kind: 'once'; at: number; wall?: string }
   | { kind: 'webhook'; hook: string }
@@ -124,10 +124,27 @@ const filter: JSONSchema = {
 };
 const MINUTES_A_YEAR = 366 * 24 * 60;
 const YES: JSONSchema = { const: true };
+const DAY = '\\d{4}-\\d\\d-\\d\\d';
+/** So many days, or spans of them, one rule leaves out at most. */
+export const MOST_EXCEPT = 100;
 
 /** One shape for each kind, so that what is wrong is told of the kind that was meant. */
 const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
-  cron: only({ kind: text(20), expr: text(200), tz: text(64), window: int(1, MINUTES_A_YEAR) }, 'window'),
+  cron: only(
+    {
+      ...{ kind: text(20), expr: text(200), tz: text(64), window: int(1, MINUTES_A_YEAR) },
+      nth: { type: 'array', items: int(-5, 31), minItems: 1, maxItems: 5 },
+      step: only({
+        ...{ n: int(2, 99), of: oneOf(...STEPS) },
+        from: { type: 'string', pattern: `^${DAY}$`, maxLength: 10 },
+      }),
+      except: {
+        ...{ type: 'array', minItems: 1, maxItems: MOST_EXCEPT },
+        items: { type: 'string', pattern: `^${DAY}(/${DAY})?$`, maxLength: 21 },
+      },
+    },
+    ...['window', 'nth', 'step', 'except'],
+  ),
   once: only({ kind: text(20), at: int(0), wall: text(16) }, 'wall'),
   webhook: only({ kind: text(20), hook: slug }),
   file: only({ kind: text(20), path: inFolder }),
@@ -222,6 +239,9 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
   if (t.kind === 'cron') {
     parseCron(t.expr);
     requireZone(t.tz);
+    if (t.nth?.includes(0) === true) refuse('the first of a month is 1 and the last is -1', `${field}.nth`);
+    if (t.step !== undefined) requireDays(t.step.from, `${field}.step`);
+    for (const x of t.except ?? []) requireDays(x, `${field}.except`);
   } else if (t.kind === 'once') {
     if (t.wall !== undefined) requireWall(t.wall);
   } else if (t.kind === 'group') {
@@ -231,6 +251,16 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
     fits(named(SOURCES, (t.source as { type?: unknown }).type), t.source, `${field}.source`);
     fits(named(EXTRACTS, (t.extract as { type?: unknown }).type), t.extract, `${field}.extract`);
   }
+}
+/** A day, or the first and the last of several. */
+function requireDays(text: string, field: string): void {
+  try {
+    const [from, to = from] = text.split('/').map((d) => Temporal.PlainDate.from(d, { overflow: 'reject' }));
+    if (from !== undefined && to !== undefined && Temporal.PlainDate.compare(from, to) <= 0) return;
+  } catch {
+    // It is refused below.
+  }
+  refuse(`"${text}" is no day such as 2027-01-22, and no first and last day`, field);
 }
 function requireWall(wall: string): void {
   try {

@@ -88,6 +88,8 @@ function fieldsOf({ rules, sources, result }: Of): string[] {
   return [...(result.fields ?? []), ...rules.flatMap((r) => checksOf(r, sources).flatMap(of))];
 }
 
+/** What code writes where a row does not say what it has to show. It counts as nothing. */
+const NOT_GIVEN = 'not given';
 /** The rows that a table holds. Null: it is about something else, such as the places that were not looked at. */
 function readTable(table: Table, n: number, task: Of): Result | null {
   const heads = table.heads.map(headOf);
@@ -102,7 +104,7 @@ function readTable(table: Table, n: number, task: Of): Result | null {
     let total: ResultRow['total'];
     for (const [at, { name, unit }] of heads.entries()) {
       const text = plainly(cells[at] ?? '');
-      if (text === '' || /^[-–—?]+$/u.test(text)) continue;
+      if (text === '' || text === NOT_GIVEN || /^[-–—?]+$/u.test(text)) continue;
       const value = unit !== undefined && /^[\d.,\s]+$/u.test(text) ? `${text} ${unit}` : text;
       fields[name] = value;
       const m = TOTAL.test(name) ? measureOf(value) : null;
@@ -142,27 +144,47 @@ function counted(table: Table, rows: Table['rows']): string[] {
     table.rows.every(({ cells }, i) => plainly(cells[0] ?? '').replace(/\.$/u, '') === String(i + 1));
   return rows.map(({ line }, i) => (isCounting ? line.replace(/\d+/u, String(i + 1)) : line));
 }
+const isLong = ({ heads, rows }: Table): boolean => rows.some(({ cells }) => cells.length > heads.length);
+/** A line of a table with these cells behind its last one. One that has fewer than the head is filled up first. */
+function longer(line: string, has: number, wants: number, cells: readonly string[]): string {
+  const row = line.trimEnd();
+  const more = [...Array.from({ length: Math.max(0, wants - has) }, () => ''), ...cells];
+  const said = more.map((c) => ` ${c.replaceAll('|', '\\|')}`).join(' |');
+  return /(?<!\\)\|$/u.test(row) ? `${row}${said} |` : `${row} |${said}`;
+}
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * An answer as the owner's rules want it (rule 31): rows left out and put in their order, with a line under the table that
- * says so. Only whole rows go or move, and no word of one changes.
+ * An answer as the owner's rules want it (rule 31): rows left out and put in their order, and a column for what has to be
+ * shown and is not there, with a line under the table that says so. No word of a row changes. What a new column holds
+ * nobody has said, and it says that: the rule on it stays one that was not kept.
  */
 export function mendedText(text: string, task: Of): string {
   const lines = text.split('\n');
   const out: string[] = [];
   let at = 0;
-  for (const [n, table] of tablesIn(lines).entries()) {
-    const read = readTable(table, n, task);
+  for (const [i, table] of tablesIn(lines).entries()) {
+    const read = readTable(table, i, task);
     if (read === null) continue;
     const { result, said } = mended(task, read);
-    // A column that is not there cannot be filled in here: the line on that rule says what is missing.
-    const done = said.filter(({ did }) => did !== 'added');
+    // Behind a row with more cells than heads, a new one would stand under no head.
+    const isFixed = isLong(table) || result.rows.length === 0;
+    const added = isFixed ? [] : result.fields.slice(read.fields.length);
+    const done = said.filter(({ did }) => did !== 'added' || added.length > 0);
     if (done.length === 0) continue;
     const rows = result.rows.flatMap((r) => table.rows[read.rows.findIndex((x) => x.id === r.id)] ?? []);
     const what = [...new Set(done.map(({ words }) => words))];
     out.push(...lines.slice(at, table.from));
-    if (rows.length > 0) out.push(...lines.slice(table.from, table.from + 2), ...counted(table, rows), '');
+    const n = table.heads.length;
+    const wide = (line: string, has: number, cell: (field: string) => string): string =>
+      added.length === 0 ? line : longer(line, has, n, added.map(cell));
+    if (rows.length > 0)
+      out.push(
+        wide(lines[table.from] ?? '', n, capital),
+        wide(lines[table.from + 1] ?? '', n, () => '---'),
+        ...counted(table, rows).map((line, k) => wide(line, rows[k]?.cells.length ?? n, () => NOT_GIVEN)),
+        '',
+      );
     out.push(`${capital(what.join(', '))}.`);
     if ((lines[table.to] ?? '').trim() !== '') out.push('');
     at = table.to;

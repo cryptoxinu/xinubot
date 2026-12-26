@@ -1,5 +1,10 @@
 import type { Automation } from './automation.ts';
 
+/** The one automation that proposes better ways to do things (L27b). Code alone makes it, and it is offered on words of ours. */
+export const LEARN_LOOP = 'learn-loop';
+/** The operation whose row in the list of full access lets the owner turn it on without a signature. */
+export const LEARNING = ['skill_admin', 'learn'] as const;
+
 /** What the first request of a run can cost at worst, in millionths of a dollar. Null: nobody knows the price. */
 export type FirstCost = (o: {
   bot: string;

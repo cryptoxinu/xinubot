@@ -518,7 +518,7 @@ export class Withdrawals {
       "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
     ).run([JSON.stringify(stands.searches)]);
     const { space, threadId } = o;
-    const parts = { t, blobs: blobs(), clock: clock(), space, threadId, tombstone };
+    const parts = { t, blobs: blobs(), clock: clock(), space, threadId, tombstone, threads: w.threads };
     rewriteSpace(parts, stands.rows, reach);
     if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
     return { seqs, reworded, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };

@@ -1,4 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { mailBehind } from '../../src/connectors/mail/source.ts';
+import { isOn } from '../../src/connectors/mail/switches.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import {
   type FoundFiring,
@@ -14,7 +16,7 @@ import { inTime } from './mcp-start.ts';
 export const ANY: JsonObject[] = [{ field: 'authenticated', op: 'equals', value: 'false' }];
 
 /**
- * One automation that waits for mail, asked as the watcher of the triggers asks it: what a look gives back and its state
+ * One automation that waits for mail, once the owner has allowed that mail starts work, asked as the watcher of the triggers asks it: what a look gives back and its state
  * are written together or not at all. That this is so is proved where the watcher is (`test/triggers`).
  */
 export class MailWatch {
@@ -25,6 +27,9 @@ export class MailWatch {
 
   constructor(x: MailTest, account: string, filter: JsonObject[] = ANY, slug = 'on-mail') {
     this.#x = x;
+    const id = x.read((r) => mailBehind(r, account)?.id ?? account);
+    // Signed once more, it would be another switching on, and what the others wait for is over.
+    if (!x.read((r) => isOn(r, id, 'starts_work'))) x.may(id, 'starts_work');
     const trigger = { kind: 'message', account, filter } as unknown as Trigger;
     this.watch = {
       ...{ bot: 'primary', slug, member: 0, trigger, space: 'work' },

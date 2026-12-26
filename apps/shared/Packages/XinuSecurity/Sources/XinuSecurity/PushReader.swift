@@ -65,10 +65,13 @@ public struct PushNotice: Sendable, Equatable {
   public let category: String?
   /// Notices of one talk stand together.
   public let group: String?
+  /// It makes no sound where a notice with its id stands already: this phone has rung for it.
+  public let once: Bool
 
   public static func == (left: Self, right: Self) -> Bool {
     left.words?.title == right.words?.title && left.words?.body == right.words?.body
       && left.badge == right.badge && left.category == right.category && left.group == right.group
+      && left.once == right.once
   }
 }
 
@@ -86,7 +89,7 @@ extension PushReader {
     guard let body = try? open(userInfo), body.kind != Self.withdraw else { return nil }
     return PushNotice(
       words: showsWords ? (body.title, body.body) : nil, badge: body.badge, category: body.kind,
-      group: body.talk)
+      group: body.talk, once: body.once == true)
   }
 
   /// The kind of a push that takes notices away and shows none.

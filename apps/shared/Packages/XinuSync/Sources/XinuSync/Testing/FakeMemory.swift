@@ -123,8 +123,9 @@
       guard let index = things.firstIndex(where: { $0.ref == ref && $0.closed != true }),
         things[index].forgotten != true
       else { return nil }
+      // A name of its own: the invented things count from "fct_1" too.
       var now = Thing(
-        id("fct"), things[index].predicate, value, since: at, scope: things[index].scope,
+        id("fct_new"), things[index].predicate, value, since: at, scope: things[index].scope,
         source: source)
       (now.kind, now.subject) = (things[index].kind, things[index].subject)
       now.knownTo = things[index].knownTo

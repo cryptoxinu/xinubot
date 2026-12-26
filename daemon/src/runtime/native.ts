@@ -1,7 +1,9 @@
 import type { ErrorBody } from '@xinu/proto';
+import { BROKE, SILENT } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import { LeaseLost, LegEnded, type Run, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import type { Lost } from '../models/errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import { PER_REQUEST, type Pictures } from '../pictures/types.ts';
 import type { Prefix } from '../prompt/types.ts';
@@ -109,6 +111,9 @@ const PASSES_ON: ReadonlySet<string> = new Set([
   ...['price_unknown', 'unsupported', 'provider_not_allowed'],
 ]);
 
+/** With one of these a lost request is what the owner has to know; any other tells more by itself. */
+const MAY_BE_LOST: ReadonlySet<string> = new Set(['provider_error', 'provider_capacity', 'timeout']);
+
 /** What may be asked next: `chain` can take the context as it is, `later` only a shorter one. */
 interface Step {
   chain: ModelRef[];
@@ -142,6 +147,9 @@ interface Turn {
   read: Set<string>;
   shown: Set<string>;
   rounds: number;
+  /** In this step a request has no whole answer, and with `isPaid` one of those may be billed. */
+  lost: Lost | null;
+  isPaid: boolean;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
 
@@ -262,6 +270,8 @@ export class NativeRuntime implements AgentRuntime {
         read: new Set(),
         shown: new Set(),
         rounds: 0,
+        lost: null,
+        isPaid: false,
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
@@ -652,9 +662,11 @@ export class NativeRuntime implements AgentRuntime {
   *#failed(
     turn: Turn,
     { chain, later }: Step,
-    { error, ref, hadOutput, nobody, estimate }: Extract<Answer, { kind: 'failed' }>,
+    { error, ref, hadOutput, nobody, estimate, lost, paid = [] }: Extract<Answer, { kind: 'failed' }>,
   ): Generator<RuntimeEvent, Done | null> {
     if (hadOutput) yield { type: 'restart' };
+    turn.lost = lost ?? turn.lost;
+    turn.isPaid ||= paid.length > 0;
     const from = ref ?? chain[0];
     if (from === undefined) return failed(error);
     if (error.code === 'context_too_long') {
@@ -663,7 +675,7 @@ export class NativeRuntime implements AgentRuntime {
     }
     if (!hadOutput) {
       // The client has tried those that would take this request. The others get a shorter one.
-      if (later.length === 0 || !PASSES_ON.has(error.code)) return failed(error);
+      if (later.length === 0 || !PASSES_ON.has(error.code)) return this.#given(turn, error);
       turn.broken.push(...chain);
       return null;
     }
@@ -671,13 +683,20 @@ export class NativeRuntime implements AgentRuntime {
     // An entry without a profile led to the one that broke off, and would lead there again. One of the same model
     // through another sign-in is still good.
     const led = chain.filter((r) => speaksFor(r, from));
-    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)));
+    turn.broken.push(...(led.length > 0 ? led : chain.slice(0, 1)), ...paid);
     if ([...chain, ...later].every((r) => turn.broken.some((b) => sameModel(b, r)))) {
-      if (turn.rounds > 0) return failed(error);
+      // What may be billed is not sent a second time unless the owner says so.
+      if (turn.rounds > 0 || turn.isPaid) return this.#given(turn, error);
       turn.rounds += 1;
       turn.broken = [];
     }
     return null;
+  }
+
+  /** Nobody is left for the step. Where a request was lost on the way, the owner is told that and may try again. */
+  #given({ lost }: Turn, error: ErrorBody): Done {
+    if (lost === null || !MAY_BE_LOST.has(error.code)) return failed(error);
+    return failed({ ...error, details: { ...error.details, reason: lost === 'silent' ? SILENT : BROKE } });
   }
 
   /** A model that finds a request too long gets a shorter one once, and after a second refusal none (rule 13). */
@@ -752,6 +771,7 @@ export class NativeRuntime implements AgentRuntime {
     if (this.#last !== null && !sameModel(this.#last, ref)) this.#history = this.#history.map(withoutState);
     this.#last = ref;
     turn.broken = [];
+    [turn.lost, turn.isPaid] = [null, false];
     turn.small = [];
     if (size !== undefined) this.#learn(ref, size);
     // A provider has it now up to where the request had its last mark, and no picture of it is shown again.
@@ -773,7 +793,12 @@ export class NativeRuntime implements AgentRuntime {
       const wait = waitOf(results);
       if (wait !== null) return wait;
       const parts = results.map((r, i) => resultPart(calls[i]?.id ?? '', r));
-      turn.next = [userEntry(...parts, ...this.#aside(turn, calls.length))];
+      // Code has told the owner what came of each of them. The next turn reads the results from their rows.
+      const isOver = results.length === calls.length && results.every((r) => r.ends === true);
+      if (isOver) turn.input.look();
+      const end = isOver && this.#steered.length === 0 ? await this.#ending(turn) : null;
+      if (end !== null) return end;
+      turn.next = [userEntry(...parts, ...this.#aside(turn, calls.length)), ...turn.next];
       return null;
     }
     return this.#follow(turn, { output, reason });

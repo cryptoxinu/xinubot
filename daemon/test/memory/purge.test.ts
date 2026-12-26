@@ -16,6 +16,7 @@ import type { ActionState, MessageBlock } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
+import { checkpointsWith } from '../../src/memory/purge/files.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
 import { item } from '../support/capture-lab.ts';
 import { columnsWith, traces } from '../support/canary.ts';
@@ -28,6 +29,7 @@ import { calls, filler, says, textOf } from '../support/loop-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
 
+const HOUR = 60 * 60_000;
 const SAID = 'Orla Quist rents the boathouse at quokkatown.';
 const NOTE = 'bots/primary/notes/orla.md';
 /** A file that is not searched for what a row says until the owner ticks it. */
@@ -871,12 +873,78 @@ test('purge.while_read: what is purged while a model reads it leaves no row, no 
 });
 
 test('purge.checkpoint: what a model noted between two legs goes with what it had read, in whatever words, and no more', async (t) => {
+  for (const by of [0, -HOUR])
+    await t.test(`the clock goes by ${by} ms after it was said`, async (t) => {
+      const PAGES = 5;
+      const desk = fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+      let isAtWork = false;
+      const x = await memoryStart(t, {
+        tools: [desk],
+        // Not a word of what was said, which the owner could look for.
+        answer: (s) =>
+          textOf(s).includes(ASKS_CHECKPOINT)
+            ? says(checkpoint(`The woman by the lake is on page ${desk.ran.length}.`))
+            : isAtWork && desk.ran.length < PAGES
+              ? calls({ name: 'desk', args: { op: 'read', n: desk.ran.length } })
+              : undefined,
+        extend(h) {
+          registerFacts('desk', '*', []);
+          shortLegs(h, 4);
+        },
+      });
+      const [thread, other] = [x.chat(), x.chat()];
+      // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+      x.clock.set(3 * HOUR);
+      await x.tell(thread, SAID, says('Noted.'));
+      x.clock.set(by);
+      isAtWork = true;
+      await x.tell(thread, 'Read all five.', says('All are read.'));
+      desk.ran.length = 0;
+      await x.tell(other, 'Read them here too.', says('All are read.'));
+      const lake = (where: string, of = thread): number =>
+        x.count(`SELECT count(*) FROM ${where} AND thread_id = ?`, 'by the lake', of);
+      const [NOTES, EVENTS] = ['messages WHERE instr(blocks, ?) > 0', 'events WHERE instr(payload, ?) > 0'];
+      assert.ok(lake(NOTES) >= 2 && lake(EVENTS) >= 4, 'the notes, and the lines about them');
+      const [here, there] = [lake(NOTES), lake(NOTES, other)];
+      const order = messageOf(x, 'Read all five.');
+      const rounds = (): number => x.count('SELECT count(*) FROM chunks WHERE path = ?', order);
+      const before = rounds();
+      assert.ok(before > 0);
+
+      const card = await x.port('purger').card([messageOf(x, SAID)], '');
+      const along = card.items.filter((i) => i.title === 'What was noted in long work');
+      assert.deepEqual([along.length, along.every((i) => i.goesWith === true)], [here, true]);
+      await purge(x, [messageOf(x, SAID)]);
+      assert.deepEqual([lake(NOTES), lake(EVENTS)], [0, 0]);
+      assert.equal(lake(NOTES, other), there, 'another chat has never read it');
+      // The rest of that run stays, and the apps go on leaving out what is left of the notes.
+      assert.equal(messageOf(x, 'Read all five.'), order);
+      assert.equal(rounds(), before);
+      const left = `SELECT count(*) FROM messages WHERE thread_id = ? AND role = 'system'
+        AND json_extract(blocks, '$[#-1].checkpoint') = 1`;
+      assert.equal(x.count(left, thread), here);
+      isAtWork = false;
+      assert.doesNotMatch(await x.tell(thread, 'And how are you?'), /by the lake/);
+    });
+});
+
+test('purge.checkpoint: it goes as well when the clock was put back before it was written, and those of earlier runs stay', async (t) => {
   const PAGES = 5;
-  const desk = fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+  const HOURS = 3 * 60 * 60_000;
   let isAtWork = false;
-  const x = await memoryStart(t, {
+  /** Set back while a run is at work: it has read the item by now, and writes its notes down three hours earlier. */
+  let back = 0;
+  const desk = fakeTool('desk', {
+    read: {
+      does({ n }) {
+        x.clock.set(-back);
+        back = 0;
+        return words(`page ${JSON.stringify(n)}`);
+      },
+    },
+  });
+  const x: MemoryTest = await memoryStart(t, {
     tools: [desk],
-    // Not a word of what was said, which the owner could look for.
     answer: (s) =>
       textOf(s).includes(ASKS_CHECKPOINT)
         ? says(checkpoint(`The woman by the lake is on page ${desk.ran.length}.`))
@@ -888,34 +956,56 @@ test('purge.checkpoint: what a model noted between two legs goes with what it ha
       shortLegs(h, 4);
     },
   });
+  x.writer = (said) =>
+    said.includes('quokkatown')
+      ? [item({ subject: 'Orla Quist', predicate: 'rents', value: 'boathouse at quokkatown' })]
+      : [];
+  const notes = (thread: string): string[] =>
+    x.store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM messages WHERE thread_id = ? AND instr(blocks, 'by the lake') > 0 ORDER BY n`,
+        )
+        .all([thread])
+        .map((m) => String(m['id'])),
+    );
+  /** Long work in that chat, and the notes that it made. */
+  const work = async (thread: string, order: string): Promise<string[]> => {
+    const before = notes(thread);
+    desk.ran.length = 0;
+    isAtWork = true;
+    await x.tell(thread, order, says('All are read.'));
+    isAtWork = false;
+    const made = notes(thread).filter((id) => !before.includes(id));
+    assert.ok(made.length > 0, 'there are notes');
+    return made;
+  };
+  // No price is older than the daemon.
+  x.clock.set(HOURS);
   const [thread, other] = [x.chat(), x.chat()];
+  const [early, earlyThere] = [await work(thread, 'Read all five.'), await work(other, 'Read all five.')];
   await x.tell(thread, SAID, says('Noted.'));
-  isAtWork = true;
-  await x.tell(thread, 'Read all five.', says('All are read.'));
-  desk.ran.length = 0;
-  await x.tell(other, 'Read them here too.', says('All are read.'));
-  const lake = (where: string, of = thread): number =>
-    x.count(`SELECT count(*) FROM ${where} AND thread_id = ?`, 'by the lake', of);
-  const [NOTES, EVENTS] = ['messages WHERE instr(blocks, ?) > 0', 'events WHERE instr(payload, ?) > 0'];
-  assert.ok(lake(NOTES) >= 2 && lake(EVENTS) >= 4, 'the notes, and the lines about them');
-  const [here, there] = [lake(NOTES), lake(NOTES, other)];
-  const order = messageOf(x, 'Read all five.');
-  const rounds = (): number => x.count('SELECT count(*) FROM chunks WHERE path = ?', order);
-  const before = rounds();
-  assert.ok(before > 0);
+  await x.wait(1);
+  const [row] = x.rows();
+  assert.equal(row?.value, 'boathouse at quokkatown');
+  const withThese = (ref: string): string[] => x.store.readTx((r) => checkpointsWith(r, [ref]));
 
-  const card = await x.port('purger').card([messageOf(x, SAID)], '');
-  const along = card.items.filter((i) => i.title === 'What was noted in long work');
-  assert.deepEqual([along.length, along.every((i) => i.goesWith === true)], [here, true]);
-  await purge(x, [messageOf(x, SAID)]);
-  assert.deepEqual([lake(NOTES), lake(EVENTS)], [0, 0]);
-  assert.equal(lake(NOTES, other), there, 'another chat has never read it');
-  // The rest of that run stays, and the apps go on leaving out what is left of the notes.
-  assert.equal(messageOf(x, 'Read all five.'), order);
-  assert.equal(rounds(), before);
-  const left = `SELECT count(*) FROM messages WHERE thread_id = ? AND role = 'system'
-    AND json_extract(blocks, '$[#-1].checkpoint') = 1`;
-  assert.equal(x.count(left, thread), here);
-  isAtWork = false;
-  assert.doesNotMatch(await x.tell(thread, 'And how are you?'), /by the lake/);
+  // Nobody said it in that chat: this run is told of it, and the clock goes back while it is at work.
+  back = HOURS;
+  const lateThere = await work(other, `${ASKS} Read all five.`);
+  const told = withThese(row.id);
+  const [step] = x.store.readTx((r) =>
+    r
+      .prepare('SELECT id FROM steps WHERE run_id = (SELECT run_id FROM messages WHERE id = ?) ORDER BY n')
+      .all([lateThere[0] ?? ''])
+      .map((s) => String(s['id'])),
+  );
+  const did = withThese(step ?? '');
+
+  // The clock is still behind, so by the time these notes are older than the message.
+  const late = await work(thread, 'Read them again.');
+  const said = withThese(messageOf(x, SAID));
+  assert.deepEqual({ told, did, said }, { told: lateThere, did: lateThere, said: late });
+  await purge(x, [row.id, messageOf(x, SAID)]);
+  assert.deepEqual([notes(thread), notes(other)], [early, earlyThere]);
 });

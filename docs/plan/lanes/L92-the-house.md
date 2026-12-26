@@ -111,7 +111,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 - **L92i.** The package `XinuRooms` (`RoomsModel`, `RoomsTile`, `RoomsPartSheet`, `RoomsAdd`); Rooms on the
   iPhone and the Mac with the strip on Home; the drawing of the card `house`; the screens for adding a device;
   every state of `smart-home.html`.
-- **L92j.** The helper's `system.network_mark`, `house.start`, `house.stop`, `house.state` and the child's row
+- **L92j.** The helper's `system.network_mark`, `house.start`, `house.stop` and the child's row
   and profile; Local Network; the mark and its sheet with the signed body `house_network`; listening on the real
   network; the refusal for a second installation; the first pairing in his house.
 - **L92b.** The runner `house` and the trigger `house` on L19; `checkRule`, `sentence`, `replay`, `overlaps`; the
@@ -193,9 +193,9 @@ function overlaps(r: HouseRule, others: Automation[]): Overlap[];
   `house_log` are registered with `Purger` by part and by the house.
 - **Events:** `house.changed`; ids only.
 - **Routes, card, tool, signed bodies, error codes:** as section 13.22 has them.
-- **Helper (L92j):** `system.network_mark`, `house.start`, `house.stop`, `house.state`. The helper starts the
-  child from the sealed manifest with its own responsibility kept, and hands each side one end of a socket pair.
-  In L92a the same four are the methods of `HelperPort`, on a fake.
+- **Helper (L92j):** `system.network_mark`, `house.start`, `house.stop`. The helper starts the child from the sealed
+  manifest with its own responsibility kept, on a connection that it makes to `run/house.sock` of `xinud`.
+  In L92a these are the methods of `HelperPort`, on a fake.
 - **Shared package, both apps (L92i):** `XinuRooms` with `RoomsModel`, `RoomsTile`, `RoomsPartSheet`, `RoomsAdd`.
   From L92b `RuleSentence` and `Presence`; from L92e the intents and the Swift reader of the command grammar.
 - **Modules** (R-101): `house` (L92a), not core; requires `policy`, `cards`, `purge`, `turnHandlers`; provides
@@ -607,7 +607,9 @@ has to say.
 form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
 not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that
 is killed in the middle of a tap says that nobody knows, and asks the maker anew. `house.describe.run` (unit): what a
-description asks for and how an answer is read. `house.migration`: every account is the same after its table was made anew.
+description asks for and how an answer is read. `house.describe.own` (unit): what a bot may write, the text that is signed,
+and that only this text is kept. `daemon.house_own` (whole daemon, with `house.steps.page_orders`): a connector written
+from a page that gives orders is nothing before it is signed, and speaks with its one host. `house.migration`: every account is the same after its table was made anew.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).

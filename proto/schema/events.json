@@ -276,6 +276,17 @@
       "required": ["lease"],
       "properties": { "lease": { "$ref": "entities.json#/$defs/LeaseRecord" } }
     },
+    "FeaturesChanged": {
+      "description": "A part on trial was switched. bot: absent when it holds for all.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "on"],
+      "properties": {
+        "id": { "type": "string" },
+        "on": { "type": "boolean" },
+        "bot": { "$ref": "common.json#/$defs/Slug" }
+      }
+    },
     "UpdateState": {
       "description": "Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.",
       "type": "object",
@@ -373,6 +384,19 @@
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
+      }
+    },
+    "FileJobChanged": {
+      "description": "A job on files of the owner (L50) has another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["jobId", "state"],
+      "properties": {
+        "jobId": { "$ref": "common.json#/$defs/FileJobId" },
+        "state": {
+          "type": "string",
+          "enum": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"]
+        }
       }
     },
     "RecordChanged": {
@@ -541,11 +565,13 @@
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
+    "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },

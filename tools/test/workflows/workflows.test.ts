@@ -386,8 +386,8 @@ test('workflows.table: the jobs that read the history stay whole', () => {
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
   const leaks = '      - run: pnpm check:leaks';
-  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
-  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  for (const run of ['pnpm evals:log-check', 'pnpm check:kept'])
+    assert.deepEqual(rulesOf('ci.yml', flow().replace(leaks, `${leaks}\n      - run: ${run}`)), []);
   const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
   assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
 });
@@ -462,6 +462,8 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
       .split('\n')
       .map((f) => f.split('/')[0] ?? ''),
   );
+  // It comes with the first note, and a release is a request that changes nothing else.
+  here.add('releases');
   assert.deepEqual(
     [...here].filter((f) => !paths.includes(f) && !NOT_ON_A_MAC.includes(f)),
     [],
@@ -482,6 +484,7 @@ test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in
   for (const file of [
     ...['scripts/install-mac.sh', 'cli/src/main.ts', 'recipes/bots/one.json', 'security/corpus/one.yaml'],
     ...['fakes/house/index.ts', 'docs/operations/loss-export-retirement.md'],
+    ...['releases/0.1.0/made-from.json', 'releases/next/one.md'],
   ])
     assert.equal(isChanged(file), true, file);
   for (const file of ['README.md', 'docs/plan/CHANGES.md', 'relay/README.md'])
@@ -974,7 +977,8 @@ test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them
       { name?: string; steps: { id?: string; run?: string; env?: Record<string, string> }[] }
     >;
   };
-  assert.deepEqual(on.push.branches, ['main', 'suite/**']);
+  // A repair gets its tag before main has it, so its own branch is tried whole, under the usual name.
+  assert.deepEqual(on.push.branches, ['main', 'suite/**', 'repair/**']);
   assert.equal(on.pull_request.branches, undefined, 'every pull request is tried as before');
   // Each branch has a line of its own, and a push ends no run of another.
   assert.equal(concurrency['group'], 'mac-${{ github.ref }}');

@@ -380,6 +380,19 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A part on trial was switched. bot: absent when it holds for all.
+public struct FeaturesChanged: Codable, Sendable, Equatable {
+  public var id: String
+  public var on: Bool
+  public var bot: Slug?
+
+  public init(id: String, on: Bool, bot: Slug? = nil) {
+    self.id = id
+    self.on = on
+    self.bot = bot
+  }
+}
+
 /// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
 public struct UpdateState: Codable, Sendable, Equatable {
   public var state: State
@@ -547,6 +560,59 @@ public struct AutomationChanged: Codable, Sendable, Equatable {
     self.approvedVersion = approvedVersion
     self.enabled = enabled
     self.holds = holds
+  }
+}
+
+/// A job on files of the owner (L50) has another state.
+public struct FileJobChanged: Codable, Sendable, Equatable {
+  public var jobId: FileJobId
+  public var state: State
+
+  public init(jobId: FileJobId, state: State) {
+    self.jobId = jobId
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case queued
+    case running
+    case review
+    case stopping
+    case done
+    case declined
+    case failed
+    case cancelled
+    case unknown(String)
+
+    public static let known: [Self] = [.queued, .running, .review, .stopping, .done, .declined, .failed, .cancelled]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "queued": self = .queued
+      case "running": self = .running
+      case "review": self = .review
+      case "stopping": self = .stopping
+      case "done": self = .done
+      case "declined": self = .declined
+      case "failed": self = .failed
+      case "cancelled": self = .cancelled
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .queued: "queued"
+      case .running: "running"
+      case .review: "review"
+      case .stopping: "stopping"
+      case .done: "done"
+      case .declined: "declined"
+      case .failed: "failed"
+      case .cancelled: "cancelled"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -804,11 +870,13 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
+    case filejobChanged(FileJobChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
     case updateState(UpdateState)
+    case featuresChanged(FeaturesChanged)
     case withheld(Withheld)
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
@@ -853,11 +921,13 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
+      case .filejobChanged: "filejob.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
       case .updateState: "update.state"
+      case .featuresChanged: "features.changed"
       case .withheld: "withheld"
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
@@ -923,11 +993,13 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
+    case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
+    case "features.changed": self.payload = .featuresChanged(try values.decode(FeaturesChanged.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
@@ -980,11 +1052,13 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
+    case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
     case .updateState(let value): try values.encode(value, forKey: .payload)
+    case .featuresChanged(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)

@@ -1,7 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { TimeTrigger } from './automation.ts';
-import { parseCron, wallAt } from './cron.ts';
+import { type CronMore, parseCron, wallAt } from './cron.ts';
 import { zoneOf } from './missed.ts';
 import type { When } from './when.ts';
 import { placeOf } from './words.ts';
@@ -50,8 +50,9 @@ const stands = (part: readonly string[], whole: readonly string[]): boolean =>
 
 /** Whether the text and the time are the owner's own (rule 50). What this does not understand is not theirs. */
 export function isOwnWish(messages: readonly OwnMessage[], text: string, when: When, owner: string): boolean {
-  return messages.some((m) => stands(wordsOf(text), wordsOf(m.text)) && saysWhen(m, when, owner));
+  return messages.some((m) => isOwnText(m, text) && saysWhen(m, when, owner));
 }
+export const isOwnText = (m: OwnMessage, text: string): boolean => stands(wordsOf(text), wordsOf(m.text));
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = [
@@ -74,7 +75,8 @@ const NUMBERS: Readonly<Record<string, number>> = {
     ten: 10,
   },
 };
-const OFTEN = /\b(?:every|each|daily|weekly|monthly|weekdays|(?:sun|mon|tues|wednes|thurs|fri|satur)days)\b/;
+const OFTEN =
+  /\b(?:every|each|daily|weekly|monthly|yearly|weekdays|(?:sun|mon|tues|wednes|thurs|fri|satur)days)\b/;
 
 const local = (at: number, zone: string): Temporal.ZonedDateTime =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone);
@@ -164,15 +166,39 @@ function saysDay(said: string, due: Temporal.ZonedDateTime, sent: Temporal.Zoned
   return new RegExp(`\\bthe ${due.day}(?:st|nd|rd|th)\\b`).test(said) && days >= 0 && days <= 31;
 }
 
+const COUNTED = ['', 'first', 'second', 'third', 'fourth', 'fifth'];
+const countWords = (n: number): string => `(?:${COUNTED[n] ?? n}|${n}(?:st|nd|rd|th))`;
+/** "Every other", "every 3 weeks", "the last Friday", "but not on the 22nd": what stands beside the days and the hours. */
+function saysMore(said: string, { nth, step, except }: CronMore): boolean {
+  if (except !== undefined && !/\b(?:except|but|not|without|unless|skip)\b/.test(said)) return false;
+  const has = (words: string): boolean => new RegExp(`\\b${words}\\b`).test(said);
+  if (nth?.every((n) => has(n === -1 ? 'last' : countWords(n))) === false) return false;
+  // "The first Monday" is not every Monday.
+  if (
+    step === undefined &&
+    nth === undefined &&
+    has(`(?:${[...COUNTED.slice(1), 'last'].join('|')}) (?:${DAYS.join('|')}|weekday)`)
+  )
+    return false;
+  if (step === undefined) return !/\b(?:every|each) (?:other|second|third|\d+ )/.test(said);
+  const word = Object.keys(NUMBERS).find((k) => k.length > 2 && NUMBERS[k] === step.n) ?? step.n;
+  return has(`(?:every|each) (?:${step.n}|${word}|${countWords(step.n)}${step.n === 2 ? '|other' : ''})`);
+}
+
 function saysOften(said: string, t: TimeTrigger & { kind: 'cron' }): boolean {
   const [, , day = '*', month = '*', weekday = '*'] = t.expr.trim().split(/\s+/);
   const c = parseCron(t.expr);
-  if (month !== '*' || c.kind !== 'fixed' || !OFTEN.test(said)) return false;
+  if (c.kind !== 'fixed' || !OFTEN.test(said) || !saysMore(said, t)) return false;
   if (!c.hours.every((h) => c.minutes.every((m) => saysClock(said, h, m)))) return false;
+  if (month !== '*') {
+    if (day === '*' || weekday !== '*' || c.days.size + c.atLatest.size !== 1) return false;
+    const [on = 0] = [...c.days, ...c.atLatest];
+    return [...c.months].every((m) => monthDays(said).some(([inMonth, d]) => m === inMonth && d === on));
+  }
   if (day !== '*')
     return (
       weekday === '*' &&
-      /\b(?:every|each) month\b|\bmonthly\b/.test(said) &&
+      /\b(?:every|each)\b.* months?\b|\bmonthly\b/.test(said) &&
       [...c.days, ...c.atLatest].every((d) => new RegExp(`\\b${d}(?:st|nd|rd|th)?\\b`).test(said))
     );
   const named = DAYS.flatMap((d, i) => (new RegExp(`\\b${d}s?\\b`).test(said) ? [i] : []));
@@ -180,7 +206,9 @@ function saysOften(said: string, t: TimeTrigger & { kind: 'cron' }): boolean {
   if (wanted.length === 7)
     return (
       named.length === 0 &&
-      /\bdaily\b|\b(?:every|each) (?:single )?(?:day|morning|evening|night|afternoon)\b/.test(said)
+      (t.step === undefined
+        ? /\bdaily\b|\b(?:every|each) (?:single )?(?:day|morning|evening|night|afternoon)\b/.test(said)
+        : /\b(?:day|morning|evening|night|afternoon)s?\b/.test(said))
     );
   if (wanted.join() === '1,2,3,4,5' && /\b(?:every|each) weekday\b|\bweekdays\b/.test(said)) return true;
   return wanted.join() === named.join();

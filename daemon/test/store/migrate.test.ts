@@ -310,6 +310,60 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   now.reopen();
 });
 
+test('migrate.numbers: what the owner said before has its number in the order in which it was written', (t) => {
+  const shipped = shippedMigrations();
+  const s = tempStore(t, {
+    migrations: shipped.filter((m) => !m.name.endsWith('_numbers_of_what_was_said.sql')),
+  });
+  const thread = s.thread();
+  s.close();
+  const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
+  s.raw((db) => {
+    db.exec('PRAGMA foreign_keys = OFF');
+    const last = Number(db.prepare('SELECT max(seq) AS n FROM events').get()?.['n']);
+    /** What was written down, one event after the other. The clock was put back before the third. */
+    const event = (n: number, at: number, type: string, payload: object): void =>
+      void db
+        .prepare(
+          'INSERT INTO events (seq, thread_id, tseq, type, payload, at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)',
+        )
+        .run(last + n, thread, 100 + n, type, JSON.stringify(payload), at);
+    const answer = (n: number, at: number): void =>
+      void db
+        .prepare(
+          `INSERT INTO approvals (id, action_id, decision, device_id, expires_at, created_at)
+           VALUES (?, ?, 'deny', 'dev', 0, ?)`,
+        )
+        .run(id('apr', n), id('act', n), at);
+    db.prepare(
+      `INSERT INTO messages (id, thread_id, role, blocks, source, origin, created_at)
+       VALUES (?, ?, 'owner', '[]', 'owner', 'owner', 9000)`,
+    ).run(id('msg', 1), thread);
+    answer(9, 8000);
+    event(1, 8000, 'action.state', { actionId: id('act', 9), state: 'refused' });
+    event(2, 9000, 'message.created', { message: { id: id('msg', 1), role: 'owner' } });
+    answer(1, 5000);
+    event(3, 5000, 'action.state', { actionId: id('act', 1), state: 'refused' });
+    // Of this one no event is known, so it stands behind the one before it.
+    answer(2, 5001);
+    db.exec(
+      `INSERT INTO kept_back (space, bot, thread_id, created_at) VALUES ('work', 'research', '', 9000)`,
+    );
+  });
+  const now = tempStore(t, { dir: s.dir });
+  now.raw((db) => {
+    const seq = (sql: string): number[] =>
+      db
+        .prepare(sql)
+        .all()
+        .map((r) => Number(r['seq']));
+    const [first = 0, second = 0, third = 0] = seq('SELECT seq FROM approvals ORDER BY rowid');
+    const [kept = 0] = seq('SELECT seq FROM kept_back');
+    assert.ok(first < kept, 'the yes before the word');
+    assert.ok(second > first && third >= second, `${first}, ${second}, ${third}`);
+  });
+});
+
 test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
   const s = tempStore(t);
   s.close();

@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { FeaturesAnswer, JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { until } from '../support/scripted-client.ts';
 import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
@@ -281,6 +281,34 @@ test('R-542: a phone that is half through pairing again loses nothing by a rescu
   await phone.raw('GET', '/devices');
   await mac.down();
   assert.deepEqual(kept(), ['']);
+});
+
+test('R-567: after a start in rescue what is on trial is off, the owner reads it once, and turns it on again', async (t) => {
+  const mac = await paired(t);
+  const isOn = async (): Promise<boolean[]> => {
+    const { features } = (await mac.phone.call('GET', '/features')) as unknown as FeaturesAnswer;
+    return features.map((f) => f.on);
+  };
+  await mac.up();
+  const before = await isOn();
+  assert.ok(before.length > 0 && before.every(Boolean));
+  await mac.down();
+  await mac.inRescue();
+  await mac.down();
+  await mac.up();
+  assert.deepEqual(
+    await isOn(),
+    before.map(() => false),
+  );
+  assert.match(
+    await mac.told('trial_parts_off'),
+    /what is still on trial is off now: Lists that bots keep\./,
+  );
+  await mac.phone.change('POST', '/features/trackers', { on: true });
+  await mac.down();
+  await mac.up();
+  assert.ok((await isOn()).every(Boolean), 'one rescue switches it off once');
+  await mac.down();
 });
 
 test('R-542: the next good start leaves nothing of it behind', async (t) => {

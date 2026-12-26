@@ -116,6 +116,7 @@ const filler = (length: number, set = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTU
     createHash('shake256', { outputLength: length }).update(`filler ${drawn++}`).digest(),
     (b) => set[b % set.length],
   ).join('');
+const HEX = '0123456789abcdef';
 const j = (...parts: string[]): string => parts.join('');
 
 /** The forms in which the keys of this project's services turn up, each with a near miss. */
@@ -153,6 +154,11 @@ const FORMS: { rule: string; hit: () => string; miss: string }[] = [
     hit: () => j('postgres://app:', filler(14), '@db.example.com/x'),
     miss: 'postgres://user:password@db.example.com/x and http://127.0.0.1:80/a@b',
   },
+  ...['', '0123456789abcdef_', 'local_'].map((middle) => ({
+    rule: 'sourcegraph-access-token',
+    hit: () => j('sg', 'p_', middle, filler(40, HEX)),
+    miss: `sgp_ and ${'0123456789'.repeat(4)}`,
+  })),
 ];
 
 test('secrets.own_rules: the keys of the services in the plan, five values each, and a near miss', () => {
@@ -171,6 +177,24 @@ test('secrets.own_rules: the keys of the services in the plan, five values each,
     scanPieces(FORMS.map(({ miss }, i) => ({ content: `see ${miss} here\n`, ...at(`${i}`) }))),
     [],
   );
+});
+
+/** What the scanner looks for before it reads a file at all, where it is so short that random letters have it too. */
+const SHORT_BEGINNINGS = `
+  4b1d _mmk _pub a3- a3t abia absk acca adobe aiza akcp akia asana asia auth cmvmd creds curl dapi dnkey eaaa eaac eaam
+  etsy ext_ ezak eztk fm1 fm2_ fo1_ gho_ ghp_ ghr_ ghs_ ghu_ glc_ gldt- glft- glrt- glsa_ hf_ hvb. hvs. ico- intra jfrog
+  jira live_ ltai npm_ nrak nrii- nrjs- ntn_ okta ops_ p8e- pat. plaid pmak- pnu_ pplx- pul- q~ rdme_ s. sat. sc_ sg. sgp_
+  sk snyk sonar sourcegraph sumo test_ tfp_ v1.0- xapp xoxa xoxb xoxe- xoxo xoxp- xoxr xoxs xray zxlk`;
+
+test('secrets.alone: hex, digits and letters are no key because the beginning of one stands elsewhere in the file', () => {
+  const lengths = [16, 20, 24, 32, 36, 40, 43, 48, 64, 128];
+  const values = [HEX, '0123456789', undefined].flatMap((set) => lengths.map((n) => filler(n, set)));
+  // A kept installation is one large file, with everything in it.
+  const content = `${SHORT_BEGINNINGS.replaceAll(/\s+/g, '\n')}\n\n${values.join('\n')}\n`;
+  assert.deepEqual(scanPieces([{ content, at: { file: 'xinu.db' } }]), []);
+  // The older form has no beginning of its own, so it needs its name.
+  const older = j('SOURCEGRAPH_', 'TOKEN=', filler(40, HEX), '\n');
+  assert.equal(scanPieces([{ content: older, at: { file: 'env' } }]).length, 1);
 });
 
 test('secrets.swift_key_types: the name of a CryptoKit key type is no key, a value beside it is', () => {

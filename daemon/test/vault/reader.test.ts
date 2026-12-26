@@ -129,6 +129,59 @@ test('hold: while a message may still be read, all that could be a value waits; 
   }
 });
 
+test('hold: the site where somebody signs in is told, and nothing that stands behind or in it', () => {
+  for (const how of ['late', 'unread'] as const) {
+    const back = (text: string): string[] =>
+      held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));
+    for (const plain of [
+      'Sign in to https://shop.example.com please.',
+      'please log in to shop.example.com',
+      'sign in to https://shop.example.com:8443/, please',
+      'sign in to https://shop.example.com and check my orders',
+      'sign in to https://shop.example.com, then please check my orders',
+      'sign in to https://shop.example.com and check my account balance',
+      'Log in to shop.example.com and could you download the last invoice?',
+      'sign in to https://shop.example.com and use my password',
+      'did you sign in to https://shop.example.com with my login?',
+    ])
+      assert.deepEqual(back(plain), [], `${how}: ${plain}`);
+    for (const word of ['peppermint', 'robin peppermint', 'with peppermint']) {
+      // Without what code finds by itself, as a word that it does not know.
+      const text = `sign in to https://shop.example.com ${word}`;
+      const said = held(text, [], how)
+        .map((p) => text.slice(p.start, p.end))
+        .join();
+      assert.ok(said.includes('peppermint') && !said.includes('shop'), `${how}: ${word}: ${said}`);
+    }
+    // What looks like an order and gives something: a plain word, that code knows of no other way.
+    for (const behind of [
+      ...['and use the password dinosaur', 'and use dinosaur', 'and enter dinosaur', 'and type dinosaur'],
+      ...['then dinosaur', ', then use dinosaur', 'and then dinosaur', 'then enter the password dinosaur'],
+      ...[
+        'and please dinosaur',
+        'and log in as robin dinosaur',
+        'and put dinosaur in',
+        'with horse dinosaur',
+      ],
+      ...[
+        'and check my orders with the password dinosaur',
+        'and use my work account and the password dinosaur',
+      ],
+      ...['and use robin@example.com and dinosaur', 'and can you use dinosaur', 'und nimm dinosaur'],
+      ...['and use the password dinosaur and check my orders', 'and use the password secret dinosaur'],
+      ...['with dinosaur?', 'and use Kelpie77 and dinosaur', 'please dinosaur'],
+    ]) {
+      const text = `sign in to https://shop.example.com ${behind}`.replace(' ,', ',');
+      for (const taken of [[], recognise(text)]) {
+        const said = [...held(text, taken, how), ...taken].map((p) => text.slice(p.start, p.end)).join();
+        assert.ok(said.includes('dinosaur') && !said.includes('shop'), `${how}: ${behind}: ${said}`);
+      }
+    }
+    for (const part of ['?key=peppermint', '/peppermint'])
+      assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
+  }
+});
+
 test('hold: the words behind the name of a secret, and not behind the first "is" of the sentence (LC-12, LC-19)', () => {
   const back = (text: string, how: 'late' | 'unread'): string[] =>
     held(text, recognise(text), how).map((p) => text.slice(p.start, p.end));

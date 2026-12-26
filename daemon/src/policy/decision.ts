@@ -1,7 +1,7 @@
 import type { ApprovalBody, ApprovalDecision, GrantBody, SignedAuthority } from '@xinu/proto';
 import { actionDigest, canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { actionContent } from '../engine/freeze.ts';
-import { epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
+import { HEAD, epochOf, findRun, isActive, readAction } from '../engine/rows.ts';
 import type { Action, ActionStates } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -52,8 +52,8 @@ export class Decisions implements DecisionPort {
 
     const id = this.#o.newId('apr');
     t.prepare(
-      `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO approvals (id, action_id, decision, device_id, body, key_id, signature, expires_at, created_at, seq)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${HEAD})`,
     ).run([
       ...[id, a.id, body.decision, d.deviceId, d.authority.body, d.authority.keyId, d.authority.signature],
       ...[body.expiresAt, now],
@@ -79,8 +79,8 @@ export class Decisions implements DecisionPort {
     const a = waiting(t, d.actionId);
     const id = this.#o.newId('apr');
     t.prepare(
-      `INSERT INTO approvals (id, action_id, decision, device_id, expires_at, created_at)
-       VALUES (?, ?, 'deny', ?, ?, ?)`,
+      `INSERT INTO approvals (id, action_id, decision, device_id, expires_at, created_at, seq)
+       VALUES (?, ?, 'deny', ?, ?, ?, ${HEAD})`,
     ).run([id, a.id, d.deviceId, a.expiresAt, now]);
     this.#o.states().refuse(t, a.id, 'denied', null);
     this.#settle(t, a, 'deny', d.deviceId, { approvalId: id });

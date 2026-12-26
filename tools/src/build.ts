@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join, relative } from 'node:path';
 import { build } from 'esbuild';
@@ -15,6 +15,7 @@ interface Program {
 export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/tools/packages/npm-install.ts', out: 'npm-install.mjs' },
   { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
@@ -33,6 +34,7 @@ export const FILES = [
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
+  ['daemon/src/skills/learn', 'challenge-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],
@@ -43,6 +45,9 @@ export const FILES = [
   ['.', 'recipes/trackers'],
   ['.', 'recipes/voices'],
 ] as const;
+
+/** What each release told the owner. The page of the updates shows it, also of one that they have skipped. */
+const notes = (): string[] => globSync('releases/*/notes.json', { cwd: ROOT }).sort();
 
 /** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
 const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
@@ -123,6 +128,7 @@ export async function buildBundles(o: {
   // The daemon reads these as files, beside the bundle.
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
+    ...notes().map((name) => ({ from: join(ROOT, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
     { from: playwright, name: `node_modules/${PLAYWRIGHT}` },
     { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
@@ -132,6 +138,7 @@ export async function buildBundles(o: {
     })),
     ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
   ];
+  rmSync(join(o.outDir, 'releases'), { recursive: true, force: true });
   for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });

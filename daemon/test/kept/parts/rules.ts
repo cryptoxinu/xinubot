@@ -69,4 +69,21 @@ export const rules: Part = {
     const idle = (items as { key: string; counts: boolean }[]).filter((i) => !i.counts).map((i) => i.key);
     assert.deepEqual(idle, [], 'a signature does not count any more');
   },
+  /** What the owner has forbidden stays forbidden, and what they had allowed ends until they sign it again (R-542, 8). */
+  async returns(w) {
+    const { d, sent } = w;
+    const before = sent.length;
+    const news = (): string[] => sent.slice(before);
+    for (const said of [SAYS.never, SAYS.excepted]) await w.ask(await w.thread(), said);
+    assert.deepEqual(news(), [], 'a "Never" was done');
+    for (const said of [SAYS.ask, SAYS.granted]) {
+      const asked = await w.thread();
+      await w.ask(asked, said, 'needs_owner');
+      await w.decide(asked, 'once');
+    }
+    assert.deepEqual(news(), ['ask me: news', 'granted: milk'], 'what the owner says yes to is not done');
+    const { items } = await d.phone.call('GET', '/policy');
+    const idle = (items as { key: string; counts: boolean }[]).filter((i) => !i.counts).map((i) => i.key);
+    assert.ok(idle.includes('primary/*/post.note'), 'nobody says that an exception has ended');
+  },
 };

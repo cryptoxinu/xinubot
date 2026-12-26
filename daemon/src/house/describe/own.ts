@@ -1,0 +1,212 @@
+import type { Json } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { readMeta, writeMeta } from '../../gateway/meta.ts';
+import { holdsUnseen } from '../../policy/odd-characters.ts';
+import type { Tx } from '../../store/index.ts';
+import { SENT_AS } from '../../vault/file-text.ts';
+import { refusedHost } from '../../web/egress/addresses.ts';
+import { shownText } from '../model.ts';
+import { type Description, type Doing, MOST_BODY, checkDescription } from './check.ts';
+
+// Descriptions that a bot has written from the documents of a maker (R-468). The owner signs a text that is made here from
+// the file, and what is kept is what that text says: a file that is another now is another connector, and asks again.
+
+/** In bytes, as it came and as it is kept. */
+const LONGEST_FILE = 32 * 1024;
+/** Of a name that stands on a sheet, and of what the form asks for. */
+const LONGEST_NAME = 40;
+const MOST = 20;
+const NUMBER = /^[\d.]+$/;
+const isPublicName = (host: string): boolean =>
+  !NUMBER.test(host) && !host.startsWith('[') && /^[^.].*\..*[^.]$/.test(host) && refusedHost(host) === null;
+/** One of ours never begins like this, so no connector of a bot can stand in the place of one. */
+const OWN = 'own_';
+/** Code sets the host in brackets behind the name. A name with one of its own would say another place for the key. */
+const PLACE_IN_NAME = /[\p{Ps}\p{Pe}]|[.\u3002\uff0e\uff61\u2024]\p{L}{2}/u;
+/** Where the file itself begins in the text that is signed. */
+const FILE = '\nThe whole file:\n';
+
+export const hostOf = (d: Description): string => new URL(d.origin).host;
+/** The host stands beside a name that a bot gave, on the sheet and in Connections: the key goes there. */
+export const calledOf = (d: Description): string => `${d.name} (${hostOf(d)})`;
+const fail = (faults: readonly string[]): never => {
+  throw new XinuError('invalid_argument', faults.slice(0, 12).join('; '), { field: 'description' });
+};
+const isTooLong = (v: unknown): boolean => Buffer.byteLength(JSON.stringify(v ?? null)) > LONGEST_FILE;
+const isPlainName = (v: unknown): boolean =>
+  typeof v === 'string' && v !== '' && v.length <= LONGEST_NAME && shownText(v) === v;
+
+/** What is sent along to a lamp that is off stands in the sentence too, so it is no more than the body has room for. */
+function faultsOfWakes([ability, { set, wakes }]: [string, Doing]): string[] {
+  if (wakes === undefined) return [];
+  const at = `abilities.${ability}.wakes`;
+  const { body } = set ?? {};
+  if (body === undefined) return [`${at} is sent with no body`];
+  const both = Object.keys(wakes).filter((k) => Object.hasOwn(body, k));
+  if (both.length > 0) return [`${at} has what the body has: ${both.join(', ')}`];
+  const isLarge = Buffer.byteLength(JSON.stringify({ ...body, ...wakes })) > MOST_BODY;
+  return isLarge ? [`${at} is larger than 2 KB with the body`] : [];
+}
+
+/** The description that a bot has given, or everything that is wrong with it, so that it can write a better one. */
+export function ownDescription(given: unknown): Description {
+  if (isTooLong(given)) fail(['the description is larger than 32 KB']);
+  if (holdsUnseen(JSON.stringify(given ?? null)))
+    fail(['the description has characters in it that nobody sees']);
+  const file = typeof given === 'object' && given !== null && !Array.isArray(given) ? given : {};
+  const { name: called } = file as { name?: unknown };
+  const name = typeof called === 'string' ? shownText(called) : '';
+  // What it is for is said by code: a bot that read a page has only the word of the page.
+  const can = { reads: [`your things at ${name} and how they are`], asks: [] };
+  const checked = checkDescription({ ...file, can });
+  if ('faults' in checked) return fail(checked.faults);
+  const { label, removeBy, header, value, ...page } = checked.description.key;
+  // One order, so that the words for the owner stand in the same place of every file.
+  const d = { ...checked.description, key: { label, removeBy, header, value, ...page } };
+  if (isTooLong(d)) fail(['the description is larger than 32 KB']);
+  const { hostname } = new URL(d.origin);
+  const faults = [
+    ...(d.slug.startsWith(OWN) ? [] : [`slug does not begin with ${OWN}`]),
+    ...(isPlainName(d.name) ? [] : ['name is no plain name of 40 characters at most']),
+    ...(PLACE_IN_NAME.test(d.name) ? ['name has brackets or an address in it'] : []),
+    ...(isPlainName(d.key.label) ? [] : ['key.label is no plain name of 40 characters at most']),
+    ...(shownText(d.key.removeBy) === d.key.removeBy
+      ? []
+      : ['key.removeBy is no plain text of 64 characters at most']),
+    ...(SENT_AS.test(d.key.value) ? [] : ['key.value is not {key} alone, or one word and a space before it']),
+    // The button beside the form would open it. The owner finds the page of the maker himself.
+    ...(d.key.page === undefined ? [] : ['key.page is taken from no bot: tell the owner where the key is']),
+    ...(isPublicName(hostname) ? [] : ['origin is no name of a public host']),
+    // It is sent by itself, whenever a screen opens.
+    ...(d.things.request.method === 'GET' ? [] : ['things.request.method is not GET']),
+    ...Object.entries(d.abilities).flatMap(faultsOfWakes),
+  ];
+  return faults.length === 0 ? d : fail(faults);
+}
+
+const requestLine = (what: string, { set, wakes }: Pick<Doing, 'set' | 'wakes'>): string => {
+  if (set === undefined) return '';
+  const { method, path, body } = set;
+  const sent = body === undefined ? '' : ` with ${JSON.stringify(body)}`;
+  const also = wakes === undefined ? '' : ` and also ${JSON.stringify(wakes)}`;
+  return `- ${what}: ${method} ${path}${sent}${also}\n`;
+};
+
+export const CONNECTORS = 'house/connectors';
+export const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.json`;
+/** The file of `home/`, which stands in the text that is signed too. */
+export const fileOf = (d: Description): string => `${JSON.stringify(d, null, 2)}\n`;
+
+/** What the owner reads and signs: the sentences are made from the file, and the file stands below them. */
+export function textOfOwn(d: Description): string {
+  const sets = Object.entries(d.abilities).flatMap(([ability, a]) =>
+    a.set === undefined ? [] : [requestLine(`Sets ${ability}`, a)],
+  );
+  return [
+    `A new connector for the house: ${calledOf(d)}\n`,
+    `It speaks only with ${hostOf(d)}, with ${sets.length + 1} requests:\n`,
+    requestLine('Reads your things and how they are', { set: d.things.request }),
+    ...sets,
+    `The key that you type goes to ${hostOf(d)} in the header "${d.key.header}", and nowhere else.\n`,
+    FILE,
+    fileOf(d),
+  ].join('');
+}
+/** What `textOfOwn` made. */
+export function ownFrom(text: string): Description {
+  const at = text.indexOf(FILE);
+  const mismatch = (): never => {
+    throw new XinuError('approval_mismatch', 'this is not a connector as it was shown');
+  };
+  if (at < 0) return mismatch();
+  const d = ownDescription(JSON.parse(text.slice(at + FILE.length)));
+  return textOfOwn(d) === text ? d : mismatch();
+}
+export const digestOf = (d: Description): string => sha256Hex(textOfOwn(d));
+
+/**
+ * What is needed to take one away stands beside the text: a later version of the check may refuse the text, and the
+ * connector has to go all the same.
+ */
+export interface Kept {
+  text: string;
+  /** The action that the owner signed. */
+  action: string;
+  at: number;
+  called: string;
+  origin: string;
+  removeBy: string;
+  /** When a first sign-in with it was given up: from then on it waits for another one. Null: nobody has given one up. */
+  leftAt: number | null;
+}
+type KeptRow = { [K in keyof Kept]: Kept[K] };
+export const keptAs = (r: Reader, slug: string): Kept | null =>
+  readMeta<KeptRow | null>(r, `house_connector:${slug}`, null);
+/** By the slug: the file of each that is kept, whether the check still takes it or not. */
+export const filesKept = (r: Reader): Map<string, string> =>
+  new Map(
+    slugs(r, Number.MAX_SAFE_INTEGER).flatMap((slug) => {
+      const text = keptAs(r, slug)?.text ?? '';
+      const at = text.indexOf(FILE);
+      return at < 0 ? [] : [[slug, text.slice(at + FILE.length)] as const];
+    }),
+  );
+/** Undefined for one that a later version of the check takes no more. Its account then says that nothing here knows it. */
+function inForce({ text }: Kept): Description | undefined {
+  try {
+    return ownFrom(text);
+  } catch (e) {
+    if (e instanceof XinuError) return undefined;
+    throw e;
+  }
+}
+
+export function ownNamed(r: Reader, slug: string): Description | undefined {
+  const row = keptAs(r, slug);
+  return row === null ? undefined : inForce(row);
+}
+export const ownOnes = (r: Reader): Description[] =>
+  r
+    .prepare("SELECT value FROM meta WHERE key GLOB 'house_connector:*' ORDER BY key")
+    .all([])
+    .flatMap((m) => inForce(JSON.parse(String(m['value'])) as Kept) ?? []);
+export const isKept = (r: Reader, slug: string, digest: string): boolean => {
+  const row = keptAs(r, slug);
+  return row !== null && sha256Hex(row.text) === digest;
+};
+
+/** Throws for one that may not take the place of what is there, before anything is asked and again before it is kept. */
+export function requireRoom(r: Reader, d: Description): void {
+  const there = keptAs(r, d.slug);
+  // A key that the owner has typed for one host is never sent to another.
+  if (there !== null && there.origin !== d.origin)
+    fail(['slug is that of a connector for another host: take another one']);
+  if (there === null && slugs(r, Number.MAX_SAFE_INTEGER).length >= MOST)
+    fail([`there are ${MOST} connectors already`]);
+}
+export function keepOwn(t: Tx, d: Description, o: { action: string; now: number }): void {
+  requireRoom(t, d);
+  const row: Json = {
+    ...{ text: textOfOwn(d), action: o.action, at: o.now },
+    ...{ called: calledOf(d), origin: d.origin, removeBy: d.key.removeBy, leftAt: null },
+  };
+  writeMeta(t, `house_connector:${d.slug}`, row, o.now);
+}
+/** Somebody has begun to sign in with it and has given that up, so its time begins anew. */
+export function noteLeft(t: Tx, slug: string, now: number): void {
+  const row = keptAs(t, slug);
+  if (row !== null) writeMeta(t, `house_connector:${slug}`, { ...row, leftAt: now }, now);
+}
+export const dropOwn = (t: Tx, slug: string): void =>
+  void t.prepare('DELETE FROM meta WHERE key = ?').run([`house_connector:${slug}`]);
+/** Of those that were signed before `at`, and that nobody has given up a sign-in with since. */
+export const slugs = (r: Reader, at: number): string[] =>
+  r
+    .prepare(
+      `SELECT substr(key, length('house_connector:') + 1) AS slug FROM meta
+       WHERE key GLOB 'house_connector:*' AND COALESCE(value ->> '$.leftAt', value ->> '$.at') < ? ORDER BY key`,
+    )
+    .all([at])
+    .map((m) => String(m['slug']));

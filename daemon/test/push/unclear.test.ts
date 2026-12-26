@@ -132,3 +132,44 @@ test('PushUnclear: one that broke off, or was going out at a kill, counts as sen
     { state: 'sent', reason: 'unclear' },
   ]);
 });
+
+test('PushUnclear: a reminder of which nobody knows whether it arrived goes out once more, as the same notice', async (t) => {
+  const x = await pushLab(t);
+  const remind = (slug: string): string =>
+    putCard(x.g, x.g.thread(), {
+      kind: 'reminder',
+      body: {
+        ...{ bot: 'atlas', slug, firingId: `rem:atlas/${slug}:t:1`, text: 'Water the plants' },
+        dueAt: x.g.clock.now(),
+      },
+    });
+  const now = (card: string): unknown[] =>
+    x.g.rows('SELECT state, reason FROM pushes WHERE subject = ?', `card:${card}`);
+  x.apple.next.push('drop', 'drop');
+  const card = remind('r-water');
+  await until(() => now(card).some((r) => (r as { reason: unknown }).reason === 'unclear'));
+  assert.deepEqual(now(card), [{ state: 'waiting', reason: 'unclear' }]);
+  await x.g.clock.advance(5000);
+  const said = await x.told(2);
+  assert.deepEqual(
+    said.map((s) => s.once),
+    [true, true],
+    'no sound where it stands',
+  );
+  assert.equal(new Set(x.apple.alerts.map((p) => p.headers['apns-collapse-id'])).size, 1);
+  await x.g.clock.advance(10 * MINUTE);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 2, 'and not a third time');
+  assert.deepEqual(now(card), [{ state: 'sent', reason: 'unclear' }]);
+
+  // The daemon ended while one was on its way.
+  const other = remind('r-cat');
+  await x.told(3);
+  x.g.host.store.tx((t2) =>
+    t2.prepare("UPDATE pushes SET state = 'sending' WHERE subject = ?").run([`card:${other}`]),
+  );
+  await x.g.restart();
+  await x.g.host.need('push');
+  await x.told(4);
+  assert.deepEqual(now(other), [{ state: 'sent', reason: null }]);
+});

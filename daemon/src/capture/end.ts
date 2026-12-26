@@ -1,0 +1,161 @@
+import { noticeThread } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
+import type { Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import { askedOf, askedOn, atRest, bringBack, putAway } from '../trackers/at-rest.ts';
+import { collectionsIn } from '../trackers/rows.ts';
+import type { Collection } from '../trackers/types.ts';
+import { aboutOf, remember } from './behind.ts';
+import { dayWords, isLog, isShipped, labelsOf, nameOf } from './entry.ts';
+import {
+  type Entry,
+  type Figure,
+  dayNumber,
+  entriesOf,
+  figureOf,
+  figureWords,
+  measuredBy,
+} from './series.ts';
+
+export const KEEP = 'Keep';
+export const CLOSE = 'Close';
+const DAY_MS = 24 * 60 * 60_000;
+/** Without an answer for so long, it is put away. */
+const WAITS_MS = 14 * DAY_MS;
+/** So many days of silence say nothing yet. */
+const LEAST_SILENCE = 14;
+const TIMES_USUAL = 3;
+
+/** Why a tracker is asked about, and how long it has been over. */
+interface Over {
+  prompt: string;
+  /** The end that the owner has named comes before one that is only silence. */
+  isNamed: boolean;
+  days: number;
+}
+
+/** A tracker ends itself (rule 59): one row asks, and with no answer it is put away. Its rows stay. */
+export class TrackerEnds {
+  readonly #clock: Pick<Clock, 'now'>;
+  constructor(clock: Pick<Clock, 'now'>) {
+    this.#clock = clock;
+  }
+
+  /** Once a day. At most one is asked about, so that no morning is full of these. */
+  look(t: Tx): void {
+    const now = this.#clock.now();
+    const found: { c: Collection; over: Over }[] = [];
+    for (const c of collectionsIn(t)) {
+      if (isShipped(c.slug) || atRest(t, c.space).has(c.slug)) continue;
+      const { at, card } = askedOf(t, c);
+      if (card !== null) {
+        const isOpen = t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([card]);
+        if (isOpen === undefined) bringBack(t, c, now);
+        else if (now - (at ?? now) >= WAITS_MS) putAway(t, c, now);
+        continue;
+      }
+      const over = overOf(t, c, at, now);
+      if (over !== null) found.push({ c, over });
+    }
+    found.sort((a, b) => Number(b.over.isNamed) - Number(a.over.isNamed) || b.over.days - a.over.days);
+    for (const { c, over } of found) if (this.#ask(t, c, over.prompt, now)) return;
+  }
+
+  #ask(t: Tx, c: Collection, prompt: string, now: number): boolean {
+    const threadId = threadOf(t, c) ?? noticeThread(t, [c.space]);
+    if (threadId === null) return false;
+    const cardId = t.putCard({
+      ...{ kind: 'question', threadId, createdBy: 'engine', labels: labelsOf(c) },
+      body: { prompt, options: [KEEP, CLOSE], allowFreeText: false },
+    });
+    askedOn(t, c, cardId, now);
+    remember(t, { cardId, about: aboutOf(c), now });
+    return true;
+  }
+}
+
+/** The talk in which its last entry was told. */
+function threadOf(r: Reader, c: Collection): string | null {
+  const row = r
+    .prepare(
+      `SELECT k.thread_id FROM records x JOIN record_history h ON h.record_id = x.id
+         JOIN cards k ON k.id = h.change_id JOIN threads d ON d.id = k.thread_id
+       WHERE x.space = ? AND x.collection = ? AND d.archived_at IS NULL ORDER BY h.id DESC LIMIT 1`,
+    )
+    .get([c.space, c.slug]);
+  return row === undefined ? null : String(row['thread_id']);
+}
+
+/** `asked`: when the owner was last asked, or said that it goes on. No reason is given twice. */
+export function overOf(r: Reader, c: Collection, asked: number | null, now: number): Over | null {
+  const zone = ownerZone(r);
+  const numberAt = (at: number): number => dayNumber(dayOf(at, zone).name);
+  const today = numberAt(now);
+  const entries = entriesOf(r, c);
+  if (entries.length === 0) return null;
+  const { ends } = c.schema;
+  const name = nameOf(c.slug);
+  if (ends !== undefined && 'on' in ends) {
+    const on = dayNumber(ends.on);
+    // Until the day that they have named, silence says nothing.
+    if (today <= on) return null;
+    if (asked === null || numberAt(asked) <= on) {
+      const day = dayWords(ends.on, dayOf(now, zone).name);
+      return {
+        prompt: `${name} was to end ${/^\d/.test(day) ? 'on ' : ''}${day}. Still tracking it?`,
+        isNamed: true,
+        days: today - on,
+      };
+    }
+  }
+  if (ends !== undefined && 'goal' in ends) {
+    const reached = reachedAt(c, entries, ends.goal);
+    if (reached !== null && (asked === null || asked < reached.at))
+      return {
+        ...{ prompt: `${name} has reached ${reached.words}. Still tracking it?`, isNamed: true },
+        days: today - numberAt(reached.at),
+      };
+  }
+  if (!isLog(c.schema) && !(ends !== undefined && 'silence' in ends)) return null;
+  const last = Math.max(...entries.map((e) => Math.max(e.day <= today ? e.day : 0, numberAt(e.at))));
+  const usual = Math.max(LEAST_SILENCE, TIMES_USUAL * usualGap(entries));
+  const since = asked === null ? last : Math.max(last, numberAt(asked));
+  // Whoever has kept it through a silence is not asked again before one that is as long.
+  const silence = today - since;
+  return silence >= Math.max(usual, since - last)
+    ? { prompt: `Still tracking ${name}?`, isNamed: false, days: silence }
+    : null;
+}
+
+/** The days between two entries, in the middle of all of them. */
+function usualGap(entries: readonly Entry[]): number {
+  const days = [...new Set(entries.map((e) => e.day))].sort((a, b) => a - b);
+  const gaps = days.slice(1).map((d, i) => d - (days[i] ?? d));
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] ?? 0;
+}
+
+type Goal = { field: string; op: 'gte' | 'lte'; value: unknown };
+/** The entry with which a goal was reached: by all of them together when they add up, else by one alone. */
+function reachedAt(
+  c: Collection,
+  entries: readonly Entry[],
+  goal: Goal,
+): { at: number; words: string } | null {
+  const by = measuredBy(c, goal.field);
+  if (by === null) return null;
+  const wanted = figureOf({ data: { [goal.field]: goal.value as never } }, by);
+  if (wanted === null) return null;
+  const isSum = by.adds && goal.op === 'gte';
+  let sum = 0;
+  for (const e of entries) {
+    const figure: Figure | null = figureOf(e, by);
+    if (figure === null || figure.currency !== wanted.currency) continue;
+    sum += figure.n;
+    const n = isSum ? sum : figure.n;
+    if (goal.op === 'gte' ? n >= wanted.n : n <= wanted.n)
+      return { at: e.at, words: figureWords(wanted, by) };
+  }
+  return null;
+}

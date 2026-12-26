@@ -2,6 +2,7 @@ import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
 import { validateView } from '@xinu/proto/validators';
 import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
 import { forgetFiles } from '../documents/purge.ts';
+import { inWords } from '../file-jobs/rows.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
 import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
@@ -91,6 +92,7 @@ export class Rows {
     rewriteDrafts(this.#t, this.#list, this.#reach, (action) => this.#w.waits.actions.has(action));
     this.#edits();
     this.#files();
+    this.#jobs();
     this.#found();
     return { seqs, reworded: [...this.#reworded] };
   }
@@ -219,7 +221,7 @@ export class Rows {
             : { report: { ...report, text: swapped(report.text, at(Infinity)) } }),
         },
       };
-      if (!isSame(next, task)) writeTask(this.#t, next);
+      if (!isSame(next, task)) writeTask(this.#t, next, task.threadId ?? null);
     }
   }
 
@@ -258,17 +260,20 @@ export class Rows {
   /** The lines of each change of a document, which Undo says once more. The files themselves are the owner's. */
   #edits(): void {
     for (const e of this.#rows(
-      `SELECT id, thread_id, path, diff, state, created_at FROM doc_edits WHERE thread_id ${inThreads}`,
+      `SELECT id, thread_id, path, diff, online, state, created_at FROM doc_edits WHERE thread_id ${inThreads}`,
     )) {
       const swaps = this.#reach.at(String(e['thread_id']), Number(e['created_at']));
       const [path, lines] = [String(e['path']), parsed(e['diff'])];
       const diff = swapped(lines, swaps, { whole: 'all' });
       // Until it is known whether the file was written, only its path can tell.
       const at = e['state'] === 'staged' ? path : swapped(path, swaps);
-      if (at !== path || !isSame(diff, lines))
+      // What a cell of a sheet online held. Undo then leaves that cell, as it holds something else.
+      const cells = e['online'] === null ? null : parsed(e['online']);
+      const online = cells === null ? null : swapped(cells, swaps, { whole: 'all' });
+      if (at !== path || !isSame(diff, lines) || !isSame(online, cells))
         this.#t
-          .prepare('UPDATE doc_edits SET path = ?, diff = ? WHERE id = ?')
-          .run([at, JSON.stringify(diff), String(e['id'])]);
+          .prepare('UPDATE doc_edits SET path = ?, diff = ?, online = ? WHERE id = ?')
+          .run([at, JSON.stringify(diff), online === null ? null : JSON.stringify(online), String(e['id'])]);
     }
   }
 
@@ -282,6 +287,25 @@ export class Rows {
       const next = swapped(name, swaps);
       if (swapped(place, swaps) !== place) forgetFiles(this.#t, [id]);
       else if (next !== name) this.#t.prepare('UPDATE doc_files SET name = ? WHERE id = ?').run([next, id]);
+    }
+  }
+
+  /** The names of the files of a job, what changed in them, and what its checks said. The files it gave out stay. */
+  #jobs(): void {
+    for (const j of this.#rows(
+      `SELECT id, thread_id, args, checks, outputs, fault, ended_at FROM file_jobs WHERE thread_id ${inThreads}`,
+    )) {
+      // What it says in the end has the time of its end.
+      const at = typeof j['ended_at'] === 'number' ? j['ended_at'] : Infinity;
+      const swaps = this.#reach.at(String(j['thread_id']), at);
+      const was = ['args', 'checks', 'outputs', 'fault'].map((c) => (j[c] === null ? null : String(j[c])));
+      const next = was.map((text) =>
+        text === null ? null : JSON.stringify(inWords(parsed(text), (words) => swapped(words, swaps))),
+      );
+      if (!isSame(next, was))
+        this.#t
+          .prepare('UPDATE file_jobs SET args = ?, checks = ?, outputs = ?, fault = ? WHERE id = ?')
+          .run([...next, String(j['id'])]);
     }
   }
 

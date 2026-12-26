@@ -36,7 +36,8 @@ test('daemon.money_views: the owner says one holding and sends exports, and the 
     says('Please say it yourself.'),
   ]);
   const thread = await d.thread();
-  assert.equal(await d.ask(thread, 'I hold 30 Wren Foods'), 'succeeded');
+  // More than an entry, so the bot writes the row. One that code reads is the owner's own, and no file replaces it unasked.
+  assert.equal(await d.ask(thread, 'I hold 30 Wren Foods, as you may know'), 'succeeded');
   const held = async (): Promise<unknown[]> =>
     (await d.page('holdings')).rows
       .map(({ data }) => [data['account'], data['instrument'], data['quantity'], data['source']])

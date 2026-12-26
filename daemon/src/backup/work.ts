@@ -13,7 +13,8 @@ import { type Whereabouts, whereaboutsIn } from './whereabouts.ts';
 
 /** What takes processor time in a backup or a restore. It runs in a thread of its own, so that the daemon answers. */
 export interface Work {
-  clean(p: { path: string }): CopyFacts;
+  /** `keeps`: tables that are in no set and stay all the same. */
+  clean(p: { path: string; keeps?: readonly string[] }): CopyFacts;
   seal(p: { from: string; to: string; key: KeyBundle }): Promise<SealedFile>;
   /** A file of `blobs/`, whose name is its digest. */
   sealBlob(p: { from: string; to: string; sha256: string; key: KeyBundle }): Promise<SealedFile>;
@@ -34,9 +35,9 @@ export interface Work {
 }
 
 export const work: Work = {
-  clean({ path }) {
+  clean({ path, keeps }) {
     try {
-      return cleanCopy(path);
+      return cleanCopy(path, keeps);
     } catch (e) {
       throw reasonOf(e) === 'database_damaged' ? trouble('copy_damaged') : e;
     }

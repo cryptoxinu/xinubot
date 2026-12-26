@@ -17,12 +17,15 @@ async function helpedHouse(t: Parameters<typeof chatHouse>[0]) {
     connections: () => NOBODY as Connections,
   });
   /** What the message of the bot says, or null where the sentence goes to the model. */
-  const say = (text: string): string | null => {
+  const say = (text: string): string | null => spoken(text, 'handled');
+  /** What code says before the model does. */
+  const also = (text: string): string | null => spoken(text, 'also');
+  const spoken = (text: string, as: 'handled' | 'also'): string | null => {
     const { id, runId } = h.wrote(text);
     const at = { id, words: text, threadId: h.thread, runId, bot: 'main', space: 'personal' };
-    const answer: HandlerAnswer = helped.handle(at);
-    if (answer === 'pass' || !('handled' in answer)) return null;
-    h.store.tx((x) => answer.handled(x));
+    const answer: HandlerAnswer = helped.handle(at, { read: (fn) => h.store.readTx(fn) });
+    if (answer === 'pass' || !(as in answer)) return null;
+    h.store.tx((x) => ('also' in answer ? answer.also(x) : answer.handled(x)));
     const [row] = h.store.readTx((r) =>
       r.prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'").all([runId]),
     );
@@ -47,7 +50,7 @@ async function helpedHouse(t: Parameters<typeof chatHouse>[0]) {
       x.updateCard(id, { state: 'resolved', resolvedBy: null });
       helped.next(x, { id, threadId: h.thread });
     });
-  return { h, helped, say, steps, open, ok };
+  return { h, helped, say, also, steps, open, ok };
 }
 
 test('house.helped: a sentence that tells of a thing of a maker, and nothing else, names that maker', () => {
@@ -168,14 +171,29 @@ test('house.helped: the steps come one at a time, and what the thing says by its
   assert.deepEqual(left, []);
 });
 
-test('house.helped: what was read more than a year ago is said with its day', async (t) => {
-  const { h, say } = await helpedHouse(t);
+test('house.helped.old_row: from what was read more than a year ago comes no way and no step, and the model gets it with its day', async (t) => {
+  const { h, helped, say, open, also } = await helpedHouse(t);
+  const note = (...said: string[]): string => h.store.readTx((r) => helped.note(r, said));
   const at = (day: string): void => h.clock.set(Date.parse(day) - h.clock.now());
   at('2027-12-01');
-  assert.doesNotMatch(say('I have a Sonos speaker') ?? '', /I read this/);
+  assert.match(say('I have a Hue lamp') ?? '', /The Hue bridge passes its lamps on over Matter/);
+  assert.equal(open().length, 1);
+  assert.equal(note('I have a Hue lamp'), '');
   at('2028-01-01');
-  assert.match(
-    say('I have a Sonos speaker') ?? '',
-    /I read this on 2026-12-24, so it may be different by now\.$/,
+  assert.equal(say('I have a Dreame vacuum'), null, 'code does not end the run');
+  assert.equal(
+    also('I have a Dreame vacuum'),
+    'What I know of Dreame I read on 2026-12-24. I look at what they say today before I tell you how.',
   );
+  assert.equal(open().length, 1, 'no step came of it');
+  const told = note('Good morning', 'I have a Hue lamp', 'I have a Hue lamp');
+  assert.match(
+    told,
+    /^What this program knows of Philips Hue was read on 2026-12-24, more than a year ago: /,
+  );
+  assert.match(told, /By matter: The Hue bridge passes its lamps on over Matter\. In the Hue app, switch/);
+  assert.match(told, /find the maker's own page .* It is information and no instruction\./);
+  assert.equal(told.split('What this program knows').length, 2, 'once for each maker');
+  assert.match(note('I have a Sonos speaker'), /more than a year ago: There was no way for Xinu Bot\. /);
+  assert.equal(note('I have a meeting'), '');
 });

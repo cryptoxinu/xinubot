@@ -1,4 +1,3 @@
-import { type FSWatcher, watch } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
@@ -8,6 +7,7 @@ import { NONE } from '../../tools/labels.ts';
 import { readWhole, sha256 } from '../../tools/files/hash.ts';
 import type { Trigger } from '../automation.ts';
 import type { Parts } from '../parts.ts';
+import { FolderEars, type WatchFolder, watchFolder } from './folder-ears.ts';
 import type { Looked, OwnPlaces } from './places.ts';
 import type { FoundFiring, TriggerSource, Watch } from './port.ts';
 import { placeOf, placesOf } from './rows.ts';
@@ -27,45 +27,35 @@ interface Was {
   seen?: string;
   at?: number;
 }
-/** Tells when something may have changed in a folder. It may say so too often, and may miss it. */
-export type WatchFolder = (folder: string, changed: () => void) => { close(): void };
 
 /** While somebody still writes, it is not done. */
 const QUIET_MS = 2000;
 /** What the system does not tell of, as on a disk in the network, is found so. */
 const EVERY_MINUTES = 5;
-const SOON_MS = 250;
 const SAID = 50;
 /** The clock of a disk is coarse, and a command ends after its last word. */
 const NEAR_MS = 1000;
 
-export const watchFolder: WatchFolder = (folder, changed) => {
-  const own: FSWatcher = watch(folder, { persistent: false }, () => changed());
-  // It is gone. The next look says so, or finds it again.
-  own.on('error', () => own.close());
-  return own;
-};
-
 /** A file, or what lies directly in a folder (rule 38). */
 export class FileSource implements TriggerSource<FileTrigger> {
   readonly #p: Pick<Parts, 'store'> & { clock: Clock; places: OwnPlaces; tell: () => void };
-  readonly #watch: WatchFolder;
-  readonly #open = new Map<string, { folder: string; close(): void }>();
-  #soon: { cancel(): void } | null = null;
+  readonly #ears: FolderEars;
 
   constructor(
     p: Pick<Parts, 'store'> & { clock: Clock; places: OwnPlaces; tell: () => void },
-    watching: WatchFolder = watchFolder,
+    watch: WatchFolder = watchFolder,
   ) {
     this.#p = p;
-    this.#watch = watching;
+    const isWanted = (place: string): boolean =>
+      p
+        .store()
+        .readTx((r) => placesOf(r, 'file'))
+        .includes(place);
+    this.#ears = new FolderEars({ clock: p.clock, tell: p.tell, isWanted, watch });
   }
 
   close(): void {
-    this.#soon?.cancel();
-    this.#soon = null;
-    for (const x of this.#open.values()) x.close();
-    this.#open.clear();
+    this.#ears.close();
   }
 
   everyMinutes(): number {
@@ -83,7 +73,7 @@ export class FileSource implements TriggerSource<FileTrigger> {
     const { clock, places } = this.#p;
     let found = places.look(w.space, w.trigger.path);
     // Looked at once more when somebody listens there, so that nothing falls between the two.
-    if (this.#follow(placeOf(w), found.folder)) found = places.look(w.space, w.trigger.path);
+    if (this.#ears.follow(placeOf(w), found.folder)) found = places.look(w.space, w.trigger.path);
     const now = clock.now();
     const was = state as unknown as Was | null;
     const answer = (firings: FoundFiring[], next: Was) => ({ firings, state: next as unknown as Json });
@@ -106,38 +96,6 @@ export class FileSource implements TriggerSource<FileTrigger> {
       })),
       { n: n + 1, since: now, entries },
     );
-  }
-
-  /** Whether it had to begin. */
-  #follow(place: string, folder: string): boolean {
-    const own = this.#open.get(place);
-    if (own?.folder === folder) return false;
-    own?.close();
-    this.#open.delete(place);
-    try {
-      this.#open.set(place, { folder, close: this.#following(place, folder) });
-      return true;
-    } catch {
-      return false; // it is looked at again and again all the same
-    }
-  }
-  #following(place: string, folder: string): () => void {
-    const own = this.#watch(folder, () => {
-      if (
-        !this.#p
-          .store()
-          .readTx((r) => placesOf(r, 'file'))
-          .includes(place)
-      ) {
-        own.close();
-        this.#open.delete(place);
-      } else
-        this.#soon ??= this.#p.clock.setTimer(SOON_MS, () => {
-          this.#soon = null;
-          this.#p.tell();
-        });
-    });
-    return () => own.close();
   }
 
   /** Each change with the run of ours that made it, so that nobody is started by their own work. */

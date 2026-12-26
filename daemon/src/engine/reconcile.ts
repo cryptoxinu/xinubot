@@ -53,7 +53,8 @@ export class Lookups {
       const now = readAction(t, id);
       // The owner was first, and what the owner said stands.
       if (now.state !== 'unconfirmed') return now;
-      e.states.resolve(t, id, found === 'applied' ? 'confirmed' : 'failed', 'lookup');
+      const to = found === 'not_applied' ? 'failed' : 'confirmed';
+      e.states.resolve(t, id, to, 'lookup', found === 'in_part');
       e.effects.noteReceipt(t, id);
       return readAction(t, id);
     });

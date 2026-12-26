@@ -3,6 +3,8 @@ import { stringify } from 'yaml';
 import { isBotSlug, isSlug } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import { NotPlain, plainDocument } from '../plain-yaml.ts';
+import { captureOf, endsOf } from './capture-form.ts';
+import { refuse } from './refuse.ts';
 import {
   type Collection,
   type Condition,
@@ -18,15 +20,13 @@ import {
 } from './types.ts';
 import { checked, folded } from './values.ts';
 
+export { refuse } from './refuse.ts';
 export const MAX_FIELDS = 40;
 const MAX_NAMES = 20;
 const MAX_OPTIONS = 100;
 const MAX_WORDS = 200;
 const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
-export const refuse = (field: string, why: string): never => {
-  throw new XinuError('invalid_argument', `${field} ${why}`, { field });
-};
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 /** Only these keys, as a word that nobody reads would be lost without a sound. */
@@ -138,7 +138,7 @@ export function viewsOf(v: Json | undefined, fields: readonly FieldDef[]): ViewD
 
 const KEYS = [
   ...(['fields', 'key', 'protected', 'views', 'writers', 'owner_only', 'private'] as const),
-  'booking_domains',
+  ...(['booking_domains', 'capture', 'ends'] as const),
 ] as const;
 function schemaOf(top: JsonObject): Schema {
   const fields = fieldsOf(top['fields']);
@@ -150,10 +150,13 @@ function schemaOf(top: JsonObject): Schema {
   if (!writers.every(isBotSlug)) refuse('writers', 'names something that is no bot');
   const isPrivate = top['private'] ?? false;
   if (typeof isPrivate !== 'boolean') return refuse('private', 'is true or false');
+  const [capture, ends] = [captureOf(top['capture'], fields), endsOf(top['ends'], fields)];
   return {
     ...{ fields, key, protected: fieldNames('protected', top['protected'], fields) },
     ...{ views: viewsOf(top['views'], fields), writers, owner_only: ownerOnly, private: isPrivate },
     booking_domains: texts('booking_domains', top['booking_domains'], { most: MAX_WORDS, long: 253 }),
+    ...(capture.length === 0 ? {} : { capture }),
+    ...(ends === null ? {} : { ends }),
   };
 }
 function topOf(text: string): JsonObject {
@@ -201,6 +204,8 @@ export function writeSchema(s: Schema): string {
     ...list('owner_only', s.owner_only),
     ...(s.private ? { private: true } : {}),
     ...list('booking_domains', s.booking_domains),
+    ...list('capture', s.capture ?? []),
+    ...(s.ends === undefined ? {} : { ends: s.ends }),
   });
 }
 

@@ -8,23 +8,25 @@ import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
-import { onwardOf } from '../policy/onward.ts';
+import { isRuled, onwardOf } from '../policy/onward.ts';
 import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
-import { Challenges } from './challenges.ts';
+import { type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
 import type { BrowserSystem } from './chrome/system.ts';
 import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
 import { endForbidden, ensureSite } from './new-site.ts';
+import { HOLDS_SECRET } from './page/guard.ts';
+import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { NO_CHROME, Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
-import { type OpenTab, type PageView, Tabs } from './tabs.ts';
+import { type OpenTab, type PageView, Tabs, isByHand } from './tabs.ts';
 import type {
   ActResult,
   BlobRef,
@@ -150,10 +152,17 @@ export class Browser implements BrowserService {
     this.#pages = new ChromePages({
       ...{ clock, running: this.running },
       why: (o, url) => this.#why(o, url),
+      whyFrame: (o, url) => this.#ruledOut(o, url, { frame: true }),
       isPlanned: (o, origin, text) => this.isPlanned(o, origin, text),
       siteRule: (o, origin) => this.#ruleOf(o, origin),
       isOfAds: (host) => this.ads.has(host),
       adopt: (from, make) => this.tabs.adopt(from, make),
+      putAbove: (from, view) => {
+        const stays = this.tabs.putAbove(from, view);
+        if (stays) view.page.once('close', () => this.#changed());
+        this.#changed();
+        return stays;
+      },
       lost: (o) => this.#lost(o),
       born: (page, opener) => this.files.watch(page, opener),
     });
@@ -199,7 +208,7 @@ export class Browser implements BrowserService {
   siteOf(o: OpenTab): Site | null {
     if (o.as === 'public') return null;
     const { runId, space } = o;
-    const isSigningIn = o.hold === 'owner_sign_in';
+    const isSigningIn = isAtDoor(o);
     return this.siteFor(o.as.account, { runId, space, ...(isSigningIn ? { signingIn: true } : {}) });
   }
   /**
@@ -270,31 +279,56 @@ export class Browser implements BrowserService {
       throw new XinuError('host_locked', 'another account is at the screen of the Mac, so the browser waits');
   }
   #why(o: OpenTab, url: URL): string | null {
+    if (o.keepsOut?.(url) === true) return HOLDS_SECRET;
     let site: Site | null;
     try {
       site = this.siteOf(o);
     } catch (e) {
       return e instanceof XinuError ? e.message : 'this site may not be used now';
     }
-    const why = this.sites.why(url, site);
+    // The owner signs in where the site leads them, which is often another address. No bot is there with them.
+    const why = this.sites.why(url, isByHand(o) ? null : site);
     if (why !== null) return why;
     if (url.protocol === 'http:' && this.#plain.get(o.id)?.has(url.origin) !== true)
       return 'it is not encrypted; the owner can allow it';
     return this.#ruledOut(o, url);
   }
   /** What a rule of the owner for the work of this run says to it (R-606). It binds the bot, and no hand of the owner. */
-  #ruledOut(o: OpenTab, url: URL): string | null {
+  #ruledOut(o: OpenTab, url: URL, as: { frame?: true } = {}): string | null {
     const { runId } = o;
     const isTheirs = o.hold === 'owner' || o.hold === 'owner_sign_in' || this.#frozen.has(o.space);
     if (runId === null || isTheirs) return null;
     const by = { runId, stepId: '', tool: 'browser', operation: 'open' };
     try {
-      return this.#read((r) => onwardOf(r, by, url, this.#p.clock.now()))?.why ?? null;
+      return this.#read((r) => onwardOf(r, by, url, this.#p.clock.now(), as))?.why ?? null;
     } catch (e) {
       // The page asks from outside of any call, and not to know the rules is not to have none.
       this.#p.failed('browser.rules', e);
       return 'the rules of the owner for this work could not be read';
     }
+  }
+  /**
+   * Nothing is read or done on a page that a rule forbids, nor beside a frame of such a site: it may have been loaded by
+   * the owner, or before they gave the rule. Every other way there is closed when the address is asked for.
+   */
+  #requireRuled(o: OpenTab, page: PageView): void {
+    const { runId } = o;
+    if (runId === null || !this.#read((r) => isRuled(r, runId, this.#p.clock.now()))) return;
+    const seen = new Set<string>();
+    const why = (address: string, as: { frame?: true }): string | null => {
+      const url = URL.parse(address);
+      if (url === null || !/^https?:$/.test(url.protocol) || seen.has(url.origin)) return null;
+      seen.add(url.origin);
+      return this.#ruledOut(o, url, as);
+    };
+    const ofPage = why(page.url, {});
+    if (ofPage !== null) throw new XinuError('policy_blocked', `this page is not used: ${ofPage}`);
+    const ofFrame = page.frameUrls.map((u) => why(u, { frame: true })).find((w) => w !== null);
+    if (ofFrame !== undefined)
+      throw new XinuError(
+        'policy_blocked',
+        `a frame of this page shows another site: ${ofFrame}. Opened again, the page comes without it`,
+      );
   }
   #ruleOf(o: OpenTab, origin: string): SiteRule {
     const own = this.#read((r) => ownRule(r, origin));
@@ -351,6 +385,7 @@ export class Browser implements BrowserService {
             o.reopened = true;
           }
         }
+        if (more.opens !== true && more.asOwner !== true) this.#requireRuled(o, page);
         return act(page);
       },
       { signal: this.#stop.signal, ...more },
@@ -381,7 +416,7 @@ export class Browser implements BrowserService {
     if (why !== null)
       throw new XinuError('policy_blocked', `not opened: ${why}`, { address: url.slice(0, 500) });
     const site = this.siteOf(o);
-    const isSigningIn = o.hold === 'owner_sign_in';
+    const isSigningIn = isAtDoor(o);
     if (site !== null && !isSigningIn) await this.#identify(o, site, page);
     if (this.#read((r) => ownRule(r, to.origin)).ads) this.#withAds.add(o.id);
     else this.#withAds.delete(o.id);
@@ -548,22 +583,30 @@ export class Browser implements BrowserService {
       { holder: true, asOwner: true },
     );
   }
-  async #isSignedIn(o: OpenTab, asked: boolean): Promise<boolean> {
-    if (!asked) return false;
+  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean> {
+    // While code types there, it alone says how that ended.
+    if (asked === null || o.hold === 'fill') return false;
+    const isAtWork = (): boolean => this.#frozen.has(o.space) || o.above.length > 0;
     return this.#in(
       o,
       async (page) => {
         const site = this.siteOf(o);
+        // The page stands still under the hands of the owner: a run that asks only looks at what is there.
+        if (asked === 'run')
+          return !isAtWork() && (site === null || (await this.sites.claim(site, page, { moves: false })));
         if (site === null || (await this.sites.claim(site, page))) return true;
-        await page.open(site.signInUrl);
+        // Back from where the site shows who somebody is.
+        if (site.identity !== null) await page.open(site.signInUrl);
         return false;
       },
-      { holder: true, asOwner: true },
+      { stays: asked === 'run', holder: true, asOwner: true },
     );
   }
   /** Opens the page to sign in at, for the owner alone: nobody reads it (rules 32 and 33). */
   async bySignIn(o: OpenTab, site: Site, signal: AbortSignal): Promise<{ cardId: string; until: number }> {
-    o.hold = 'owner_sign_in';
+    if (isTraced())
+      throw new XinuError('unsupported', 'nobody signs in while each message to the browser is written down');
+    [o.hold, o.address, o.title] = ['owner_sign_in', site.signInUrl, ''];
     await this.#in(o, (page) => page.open(site.signInUrl), {
       opens: true,
       holder: true,
@@ -574,10 +617,111 @@ export class Browser implements BrowserService {
     const { cardId, until } = this.challenges.signIn(o, site.account);
     return { cardId, until };
   }
+  /**
+   * The bot gets the tab with a page of the site that was loaded after the sign-in, and with nothing of before. Where code
+   * typed the login it gets the page that was looked at then, or an empty one: another could tell the password back.
+   * Throws when that cannot be done, and then the tab is gone.
+   */
   async signedIn(o: OpenTab): Promise<void> {
-    o.hold = null;
+    o.isEnding = true;
+    try {
+      await this.tabs.clearAbove(o);
+      await this.#in(
+        o,
+        async (page) => {
+          const site = this.siteOf(o);
+          const login = new LoginPage(page, this.#p.clock);
+          if (o.covered !== null) {
+            if ((await login.document()) !== o.covered) await page.page.goto('about:blank');
+          }
+          // The page that shows the name was opened for that a moment ago.
+          else if (site !== null && !(site.identity !== null && this.sites.isKnown(site)))
+            await this.#toPage(site, page, `${site.origin}/`);
+          await login.forgetWay();
+        },
+        { opens: true, holder: true, asOwner: true },
+      );
+      // One that came while the page was loaded.
+      await this.tabs.clearAbove(o);
+    } catch (e) {
+      await this.drop(o).catch(() => undefined);
+      throw e;
+    } finally {
+      o.isEnding = false;
+    }
+    o.covered = null;
+    if (o.hold === 'owner_sign_in') o.hold = null;
     await this.#in(o, () => Promise.resolve());
   }
+  async #toPage(site: Site, page: PageView, url: string): Promise<void> {
+    const isThere = await page.open(url).then(
+      () => site.origins.has(page.origin),
+      () => false,
+    );
+    if (!isThere) await page.page.goto('about:blank');
+  }
+
+  /**
+   * The tab for the one module that types a login (L18a): from here on nobody sees it or does anything in it, a bot, a
+   * viewer and the owner alike, and nothing that began before goes on in it.
+   */
+  async darken(o: OpenTab): Promise<void> {
+    if (this.#frozen.has(o.space))
+      throw new XinuError('conflict', 'the owner has the browser now', { reason: 'owner_in_control' });
+    if (o.hold !== null && o.hold !== 'owner_sign_in')
+      throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
+    const before = o.hold;
+    o.hold = 'fill';
+    this.#changed();
+    try {
+      await o.queue;
+      await this.tabs.clearAbove(o);
+      await this.inDark(o, (page) => new LoginPage(page, this.#p.clock).stopPictures());
+    } catch (e) {
+      this.lighten(o, before);
+      throw e;
+    }
+  }
+  /** Code looks at the page while the owner signs in there. It says nothing of it but what the page asks for. */
+  readBySignIn<T>(o: OpenTab, act: (page: PageView) => Promise<T>): Promise<T> {
+    return this.#in(o, act, { stays: true, holder: true, asOwner: true });
+  }
+  /** Since the last call the page wanted to go to an address that would have carried what was typed. */
+  wasKeptOut(o: OpenTab): boolean {
+    return o.page?.guard.take().refused?.why === HOLDS_SECRET;
+  }
+  /** `act` is code of ours, and nothing that it gives back is of the page. A page that went is not opened again for it. */
+  inDark<T>(o: OpenTab, act: (page: PageView) => Promise<T>): Promise<T> {
+    if (o.hold !== 'fill') throw new XinuError('conflict', 'this tab is not held for a sign-in');
+    return this.#in(o, act, { stays: true, holder: true, asOwner: true });
+  }
+  /**
+   * The cover of the sign-in: a page of the site, loaded anew, in place of everything that was typed into. It is empty
+   * when that does not open or when `isBad` says that it still shows what nobody may read. It throws when nobody can say
+   * what stands there now.
+   */
+  async cover(
+    o: OpenTab,
+    site: Site,
+    url: string,
+    isBad: (page: PageView) => Promise<boolean>,
+  ): Promise<void> {
+    await this.inDark(o, async (page) => {
+      await this.#toPage(site, page, url);
+      if ((await page.holdsPassword()) || (await isBad(page))) await page.page.goto('about:blank');
+      page.guard.take();
+      const login = new LoginPage(page, this.#p.clock);
+      await login.forgetWay();
+      o.covered = await login.document();
+    });
+  }
+  /** The end of the dark. The tab is the owner's again, to sign in by hand, or nobody's. */
+  lighten(o: OpenTab, to: 'owner_sign_in' | null): void {
+    if (o.hold === 'fill') o.hold = to;
+    o.keepsOut = null;
+    this.#changed();
+  }
+
   /** Whether the right person is signed in there already. Nothing of the page is told. */
   async isSignedIn(o: OpenTab, site: Site, signal: AbortSignal): Promise<boolean> {
     if (!this.sites.isConfirmed(site)) return false;
@@ -719,8 +863,11 @@ export class Browser implements BrowserService {
   async stop(): Promise<void> {
     this.#stop.abort(new XinuError('tool_failed', 'the browser is off'));
     this.challenges.stop();
-    await this.running.stop();
-    await this.tabs.endAll();
+    try {
+      await this.running.stop();
+    } finally {
+      await this.tabs.endAll();
+    }
   }
 
   // The view of L54: which tab, and whether somebody looks.
@@ -823,16 +970,18 @@ export class Browser implements BrowserService {
     await this.#toFront(tab);
     return end.promise;
   }
-  hold(id: string, why: HoldReason): Promise<{ release(): Promise<void> }> {
+  /** Resolves when nothing that began before is under way in the tab. */
+  async hold(id: string, why: HoldReason): Promise<{ release(): Promise<void> }> {
     const o = this.tabs.get(id);
     if (o.hold !== null) throw new XinuError('lease_limit', 'somebody holds this tab', { reason: o.hold });
     o.hold = why;
-    return Promise.resolve({
-      release: () => {
+    await o.queue;
+    return {
+      release: async () => {
+        await this.tabs.clearAbove(o);
         o.hold = null;
-        return Promise.resolve();
       },
-    });
+    };
   }
   async clearProfile(space: string): Promise<void> {
     await Promise.all(this.tabs.all.filter((o) => o.space === space).map((o) => this.drop(o)));
@@ -863,11 +1012,16 @@ export class Browser implements BrowserService {
 }
 interface InTab {
   opens?: boolean;
+  /** Only in the page that is there: it is not opened again. */
+  stays?: boolean;
   holder?: boolean;
   /** For the owner alone: nothing of the page goes to anybody. */
   asOwner?: boolean;
   signal?: AbortSignal;
 }
+
+/** Somebody signs in there, by hand or by code: nobody is signed in yet, and that is no fault. */
+const isAtDoor = (o: OpenTab): boolean => o.hold === 'owner_sign_in' || o.hold === 'fill';
 
 /** One line, with the way back. */
 const loginEnded = (site: string): string =>

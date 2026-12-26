@@ -18,6 +18,8 @@ export class FakeSmtp {
   readonly users = new Map<string, string>();
   /** Says this in the place of its answer to a command that matches, once. Null: the line ends there. */
   readonly instead: { when: RegExp; say: string | null }[] = [];
+  /** Told of each command before it is answered, and of the whole mail when its last line is here. */
+  hears: (what: string) => void = () => undefined;
   offersTls = true;
   /** Said with the answer to STARTTLS, by somebody in between. */
   slipsIn = '';
@@ -74,6 +76,7 @@ export async function startSmtp(
           const raw = Buffer.from(have.slice(0, end).replaceAll(/^\.\./gm, '.'), 'latin1');
           have = have.slice(end + 3);
           isText = false;
+          fake.hears('the mail');
           const other = fake.other('the mail');
           // It has taken it, whatever it says of it.
           if (other === undefined || other === null || other.startsWith('2'))
@@ -87,6 +90,7 @@ export async function startSmtp(
         const command = have.slice(0, end);
         have = have.slice(end + 2);
         fake.said.push(command.replace(/^(AUTH \w+).*/i, '$1'));
+        fake.hears(command);
         const other = fake.other(command);
         if (other === null) return void line.destroy();
         if (other !== undefined) {

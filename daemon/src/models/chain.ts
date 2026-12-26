@@ -1,5 +1,6 @@
 import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
@@ -70,6 +71,7 @@ export function isSignedOut(p: Profile): boolean {
 }
 
 interface ChainOptions {
+  clock: Pick<Clock, 'now'>;
   profiles: Profiles;
   breakers: Breakers;
   prices: PriceBook;
@@ -229,6 +231,19 @@ export class Chain {
         until: hold.until,
       };
     });
+  }
+
+  /** Those that are only held back, and no longer than this; `ms`: until all of them can be asked. */
+  soon(skips: readonly Skipped[], within: number): { skips: Skipped[]; ms: number } {
+    const now = this.#o.clock.now();
+    const waits = skips.flatMap((s) => {
+      const p = ['cooling', 'failed'].includes(s.why) ? this.#o.profiles.find(s.ref) : null;
+      // A plan is not asked here, whatever holds it.
+      const hold = p === null || p.kind === 'plan_login' ? null : this.#o.breakers.hold(p);
+      const ms = (hold?.until ?? Infinity) - now;
+      return ms <= within ? [{ s, ms }] : [];
+    });
+    return { skips: waits.map(({ s }) => s), ms: Math.max(0, ...waits.map(({ ms }) => ms)) };
   }
 
   /**

@@ -18,6 +18,11 @@ const WORD = String.raw`(?<![\p{L}\d])(?:(?<own>${SIGN_IN_CODE})|(?<plain>${PLAI
 const NUMBER = String.raw`(?:[A-Z]-)?(?:\d(?: \d){3,7}(?! ?\d)|\d{3}[ -]\d{3}|\d{4,8})(?![\w%€]|[.,:/-]\d)`;
 /** Several codes in a row count as one secret. */
 const NUMBERS = String.raw`(?<s>${NUMBER}(?:(?:\s{0,2}[,;/]\s{0,2}|\s{1,3}(?:(?:and|or|und|oder|et|ou|y|o|e)\s{1,2})?)${NUMBER})*)`;
+/** The codes in one find, each as it is typed: without blanks, and without the letter that its maker puts before it. */
+export const codesOf = (found: string): string[] =>
+  [...found.matchAll(new RegExp(NUMBER, 'g'))].map(([one]) =>
+    one.replace(/^[A-Z]-/, '').replaceAll(/[ -]/g, ''),
+  );
 /** What makes the number a price or a count. */
 const COUNTED = String.raw`(?!\s{0,2}(?:[$€£¥]|(?:usd|eur|gbp|chf|jpy|ils|dollars?|euros?|pounds?|francs?|cents?|lines?|rows?|files?|users?|people|requests?|days?|hours?|minutes?|seconds?|years?|words?|characters?|tests?|commits?|items?|bytes?|kb|mb|ms|km|zeilen|dateien|l[íi]neas|lignes)(?![\p{L}\d])))`;
 const IS = String.raw`(?:is|are|ist|sind|lautet|lauten|es|son|est|sont|é|è)`;

@@ -7,7 +7,7 @@ import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { changedSentences, changedShare } from './diff.ts';
 import type { Edit } from './learning.ts';
 import type { Correction } from './lessons.ts';
-import { sameHandle } from './relations.ts';
+import { sameHandle } from './addresses.ts';
 import { aboutStyle, lastingIn } from './remarks.ts';
 import type { Draft } from './types.ts';
 

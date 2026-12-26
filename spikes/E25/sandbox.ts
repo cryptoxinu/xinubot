@@ -2,11 +2,11 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { lookup } from 'node:dns/promises';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { placeHere } from './home-dialer.ts';
+import { placeHere } from './place.ts';
 import { SANDBOX, houseProfile, nodeHere } from './profile.ts';
 import { FLAGS, pause, say } from './start.ts';
 
@@ -61,6 +61,7 @@ const given = {
   ...{ dir, letter, store, home: homedir(), word, on: place.interface, v4, v6: place.v6, socket, parent: process.pid },
   ...{ tcp: await listens('127.0.0.1'), homeTcp: await listens(v4), udp: await answers('0.0.0.0'), homeUdp: await answers(v4) },
   internet: (await lookup('github.com', 4)).address,
+  router: /gateway: (\d+\.\d+\.\d+\.\d+)/.exec(run('/sbin/route', ['-n', 'get', 'default']).stdout)?.[1] ?? null,
 };
 
 /** Node must not hold up this program's own sockets, which answer the tries. */
@@ -85,6 +86,7 @@ function compare(inside: Said, outside: Said): void {
   for (const name of new Set([...Object.keys(outside), ...Object.keys(inside)])) {
     const [i = 'nothing', o = 'nothing'] = [inside[name], outside[name]];
     const kind = name.split(':')[0];
+    if (kind === 'end') continue;
     const verdict =
       kind === 'known' ? 'as it is'
       : kind === 'may' ? (i === 'ok' ? 'works' : o === 'ok' ? 'BROKEN BY THE PROFILE' : 'fails outside too')
@@ -141,9 +143,21 @@ for (const [what, rule] of [
   ['a network', '(allow network-outbound (remote udp "192.0.2.0/24:*"))'],
   ['a range of ports', '(allow network-outbound (remote udp "*:1024-65535"))'],
   ['one port, refused', '(deny network-outbound (remote udp "*:443"))'],
+  ['the mode of a file, refused', '(deny file-write-mode)'],
+  ['what the hardware says of itself, refused', '(deny iokit-get-properties)'],
 ] as const) {
   const r = run(SANDBOX, ['-p', `(version 1)\n(allow default)\n${rule}`, '/usr/bin/true']);
   say(`a rule with ${what}`, { taken: r.status === 0, says: r.stderr.trim().split('\n')[0]?.slice(0, 160) ?? '' });
+}
+
+// Why Node ended at its start in the first run: it looks at its three outputs, and a file is one that the profile refuses.
+for (const what of ['a pipe', 'a file'] as const) {
+  const file = openSync(join(root, 'said.txt'), 'w');
+  const out = what === 'a file' ? file : 'pipe';
+  const r = spawnSync(SANDBOX, ['-p', profile, node.program, '-e', 'console.log(1)'], { stdio: ['ignore', out, out], env: {}, cwd: '/' });
+  closeSync(file);
+  say(`node in the profile, its output is ${what}`, { code: r.status, signal: r.signal });
+  if (what === 'a pipe' && r.status !== 0) bad++;
 }
 
 // Whom macOS holds responsible, for an app that launchd started and for its child.
@@ -166,6 +180,7 @@ execFileSync('/usr/bin/codesign', ['--force', '--options', 'runtime', '--sign', 
 const listen = join(root, 'listen.mjs');
 copyFileSync(join(here, 'listen.mjs'), listen);
 const child = houseProfile({ ...node, files: [listen], dir });
+let answered = 0;
 for (const [what, kept, args] of [
   ['kept, no profile', 'kept', [node.program, listen, '4']],
   ['kept, in the profile', 'kept', [SANDBOX, '-p', child, node.program, listen, '4']],
@@ -176,8 +191,12 @@ for (const [what, kept, args] of [
   run('/bin/launchctl', ['submit', '-l', label, '--', join(app, 'Contents', 'MacOS', 'E25Host'), file, kept, ...args]);
   for (let i = 0; i < 60 && !(existsSync(file) && readFileSync(file, 'utf8').includes('the child ended')); i++) await pause(250);
   run('/bin/launchctl', ['remove', label]);
+  if (existsSync(file) && readFileSync(file, 'utf8').includes('the child ended with 0')) answered++;
   say(`responsible: ${what}`, { lines: existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : 'launchd did not start it' });
 }
+
+if (answered < 3) bad++;
+say('the three were answered', { answered });
 
 // The mark, twice, and once more with a second network on top that takes everything, as a VPN does.
 const marks = join(root, 'marks');

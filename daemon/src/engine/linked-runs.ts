@@ -3,10 +3,13 @@ import { runLimit } from './budget.ts';
 import { cancelTree } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { endsWith } from './links.ts';
+import { writeOrigin } from './origin.ts';
 import { ACTIVE, isActive, readRun, runsWhere } from './rows.ts';
 import { tellThread } from './run-end.ts';
 import type { LinkedRunsPort, NewLinkedRun } from './types.ts';
 import { ofTree, spent } from './usage.ts';
+
+const isOwnRoot = (n: NewLinkedRun): boolean => n.link === 'handoff' || n.beside === true;
 
 /** The runs that others begin (L14). Who may begin which is the board's to say; this writes the rows. */
 export class LinkedRuns implements LinkedRunsPort {
@@ -20,7 +23,7 @@ export class LinkedRuns implements LinkedRunsPort {
     const from = readRun(t, n.from);
     const id = this.#e.newId('run');
     const row: Record<string, string | number | null> = {
-      ...{ id, root_id: n.link === 'handoff' ? id : from.rootId, parent_id: from.id, thread_id: n.threadId },
+      ...{ id, root_id: isOwnRoot(n) ? id : from.rootId, parent_id: from.id, thread_id: n.threadId },
       ...{ bot: n.bot, space: n.space, source: 'bot', mode: n.mode, attended: n.attended ? 1 : 0 },
       ...{ state: 'queued', model: '', lane: 'native', budget_micro: n.budgetMicro, spent_micro: 0 },
       ...{ generation: 0, deadline_at: n.deadlineAt ?? null, link: n.link, link_step: n.stepId },
@@ -36,6 +39,7 @@ export class LinkedRuns implements LinkedRunsPort {
     t.prepare(`INSERT INTO runs (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(
       Object.values(row),
     );
+    writeOrigin(t, id);
     t.append({ type: 'run.state', threadId: n.threadId, payload: { runId: id, state: 'queued' } });
     return id;
   }

@@ -33,7 +33,11 @@ export function pushModule(o: { apple?: PushOptions } = {}): DaemonModule {
       h.provide('push', sender);
       h.provide('notify', sender);
       h.provide('attention', gate);
-      h.provide('pushStatus', { trouble: () => sender.trouble, look: () => sender.look() });
+      h.provide('pushStatus', {
+        trouble: () => sender.trouble,
+        look: () => sender.look(),
+        rang: (t, deviceId, firingIds) => sender.rang(t, deviceId, firingIds),
+      });
       h.extend('dates', (d) => d.register('phone build', () => buildDates(h.store)));
       rows = setupRows(h);
     },

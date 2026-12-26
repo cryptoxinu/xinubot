@@ -41,6 +41,7 @@ final class AccessibilityUITests: DemoCase {
       let control = see(id)
       return (id: id, label: control.label, frame: control.frame.insetBy(dx: -1, dy: -1))
     }
+    let seen = types.contains(.contrast) ? app.screenshot() : nil
     try app.performAccessibilityAudit(for: types) { issue in
       guard let element = issue.element else { return true }
       let frame = element.frame
@@ -57,6 +58,8 @@ final class AccessibilityUITests: DemoCase {
       if element.label.count == 1 { return true }
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
+      // On the glass of a bar the audit called words weak that stand out 5.5 to 1. There the picture decides.
+      case .contrast where isOnBar && (seen?.contrast(in: frame) ?? 0) >= 4.5: return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):

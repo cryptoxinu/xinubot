@@ -384,12 +384,7 @@ public actor LinkKeeper {
     starts.append(parts.clock.now())
     self.process = process
     quiet = 0
-    var record: ProcessRecord?
-    if case .there(let facts) = parts.table.look(process.pid) {
-      let new = ProcessRecord(
-        pid: process.pid, facts, role: "link", group: true, boot: parts.table.boot())
-      if (try? parts.run.add(new)) != nil { record = new }
-    }
+    let record = parts.run.add(.link, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
     let relay = parts.state.now.freeRelay

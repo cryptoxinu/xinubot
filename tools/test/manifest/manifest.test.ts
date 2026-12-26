@@ -11,8 +11,9 @@ const real = manifestAt(ROOT);
 const withPresent = (present: Manifest, more: Partial<Checked> = {}): Checked => ({
   ...{ ...real, present, files: new Map([[digestOf(present), present]]), ...more },
 });
-const [first, ...others] = PRESENT.on;
+const first = PRESENT.on.find((row) => row.rowId === 'talk.ask');
 assert.ok(first?.kind === 'operation');
+const others = PRESENT.on.filter((row) => row !== first);
 
 test('manifest.complete: the daemon as it ships', () => {
   assert.deepEqual(faultsOf(real), []);

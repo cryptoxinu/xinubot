@@ -4,8 +4,10 @@ import type { JsonObject, UpdateAdded } from '@xinu/proto';
 import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
+import type { RulesFile } from '../policy/file-state.ts';
 import type { AccountNote } from '../restore/journal.ts';
 import type { TakenAway, TakenKind } from './taken.ts';
+import type { Went } from './went.ts';
 
 /** The steps of an update that a test may stop, each before and after it is on the disk. */
 export const UPDATE_STEPS = [
@@ -68,9 +70,17 @@ export interface BackJournal {
   accounts?: AccountNote[] | null;
   /** What came since the copy, counted while the newer data could still be read. */
   added?: UpdateAdded;
+  /** What was sent since. Without it, or with null, nobody can say. */
+  went?: Went | null;
   /** What the owner took away since, which the copy still has. */
   taken?: TakenAway;
   unread?: TakenKind[];
+  /** The files of `home/rules/` that the owner had changed, without an answer yet. */
+  edits?: RulesFile[];
+  /** Those of which such a change lies aside, as it was made on other rules than the older data has. */
+  lies?: RulesFile[];
+  /** The commits that the files of `home/` were made from. */
+  shown?: string[];
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

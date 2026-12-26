@@ -822,6 +822,10 @@ public final class Workspace {
 
   /// Which build runs at the Mac, what is there, and how an update goes.
   public func updateStatus() async throws -> UpdateStatus { try await read("/update") }
+  public func features() async throws -> [FeatureState] {
+    let answer: FeaturesAnswer = try await read("/features")
+    return answer.features
+  }
 
   // MARK: What a bot can do
 
@@ -1032,6 +1036,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])

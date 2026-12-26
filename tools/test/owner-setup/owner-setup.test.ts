@@ -173,6 +173,10 @@ test('owner-setup: no secret goes into a room that is not locked', async (t) => 
   const hasty = await lab(t);
   hasty.github.isHasty = true;
   await assert.rejects(sitting(hasty.outside), /"live" on GitHub is not locked/);
+  const open = await lab(t);
+  open.github.isOpen = true;
+  await assert.rejects(sitting(open.outside), /every run from outside waits for your approval/);
+  assert.equal(open.github.secrets.size, 0);
   const y = await lab(t);
   y.github.isAdmin = false;
   await assert.rejects(sitting(y.outside), /gh auth login/);
@@ -181,6 +185,7 @@ test('owner-setup: no secret goes into a room that is not locked', async (t) => 
 test('owner-setup: the offer of a release has a room of its own, with an approval, no wait and no secret', async (t) => {
   const x = await lab(t);
   await sitting(x.outside);
+  assert.equal(x.github.waits, 'all_external_contributors');
   const { wait_timer, reviewers, can_admins_bypass, only } = x.github.room('offer');
   assert.deepEqual(
     [wait_timer, reviewers, can_admins_bypass, only],

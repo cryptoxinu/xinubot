@@ -274,6 +274,10 @@ test('memory.sensitive: it stands in no text that every request holds, and is re
   assert.ok(x.labels.read(thread).labels.privateSources.includes('memory:work:sensitive'));
 });
 
+/** An id may hold any four digits by chance, and the third group of a random one always begins with a 4. */
+const withoutIds = (rows: string): string =>
+  rows.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\b[a-z]{2,4}_[0-9A-Z]{26}\b/g, 'id');
+
 test('vault.pointer and redactor.memory: a secret that the owner tells reaches no row, index, file, vector or log', async (t) => {
   const x = await memoryStart(t);
   const secrets = ['4111 1111 1111 1111', 'hunter2-Zebra9', '4471'];
@@ -293,7 +297,7 @@ test('vault.pointer and redactor.memory: a secret that the owner tells reaches n
     ['in the vault, expires in May'],
   );
   for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals', 'messages', 'events']) {
-    const rows = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
+    const rows = withoutIds(JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all())));
     // The code of a door leaves the message itself with the vault (L80a); memory takes none of it in.
     const all = ['messages', 'events'].includes(table) ? secrets.slice(0, 2) : secrets;
     for (const s of all) assert.ok(!rows.includes(s), `${table}: ${s}`);
@@ -336,9 +340,7 @@ test('secret.not_kept: a code, a password or a key that the vault did not take, 
   for (const [text] of secrets) await x.tell(thread, text);
   await x.wait(20 * MINUTE);
   for (const table of ['facts', 'chunks', 'memory_audit', 'recall_log', 'proposals']) {
-    const all = JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all()));
-    // An id may hold any four digits by chance, and the third group of a random one always begins with a 4.
-    const rows = all.replace(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g, 'id');
+    const rows = withoutIds(JSON.stringify(x.store.readTx((r) => r.prepare(`SELECT * FROM ${table}`).all())));
     for (const [text, s] of secrets)
       assert.ok(!new RegExp(`(?<!\\w)${s}(?!\\w)`).test(rows), `${table}: ${text}`);
   }

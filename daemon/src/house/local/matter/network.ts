@@ -68,7 +68,9 @@ export class HouseNetwork extends Network {
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
     if (o.listeningPort === MDNS_PORT) {
       const group = await this.#dialer.udp('mdns', { family });
-      return asMatterSocket(own.includes(6) ? group : withoutNewer(group), 'mdns', this.#on());
+      const isNear = (address: string): boolean =>
+        own.includes(readAddress(address)?.family) && this.#dialer.isNear(address);
+      return asMatterSocket(nearOnly(group, isNear), 'mdns', this.#on());
     }
     try {
       const [port, given] = [o.listeningPort ?? 0, this.#given];
@@ -84,32 +86,39 @@ export class HouseNetwork extends Network {
 }
 
 /** What can be written again as it was. All else, as the list of what a name does not have, may point into the old bytes. */
-const KEPT = new Set([DnsRecordType.A, DnsRecordType.PTR, DnsRecordType.TXT, DnsRecordType.SRV]);
+const KEPT = new Set([
+  ...[DnsRecordType.A, DnsRecordType.AAAA],
+  ...[DnsRecordType.PTR, DnsRecordType.TXT, DnsRecordType.SRV],
+]);
 
 /**
- * The group as a home without IPv6 hears it. Every device of Matter announces an address of the newer kind first, and
- * matter.js waits ten seconds at each that is refused before it takes the next. So where a name has one of the older kind
- * beside it, that one alone is heard. A device with nothing else is left as it is, and the adding says why it is not reached.
+ * The group without the addresses that are not reached from here: a global one, or the newer kind in a home without it.
+ * Most devices announce several addresses, and matter.js waits ten seconds at each that is refused before it takes the
+ * next. So where a name has one that is near, that one alone is heard. A device with nothing else is left as it is, and
+ * the adding says why it is not reached.
  */
-function withoutNewer(group: DatagramSocket): DatagramSocket {
+function nearOnly(group: DatagramSocket, isNear: (address: string) => boolean): DatagramSocket {
   return {
     ...{ port: group.port, family: group.family },
     send: (data, to) => group.send(data, to),
     close: () => group.close(),
-    onDatagram: (fn) => group.onDatagram((d) => fn({ ...d, data: olderAlone(d.data) })),
+    onDatagram: (fn) => group.onDatagram((d) => fn({ ...d, data: nearAlone(d.data, isNear) })),
   };
 }
-export function olderAlone(data: Uint8Array): Uint8Array {
+const isAddress = (r: DnsRecord): boolean =>
+  r.recordType === DnsRecordType.A || r.recordType === DnsRecordType.AAAA;
+export function nearAlone(data: Uint8Array, isNear: (address: string) => boolean): Uint8Array {
   const m = DnsCodec.decode(data as Bytes);
   // A question may hold records too, and it is put together in another way. No address is learned from it.
   if (m === undefined || m.queries.length > 0) return data;
   const all = [...m.answers, ...m.additionalRecords] as DnsRecord[];
-  const older = new Set(all.filter((r) => r.recordType === DnsRecordType.A).map((r) => r.name.toLowerCase()));
-  const isDropped = (r: DnsRecord): boolean =>
-    r.recordType === DnsRecordType.AAAA && older.has(r.name.toLowerCase());
+  const far = new Set(all.filter((r) => isAddress(r) && !isNear(String(r.value))));
+  if (far.size === 0) return data;
+  const near = new Set(all.filter((r) => isAddress(r) && !far.has(r)).map((r) => r.name.toLowerCase()));
+  const isDropped = (r: DnsRecord): boolean => far.has(r) && near.has(r.name.toLowerCase());
   if (!all.some(isDropped)) return data;
   const kept = (records: DnsRecord[]): DnsRecord[] =>
-    records.filter((r) => KEPT.has(r.recordType) || (r.recordType === DnsRecordType.AAAA && !isDropped(r)));
+    records.filter((r) => KEPT.has(r.recordType) && !isDropped(r));
   return DnsCodec.encode({
     ...{ transactionId: m.transactionId, messageType: m.messageType },
     ...{ answers: kept(m.answers), additionalRecords: kept(m.additionalRecords) },

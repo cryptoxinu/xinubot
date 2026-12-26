@@ -103,7 +103,7 @@ test('skills.live_set_job: the set reaches one step alone, nothing is kept of th
   const withSet = steps.filter((s) => JSON.stringify(s).includes('XINU_SKILLS_SET'));
   assert.deepEqual(withSet, [steps.at(-1)]);
   const { requests } = await keptSetLoad();
-  assert.equal(requests, 293);
+  assert.equal(requests, 342);
 });
 
 test('skills.live_set: a kept set is asked part by part with the index that ships, and what it takes is known before', async (t) => {

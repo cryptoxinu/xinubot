@@ -13,6 +13,8 @@ const MOST_OF_A_SITE = 3;
 const LOOK_MS = 4000;
 
 type Kind = 'challenge' | 'sign_in';
+/** Who wants to know whether it is over: the owner, who says that it is done, a run that asks once more, or the clock. */
+export type Asker = 'owner' | 'run' | null;
 interface Waiting {
   kind: Kind;
   tab: OpenTab;
@@ -29,7 +31,7 @@ export interface ChallengesParts {
   pin(id: string, until: number, why: Kind): void;
   unpin(id: string): void;
   /** Whether it is over: the check is gone, or the right person is signed in. */
-  isOver(tab: OpenTab, kind: Kind, asked: boolean): Promise<boolean>;
+  isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean>;
 }
 
 /** Shown to the owner. */
@@ -49,11 +51,16 @@ export class Challenges {
   readonly #ends = new Map<string, ChallengeEnd>();
   readonly #givenUp = new Set<string>();
   readonly #met = new Map<string, number>();
+  readonly #listeners = new Set<(tab: string, end: ChallengeEnd) => void>();
 
   constructor(p: ChallengesParts) {
     this.#p = p;
   }
 
+  /** Hears of every end, before the run does. */
+  onEnd(fn: (tab: string, end: ChallengeEnd) => void): void {
+    this.#listeners.add(fn);
+  }
   isWaiting(tab: string): boolean {
     return this.#open.has(tab);
   }
@@ -140,8 +147,8 @@ export class Challenges {
     w.timer = this.#p.clock.setTimer(Math.max(0, next), () => void this.look(w.tab.id));
   }
 
-  /** Looks once. `asked`: the owner says that it is done. */
-  async look(tab: string, { asked = false } = {}): Promise<boolean> {
+  /** Looks once. */
+  async look(tab: string, { asked = null }: { asked?: Asker } = {}): Promise<boolean> {
     const w = this.#open.get(tab);
     if (w === undefined) return true;
     if (this.#p.clock.now() >= w.until) {
@@ -162,6 +169,12 @@ export class Challenges {
     if (over) this.#settle(w, 'solved');
     else this.#arm(w);
     return over;
+  }
+
+  /** Code has signed the owner in: the card is answered, and the run goes on. */
+  signedIn(tab: string): void {
+    const w = this.#open.get(tab);
+    if (w?.kind === 'sign_in') this.#settle(w, 'solved');
   }
 
   /** The owner gives up on it. In the transaction of the answer the card is settled by whoever took it. */
@@ -201,6 +214,7 @@ export class Challenges {
     w.timer?.cancel();
     this.#open.delete(w.tab.id);
     this.#ends.set(w.cardId, end);
+    for (const fn of this.#listeners) fn(w.tab.id, end);
     // Before the card, because the run goes on with it and may use the page at once.
     this.#p.unpin(w.tab.id);
     if (settlesCard)

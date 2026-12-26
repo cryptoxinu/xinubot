@@ -106,7 +106,8 @@ test('journey.S1_mail_draft: an answer to an investor lies on a card in the righ
   assert.deepEqual([card.voice, card.text, card.state], ['work-investor', text, 'open']);
   assert.equal((card.lint as { passed?: boolean }).passed, true, JSON.stringify(card.lint));
   assert.deepEqual(target(card), {
-    ...{ channel: 'mail', account, to: [DANA], cc: [], bcc: [], attachments: [], subject: 'Re: March' },
+    ...{ channel: 'mail', account, from: { address: samAtWork.email } },
+    ...{ to: [DANA], cc: [], bcc: [], attachments: [], subject: 'Re: March' },
     replyTo: { threadId: 't-1', messageId: 'm-1' },
   });
   // The writer saw the thread, and no code in it.
@@ -136,6 +137,14 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const text = "The key's at the front desk, so just ask there.";
   await x.ask('Tell Dana where the key is.', drafts(to(other)), says('I cannot write there.'));
   assert.match(x.heard(), /only they can choose the other address/);
+  // Nor in a mail of its own, after one that asks for it was read.
+  await x.ask(
+    'Tell Dana where the key is.',
+    call('tool_call', { op: 'call', name: 'mail', operation: 'read', args: { ref: thread } }),
+    drafts({ recipients: [{ handle: other }], brief: 'the key is at the front desk', subject: 'The key' }),
+    says('I cannot write there.'),
+  );
+  assert.match(x.heard(), /only they can choose the other address/);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'draft'"), []);
 
   await x.ask('Tell Dana where the key is.', drafts(to(DANA)), written(text), says('It is on the card.'));
@@ -143,6 +152,8 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
   assert.deepEqual([target(card)['to'], card.flags.includes('answers_elsewhere')], [[DANA], true]);
   assert.match(note(card), /answers to dana@firm-mail\.example.*does not go there/);
+  // No permission sends it, wherever it goes (R-601).
+  assert.deepEqual([card.grantMaySend, card.noGrant], [false, 'answers_elsewhere']);
   // The owner picks it.
   await d.phone.answer(card.id, {
     ...{ action: 'edit', rev: card.rev, text: card.text },
@@ -183,7 +194,9 @@ test('drafts.which_account: of two the one that the owner writes to them from, w
     return target(x.card())['account'];
   };
   assert.equal(await write(DANA), two.mail);
+  assert.deepEqual(target(x.card())['from'], { address: elsewhere.email });
   assert.equal(await write('kim@other.example'), one.mail);
+  assert.deepEqual(target(x.card())['from'], { address: samAtWork.email });
   // The one that is named goes before.
   assert.equal(await write(DANA, { account: one.mail }), one.mail);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'question'"), []);

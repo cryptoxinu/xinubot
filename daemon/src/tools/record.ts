@@ -4,9 +4,12 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import { cameBack, workStands } from '../policy/onward.ts';
+import type { ProposedAction } from '../policy/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { TOOL_CALL } from './call.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
@@ -35,6 +38,8 @@ export interface At {
   late?: StoredCall['late'];
   /** The files that the step keeps with its result. */
   holds?: string[];
+  /** What was judged. Not of an effect that has a row of its own, which says itself how it ended. */
+  judged?: ProposedAction;
 }
 
 export interface RecordParts {
@@ -71,15 +76,18 @@ export class StepRecords {
   over(at: At): StoredCall {
     const whole = this.of(at);
     // The model has read that it still waits, and it does.
-    return at.late === 'waiting' ? whole : { ...whole, call: this.#spent(whole.call, at.stepId) };
+    return at.late === 'waiting'
+      ? whole
+      : { ...whole, call: this.#spent(whole.call, at.stepId, at.ctx.run.threadId) };
   }
-  #spent(call: StoredCall['call'], stepId: string): StoredCall['call'] {
+  #spent(call: StoredCall['call'], stepId: string, thread: string | null): StoredCall['call'] {
     const { tools, redactor, log } = this.#p;
     const { args } = call;
     try {
       const { rest, left } = without(args, forgottenBy(tools)(call.name));
-      const { value } = redactor().redactJson(rest, 'store', { thread: null });
-      return { ...call, args: value, ...(left.length === 0 ? {} : { left }) };
+      // Under their own name, so that every field of them is looked at.
+      const { value } = redactor().redactJson({ args: rest }, 'store', { thread, inMemory: true });
+      return { ...call, ...(value as { args: Json }), ...(left.length === 0 ? {} : { left }) };
     } catch (e) {
       log().error('tools.redact', e, { step: stepId });
       return { ...call, args: {}, left: isObject(args) ? Object.keys(args) : [] };
@@ -94,6 +102,7 @@ export class StepRecords {
            AND (status IN ('started', 'interrupted') OR EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id))`,
       )
       .all([runId]);
+    const thread = threadOfRun(t, runId);
     for (const row of rows) {
       const [stepId, blob] = [String(row['id']), String(row['result_blob'])];
       const bytes = this.#p.blobs().readNow(blob);
@@ -101,7 +110,7 @@ export class StepRecords {
       const stored = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
       if (stored.result !== undefined && stored.late !== 'waiting') continue;
       const labels = JSON.parse(String(row['labels'])) as Labels;
-      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
+      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId, thread) }, labels);
     }
   }
 
@@ -189,13 +198,12 @@ export class StepRecords {
     const holds = [...(full === undefined ? [] : [full]), ...this.#files(out)];
     const whole = resultOf(out, flags);
     const { origin } = whole;
-    const result: StoredResult = {
+    let result: StoredResult = {
       ...whole,
       ...(full === undefined ? {} : { content: cutResult(out.content, full), full }),
       ...(holds.length === 0 ? {} : { holds }),
     };
-    const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
-    const blob = jsonBlob(blobs(), value, { origin, labels: flags });
+    const over = { ...this.over(at), ...lateOf(at) };
     const keep = (t: Tx): void => {
       if (long !== null) blobs().putIn(t, long, { mediaType: 'text/plain', origin, labels: flags });
       for (const sha256 of holds) blobs().addRef(t, sha256);
@@ -204,7 +212,11 @@ export class StepRecords {
         ...{ holder: at.stepId, threadId: at.ctx.run.threadId, files: holds },
         ...{ origin, labels: flags },
       });
-      this.#swap(t, at, blob);
+      if (at.judged !== undefined) this.#came(t, at, at.judged, out);
+      const stands = this.#stands(t, at);
+      if (stands !== null) result = { ...result, stands };
+      const value: StoredCall = { ...over, result };
+      this.#swap(t, at, jsonBlob(blobs(), value, { origin, labels: flags }));
       this.#mark(t, at, flags);
       if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
     };
@@ -229,6 +241,32 @@ export class StepRecords {
     noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
   }
 
+  /** The step ends all the same when that cannot be written down. */
+  #came(t: Tx, at: At, judged: ProposedAction, out: Outcome): void {
+    const { clock, log } = this.#p;
+    // It was stopped, or never began.
+    if (out.isError === true && out.code === undefined && out.ours === true) return;
+    const code = out.code === undefined ? {} : { code: out.code };
+    const came = out.isError === true ? ({ is: 'failed', ...code } as const) : ({ is: 'done' } as const);
+    try {
+      t.savepoint(() => {
+        cameBack(t, judged, came, out.reached, clock.now());
+      });
+    } catch (e) {
+      log().error('tools.came', e, { step: at.stepId });
+    }
+  }
+
+  #stands(t: Tx, at: At): string | null {
+    const { clock, log } = this.#p;
+    try {
+      return t.savepoint(() => workStands(t, at.ctx.run.id, clock.now()));
+    } catch (e) {
+      log().error('tools.stands', e, { step: at.stepId });
+      return null;
+    }
+  }
+
   /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */
   #files({ content, files = [] }: Outcome): string[] {
     const named = [...new Set([...content.flatMap((b) => (b.type === 'image' ? [b.blob] : [])), ...files])];
@@ -245,6 +283,7 @@ const resultOf = (out: Outcome, labels: Labels): StoredResult => ({
   origin: (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin,
   ...(out.code === undefined ? {} : { code: out.code }),
   ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
+  ...(out.ends === true && out.isError !== true ? { ends: true as const } : {}),
 });
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>

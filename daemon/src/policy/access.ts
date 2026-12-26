@@ -26,6 +26,12 @@ export function choiceOf(r: Reader, bot: string): AccessValue | null {
   const item = findItem(r, 'thing_setting', ownKey(bot)) ?? findItem(r, 'thing_setting', FULL_ACCESS);
   return item === null ? null : (countingAccess(item.key, item.value, item.trust) as AccessValue);
 }
+/** Whether the owner has signed full access for this bot, with a list that has this operation on what is their own. */
+export function accessCovers(r: Reader, bot: string, tool: string, operation: string): boolean {
+  const said = choiceOf(r, bot);
+  if (said === null || said === ASK_FIRST) return false;
+  return accessManifest()?.covers(said.manifest, tool, operation, 'own') === true;
+}
 /** What counts for a run and for each one above it, so that no bot works through another (R-536). */
 export function choicesAbove(r: Reader, run: Pick<Run, 'bot' | 'parentId'>): (AccessValue | null)[] {
   const all = [choiceOf(r, run.bot)];

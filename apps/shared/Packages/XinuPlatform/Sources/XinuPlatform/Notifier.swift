@@ -37,11 +37,13 @@ public struct Notice: Sendable, Equatable {
   public let actionId: String?
   /// Also over the app itself when that is in front, for nobody sits before it.
   public let comesOverApp: Bool
+  /// Of one that this device sets by itself: how new the list was that it comes from, as the daemon counts.
+  public let version: Int?
 
   public init(
     id: String, title: String, body: String, category: String? = nil, level: Level = .active,
     rings: Bool = false, url: URL? = nil, group: String? = nil, actionId: String? = nil,
-    comesOverApp: Bool = false
+    comesOverApp: Bool = false, version: Int? = nil
   ) {
     self.id = id
     self.title = title
@@ -53,6 +55,7 @@ public struct Notice: Sendable, Equatable {
     self.group = group
     self.actionId = actionId
     self.comesOverApp = comesOverApp
+    self.version = version
   }
 
   /// All that a notice says while the owner has not switched its words on (S2). The daemon and a push that cannot be
@@ -62,6 +65,22 @@ public struct Notice: Sendable, Equatable {
 }
 
 public enum NoticeError: Error { case placeNotAllowed }
+
+/// A notice that this device has set by itself for a time or a place, whether it waits or has come.
+public struct OwnNotice: Sendable, Equatable {
+  public let id: String
+  public let url: URL?
+  public let version: Int?
+  /// It has come and still stands on the screen.
+  public let hasRung: Bool
+
+  public init(id: String, url: URL?, version: Int?, hasRung: Bool) {
+    self.id = id
+    self.url = url
+    self.version = version
+    self.hasRung = hasRung
+  }
+}
 
 /// When a notice of this device comes.
 public enum NoticeTime: Sendable, Equatable {
@@ -147,6 +166,8 @@ public protocol Notifier: Sendable {
   func delivered() async -> [String]
   /// Those that were scheduled and did not come yet.
   func pending() async -> [String]
+  /// Those that this device set by itself. What was pushed, and what was shown at once, is none of them.
+  func own() async -> [OwnNotice]
   func setBadge(_ count: Int) async
   func set(categories: [NoticeCategory]) async
   /// What the owner answered on notices, also before anybody listened. One listener at a time.
@@ -156,6 +177,13 @@ public protocol Notifier: Sendable {
 }
 
 extension Notifier {
+  public func own() async -> [OwnNotice] { [] }
+  /// Those of them that this device set by itself from a list that is older than `version`. One from a newer list is right,
+  /// however late this word comes, and so is what the daemon sent under the same id.
+  public func withdraw(_ ids: [String], setBefore version: Int) async {
+    let old = await own().filter { ids.contains($0.id) && ($0.version ?? 0) < version }
+    if !old.isEmpty { await withdraw(old.map(\.id)) }
+  }
   public func unregister() async {}
   public func permission() async -> NoticePermission { .allowed }
   public func askPermission() async -> Bool { true }

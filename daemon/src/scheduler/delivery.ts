@@ -41,7 +41,7 @@ export function threadFor(p: Parts, t: Tx, s: Stored, a: Pick<Automation, 'name'
     id,
     s.bot,
     s.space,
-    shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE)) : 'Reminders',
+    shared === null ? t.clean(titleInShort(a.name, LONGEST_TITLE), null) : 'Reminders',
     JSON.stringify(NONE),
     p.clock.now(),
   ]);

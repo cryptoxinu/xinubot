@@ -309,6 +309,17 @@ private func notice(
     #expect(Words.disabled(.answer(.init(action: "ack")), CardStatus(link: .noInternet)) == nil)
   }
 
+  /// A draft that was approved may have gone, so the line under it says only that its time is over.
+  @Test func anExpiredDraftDoesNotSayThatNothingWasSent() {
+    var draft = notice(state: .expired)
+    draft.body = .unknown("draft", .null)
+    let status = CardStatus(state: .expired)
+    #expect(Words.status(draft, status, thisDevice: nil) == "This draft expired.")
+    #expect(
+      Words.status(notice(state: .expired), status, thisDevice: nil)
+        == "This request expired and nothing was done.")
+  }
+
   /// The card does not say how the owner decided, and what was refused was not done.
   @Test func whatWasAskedIsAnsweredAndNeverDone() throws {
     let samples: [CardRecord.Body] = [
