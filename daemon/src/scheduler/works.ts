@@ -6,16 +6,27 @@ import { type FetchPage, fairly, pieceOf } from '../tools/web/fetch-tool.ts';
 import { NONE } from '../tools/labels.ts';
 import { readJson } from '../tools/stored.ts';
 import type { Automation, Script } from './automation.ts';
-import { isScript } from './automation.ts';
+import { isScript, nameOf } from './automation.ts';
 import { stateOf } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
-import { type GateInput, type JobInput, type JobOutput, gateOf, jobOf, recheck } from './registries.ts';
+import {
+  type GateInput,
+  type JobInput,
+  type JobOutput,
+  type StillTrue,
+  confirm,
+  gateOf,
+  jobOf,
+  recheck,
+} from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
 import { type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
 
 /** A job of ours that has not ended after this has failed. */
 const JOB_MS = 5 * 60_000;
+/** So long a service may take to say whether something still holds. */
+const CONFIRM_MS = 30_000;
 const CONTEXT_CHARS = 8000;
 
 export interface WorkParts extends Parts {
@@ -41,6 +52,8 @@ declare module '../host.ts' {
 export type Found =
   // Nothing of what fired it holds any more.
   | { is: 'gone' }
+  // Whoever has to be asked for that did not answer, so nothing starts.
+  | { is: 'unknown' }
   | {
       is: 'gate';
       wake: boolean;
@@ -68,13 +81,17 @@ export async function doWork(
   const kept: { key: string; event: JsonObject }[] = [];
   for (const { key, eventBlob } of all)
     if (eventBlob !== undefined) kept.push({ key, event: await readJson<JsonObject>(p.blobs(), eventBlob) });
+  const asked = await confirmed(p, s, a, keysOf(all), signal);
+  if (asked === null) return { is: 'unknown' };
+  if (asked.isGone) return { is: 'gone' };
   const { still, state } = p.store().readTx((r) => ({
-    still: recheck(r, s, a, keysOf(all), 'start'),
+    still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
-  if (still.isGone) return { is: 'gone' };
+  if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone' };
   const events = [
     ...kept.filter((k) => still.keys.includes(k.key)).map((k) => k.event),
+    ...(asked.events ?? []),
     ...(still.events ?? []),
   ];
   const input: GateInput = {
@@ -83,8 +100,28 @@ export async function doWork(
   };
   const forJob: JobInput = { ...input, missed: all.length - 1, key: o.key };
   const found = await answerOf(p, s, a, { input, forJob }, signal);
-  if (still.labels === undefined || found.is === 'gone') return found;
-  return { ...found, labels: unionLabels(found.labels ?? NONE, still.labels) };
+  const labels = [asked.labels, still.labels].filter((l) => l !== undefined);
+  return labels.length === 0 ? found : { ...found, labels: labels.reduce(unionLabels, found.labels ?? NONE) };
+}
+/** Null: nobody knows. */
+async function confirmed(
+  p: WorkParts,
+  s: Stored,
+  a: Automation,
+  keys: readonly string[],
+  signal: AbortSignal,
+): Promise<(StillTrue & { isGone: boolean }) | null> {
+  const over = new AbortController();
+  try {
+    const asked = confirm(s, a, keys, AbortSignal.any([signal, over.signal]));
+    return await timed(p, asked, signal, CONFIRM_MS);
+  } catch (error) {
+    if (!signal.aborted) p.log().error('scheduler.not_known', error, { automation: nameOf(s) });
+    return null;
+  } finally {
+    // One that was cut off asks no longer.
+    over.abort();
+  }
 }
 const keysOf = (all: readonly Occurrence[]): string[] => all.map((o) => o.key);
 
@@ -94,7 +131,7 @@ async function answerOf(
   a: Automation,
   { input, forJob }: { input: GateInput; forJob: JobInput },
   signal: AbortSignal,
-): Promise<Found> {
+): Promise<Extract<Found, { is: 'gate' | 'job' }>> {
   const { events } = input;
   const told = events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {
@@ -149,14 +186,14 @@ function jobFor(p: WorkParts, a: Automation): (i: JobInput, signal: AbortSignal)
   return (i, signal) => run(i, task, signal);
 }
 
-async function timed<T>(p: WorkParts, work: Promise<T>, signal: AbortSignal): Promise<T> {
+async function timed<T>(p: WorkParts, work: Promise<T>, signal: AbortSignal, ms = JOB_MS): Promise<T> {
   const stopped = Promise.withResolvers<never>();
   const stop = (): void =>
     stopped.reject(new XinuError('timeout', 'it was stopped', { reason: 'cancelled' }));
   signal.addEventListener('abort', stop, { once: true });
   try {
     if (signal.aborted) stop();
-    return await withDeadline(p.clock, JOB_MS, Promise.race([work, stopped.promise]), () =>
+    return await withDeadline(p.clock, ms, Promise.race([work, stopped.promise]), () =>
       failed('it took too long', 'timeout'),
     );
   } finally {

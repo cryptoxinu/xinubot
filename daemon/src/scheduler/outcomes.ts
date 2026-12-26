@@ -76,6 +76,10 @@ export class Outcomes {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
       return null;
     }
+    if (found.is === 'unknown') {
+      this.#badly(t, given, 'not_known');
+      return null;
+    }
     const labels = unionLabels(first.labels ?? NONE, found.labels ?? NONE);
     // Its cards and its run begin with these, and so does a run that starts again after a crash.
     t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(labels), first.id]);

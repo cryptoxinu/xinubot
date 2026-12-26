@@ -70,6 +70,11 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * without a word (rule 39).
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  /**
+   * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
+   * most. When it throws or is late nobody knows, so nothing starts and it is asked again later, for a day.
+   */
+  confirm?(w: Watch<T>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
 }
 /** What was found while a look was at work counts for the next one. In a transaction it is heeded after the commit. */
 export type SourceChanged = (name: SourceName) => void;

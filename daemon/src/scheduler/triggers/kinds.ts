@@ -3,7 +3,8 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../../tools/labels.ts';
-import { type Automation, type AutomationId, type Trigger, isTimed } from '../automation.ts';
+import type { Store } from '../../store/index.ts';
+import { type Automation, type AutomationId, type Trigger, accountOf, isTimed } from '../automation.ts';
 import type { StillTrue, TriggerParts } from '../registries.ts';
 import { whenWords } from '../words.ts';
 import { type SourceName, type TriggerSource, type Watch, findSource, sourceOf } from './port.ts';
@@ -33,7 +34,6 @@ const refuse = (what: string, field: string): never => {
 };
 const accountRow = (r: Reader, id: string) =>
   r.prepare('SELECT kind, space, state, paused FROM accounts WHERE id = ?').get([id]);
-export const accountOf = (t: Trigger): string | null => ('account' in t ? t.account : null);
 /** Whether its connection can be asked now. One that cannot gives a hold, and is no failure (rule 36). */
 export function isWithoutAccount(r: Reader, w: Pick<Watch, 'trigger'>): boolean {
   const id = accountOf(w.trigger);
@@ -109,10 +109,41 @@ export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   );
 }
 
+interface FiredMember {
+  w: Watch;
+  prefix: string;
+  own: string[];
+  name: SourceName | null;
+  source: TriggerSource | null;
+}
+/** What holds of each member, as one answer for the whole trigger. */
+const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTrue => ({
+  keys: all.flatMap(([f, now]) => now.keys.map((k) => `${f.prefix}${k}`)),
+  events: all.flatMap(([, now]) => now.events ?? []),
+  labels: all
+    .flatMap(([{ name, w }, { labels }]) =>
+      name === null || labels === undefined ? [] : [labelsFrom(name, w, labels)],
+    )
+    .reduce(unionLabels, NONE),
+});
+
 /** What the scheduler asks of every kind that is watched. A group is watched member by member. */
-export function watchedParts(o: { newArming: () => string; now: () => number }): TriggerParts {
+export function watchedParts(o: {
+  store: () => Pick<Store, 'readTx'>;
+  newArming: () => string;
+  now: () => number;
+}): TriggerParts {
   const each = (id: AutomationId, a: Automation, t: Trigger): Watch[] =>
     leavesOf(t).map((leaf, i) => watchOf(id, a, i, leaf));
+  /** The members that fired, each with the keys as its source gave them. */
+  const firedOf = (r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): FiredMember[] =>
+    each(id, a, a.trigger).flatMap((w) => {
+      const prefix = prefixOf(a.trigger, w.member);
+      const own = keys.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+      if (own.length === 0) return [];
+      const name = sourceNameOf(r, w);
+      return [{ w, prefix, own, name, source: name === null ? null : findSource(name) }];
+    });
   return {
     firedBy: 'event',
     check: (t, id, { r, a }) => each(id, a, t).forEach((w) => requireSource(r, w)),
@@ -140,21 +171,32 @@ export function watchedParts(o: { newArming: () => string; now: () => number }):
     disarm: (t, s) => dropWatched(t, s),
     describe: (t, at) => leavesOf(t).map(wordsOf(at)).join(', or '),
     recheck(r, id, a, keys, when) {
-      const found: { keys: string[]; events: NonNullable<StillTrue['events']>; labels: Labels[] } = {
-        ...{ keys: [], events: [], labels: [] },
-      };
-      for (const w of each(id, a, a.trigger)) {
-        const prefix = prefixOf(a.trigger, w.member);
-        const own = keys.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
-        if (own.length === 0) continue;
-        const name = sourceNameOf(r, w);
-        const source = name === null ? null : findSource(name);
-        const now = source?.recheck?.(r, w, own, when) ?? { keys: own };
-        found.keys.push(...now.keys.map((k) => `${prefix}${k}`));
-        found.events.push(...(now.events ?? []));
-        if (name !== null && now.labels !== undefined) found.labels.push(labelsFrom(name, w, now.labels));
-      }
-      return { ...found, labels: found.labels.reduce(unionLabels, NONE) };
+      return together(
+        firedOf(r, id, a, keys).map((f): [FiredMember, StillTrue] => {
+          const { w, own, source } = f;
+          return [f, source?.recheck?.(r, w, own, when) ?? { keys: own }];
+        }),
+      );
+    },
+    async confirm(id, a, keys, signal) {
+      const fired = o.store().readTx((r) => {
+        const all = firedOf(r, id, a, keys);
+        // It asks with the sign-in of the account, so that is judged as before a look (rules 34 and 36).
+        for (const { w } of all.filter((f) => f.source?.confirm !== undefined)) {
+          requireSource(r, w);
+          if (isWithoutAccount(r, w))
+            throw new XinuError('tool_failed', 'its connection does not work now', { reason: 'account' });
+        }
+        return all;
+      });
+      return together(
+        await Promise.all(
+          fired.map(async (f): Promise<[FiredMember, StillTrue]> => {
+            const { w, own, source } = f;
+            return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
+          }),
+        ),
+      );
     },
   };
 }

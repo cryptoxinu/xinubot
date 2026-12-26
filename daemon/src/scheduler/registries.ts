@@ -100,6 +100,8 @@ export interface TriggerParts {
     keys: readonly string[],
     when: 'start' | 'delivery',
   ): StillTrue;
+  /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
   /** Who fires it, as `runs.origin` names it. */
   firedBy: string;
   /** It starts right after the commit that fired it, and folds nothing. */
@@ -139,6 +141,21 @@ export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
 /** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
 export const isByHand = (key: string): boolean => key.startsWith('n:');
+const isNothing = (s: StillTrue): boolean => s.keys.length + (s.events?.length ?? 0) === 0;
+/** What the service behind it says of these firings now. */
+export async function confirm(
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  signal: AbortSignal,
+): Promise<StillTrue & { isGone: boolean }> {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = await parts.confirm(id, a, fired, signal);
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
+}
 /** What still holds of these firings; `isGone`: nothing does, so there is nothing to do or to say. */
 export function recheck(
   r: Reader,
@@ -151,9 +168,6 @@ export function recheck(
   const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
   if (parts?.recheck === undefined || fired.length === 0) return { keys, isGone: false };
   const now = parts.recheck(r, id, a, fired, when);
-  return {
-    ...now,
-    keys: [...own, ...now.keys],
-    isGone: own.length + now.keys.length + (now.events?.length ?? 0) === 0,
-  };
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
 }

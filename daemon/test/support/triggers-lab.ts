@@ -37,6 +37,8 @@ export class Feed implements TriggerSource {
   waits: Promise<unknown> | null = null;
   /** A time that it knows. */
   at: number | null = null;
+  /** For one that has to ask its service before the work. */
+  confirm?: NonNullable<TriggerSource['confirm']>;
   holds: (keys: readonly string[], when: 'start' | 'delivery') => StillTrue = (keys) => ({ keys });
 
   add(key: string, event: JsonObject = {}, labels: Labels = NO_LABELS): void {

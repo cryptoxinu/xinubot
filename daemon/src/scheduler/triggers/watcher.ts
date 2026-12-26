@@ -6,13 +6,12 @@ import { type Reader, isPaused } from '../../engine/rows.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { XinuError } from '../../errors.ts';
 import type { EventRow, Tx } from '../../store/index.ts';
-import type { Automation } from '../automation.ts';
+import { type Automation, accountOf } from '../automation.ts';
 import type { Fire, TriggerHost } from '../module.ts';
 import { type Refusal, isBotThere, judge } from '../right.ts';
 import { type Stored, findAutomation } from '../rows.ts';
 import { leadsBack } from './chain.ts';
 import {
-  accountOf,
   isWithoutAccount,
   labelsFrom,
   leavesOf,

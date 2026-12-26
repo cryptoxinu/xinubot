@@ -986,7 +986,8 @@ registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<Gat
 registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: { r: Reader; a: Automation }): void;
   arm(t: Tx, s: Stored, trigger, a: Automation): void; disarm(t: Tx, s: Stored, trigger): void;
   describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: string; immediate?: true;
-  recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue }): void;
+  recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }): void;
 interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels }     // `events` in the place of the rest
 // scheduler/triggers/   who looks for what starts one (L19b). A connection registers one source in `wire` for each kind of
 //              account: message:<accounts.kind>, calendar:<accounts.kind>, registered:<name>, tracker, event:web, event:file,
@@ -997,7 +998,10 @@ interface TriggerSource { everyMinutes(w: Watch): number | null;            // n
   check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
   nextAt?(w: Watch, state: Json): number | null;
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
-  recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue }
+  recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;   // at once, in a transaction
+  confirm?(w: Watch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }   // before the work, may ask its
+                                                  // service for 30 s; throws or late: nothing starts, asked again for a day
+// A registered source is given its connection as `source.params.account`: it holds, signs, labels and is judged by its space.
 interface Watch extends AutomationId { member: number; trigger: Trigger; space: string; a: Automation }
 interface Look { firings: FoundFiring[]; state: Json; more?: true }         // more: asked again at once
 type FoundFiring = Parameters<Fire>[2] & { byRun?: string };                // the run of ours behind it, against circles

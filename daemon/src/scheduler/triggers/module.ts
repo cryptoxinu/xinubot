@@ -42,7 +42,7 @@ export function triggersModule(o: {
       const roster = () => h.port('roster');
       const mine = new Watcher(h.clock, { host: () => h.port('triggerHost'), fire: () => h.port('fire') });
       watcher = mine;
-      const parts = watchedParts({ newArming: randomUUID, now: () => h.clock.now() });
+      const parts = watchedParts({ store, newArming: randomUUID, now: () => h.clock.now() });
       for (const kind of WATCHED) registerTrigger(kind, parts);
       // Somebody waits for what a call starts, so nothing makes it wait here.
       registerTrigger('webhook', { ...parts, firedBy: 'webhook', immediate: true });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Look, Watch } from '../../src/scheduler/triggers/port.ts';
 import { rest } from '../support/engine-start.ts';
@@ -9,10 +9,11 @@ import { NO_LABELS } from '../support/temp-store.ts';
 import { ACCOUNTS, Feed, byMail, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const calendar = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 } as const;
-const places: Trigger = {
+const placesWith = (params: JsonObject): Trigger => ({
   ...{ kind: 'event_source', extract: { type: 'text' }, state: 'changed', cooldown: 0 },
-  source: { type: 'registered', name: 'places', params: {} },
-};
+  source: { type: 'registered', name: 'places', params },
+});
+const places = placesWith({});
 
 test('source.fixtures: without its source it is not switched on, and the lane that brings it is named', async (t) => {
   const lab = await triggersLab(t, { 'message:mail': new Feed() });
@@ -106,6 +107,153 @@ test('source.registered: polled at its pace and at the time that it knows, and w
   car.add('there');
   await lab.tell('registered:places');
   assert.deepEqual([lab.all('car').at(-1)?.state, lab.told('text')], ['done', ['Your car is due.']]);
+});
+
+test('source.account: what a registered source is given as its account counts as that of any other trigger', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  const of = (account: Json): Trigger => placesWith({ account });
+  const set = (change: string): void =>
+    void lab.b.tx((x) => x.prepare(`UPDATE accounts SET ${change} WHERE id = ?`).run([ACCOUNTS.mail]));
+  await lab.make(watches('mine', of(ACCOUNTS.mail)));
+  await lab.make(watches('other', of(ACCOUNTS.slack)));
+  feed.add('one');
+  await lab.tell('registered:places');
+  assert.deepEqual(lab.all('mine')[0]?.labels, {
+    ...{ spaces: ['personal'], private: true, untrusted: true, privateSources: [ACCOUNTS.mail] },
+  });
+
+  // It does not work: that one is held, by whoever finds out first, and goes on after it.
+  const says = lab.b.port('accountHolds');
+  lab.b.tx((x) => says.hold(x, ACCOUNTS.mail));
+  const causes = (slug: string) => lab.stored(slug).holds.map((h) => h.cause);
+  assert.deepEqual([causes('mine'), causes('other')], [[`account:${ACCOUNTS.mail}`], []]);
+  lab.b.tx((x) => says.release(x, ACCOUNTS.mail));
+  set("state = 'needs_sign_in'");
+  feed.add('two');
+  await lab.tell('registered:places');
+  assert.deepEqual([causes('mine'), lab.all('mine').length], [[`account:${ACCOUNTS.mail}`], 1]);
+  set("state = 'ok'");
+  lab.b.tx((x) => says.release(x, ACCOUNTS.mail));
+  await rest();
+  assert.equal(lab.all('mine').at(-1)?.key, 'two');
+
+  // Somebody else is signed in there: that is not what the owner signed.
+  set('binding = 2');
+  feed.looks = [];
+  feed.add('three');
+  await lab.tell('registered:places');
+  assert.deepEqual([feed.looks, lab.notices('automation_changed').length], [['other'], 1]);
+
+  // One of another space, one that nobody has, and what is no id.
+  set("space = 'work'");
+  const none = 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ9';
+  for (const account of [ACCOUNTS.mail, none, [ACCOUNTS.slack], null])
+    assert.throws(
+      () => lab.propose(watches('new', of(account))),
+      /not one of its space/,
+      JSON.stringify(account),
+    );
+});
+
+test('source.confirm: a source asks its service before the work, and what does not hold any more starts nothing', async (t) => {
+  const feed = new Feed();
+  const asked: string[][] = [];
+  let green: string[] = [];
+  feed.confirm = (_, keys) => {
+    asked.push([...keys]);
+    const events = keys.includes('changed') ? [{ now: 'as it is' }] : [];
+    return Promise.resolve({ keys: keys.filter((k) => !green.includes(k) && k !== 'changed'), events });
+  };
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  const last = () => lab.all('checks').at(-1);
+  green = ['one'];
+  feed.add('one');
+  await lab.tell('registered:places');
+  assert.deepEqual([last()?.state, last()?.reason, lab.scripts.seen], ['gated_out', 'changed', []]);
+  feed.add('two');
+  feed.add('changed');
+  await lab.tell('registered:places');
+  assert.deepEqual(asked, [['one'], ['two', 'changed']]);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'two' }, { now: 'as it is' }]],
+  );
+});
+
+test('source.confirm: while nobody knows nothing starts, nothing is lost, and after a day it has failed', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  let asked = 0;
+  let stopped = 0;
+  // It never answers, and heeds that it is cut off.
+  feed.confirm = (_, __, signal) => {
+    asked++;
+    signal.addEventListener('abort', () => void stopped++, { once: true });
+    return new Promise(() => undefined);
+  };
+  feed.add('one');
+  await lab.tell('registered:places');
+  await lab.pass(29_000);
+  assert.deepEqual([asked, stopped, lab.states('checks')], [1, 0, ['due']]);
+  await lab.pass(1000);
+  assert.deepEqual([asked, stopped, lab.states('checks'), lab.scripts.seen], [1, 1, ['due'], []]);
+
+  feed.confirm = () => {
+    asked++;
+    return Promise.reject(new Error('it is out of order'));
+  };
+  await lab.pass(HOUR, MINUTE);
+  assert.ok(asked >= 5 && asked <= 7, `less and less often: ${asked}`);
+  // What comes meanwhile is one with it, and is a reason to ask at once.
+  const before = asked;
+  feed.add('two');
+  await lab.tell('registered:places');
+  assert.deepEqual([asked, lab.states('checks')], [before + 1, ['due', 'coalesced']]);
+
+  // A process that comes after this one asks anew.
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  await lab.b.crash();
+  await lab.pass(3 * MINUTE, MINUTE);
+  assert.deepEqual(lab.states('checks'), ['nothing_to_do', 'coalesced']);
+  assert.deepEqual(
+    lab.scripts.seen.map((j) => j.input.events),
+    [[{ key: 'one' }, { key: 'two' }]],
+  );
+
+  feed.confirm = () => Promise.reject(new Error('it is out of order'));
+  feed.add('three');
+  await lab.tell('registered:places');
+  await lab.pass(23 * HOUR, 5 * MINUTE);
+  assert.equal(lab.all('checks').at(-1)?.state, 'due');
+  await lab.pass(3 * HOUR, 5 * MINUTE);
+  assert.deepEqual(
+    [lab.all('checks').at(-1)?.state, lab.all('checks').at(-1)?.reason],
+    ['failed', 'not_known'],
+  );
+  assert.deepEqual([lab.stored('checks').failures, lab.scripts.seen.length], [1, 1]);
+});
+
+test('source.confirm: without its account the service is not asked', async (t) => {
+  const mail = new Feed();
+  const asked: string[] = [];
+  mail.confirm = (_, keys) => {
+    asked.push(...keys);
+    return Promise.resolve({ keys });
+  };
+  const lab = await triggersLab(t, { 'message:mail': mail });
+  await lab.make(watches('mail', byMail));
+  const set = (state: string): void =>
+    void lab.b.tx((x) => x.prepare('UPDATE accounts SET state = ? WHERE id = ?').run([state, ACCOUNTS.mail]));
+  set('needs_sign_in');
+  lab.b.tx((x) => lab.b.port('fire')(x, id('mail'), { key: 'one', labels: NO_LABELS }));
+  await rest();
+  assert.deepEqual([asked, lab.states('mail')], [[], ['due']]);
+  set('ok');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([asked, lab.states('mail')], [['one'], ['nothing_to_do']]);
 });
 
 test('source.registered: what a run wrote about something that has changed since is put away, and no phone is told', async (t) => {
