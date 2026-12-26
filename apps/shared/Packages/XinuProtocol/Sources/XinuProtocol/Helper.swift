@@ -3290,5 +3290,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacStart = "daemon.mac_start"
   case daemonMacStop = "daemon.mac_stop"
   case daemonMacChanged = "daemon.mac_changed"
+  case daemonSecretTyped = "daemon.secret_typed"
   case daemonShutdown = "daemon.shutdown"
 }

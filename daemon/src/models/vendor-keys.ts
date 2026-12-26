@@ -119,7 +119,9 @@ export function vendorKeys(o: {
         // Also one on its way out: its key goes with it, and makes no new sign-in.
         const isKnown = o
           .store()
-          .readTx((r) => r.prepare(`SELECT 1 FROM accounts WHERE kind = 'provider' AND ${ofName}`).get([name]));
+          .readTx((r) =>
+            r.prepare(`SELECT 1 FROM accounts WHERE kind = 'provider' AND ${ofName}`).get([name]),
+          );
         if (isKnown !== undefined) continue;
         await self.typed(name).catch((e: unknown) => {
           if (!(e instanceof XinuError && e.code === 'not_found')) throw e;

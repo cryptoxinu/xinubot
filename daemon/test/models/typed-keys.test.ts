@@ -9,7 +9,7 @@ const NAME = 'provider.anthropic';
 const signIns = (d: WholeDaemon, name = NAME) =>
   d
     .rows(
-      `SELECT label, state, binding, json_extract(config, '$.provider.slug') AS slug FROM accounts
+      `SELECT id, label, state, binding, json_extract(config, '$.provider.slug') AS slug FROM accounts
        WHERE kind = 'provider' AND json_extract(config, '$.provider.keyName') = ?`,
       name,
     )
@@ -24,15 +24,17 @@ test('typed_keys.new: a key that is typed at the Mac makes one sign-in, and the 
   const d = await wholeDaemon(t, []);
   await type(d, NAME, 'typed-at-the-mac');
   await until('the sign-in is there', () => signIns(d).length === 1);
-  assert.deepEqual(signIns(d), [{ label: 'Anthropic key', state: 'ok', binding: 1, slug: 'anthropic' }]);
+  const [{ id, ...said } = assert.fail()] = signIns(d);
+  assert.ok(id);
+  assert.deepEqual(said, { label: 'Claude key', state: 'ok', binding: 1, slug: 'anthropic' });
   await type(d, NAME, 'typed-once-more');
   await until('the new key counts', () => signIns(d)[0]?.['binding'] === 2);
   assert.equal(signIns(d).length, 1);
   assert.doesNotMatch(d.lines.join(''), /typed-at-the-mac|typed-once-more/);
-  const said = d
+  const noted = d
     .rows("SELECT body FROM audit_log WHERE kind = 'secret' ORDER BY n")
     .map((r) => JSON.parse(String(r['body'])) as unknown);
-  assert.deepEqual(said, Array(2).fill({ name: NAME, deviceId: 'host' }));
+  assert.deepEqual(noted, Array(2).fill({ name: NAME, deviceId: 'host' }));
 });
 
 test('typed_keys.beside: it gets a name of its own beside a sign-in of that name at another address', async (t) => {
@@ -41,8 +43,8 @@ test('typed_keys.beside: it gets a name of its own beside a sign-in of that name
   await type(d, NAME, 'typed-at-the-mac');
   await until('the sign-in is there', () => signIns(d).length === 1);
   assert.equal(signIns(d)[0]?.['slug'], 'anthropic-2');
-  const faults = d.host.port('modelControl').health().filter((x) => x.state === 'failed');
-  assert.deepEqual(faults, []);
+  const id = String(signIns(d)[0]?.['id']);
+  assert.ok(!('fault' in (d.host.port('modelFacts').signIn(id) ?? assert.fail())));
 });
 
 test('typed_keys.found: one that was typed while no daemon ran is found at the start', async (t) => {
@@ -67,7 +69,7 @@ test('typed_keys.set_up: it opens no space, and "Set up" names it as the next st
   await until('the sign-in is there', () => signIns(d).length === 1);
   assert.deepEqual(await row(), {
     ...{ name: 'model_key', state: 'next' },
-    reason: '“Anthropic key” is on your Mac. Allow it among the sign-ins.',
+    reason: '“Claude key” is on your Mac. Allow it among the sign-ins.',
   });
   const work = { spaces: ['personal'], dataClass: 'public' as const, private: false };
   const its = { provider: 'anthropic', model: 'any' };

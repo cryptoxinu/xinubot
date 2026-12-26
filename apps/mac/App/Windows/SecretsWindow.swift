@@ -19,7 +19,7 @@ final class SecretForm {
 
   /// The companies whose key alone makes a sign-in, by the name under which the daemon looks for it.
   nonisolated static let companies = [
-    Company(name: "anthropic", title: "Anthropic"), Company(name: "openai", title: "OpenAI"),
+    Company(name: "anthropic", title: "Claude (Anthropic)"), Company(name: "openai", title: "OpenAI"),
     Company(name: "google", title: "Google"),
   ]
   struct Company: Sendable { let name, title: String }
