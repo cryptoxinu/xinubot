@@ -109,6 +109,15 @@ public final class VaultSealer: NamespaceHandling {
       }
     }
 
+    /// A login that a page has just taken. The owner said it in no message.
+    init(login fields: [VaultFieldBytes], item: String, over known: VaultKnown?) {
+      self.item = item
+      kind = .login
+      self.fields = fields
+      self.known = known.map { [$0] } ?? []
+      (ending, said, elsewhere, held) = (nil, [], [], false)
+    }
+
     /// What tells one thing of its kind from another: its first secret, or its first field when it has none.
     var main: VaultFieldBytes { fields.first(where: \.secret) ?? fields[0] }
   }
@@ -123,6 +132,20 @@ public final class VaultSealer: NamespaceHandling {
     // Before anybody hears what was equal: an answer that is not counted is a free guess.
     try guesses.keep()
     return VaultSealResult(items: items)
+  }
+
+  /// The login of one stage: a new item, or a new version of the one that its account has, and of no other (L18a).
+  func seal(login: [VaultFieldBytes], item: String, space: String, over known: VaultKnown?) throws
+    -> VaultSealed
+  {
+    guard known.map({ $0.envelope.space == space && $0.envelope.kind == .login }) ?? true else {
+      throw HelperFailure(.invalidArgument, "this is no login of the space")
+    }
+    let sealed = try seal(
+      Given(login: login, item: item, over: known), space: space, owner: try ownerKey(),
+      in: try ownInstallation())
+    try guesses.keep()
+    return sealed
   }
 
   private func seal(

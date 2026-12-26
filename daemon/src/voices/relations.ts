@@ -281,6 +281,20 @@ export function areApart(texts: readonly { handles: readonly string[] }[]): bool
     known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
   );
 }
+/**
+ * Whether this very address stands in what somebody wrote. One that is a part of a longer one is another address:
+ * "max@firm.example" does not name "x@firm.example", nor does it name "max@firm.example.net".
+ */
+export function namesHandle(said: string, handle: string): boolean {
+  const form = handleForm(handle.trim());
+  if (form === '') return false;
+  const text = said.normalize('NFC');
+  const before = "[\\p{L}\\p{N}._%+-]|(?<=\\p{L})'";
+  const after = '[\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}]';
+  const isThere = new RegExp(`(?<!${before})${literal(form)}(?!${after})`, 'iu');
+  // A number is written with spaces and strokes.
+  return isThere.test(text) || isThere.test(text.replaceAll(/(?<=\d)[ ()./-]+(?=\d)/g, ''));
+}
 const handleForm = (h: string): string =>
   /^[+\d][\d\s()./-]+$/.test(h) ? h.replace(/[^\d+]/g, '') : handleOf(h);
 /**

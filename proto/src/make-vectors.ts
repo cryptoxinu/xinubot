@@ -314,6 +314,14 @@ good(
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
 good(
+  'owner, a login for one page',
+  'OwnerBody',
+  owner('site_fill', {
+    ...{ account: id('acc'), address: 'https://accounts.example/sign-in?next=/größe', attempt: 'try-1' },
+    ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
+  }),
+);
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),

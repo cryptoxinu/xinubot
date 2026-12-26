@@ -108,9 +108,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     // A word typed there is the owner's, and nobody keeps it.
     const o = x.browser.tabs.get(tab);
     await o.page?.page.fill('input[type=password]', 'canary-8841');
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'nobody is signed in yet');
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), false, 'nobody is signed in yet');
     who = 'Alex@example.com';
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), true);
     const done = await x.goOn(w, again, 'answer');
     assert.deepEqual(said(done), { ok: true, how: 'owner', tab });
     const read = await x.b(w, 'open', { url, account, tab });
@@ -165,7 +165,7 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
     };
     const { tab } = said(c) as { tab: string };
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), true);
     assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
     assert.match(outlineOf(await x.b(w, 'open', { url: `${site}/`, account, tab })), /Prices/);
     await x.b(w, 'close', { tab });
@@ -413,10 +413,14 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       x.p.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'site'").get([]))?.['id'],
     );
     // Rule 32: "Done" is looked at on the page, and there somebody is still asked to sign in.
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'a form with a mail address');
+    assert.equal(
+      await x.browser.challenges.look(tab, { asked: 'owner' }),
+      false,
+      'a form with a mail address',
+    );
     x.web.set(`${HOST}/`, { body: '<title>Club</title><form><input type=password></form>' });
     await x.browser.tabs.get(tab).page?.page.reload();
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, 'a field for a password');
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), false, 'a field for a password');
     assert.equal(x.connections.told.at(-1)?.startsWith('signed in'), false);
     for (const asks of [
       '<h1>Welcome</h1><a href="/login">Sign in</a>',
@@ -424,11 +428,11 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     ]) {
       x.web.set(`${HOST}/`, { body: `<title>Club</title>${asks}` });
       await x.browser.tabs.get(tab).page?.page.reload();
-      assert.equal(await x.browser.challenges.look(tab, { asked: true }), false, asks);
+      assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), false, asks);
     }
     x.web.set(`${HOST}/`, { body: '<title>Club</title><h1>Your prices</h1><a href="/prices">Prices</a>' });
     await x.browser.tabs.get(tab).page?.page.reload();
-    assert.equal(await x.browser.challenges.look(tab, { asked: true }), true);
+    assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), true);
     assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
     await x.b(w, 'close', { tab });
     return { thread, account, w, tab };

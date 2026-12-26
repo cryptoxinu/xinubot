@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { XinuError } from '../../errors.ts';
-import { MARK_LINE, lineOf } from './headers.ts';
+import { fileNameAsSent, oneLine } from './as-sent.ts';
+import { MARK_LINE } from './headers.ts';
 
 // A mail as it leaves (rule 26): made of what was approved and of nothing else. The text goes as its very bytes, in letters
 // that no server on the way changes. No line names this product, a model or a program.
@@ -29,6 +30,9 @@ export interface Letter {
 
 const MOST_REFERENCES = 20;
 const WORD_BYTES = 45;
+const MOST_PLAIN = 200;
+/** Of a name in a line of a file, in signs of its code. */
+const MOST_NAME_LINE = 60;
 const PRINTED = /^[\x20-\x7e]*$/;
 /** An address as it goes into a line and into a command of a mail server: no sign in it can end either. */
 const ADDRESS = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9.-]{1,253}$/i;
@@ -38,11 +42,18 @@ export function mustBeAddress(address: string): string {
   if (!ADDRESS.test(address)) throw wrong('this address cannot be written to from here');
   return address;
 }
+/** What was approved goes as it is or not at all: nothing is cut or cleaned here any more, where nobody sees it. */
+function mustBeLine(text: string): string {
+  if (oneLine(text) !== text) throw wrong('this cannot stand in one line of a mail');
+  return text;
+}
+/** What looks like a coded word would be read as one, and a longer line is broken by a server on the way. */
+const isPlain = (line: string): boolean =>
+  PRINTED.test(line) && !line.includes('=?') && line.length <= MOST_PLAIN;
 /** `=?utf-8?B?…?=`, in words that are short enough for one line, and never cut inside of a letter. */
 export function codedLine(text: string): string {
-  const line = lineOf(text, 2000);
-  // What looks like such a word would be read as one.
-  if (PRINTED.test(line) && !line.includes('=?')) return line;
+  const line = mustBeLine(text);
+  if (isPlain(line)) return line;
   const words: string[] = [];
   let now = '';
   for (const letter of line) {
@@ -57,10 +68,9 @@ export function codedLine(text: string): string {
 }
 function namedAs({ address, name }: Letter['from']): string {
   mustBeAddress(address);
-  const line = name === null ? '' : lineOf(name, 200);
+  const line = name === null ? '' : mustBeLine(name);
   if (line === '') return address;
-  const isPlain = PRINTED.test(line) && !line.includes('=?');
-  return `${isPlain ? `"${line.replaceAll(/["\\]/g, '\\$&')}"` : codedLine(line)} <${address}>`;
+  return `${isPlain(line) ? `"${line.replaceAll(/["\\]/g, '\\$&')}"` : codedLine(line)} <${address}>`;
 }
 /** Several in one line are broken after each, so that no line gets too long for a server. */
 const listed = (all: readonly string[]): string => all.map(mustBeAddress).join(',\r\n ');
@@ -92,17 +102,29 @@ function threadLines({ id, references }: NonNullable<Letter['answers']>): string
 }
 
 const TYPE = /^[a-z0-9][a-z0-9.+-]{0,60}\/[a-z0-9][a-z0-9.+-]{0,100}$/i;
+/** A letter of a name in the code of an address, whole. */
+const codedLetter = (letter: string): string =>
+  encodeURIComponent(letter).replaceAll(/['()*!]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+/** The name in its own letters: in one piece, or in numbered ones (RFC 2231) when a line would get too long for a server. */
+function codedName(name: string): string {
+  const pieces = [''];
+  for (const letter of name) {
+    const coded = codedLetter(letter);
+    const last = pieces.length - 1;
+    if ((pieces[last] ?? '').length + coded.length > MOST_NAME_LINE) pieces.push(coded);
+    else pieces[last] += coded;
+  }
+  const whole = pieces.join('');
+  if (whole.length <= MOST_PLAIN) return `filename*=utf-8''${whole}`;
+  return pieces.map((p, i) => `filename*${i}*=${i === 0 ? "utf-8''" : ''}${p}`).join(';\r\n ');
+}
 function filePart(f: LetterFile): string {
-  const name = lineOf(f.name, 200).replaceAll(/[/\\]/g, '_') || 'file';
-  const plain = name.replaceAll(/[^\x20-\x7e]|["\\]/g, '_');
+  if (fileNameAsSent(f.name) !== f.name) throw wrong('a file cannot go under this name');
+  const plain = f.name.replaceAll(/[^\x20-\x7e]|["\\]/g, '_');
   // The second form has the name in its own letters; an older program reads the first.
-  const coded = encodeURIComponent(name).replaceAll(
-    /['()*!]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
   return [
     `Content-Type: ${TYPE.test(f.mediaType) ? f.mediaType : 'application/octet-stream'}`,
-    `Content-Disposition: attachment; filename="${plain}";\r\n filename*=utf-8''${coded}`,
+    `Content-Disposition: attachment; filename="${plain}";\r\n ${codedName(f.name)}`,
     'Content-Transfer-Encoding: base64',
     '',
     inLines(f.data),

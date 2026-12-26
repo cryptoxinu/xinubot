@@ -118,6 +118,7 @@ function behindName(
     starts.push(first);
   }
   let begin = from;
+  let namesSite = false;
   for (let i = from; i < to; i++) {
     const word = bare(list[i]!.text);
     // In a story the name of what it opens stands sentences before: "the account was locked, emil had set it to dinosaur".
@@ -126,19 +127,35 @@ function behindName(
     if (isLink || (TOLD.test(word) && isNamed(text.slice(list[from]!.start, list[i]!.end)))) {
       let next = i + 1;
       while (next < to && isOnTheWay(bare(list[next]!.text))) next++;
-      starts.push(next);
-      begin = next;
+      if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
+        namesSite = true;
+        next++;
+        while (next < to && BY_IT.test(bare(list[next]!.text))) next++;
+        const isPolite = next === to && PLEASE.test(bare(list[to]!.text));
+        if (next <= to && !isPolite && goesOn(list, next) !== 'job') starts.push(next);
+      } else starts.push(next);
+      begin = Math.min(next, to);
       i = next - 1;
     } else if (BREAKS.test(word) || /[,;]$/.test(list[i]!.text)) begin = i + 1 <= to ? i + 1 : begin;
   }
   // "Hulu marigold": nothing links the two.
   const cue = list.findLastIndex((t, i) => i >= from && i < to && cueOf(bare(t.text)) !== undefined);
-  if (starts.length === 0 && cue >= 0 && how === 'late') starts.push(cue + 1);
+  if (starts.length === 0 && !namesSite && cue >= 0 && how === 'late') starts.push(cue + 1);
   if (how === 'ask') return starts.flatMap((i, n) => clauses(text, list, i, (starts[n + 1] ?? to + 1) - 1));
   const open = starts.filter((i) => !isOpen(text, list, i, how));
   const last = how === 'late' ? open : open.filter((i) => !isRemark(list, i)).slice(-1);
   return last.map((i) => span(list, i, Math.min(to, i + MOST_WORDS - 1)));
 }
+
+/**
+ * "Sign in to https://shop.example.com": the site itself, and no value. Without it no bot knows where to sign in. An
+ * address with a path, a question or a name in it may hold one, and whatever comes behind it can be one as well.
+ */
+const isWhereToSignIn = (before: string, t: Token): boolean =>
+  /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) &&
+  /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?\/?[.,;!?]?$/i.test(t.text);
+const PLEASE = /^(?:please|pls|thanks)$/;
+const BY_IT = /^(?:with|using|as)$/;
 
 const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];
 

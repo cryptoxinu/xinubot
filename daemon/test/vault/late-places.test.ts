@@ -41,6 +41,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   wiki_lines: ['text'],
   watches: ['state'],
   mandate_drafts: ['draft', 'source'],
+  file_jobs: ['args', 'checks', 'outputs', 'fault'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
   records: ['data'],

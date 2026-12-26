@@ -23,7 +23,9 @@ const threadsOf = (x: DesignerLab, bot: string) =>
   x.read((r) => r.prepare('SELECT id, space, labels FROM threads WHERE bot = ? ORDER BY id').all([bot]));
 const runsOf = (x: DesignerLab, bot: string) =>
   x.read((r) =>
-    r.prepare('SELECT id, source, state, mode, link_tools FROM runs WHERE bot = ? ORDER BY id').all([bot]),
+    r
+      .prepare('SELECT id, source, origin, state, mode, link_tools FROM runs WHERE bot = ? ORDER BY id')
+      .all([bot]),
   );
 /** Shows this draft, asks for the bot and has the owner sign. */
 async function make(x: DesignerLab, given: JsonObject = draft(), more: JsonObject = {}) {
@@ -175,6 +177,7 @@ test('a draft that was written after reading something from outside says so for 
     ['system', 'untrusted'],
     'our words are ours, and those of the draft are not',
   );
+  assert.equal(runsOf(x, 'trips')[0]?.['origin'], 'other', 'nor is the talk that begins with them');
 });
 
 test('opening-run-once: a new bot has one talk with one message, and nothing but two tools for it', async (t) => {
@@ -200,6 +203,7 @@ test('opening-run-once: a new bot has one talk with one message, and nothing but
   const [run, ...more] = runsOf(x, 'trips');
   assert.deepEqual(more, []);
   assert.deepEqual([run?.['source'], run?.['mode'], run?.['state']], ['bot', 'ask', 'succeeded']);
+  assert.equal(run?.['origin'], 'owner');
   const [talk] = got;
   assert.doesNotMatch(talk?.first ?? '', /conflict|policy_blocked/);
   assert.match(talk?.second ?? '', /there already/);

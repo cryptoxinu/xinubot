@@ -88,7 +88,7 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
   await refused(phone.change('POST', '/try/on/resume', { authority }), 'policy_blocked', 'in_try');
 
   // A device that came later is not in the copy. That must not sound as if it had been removed: an app wipes itself then.
-  const later = await d.device('mac').pair(d.host.port('pairing').begin().qr);
+  const later = await d.device('phone').pair(d.host.port('pairing').begin().qr);
   await refused(later.call('GET', '/try/on/snapshot'), 'conflict', 'not_in_try');
 
   // With its end the stream of the app ends, in a way that it can try again.

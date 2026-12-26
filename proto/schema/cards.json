@@ -102,7 +102,8 @@
         "thread_moved",
         "other_draft",
         "rough",
-        "answers_elsewhere"
+        "answers_elsewhere",
+        "from_outside"
       ]
     },
     "RecipientName": {
@@ -223,6 +224,11 @@
         "notSent": {
           "description": "Why the owner's last Send did not go out, in words for them.",
           "type": "string"
+        },
+        "warnings": {
+          "description": "One line for each kind of sign in it that is not seen for what it is (SEC-038).",
+          "type": "array",
+          "items": { "type": "string" }
         },
         "accountName": {
           "description": "The account it goes out from, as the owner calls it.",

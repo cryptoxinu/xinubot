@@ -44,11 +44,15 @@ const TEST_SHARE = 0.8;
 /** What is left at least for the files that run last, so that their names are in the log. */
 const LAST_MS = 1_000;
 
+/** Files whose tests are skipped but where the network is that they need. Alone in a part they say nothing of their package. */
+const NEED_MORE = /^relay\/test\/family\//;
+
 /** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
 export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
   const owner = (file: string): string => file.split('/')[0] ?? '';
   const seen = new Set(ran.map(owner));
-  return [...new Set(files.map(owner))].filter((p) => !seen.has(p));
+  const others = files.filter((f) => !NEED_MORE.test(f));
+  return [...new Set((others.length > 0 ? others : files).map(owner))].filter((p) => !seen.has(p));
 }
 
 /** Refuses every test the folders and the Trash of whoever runs it. */

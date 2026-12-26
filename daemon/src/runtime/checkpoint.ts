@@ -148,13 +148,16 @@ export function sentenceOf(c: Checkpoint): string {
 
 /** The children of this run as the rows know them; no model writes this part. */
 function childrenOf(r: Reader, runId: string): string[] {
-  return runsWhere(r, 'parent_id = ?', [runId])
-    .filter(isBelow)
-    .slice(-12)
-    .map((c) => {
-      const what = c.link === 'consult' ? 'question to' : 'part of the work for';
-      return `- ${what} ${c.bot} (${c.id}): ${isActive(c.state) ? 'still at work' : c.state}`;
-    });
+  return (
+    runsWhere(r, 'parent_id = ?', [runId])
+      // What the owner asked beside the work is no part of it.
+      .filter((c) => isBelow(c) && c.rootId !== c.id)
+      .slice(-12)
+      .map((c) => {
+        const what = c.link === 'consult' ? 'question to' : 'part of the work for';
+        return `- ${what} ${c.bot} (${c.id}): ${isActive(c.state) ? 'still at work' : c.state}`;
+      })
+  );
 }
 
 const isObject = (v: Json): v is Record<string, Json> =>

@@ -7,11 +7,15 @@ import { byTimeIn } from '../support/by-time.ts';
 const ROOT = resolve(import.meta.dirname, '../../..');
 
 /**
- * What came first says the number that the store gives a row: `messages.n`, and the `rowid` of a run or a card. The clock
+ * What came first says the number that the store gives a row: `messages.n`, and the `rowid` of a run, a card or an approval. The clock
  * can be put back, and ids are made of the time, so with either the newest message would be an old one until the clock has
  * caught up.
  *
  * These places go by a time all the same, each with its reason. A new one takes the number, or gets a line here.
+ *
+ * The look follows a time into a name that it is given (`const at = run.createdAt`). It does not follow one through a field
+ * of another object, an argument or an answer of a function, and it knows no table by what a statement calls its columns:
+ * whoever hands a time on that way has to ask themselves whether it says what came first.
  */
 const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/attention/today.ts': {
@@ -23,13 +27,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/backup/let-go.ts': {
     "Number(b['created_at']) - Number(a['created_at'])":
       'only which name a lost file is shown by; a message and a card share no number',
-  },
-  'daemon/src/bots/delegation/kept-back.ts': {
-    'max(created_at)': 'the latest time there is, so that a tap on "Undo" is later than all of them',
-  },
-  'daemon/src/bots/delegation/ordered.ts': {
-    'm.created_at >':
-      'a word that came with a tap has a time alone; beside it stands the number of one in a message',
   },
   'daemon/src/bots/delegation/sources.ts': {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
@@ -59,9 +56,11 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'created_at >=': 'once in a day or a month',
   },
   'daemon/src/engine/in-question.ts': {
-    'c.created_at BETWEEN':
-      'against answers on cards and the time at which a device went out, which have no number',
-    "Number(u['created_at']) <= w.out": 'the time at which a device went out, which has no number',
+    'c.created_at BETWEEN': 'against answers on cards, which have a time alone',
+  },
+  'daemon/src/engine/usage-months.ts': {
+    'at < month.from': 'the month in which something was paid',
+    'at >= month.to': 'as above',
   },
   'daemon/src/gateway/newcomers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -91,6 +90,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/memory/wanted.ts': {
     'created_at >=': 'since a session began, which has a time alone; at worst a proposal is shown once more',
+  },
+  'daemon/src/policy/changes.ts': {
+    'createdAt <= old': 'how long a proposal has waited',
   },
   'daemon/src/policy/flood.ts': {
     'created_at >': 'so many within an hour; which came after the summary says the number',
@@ -127,7 +129,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'r.created_at <=': 'beside steps, which have a time alone; after a clock put back all of the talk counts',
   },
   'daemon/src/runtime/input.ts': {
-    'run.createdAt <= out': 'the time at which a device went out, which has no number',
     'm.created_at >=': 'since a session whose steps are gone began, which has a time alone',
     'r.ended_at >=': 'as above',
     '>= m.created_at': 'a message and a step share no number; both are of one run',
@@ -161,7 +162,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/tools/files/kept.ts': {
     'x.createdAt > end': 'of a file',
-    '(r.askedAt ?? 0) >= row.createdAt': 'of a file',
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
   'daemon/src/tools/session-search/index.ts': {
@@ -181,6 +181,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/vault/theirs.ts': {
     'created_at >': 'at most an hour before; which one it is says the number',
     'created_at <=': 'before an answer on a card, which has no number',
+  },
+  'daemon/src/vault/withdraw-rows.ts': {
+    'at < this.#o.since': 'against the earliest time of anything that came after a word (`repeatedSince`)',
   },
   'daemon/src/views/routes.ts': {
     'm.created_at >': 'so many taps an hour',
@@ -202,7 +205,7 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
 };
 
-test('store.by_number: what came first is asked of the number of a message, a run or a card, and of no time or id', () => {
+test('store.by_number: what came first is asked of the number of a message, a run, a card or a yes, and of no time or id', () => {
   const files = globSync(['daemon/src/**/*.ts', 'evals/src/**/*.ts'], { cwd: ROOT }).map((f) =>
     f.replaceAll('\\', '/'),
   );
@@ -216,7 +219,7 @@ test('store.by_number: what came first is asked of the number of a message, a ru
   assert.deepEqual(
     found.filter((x) => !allowed.includes(x)).toSorted(),
     [],
-    'these go by a time or an id: take `n` of a message or `rowid` of a run or a card, or give the reason in BY_TIME',
+    'these go by a time or an id: take `n` of a message or `rowid` of a run, a card or a yes, or give the reason in BY_TIME',
   );
   assert.deepEqual(
     allowed.filter((x) => !found.includes(x)).toSorted(),
@@ -257,5 +260,16 @@ test('store.by_number: the look finds each way to go by a time, and nothing wher
   assert.deepEqual(inCode('all.sort((a, b) => a.createdAt - b.createdAt)'), ['a.createdAt - b.createdAt']);
   assert.deepEqual(inCode("if (Number(m['created_at']) > at) go();"), ["Number(m['created_at']) > at"]);
   assert.deepEqual(inCode('const isLater = run.id > other.id;'), ['run.id > other.id']);
+  // A time that was given a name first.
+  const named: [string, string[]][] = [
+    ["const at = Number(row['created_at']); if (at > since) go();", ['at > since']],
+    ['const { createdAt: at } = run; const f = () => { return at <= out; };', ['at <= out']],
+    ['for (const { createdAt } of runs) if (createdAt < old) go();', ['createdAt < old']],
+    // The nearest one of that name counts.
+    ['const at = run.createdAt; const f = (at: number) => at > 1;', []],
+    ['const at = run.createdAt; { const at = row.n; if (at > since) go(); }', []],
+    ['const at = clock.now(); if (at > since) go();', []],
+  ];
+  for (const [code, what] of named) assert.deepEqual(inCode(code), what, code);
   assert.deepEqual(inCode('const age = now - run.createdAt; const same = run.id === other.id;'), []);
 });

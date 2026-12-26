@@ -84,6 +84,44 @@ test(
   },
 );
 
+test(
+  'chrome.ended_in_start: nothing that ends one Chrome goes on when the next may start',
+  { skip },
+  async (t) => {
+    const stop = new AbortController();
+    let looks = 0;
+    let isSlow = false;
+    const x = await chromeLab(t, {
+      system: {
+        processesOf: async (profile) => {
+          looks++;
+          try {
+            // The first look after the order to stop is the slowest, as on a Mac that is full of other work.
+            if (isSlow) {
+              isSlow = false;
+              await new Promise<void>((ok) => void systemClock.setTimer(3000, ok));
+            }
+            return await macBrowserSystem.processesOf(profile);
+          } finally {
+            looks--;
+          }
+        },
+      },
+    });
+    const starting = x.start({ signal: stop.signal }).then(
+      () => 'open',
+      () => 'ended',
+    );
+    while ((await macBrowserSystem.processesOf(join(x.folder, 'work'))).length === 0)
+      await new Promise<void>((ok) => void systemClock.setTimer(5, ok));
+    isSlow = true;
+    stop.abort(new Error('a pause'));
+    assert.equal(await starting, 'ended');
+    assert.equal(looks, 0, 'somebody still looks for what to end');
+    await (await x.start()).close();
+  },
+);
+
 test('chrome.no_copy: a page cannot put anything on the clipboard of the Mac', { skip }, async (t) => {
   const x = await chromeLab(t);
   // It counts the event that comes before anything is written, and then writes nothing itself.

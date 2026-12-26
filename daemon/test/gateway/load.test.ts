@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type ClientRequest, request } from 'node:http';
+import { connect } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { Turns } from '../../src/gateway/heavy.ts';
 import { fakeModule } from '../support/fake-start.ts';
@@ -112,4 +113,25 @@ test('load.gone: who leaves the line or the wait for a module costs nothing more
   ready();
   await stays;
   assert.equal(lists, 1);
+});
+
+test('load.gone: a read that waits behind the answer before it is made', async (t) => {
+  const { phone } = await paired(t);
+  const path = '/v1/inbox';
+  const asks = (last: string): string => {
+    const headers = Object.entries({
+      ...{ host: `127.0.0.1:${phone.port}`, connection: last },
+      ...phone.headers('GET', path, ''),
+    });
+    return [`GET ${path} HTTP/1.1`, ...headers.map(([k, v]) => `${k}: ${v}`), '', ''].join('\r\n');
+  };
+  // Both come at once, as when a phone has read all of a picture and its last answer has not ended here.
+  const got = await new Promise<string>((resolve) => {
+    let text = '';
+    const socket = connect(phone.port, '127.0.0.1', () => socket.write(asks('keep-alive') + asks('close')));
+    socket.on('data', (d) => (text += d.toString()));
+    socket.on('error', () => undefined);
+    socket.on('close', () => resolve(text));
+  });
+  assert.equal(got.match(/HTTP\/1\.1 200 /g)?.length, 2, got);
 });

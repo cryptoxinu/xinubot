@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
-import { type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
+import { type AnswersOf, type Link, type LinksOf, addressesIn } from '../../web/address-record.ts';
+import { peopleIn } from './headers.ts';
 
 const isObject = (x: Json | undefined): x is JsonObject =>
   typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -31,4 +32,16 @@ export const linksIn: LinksOf = ({ result }): Link[] => {
     }
     return texts.flatMap(addressesIn).map((url) => ({ url, from: `mail:${id}` }));
   });
+};
+
+/**
+ * Where these mails want their answers, when that is not who wrote them. It stands in the facts alone, whose words no
+ * sender can close, so it is found there too when a long result was cut in its middle.
+ */
+export const answersIn: AnswersOf = ({ result }): string[] => {
+  const [first] = result.content;
+  if (first?.type !== 'text') return [];
+  return [...first.text.matchAll(/"replyTo":("(?:[^"\\]|\\.)*")/g)].flatMap(([, value = '""']) =>
+    peopleIn(JSON.parse(value) as string).map((p) => p.handle.value),
+  );
 };

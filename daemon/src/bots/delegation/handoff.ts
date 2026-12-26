@@ -11,7 +11,7 @@ import { NONE } from '../../tools/labels.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts';
 import { cycle, modeBelow, requireBot, requireTaskRoom, requireTop } from './limits.ts';
 import { callerOf, labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
-import { numberOf } from './ordered.ts';
+import { lastBy } from './ordered.ts';
 import type { DelegationParts } from './parts.ts';
 import type { Passed } from './sensitive.ts';
 import { asksToSendOn } from './sent-on.ts';
@@ -177,10 +177,10 @@ export class Handoff {
   #isWished(r: Reader, run: Run, to: { bot: string; space: string }, { id }: Forwarded): boolean {
     const names = [to.bot, nameOfBot(this.#p, r, to.bot)];
     const since = this.#p.keptBack.since(r, run.threadId, to);
-    const from = numberOf(r, since);
+    const from = lastBy(r, run.threadId, since);
     const given = r
       .prepare(
-        `SELECT id, n, created_at AS at FROM messages
+        `SELECT id, n FROM messages
          WHERE thread_id = ? AND run_id = ? AND role = 'owner' AND source = 'owner'`,
       )
       .all([run.threadId, run.id]);
@@ -189,7 +189,7 @@ export class Handoff {
     );
     return given.some((m) => {
       // What refuses wins over a wish of the same moment: "Tell Post this: … Actually, don't tell Post."
-      if (Number(m['at']) <= since || Number(m['n']) <= from) return false;
+      if (Number(m['n']) <= from) return false;
       if (m['id'] !== id && before.get([run.threadId, m['n'] ?? 0])?.['id'] !== id) return false;
       const said = forwardedIn(r, run, String(m['id']));
       return said.isPure && asksToSendOn(said.text, names);

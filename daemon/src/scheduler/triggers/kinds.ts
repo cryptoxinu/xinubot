@@ -145,7 +145,7 @@ export function watchedParts(o: {
       return [{ w, prefix, own, name, source: name === null ? null : findSource(name) }];
     });
   return {
-    firedBy: 'event',
+    firedBy: 'others',
     check: (t, id, { r, a }) => each(id, a, t).forEach((w) => requireSource(r, w)),
     arm(t, s, trigger, a) {
       dropWatched(t, s);

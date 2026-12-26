@@ -1,9 +1,9 @@
 import { extname } from 'node:path';
 import { XinuError } from '../../errors.ts';
-import { knownFile } from '../../store/file-records.ts';
 import { tailOf } from '../cut.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
+import { heldFile } from './attachments.ts';
 import { MAX_READ_BYTES, readWhole, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
 import { type FileParts, type Known, facts, knownAt, nameOf, readable } from './parts.ts';
@@ -51,7 +51,7 @@ async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Byt
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {
   const { known, size } = p.store().readTx((r) => ({
-    known: knownFile(r, digest, ctx.threadId),
+    known: heldFile(r, digest, ctx),
     size: r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([digest])?.['size'],
   }));
   if (known === null || size === undefined)

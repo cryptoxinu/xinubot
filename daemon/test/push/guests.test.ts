@@ -24,3 +24,26 @@ test('push: a guest whom the owner has called answers them, and the bot that had
   await x.calm();
   assert.equal(x.apple.alerts.length, 1);
 });
+
+test('push: work that ends without a word calls the owner, also when they have asked something beside it', async (t) => {
+  const x = await pushLab(t);
+  const [talk, own] = [x.g.thread(), x.g.thread()];
+  const work = x.run(talk);
+  const side = x.run(own, { source: 'bot', parent: work, link: 'consult' });
+  x.g.host.store.tx((tx) =>
+    tx
+      .prepare('UPDATE runs SET root_id = id, link_step = ? WHERE id = ?')
+      .run([guestStep(`msg_${'0'.repeat(26)}`, 'primary'), side]),
+  );
+  x.ends(side, 'Twenty minutes.');
+  await x.told(1);
+  x.ends(work);
+  const said = await x.told(2);
+  assert.deepEqual(
+    said.map((m) => [m.kind, m.body]),
+    [
+      ['answer', 'Twenty minutes.'],
+      ['answer', 'It is done.'],
+    ],
+  );
+});

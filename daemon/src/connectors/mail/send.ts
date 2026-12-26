@@ -1,15 +1,18 @@
-import type { CanSend, JsonObject, MailTarget, Receipt, SendTarget } from '@xinu/proto';
+import type { CanSend, JsonObject, MailFrom, MailTarget, Receipt, SendTarget } from '@xinu/proto';
 import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
+import { typeByEnding } from '../../find/kinds.ts';
 import type { Logger } from '../../log.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
 import type { Clock } from '../../ports.ts';
+import { sameJson } from '../../policy/case.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
+import { asSent } from './as-sent.ts';
 import { enteredIn } from './imap/index.ts';
-import { configOf, mailRow, ownIn, reasonIn } from './index.ts';
+import { configOf, fromIn, mailRow, notedFrom, reasonIn } from './index.ts';
 import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
@@ -83,7 +86,7 @@ export class MailSender implements Sender {
         throw Object.assign(new EffectNotApplied('the account cannot be used now'), { cause: e });
       }
     }
-    if (backend === 'imap' && got.letter !== undefined) this.#fileLater(row, got.letter);
+    if (backend === 'imap' && got.letter !== undefined) this.#fileLater(row, binding, got.letter);
     const { messageId, threadId } = got.taken ?? {};
     const ref: JsonObject = {
       ...(messageId === undefined ? {} : { providerMessageId: messageId }),
@@ -121,6 +124,25 @@ export class MailSender implements Sender {
     return wayOut(host) === null ? 'unsupported' : 'ok';
   }
 
+  /** As it would leave now: from whom, and with a subject and names in which nothing is changed any more (R-627). */
+  async liveTarget(target: SendTarget): Promise<SendTarget> {
+    if (target.channel !== 'mail') return target;
+    const { row, binding } = this.#p.store().readTx((r) => {
+      const a = mailRow(r, target.account);
+      return { row: a, binding: rootOf(r, a).binding };
+    });
+    const from =
+      notedFrom(row) ??
+      (await this.#p
+        .connections()
+        .use(
+          ...([row.id, row.space] as const),
+          (c) => this.#fromOf(c, row),
+          ...([this.#stop.signal, binding] as const),
+        ));
+    return asSent({ ...target, from });
+  }
+
   #rowOf(a: Action): { row: Account; slot: number; binding: number } {
     return this.#p.store().readTx((r) => {
       const row = mailRow(r, a.account ?? '', a.space);
@@ -146,6 +168,8 @@ export class MailSender implements Sender {
   ): Promise<Letter> {
     const { backend } = configOf(row);
     const from = await this.#fromOf(c, row);
+    if (target.from === undefined || !sameJson(target.from, from))
+      throw new XinuError('approval_mismatch', 'it would go from another address than was approved');
     const { to, cc, bcc, subject, replyTo } = target;
     // Its own lines are read again, as a target holds only the name that the provider has for the answered mail.
     const answered =
@@ -153,7 +177,8 @@ export class MailSender implements Sender {
     const files: LetterFile[] = [];
     for (const f of target.attachments) files.push(await this.#fileOf(f));
     return {
-      ...{ from, to, cc, bcc, subject },
+      from: { address: from.address, name: from.name ?? null },
+      ...{ to, cc, bcc, subject },
       ...{ key, at: this.#p.clock.now(), text, files },
       // A mail without an id can be answered, and the answer then names none.
       ...(answered === null || answered.id === null
@@ -161,16 +186,9 @@ export class MailSender implements Sender {
         : { answers: { id: answered.id, references: answered.references } }),
     };
   }
-  /**
-   * Whose mail it is. What the row holds was read under one sign-in, and beside it. When there has been another one since, it
-   * may be the address of somebody else, so the service says it, to the very credentials that send.
-   */
-  async #fromOf(c: Credentials, row: Account): Promise<Letter['from']> {
-    const { backend, readUnder = 1, ...noted } = configOf(row);
-    const isNoted = noted.address !== undefined && readUnder === row.binding;
-    const { address = '', name = '' } = isNoted ? noted : ownIn(await this.#p.backends[backend].profile(c));
-    if (address === '') throw new XinuError('needs_sign_in', 'nobody knows the address of this account');
-    return { address, name: name === '' ? null : name };
+  /** Whose mail it is. When the row cannot tell, the service says it, to the very credentials that send. */
+  async #fromOf(c: Credentials, row: Account): Promise<MailFrom> {
+    return notedFrom(row) ?? fromIn(await this.#p.backends[configOf(row).backend].profile(c));
   }
   /** The bytes that were approved: the store checks them against their digest before it gives the first. */
   async #fileOf({ name, sha256, size }: MailTarget['attachments'][number]): Promise<LetterFile> {
@@ -179,30 +197,28 @@ export class MailSender implements Sender {
     const data = Buffer.concat(parts);
     if (size !== undefined && data.length !== size)
       throw new XinuError('approval_mismatch', 'this file is not the one that was approved');
-    const mediaType = this.#p.store().readTx((r) => {
-      const type = r.prepare('SELECT media_type FROM blobs WHERE sha256 = ?').get([sha256])?.['media_type'];
-      return typeof type === 'string' ? type : 'application/octet-stream';
-    });
-    return { name, mediaType, data };
+    // By the name, which was approved. What else is known of the file was not on the card.
+    return { name, mediaType: typeByEnding(name), data };
   }
 
   /**
    * A copy among what was sent, for a server that keeps none by itself (rule 28). It is no part of the send: the mail is with
    * its readers by now, so it is done beside it, and when it fails the owner has only one copy less.
    */
-  #fileLater(row: Account, letter: Letter): void {
-    const work = this.#file(row, letter)
+  #fileLater(row: Account, binding: number, letter: Letter): void {
+    const work = this.#file(row, binding, letter)
       .catch((e: unknown) => {
         if (!this.#stop.signal.aborted) this.#p.log().error('mail.file_sent', e, { account: row.id });
       })
       .finally(() => this.#filing.delete(work));
     this.#filing.add(work);
   }
-  async #file(row: Account, letter: Letter): Promise<void> {
+  /** `binding`: whose the mailbox was at the send. Somebody else who has signed in since gets no copy of it. */
+  async #file(row: Account, binding: number, letter: Letter): Promise<void> {
     const mark = markOf(letter.key);
     const { signal } = this.#stop;
     const use = <T>(fn: (c: Credentials) => Promise<T>): Promise<T> =>
-      this.#p.connections().use(row.id, row.space, fn, signal);
+      this.#p.connections().use(row.id, row.space, fn, signal, binding);
     let waited = 0;
     for (const at of LOOK_AFTER_MS) {
       await this.#pause(at - waited);

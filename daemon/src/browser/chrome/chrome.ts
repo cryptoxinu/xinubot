@@ -77,7 +77,10 @@ export class Chrome {
       if (e.code !== 'EEXIST') throw e;
     });
     const { signal } = o;
-    const stop = (): void => void endAll(p, o.profile).catch(() => undefined);
+    const ending: Promise<void>[] = [];
+    const stop = (): void => {
+      ending.push(endAll(p, o.profile).catch(() => undefined));
+    };
     signal?.addEventListener('abort', stop, { once: true });
     try {
       for (let n = 1; ; n++) {
@@ -97,6 +100,8 @@ export class Chrome {
       }
     } finally {
       signal?.removeEventListener('abort', stop);
+      // It ends whatever runs on this folder, so the next Chrome there begins only after it.
+      await Promise.all(ending);
     }
   }
 

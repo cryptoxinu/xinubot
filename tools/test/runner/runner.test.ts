@@ -43,6 +43,19 @@ test('runner: every package needs a test that ran', (t) => {
   assert.equal(runTests(root, files, { stdio: 'ignore' }), 1);
 });
 
+test('runner: a part with a file that needs a network of its own is no failure, and such a file alone is one', (t) => {
+  const root = scratchDir(t);
+  const skipped = "import { test } from 'node:test'; test.skip('a', () => {});";
+  const files = ['proto/test/area/a.test.ts', 'relay/test/family/a.test.ts', 'relay/test/door/a.test.ts'];
+  files.forEach((file, i) => {
+    mkdirSync(join(root, dirname(file)), { recursive: true });
+    writeFileSync(join(root, file), i === 0 ? GOOD : skipped);
+  });
+  const [good = '', family = '', door = ''] = files;
+  const of = (...some: string[]): number => runTests(root, some, { stdio: 'ignore' });
+  assert.deepEqual([of(good, family), of(family), of(good, door)], [0, 1, 1]);
+});
+
 test('runner: a package or an area without a test file, and a file left behind, are failures', (t) => {
   const root = scratchDir(t);
   assert.throws(() => selectTests(root, {}), /package proto has no test/);

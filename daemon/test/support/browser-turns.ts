@@ -35,8 +35,9 @@ export const acts = (d: () => WholeDaemon, action: (outline: string) => JsonObje
     return browser({ op: 'act', ...at, action: action(outline) }).events;
   },
 });
-export const started = async (t: Parameters<typeof wholeDaemon>[0], web: FixtureWeb, turns: Turn[]) => {
-  const d = await wholeDaemon(t, turns, { web, browser: testChrome(web) });
+type Started = Parameters<typeof wholeDaemon>;
+export const started = async (t: Started[0], web: FixtureWeb, turns: Turn[], more: Started[2] = {}) => {
+  const d = await wholeDaemon(t, turns, { web, browser: testChrome(web), ...more });
   assert.equal(await d.host.need('browser'), 'ready');
   return d;
 };

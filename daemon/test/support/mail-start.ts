@@ -76,12 +76,11 @@ export async function mailStart(t: TestContext): Promise<MailTest> {
   const x: MailTest = Object.assign(c, {
     mails: new FakeMail(c.web, c.clock, { google: c.auth.google, microsoft: c.auth.microsoft }),
     refusedSearches,
-    get mailPort() {
-      return c.port('mail');
-    },
+    mailPort: c.port('mail'),
     async restart() {
       await again();
       await c.f.host?.need('mail');
+      Object.assign(x, { mailPort: c.port('mail') });
     },
     async link(provider: MailProvider, person: Person, w: SignInOptions = {}) {
       const all: SignInOptions = { space: 'work', parts: [`${provider}_mail`], keep: true, ...w };

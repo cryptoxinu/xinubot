@@ -119,6 +119,19 @@ test('leaks.kept: what is packed in another way is read, and what nobody can rea
     ]);
   }
 
+  // A PDF as our writer leaves it: words, a line that is none, and packed streams.
+  const pdf = (stream: Buffer): Buffer =>
+    Buffer.concat([
+      ...[Buffer.from('%PDF-1.7\n%'), Buffer.from([0x81, 0x81, 0x81, 0x81])],
+      ...[Buffer.from('\n\n4 0 obj\n<< /Length 9 >>\nstream\n'), stream],
+      Buffer.from('\nendstream\nendobj\n%%EOF'),
+    ]);
+  const draws = (what: string | Buffer): Buffer => pdf(deflateSync(what));
+  assert.deepEqual(found({ 'data/blobs/d': draws('BT (one) Tj ET') }), []);
+  assert.deepEqual(found({ 'data/blobs/d': draws(`BT (${PRIVATE_ADDRESS}) Tj ET`) }), ['email data/blobs/d']);
+  for (const what of [draws(Buffer.from([0, 7, 200])), pdf(Buffer.from([0x81, 0x82, 0x83]))])
+    assert.deepEqual(found({ 'data/blobs/d': what }), ['opaque-file data/blobs/d']);
+
   // Of any size, and also when a zip holds it, or is cut.
   const small = brotliCompressSync(Buffer.from(`Write to ${PRIVATE_ADDRESS}\n`.repeat(40)));
   for (const content of [randomBytes(8192), small, writeZip([['a', small]]), book('North').subarray(0, -9)])

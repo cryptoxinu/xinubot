@@ -95,7 +95,7 @@ jobs:
         with:
           name: project
           path: ${{ runner.temp }}/in
-      - run: tar -xf "$RUNNER_TEMP/in/project.tar"
+      - run: apps/ios/Tools/take-project.sh "$RUNNER_TEMP/in/project.tar"
       - name: Keychain
         env:
           CERTIFICATE: ${{ secrets.XINU_DISTRIBUTION }}

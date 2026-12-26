@@ -4,7 +4,8 @@ import type { TestContext } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import type { Desk } from '../../src/release/act.ts';
 import type { Pull, Run } from '../../src/release/facts.ts';
-import type { Remote, Seen } from '../../src/release/remote.ts';
+import type { Remote, Seen, Wanted } from '../../src/release/remote.ts';
+import { inTree } from '../../src/release/tree.ts';
 import { filesOfRelease } from '../../src/released/folder.ts';
 import { type Repo, scratchRepo } from '../helpers.ts';
 
@@ -14,6 +15,8 @@ const READ = [
   '.github/workflows/testflight.yml',
   'daemon/src/access/manifests',
   'daemon/src/features/list.ts',
+  'daemon/src/store/migrations',
+  'proto/schema',
   'proto/src/wire.ts',
   'recipes',
 ];
@@ -22,7 +25,7 @@ const SECRET = /\bsecrets\.([A-Z][A-Z0-9_]*)/g;
 /** GitHub as somebody sees it who only knows its API: a repository, runs that a test ends, requests and releases. */
 export class RemoteStandIn implements Remote {
   readonly runs = new Map<string, Run>();
-  readonly pulls = new Map<string, Pull & { head: string }>();
+  readonly pulls = new Map<string, Pull>();
   readonly shown: Seen[] = [];
   readonly rooms = new Map<string, string[]>();
   readonly did: string[] = [];
@@ -36,17 +39,20 @@ export class RemoteStandIn implements Remote {
     this.#there = there;
   }
 
-  /** Every workflow that was asked for by commit or by title ends like this. */
+  /** The key: the workflow, what started it, the branch or the tag, and the commit or the title. */
   ends(key: string, state: Run['state'], failed: string[] = []): void {
     this.#ids += 1;
     this.runs.set(key, { id: this.#ids, state, url: `https://example.com/${this.#ids}`, failed });
   }
-  run(workflow: string, of: { commit: string } | { title: string }): Run | undefined {
+  run(workflow: string, { by, branch, commit, title }: Wanted): Run | undefined {
     if (this.isSlow > 0) {
       this.isSlow -= 1;
       return undefined;
     }
-    return this.runs.get('title' in of ? of.title : `${workflow} ${of.commit}`);
+    const runs = by.flatMap(
+      (event) => this.runs.get(`${workflow} ${event} ${branch} ${commit ?? title ?? ''}`) ?? [],
+    );
+    return runs.sort((a, b) => b.id - a.id)[0];
   }
   releases(): Seen[] {
     return [...this.shown];
@@ -74,8 +80,7 @@ export class RemoteStandIn implements Remote {
     this.pulls.set(branch, {
       number: this.pulls.size + 1,
       url: `https://example.com/pull`,
-      state: 'open',
-      head,
+      ...{ state: 'open', head, isDraft: false },
     });
   }
   merge(number: number, head: string): void {
@@ -95,15 +100,16 @@ export class RemoteStandIn implements Remote {
   start(workflow: string, ref: string, inputs: Record<string, string>): void {
     this.did.push(`start ${workflow} ${ref}${inputs['tag'] === undefined ? '' : ` ${inputs['tag']}`}`);
     const commit = this.#there.git('rev-parse', `${ref}^{commit}`);
-    this.ends(
-      workflow === 'testflight.yml' ? `testflight ${inputs['tag'] ?? ''}` : `${workflow} ${commit}`,
-      'waits',
-    );
+    const its = workflow === 'testflight.yml' ? `testflight ${inputs['tag'] ?? ''}` : commit;
+    this.ends(`${workflow} workflow_dispatch ${ref} ${its}`, 'waits');
   }
   take(_run: number, name: string, folder: string): void {
-    const commit = this.#there.git('rev-parse', `refs/heads/release/${name.slice('kept-'.length)}`);
-    for (const [file, bytes] of filesOfRelease(ROOT, commit, Buffer.from('an installation')))
-      writeFileSync(join(folder, file), bytes);
+    const branches = `refs/heads/*/${name.slice('kept-'.length)}`;
+    const commit = this.#there.git('for-each-ref', '--format=%(objectname)', branches);
+    const files = inTree(this.#there.dir, commit, (root) =>
+      filesOfRelease(root, commit, Buffer.from('an installation')),
+    );
+    for (const [file, bytes] of files) writeFileSync(join(folder, file), bytes);
   }
   offer(tag: string): void {
     this.did.push(`offer ${tag}`);
@@ -130,7 +136,7 @@ export function releaseLab(t: TestContext): Lab {
   const lands = (files: Record<string, string>, message = 'a change'): string => {
     for (const [path, content] of Object.entries(files)) there.write(path, content);
     const commit = there.commit(message);
-    for (const name of ['ci.yml', 'mac.yml']) remote.ends(`${name} ${commit}`, 'green');
+    for (const name of ['ci.yml', 'mac.yml']) remote.ends(`${name} push main ${commit}`, 'green');
     return commit;
   };
   lands({ 'daemon/src/one.ts': '1', 'relay/one.ts': '1' }, 'first');

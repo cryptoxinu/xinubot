@@ -172,6 +172,10 @@ test('process: an error that no rule foresaw is told in plain words, and only th
     await refusal(work({ is: 'check', change: fill })),
     await refusal(work({ is: 'write', change: { op: 'pages', keep: '1' } })),
     await refusal(work({ is: 'write', change: { op: 'cells', changes: [], formulasAsText: false } })),
+    // Of the jobs on files (L50a).
+    await refusal(work({ is: 'texts' })),
+    await refusal(work({ is: 'write', change: { op: 'take', take: [{ input: 0, pages: '1' }] } })),
+    await refusal(work({ is: 'write', change: { op: 'words', pages: [] } })),
   ];
   const still = 'Nothing was changed, and the file is as it was. It can still be read';
   assert.match(told[0] ?? '', /could not be read here.*A new copy/);
@@ -179,10 +183,14 @@ test('process: an error that no rule foresaw is told in plain words, and only th
   assert.equal(told[2], told[1]);
   assert.match(told[3] ?? '', new RegExp(`these pages. ${still}, and other pages`));
   assert.match(told[4] ?? '', new RegExp(`could not be changed here. ${still}. A new copy`));
+  assert.deepEqual([told[5], told[6]], [told[0], told[3]]);
+  assert.match(told[7] ?? '', new RegExp(`words could not be put behind the pages here. ${still}`));
   assert.doesNotMatch(told.join(), /Exception|parser/);
   assert.deepEqual(
     why,
-    ['read', 'write', 'check', 'write', 'write'].map((at) => `${at} UnknownErrorException`),
+    ['read', 'write', 'check', 'write', 'write', 'texts', 'write', 'write'].map(
+      (at) => `${at} UnknownErrorException`,
+    ),
   );
 });
 

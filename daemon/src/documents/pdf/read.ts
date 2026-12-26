@@ -24,6 +24,7 @@ import { textsInOlder } from './older.ts';
 import { type PageMark, type Picture, type Rect, type StepNames, type Steps, marksOf } from './marks.ts';
 import { Ground } from './near.ts';
 import { type DrawnOver, drawnOver, typedIs } from './over.ts';
+import { recognisedIn } from './words.ts';
 import {
   type OwnersPlace,
   asksForSignature,
@@ -61,7 +62,7 @@ interface Pdf {
   getDestination(name: string): Promise<unknown[] | null>;
   getPageIndex(ref: unknown): Promise<number>;
   isPureXfa: boolean;
-  getMetadata(): Promise<{ info: { IsXFAPresent?: boolean } }>;
+  getMetadata(): Promise<{ info: { EncryptFilterName?: string | null; IsXFAPresent?: boolean } }>;
   /** Lets go of what several pages have shown. */
   cleanup(): Promise<unknown>;
 }
@@ -211,6 +212,24 @@ async function opened(
   } catch (e) {
     if (named(e) === 'PasswordException') throw locked();
     throw broken('it is no sound PDF');
+  }
+}
+
+/**
+ * Refuses a file that is encrypted, also one that opens without a password: whoever made it has set what may be done with
+ * it, and a new file would hold its pages without that.
+ */
+export async function requirePlain(bytes: Buffer): Promise<void> {
+  const { got: pdf, end } = await opened(bytes);
+  try {
+    const { info } = (await heard(() => pdf.getMetadata())).got;
+    if (info.EncryptFilterName != null)
+      throw new DocFault(
+        'unsupported',
+        'the file is encrypted, and jobs on files take none that is. Ask for a copy saved without protection',
+      );
+  } finally {
+    await end();
   }
 }
 
@@ -490,6 +509,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
   const read = new Map<number, Unit>();
   const [garbled, damaged] = [new Set<number>(), new Set<number>()];
   const fields = new Map<number, PageFields>();
+  const recognised = await recognisedIn(bytes);
   const unit = async (i: number): Promise<Unit> => {
     const known = read.get(i);
     if (known !== undefined) return known;
@@ -554,6 +574,7 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
     // Of the pages that were read so far.
     get doubts() {
       const unread = inAll('unread');
+      const off = new Set(recognised.flatMap((i) => (read.has(i) ? [i + 1] : [])));
       return [
         ...(pdf.isPureXfa ? ['The file is 1 form of the old kind (XFA). Its fields are not read.'] : []),
         ...(isListDamaged
@@ -569,6 +590,11 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
         ...(garbled.size > 0
           ? [
               `The font of ${plural(garbled.size, 'page')} does not say which letters it shows, so the text cannot be read: ${pages(garbled)}.`,
+            ]
+          : []),
+        ...(off.size > 0
+          ? [
+              `A program has read the words of ${plural(off.size, 'page')} off a picture, so single letters and numbers can be wrong: ${pages(off)}.`,
             ]
           : []),
         ...(unread > 0 ? [`${plural(unread, 'field')} of the form, as a signature, could not be read.`] : []),
