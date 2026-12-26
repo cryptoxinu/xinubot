@@ -1310,7 +1310,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
 | Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
-| Prefix budget | cap 7,000 tokens; the parts sum to 6,790: tools 3,200 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
+| Prefix budget | cap 8,100 tokens; the parts sum to 7,890: tools 3,200 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 12,600 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |
@@ -1809,7 +1809,7 @@ next. How a card is drawn is section 27 of the rulings: the rows below say what 
 | L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |
 | L27a | prompt | `PromptSources.volatile().skills` | At most 150 tokens beside the message: up to two skills that fit the owner's own words, and which became new, changed or gone since the last message (entry 380) |
 | L27a | port | `skills` (`Library`) | `listFor`, `resolve`, `materialise`, `find`, `index`, `states`, `show`, `addSource` (entry 383) |
-| L12 | port, optional | `similar` (`Similar`) | `near(said, texts, signal)`: a number from 0 to 1 for each text, or null. 50 ms at most; without it, late or wrong, words alone decide (entry 380) |
+| L12 | port, optional | `similar` (`Similar`) | Provided by memory (R-574). `near(said, texts, signal)`: for each text a number from 0 to 1, seen from the middle of `talk`, or null for one it does not know yet; null in place of all when it cannot tell now. `know(texts, {soon, talk})`: all sentences by which a skill can be found, and which of them ask for nothing, handed over at the start and after each save, so that no question makes one. 50 ms at most; without it, late or wrong, words alone decide (entries 380, 843 and 938) |
 | L27a | port | `homeRepo`, `HomeChange.signed?` | The signature on the text of the proposal that a commit comes from, for whoever watches commits (entry 381) |
 | L27a | setting | `skill:<source>:<name>`, `skill:bot/<bot>:<name>` | A `thing_setting`: `{ enabled, digest, localSummary?, scripts?, bots?, vouched? }` (entry 381) |
 | L27a | notice code | `skill_changed` | A skill is off because its files are not those that the owner signed |
