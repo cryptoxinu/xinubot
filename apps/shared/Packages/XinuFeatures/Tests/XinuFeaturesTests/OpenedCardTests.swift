@@ -12,6 +12,7 @@
   /// A card on a page of its own, as a notice opens it.
   @MainActor @Suite struct OpenedCardTests {
     /// A question that waits, and more said after it than a page of the talk holds.
+    /// The Mac hears that it was looked at, once.
     @Test func anOlderCardOpensAndSaysWhenItGoes() async throws {
       let (demo, workspace) = try await open()
       let thread = try #require(
@@ -40,10 +41,21 @@
         OpenedCard(
           id: id, thread: thread, stage: stage, workspace: workspace,
           roster: RosterModel(workspace: workspace)
-        ) {})
+        ) {}
+        .environment(\.scenePhase, .active))
       try await eventually("the page shows the card") {
         heard.words.contains { $0.contains("The boat leaves at noon") }
       }
+      func told() async -> Int {
+        await demo.daemon.log.filter {
+          if case .cardSeen(let seen) = $0.payload { seen.card.id == id } else { false }
+        }.count
+      }
+      try await eventually("the Mac hears that it was looked at") { await told() == 1 }
+      // The owner scrolls up to it in the talk behind the page.
+      let card = try #require(try await workspace.store.card(id))
+      await ThreadModel(thread, workspace: workspace).saw(card)
+      #expect(await told() == 1, "that is one look")
       await demo.daemon.append(
         .purgeApplied(
           XinuProtocol.PurgeApplied(

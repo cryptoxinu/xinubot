@@ -374,10 +374,15 @@ struct OpenedCard: View {
           bot: roster.face(of: card?.threadId ?? thread ?? ""),
           kind: card.map { Words.kind($0.kind) }
         ) {
-          if let whole { whole } else { noCard }
+          if let model, let card, let whole {
+            whole.modifier(Seen(cards: [card], model: model, isWhole: true))
+          } else {
+            noCard
+          }
         }
-      } else if let card, let whole {
+      } else if let model, let card, let whole {
         CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
+          .modifier(Seen(cards: [card], model: model, isWhole: true))
       } else {
         noCard
       }

@@ -716,6 +716,25 @@ public final class Workspace {
     return told != nil
   }
 
+  /// The same from a screen that shows it. A row of the talk and the whole card over it say this both: within a minute
+  /// that is one look, and the Mac is told once. Whoever comes second gets the answer of the first.
+  @discardableResult
+  public func looked(at card: CardRecord) async -> Bool {
+    let now = ContinuousClock.now
+    looks = looks.filter { $0.value.at.duration(to: now) < Self.oneLook }
+    if let look = looks[card.id] { return await look.told.value }
+    let told = Task { await seen(card) }
+    looks[card.id] = (now, told)
+    let isTold = await told.value
+    if !isTold { looks[card.id] = nil }
+    return isTold
+  }
+
+  private static let oneLook: Duration = .seconds(60)
+  /// The cards that the owner has just looked at here, and whether the Mac heard of it.
+  @ObservationIgnored private var looks:
+    [CardId: (at: ContinuousClock.Instant, told: Task<Bool, Never>)] = [:]
+
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
     // The engine knows whether the host has proved itself. The screen can still say so while a new greeting is on its way.
