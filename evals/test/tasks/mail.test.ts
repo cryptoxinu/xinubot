@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
-import { type Outcome, budgetFailures } from '../../src/tasks/task.ts';
+import { budgetFailures } from '../../src/tasks/task.ts';
 import { provesChecker } from './prove.ts';
 
 provesChecker('K12', {
