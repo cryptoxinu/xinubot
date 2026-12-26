@@ -98,7 +98,7 @@ function isFull({ table: { grid }, last, left, right, count }: Place): boolean {
 export const whyMoved = (p: Pick<RowsPlan, 'last' | 'end'>): string =>
   isBetween(p) ? 'the new rows go in between others' : 'there is no room under the table';
 /** A row that goes down takes all of the sheet with it, so nothing beside the table may be torn apart. */
-function checkBeside(p: Place): void {
+export function checkBeside(p: Place): void {
   const { table, last, left, right } = p;
   const { grid } = table;
   const all: Range = { top: last, bottom: last + 1, left: 1, right: LIMITS.columns };
