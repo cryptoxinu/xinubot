@@ -65,7 +65,9 @@ export class Choosing {
     const ofNew = <T>(m: ReadonlyMap<string, T>) => new Map([...m].map(([id, v]) => [ids.get(id) ?? id, v]));
     const other = { ...attempt, by, root, rootId: root.id, parts, stamp };
     try {
-      return await this.#taking.take(other, { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses) });
+      // What the proof has read was for the row of the first, which stays as it is.
+      const its = { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses), keep: undefined };
+      return await this.#taking.take(other, its);
     } catch (e) {
       await this.#removals.forgetNew(root.id);
       throw e;
