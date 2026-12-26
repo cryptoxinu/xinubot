@@ -19,7 +19,10 @@ extension Store {
     try await db.read { db in
       guard
         let row = try Row.fetchOne(
-          db, sql: "SELECT json, state FROM views WHERE id = ? AND json IS NOT NULL",
+          db,
+          sql: """
+            SELECT opened(json) AS json, opened(state) AS state FROM views WHERE id = ? AND json IS NOT NULL
+            """,
           arguments: [id])
       else { return nil }
       return KeptView(
@@ -41,7 +44,8 @@ extension Store {
       if let link, (link.epoch, link.ledgerN) != (now.epoch, now.ledgerN) { return false }
       try db.execute(
         sql: """
-          INSERT INTO views (id, thread_id, rev, latest, json) VALUES (?, ?, ?, ?, ?)
+          INSERT INTO views (id, thread_id, rev, latest, json, state)
+          VALUES (?, ?, ?, ?, sealed(?), sealed('{}'))
           ON CONFLICT (id) DO UPDATE SET rev = excluded.rev, json = excluded.json,
             latest = max(views.latest, excluded.latest) WHERE excluded.rev >= views.rev
           """, arguments: [view.id, thread, view.rev, view.rev, json])
@@ -52,7 +56,8 @@ extension Store {
   public func keepState(_ state: JSONObject, of view: ViewId) async throws {
     let json = try encoded(state)
     try await db.write { db in
-      try db.execute(sql: "UPDATE views SET state = ? WHERE id = ?", arguments: [json, view])
+      try db.execute(
+        sql: "UPDATE views SET state = sealed(?) WHERE id = ?", arguments: [json, view])
     }
   }
 

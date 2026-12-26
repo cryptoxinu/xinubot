@@ -278,7 +278,9 @@
       }
       guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
       guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
-      let id = id("dev")
+      // One that is known by its key stays the device that it is.
+      let id = devices.first { $0.value == offer.signPub }?.key ?? id("dev")
+      if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
       offered[id] = (asked.hostTag, Self.place)
@@ -288,6 +290,9 @@
       return try json(EnrolAnswer(deviceId: id))
     }
     private var spentOffers: Set<String> = []
+    /// Devices on which Xinu Host is too, as they said themselves.
+    public private(set) var besideHost: Set<DeviceId> = []
+    func approvalKey(of device: DeviceId) -> String? { policy.keyId(of: device) }
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -885,6 +890,14 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
         try answered(card, fields["answer"], device)
+      case ("cards", "notify"):
+        guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        let to = devices.keys.sorted().filter {
+          $0 != device && !settings.silent.contains($0) && !settings.cannotApprove.contains($0)
+        }
+        return try json(
+          CardNotifyAnswer(sent: to.map { DeviceTime(deviceId: $0, at: now().millis) }))
       case ("cards", "seen"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         append(.cardSeen(CardSeen(card: card, deviceId: device)), in: card.threadId)
@@ -960,6 +973,14 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+      case ("devices", "drop-approval"):
+        let request = try read(DropApprovalRequest.self, body)
+        guard words[1] == device, policy.keyId(of: device) == request.keyId else {
+          throw refusal(.notFound)
+        }
+        _ = policy.drop(device)
+        if request.hostInstalled == true { besideHost.insert(device) }
+        return try json(["deviceId": device])
       case ("mandates", "pending"):
         return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):

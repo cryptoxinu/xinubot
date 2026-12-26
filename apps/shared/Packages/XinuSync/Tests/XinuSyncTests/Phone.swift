@@ -150,6 +150,12 @@ struct EndingKeys: KeyVault {
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }
+  func approvalState(_ ref: KeyRef) -> ApprovalKeyState { inner.approvalState(ref) }
+  func approvalKeyId(_ ref: KeyRef) -> String? { inner.approvalKeyId(ref) }
+  func destroyApproval(_ ref: KeyRef) throws {
+    try end.step("the approval key goes")
+    inner.destroyApproval(ref)
+  }
   func destroy(_ ref: KeyRef) throws {
     try end.step("these keys go")
     inner.destroy(ref)

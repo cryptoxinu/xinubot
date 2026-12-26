@@ -19,6 +19,13 @@ import UserNotifications
   #expect(LocalNotices.address(in: plain) == nil && plain.interruptionLevel == .active)
 }
 
+/// A reminder that nobody hears is none, and everything else stays silent.
+@Test func onlyANoticeThatRingsHasASound() {
+  let loud = LocalNotices.content(of: Notice(id: "one", title: "", body: "", rings: true))
+  let still = LocalNotices.content(of: Notice(id: "two", title: "", body: ""))
+  #expect(loud.sound != nil && still.sound == nil)
+}
+
 /// Whoever only puts a notice away asked for nothing.
 @Test func theSystemsNamesBecomeTheAppsOwn() {
   #expect(LocalNotices.action(named: UNNotificationDefaultActionIdentifier) == NoticeReply.open)
