@@ -98,7 +98,7 @@ function sectionsOf(l: Library, pdf: PDFDocument, file: Buffer): Section[] {
   let at: number | undefined = pdf.context.pdfFileDetails.prevStartXRef;
   while (at !== undefined && !seen.has(at)) {
     seen.add(at);
-    const section = TABLE.test(file.latin1Slice(at, at + LONGEST_HEADER))
+    const section = TABLE.test(file.toString('latin1', at, at + LONGEST_HEADER))
       ? tableAt(l, pdf, file, at)
       : streamAt(l, pdf, file, at);
     sections.push(section);
@@ -117,7 +117,7 @@ function numberIn(l: Library, dict: PDFDict, key: string): number | undefined {
 function tableAt(l: Library, pdf: PDFDocument, file: Buffer, at: number): Section {
   const end = file.indexOf('trailer', at);
   if (end < 0) throw new Unsound();
-  const text = file.latin1Slice(at, end);
+  const text = file.toString('latin1', at, end);
   const [places, free]: [Place[], number[]] = [[], []];
   let next = need(TABLE.exec(text)?.[0]).length;
   const take = (what: RegExp): RegExpExecArray => {
@@ -160,7 +160,7 @@ const isIndex = (l: Library, stream: PDFRawStream): boolean =>
   stream.dict.get(l.PDFName.of('Type')) === l.PDFName.of('XRef');
 
 function objectAt(l: Library, pdf: PDFDocument, file: Buffer, at: number, wanted?: PDFRef): PDFObject {
-  const header = HEADER.exec(file.latin1Slice(at, at + LONGEST_HEADER));
+  const header = HEADER.exec(file.toString('latin1', at, at + LONGEST_HEADER));
   if (header === null) throw new Unsound();
   const ref = l.PDFRef.of(Number(header[1]), Number(header[2]));
   if (wanted !== undefined && ref !== wanted) throw new Unsound();

@@ -61,8 +61,10 @@ test('fill.daemon: a bot that is asked fills in a form of an office, and reads f
     assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
   };
   await settles('Fill in this form for Ana Moreau, a member.', 'form.pdf', await ofAnOffice());
-  // First the empty form, and behind the answer of the filling the new file.
-  const [blank = '', filled = ''] = seen().split('"state":"done"');
+  // First the empty form. Each question brings all before it again, so the new file stands behind the last answer of the filling.
+  const told = seen().split('"state":"done"');
+  assert.ok(told.length > 1);
+  const [blank = '', filled = ''] = [told[0], told.at(-1)];
   for (const field of ['name', 'remarks', 'town']) assert.match(blank, new RegExp(`"${field}" text: empty`));
   assert.match(filled, /"name" text: Ana Moreau/);
   assert.match(filled, /"member" box: yes/);
