@@ -8707,6 +8707,13 @@ started before the house is on; the text and the Bonjour types), `house.ways_out
    of this Mac, and with Xinu Host, and the owner is asked again. The kind is part of the mark, so one never passes for
    another, and the marks of R-464 stay what they were. A weaker way waits 10 seconds for the router to answer, and as long
    as the connection stands it never takes the place of a better one.
+9. **A mark of the last way is passing.** Changes R-464 (5). To be built with `POST /house/network`, which brings the field
+   that says so, with a test for each sentence:
+   - A new passing mark takes the place of the last passing one, and never of a lasting one.
+   - It counts for the present connection alone. It is not kept over a restart of the Mac or a change of the network.
+   - It goes into no backup.
+   - When the home gets a lasting mark, by one of the first three ways, the passing one goes.
+   - The app tells the owner in plain words that they will be asked again after the connection breaks, and why.
 
 *Tests:* `house.proof` (each way, on invented data), `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
 `DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`
