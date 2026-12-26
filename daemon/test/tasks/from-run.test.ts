@@ -9,6 +9,7 @@ import { until } from '../support/model-lab.ts';
 import { LONG } from '../support/pages.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+import { isSameTask } from '../../src/tasks/teach/words.ts';
 import { TASK_ID } from './words.ts';
 
 // Work that is done becomes a task: when the owner says so, and by itself when it went well (rules 38 to 40).
@@ -217,4 +218,11 @@ test('save-from-run: nothing gets in that the run did not do, whoever made the t
   };
   for (const [what, more] of Object.entries(wrong))
     assert.throws(() => requireOnlyDone({ ...task, ...more }, DID), { code: 'policy_blocked' }, what);
+});
+
+test('save-from-run: two tasks are not the same because both ask for a place', () => {
+  const places = ['example.org', 'example.com'];
+  const hotels = { title: 'Hotels', when: 'Find hotels in [place]', places };
+  assert.ok(!isSameTask(hotels, { title: 'Train fares', when: 'Compare train fares in [place]', places }));
+  assert.ok(isSameTask(hotels, { title: 'Hotels', when: 'Look for hotels in [place]', places }));
 });

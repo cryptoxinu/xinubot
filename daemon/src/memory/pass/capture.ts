@@ -403,7 +403,7 @@ export class Capture {
   }
 
   /** Of a talk that is over: words that asked for work which may come again. Whoever keeps tasks decides on it. */
-  #doneIn(t: Tx, g: Group, m: Message, decisions: readonly Decision[]): void {
+  #doneIn(t: Tx, g: Group, m: Said, decisions: readonly Decision[]): void {
     const from = offsetOf(g, m);
     const items = decisions.flatMap((d) =>
       d.do === 'teach' && d.kind === 'procedure' && d.start >= from && d.end <= from + m.words.length

@@ -94,8 +94,9 @@ export function didIn(r: Reader, blobs: Blobs, threadId: string, runId: string):
 }
 /** The sites that answered to a call that opens pages. */
 function readIn(blobs: Blobs, s: Record<string, unknown>): string[] {
-  if (![FETCH_TOOL, BROWSER_TOOL].includes(String(s['tool'])) || s['result_blob'] === null) return [];
-  const bytes = blobs.readNow(String(s['result_blob']));
+  const blob = s['result_blob'];
+  if (![FETCH_TOOL, BROWSER_TOOL].includes(String(s['tool'])) || typeof blob !== 'string') return [];
+  const bytes = blobs.readNow(blob);
   const result = bytes === null ? undefined : parsed<StoredCall>(bytes).result;
   if (result === undefined || result.isError) return [];
   return citedIn(result, 0).flatMap(({ url }) => {
@@ -206,7 +207,7 @@ function isCalled(origin: string, label: string): boolean {
   const brand = /^([\p{L}\p{N}-]{3,})\.(?:[a-z]{2,24}|(?:com?|org|net|ac|gov)\.[a-z]{2})$/u.exec(
     hostOf(origin),
   )?.[1];
-  const words = label.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words: readonly string[] = label.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   const plain = brand?.replaceAll('-', '');
   return plain !== undefined && (words.includes(plain) || words.slice(-3).join('').endsWith(plain));
 }
