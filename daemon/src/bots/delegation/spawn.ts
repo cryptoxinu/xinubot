@@ -174,9 +174,10 @@ export class Spawn {
       const last = r
         .prepare(
           `SELECT json_extract(payload, '$.summary') AS line FROM events
-           WHERE thread_id = ? AND type = 'step.progress' ORDER BY seq DESC LIMIT 1`,
+           WHERE thread_id = ? AND type = 'step.progress' AND payload ->> 'runId' = ?
+           ORDER BY seq DESC LIMIT 1`,
         )
-        .get([child.threadId]);
+        .get([child.threadId, child.id]);
       return {
         content: facts({
           state: stateOf(child),

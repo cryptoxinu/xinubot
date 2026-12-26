@@ -99,6 +99,29 @@ test('spawn: from another chat nobody can look at a child, tell it more or stop 
   assert.equal(x.run(root).state, 'succeeded');
 });
 
+test('spawn: what a child is at is said by itself, and not by another run of its chat', async (t) => {
+  const x = await delegationLab(t);
+  const thread = x.chat();
+  x.plays('primary', spawn('A part', ['memory'], { deadlineSeconds: 600 }), says('Started.'));
+  x.plays('primary/child', slowly(60_000, says('Red.')));
+  const root = await x.talk(thread, 'Split it.');
+  const child = x.runs("link = 'spawn'")[0] ?? assert.fail('a child');
+  const at = (runId: string, summary: string): void =>
+    x.tx((tx) => {
+      const payload = { runId, tool: 'memory', summary };
+      tx.append({ type: 'step.progress', threadId: child.threadId, payload });
+    });
+  at(child.id, 'Counts the red ones');
+  at(root, 'Something else');
+  x.plays(
+    'primary',
+    calls({ name: 'spawn_task', args: { op: 'check', childRunId: child.id } }),
+    says('It counts.'),
+  );
+  const [checked] = await x.results(await x.talk(thread, 'How far is it?'));
+  assert.equal(checked?.facts['progress'], 'Counts the red ones');
+});
+
 test('spawn: a child is looked at, told more and stopped by the run that began it', async (t) => {
   const x = await delegationLab(t);
   const child = () => x.runs("link = 'spawn'").at(-1)?.id ?? '';
