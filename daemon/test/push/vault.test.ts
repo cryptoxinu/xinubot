@@ -41,6 +41,18 @@ for (const isOpen of [false, true])
     assert.equal(x.g.rows("SELECT 1 FROM cards WHERE id = ? AND state = 'open'", card).length, 1);
   });
 
+test('push: a form for the vault that a bot waits for is told, as a question is', async (t) => {
+  const x = await lab(t);
+  const body = {
+    itemKind: 'login' as const,
+    fields: [{ name: 'password', secret: true }],
+    why: 'To book the flight.',
+  };
+  const id = putCard(x.g, x.g.thread(), { kind: 'secret_form', body });
+  const [said] = await x.told(1);
+  assert.deepEqual([said?.cardId, said?.body], [id, 'To book the flight.']);
+});
+
 /** A phone shows one notice for each conversation, so a newer one takes the place of the older. */
 for (const [how, taken] of [
   ['arrived', 0],

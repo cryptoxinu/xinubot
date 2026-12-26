@@ -34,6 +34,8 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} asks for your OK`, body: card.body.summary };
     case 'question':
       return { title: `${name} has a question`, body: card.body.prompt };
+    case 'secret_form':
+      return { title: `${name} asks for something for your vault`, body: card.body.why };
     case 'draft':
       return { title: `${name} wrote a draft for you`, body: card.body.text };
     case 'challenge':
