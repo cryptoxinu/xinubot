@@ -83,6 +83,8 @@
         "forked_from": { "type": "text", "optional": true, "mark": "metadata" },
         "forked_message": { "type": "text", "optional": true, "mark": "metadata" },
         "forked_seq": { "type": "integer", "optional": true, "mark": "metadata" },
+        "pinned_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "asleep_until": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

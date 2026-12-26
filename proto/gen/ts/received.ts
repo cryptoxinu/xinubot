@@ -944,6 +944,8 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  pinnedAt?: Millis;
+  asleepUntil?: Millis;
   forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
@@ -960,6 +962,7 @@ export interface MessageRecord {
   origin: Origin;
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
+  guest?: Slug;
   createdAt: Millis;
 }
 
@@ -2370,6 +2373,25 @@ export interface ThreadRequest {
 
 export interface ThreadAnswer {
   thread: ThreadRecord;
+}
+
+/** Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place. */
+export interface ThreadPlaceRequest {
+  clientOpId: ClientOpId;
+  place?: "list" | "away" | "asleep" | "unknown";
+  until?: string;
+  pinned?: boolean;
+}
+
+export interface ThreadFileQuery {
+  after?: number;
+}
+
+/** A talk as a Markdown file, one part after another. next: there is more, asked for with after. */
+export interface ThreadFilePart {
+  name: string;
+  text: string;
+  next?: number;
 }
 
 export interface ThreadEventsQuery {
@@ -5891,6 +5913,9 @@ export interface ReceivedTypes {
   "NoticeGot": NoticeGot;
   "ThreadRequest": ThreadRequest;
   "ThreadAnswer": ThreadAnswer;
+  "ThreadPlaceRequest": ThreadPlaceRequest;
+  "ThreadFileQuery": ThreadFileQuery;
+  "ThreadFilePart": ThreadFilePart;
   "ThreadEventsQuery": ThreadEventsQuery;
   "ThreadEventsPage": ThreadEventsPage;
   "ThreadModelRequest": ThreadModelRequest;
