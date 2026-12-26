@@ -10,6 +10,7 @@ extension Approving {
     case .yes: "This \(Compat.deviceWord) can approve"
     case .resting: "This \(Compat.deviceWord) cannot approve right now"
     case .inQuestion: "First say that this \(Compat.deviceWord) is yours"
+    case .tryOut: "Nothing is signed in a try-out"
     case .changed, .hostHere, .noSensor, .noKey: "This \(Compat.deviceWord) cannot approve"
     }
   }
@@ -30,6 +31,8 @@ extension Approving {
     case .noSensor: "It has no Touch ID to approve with. Your other devices approve."
     case .inQuestion(let place):
       "\(MarkedText.hasMarks(place) ? "Say it on another device" : place). Until then it can read and write, and what you approve here does not count."
+    case .tryOut:
+      "Here Xinu Bot would ask for \(Compat.isPhone ? "your face or finger" : "Touch ID"). This is a try-out, so nothing is signed and nothing is done."
     case .noKey: "It never got a key to approve with. Pair again to give it one."
     }
   }
@@ -41,6 +44,7 @@ extension Approving {
     case .changed, .noKey: "It cannot approve. Pair it again."
     case .resting: "It cannot approve right now."
     case .inQuestion: "First say that it is yours."
+    case .tryOut: "Nothing is signed in a try-out."
     case .hostHere, .noSensor: "Your other devices approve."
     }
   }
@@ -58,7 +62,7 @@ extension Approving {
     switch self {
     case .yes: nil
     case .changed, .noKey: "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
-    case .resting, .inQuestion: line
+    case .resting, .inQuestion, .tryOut: line
     case .hostHere, .noSensor: "This \(Compat.deviceWord) cannot approve. Do it on another device."
     }
   }

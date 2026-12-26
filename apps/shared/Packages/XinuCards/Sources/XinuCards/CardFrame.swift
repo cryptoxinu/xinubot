@@ -73,6 +73,7 @@ public struct CardFrame: View {
     return stage.catalog.actions(card, status).filter { action in
       if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
     }
+    .map { status.isTryOut && $0.effect.needsApprovalKey ? $0.wouldAsk : $0 }
   }
 
   @ViewBuilder private var footer: some View {

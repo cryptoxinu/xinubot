@@ -93,6 +93,11 @@
       current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
       ways: .ready)
     public var waitsForUpdate = false
+    /// The bots of a try-out, on a daemon of their own that is reached through this one alone (R-569).
+    public private(set) var tryOut: FakeDaemon?
+    public var tryStatus = TryStatus(state: .none, limitMicro: 1_000_000)
+    /// The copy that the next one is made of. Without it one is never done.
+    public var copyToTry: FakeDaemon?
     /// The parts that are on trial, and what is new for a bot whose owner had changed the same.
     public var features: [FeatureState] = []
     public var shippedOffers: [ProposalRecord] = []
@@ -240,6 +245,55 @@
     }
 
     public func turn(_ change: @Sendable (isolated FakeDaemon) -> Void) { change(self) }
+
+    /// A try-out is on, of which each device knows that is paired now.
+    public func tries(on other: FakeDaemon, model: Bool = false) async {
+      await other.knows(devices)
+      tryOut = other
+      tryStatus = TryStatus(
+        state: .on, limitMicro: 1_000_000, at: now().millis,
+        endsAt: now().addingTimeInterval(7 * 24 * 60 * 60).millis, version: update.current.version,
+        model: model, spentMicro: 0)
+    }
+    private func knows(_ devices: [String: String]) { self.devices = devices }
+    /// It was paired after the copy was made.
+    public func forgets(_ device: DeviceId) { devices[device] = nil }
+
+    /// It is deleted, or stands still.
+    public func endTryOut(_ status: TryStatus = TryStatus(state: .none, limitMicro: 1_000_000)) async
+    {
+      let ended = tryOut
+      (tryOut, tryStatus) = (nil, status)
+      await ended?.cut(TransportError.closed(1001))
+    }
+
+    private static let inTry = "/try/on"
+    private static let notInTry: Set<String> = [
+      "accounts", "backup", "computer", "devices", "folders", "hooks", "house", "link", "node",
+      "notices", "pair", "push", "restore", "runtime", "secrets", "try", "update", "vault",
+    ]
+
+    /// As the gateway does it: this daemon has checked who asks, and signs the answer.
+    private func answerInTry(_ method: String, _ path: String, _ body: Data, _ device: String)
+      async throws -> Data
+    {
+      let words = path.split(whereSeparator: { "/?".contains($0) }).map(String.init)
+      guard !Self.notInTry.contains(words.first ?? ""), !path.hasPrefix("/sync/ledger") else {
+        throw refusal(.notFound)
+      }
+      guard let tryOut else { throw refusal(.notFound, ["reason": .string("no_try")]) }
+      return try await tryOut.asked(method, path, body, device)
+    }
+
+    private func asked(_ method: String, _ path: String, _ body: Data, _ device: String)
+      async throws -> Data
+    {
+      seen.append(Seen(method: method, path: path, nonce: "", body: body, device: device))
+      guard devices[device] != nil else {
+        throw refusal(.conflict, ["reason": .string("not_in_try")])
+      }
+      return try await answer(method, path, body, device)
+    }
 
     /// A device that is paired already.
     public func enrol(
@@ -701,6 +755,10 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
+      if path.hasPrefix(Self.inTry + "/") {
+        return try await answerInTry(
+          method, String(path.dropFirst(Self.inTry.count)), body, device)
+      }
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
       if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
@@ -748,6 +806,14 @@
         guard let link else { throw refusal(.notFound) }
         return try json(link)
       case ("GET", "update", _): return try json(update)
+      case ("GET", "try", 1): return try json(tryStatus)
+      case ("DELETE", "try", 1): await endTryOut()
+        return try json(JSONObject())
+      case ("POST", "try", 1):
+        let model = try read(TryStart.self, body).model
+        tryStatus = TryStatus(state: .making, limitMicro: 1_000_000, model: model)
+        if let copyToTry { await tries(on: copyToTry, model: model) }
+        return try json(tryStatus)
       case ("GET", "features", 1): return try json(FeaturesAnswer(features: features))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "mandates", 1):
@@ -1574,8 +1640,16 @@
 
     // MARK: The stream
 
-    fileprivate func open(_ request: WireRequest) throws -> any Socket {
+    fileprivate func openAnywhere(_ request: WireRequest) async throws -> any Socket {
+      guard request.path.hasPrefix("/v1" + Self.inTry) else { return try open(request) }
+      guard let tryOut else { throw TransportError.closed(1001) }
+      return try await tryOut.open(request, signedBy: pair.rawRepresentation)
+    }
+
+    /// `signedBy`: the key of the daemon through which it is reached, where that is another one.
+    private func open(_ request: WireRequest, signedBy other: Data? = nil) throws -> any Socket {
       if let unreachable { throw unreachable }
+      let pair = try other.map { try P256.Signing.PrivateKey(rawRepresentation: $0) } ?? pair
       let device = request.headers["X-Xinu-Device"] ?? ""
       if let body = refusals["/stream"], body.code == .deviceRevoked {
         throw TransportError.closed(4401)
@@ -1704,7 +1778,9 @@
       }
       return answer
     }
-    func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
+    func open(_ request: WireRequest) async throws -> any Socket {
+      try await daemon.openAnywhere(request)
+    }
   }
 
   private final class FakeSocket: Socket {

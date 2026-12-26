@@ -1,0 +1,138 @@
+import Foundation
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+
+@testable import XinuSync
+
+/// The app in a try-out: it sees the copy, and nothing that happens there reaches the bots or this device (R-569).
+@MainActor @Suite struct TryOutTests {
+  private let mac = FakeDaemon()
+  private let copy = FakeDaemon()
+
+  private func open(locks: LockRules = .phone) async throws -> (Device, Workspace) {
+    await mac.turn { $0.add(thread: plainThread()) }
+    await copy.turn { $0.add(thread: plainThread("thr_copy")) }
+    let device = try await Device(mac, id: "dev_1", locks: locks)
+    let real = try await device.open()
+    try await eventually("live") { real.link.isLive }
+    return (device, real)
+  }
+
+  private func openTryOut(_ device: Device) async throws -> Workspace {
+    await mac.tries(on: copy)
+    try await device.client.openTryOut()
+    let tryOut = try #require(device.client.tryOut)
+    try await eventually("the try-out is live") { tryOut.link.isLive }
+    return tryOut
+  }
+
+  private func threads(_ workspace: Workspace) async throws -> [ThreadId] {
+    for await all in workspace.store.observeRoster() { return all.threads.map(\.thread.id) }
+    return []
+  }
+
+  @Test func itShowsTheCopyAndTellsTheBotsNothing() async throws {
+    let (device, real) = try await open()
+    let tryOut = try await openTryOut(device)
+    #expect(tryOut.isTryOut && !real.isTryOut)
+    try await eventually("the talk of the copy") { try await threads(tryOut) == ["thr_copy"] }
+
+    try await tryOut.outbox.enqueue(
+      Mutation(
+        kind: .message, route: "POST /threads/thr_copy/messages",
+        body: ["blocks": .array([.object(["type": .string("text"), "text": .string("Hi")])])],
+        threadId: "thr_copy"))
+    try await eventually("it is there") {
+      await copy.seen.contains { $0.method == "POST" && $0.path == "/threads/thr_copy/messages" }
+    }
+    // Each request of it goes to the one Mac, under the one address for this.
+    #expect(await mac.seen.contains { $0.path == "/try/on/threads/thr_copy/messages" })
+    #expect(await !mac.seen.contains { $0.method == "POST" && $0.path.hasPrefix("/threads") })
+    #expect(try await threads(real) == [thread])
+    #expect(try await real.store.outbox().isEmpty)
+  }
+
+  @Test func nobodySignsInIt() async throws {
+    let (device, real) = try await open()
+    let tryOut = try await openTryOut(device)
+    #expect(real.canApprove)
+    #expect(!tryOut.canApprove && tryOut.approving == .tryOut)
+    await #expect(throws: WorkspaceError.onlyTryOut) {
+      try await tryOut.submit(
+        .resume(OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "")), reason: "Go on")
+    }
+    #expect(real.canApprove)
+  }
+
+  @Test func whatItTellsReachesNothingOfThisDevice() async throws {
+    let (device, _) = try await open()
+    let before = try #require(try device.identities.identity())
+    let state = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
+    let tryOut = try await openTryOut(device)
+    let notice = Notice(id: "a", category: "x", title: "From the try-out", body: "")
+    await tryOut.notices.show(notice)
+    await tryOut.notices.setBadge(7)
+    await tryOut.notices.withdraw(["b"])
+    #expect(await tryOut.compose(ComposeRequest(participants: ["a"], text: "Hi")) == .failed)
+    let after = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
+    #expect(state == after)
+    #expect(try device.identities.identity() == before)
+    let asks = ["/devices", "/link", "/push", "/restore"].map { "/try/on" + $0 }
+    #expect(await copy.seen.allSatisfy { !asks.contains("/try/on" + $0.path) })
+  }
+
+  /// The link stays the one of the app, so the bots go on when the try-out is closed.
+  @Test func theWayBackLeadsToTheBotsAsTheyWere() async throws {
+    let (device, real) = try await open()
+    let tryOut = try await openTryOut(device)
+    #expect(!real.isAttended && tryOut.isAttended)
+    await device.client.closeTryOut()
+    #expect(device.client.tryOut == nil && device.client.tryOutEnd == nil)
+    #expect(real.link.isLive && real.isAttended)
+    // It can be opened again.
+    try await device.client.openTryOut()
+    #expect(device.client.tryOut != nil && device.client.tryOut !== tryOut)
+  }
+
+  @Test func anEndOnTheMacClosesItAndNothingElse() async throws {
+    let (device, real) = try await open()
+    _ = try await openTryOut(device)
+    await mac.endTryOut()
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .gone)
+    #expect(try opened(device.client) === real)
+    #expect(try device.identities.identity() != nil)
+  }
+
+  /// The copy does not know this device. That is no word about the pairing.
+  @Test func aDeviceThatCameLaterStaysPaired() async throws {
+    let (device, real) = try await open()
+    await mac.tries(on: copy)
+    await copy.forgets("dev_1")
+    try await device.client.openTryOut()
+    try await eventually("it closed") { device.client.tryOut == nil }
+    #expect(device.client.tryOutEnd == .cameLater)
+    #expect(try opened(device.client) === real)
+    #expect(await !mac.seen.contains { $0.path == "/try/on/sync/ledger" })
+  }
+
+  @Test func aLockAndAWipeCloseItToo() async throws {
+    let (device, _) = try await open()
+    _ = try await openTryOut(device)
+    await device.client.take(.locked)
+    #expect(device.client.tryOut == nil)
+    await device.client.unlock()
+    let real = try opened(device.client)
+    try await eventually("live again") { real.link.isLive }
+    _ = try await openTryOut(device)
+    await device.client.wipe()
+    #expect(device.client.tryOut == nil)
+    guard case .unpaired = device.client.phase else {
+      Issue.record("not unpaired")
+      return
+    }
+  }
+}

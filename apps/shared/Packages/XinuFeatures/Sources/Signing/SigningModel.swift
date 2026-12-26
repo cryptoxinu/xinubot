@@ -95,7 +95,7 @@ final class SigningModel {
     self.readRestore = readRestore
     card = item.card
     if case .renewal(let card) = item.request { self.card = card }
-    if case .decision = item.request, let card = item.card {
+    if case .decision = item.request, let card = item.card, !workspace.isTryOut {
       handOver = HandOver(card.id, workspace: workspace)
     } else {
       handOver = nil
@@ -426,7 +426,7 @@ final class SigningModel {
   var startsWithTask: Bool { standingChoices.first == .task }
 
   /// The black pill leads to the page of the task, and the act alone is one of the words beside it.
-  var isTaskFirst: Bool { choice == .once && startsWithTask }
+  var isTaskFirst: Bool { choice == .once && startsWithTask && !isTryOut }
 
   /// Sheets of what a bot does alone. They go on waiting when their page is left.
   var isMandate: Bool { if case .mandate = content { true } else { false } }
@@ -522,6 +522,8 @@ final class SigningModel {
 
   /// The sheet shows all of it, and another device signs.
   var handsOver: Bool { handOver != nil && approval != nil && !workspace.canApprove }
+
+  var isTryOut: Bool { workspace.isTryOut }
 
   /// Why the button is grey, in the order in which the owner can do something about it.
   var hint: LocalizedStringResource? {

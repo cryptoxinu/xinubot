@@ -126,9 +126,10 @@ extension View {
     buttonBorderShape(.capsule).tint(Tint.ink).controlSize(.large)
   }
 
-  /// Every sheet of the app: its grabber, its corners and its ground.
+  /// Every sheet of the app: its grabber, its corners and its ground, and in a try-out its band.
   public func sheetLook() -> some View {
-    presentationDragIndicator(.visible).presentationCornerRadius(Corner.sheet)
+    modifier(TryOutSheet())
+      .presentationDragIndicator(.visible).presentationCornerRadius(Corner.sheet)
       .presentationBackground(Tint.raised)
   }
 }

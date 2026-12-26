@@ -8,6 +8,8 @@ final class SetUpModel {
   private(set) var rows: [SetupRow] = []
 
   func read(from workspace: Workspace) async {
+    // The Mac was set up for the real bots.
+    guard !workspace.isTryOut else { return }
     guard let answer: SetupAnswer = try? await workspace.load("/setup") else { return }
     if rows != answer.rows { rows = answer.rows }
   }
