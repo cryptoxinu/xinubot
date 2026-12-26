@@ -11,7 +11,7 @@ import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting, labelled } from './block.ts';
 import { careWords, caredFor } from './care.ts';
-import { type Question, Visible, namesIn, numbersIn, questionOf, searches } from './question.ts';
+import { type Question, Visible, namesIn, numbersIn, ofKinds, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
 import { marked } from './unsettled.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
@@ -30,6 +30,12 @@ const FLOOR = 0.4;
  */
 const OWN_FLOOR = 0.3;
 const OWN_MOST = 3;
+/** And for the very nearest of any other question: "where is the ship moored?" is the owner's too. Who only talks gets none. */
+const ASKED_FLOOR = 0.3;
+const ASKED_MOST = 1;
+/** Who asks for "the accountant" gets the nearest of what people do, for no vector knows that they "do our books". */
+const MEANT_MOST = 5;
+const OF_A_KIND = 1_000;
 const NONE: ReadonlySet<number> = new Set();
 /** A row that only words found, and no name, has to be at least so near when its vector is there. */
 const WORD_FLOOR = 0.25;
@@ -168,6 +174,7 @@ export class HybridRetriever implements Retriever {
     const question = questionOf(r, this.stems, {
       ...{ text: q.text, space, today, more: own, seen: new Visible(mine.codes, mine.documents) },
       ...(q.previous === undefined ? {} : { previous: q.previous }),
+      asks: ASKS.test(q.text),
       own: asksOfOwner(q.text) || (SELF.test(q.text) && WANTS.test(q.text)),
     });
     const search = (over: Reach): { ranked: Candidate[]; kept: Candidate[] } => {
@@ -226,14 +233,20 @@ export class HybridRetriever implements Retriever {
       const far = loose && vector !== null ? this.#p.vectors.far(r, vector, found, WORD_FLOOR) : NONE;
       for (const code of found) if (!far.has(code)) words.add(code);
     }
-    const byWords = [...words].slice(0, BY_WORDS);
+    const meant = this.#meant(r, question, match, values, vector);
+    const byWords = [...new Set([...[...words].slice(0, BY_WORDS), ...meant])];
+    for (const code of meant) words.add(code);
     const score = new Map<number, number>();
     for (const list of [byWords, near.map((h) => h.code)])
       for (const [n, code] of list.entries()) score.set(code, (score.get(code) ?? 0) + 1 / (RANK + n + 1));
     const now = this.#p.clock.now();
-    const close = new Set(near.slice(0, question.own ? OWN_MOST : 0).map((h) => h.code));
-    const isNear = (code: number): boolean =>
-      (cosines.get(code) ?? 0) >= (close.has(code) ? OWN_FLOOR : FLOOR);
+    const places = new Map(near.map((h, i) => [h.code, i]));
+    const floorOf = (code: number): number => {
+      const place = places.get(code) ?? Infinity;
+      if (question.own && place < OWN_MOST) return OWN_FLOOR;
+      return question.asks && place < ASKED_MOST ? ASKED_FLOOR : FLOOR;
+    };
+    const isNear = (code: number): boolean => (cosines.get(code) ?? 0) >= floorOf(code);
     return this.#read(r, reach, [...score.keys()])
       .filter((c) => words.has(c.code) || isNear(c.code))
       .map((c) => {
@@ -244,6 +257,21 @@ export class HybridRetriever implements Retriever {
         return { ...c, item: { ...item, score: s } };
       })
       .sort(better);
+  }
+  /** Of the kinds of facts that the message means without a word for them, the nearest few. */
+  #meant(
+    r: Reader,
+    question: Question,
+    match: string,
+    values: ReturnType<typeof valuesOf>,
+    vector: Int8Array | null,
+  ): number[] {
+    if (question.meant.length === 0) return [];
+    const all = r
+      .prepare(match)
+      .all(values(match, { match: ofKinds(question.meant), limit: OF_A_KIND }))
+      .map(codeOf);
+    return vector === null ? all.slice(0, MEANT_MOST) : this.#p.vectors.closest(r, vector, all, MEANT_MOST);
   }
   /** The nearest of all that may be read, and of those that have places of their own. */
   #near(r: Reader, rows: Rows, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
