@@ -120,15 +120,18 @@ const isOf = (key: string, provider: string): boolean => key.endsWith(`/${provid
  * entry's signing time (`e.since`). Choosing a model re-signs the whole entry (a newer `since`) but copies the old
  * `billing` object, so `since` moves while `at` does not: comparing `at` means a model choice is never taken for a fresh
  * yes to the plan, and so cannot silently lift a paid-use pause and let the plan spend real dollars (LN-39). A statement
- * with no `at` (legacy, signed before the writer set it) falls back to `since`, keeping the prior behaviour for it.
+ * with no numeric `at` is refused, not fallen back to `since`: without its own `at` a model choice that copied the old
+ * billing could not be told from a real new yes, so after a lapse or a restore it would lift the pause by accident. Our
+ * own writer always sets `at`; only crafted text could omit it, and such a statement never counts as a fresh answer
+ * (LN-41, point a).
  */
 function reSignedAfter(r: Reader, provider: string, profile: string, after: number): boolean {
   return itemsInForce(r, 'provider_entry').some((e) => {
     if (e.trust !== 'in_force' || !isOf(e.key, provider)) return false;
     const billing = (e.value as { billing?: SignedBilling } | null)?.billing;
     if (billing?.plan !== true || billing.overage !== false || !names(billing, profile)) return false;
-    const answeredAt = typeof billing.at === 'number' ? billing.at : e.since;
-    return answeredAt > after;
+    if (typeof billing.at !== 'number') return false;
+    return billing.at > after;
   });
 }
 

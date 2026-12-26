@@ -2,6 +2,7 @@ import { extname } from 'node:path';
 import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
+import { TALK } from '../../store/forks.ts';
 import type { Store } from '../../store/index.ts';
 import { unreadKind } from './kinds.ts';
 import { readerOf } from './previews.ts';
@@ -26,7 +27,10 @@ export function whereabouts(b: Attached): string {
   return `${at}, not read${by === undefined ? ': no tool here can read this kind yet' : `; ${by} reads it`}`;
 }
 
-/** Puts the attachments of the messages that the runs of this thread have taken in where the tools find them. */
+/**
+ * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
+ * the talk that it goes on from.
+ */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
   run: { runId: string; threadId: string },
@@ -35,8 +39,8 @@ export async function placeAttachments(
   const rows = o.store().readTx((r) =>
     r
       .prepare(
-        `SELECT blocks FROM messages WHERE thread_id = ? AND run_id IS NOT NULL AND blocks LIKE '%"attachment"%'
-         ORDER BY n DESC LIMIT ${MOST}`,
+        `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
+         WHERE m.run_id IS NOT NULL AND m.blocks LIKE '%"attachment"%' ORDER BY m.n DESC LIMIT ${MOST}`,
       )
       .all([run.threadId]),
   );

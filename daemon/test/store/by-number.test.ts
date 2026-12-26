@@ -72,6 +72,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/runtime/declined.ts': {
     'ifnull(ended_at, created_at) >=': 'a session has no number; it is only about which model is asked first',
   },
+  'daemon/src/runtime/forked.ts': {
+    'r.created_at <=': 'beside steps, which have a time alone; after a clock put back all of the talk counts',
+  },
   'daemon/src/runtime/input.ts': {
     'run.createdAt <= out': 'the time at which a device went out, which has no number',
     'm.created_at >=': 'since a session whose steps are gone began, which has a time alone',

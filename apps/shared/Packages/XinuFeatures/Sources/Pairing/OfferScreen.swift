@@ -63,7 +63,9 @@ struct OfferScreen: View {
       .accessibilityElement(children: .contain).accessibilityIdentifier("offer.waiting")
     case .joining, .done:
       Steps {
-        Hero(.app, state: .working, title: Text("This Mac was let in"))
+        Hero(
+          .app, state: .working,
+          title: Text(offering.isRenewal ? "This Mac can approve" : "This Mac was let in"))
       } buttons: {
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("offer.joining")
@@ -118,6 +120,9 @@ struct OfferScreen: View {
   }
 
   private var approval: LocalizedStringKey {
+    if offering.isRenewal {
+      return "It approves with Touch ID again. Everything else stays as it is."
+    }
     if offering.willApprove { return "This Mac will be able to approve with Touch ID too." }
     return offering.hasHost
       ? "Xinu Host runs on this Mac, so it approves nothing. Your iPhone does."
@@ -161,6 +166,10 @@ struct OfferScreen: View {
       "Xinu Host did not let this app in. If you have an iPhone with Xinu Bot, add this Mac there."
     case .differed:
       "The numbers were not the same, so nothing was paired. Try once more. If it happens again, restart this Mac."
+    case .noSensor:
+      "Touch ID cannot be reached. Open the lid, or lock this Mac and unlock it with its password. Then show a new code."
+    case .anotherHost:
+      "Your iPhone let this Mac into another computer than the one it knew, and that one could not show that it came back from its backup. To go on there, unpair this Mac first. Nothing was sent to it."
     case .refused: "This Mac could not make or keep its keys. Restart it if this stays."
     }
   }

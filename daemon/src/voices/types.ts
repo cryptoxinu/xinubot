@@ -222,7 +222,8 @@ export type Flag =
   | 'you_replied'
   | 'thread_moved'
   | 'other_draft'
-  | 'rough';
+  | 'rough'
+  | 'answers_elsewhere';
 export interface SamePerson {
   handle: string;
   entity: string;
@@ -242,6 +243,8 @@ export interface DraftContext {
   samePerson?: SamePerson;
   /** Who wrote in the thread that it answers, so none of them is a stranger. */
   wrote?: string[];
+  /** Where the message that it answers wants its answers, when that is not who wrote it. */
+  answersTo?: string[];
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
   /** Exemplars of the owner that the voice had when it was written. */

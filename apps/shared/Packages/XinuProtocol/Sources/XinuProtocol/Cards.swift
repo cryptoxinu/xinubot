@@ -249,9 +249,10 @@ public enum DraftFlag: OpenEnum {
   case threadMoved
   case otherDraft
   case rough
+  case answersElsewhere
   case unknown(String)
 
-  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough]
+  public static let known: [Self] = [.firstContact, .tainted, .unknownAudience, .crossSpace, .otherLanguage, .samePerson, .claimOpen, .youReplied, .threadMoved, .otherDraft, .rough, .answersElsewhere]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -266,6 +267,7 @@ public enum DraftFlag: OpenEnum {
     case "thread_moved": self = .threadMoved
     case "other_draft": self = .otherDraft
     case "rough": self = .rough
+    case "answers_elsewhere": self = .answersElsewhere
     default: self = .unknown(rawValue)
     }
   }
@@ -283,6 +285,7 @@ public enum DraftFlag: OpenEnum {
     case .threadMoved: "thread_moved"
     case .otherDraft: "other_draft"
     case .rough: "rough"
+    case .answersElsewhere: "answers_elsewhere"
     case .unknown(let value): value
     }
   }
@@ -650,12 +653,14 @@ public struct TableCard: Codable, Sendable, Equatable {
   public var columns: [String]
   public var rows: [[String]]
   public var tracker: Slug?
+  public var records: [RecordId]?
 
-  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil) {
+  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil, records: [RecordId]? = nil) {
     self.title = title
     self.columns = columns
     self.rows = rows
     self.tracker = tracker
+    self.records = records
   }
 }
 
@@ -894,15 +899,30 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var diffBlob: Sha256?
   public var contradicts: String?
   public var oneLine: String?
+  public var recordId: RecordId?
+  public var items: [ProposalItem]?
   public var fullAccess: Bool?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, fullAccess: Bool? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
     self.contradicts = contradicts
     self.oneLine = oneLine
+    self.recordId = recordId
+    self.items = items
     self.fullAccess = fullAccess
+  }
+}
+
+/// One line that the owner may leave out: its id goes into drop.
+public struct ProposalItem: Codable, Sendable, Equatable {
+  public var id: String
+  public var text: String
+
+  public init(id: String, text: String) {
+    self.id = id
+    self.text = text
   }
 }
 

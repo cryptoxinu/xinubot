@@ -225,6 +225,7 @@
 
     public var tasks: TaskList?
     public var notes: [Slug: TaskNote] = [:]
+    public var histories: [RecordId: RecordHistoryAnswer] = [:]
 
     public init() {}
 
@@ -238,6 +239,10 @@
       return note
     }
 
+    public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+      guard let history = histories[record] else { throw TransportError.hostSilent }
+      return history
+    }
     public var restored: RestoreView?
     public var lost: Int?
     /// So many answers about it are lost on the way.
@@ -308,6 +313,15 @@
 
     public func keep(state: JSONObject, of view: ViewId) async {
       kept[view] = kept[view].map { KeptView(view: $0.view, state: state) }
+    }
+
+    /// What was begun on a card, and how often it was written down.
+    public var halfWritten: [CardId: JSONObject] = [:]
+    public private(set) var writes = 0
+    public func halfWritten(on card: CardId) async -> JSONObject? { halfWritten[card] }
+    public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+      writes += 1
+      halfWritten[card] = words
     }
 
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {

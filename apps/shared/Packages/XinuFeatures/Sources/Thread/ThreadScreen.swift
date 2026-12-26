@@ -56,7 +56,7 @@ public struct ThreadScreen: View {
   public var body: some View {
     timeline
       .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
-      .overlay { if model.isLoaded, model.items.isEmpty, live == nil { empty } }
+      .overlay { if isEmpty { empty } }
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
@@ -91,6 +91,8 @@ public struct ThreadScreen: View {
         for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
       )
       .task { await model.follow() }
+      .staysOpen(workspace, while: model.isAnswering)
+      .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
         guard let wish, wish.bot == bot.slug else { return }
         stage.wish = nil
@@ -118,7 +120,7 @@ public struct ThreadScreen: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
-            item: item, model: model, bot: bot, stage: stage, live: item.own(live)
+            item: item, model: model, bot: bot, stage: stage, live: item.own(live), goOn: goOn
           )
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -225,7 +227,7 @@ public struct ThreadScreen: View {
     let next = place.move(
       KeptPlace.Look(y: old.y, length: old.length),
       KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.messages.first?.id, isAtEnd: follows)
+      oldest: model.content.all.first?.id, isAtEnd: follows)
     guard let next else { return }
     var transaction = Transaction()
     transaction.scrollPositionUpdatePreservesVelocity = true
@@ -271,6 +273,11 @@ public struct ThreadScreen: View {
     RoundButton("Go to the end", "chevron.down", id: "thread.to_end", action: toEnd)
       .padding(.bottom, Space.s)
       .transition(.opacity)
+  }
+
+  /// A thread that was only just made is on its way here, and it may begin with what was said in another one.
+  private var isEmpty: Bool {
+    model.isLoaded && model.content.thread != nil && model.items.isEmpty && live == nil
   }
 
   private var empty: some View {
@@ -347,6 +354,10 @@ public struct ThreadScreen: View {
     return title.isEmpty ? "Working" : title
   }
 
+  private func goOn(from message: MessageId) {
+    Task { if let new = await model.goOn(from: message) { openThread(new) } }
+  }
+
   private func startThread() {
     guard let thread = model.content.thread else { return }
     Task {
@@ -364,17 +375,25 @@ private struct TimelineRowView: View {
   let stage: Stage
   /// The words that come in for this very row. The other rows are not drawn anew for them.
   let live: LiveText?
+  let goOn: (MessageId) -> Void
 
   var body: some View {
     switch item.row {
     case .moment(let at):
       EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
         .accessibilityAddTraits(.isHeader)
+    case .goesOn:
+      if let earlier = model.earlier {
+        GoesOnLine(earlier: earlier) { Task { await model.bringEarlier() } }
+      }
     case .message(let message):
       if let live {
         LiveWords(live: live, bot: bot)
       } else {
-        MessageView(message: message, bot: bot, stage: stage, quote: model.quote)
+        MessageView(
+          message: message, bot: bot, stage: stage, quote: model.quote,
+          goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
+          isEarlier: model.isEarlier(message))
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .answered(_, let answered):
