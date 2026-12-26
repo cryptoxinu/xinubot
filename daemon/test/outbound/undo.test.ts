@@ -93,6 +93,23 @@ for (const how of ['kill', 'pause'] as const)
     assert.equal(x.service.done.length, 1);
   });
 
+test('outbound.send_now: a tap that could not be kept sends nothing, and the next one does', async (t) => {
+  const x = await outboundStart(t);
+  const { d, p } = await held(x, 'kill');
+  const cut = (): void =>
+    x.tx((tx) => {
+      x.port('signals').sendNow(tx, p.actionId);
+      throw new Error('the answer could not be kept');
+    });
+  assert.throws(cut, /could not be kept/);
+  await rest();
+  assert.deepEqual([x.service.texts(), x.states(d)], [[], ['prepared', 'approved', 'open']]);
+  assert.equal(x.card(d).body.held, true);
+  await x.tap(d, { action: 'send_now', actionId: p.actionId });
+  await rest();
+  assert.deepEqual(x.service.texts(), [x.shown(d)]);
+});
+
 test('outbound.send_now: one that waited past its hour goes no more, and the card says so', async (t) => {
   const x = await outboundStart(t);
   const { d, p } = await held(x, 'kill');

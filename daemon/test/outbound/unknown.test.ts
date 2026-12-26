@@ -148,6 +148,33 @@ test('outbound.earlier_copy: a second draft for them shows the copy that may hav
   assert.equal(x.service.done.length, 2);
 });
 
+test('outbound.earlier_copy: one that the owner says did not go is named no more, and needs no word of it', async (t) => {
+  const x = await outboundStart(t);
+  x.service.mode = 'lose';
+  x.service.canLook = false;
+  const { d, p } = await signed(x);
+  await x.wait(UNDO_MS);
+  await x.wait(5_000);
+  await x.wait(30_000);
+  const second = await x.text();
+  const q = await x.prepare(second);
+  assert.deepEqual(
+    q.earlier.map((e) => e.id),
+    [p.actionId],
+  );
+  // No look at a service proves that. The owner has seen that it is not there.
+  x.service.done.length = 0;
+  x.service.mode = 'ok';
+  settle(x, p.actionId, 'failed');
+  await x.tap(second, { action: 'check_again' });
+  await rest();
+  assert.deepEqual(x.states(d, p.actionId).slice(0, 2), ['open', 'failed']);
+  assert.deepEqual(x.card(second).body.earlier, []);
+  x.sign(q);
+  await x.wait(UNDO_MS);
+  assert.deepEqual([x.states(second)[0], x.service.done.length], ['sent', 1]);
+});
+
 test('outbound.resolve: "It went" counts as a send, and "It did not go" gives the draft back', async (t) => {
   const x = await outboundStart(t);
   x.service.mode = 'lose';
