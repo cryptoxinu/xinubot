@@ -110,6 +110,7 @@ export class Browser implements BrowserService {
   #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
   #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
   #isReady = false;
+  #begun: Promise<void> | null = null;
   /** When somebody last did something in a tab. */
   usedAt = -Infinity;
   #awakeAt = -Infinity;
@@ -245,6 +246,8 @@ export class Browser implements BrowserService {
   }
   async #mayWork(): Promise<void> {
     if (this.#read(isPaused)) throw new XinuError('paused', 'Xinu Bot is paused');
+    // Whoever needs the first tab does not wait for the turn of this module, and what is left over goes before it.
+    await this.begin().catch(() => undefined);
     const { why } = this.running;
     if (why !== null) throw new XinuError('tool_failed', why);
     this.#p.quotas().assertRoom('browser');
@@ -680,7 +683,11 @@ export class Browser implements BrowserService {
       ?.call('system.keep_awake', { on: true, reason: 'run', ttlSeconds: AWAKE_S })
       .catch(() => undefined);
   }
-  async begin(): Promise<void> {
+  /** Clears away what the last process has left, once, before the first tab. */
+  begin(): Promise<void> {
+    return (this.#begun ??= this.#begin());
+  }
+  async #begin(): Promise<void> {
     this.challenges.begin();
     // Pinned ones of a process that is gone: their pages went with it.
     const left = this.#read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all());
