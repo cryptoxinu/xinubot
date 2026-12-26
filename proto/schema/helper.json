@@ -125,7 +125,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["code", "text"],
-      "properties": { "code": { "type": "string", "maxLength": 64 }, "text": { "type": "string", "maxLength": 200 } }
+      "properties": {
+        "code": { "type": "string", "maxLength": 64 },
+        "text": { "type": "string", "maxLength": 200 }
+      }
     },
     "NotifyResult": {
       "type": "object",
@@ -388,7 +391,15 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "folder", "denial"]
+          "enum": [
+            "thing_setting",
+            "text_rule",
+            "limit",
+            "provider_entry",
+            "bot_permission",
+            "folder",
+            "denial"
+          ]
         },
         "key": { "type": "string", "maxLength": 1024 },
         "value": { "$ref": "#/$defs/RefusedForGood" },
@@ -1030,7 +1041,10 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["sha256", "size"],
-      "properties": { "sha256": { "$ref": "common.json#/$defs/Sha256" }, "size": { "type": "integer", "minimum": 0 } }
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
     },
     "NodeHelloParams": {
       "type": "object",
@@ -1089,15 +1103,6 @@
       "maxLength": 64,
       "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
     },
-    "LinkRelay": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "url"],
-      "properties": {
-        "kind": { "type": "string", "enum": ["own", "free"] },
-        "url": { "type": "string", "maxLength": 256 }
-      }
-    },
     "LinkPlace": {
       "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
       "type": "object",
@@ -1108,7 +1113,7 @@
         "relays": {
           "type": "array",
           "maxItems": 4,
-          "items": { "$ref": "#/$defs/LinkRelay" }
+          "items": { "$ref": "common.json#/$defs/LinkRelay" }
         }
       }
     },
@@ -1140,7 +1145,57 @@
           "description": "Why nobody gets in over the link now, in words for the owner: the daemon could not open its socket. Xinu Host ends the link then.",
           "type": "string",
           "maxLength": 300
-        }
+        },
+        "own": { "$ref": "#/$defs/LinkOwn" }
+      }
+    },
+    "LinkOwn": {
+      "description": "The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. only: the owner has chosen that nothing goes over a free relay, so no new Mac is dialled over one (R-519).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "month", "bytes", "limit"],
+      "properties": {
+        "url": { "type": "string", "maxLength": 256 },
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 },
+        "only": { "type": "boolean" }
+      }
+    },
+    "LinkMonth": {
+      "description": "What our relay counted. limit is its own, which nobody but its setting can raise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["month", "bytes", "limit"],
+      "properties": {
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LinkSeen": {
+      "description": "How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeOn", "ownOn"],
+      "properties": {
+        "free": { "type": "string", "maxLength": 256 },
+        "freeOn": { "type": "boolean" },
+        "ownOn": { "type": "boolean" },
+        "ownRefused": {
+          "description": "Our relay did not take the list of who may use it.",
+          "type": "boolean"
+        },
+        "month": { "$ref": "#/$defs/LinkMonth" }
+      }
+    },
+    "LinkChooseParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["choice", "rev"],
+      "properties": {
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 }
       }
     },
     "LinkDialed": {
@@ -1353,7 +1408,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["items"],
-      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 }
+      }
     },
     "VaultSettled": {
       "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
@@ -1499,7 +1556,11 @@
       "additionalProperties": false,
       "required": ["files"],
       "properties": {
-        "files": { "type": "integer", "minimum": 1, "description": "How many lost files the owner has read of. With another number now nothing is done." }
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many lost files the owner has read of. With another number now nothing is done."
+        }
       }
     },
     "RestoreDrillParams": {
@@ -1725,7 +1786,12 @@
       "params": { "$ref": "#/$defs/CodeParams" },
       "result": { "$ref": "#/$defs/CodeResult" }
     },
-    "cred.vault_sync": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "cred.vault_sync": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "apple.messages.search": {
       "from": "daemon",
       "changes": false,
@@ -1792,7 +1858,12 @@
       "params": { "$ref": "#/$defs/ReminderListParams" },
       "result": { "$ref": "#/$defs/RemindersResult" }
     },
-    "apple.reminders.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
+    "apple.reminders.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
     "apple.reminders.create": {
       "from": "daemon",
       "changes": true,
@@ -1829,9 +1900,24 @@
       "params": { "$ref": "#/$defs/NoteListParams" },
       "result": { "$ref": "#/$defs/NotesResult" }
     },
-    "apple.notes.get": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/IdParams" }, "result": { "x-json": true } },
-    "apple.notes.create": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteCreateParams" }, "result": { "x-json": true } },
-    "apple.notes.append": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/NoteAppendParams" }, "result": { "x-json": true } },
+    "apple.notes.get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/IdParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.create": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteCreateParams" },
+      "result": { "x-json": true }
+    },
+    "apple.notes.append": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/NoteAppendParams" },
+      "result": { "x-json": true }
+    },
     "files.stat": {
       "from": "daemon",
       "changes": false,
@@ -1874,8 +1960,18 @@
       "params": { "$ref": "#/$defs/DesktopObserveParams" },
       "result": { "x-json": true }
     },
-    "desktop.act": { "from": "daemon", "changes": true, "params": { "$ref": "#/$defs/DesktopActParams" }, "result": { "x-json": true } },
-    "desktop.apps": { "from": "daemon", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
+    "desktop.act": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DesktopActParams" },
+      "result": { "x-json": true }
+    },
+    "desktop.apps": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
     "desktop.windows": {
       "from": "daemon",
       "changes": false,
@@ -1996,8 +2092,30 @@
       "params": { "$ref": "#/$defs/HostOAuthFinishParams" },
       "result": { "$ref": "routes.json#/$defs/SignInAnswer" }
     },
-    "daemon.pause": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/PauseParams" }, "result": { "$ref": "#/$defs/Done" } },
-    "daemon.resume": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } },
+    "daemon.pause": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PauseParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.resume": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.link_seen": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/LinkSeen" },
+      "result": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "daemon.link_choose": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/LinkChooseParams" },
+      "result": { "$ref": "common.json#/$defs/LinkView" }
+    },
     "daemon.device_list": {
       "from": "helper",
       "changes": false,
@@ -2058,7 +2176,17 @@
       "params": { "$ref": "#/$defs/RestoreDrillParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
-    "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },
-    "daemon.shutdown": { "from": "helper", "changes": true, "params": { "$ref": "#/$defs/Nothing" }, "result": { "$ref": "#/$defs/Done" } }
+    "daemon.restore_status": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "x-json": true }
+    },
+    "daemon.shutdown": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    }
   }
 }

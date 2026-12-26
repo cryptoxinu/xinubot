@@ -18,15 +18,18 @@ const TOGETHER_MS = 5 * 60_000;
  */
 export type Earlier = Before & { title: string; item?: string; fields?: string[]; site?: string };
 
-/** What the owner's last message in this thread leaves open for the next one, and what the thing is called. */
+/**
+ * What the owner's last message in this thread leaves open for the next one, and what the thing is called. One that was put
+ * back leaves nothing open, and what was said before it is no longer meant.
+ */
 export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Earlier | undefined {
   const last = r
     .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND source = 'owner' AND created_at > ?
-       AND NOT EXISTS (SELECT 1 FROM vault_kept WHERE source = messages.id) ORDER BY id DESC LIMIT 1`,
+      `SELECT blocks, EXISTS (SELECT 1 FROM vault_kept WHERE source = messages.id) AS kept FROM messages
+       WHERE thread_id = ? AND source = 'owner' AND created_at > ? ORDER BY id DESC LIMIT 1`,
     )
     .get([thread, now - TOGETHER_MS]);
-  if (last === undefined) return undefined;
+  if (last === undefined || last['kept'] === 1) return undefined;
   const block = (JSON.parse(String(last['blocks'])) as MessageBlock[]).findLast((b) => b.type === 'text');
   if (block === undefined) return undefined;
   const chips = (block.ranges ?? []).flatMap((x) =>

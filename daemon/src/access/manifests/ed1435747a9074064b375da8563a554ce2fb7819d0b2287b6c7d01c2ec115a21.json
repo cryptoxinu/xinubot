@@ -425,6 +425,33 @@
       "lane": "L12"
     },
     {
+      "rowId": "vault.catch",
+      "kind": "operation",
+      "tool": "vault_catch",
+      "operation": "catch",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L80b"
+    },
+    {
+      "rowId": "connections.state",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "state",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L36d"
+    },
+    {
+      "rowId": "connections.offer",
+      "kind": "operation",
+      "tool": "connections",
+      "operation": "offer",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L36d"
+    },
+    {
       "rowId": "bots.ask",
       "kind": "operation",
       "tool": "consult_bot",

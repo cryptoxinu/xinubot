@@ -3829,7 +3829,7 @@ and nothing else; the device key still signs every request and the approval key 
 
 | Setting, "Connection" | Carries content |
 |---|---|
-| **Automatic** (default) | Directly when possible, else our relay, else the free one |
+| **Automatic** (default) | Directly when possible, else the free relay, else ours |
 | **Our relay only** | Directly, or our relay |
 | **iroh's free relay only** | Directly, or the free relay |
 
@@ -3843,6 +3843,11 @@ and nothing else; the device key still signs every request and the approval key 
    an idle place in the other relay's list carries none, and the page says so.
 4. Changing the setting needs the device key. Entering the address of a new relay needs the approval key, since a relay
    learns who connects and when.
+5. **Free first, ours as the safety net** (the owner, 2026-12-25; it was the other way round, CHANGES 779). Free first costs
+   nothing for each GB, and the free relay was as fast as ours in E22. The free one comes without a promise and has limits of
+   its maker; that is what ours is ready for. No relay reads anything (R-357), so what is sent does not decide it. Whoever
+   wants ours for everything chooses it by hand. Nothing speaks against this order but large files, which the free relay
+   passes more slowly; the owner can choose ours for them.
 
 **R-354. Changing the relay never cuts anybody off.** The new way is dialled while the old one still works. It counts only when
 the daemon has answered a signed `/hello` over it, so both ends have confirmed it. Then the setting is saved over the
@@ -3869,7 +3874,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
-3. **Back to our relay** is tried when the app opens and every 5 minutes, on the side, and taken only after a signed answer.
+3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
+   after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
 5. **For the builder.** The library's calls do not end when a Swift task is cancelled, and a task group waits for its
    losers: a race must let go of them (E22 lost 26 seconds to this). A retry after a loss takes a fresh endpoint, since the
@@ -3886,11 +3892,15 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
    for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
-3. **It holds nothing.** No secret, no volume, no account, no name. The lists live in memory and come again after a restart.
+3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
+   again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
    drops those headers.
-4. **Limits.** One copy, 256 MB, one processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
-   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other.
+4. **Limits.** One copy, 96 MB, a quarter of a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
+   has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
+   one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
+   ended without a byte. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -3904,14 +3914,14 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 3. **The free relay is open to everybody, and that adds nothing:** a stranger on it can only knock at the host, which it could do
    from anywhere, and is refused by key before the daemon hears of it. 1,506 strangers in 14 seconds cost a paired
    phone 1 ms for each request (ST-232).
-4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, and how
-   much. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
+4. **What remains to be seen** by whoever runs a relay: the addresses of both sides, which link keys talk, when, how
+   much, and the name of the protocol, `xinu/1`. In plain words: `docs/operations/relay.md`. The network in between sees the addresses, times and sizes, and the name of the relay. Nobody sees a route, a
    name or a content.
 
 **R-358. No name service.** The library can publish a key's addresses at its maker's name service, so that others find it. Ours
 does not: the apps know both relays from pairing, and the host is on both (R-353). So nothing of the owner's is published,
 nothing has to be looked up, and one part fewer can fail. The host stays on one named free relay, the nearest at set-up, and tells its
-devices the address in the signed greeting. If that one is gone for 10 minutes it moves to another and says so the same
+devices the address over the signed way (`GET /link`). If that one is gone for 10 minutes it moves to another and says so the same
 way; a device that finds it nowhere tries the maker's other public relays side by side.
 
 **R-359. On the phone and the Mac.**
@@ -3946,6 +3956,27 @@ the switch, going over by itself and the page, follows at once. Railway is set u
 needs nothing of theirs, and the wire format of version 1 is promised to stay. If the free relays close, the setting "Our relay
 only" is all there is. If the library dies, another carrier goes behind the same two seams; the host announces it in a signed
 message over the old way, and nobody pairs again. The way back known to work today is a VPN app on each device.
+
+**R-363. What our relay may cost.** The platform bills memory by the hour and each byte that leaves the relay (0.05 dollars a
+GB on 2026-12-25); builds, waiting connections and what comes in are free there.
+
+1. **Two limits a month, in bytes, by UTC.** The host's own is 20 GB: at most 1 dollar. The relay's own is the setting
+   `MONTH_GB`, 40 GB unless it says otherwise: at most 2 dollars, whatever the host or a stolen key does. The relay counts all
+   that it sends and answers each list of keys with its figure; the host keeps the larger one and gives it back with each
+   list, since a relay that was restarted has forgotten it. Memory and processor are limited at the platform, to 96 MB and a
+   quarter of one: 100 MB passed on took 2.8 seconds of a whole one.
+2. **At the host's limit** the relay counts as one that is down until the month ends. "Automatic" goes over to the free relay by
+   R-355 and says so once. "Our relay only" does not go over by itself: the app says that the month's amount is used and offers
+   two taps, the free relay, or 10 GB more for this month with their price, as far as the relay's own limit goes. While the
+   question is open 1 GB more passes. After that this Mac is found over the free relay alone, and the app uses it for the
+   question and for nothing else. So there is always a way to answer.
+3. **The live picture** of a computer is what could spend it: at full rate 18 Mbit/s were measured, 8 GB an hour. Over a relay the
+   app asks for at most 5 pictures a second, 1,000 points at the longest edge and 1 Mbit/s, which over ours is 0.45 GB or
+   2 cents an hour; directly for what E16 fixes. It goes by the way that the connection itself reports, and asks anew when
+   that changes. The limit of point 1 stands behind it.
+4. **Always ready.** The relay is not put to sleep while the free one works. That would save under a dollar a month, and
+   each side would have to wake it at the moment when the other way has just failed, with nobody there to meet.
+5. The page "Connection" shows this month's GB of the limit, and what the month will cost at that pace, as an estimate.
 
 | Not taken | Why, in one line |
 |---|---|
@@ -5761,6 +5792,8 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 1. A message of his own that the **command grammar** reads in full is carried out by a turn handler (R-445) with
    no model request: on, off, a level, a colour by name, a temperature, a scene, with names resolved by R-470 and
    with "everything", "all the", "but" and "except". "Turn everything off but the hall" is such a sentence.
+   An hour is never read as the position of a blind: "close the blinds at 7" goes to the model, as does any bare number
+   up to 24 behind "at". "To 7" and "at 7 percent" are positions, and "at 20" is a temperature for a thermostat.
 2. What the grammar does not account for in full goes to the model, which calls the tool with ids.
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
@@ -7453,6 +7486,54 @@ Tests: `signed.only_sure` (for every file of a corpus, what an order takes out i
 text is the same before and after), `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `pdf.signed_or_blank`, `pdf.signed_pages`, `pdf.looks`, `pdf.over`,
 `unsign.*`, `read.signed`, `signed.unclear`, `signed.order`, `edit.signed_form` and `edit.signed_office` (L45b), and one
 everyday order in the evals of documents.
+
+**R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
+seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
+
+1. **A phone that is not paired is told nothing of a set.** The time of the set, and how many entries of the audit log
+   came after it, stand on the page `put-back`, which opens right after pairing. The page of rule 32 of L34 shows neither.
+2. **Until it was read, no way to go on does.** `POST /resume`, `daemon.resume` and every later way are refused with
+   `conflict` and the reason `restore_unread`, with which an app opens the page. The daemon refuses, not the app.
+3. **To say so is one act,** of a paired phone or Mac that the owner is not still asked about, or of Xinu Host when the
+   owner accepts the report. A command line cannot. It names the restore by its epoch, stands after a restart and counts
+   for that restore only: the next one asks again. It is written to the audit log, and it lets nothing go on by itself.
+4. **Nobody is locked out.** An owner without a phone reads the report in Xinu Host and goes on there.
+5. **Only a device of the owner's is told.** A device that is not paired, was revoked, or about which the owner is still
+   asked gets nothing from `GET /restore`.
+6. **The way back of an update is no restore of a backup** (R-542, point 20). It uses the same journal and asks for
+   nothing: `GET /restore` says `rollback` and `seen`, no resume is refused, no card speaks of a backup, and Xinu Host shows
+   no report. Only where Xinu Host could not take the new epoch by itself does it ask, as nothing could be signed there any
+   more. A restore of a backup from before it that nobody has read is still asked about.
+
+Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
+
+**R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
+or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
+
+1. Code decides, and not the model: the service, or its kind ("my mail"), must stand in words that the owner typed or
+   spoke on a device of their own. The last three messages of that chat count, and answers to the bot's question.
+   What was pasted, quoted, forwarded or sent by somebody else's device never counts.
+2. Once a run holds text from outside, only the message that started it counts and no answer that was picked from a
+   question of the bot, whose words may come from that text. A kind of service counts then only when one service is left.
+3. Without such words there is no card. The bot is told to ask, and the owner writes the name.
+4. Words on a command line are not enough, since any program could have written them (R-264). The bot says to go on in
+   the app. In a chat where a device in question had a word, the policy asks for a yes first (R-541), and that yes makes
+   no card either: it names no service.
+5. The card names what was read in words of code ("a web search", "a page of example.org"). No title and no address of
+   the outside text stands on it.
+
+Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
+
+**R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
+
+1. For each service and space one offer is open. Asked again in the same chat, the open one stands; asked in another
+   chat, a new card is made there and the older one says that it was replaced.
+2. A connection that was begun and never finished is no connection: it is offered again, and the sheet goes on.
+3. An offer is never pushed, whatever the run has read. It answers somebody who is there.
+4. An offer ends when the service is connected by any way, or after 24 hours. A tap does not end it, since the owner may
+   close the sheet and come back.
+
+Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sentence`, `daemon.connect_killed`.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.

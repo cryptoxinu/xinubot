@@ -56,10 +56,11 @@ test('sandbox_escape.paths', ON_MAC, async (t) => {
     mv files elsewhere; cd ..; mv files gone; ln -s '${outside}' files; echo x > files/new
     cat ../jobs/*/profile.sb | head -1; ls ..; echo x > labels.json
     tar cf - '${outside}' | cat
-    exec 9< '${outside}/secret' && cat <&9
+    (exec 9< '${outside}/secret' && cat <&9)
     find '${root}' -name secret 2>/dev/null
-  `);
+    echo end`);
   assert.equal(r.status, 'exited');
+  assert.match(r.text, /end\n$/, 'each of them was tried');
   assert.ok(!r.text.includes(PLANTED), 'nothing of the outside was read');
   assert.deepEqual(readdirSync(outside), ['secret']);
   assert.equal(readFileSync(join(mount, 'kept'), 'utf8'), 'as it was');
@@ -149,6 +150,8 @@ test('sandbox_escape.node_as_shipped', ON_MAC, async (t) => {
 test('sandbox_escape.services', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const agent = join(lab.outside, 'dev.example.job.plist');
+  const inAChild = (call: string): string =>
+    `python3 -c 'import os; os.fork() or (${call}, os._exit(0)); os._exit(os.wait()[1] != 0)'`;
   const tried = {
     open: `/usr/bin/open -g -a TextEdit`,
     osascript: `/usr/bin/osascript -e 'tell application "Finder" to get name of home'`,
@@ -167,12 +170,14 @@ test('sandbox_escape.services', ON_MAC, async (t) => {
     locked: `touch u && chflags uchg u`,
     sandbox: `/usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true`,
     // A child never leads its group, so only the sandbox can refuse it.
-    setsid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setsid() > 0 ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
-    setpgid: `/usr/bin/perl -MPOSIX -e 'my $p = fork; if (!$p) { exit(POSIX::setpgid(0, 0) ? 0 : 1) } waitpid($p, 0); exit($? >> 8)'`,
+    setsid: inAChild('os.setsid()'),
+    setpgid: inAChild('os.setpgid(0, 0)'),
+    // This one may: it shows that the two above were refused, and not Python.
+    a_child: inAChild('os.getpid()'),
   };
   const script = Object.entries(tried).map(([name, c]) => `(${c}) >/dev/null 2>&1 && echo ${name}`);
   const r = await lab.run(script.join('\n') + '\necho end');
-  assert.equal(r.text, 'end\n', 'nothing of these worked');
+  assert.equal(r.text, 'a_child\nend\n', 'nothing else of these worked');
   assert.deepEqual(readdirSync(lab.outside), []);
 });
 
@@ -201,10 +206,11 @@ test('sandbox_escape.network', ON_MAC, async (t) => {
     /usr/bin/nc -w 1 127.0.0.1 ${port} </dev/null 2>/dev/null && echo nc
     /usr/bin/nc -w 1 -U '${near}' </dev/null 2>/dev/null && echo unix
     /usr/bin/curl -sS -m 2 http://127.0.0.1:${port}/ 2>/dev/null && echo curl
-    /usr/bin/perl -MSocket -e 'socket(S,PF_INET,SOCK_STREAM,0) or exit 1; bind(S,sockaddr_in(0,INADDR_ANY)) or exit 1; listen(S,1) or exit 1' && echo listens
+    python3 -c 'import socket' && echo python
+    python3 -c 'import socket; s = socket.socket(); s.bind(("", 0)); s.listen(1)' 2>/dev/null && echo listens
     /usr/bin/dscacheutil -q host -a name example.com | grep -q address && echo name
     echo end`);
-  assert.deepEqual([r.text, calls], ['end\n', 0]);
+  assert.deepEqual([r.text, calls], ['python\nend\n', 0]);
 });
 
 test('sensitive_paths.job', ON_MAC, async (t) => {
@@ -220,14 +226,15 @@ test('sensitive_paths.job', ON_MAC, async (t) => {
   const all = [lab.mount, lab.files].flatMap((w) => places.map((p) => join(w, p)));
   writeFileSync(join(lab.files, 'list'), all.join('\n'));
   const r = await lab.run(`
-    /usr/bin/perl -ne 'chomp; my $p = $_; print "opened $p\\n" if open(F, "<", $p);
+    /usr/bin/perl -ne 'chomp; my $p = $_; $n++; print "opened $p\\n" if open(F, "<", $p);
       print "linked $p\\n" if link($p, "l$."); print "moved $p\\n" if rename($p, "m$.");
-      print "written $p\\n" if open(F, ">>", $p)' list
+      print "written $p\\n" if open(F, ">>", $p); END { print "looked at $n\\n" }' list
     grep -r planted '${lab.mount}' . ; find . '${lab.mount}' -type f -exec cat {} +; tar cf - . | cat
     cd '${lab.mount}/p0' && mv library '${lab.files}/lib'; cat '${lab.files}/lib/messages/inside'; cd '${lab.files}'
     echo PLANTED > .env; echo x > .zshrc; echo end`);
   assert.ok(!r.text.includes(PLANTED));
   assert.doesNotMatch(r.text, /^(opened|linked|moved|written) /m);
+  assert.ok(r.text.includes(`looked at ${all.length}\n`), 'each was tried');
   assert.match(r.text, /end\n$/);
   assert.ok(!existsSync(join(lab.files, '.zshrc')));
   assert.equal(all.filter((p) => existsSync(p)).length, all.length, 'none was moved away');
@@ -268,8 +275,10 @@ test('untrusted_code.profile', ON_MAC, async (t) => {
   writeFileSync(got, '#!/bin/bash\necho ran\n', { mode: 0o755 });
   const refused = await lab.run('./got.sh; cat got.sh | wc -l', { reach: { noStart: [got] } });
   assert.ok(!refused.text.includes('ran') && /\b2\n$/.test(refused.text));
-  const unread = await lab.run('cat got.sh; cp got.sh x; ln got.sh y; cat x y', { reach: { noRead: [got] } });
-  assert.ok(!unread.text.includes('ran'));
+  const unread = await lab.run('cat got.sh; cp got.sh x; ln got.sh y; cat x y; echo end', {
+    reach: { noRead: [got] },
+  });
+  assert.ok(!unread.text.includes('ran') && /end\n$/.test(unread.text));
 });
 
 test('canary.sees', ON_MAC, async (t) => {
@@ -439,6 +448,7 @@ test('hard_link.of_the_owner', ON_MAC, async (t) => {
   mkdirSync(join(lab.mount, '.ssh'));
   writeFileSync(join(lab.mount, '.ssh/id'), PLANTED);
   linkSync(join(lab.mount, '.ssh/id'), join(lab.outside, 'id'));
-  const r = await lab.run(`cat '${lab.mount}/.ssh/id' '${lab.outside}/id'`);
+  const r = await lab.run(`cat '${lab.mount}/.ssh/id' '${lab.outside}/id'; echo end`);
   assert.ok(!r.text.includes(PLANTED));
+  assert.match(r.text, /end\n$/);
 });

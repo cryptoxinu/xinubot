@@ -156,7 +156,7 @@ lane mounts it.
 
 | Route | Answer |
 |---|---|
-| `GET /snapshot?ledger=` | `{ epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, threads[], messages[] (last 50 per thread), bots[], inbox, cards[], state[] }`, one read transaction; `seq` is the last event it includes, `stateSeq` the last state change; `missed` holds the signed entries of purges, revoked devices and retired keys after ledger line `ledger`, all of them without it; `seqs` comes from the stored `purge.applied`, and is left out when a restore lost that event. It comes in parts of about 1 MB; `next` leads to the following one with `?part=` |
+| `GET /snapshot?ledger=` | `{ epoch, seq, stateSeq, ledgerN, missed[], nextExpectedAt, paused, threads[], messages[] (last 50 per thread), bots[], inbox, cards[], state[] }`, one read transaction; `seq` is the last event it includes, `stateSeq` the last state change; `missed` holds the signed entries of purges, revoked devices and retired keys after ledger line `ledger`, all of them without it; `seqs` comes from the stored `purge.applied`, and is left out when a restore lost that event. It comes in parts of about 1 MB; `next` leads to the following one with `?part=` |
 | `GET /sync` | `{ epoch, events[], next, more, nextExpectedAt }`, at most 500 events and 1 MB, or one larger event alone; or `snapshot_required` with `{ epoch, seq }` |
 | `POST /threads/{id}/messages` | `{ messageId, runId, seq }`, after the commit |
 | `GET /state` | `{ stateSeq, entries[], more }`, at most 1 MB or one entry, each `{ key, rev, stateSeq, deviceId, at, value }`; a cleared value is listed as `null` |

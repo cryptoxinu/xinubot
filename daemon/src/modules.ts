@@ -135,7 +135,11 @@ export const modules = (o: {
           { module: backupModule({ dir: o.dir }), whenPaused: true as const },
         ]
       : []),
-    { module: vaultModule({ reader: (h) => localReader(h, o.dir) }), whenPaused: true },
+    // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
+    {
+      module: vaultModule(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      whenPaused: true,
+    },
     { module: viewsModule(), whenPaused: true },
     // Nothing grows old in the copy of a daemon that waits.
     ...(o.waits === undefined
