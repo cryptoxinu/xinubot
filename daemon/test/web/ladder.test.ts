@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { registerAccountTool } from '../../src/web/accounts.ts';
 import type { Searches } from '../../src/web/history.ts';
-import { wordsOf } from '../../src/web/query-check.ts';
 import type { Rung } from '../../src/web/types.ts';
 import { refusedWith } from '../support/core-tools.ts';
+import { type EngineTest, atWork } from '../support/engine-start.ts';
 import { hit, post } from '../support/fake-search.ts';
 import { accountId } from '../support/policy-start.ts';
 import { SPACE, type WebLab, account, webLab } from '../support/web-lab.ts';
@@ -130,29 +130,20 @@ test('ladder.tries: two a rung and five for the providers, also over repeated ca
   const hits = () => (['anthropic', 'tavily', 'exa'] as const).map((s) => x.search.hits(s));
   assert.deepEqual(hits(), [2, 2, 1]);
   assert.equal(why(third, 'exa'), 'no tries left');
-  const first = w.run.id;
 
-  await x.p.crash();
+  // The same run goes on after the restart.
+  const { id } = w.run;
+  w = await atWork(x.p as unknown as EngineTest, () => x.p.crash());
+  assert.equal(w.run.id, id);
   x.limits();
-  w = await x.p.atWork({ thread: w.run.threadId });
   const row = x.p.read((r) =>
     r.prepare('SELECT count(*) AS n FROM audit_log WHERE kind = ?').get(['search']),
   );
   assert.equal(row?.['n'], 5);
   // The sixth is for a browser alone.
   const { asked } = browser(x);
-  await x.ask(w, 'other words here');
-  assert.equal(asked.length, 1);
-  // The first question of the first run has none left after the restart either, but the one for a browser.
-  const before = hits();
-  const { id: stepId } = w.ctx.beginStep({ kind: 'tool', tool: 'web_search' });
-  const query = 'best tents 2026';
-  await x.p.port('ladder').ask({
-    ...{ runId: first, space: SPACE, kind: 'web', query, words: wordsOf(query) },
-    opts: { runId: first, stepId, signal: AbortSignal.timeout(60_000), maxResults: 5 },
-  });
-  assert.deepEqual(hits(), before);
-  assert.deepEqual(asked, ['other words here', query]);
+  await x.ask(w, '2026 best tents');
+  assert.deepEqual([hits(), asked], [[2, 2, 1], ['2026 best tents']]);
 });
 
 test('ladder.tries: the sixth goes to a browser, and there is no seventh', async (t) => {
