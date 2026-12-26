@@ -9,6 +9,8 @@ import { FakeMail } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { connectOn } from '../support/mail-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { finds } from '../support/spellings.ts';
+import { everywhere, items } from '../vault/catch-lab.ts';
 
 const ZONE = 'Europe/Vienna';
 const mia = { ...sam, id: 'person-9', email: 'mia@home.example' };
@@ -174,6 +176,43 @@ test('daemon.calendar_lost: the answer of the service is lost, and the event is 
     d.rows("SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'calendar_changed'").length,
     1,
   );
+});
+
+test('daemon.calendar_late_secret: a password that stood in an event goes out of what Undo had kept, and Undo says so', async (t) => {
+  const VALUE = 'Heron#Lamp';
+  const x = await played(t);
+  const { d, calendars, next } = x;
+  await x.calendar('google', sam);
+  const event = calendars
+    .book(sam)
+    .put({ title: 'Club', start: at('15:00'), end: at('16:00'), place: `Gate, then ${VALUE}` });
+  next.push(
+    () => use('calendar', 'list', { from: DAY, to: DAY }),
+    () => use('calendar', 'update', { ...x.read(), changes: { location: 'Side street' } }),
+    () => says('It is in the side street now.'),
+    () => says('Kept.'),
+  );
+  assert.equal(
+    await d.ask(await d.thread(), 'The club is in the side street.'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  assert.equal(event.place, 'Side street', x.heard());
+  const kept = () => d.rows("SELECT position FROM cursors WHERE stream LIKE 'card:%'");
+  assert.match(JSON.stringify(kept()), /Heron#Lamp/);
+  const [notice] = d.rows(
+    "SELECT id FROM cards WHERE kind = 'notice' AND body ->> 'code' = 'calendar_changed'",
+  );
+
+  await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.deepEqual(kept(), []);
+  await assert.rejects(
+    d.phone.change('POST', `/cards/${String(notice?.['id'])}/answer`, { answer: { action: 'undo' } }),
+    { code: 'not_found' },
+  );
+  assert.equal(event.place, 'Side street');
 });
 
 test('daemon.calendar_people: Dana is found in the address book, and the owner joins and parts people on the phone', async (t) => {

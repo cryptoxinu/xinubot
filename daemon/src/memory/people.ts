@@ -243,11 +243,12 @@ export class StoredPeople implements People {
   }
   #insert(t: Tx, ctx: PeopleContext, handles: Handle[], name: string | null, origin: Origin): Person {
     const id = this.#p.newId('ent');
+    const called = t.clean(name ?? handles[0]?.value ?? '', null);
     t.prepare(
       `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
        VALUES (?, ?, 'person', ?, ?, 0, ?, ?, ?)`,
     ).run([
-      ...[id, ctx.space, t.clean(name ?? handles[0]?.value ?? ''), JSON.stringify(handles.map(entryOf))],
+      ...[id, ctx.space, called, JSON.stringify(handles.map(entryOf))],
       ...[origin, JSON.stringify(labelsFor(ctx, origin)), this.#p.clock.now()],
     ]);
     return personOf(this.#row(t, id));
@@ -267,7 +268,7 @@ export class StoredPeople implements People {
     const entries = [...(JSON.parse(String(row['handles'])) as Json[]), ...more.map(entryOf)];
     const labels = unionLabels(labelsIn(row), labelsFor(ctx, origin));
     t.prepare('UPDATE entities SET name = ?, handles = ?, origin = ?, labels = ? WHERE id = ?').run([
-      isBetter ? t.clean(name) : String(row['name']),
+      isBetter ? t.clean(name, null) : String(row['name']),
       JSON.stringify(entries),
       isBetter ? origin : String(row['origin']),
       JSON.stringify({ ...labels, untrusted: !isBetter && row['origin'] === 'untrusted' }),

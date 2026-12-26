@@ -79,8 +79,9 @@ export class CalendarUndo {
     if (!aim.canUndo || aim.act === 'respond') return;
     const eventId = aim.eventId ?? made?.eventId ?? null;
     if (eventId === null || isOffered(t, o.action)) return;
+    const text = t.clean(doneText(aim, this.#p.calendar.zone()), o.threadId ?? null);
     const card = putNotice(t, {
-      ...{ code: CALENDAR_CHANGED, text: t.clean(doneText(aim, this.#p.calendar.zone())) },
+      ...{ code: CALENDAR_CHANGED, text },
       ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
       ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
     });
@@ -195,6 +196,7 @@ export class CalendarUndo {
     t.prepare('DELETE FROM cursors WHERE stream = ?').run([stream(cardId)]);
     const card = t.prepare('SELECT thread_id, run_id, labels FROM cards WHERE id = ?').get([cardId]);
     if (card === undefined) return;
+    const threadId = String(card['thread_id']);
     const name = k.title === '' ? 'The event' : `“${k.title}”`;
     const text = {
       back: `${name} is as it was before.`,
@@ -203,7 +205,7 @@ export class CalendarUndo {
       unknown: `${name} could not be put back. Look at it in your calendar.`,
     }[ended];
     putNotice(t, {
-      ...{ code: CALENDAR_PUT_BACK, text: t.clean(text), threadId: String(card['thread_id']) },
+      ...{ code: CALENDAR_PUT_BACK, text: t.clean(text, threadId), threadId },
       ...(card['run_id'] === null ? {} : { runId: String(card['run_id']) }),
       labels: JSON.parse(String(card['labels'])) as Labels,
     });
