@@ -22,21 +22,23 @@ struct MacShell: View {
     let plan = desk.plan(for: desk.smallestMain)
     HStack(spacing: 0) {
       if plan.isDocked {
-        sidebar.frame(width: Size.sidebar).transition(.move(edge: .leading))
+        sidebar.frame(width: Size.sidebar).accessibilitySortPriority(2)
+          .transition(.move(edge: .leading))
       }
-      middle
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // By itself the system may draw a hard edge, which is taller than our header and cuts what stands below it.
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
-        .overlay(alignment: .topLeading) {
-          // An order holds between elements, and a row of buttons is none by itself.
-          lead(isDocked: plan.isDocked).partsTogether().accessibilitySortPriority(1)
-        }
-        // On the page of the rooms and beside a card in a talk.
-        .opensUnderTile(rooms)
-        .landmark(desk.isInTalk ? "Talk" : "Page")
-        .outOfReach(desk.isTalkBehind)
+      ZStack(alignment: .topLeading) {
+        middle
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          // By itself the system may draw a hard edge, which is taller than our header and cuts what stands below it.
+          .scrollEdgeEffectStyle(.soft, for: .top)
+          .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
+          .landmark(desk.isInTalk ? "Talk" : "Page")
+          .outOfReach(desk.isTalkBehind)
+        // Read before the talk. Inside of it the system puts it behind the field to write in, whatever its rank.
+        lead(isDocked: plan.isDocked).partsTogether().accessibilitySortPriority(1)
+          .outOfReach(desk.isTalkBehind)
+      }
+      // On the page of the rooms and beside a card in a talk.
+      .opensUnderTile(rooms)
       if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
         beside(panel).frame(width: plan.panel).besideTheTalk()
           .transition(.move(edge: .trailing))
@@ -50,7 +52,7 @@ struct MacShell: View {
     .overlay(alignment: .leading) {
       // It is read before what it lies over.
       if !plan.isDocked, desk.sidebarFloats, !desk.isTakenOver {
-        floating.accessibilitySortPriority(1)
+        floating.accessibilitySortPriority(2)
       }
     }
     .overlay { signing(plan) }

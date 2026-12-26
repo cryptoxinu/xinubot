@@ -100,9 +100,9 @@ private struct ToolRow: View {
         ["As your rules say", "Ask each time", "Off"], picked: picked,
         id: "tool.setting.\(tool.name)"
       ) { tool.rule.setting = [nil, .asks, .off][$0] }
-      Toggle("It only reads", isOn: $tool.rule.onlyReads)
+      CheckLine(Text("It only reads"), isOn: $tool.rule.onlyReads)
         .accessibilityIdentifier("tool.reads.\(tool.name)")
-      Toggle("Its answers are private", isOn: $tool.rule.readsPrivate)
+      CheckLine(Text("Its answers are private"), isOn: $tool.rule.readsPrivate)
         .accessibilityIdentifier("tool.private.\(tool.name)")
       VStack(alignment: .leading, spacing: Space.xs) {
         Text("What a bot finds it by").font(Letters.small).foregroundStyle(Tint.text2)

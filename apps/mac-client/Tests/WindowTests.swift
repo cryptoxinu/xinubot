@@ -225,6 +225,8 @@ final class TestWindow {
     try await app.wait("it is gone behind the lock") { app.lists.count <= before }
     app.session.send(.active)
     try await app.wait("it is there again") { app.lists.count > before && app.hasKeyboard }
+    // The field has the keyboard a moment before the views around it know of that.
+    try await app.settle()
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("Escape puts it away") { app.desk.isPlain }
   }

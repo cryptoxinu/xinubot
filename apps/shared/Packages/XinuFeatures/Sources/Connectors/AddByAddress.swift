@@ -40,8 +40,8 @@ struct AddByAddress: View {
         }
         switch given?.kind {
         case .address:
-          Toggle("It takes a key instead of a sign-in", isOn: $wantsKey).font(Letters.second)
-            .accessibilityIdentifier("address.key")
+          CheckLine(Text("It takes a key instead of a sign-in"), isOn: $wantsKey)
+            .font(Letters.second).accessibilityIdentifier("address.key")
         case .local: place
         case .configuration, nil: EmptyView()
         }

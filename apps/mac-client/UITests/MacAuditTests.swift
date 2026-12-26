@@ -109,6 +109,8 @@ final class MacAuditTests: MacCase {
         return true
       }
       return isReadable(element)
+    // The shop that may be paid is an address, and that is its name.
+    case .sufficientElementDescription where element.identifier == "vault.part": return true
     // Nothing is read there: a fade that is hidden from VoiceOver, or the box in which a list lays out its rows.
     case .sufficientElementDescription, .elementDetection:
       return isNameless && [.other, .group].contains(kind)

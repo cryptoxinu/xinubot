@@ -332,16 +332,14 @@ private struct DraftEditor: View {
         }
         TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
-        Toggle(isOn: $typing.now.withSignature) {
-          Text("With your signature").frame(minHeight: Size.pointer)
-        }
-        .accessibilityIdentifier("draft.signature")
-        .onChange(of: typing.now.withSignature) { _, on in
-          guard on != model.draft.withSignature else { return }
-          context.perform(
-            model.card.answer(
-              "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
-        }
+        CheckLine(Text("With your signature"), isOn: $typing.now.withSignature)
+          .accessibilityIdentifier("draft.signature")
+          .onChange(of: typing.now.withSignature) { _, on in
+            guard on != model.draft.withSignature else { return }
+            context.perform(
+              model.card.answer(
+                "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
+          }
         ForEach(Array(Addressed(model.draft.target).attachments.enumerated()), id: \.offset) {
           _, file in
           FileRow(file: ShownFile(file), stage: context.stage)

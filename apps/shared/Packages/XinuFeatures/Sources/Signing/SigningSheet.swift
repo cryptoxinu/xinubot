@@ -341,7 +341,7 @@ struct CoverSwitch: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Toggle(GrantWords.sentence(kind), isOn: isOn).disabled(!isOffered)
+      CheckLine(Text(verbatim: GrantWords.sentence(kind)), isOn: isOn).disabled(!isOffered)
         .accessibilityIdentifier(id)
       if !isOffered {
         Text("Your rules do not offer this here.").font(Letters.small).foregroundStyle(Tint.text2)
