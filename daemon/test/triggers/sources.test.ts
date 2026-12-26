@@ -261,6 +261,8 @@ test('source.first_look: one that wants its first look at once does not wait for
   feed.nextAt = () => (feed.looks.length === 0 ? 0 : null);
   const lab = await triggersLab(t, { 'registered:places': feed });
   await lab.make(watches('checks', places));
+  await rest();
+  assert.equal(feed.looks.length, 1, 'no time has passed');
   await lab.pass(1000);
   assert.equal(feed.looks.length, 1);
 });
