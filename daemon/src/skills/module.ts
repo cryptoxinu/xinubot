@@ -61,9 +61,26 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
           return putNotice(t, { code: 'skill_changed', text, threadId, labels }) !== null;
         },
         similar: () => h.optional('similar'),
+        bots: () =>
+          h.store.readTx((r) =>
+            h
+              .port('roster')
+              .all(r)
+              .flatMap((b) => (b.state === 'active' ? [b.slug] : [])),
+          ),
         failed: (e) => h.log.error('skills.similar', e),
       });
       library = made;
+      // Behind the transaction that asks for it, and once for all that it changes.
+      let waits = false;
+      const learnSoon = (): void => {
+        if (waits) return;
+        waits = true;
+        h.clock.setTimer(0, () => {
+          waits = false;
+          made.learn({ soon: true }).catch((e: unknown) => h.log.error('skills.learn', e));
+        });
+      };
       h.provide('skills', made);
 
       const tools = [
@@ -78,12 +95,13 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       for (const { name } of tools) registerFacts(name, '*', []);
 
       onPolicyChange('thing_setting', { check: (t, i, all) => made.checkChange(t, i, all) }, SKILL_KEY);
-      onPolicyConfirm('thing_setting', SKILL_KEY, () => undefined);
+      onPolicyConfirm('thing_setting', SKILL_KEY, learnSoon);
       h.extend('homeRepo', (home) =>
         home.onChange((t, change, { commit, paths }) => {
           const { before: was, after: is } = home.sides(t, commit);
           const settings = settingsOf(t);
           const bots = new Set(paths.flatMap((p) => /^bots\/([^/]+)\/skills\//.exec(p)?.[1] ?? []));
+          if (paths.some((p) => /^(?:bots\/[^/]+\/)?skills\//.test(p))) learnSoon();
           for (const bot of bots) made.requireRoom(t, bot, { was, is, before: settings, after: settings });
           const { signed, actor } = change;
           if (signed?.diff === undefined || actor.kind !== 'owner') return;
@@ -142,6 +160,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
     async work(h) {
       await h.need('bots');
       await library?.pin();
+      await library?.learn({ soon: false });
     },
   };
 }

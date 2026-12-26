@@ -10,7 +10,7 @@ import { headOf } from '../tools/cut.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { copySkill, rootOf } from './copy.ts';
 import type { DiskSkills } from './disk-source.ts';
-import { type Finding, findSkills, isMisspelt, plain } from './find.ts';
+import { type Findable, type Finding, findSkills, isMisspelt, plain } from './find.ts';
 import type { Hidden } from './hidden.ts';
 import { SKILL_FILE, digestOf, readSkill, requireSize, scriptsIn } from './folder.ts';
 import { HomeSkills, isBroken } from './home-source.ts';
@@ -30,7 +30,7 @@ import {
   settingsOf,
   whyOff,
 } from './settings.ts';
-import { type Similar, nearness } from './similar.ts';
+import { type Similar, nearness, sentencesOf } from './similar.ts';
 import type { BrokenSkill, ListedSkill, SkillFiles, SkillOrigin, SkillRef, SkillSource } from './types.ts';
 import { noteUse, usesOf } from './uses.ts';
 
@@ -111,6 +111,8 @@ export interface LibraryParts {
   /** Tells the owner, once for each skill and digest. False: there is no chat that may show it. */
   tell: (t: Tx, ref: ListedSkill, runId: string | null) => boolean;
   similar: () => Similar | null;
+  /** The bots that are at work. */
+  bots: () => readonly string[];
   failed: (e: unknown) => void;
 }
 interface Seen {
@@ -210,12 +212,26 @@ export class Library implements SkillLibrary {
     if (said.trim() === '') return [];
     const { skills, settings } = await this.#on(bot, space);
     const free = skills.filter((s) => s.onlyByName !== true || isCalled(said, s.name));
-    // The owner's own line for a skill of somebody else is as good as a description.
-    const all = free.map((s) =>
-      s.trusted ? s : { name: s.name, about: { ...s.about, description: lineOf(s, settings) } },
-    );
+    const all = free.map((s) => findable(s, settings));
     const { similar, clock, failed } = this.#o;
     return findSkills(said, all, await nearness({ similar: similar(), clock, failed }, said, all));
+  }
+
+  /**
+   * Hands over what the skills of all bots say, so that it is known before somebody asks. `soon`: one was just saved or
+   * switched on. One that is off is not found, so it is left out.
+   */
+  async learn(o: { soon: boolean }): Promise<void> {
+    const similar = this.#o.similar();
+    if (similar === null) return;
+    const settings = this.settings();
+    const bots = this.#o.bots();
+    const lists = await Promise.all(
+      this.#sources.flatMap((s) => (s === this.own ? bots : bots.slice(0, 1)).map((bot) => s.list(bot))),
+    );
+    const on = lists.flat().filter((s) => s.onlyByName !== true && this.#why(s, settings) === null);
+    const texts = on.map((s) => sentencesOf(findable(s, settings)));
+    similar.know([...new Set(texts.flatMap((t) => [...t.to, ...t.against]))], o);
   }
 
   async resolve(bot: string, space: string, name: string): Promise<ListedSkill> {
@@ -408,6 +424,13 @@ export class Library implements SkillLibrary {
   }
 }
 
+/** The owner's own line for a skill of somebody else is as good as a description. */
+function findable(s: ListedSkill, settings: SkillSettings): Findable {
+  if (s.trusted) return s;
+  const line = lineOf(s, settings);
+  const about = { ...s.about, description: line };
+  return { name: s.name, about, line: line === s.line ? '' : line };
+}
 const isNamed = ({ skill, whole }: Seen, wanted: string): boolean =>
   skill.qualifiedName === wanted || (!whole && skill.name === wanted);
 const isFor = (s: ListedSkill, o: { bot: string; space: string; settings: SkillSettings }): boolean =>

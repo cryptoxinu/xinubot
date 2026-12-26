@@ -10,6 +10,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Ledger } from './ledger.ts';
+import { MOST_QUESTION } from './embed/one-question.ts';
 import { isAcknowledgement, ownWords } from './pass/own-words.ts';
 import { phrasesIn } from './pass/phrases.ts';
 import { isAside, lastOfBot } from './pass/turns.ts';
@@ -28,7 +29,6 @@ import { markWanted } from './wanted.ts';
 const HELD_MS = 2_000;
 /** How long the first questions after a start wait for the reading of what was said before it. */
 const UNREAD_MS = 1_500;
-const MOST_QUERY = 2_000;
 const PREVIOUS = 300;
 
 export interface TurnParts {
@@ -65,7 +65,7 @@ export class TurnRecall {
     const own = masked(asSaid);
     // Without a word of the owner: the task of a run that nobody watches, or what was pasted.
     const words = own.trim() === '' ? masked(said.map((s) => s.text).join('\n')) : own;
-    const text = words.slice(0, MOST_QUERY);
+    const text = words.slice(0, MOST_QUESTION);
     if (text.trim() === '' || isAcknowledgement(text)) {
       if (text.trim() !== '')
         store().tx((t) => this.#logged(t, { runId: i.runId, text, items: [], gated: true }));

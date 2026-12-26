@@ -4,6 +4,8 @@ import type { About } from './types.ts';
 export interface Findable {
   name: string;
   about: About;
+  /** Of a skill with the words of a stranger: the line that the owner wrote for it, or nothing. */
+  line?: string;
 }
 export interface Finding {
   name: string;
@@ -222,12 +224,12 @@ const ASKS =
 /**
  * Which skills the words of the owner ask for. It is made of plain rules, costs no request and says nothing when it is
  * not sure: what it names is a hint for the model, which reads the words itself.
- * `similar`: for each skill how near its meaning is, from whoever can tell (`similar.ts`).
+ * `similar`: for each skill how near its meaning is, from whoever can tell (`similar.ts`). Null: its words alone count.
  */
 export function findSkills(
   said: string,
   skills: readonly Findable[],
-  similar: readonly Nearness[] | null = null,
+  similar: readonly (Nearness | null)[] | null = null,
 ): Finding[] {
   const text = said.slice(0, MAX_SAID);
   const words = plain(text);
@@ -258,8 +260,8 @@ export interface Nearness {
   against: number;
 }
 /** Each can find a skill alone, both together sooner, and what the skill is not for wins in either. */
-function joined(words: number, near: Nearness | undefined): number {
-  if (near === undefined) return Math.max(0, words);
+function joined(words: number, near: Nearness | null | undefined): number {
+  if (near === undefined || near === null) return Math.max(0, words);
   if (words < 0 || (near.against >= ENOUGH && near.against >= near.to)) return 0;
   return Math.max(words, near.to) + Math.min(words, near.to) / 2;
 }
