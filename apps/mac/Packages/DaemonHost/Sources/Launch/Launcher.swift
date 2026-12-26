@@ -43,22 +43,33 @@ public struct LaunchPlan: Sendable, Equatable {
       keepsResponsibility: HostChild.house.keepsResponsibility)
   }
 
+  /// `xinu-near`, by the same rule. It is told nothing of this Mac, so not even where the data lies.
+  init(near program: [String], profile: String, data: URL) {
+    self.init(
+      program: "/usr/bin/sandbox-exec", arguments: ["-p", profile] + program, data: data,
+      keepsResponsibility: HostChild.near.keepsResponsibility, environment: [:])
+  }
+
   init(program: String, arguments: [String], data: URL) {
     self.init(program: program, arguments: arguments, data: data, keepsResponsibility: false)
   }
 
   /// The one place that makes a launch configuration, for the daemon and for any other program that is started for it.
-  private init(program: String, arguments: [String], data: URL, keepsResponsibility: Bool) {
+  private init(
+    program: String, arguments: [String], data: URL, keepsResponsibility: Bool,
+    environment: [String: String]? = nil
+  ) {
     self.program = program
     self.arguments = arguments
     self.data = data
     self.keepsResponsibility = keepsResponsibility
     let place = { (parts: [String]) in Self.path(DataRoot.folder(parts, in: data)) }
-    environment = [
-      "HOME": place(DataRoot.home), "TMPDIR": place(DataRoot.temporary) + "/",
-      "XDG_CACHE_HOME": place(DataRoot.cache), "LANG": "en_US.UTF-8",
-      "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
-    ]
+    self.environment =
+      environment ?? [
+        "HOME": place(DataRoot.home), "TMPDIR": place(DataRoot.temporary) + "/",
+        "XDG_CACHE_HOME": place(DataRoot.cache), "LANG": "en_US.UTF-8",
+        "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+      ]
   }
 
   private static func path(_ url: URL) -> String {
@@ -218,7 +229,7 @@ public struct Launcher: DaemonLaunching {
   }
 }
 
-/// Starts `xinu-house`.
+/// Starts `xinu-house` and `xinu-near`.
 protocol HouseLaunching: Sendable {
   /// `daemon`: the connection to the daemon, which the program gets as its own.
   func launch(_ plan: LaunchPlan, daemon: Int32) throws -> any RunningDaemon

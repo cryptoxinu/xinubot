@@ -125,7 +125,8 @@ struct HostBench {
     table: any ProcessTable = SystemProcesses(),
     restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
     volume: DataVolume.State? = nil,
-    house: ((RunFolder, URL, TestClock) -> HouseKeeper)? = nil, network: NetworkWatch? = nil
+    house: ((RunFolder, URL, TestClock) -> HouseKeeper)? = nil,
+    near: ((RunFolder, URL, TestClock) -> NearKeeper)? = nil, network: NetworkWatch? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
@@ -156,7 +157,8 @@ struct HostBench {
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
         notices: quiet, labels: ["our.job"], restore: restore, link: keeper,
-        house: house?(run, scratch.url, clock), network: network))
+        house: house?(run, scratch.url, clock), near: near?(run, scratch.url, clock),
+        network: network))
   }
 
   func running() async {
@@ -438,6 +440,37 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(houses.count == 1, "only a daemon that needs it asks for it")
     b.kill()
     withExtendedLifetime(door) {}
+  }
+
+  @Test("near.host: they end with the daemon, and Stop finds each of them")
+  func theProgramsForOneDeviceLiveWithTheirDaemon() async throws {
+    let programs = StubLauncher()
+    let keeper = Mutex<NearKeeper?>(nil)
+    let b = try HostBench(
+      daemon(missing: "nothing", [:], Lines()),
+      near: { run, data, clock in
+        var parts = NearKeeper.Parts(
+          plan: { _ in LaunchPlan(near: ["/bin/x"], profile: "(version 1)", data: data) },
+          isOurs: { true }, run: run, table: programs.table, clock: clock, log: { _ in })
+        parts.launcher = programs
+        let made = NearKeeper(parts)
+        keeper.withLock { $0 = made }
+        return made
+      })
+    await b.core.begin()
+    await b.running()
+    #expect(programs.count == 0)
+    let near = try #require(keeper.withLock { $0 })
+    let doors = try [1, 4].map { try Door(b.run, "near\($0).sock") }
+    let word = String(repeating: "w", count: 43)
+    try await near.start(1, word: word, port: 80)
+    try await near.start(4, word: word, port: 8080)
+    // Stop goes by these records and asks nobody.
+    #expect(b.run.records().all.filter { $0.role == "near" && $0.group }.count == 2)
+    b.kill()
+    await until { programs.made.withLock { $0.allSatisfy { $0.signals == [SIGTERM] } } }
+    await until { !b.run.records().all.contains { $0.role == "near" } }
+    withExtendedLifetime(doors) {}
   }
 
   @Test("link.switch: at this Mac too a relay is tried first, and only then the daemon hears of it")

@@ -19,9 +19,9 @@ private final class Memory: SecretVault {
 final class Door: Sendable {
   private let listening: Int32
   private let path: String
-  init(_ run: RunFolder) throws {
+  init(_ run: RunFolder, _ name: String = "house.sock") throws {
     try FileManager.default.createDirectory(at: run.folder, withIntermediateDirectories: true)
-    path = run.folder.appending(path: "house.sock").path(percentEncoded: false)
+    path = run.folder.appending(path: name).path(percentEncoded: false)
     unlink(path)
     listening = socket(AF_UNIX, SOCK_STREAM, 0)
     var address = sockaddr_un()
@@ -119,7 +119,7 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     #expect(house.program == "/usr/bin/sandbox-exec" && house.keepsResponsibility)
     #expect(house.arguments == ["-p", "(version 1)", "/bin/x", "y"])
     #expect(!LaunchPlan(program: "/bin/x", arguments: [], data: data).keepsResponsibility)
-    #expect(HostChild.allCases.filter(\.keepsResponsibility) == [.house])
+    #expect(HostChild.allCases.filter(\.keepsResponsibility) == [.house, .near])
   }
 
   @Test func withoutAProfileOrWithAChangedFileNothingIsStarted() async throws {
