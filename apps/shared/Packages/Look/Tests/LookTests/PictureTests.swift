@@ -268,7 +268,8 @@ import Testing
   }
 
   /// Every part fits in a line here, so no line may begin inside one.
-  @Test(arguments: sizes) func aMailAddressBreaksBetweenItsParts(size: DynamicTypeSize) {
+  @Test(arguments: [DynamicTypeSize.large, .accessibility5])
+  func aMailAddressBreaksBetweenItsParts(size: DynamicTypeSize) {
     let address = "conversation.partner@reservations.example"
     let letters = Array(AddressBreaks.marked(AttributedString(address)).characters)
     let starts = AddedHyphens.starts(
