@@ -4,6 +4,7 @@ import type { ErrandCard, ErrandValue, JsonObject } from '@xinu/proto';
 import { calls } from '../../documents/support/talk.ts';
 import { testChrome } from '../../support/browser-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
+import { until } from '../../support/model-lab.ts';
 import { mandateApp } from '../../support/mandate-app.ts';
 import type { Turn } from '../../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -37,6 +38,10 @@ export interface ErrandDay extends WholeDaemon {
   errand(): Record<string, unknown>;
   releases(): string[];
   story(): string;
+  /** Waits until the owner has something new before them, and says what there was when nothing came. */
+  comes(what: string, is: () => boolean): Promise<void>;
+  /** The state in which a run ends that went on after the owner's answer. */
+  ends(runId: string): Promise<string>;
 }
 
 /** The turns of a scripted model that uses the tool as it is told to. */
@@ -90,6 +95,13 @@ export async function errandDay(t: TestContext, make: (bot: Bot) => Turn[]): Pro
         .map((x) => `${String(x['status'])} ${x['result_blob'] === null ? '-' : raw(x).slice(0, 1200)}`),
       ...d.lines.slice(-12),
     ].join('\n');
+  d.comes = (what, is) =>
+    until(what, is, 40_000).catch((e: unknown) => assert.fail(`${String(e)}\n${d.story()}`));
+  d.ends = async (runId) => {
+    const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+    await d.comes('the end of the run', () => !['queued', 'running', 'needs_owner'].includes(state()));
+    return state();
+  };
   const results = (): Shown[] =>
     d
       .rows("SELECT result_blob FROM steps WHERE kind = 'tool' AND result_blob IS NOT NULL ORDER BY id DESC")

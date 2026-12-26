@@ -46,7 +46,7 @@ test(
     );
     const run = d.run();
     await d.signs();
-    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', why(d));
+    assert.equal(await d.ends(run), 'succeeded', why(d));
     assert.deepEqual(sentTo(d, '/apply/sent'), [
       { who: 'Robin Lark', mail: 'robin@example.net', why: 'I like birds.', start: '', terms: 'on' },
     ]);
@@ -75,11 +75,11 @@ test('walk.box_empty: without the tick the last press waits for a yes of its own
   await d.fills(ANSWERS);
   const run = d.run();
   await d.signs();
-  assert.equal(await d.settled(run, 'needs_owner'), 'needs_owner', why(d));
-  await d.waited(0);
+  const asks = (): number => d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length;
+  await d.comes('the question about the last press', () => asks() === 1);
   assert.equal(d.web.hits('/apply/sent'), 0);
-  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'approval' AND state = 'open'").length, 1, why(d));
-  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', why(d));
+  await d.approve();
+  assert.equal(await d.ends(run), 'succeeded', why(d));
   assert.equal(sentTo(d, '/apply/sent').length, 1);
 });
 
@@ -91,9 +91,8 @@ test(
     assert.equal(await d.ask(await d.thread(), 'Find me a job'), 'needs_owner', why(d));
     assert.equal(d.card().step, 'proposed');
     assert.equal(d.web.hits('/apply'), 0);
-    const run = d.run();
     await d.answers({ kind: 'start' });
-    assert.equal(await d.settled(run, 'needs_owner'), 'needs_owner');
+    await d.comes('the sheet', () => d.card().step === 'sheet');
     assert.ok(d.web.hits('/apply') >= 1);
   },
 );
@@ -120,7 +119,7 @@ for (const [name, state, count] of [
       await d.fills(ANSWERS, true);
       const run = d.run();
       await d.signs();
-      await d.settled(run, 'needs_owner');
+      await d.ends(run);
       assert.equal(d.errand()['state'], state, why(d));
       assert.equal(sentTo(d, `/${name}/sent`).length, count);
       assert.deepEqual(d.releases(), ['fill done', state === 'unconfirmed' ? 'final unknown' : 'final done']);
@@ -139,7 +138,7 @@ test('fill.read_back: a field that the page changes stops the press', skip, asyn
   await d.fills(ANSWERS, true);
   const run = d.run();
   await d.signs();
-  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', why(d));
+  assert.equal(await d.ends(run), 'succeeded', why(d));
   assert.equal(d.page().map.fields.find((f) => f.label === 'Full name')?.now, 'differs');
   assert.equal(d.web.hits('/resets/sent'), 0);
   assert.deepEqual(d.releases(), ['fill done']);
@@ -163,7 +162,7 @@ test(
     await d.fills(ANSWERS, true);
     const run = d.run();
     await d.signs();
-    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', why(d));
+    assert.equal(await d.ends(run), 'succeeded', why(d));
     assert.equal(d.web.hits('/unclear/sent'), 0);
     assert.equal(await d.ask(thread, `Fill in ${SITE}/order for me`), 'succeeded', why(d));
     assert.equal(d.errand()['state'], 'handed_over', why(d));

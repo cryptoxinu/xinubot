@@ -1,6 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
 import { wordInBlocks } from '../browser/said-of-sites.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
 import { siteKey } from '../policy/named-sites.ts';
 import { isFromOwner } from '../policy/steps.ts';
 import type { Errand } from './types.ts';
@@ -15,7 +16,7 @@ interface Said {
 }
 /** What the owner wrote or answered in this talk on a device that is theirs, the newest first. */
 function saidIn(r: Reader, threadId: string): Said[] {
-  const own = "d.state = 'active' AND d.is_owners IS NOT 0";
+  const own = `d.id IN (SELECT id FROM devices WHERE ${IN_HAND})`;
   const messages = r
     .prepare(
       `SELECT m.id, m.device_id, m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id

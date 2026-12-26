@@ -27,8 +27,7 @@ test(
     await d.fills({ 'Full name': { text: 'Robin Lark' } }, true);
     const run = d.run();
     await d.signs();
-    assert.equal(await d.settled(run, 'needs_owner'), 'needs_owner', why(d));
-    assert.equal(d.card().step, 'more', why(d));
+    await d.comes('the sheet with what is new', () => d.card().step === 'more');
     assert.deepEqual(
       d.card().gaps.map((g) => g.label),
       ['What is your salary?'],
@@ -38,7 +37,7 @@ test(
     assert.deepEqual(d.card().record?.changes, [{ what: 'What is your salary?', to: '70000' }]);
     assert.equal(d.card().record?.releases.submit, true, 'the box stays as the owner left it');
     await d.signs();
-    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', why(d));
+    assert.equal(await d.ends(run), 'succeeded', why(d));
     assert.equal(d.errand()['state'], 'accepted', why(d));
     assert.equal(d.web.hits('/asks/sent'), 1);
     assert.deepEqual(d.releases(), [
