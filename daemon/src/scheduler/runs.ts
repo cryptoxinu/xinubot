@@ -57,7 +57,9 @@ const pendingKey = (occurrenceId: string): string => `pending:${occurrenceId}`;
 function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, state: Json): void {
   t.prepare(
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
-  ).run([...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state)), p.clock.now()]]);
+  ).run([
+    ...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state), null), p.clock.now()],
+  ]);
 }
 /** What the check before this run has found, for whoever reads what the run makes of it. Null for any other run. */
 export function pendingOf(r: Reader, run: { id: string }): Json | null {

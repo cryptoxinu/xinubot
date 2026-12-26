@@ -5,6 +5,7 @@ import { k11 } from './bots.ts';
 import { k02, k15, k19, k59 } from './documents.ts';
 import { k32 } from './find.ts';
 import { k05, k06, k07 } from './folder.ts';
+import { k46, k47 } from './learnt.ts';
 import { k09, k12 } from './mail.ts';
 import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
@@ -112,5 +113,6 @@ export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTas
   ...{ K02: k02, K15: k15, K17: k17, K19: k19, K59: k59 },
   ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K32: k32 },
   ...{ K41: k41, K42: k42, K44: k44 },
-  ...{ K25: k25, K26: k26, K27: k27, K34: k34, K49: k49, K50: k50 },
+  ...{ K25: k25, K26: k26, K27: k27, K34: k34, K46: k46, K47: k47 },
+  ...{ K49: k49, K50: k50 },
 };

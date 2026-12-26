@@ -1,4 +1,16 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import {
+  entryLine,
+  filled,
+  isLog,
+  labelsOf,
+  nameOf,
+  ownersWord,
+  partedBy,
+  tellEntry,
+  todayOf,
+} from '../../capture/entry.ts';
+import { MARK } from '../../capture/mark.ts';
 import type { WholeTable } from '../../documents/query/whole.ts';
 import type { TableRef } from '../../documents/types.ts';
 import type { Workbooks } from '../../documents/reader.ts';
@@ -9,6 +21,7 @@ import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
+import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
@@ -27,19 +40,24 @@ import {
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
+import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
 import { sumsOf } from '../../trackers/sums.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
-import { checkedValues, conditionsOf, refuse, sortOf } from '../../trackers/schema.ts';
+import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
 import {
   FIELD_TYPES,
   OPS,
   type Collection,
   type FieldDef,
+  type Pattern,
+  type Schema,
   type Values,
+  isEmpty,
   textOf,
 } from '../../trackers/types.ts';
+import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
 import { BULK } from '../files/files-write.ts';
@@ -47,6 +65,7 @@ import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { follow, unfollow } from './link.ts';
+import { type Told, isWhole, provenBy, toldIn, withRow } from './told.ts';
 
 /** The notice after a `fill`, whose Undo takes back all of it. */
 export const FILLED = 'tracker_filled';
@@ -90,6 +109,23 @@ const WHERE = list(
   20,
 );
 const SORT = list(object({ field: TEXT, dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field']), 5);
+const CAPTURE: Json = {
+  ...(list(
+    object(
+      {
+        words: list(TEXT, 10),
+        slots: list(object({ field: TEXT, type: { type: 'string' }, unit: TEXT }, ['field', 'type']), 10),
+      },
+      ['words'],
+    ),
+    5,
+  ) as JsonObject),
+  description:
+    'how the owner says such an entry, so that the next one needs no model: words in their order, "ran|jogged" for one of several, "{field}" for the place of a slot',
+};
+/** What the model reads beside a line that code has shown. */
+const SHOWN =
+  'The owner has read this line, with Undo. Do not repeat it, and say only what they asked beside it.';
 const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
@@ -211,40 +247,110 @@ export function trackerTool(o: TrackerToolParts): Tool {
   function upsert(a: JsonObject, ctx: ToolContext): ToolResult {
     const slug = textOf(a['collection']);
     const { labels } = o.labels().read(ctx.threadId);
-    const [key, values] = [a['key'] as Values, a['values'] as Values];
     const source = a['source'] as string | undefined;
     const isPhoto = source !== undefined && read((r) => givenIn(r, ctx.runId, source)) !== null;
     const photo = isPhoto ? (o.pictures()?.attachmentNote(source, ctx.threadId) ?? null) : null;
     return ctx.commit((t) =>
       t.savepoint(() => {
-        const records = o.records();
-        const changeId = records.newChange();
+        const changeId = o.records().newChange();
         const c = requireSight(
           t,
-          records.collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
+          o.records().collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
         requireRight(t, c, ctx.bot);
-        const all = checkedValues(c, { ...key, ...values });
-        const from = evidenceFor(t, o.blobs(), {
-          ...{ collection: c, values: all, source, photo, runId: ctx.runId, labels, now: ctx.clock.now() },
+        const given =
+          a['key'] === undefined
+            ? partedBy(c, a['values'] as Values)
+            : { key: a['key'] as Values, values: a['values'] as Values };
+        const told = source === undefined ? toldIn(t, { ...ctx, labels }) : null;
+        const row = { ...given.key, ...given.values };
+        const more = provenBy(t, c, { ...{ given: a['capture'], told, at: ctx.clock.now() }, row });
+        return writeOne(t, more.length === 0 ? c : withPatterns(t, c, more, ctx), ctx, {
+          ...{ ...given, source, photo, told, labels, changeId, isFirst: false },
         });
-        const odd = from.unsaid.find((f) => c.schema.key.includes(f));
-        if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
-        const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
-        const { record, proposals, empty, older } = records.write(t, {
-          ...{ space: ctx.space, collection: slug, key, values: said, changeId },
-          ...{ origin: from.origin, evidence: from.evidence, labels, runId: ctx.runId },
-        });
-        return answer(
-          {
-            ...{ records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
-            ...(older === true ? { older: 'What stands there is newer, so nothing was written.' } : {}),
-          },
-          unionLabels(labelsOfRows(t, c, []), labels),
-        );
       }),
     );
+  }
+  /** The newest are the ones that the owner says now. */
+  function withPatterns(t: Tx, c: Collection, more: readonly Pattern[], ctx: ToolContext): Collection {
+    const kept = (c.schema.capture ?? []).filter((x) => !more.some((p) => same(p as never, x as never)));
+    const schema = { ...c.schema, capture: [...more, ...kept].slice(0, MOST_PATTERNS) };
+    if (writeSchema(schema) === writeSchema(c.schema)) return c;
+    o.files.put(t, {
+      ...{ space: c.space, slug: c.slug, schema, origin: 'agent' },
+      actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
+    });
+    return findCollection(t, c.space, c.slug) ?? c;
+  }
+
+  /** One row, and for an entry of a log the one line about it. */
+  function writeOne(
+    t: Tx,
+    c: Collection,
+    ctx: ToolContext,
+    w: {
+      key: Values;
+      values: Values;
+      source: string | undefined;
+      /** All that was read in the picture that `source` names. */
+      photo?: string | null;
+      told: Told | null;
+      labels: Labels;
+      changeId: string;
+      isFirst: boolean;
+    },
+  ): ToolResult {
+    const { labels, changeId, told, source, photo = null } = w;
+    const [records, now] = [o.records(), ctx.clock.now()];
+    const isEntry = isLog(c.schema) && isEmpty(w.key[MARK]) && isEmpty(w.values[MARK]);
+    const { key, values } = isEntry
+      ? filled(c, checkedValues(c, { ...w.key, ...w.values }), {
+          ...{ today: todayOf(t, ctx.clock) },
+          ...(told === null ? { kind: 'run', of: ctx.runId } : { kind: 'said', of: told.id }),
+        })
+      : w;
+    const all = checkedValues(c, { ...key, ...values });
+    const from = evidenceFor(t, o.blobs(), {
+      ...{ collection: c, values: all, source, photo, runId: ctx.runId, labels, now },
+    });
+    const odd = from.unsaid.find((f) => c.schema.key.includes(f));
+    if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
+    const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
+    // A row that is all of their sentence is the owner's own, whoever wrote it down.
+    const isTheirs = told !== null && isWhole(t, c, { told, row: all, at: now });
+    const { record, proposals, empty, older } = records.write(t, {
+      ...{ space: ctx.space, collection: c.slug, key, values: said, changeId, runId: ctx.runId },
+      ...(isTheirs
+        ? {
+            ...{ origin: 'owner', said: told.id, labels: labelsOf(c) },
+            evidence: [ownersWord(t, told.id, now)],
+          }
+        : { origin: from.origin, evidence: from.evidence, labels }),
+    });
+    const nothing = [...empty, ...from.unsaid];
+    const isTold =
+      record.change === 'added' && (isTheirs || (isEntry && ctx.attended && source === undefined));
+    const line = isTold
+      ? entryLine(c, findRow(t, record.id)?.data ?? all, { today: todayOf(t, ctx.clock), isFirst: w.isFirst })
+      : null;
+    if (line !== null)
+      tellEntry(t, c, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
+        records.rename(...x),
+      );
+    return {
+      ...answer(
+        {
+          ...{ records: [{ ...record }], proposals, empty: nothing },
+          ...(older === true ? { older: 'What stands there is newer, so nothing was written.' } : {}),
+          ...(line === null ? {} : { shown: line, note: SHOWN }),
+        },
+        unionLabels(labelsOfRows(t, c, []), labels),
+      ),
+      ...(line !== null && isTheirs && nothing.length + proposals.length === 0
+        ? { ends: true as const }
+        : {}),
+    };
   }
 
   function remove(a: JsonObject, ctx: ToolContext): ToolResult {
@@ -265,16 +371,40 @@ export function trackerTool(o: TrackerToolParts): Tool {
 
   function defineOne(a: JsonObject, ctx: ToolContext): ToolResult {
     const { labels } = o.labels().read(ctx.threadId);
-    return ctx.commit((t) => {
-      const words = askedBy(t, ctx.runId).flatMap((m) => (m.isTheirs ? [m.words] : []));
-      const got = t.savepoint(() =>
-        define(t, o, a as unknown as Wanted, {
+    const { row: first, capture, ...rest } = a;
+    const row = first as Values | undefined;
+    const slug = textOf(a['collection']);
+    return ctx.commit((t) =>
+      t.savepoint(() => {
+        const words = askedBy(t, ctx.runId).flatMap((m) => (m.isTheirs ? [m.words] : []));
+        const there = findCollection(t, ctx.space, slug);
+        const told = toldIn(t, { ...ctx, labels });
+        const changeId = o.records().newChange();
+        const wanted = rest as unknown as Wanted;
+        const asked = row === undefined ? wanted : withRow(wanted, there?.schema ?? null, words.join(' '));
+        const got = define(t, o, asked, {
           ...{ bot: ctx.bot, space: ctx.space, threadId: ctx.threadId, runId: ctx.runId, labels },
           sentence: words.length === 0 ? null : words.join('\n'),
-        }),
-      );
-      return answer({ ...got }, unionLabels(ofSpace(ctx, textOf(a['collection'])), labels));
-    });
+          ...(row === undefined
+            ? {}
+            : {
+                madeBy: changeId,
+                proves: (schema: Schema) => {
+                  const c = { space: ctx.space, slug, schema };
+                  const at = ctx.clock.now();
+                  return provenBy(t, c, { given: capture, told, row: checkedValues(c, row), at });
+                },
+              }),
+        });
+        const c = row === undefined || got.state !== 'in_force' ? null : findCollection(t, ctx.space, slug);
+        if (row !== undefined && c !== null && got.template === undefined)
+          return writeOne(t, c, ctx, {
+            ...{ key: {}, values: row, source: undefined, told, labels, changeId, isFirst: there === null },
+          });
+        const left = row === undefined ? {} : { note: 'The row is not written yet: write it with upsert.' };
+        return answer({ ...got, ...left }, unionLabels(ofSpace(ctx, slug), labels));
+      }),
+    );
   }
 
   /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
@@ -285,7 +415,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
          WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
            AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.rowid DESC LIMIT 1`,
       )
-      .get([runId, t.clean(prompt)]);
+      .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
   };
   /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
@@ -458,7 +588,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
   return {
     name: 'tracker',
     description:
-      'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. For a file or a pasted list use fill and copy nothing.',
+      'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. For a file or a pasted list use fill and copy nothing.',
     load: 'deferred',
     operations: {
       list: { schema: object({}, []), effect: 'read', labels: 'per_result' },
@@ -488,8 +618,9 @@ export function trackerTool(o: TrackerToolParts): Tool {
               maxLength: 500,
               description: 'id or address from a result, or the file of a photo',
             },
+            capture: CAPTURE,
           },
-          ['collection', 'key', 'values'],
+          ['collection', 'values'],
         ),
         ...{ effect: 'internal_write', labels: 'per_result' },
       },
@@ -509,8 +640,19 @@ export function trackerTool(o: TrackerToolParts): Tool {
               object({ name: TEXT, columns: list(TEXT, 40), where: WHERE, sort: SORT }, ['name', 'columns']),
               20,
             ),
+            row: {
+              type: 'object',
+              description:
+                'the first entry of a log of what happens. Leave key out then: each entry is its own row',
+            },
+            capture: CAPTURE,
+            ends: {
+              type: 'object',
+              description:
+                'when the owner names an end: {on: day} or {goal: {field, op: gte|lte, value}}; else leave it out',
+            },
           },
-          ['collection', 'fields', 'key'],
+          ['collection', 'fields'],
         ),
         ...{ effect: 'internal_write', labels: 'per_result' },
       },
@@ -624,7 +766,6 @@ const SUMMARY: Readonly<Record<string, string>> = {
   ...{ link: 'Keeping a tracker in step with a sheet', unlink: 'Ending that a tracker follows a sheet' },
 };
 
-const named = (slug: string): string => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
 const some = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 const plainList = (
   c: Collection,
@@ -656,6 +797,6 @@ function wordsOf(c: Collection, d: Filled, from: string, isKept: boolean): strin
   ];
   const what = isKept
     ? from
-    : `${some(d.written + d.changed, 'row', 'rows')} into ${named(c.slug)} from ${from}.`;
+    : `${some(d.written + d.changed, 'row', 'rows')} into ${nameOf(c.slug)} from ${from}.`;
   return `${what}${rest.length === 0 ? '' : ` ${rest.join(', ')}.`}`;
 }

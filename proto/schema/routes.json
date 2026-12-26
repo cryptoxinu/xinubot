@@ -1959,7 +1959,7 @@
           "$ref": "#/$defs/AutomationSheet"
         },
         "again": {
-          "description": "What to sign so that the approved version goes on.",
+          "description": "What to sign so that the version in force works: the approved one again, or for the first time one that came with a new bot.",
           "$ref": "#/$defs/AutomationSheet"
         },
         "hooks": {
