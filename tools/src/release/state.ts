@@ -165,7 +165,8 @@ function look(p: Place, version: string): UnderWay {
     has(repo, ['cat-file', '-e', `${tag}:${madeFrom}`]) &&
     (kind === 'release'
       ? pull?.merged === tag
-      : remote.run(WORKFLOWS.prove, wanted.proof(branch, tag))?.state === 'green');
+      : remote.run(WORKFLOWS.prove, wanted.proof(branch, tag))?.state === 'green' &&
+        NEEDED.every((name) => remote.run(WORKFLOWS[name], wanted.pushed(branch, tag))?.state === 'green'));
   const parts: Record<'build' | 'phone', Run | undefined> = {
     build: remote.run(BUILD, wanted.build(version, tag)),
     phone: remote.run(PHONE, wanted.phone(version)),
@@ -199,7 +200,7 @@ function against(p: {
   );
   if (since !== undefined) {
     const about = new Set(notes.flatMap(({ note }) => note?.branch ?? []));
-    for (const name of silent(repo, main, tags.get(since) ?? '', about))
+    for (const name of silent(repo, { from: main, since: tags.get(since) ?? '', owner: remote.owner }, about))
       reasons.push(`${name} changed an app or a bot and has no note. "for: none" with a reason is enough.`);
   }
   reasons.push(...overdue(root, dayOf(new Date())));

@@ -127,8 +127,12 @@ export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
 /** Those who pause it to change the build, and let go of it again by themselves. */
 export const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
-export const isPausedForUpdate = (r: Reader): boolean =>
-  isPaused(r) && OF_AN_UPDATE.has(meta(r, PAUSED_BY) ?? '');
+/** After a way back only the owner lets the bots go on. So no later update may end this pause as one of its own. */
+export const WAY_BACK = 'way_back';
+export function isPausedForUpdate(r: Reader): boolean {
+  const by = meta(r, PAUSED_BY) ?? '';
+  return isPaused(r) && (OF_AN_UPDATE.has(by) || by === WAY_BACK);
+}
 
 /**
  * When the Mac is expected back after the pause that stands: what devices get as `nextExpectedAt` until then (R-332).

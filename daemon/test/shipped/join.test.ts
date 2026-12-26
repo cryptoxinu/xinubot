@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { join } from '../../src/shipped/join.ts';
+import { turnOf } from '../../src/shipped/turn.ts';
 
 const SOUL = 'Travel finds the way.\nTrains first.\nPlanes last.\nIt names one offer.\n';
 const NEWER = SOUL.replace('one offer', 'three offers');
@@ -25,6 +26,18 @@ test('shipped.join: a file comes, goes and stays away', () => {
   assert.deepEqual(of('old\n', null, 'new\n'), {}, 'what the owner has taken out does not come back');
   assert.deepEqual(of('old\n', 'old\n', null), { text: null });
   assert.deepEqual(of('old\n', 'theirs\n', null), {}, 'what the owner has made theirs does not go');
+});
+
+test('shipped.join: a skill that ships no more goes only as we gave it, also when the owner took one file out', () => {
+  const given = new Map([
+    ['skills/packing/SKILL.md', 'Shoes first.\n'],
+    ['skills/packing/list.md', 'Shoes, socks.\n'],
+  ]);
+  const goes = (now: Map<string, string>): string[] => [
+    ...turnOf({ given, now, ships: new Map(), signed: new Set(), check: () => undefined }).writes.keys(),
+  ];
+  assert.deepEqual(goes(new Map(given)), [...given.keys()]);
+  assert.deepEqual(goes(new Map([...given].slice(0, 1))), []);
 });
 
 test('shipped.join: of BOT.yaml only what we say of the bot, field by field, and no right', () => {

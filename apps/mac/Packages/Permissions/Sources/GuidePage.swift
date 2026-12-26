@@ -183,8 +183,8 @@ private struct Stops: View {
       Text("Three ways to stop").font(Letters.second.semibold).foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
       Facts {
-        FactRow(Text("One answer")) { Text("The square where you write to a bot.") }
-        FactRow(Text("One job")) { Text("“Stop” on the card of the job.") }
+        FactRow(Text("An answer")) { Text("The square where you write to a bot.") }
+        FactRow(Text("A job")) { Text("“Stop” on the card of the job.") }
         FactRow(Text("Everything")) {
           Text(
             "Here, or in the menu. All work ends at once, also while Xinu Host starts again, and nothing comes back by itself. Your permissions stay."

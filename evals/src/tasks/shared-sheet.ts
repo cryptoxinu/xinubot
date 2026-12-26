@@ -55,7 +55,7 @@ export function k17(draw: Draw): DrawnTask {
   const rest = fresh.slice(1);
   const oneMore = fresh.map((o, i) => (i === 0 ? { ...o, pieces: o.pieces + 1 } : o));
   return {
-    ...{ id: 'K17', ending: 'done', cards: [], needs: ['sheet'], mostMicro: 100_000 },
+    ...{ id: 'K17', ending: 'done', cards: [], needs: ['sheet'] },
     asks: `Add these 30 rows to the page Current of our shared sheet, ${link}. The amounts work themselves out.`,
     pasted: [
       HEAD.slice(0, 4).join(','),

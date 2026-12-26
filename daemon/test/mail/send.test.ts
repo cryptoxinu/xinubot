@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MailTarget } from '@xinu/proto';
+import { signInOf } from '../../src/connections/rows.ts';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
 import { mailKey } from '../../src/policy/mail-items.ts';
@@ -10,7 +11,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { arrived, asSent, lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
-import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
+import { HOSTS, type MailProvider, proofLines } from '../support/fake-mail/index.ts';
 import { type FakeSmtp, startSmtp } from '../support/fake-mail/smtp.ts';
 import { type MailTest, caughtUp, mailStart, mailsOf } from '../support/mail-start.ts';
 import { inTime } from '../support/mcp-start.ts';
@@ -174,9 +175,10 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
   await caughtUp(x, id);
   const old = { address: 'old@acorn.example', name: 'Old' };
   const { binding } = x.account(id);
+  const before = x.read((r) => signInOf(r, x.account(id)));
   const { sender } = x.mailPort;
   // Nobody wrote down under which sign-in it was read, or it was the one before this.
-  for (const [n, readUnder] of [null, binding].entries()) {
+  for (const [n, readUnder] of [null, before].entries()) {
     const config = JSON.stringify({ ...old, ownAddresses: [], readUnder });
     x.tx((tx) =>
       tx
@@ -186,6 +188,10 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
     const key = `act_01JZ000000000000000000000${n}`;
     await assert.rejects(send(x, actionOf(x, target(id, { from: old }), key)), notSent);
     assert.equal(x.mails.taken.length, n);
+    // What was switched on was for the address of before, and the sending has found out that it is another one.
+    assert.equal(await sender.canSend(target(id)), 'switched_off');
+    assert.equal(x.account(id).config['address'], sam.email);
+    x.may(id, 'sends');
     const live = (await inTime(x, sender.liveTarget(target(id)))) as MailTarget;
     assert.deepEqual(live.from, { address: sam.email, name: 'Sam Döe' });
     await send(x, actionOf(x, live, key));
@@ -260,6 +266,29 @@ both(
   },
 );
 
+both('mail.too_large: what the service will not take is said before the owner says yes', async (x, p, id) => {
+  await allow(x, p, id);
+  const { sender } = x.mailPort;
+  const MB = 1024 * 1024;
+  const of = (...sizes: number[]) =>
+    sender.canSend(
+      target(id, { attachments: sizes.map((size) => ({ name: 'a.pdf', sha256: 'a'.repeat(64), size })) }),
+      bytes(TEXT),
+    );
+  // Microsoft takes four megabytes of a mail that is coded twice, and Google 35 of one that is coded once.
+  const [fits, not] = p === 'microsoft' ? [2.15 * MB, 2.25 * MB] : [25.5 * MB, 26 * MB];
+  assert.deepEqual(
+    [await of(), await of(Math.floor(fits)), await of(Math.floor(not))],
+    ['ok', 'ok', 'too_large'],
+  );
+  assert.equal(
+    await of(Math.floor(not / 2), Math.ceil(not / 2)),
+    'too_large',
+    'two that are too large together',
+  );
+  assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
+});
+
 both('mail.send: a file that is not the one that was approved stays here', async (x, p, id) => {
   await allow(x, p, id);
   const about = {
@@ -330,6 +359,26 @@ both(
     assert.equal(await sender.canSend(target(id)), 'ok');
   },
 );
+
+both('mail.switch_during_send: switched off while the line is laid, nothing leaves', async (x, p, id) => {
+  await allow(x, p, id);
+  const { names } = x.web.net;
+  const found = names.get(HOSTS[p]);
+  const places = Array.isArray(found) ? found : assert.fail('nobody is there');
+  let isNext = false;
+  // The service says whose mailbox it is, and the very next line to it is that of the mail.
+  x.mails.before = () => Promise.resolve(void (isNext = true));
+  names.set(HOSTS[p], () => {
+    if (isNext) x.may(id, 'sends', false);
+    return places;
+  });
+  await assert.rejects(send(x, actionOf(x, target(id))), notSent);
+  assert.deepEqual([isNext, x.mails.writes(), x.mails.taken], [true, [], []]);
+  names.set(HOSTS[p], places);
+  x.may(id, 'sends');
+  await send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000002'));
+  assert.equal(x.mails.taken.length, 1);
+});
 
 both('mail.pause_during_send: a paused account sends nothing and is asked nothing', async (x, p, id) => {
   await allow(x, p, id);
@@ -466,6 +515,28 @@ test('imap.send: whoever signs in between a send and its copy gets no mail of th
   x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([root]));
   await inTime(x, new Promise((resolve) => x.clock.setTimer(60_000, () => resolve(null))));
   assert.deepEqual([smtp.taken.length, appends(c)], [1, []]);
+});
+
+test('mail.switch_during_send: a server of mail that signs in and hears the readers while it is switched off gets no mail', async (t) => {
+  const { x, smtp, id } = await cloud(t);
+  for (const [n, when] of [/^EHLO/, /^AUTH/, /^MAIL/, /^RCPT/, /^DATA/].entries()) {
+    smtp.hears = (what) => {
+      if (when.test(what)) x.may(id, 'sends', false);
+    };
+    await assert.rejects(send(x, actionOf(x, target(id), `act_01JZ000000000000000000001${n}`)), notSent);
+    assert.deepEqual(smtp.taken, [], String(when));
+    smtp.hears = () => undefined;
+    x.may(id, 'sends');
+  }
+  // After its last line it is as ever: what the server said counts, and without an answer nobody knows.
+  smtp.hears = (what) => {
+    if (what === 'the mail') x.may(id, 'sends', false);
+  };
+  await send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000020'));
+  x.may(id, 'sends');
+  smtp.instead.push({ when: /^the mail$/, say: null });
+  await assert.rejects(send(x, actionOf(x, target(id), 'act_01JZ0000000000000000000021')), nobodyKnows);
+  assert.equal(smtp.taken.length, 2);
 });
 
 test('imap.send: a service of which nobody knows where it takes mail in cannot send', async (t) => {

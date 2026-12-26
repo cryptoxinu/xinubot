@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
@@ -10,14 +10,16 @@ import { isDigest } from '../backup/set.ts';
 import { WorkerLink } from '../backup/worker-link.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { Repository } from '../bots/git/branch.ts';
+import { bringHandWork } from '../bots/hand-work.ts';
 import { faultAt } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
+import { RULES_FILES } from '../policy/file-state.ts';
 import { dataDir } from '../store/datadir.ts';
-import { asideOf } from '../update/aside.ts';
+import { asideOf, writeHandWork } from '../update/aside.ts';
 import { HELD, cloneFile } from '../update/folders.ts';
-import { fetchSet, fetchSnapshot, partsOf, verifyStaged } from './fetch.ts';
+import { fetchSet, fetchSnapshot, partsOf, snapshotOf, verifyStaged } from './fetch.ts';
 import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
 
 /**
@@ -173,7 +175,7 @@ function refuseOverData(root: string): void {
  */
 async function intoPlace(
   files: RestoreFiles,
-  { kind, startedAt }: Journal,
+  { kind, startedAt, edits = [], shown = [] }: Journal,
   found: Found,
   worker: Worker,
 ): Promise<void> {
@@ -189,8 +191,10 @@ async function intoPlace(
   if (aside !== null) mkdirSync(join(aside, 'blobs'), { recursive: true, mode: 0o700 });
   /** What lies aside already went there before a kill, so what is here now is no longer what the owner had. */
   const goes = async (here: string, name: string): Promise<void> => {
-    if (aside !== null && existsSync(here) && !existsSync(join(aside, name)))
+    if (aside !== null && existsSync(here) && !existsSync(join(aside, name))) {
+      openToMove(here);
       await move(here, join(aside, name));
+    }
     rmSync(here, { recursive: true, force: true });
   };
   if (existsSync(from.database)) {
@@ -204,12 +208,28 @@ async function intoPlace(
     await goes(home, 'home');
     await move(from.home, home);
   } else if (new Repository(join(home, '.git')).branch() !== found.homeCommit) lost();
+  if (aside !== null && existsSync(join(aside, 'home')))
+    writeHandWork(
+      aside,
+      bringHandWork({ aside: join(aside, 'home'), home, commit: found.homeCommit, shown }),
+    );
   for (const name of aside !== null && existsSync(from.folders) ? readdirSync(from.folders) : []) {
     const here = join(root, name);
     await goes(here, name);
     await move(join(from.folders, name), here);
   }
   if (aside !== null) {
+    for (const file of RULES_FILES) {
+      // No history has them: the one with an edit that still fits, and else the one that the copy has taken along.
+      const here = join(home, 'rules', file);
+      const edited = edits.includes(file) ? join(aside, 'home', 'rules') : snapshotOf(root).rules;
+      if (!existsSync(join(edited, file)) || existsSync(here)) continue;
+      mkdirSync(dirname(here), { recursive: true, mode: 0o700 });
+      rmSync(`${here}.part`, { force: true });
+      await cloneFile(join(edited, file), `${here}.part`);
+      await move(`${here}.part`, here);
+      flushFolder(dirname(here));
+    }
     for (const name of Object.keys(HELD)) comeBack(join(aside, name), join(root, name), HELD[name]?.stays);
     // The older data does not know these files, and the daily sweep would delete them.
     const known = new Set([...found.blobs, ...found.lost.map((l) => l.plain), ...found.lostBefore]);
@@ -232,6 +252,15 @@ async function intoPlace(
   if (kind === 'restore' && existsSync(from.ledger))
     await move(from.ledger, join(root, 'ledger', 'revocations.jsonl'));
   for (const folder of [dir.blobs, join(root, 'ledger'), root]) flushFolder(folder);
+}
+
+/** A folder can go to another place only while its owner may write in it. Closed, it would stop each start here again. */
+function openToMove(path: string): void {
+  try {
+    if (lstatSync(path).isDirectory()) chmodSync(path, 0o700);
+  } catch {
+    // It is of another user of this Mac. The move says what is wrong.
+  }
 }
 
 /** What stays on this Mac whatever the time of the data: out of the folder that went aside, into the one in its place. */

@@ -38,7 +38,7 @@ import {
   services,
   unread,
 } from './support/own.ts';
-import { act, now } from './support/with-daemon.ts';
+import { act, now, view } from './support/with-daemon.ts';
 
 const POWER = (HALDEN['abilities'] as { power: JsonObject }).power;
 const power = (more: JsonObject): JsonObject => but({ abilities: { power: { ...POWER, ...more } } });
@@ -78,9 +78,14 @@ test('house.describe.own: what a bot may write is less than what is shipped, and
     [but({ script: 'x' }), /script is not known/],
     [keyBut({ page: 'https://docs.example.com/key' }), /key\.page is taken from no bot/],
     [keyBut({ value: 'abc' }), /key\.value does not hold \{key\} once/],
+    // What stands beside the place of the key could be a key.
+    ...['Tulip-4471 {key}', 'Bearer  {key}', 'Bearer {key} ', '{key}4471', `${'a'.repeat(21)} {key}`].map(
+      (value): [JsonObject, RegExp] => [keyBut({ value }), /key\.value is not \{key\} alone, or one word/],
+    ),
     [but({ things: 'x'.repeat(33 * 1024) }), /larger than 32 KB/],
   ];
   for (const [d, says] of wrong) assert.throws(() => ownDescription(d), { message: says });
+  assert.equal(ownDescription(keyBut({ value: 'Bearer {key}' })).key.value, 'Bearer {key}');
   // What it is for is said by code, whatever the file says of that.
   assert.deepEqual(ownDescription(but({ can: { reads: ['nothing'], asks: ['x'] } })).can, {
     ...{ reads: ['your things at Halden and how they are'], asks: [] },
@@ -201,7 +206,10 @@ test('house.describe.own: without the signature of the owner, or with a value th
   const secret = 'a-value-that-somebody-pasted';
   const describing = new Describing({
     store: () => store,
-    redactor: () => ({ redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }) }),
+    redactor: () => ({
+      redact: (text) => ({ text: text.replaceAll(secret, '[key]'), hits: [], edits: [] }),
+      isKept: () => false,
+    }),
     copy: () => assert.fail('no copy of what is not kept'),
   });
   const facts = describing.facts({ description: HALDEN }, HOME);
@@ -218,6 +226,9 @@ test('house.describe.own: without the signature of the owner, or with a value th
   assert.throws(() => describing.facts({ description: but({ things }) }, HOME), {
     message: /holds no secret/,
   });
+  // What `home/` would refuse in the copy is not signed, so no copy is missing later.
+  const pin = power({ set: { method: 'PUT', path: '/v1/{thing}', body: { on: '{value}', pin: 4471 } } });
+  assert.throws(() => describing.facts({ description: pin }, HOME), { message: /holds no secret/ });
 });
 
 test('house.describe.own: its copy in home/ is no secret for the names in it, and a secret in it is one', () => {
@@ -231,6 +242,10 @@ test('house.describe.own: its copy in home/ is no secret for the names in it, an
     assert.deepEqual(found(keyBut({ label, removeBy: 'halden.example.com, Account 2, Keys' })), [], label);
   const secret = ['Tulip', '4471'].join('-');
   assert.deepEqual(found(keyBut({ removeBy: `The password is ${secret}` })), [secret]);
+  // The place of the key is no place for one: whatever else stands there is taken for it.
+  assert.deepEqual(found(keyBut({ value: 'Bearer {key}' })), []);
+  for (const value of [secret, 'deadbeefcafe', `${secret} {key}`, `Bearer ${secret}`])
+    assert.deepEqual(found(keyBut({ value })), [value]);
   const sends = (body: JsonObject): JsonObject =>
     power({ set: { method: 'PUT', path: '/v1/{thing}', body } });
   assert.deepEqual(found(sends({ on: '{value}', password: secret })), [secret]);
@@ -354,6 +369,108 @@ test('daemon.house_own: what runs is what was signed, a change of it asks again,
   assert.equal(await x.byBot('on'), 'refused');
   assert.equal(await x.tap('on'), 'confirmed');
   assert.deepEqual([x.asked.at(-1), await x.byBot('off')], ['v2 on', 'confirmed']);
+});
+
+/** Its maker says that it has taken what was asked, and not that it is done. */
+const SAYS_NOTHING: JsonObject = power({ answer: { at: '/done', is: { true: 'sent' } } });
+
+test('daemon.house_own: a thing that comes later has to be tried by itself, also in the place of the one that was', async (t) => {
+  const x = await connected(t);
+  const { d, things } = x;
+  assert.equal(await x.tap('on'), 'confirmed');
+  assert.equal(x.lamp().untried, undefined);
+  things.push({ id: 'l2', name: 'Other lamp', room: 'Hall', on: false, online: true });
+  const sets: string[] = [];
+  x.web.set('api.example.com/v1/things/l2', (_, q) => {
+    sets.push(q.body);
+    return { type: 'application/json', body: JSON.stringify({ done: true }) };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the second one is there', () => now(d).parts.length === 2);
+  const other = () => now(d).parts.find((p) => p.name === 'Other lamp') ?? assert.fail('it is not there');
+  assert.equal(other().untried, true);
+  // What the owner does with the one that they know says nothing of the new one.
+  assert.equal(await x.tap('off'), 'confirmed');
+  const { acts } = d.host.port('house');
+  const byBot = d.store.tx((s) =>
+    acts.start(s, [{ part: other().id, ability: 'power', value: 'on' }], {
+      cause: 'bot:run_1',
+      reach: 'lost',
+    }),
+  );
+  assert.deepEqual([byBot.outcomes[0]?.result, sets], ['refused', []]);
+  const tap = { part: other().id, ability: 'power', value: 'on', tTap: Date.now() };
+  assert.equal((await act<HouseActAnswer>(d, tap)).outcomes[0]?.result, 'confirmed');
+  assert.equal(other().untried, undefined);
+});
+
+test('daemon.house_own: an act that only the next look shows to be done counts as tried, and one that changed nothing does not', async (t) => {
+  const x = await connected(t, [], SAYS_NOTHING);
+  const { d, things } = x;
+  // The house believes that it is on already, and it is.
+  if (things[0] !== undefined) things[0].on = true;
+  d.later(61_000);
+  await view(d);
+  const power = (): unknown => x.lamp().state.find((s) => s.ability === 'power')?.value;
+  await until('it is seen to be on', () => power() === 'on');
+  assert.equal(await x.tap('on'), 'confirmed');
+  assert.equal(x.lamp().untried, true, 'it was on before, so nobody knows what the act did');
+  assert.equal(await x.tap('off'), 'confirmed');
+  assert.equal(x.lamp().untried, undefined);
+  assert.equal(await x.byBot('on'), 'confirmed');
+});
+
+test('daemon.house_own: what was read before an act was taken does not say that it is done', async (t) => {
+  const x = await connected(t);
+  const { d, web, things } = x;
+  // Somebody has switched it on with the app of the maker, and that is on its way here.
+  if (things[0] !== undefined) things[0].on = true;
+  const [list, setter] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let [isRead, isAsked] = [false, false];
+  web.set('api.example.com/v1/things', async () => {
+    const body = JSON.stringify({ things });
+    isRead = true;
+    await list.promise;
+    return { type: 'application/json', body };
+  });
+  web.set('api.example.com/v1/things/l1', async () => {
+    isAsked = true;
+    await setter.promise;
+    return { status: 503, body: '' };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the look', () => isRead);
+  const said = x.tap('on');
+  await until('the act', () => isAsked);
+  // It waits for the look that is under way.
+  const looked = d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  list.resolve();
+  await looked;
+  setter.resolve();
+  assert.equal(await said, 'no_answer');
+  assert.equal(x.lamp().untried, true);
+});
+
+test('daemon.house_own: after an act that was only taken the maker is looked at anew, also when a look is under way', async (t) => {
+  const x = await connected(t, [], SAYS_NOTHING);
+  const { d, web, things } = x;
+  const list = Promise.withResolvers<void>();
+  let lists = 0;
+  web.set('api.example.com/v1/things', async () => {
+    const body = JSON.stringify({ things });
+    lists += 1;
+    if (lists === 1) await list.promise;
+    return { type: 'application/json', body };
+  });
+  d.later(61_000);
+  await view(d);
+  await until('the look', () => lists === 1);
+  const said = x.tap('on');
+  await until('the act', () => x.asked.includes('v1 on'));
+  list.resolve();
+  assert.deepEqual([await said, lists], ['confirmed', 2]);
 });
 
 test('daemon.house_own: a name that leads to this Mac or into the home is not followed, whenever it begins to', async (t) => {

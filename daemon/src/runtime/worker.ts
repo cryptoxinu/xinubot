@@ -65,6 +65,8 @@ export interface WorkerParts extends OpeningParts {
   choice: () => ModelChoice | null;
   newId: (p: IdPrefix) => string;
   citations?: () => Pick<Citations, 'load' | 'render'> | null;
+  /** An answer as the owner's rules for the work of its run want it (L89b). */
+  mended?: (r: Pick<Tx, 'prepare'>, runId: string, text: string) => string;
   /**
    * Shortens an over-long history with L05's compactor before the plan (`runtime`) lane starts, so the child's handover
    * carries summarized notes rather than a mere char-cut (N25/LN-17). Only the plan lane is compacted here; the native

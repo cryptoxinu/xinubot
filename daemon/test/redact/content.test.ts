@@ -96,6 +96,7 @@ const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
   ...{ unsupported: 'record', full: 'form', holds: 'form', ends: 'number' },
+  stands: 'content',
 };
 const OPENING: Record<keyof Opening, Place> = {
   ...{ v: 'number', notes: 'content', words: 'record', entries: 'record', holds: 'form' },
@@ -120,5 +121,6 @@ test('content.steps: the same for what a run keeps of its steps', async () => {
   };
   assert.deepEqual(seen(CALL, call), said(CALL));
   assert.deepEqual(seen(OPENING, { notes: 'x' }), said(OPENING));
-  assert.deepEqual(said(RESULT), []);
+  const result = { stands: 'x', full: 'a', code: 'conflict' };
+  assert.deepEqual(seen(RESULT, result), said(RESULT));
 });

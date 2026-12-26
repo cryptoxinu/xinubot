@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// Something new for a bot where the owner had changed the same. Theirs stays until they say otherwise here.
@@ -15,7 +16,7 @@ enum OfferSurface: Surface {
 
   static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
     let offers = parameters["offers"]?.split(separator: ",").map(String.init) ?? []
-    CompareScreen(
+    return CompareScreen(
       title: parameters["title"] ?? "", model: OfferModel(offers: offers, stage: context.stage))
   }
 }

@@ -11,12 +11,14 @@ const inOrder = (all: readonly Person[]): Person[] =>
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([, p]) => p);
 
-/** Who gets it, as the connector knows them now. Undefined: this operation has no rule, so its target alone says it. */
+/** Who gets it, as the connector knows them now. Undefined: no rule says anybody, so its target alone does. */
 export function audienceNow(w: Where, target: JsonObject): Audience | undefined {
   const rule = audienceRule(w);
   if (rule === undefined) return undefined;
   try {
-    const { recipients, group, public: isPublic, site, author } = rule(structuredClone(target));
+    const said = rule(structuredClone(target));
+    if (said === null) return undefined;
+    const { recipients, group, public: isPublic, site, author } = said;
     return {
       ...{ recipients: inOrder(recipients), group, public: isPublic },
       ...(site === undefined ? {} : { site }),

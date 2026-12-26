@@ -69,19 +69,23 @@ import XinuProtocol
 
   /// The owner signs for one page, so its whole address stands there and not only the name of the site.
   @Test func thePillsOfASignIn() {
-    let login = { (keep: Bool) in
+    let login = { (keep: Bool, host: String) in
       OwnerBody.siteFill(
         OwnerSiteFill(
           expiresAt: 0, epoch: 1, deviceId: "", nonce: "", account: "acc_1",
-          address: "https://accounts.example/sign-in?next=/", attempt: "", token: "", keep: keep))
+          address: "https://\(host)/sign-in?next=/", attempt: "", token: "", keep: keep))
     }
-    #expect(OwnerWords.title(login(false)) == "Sign in to accounts.example")
-    #expect(OwnerWords.act(login(false)) == "Sign in")
+    let plain = "accounts.example"
+    #expect(OwnerWords.title(login(false, plain)) == "Sign in to accounts.example")
+    #expect(OwnerWords.act(login(false, plain)) == "Sign in")
+    // The first letter is a Cyrillic one. It is never shown as the letter that it looks like.
+    let alike = "xn--pple-43d.example"
+    #expect(OwnerWords.title(login(false, alike)) == "Sign in to \(alike)")
     #expect(
-      OwnerWords.fields(login(true)).map(\.value) == [
+      OwnerWords.fields(login(true, plain)).map(\.value) == [
         "https://accounts.example/sign-in?next=/", "In your vault, if the sign-in works",
       ])
-    #expect(OwnerWords.fields(login(false)).last?.value == "No")
+    #expect(OwnerWords.fields(login(false, plain)).last?.value == "No")
   }
 
   @Test func thePillsOfARelay() {

@@ -211,3 +211,9 @@ const POINTS_AT_WORK =
   /^(?:(?:please|now|and|then|ok|okay|great|perfect|good|yes|that was (?:good|great|perfect)|can you|could you|i want you to)[ ,.]+)*(?:(?:save|keep|store|remember|memori[sz]e|learn|record|note)(?: down)? (?:(?:this|that|it|the steps)|(?:what|how|the way|everything) (?:you|we)(?:'ve| have)?(?: just)? (?:did|done|made|got|found|worked|handled|do|do it))(?: (?:this|that|it|there|here|just now|now))?|(?:do|handle|make|repeat|try) (?:it|that|this|the same)(?: (?:exactly|just))?(?: (?:like (?:that|this|you just did)|this way|that way|the same(?: way)?|again))?)(?:,? (?:as (?:a|your|my) (?:new )?(?:task|routine|procedure)|(?:for )?(?:the )?next time|for later|for the future|in (?:the )?future|every time|each time|from now on|always|again|please|thanks|thank you|for me))*$/u;
 export const pointsAtWork = (words: string): boolean =>
   POINTS_AT_WORK.test(spokenPlainly(words).replace(/[.!]+$/u, ''));
+/** "Save what you just did", "Save this as a task": of work and of nothing else, so no model has to decide it. */
+export const savesWork = (words: string): boolean =>
+  pointsAtWork(words) &&
+  /(?<!\p{L})(?:(?:what|how|the way|everything) (?:you|we)|the steps|as (?:a|your|my) (?:new )?(?:task|routine|procedure))(?!\p{L})/u.test(
+    spokenPlainly(words),
+  );

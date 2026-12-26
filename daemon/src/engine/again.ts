@@ -1,8 +1,9 @@
+import type { RunState } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { REMOVED } from '../store/purge.ts';
 import type { Engine } from './engine.ts';
-import { findRun, type Reader } from './rows.ts';
+import { findRun, isActive, type Reader } from './rows.ts';
 import { queueNext } from './run-end.ts';
 import type { Run, TakenUp } from './types.ts';
 
@@ -49,6 +50,13 @@ export const runsOfOrder = (run: string): string =>
 export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
   const run = findRun(t, runId);
   if (run === null || !MAY_BE_TAKEN_UP.has(run.stateReason)) return { not: 'gone_on' };
+  return goOn(e, t, runId);
+}
+
+/** The owner wants more done of an order whose run is over, however it ended: by a button at its end. */
+export function goOn(e: Engine, t: Tx, runId: string): TakenUp {
+  const run = findRun(t, runId);
+  if (run === null || isActive(run.state)) return { not: 'gone_on' };
   if (run.automation !== undefined) return { not: 'routine' };
   if (!isOwnersOrder(run)) return { not: 'not_owners' };
   // Something that it began outside has no clear end, so nobody can say what is left to do.
@@ -57,6 +65,10 @@ export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
   const next = queueNext(e, t, run.threadId, run.rootId);
   return next === null ? { not: 'gone_on' } : { runId: next };
 }
+
+/** Whether that button can do something, asked while the run ends. */
+export const mayGoOn = (r: Reader, run: Run, state: RunState): boolean =>
+  run.automation === undefined && isOwnersOrder(run) && state !== 'outcome_unknown' && !hasGoneOn(r, run);
 
 const isOwnersOrder = (run: Run): boolean =>
   run.source === 'owner' && run.attended && run.parentId === undefined;

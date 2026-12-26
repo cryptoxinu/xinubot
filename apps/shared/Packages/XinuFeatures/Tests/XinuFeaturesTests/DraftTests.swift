@@ -70,6 +70,11 @@ import XinuProtocol
         == CardAnswerBody(
           action: "join",
           ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
+    #expect(
+      twin.apart
+        == CardAnswerBody(
+          action: "apart",
+          ["handle": .string("mara@post.example"), "entity": .string("ent_1")]))
     body.samePerson?.known = ""
     #expect(try model(body).twin?.question == "Is mara@post.example the Mara Lind you know?")
   }
@@ -161,7 +166,9 @@ import XinuProtocol
       return words
     }
     #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
-    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff] {
+    for why in [
+      CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff, .tooLarge,
+    ] {
       #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
       #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
     }
@@ -229,7 +236,11 @@ import XinuProtocol
     let why = "It was not sent. The Mac was locked."
     let sign = "It holds characters that nobody can see (U+200B)."
     #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
+    // One that older data brought back may have gone, and says so also when its time is over.
+    let gone = "Xinu Bot was set back to older data, and this may have gone since those were saved."
+    #expect(said(Samples.draft(state: .expired, flags: [], mayHaveGone: gone)) == [gone])
     #expect(said(Samples.draft()).isEmpty)
-    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(DraftFlag.unknown("from_outside")))
+    let unknown = DraftNotes.words(DraftFlag.unknown("from_outside"))
+    #expect(DraftNotes.words(DraftFlag.fromOutside) != unknown)
   }
 }

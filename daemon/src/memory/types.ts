@@ -84,6 +84,8 @@ export interface SpaceContext {
   /** Of a run that another bot asked for: that bot. */
   readonly askedBy: string | null;
   scopes(): MemoryScope[];
+  /** Sources of documents in these scopes that this run may not read all the same. */
+  withheld(): string[];
 }
 
 export type Audience = { to: 'bot'; bot: string } | { to: 'all' };

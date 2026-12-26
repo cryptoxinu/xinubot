@@ -18,6 +18,7 @@ export const JOURNEYS: readonly Journey[] = [
   {
     ...{ id: 'S1', title: 'Investor follow-up in the corporate voice', owner: 'L24', phase: 3 },
     needsTools: ['draft_message', 'mail.archive', 'tracker', 'calendar'],
+    whole: true,
   },
   // The draft differs from the profile of S1, the text asks, and words handed over from a Work thread add no prompt.
   {

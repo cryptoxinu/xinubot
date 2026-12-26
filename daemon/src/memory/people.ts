@@ -1,0 +1,646 @@
+import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { Handle } from '../connectors/shared/handles.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { NewId } from '../ids.ts';
+import { handleOf } from '../policy/case.ts';
+import type { Clock } from '../ports.ts';
+import type { Row, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
+import { namesHandle, sameHandle } from '../voices/addresses.ts';
+import { namedLike, takenFor } from '../voices/relations.ts';
+import { note, noted } from './ledger.ts';
+import { type ContactCard, type Holder, addressesOn, meantBy, nameOn } from './people-cards.ts';
+import {
+  type Entry,
+  type KnownHandle,
+  cardRef,
+  cardsOf,
+  entriesIn,
+  forgotten,
+  handleFrom,
+  heldBy,
+  isAmong,
+  isSame,
+  joined,
+  knownIn,
+  letGoBy,
+  saidOf,
+  textOfEntries,
+  without,
+} from './people-handles.ts';
+
+export type { ContactCard } from './people-cards.ts';
+export { handleFrom, isSame } from './people-handles.ts';
+
+/** Somebody the owner has to do with, in one space (rule 17). The same human in the other space is another row. */
+export interface Person {
+  entityId: string;
+  name: string;
+  handles: KnownHandle[];
+  audience: string | null;
+  audienceConfirmed: boolean;
+  voicePin: string | null;
+}
+/** Where people are looked for, and where their addresses come from. */
+export interface PeopleContext {
+  space: string;
+  /** For the purge of an account. */
+  privateSources?: readonly string[];
+  /** The address book that a card comes from. */
+  account?: string;
+}
+/** What is known beside the name when several people have it (rule 23). */
+export interface Hints {
+  /** The addresses of whoever takes part in the conversation at hand. */
+  thread?: readonly string[];
+  /** Whether an address is one of the channel that was asked for. */
+  channel?: (handle: string) => boolean;
+}
+export interface FromCard {
+  person: Person | null;
+  /** Addresses of this card that somebody with another name has already, such as the telephone of a household. */
+  shared: { handle: string; with: string }[];
+  /** Whom the card may be about as well. Only the owner can say it: their names do not agree, or they said who one of them is. */
+  maybe: Person[];
+}
+type JoinedFn = (t: Tx, ctx: { space: string }, entityId: string, added: Handle[]) => void;
+
+export interface People {
+  find(r: Reader, ctx: PeopleContext, query: string): Person[];
+  all(r: Reader, ctx: PeopleContext): Person[];
+  spaceOf(r: Reader, entityId: string): string;
+  byHandle(r: Reader, ctx: PeopleContext, h: Handle): Person | null;
+  /** Whoever this id stands for now: a row that was joined to another follows it. */
+  get(r: Reader, ctx: PeopleContext, entityId: string): Person | null;
+  /** Null for an address of the owner, who is never somebody else. */
+  ensure(t: Tx, ctx: PeopleContext, h: Handle, name: string | null, origin: Origin): Person | null;
+  /** The person of a card in the owner's address book: rows that share an address with it are joined (rule 19). */
+  ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard;
+  /** Lets go of the addresses that the cards of an address book have no more. `cards`: those of the book that are asked for. */
+  refresh(
+    t: Tx,
+    ctx: PeopleContext & { account: string },
+    cards: (refs: ReadonlySet<string>) => ReadonlyMap<string, ContactCard>,
+    isWhole: boolean,
+  ): void;
+  merge(t: Tx, into: string, from: string, by: 'owner' | 'code'): Person;
+  /** One address of somebody belongs to somebody else, as the owner says. */
+  give(t: Tx, into: string, h: Handle): Person;
+  sameName(r: Reader, ctx: PeopleContext, h: Handle, shown: string): Person | null;
+  /** The owner has said that these are two: a person, and another one or an address. They are not asked again. */
+  apart(t: Tx, entityId: string, other: string): void;
+  areApart(r: Reader, entityId: string, other: string): boolean;
+  /** The owner only. */
+  split(t: Tx, entityId: string, handles: Handle[]): Person;
+  /** The owner only. */
+  pinVoice(t: Tx, entityId: string, voice: string | null): Person;
+  narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints?: Hints): Person[];
+  onJoined(fn: JoinedFn): void;
+}
+declare module '../host.ts' {
+  interface PortMap {
+    people: People;
+  }
+}
+
+const RECENT_MS = 90 * 24 * 60 * 60_000;
+const SELECT = "SELECT * FROM entities WHERE kind = 'person'";
+/** Whose word on a name counts more. */
+const RANK: readonly Origin[] = ['untrusted', 'system', 'agent', 'imported', 'owner'];
+const rank = (o: Origin): number => RANK.indexOf(o);
+
+export const personOf = (row: Row): Person => ({
+  ...{ entityId: String(row['id']), name: String(row['name']) },
+  handles: entriesIn(row['handles']).map(knownIn),
+  audience: typeof row['audience'] === 'string' ? row['audience'] : null,
+  audienceConfirmed: row['audience_confirmed'] === 1,
+  voicePin: typeof row['voice_pin'] === 'string' ? row['voice_pin'] : null,
+});
+
+const holderOf = (row: Row): Holder => {
+  const p = personOf(row);
+  return {
+    ...{ id: p.entityId, name: p.name, entries: entriesIn(row['handles']) },
+    isStranger: row['origin'] === 'untrusted',
+    isConfirmed: p.audienceConfirmed || p.voicePin !== null,
+  };
+};
+/** What a join has changed, for the way back. */
+type Kept = Pick<Person, 'audience' | 'audienceConfirmed' | 'voicePin' | 'name'> & { handles: Json[] };
+const keptOf = (row: Row): Kept => {
+  const { audience, audienceConfirmed, voicePin, name } = personOf(row);
+  return {
+    ...{ audience, audienceConfirmed, voicePin, name },
+    handles: JSON.parse(String(row['handles'])) as Json[],
+  };
+};
+
+export interface PeopleParts {
+  clock: Clock;
+  newId: NewId;
+  /** The addresses of the owner in a space. */
+  own: (r: Reader, space: string) => readonly string[];
+  /** Two confirmed answers to who somebody is, and only the owner can say which holds. */
+  divided: (t: Tx, space: string, p: Person, said: string[]) => void;
+}
+
+/** The people of the owner, by their addresses. Nobody is joined for having the name of somebody else. */
+export class StoredPeople implements People {
+  readonly #p: PeopleParts;
+  readonly #joined: JoinedFn[] = [];
+  constructor(p: PeopleParts) {
+    this.#p = p;
+  }
+  onJoined(fn: JoinedFn): void {
+    this.#joined.push(fn);
+  }
+
+  // -- Looking
+
+  #rows(r: Reader, space: string): Row[] {
+    return r.prepare(`${SELECT} AND space = ? AND merged_into IS NULL ORDER BY created_at, id`).all([space]);
+  }
+  #row(r: Reader, id: string): Row {
+    let row = r.prepare(`${SELECT} AND id = ?`).get([id]);
+    // A join keeps every chain one step long. The second look is for a row that an older version wrote.
+    for (let n = 0; n < 8 && typeof row?.['merged_into'] === 'string'; n += 1)
+      row = r.prepare(`${SELECT} AND id = ?`).get([row['merged_into']]);
+    if (row === undefined) throw new XinuError('not_found', 'there is no such person');
+    return row;
+  }
+  get(r: Reader, { space }: PeopleContext, entityId: string): Person | null {
+    try {
+      const row = this.#row(r, entityId);
+      return row['space'] === space ? personOf(row) : null;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return null;
+      throw e;
+    }
+  }
+  byHandle(r: Reader, { space }: PeopleContext, h: Handle): Person | null {
+    return (
+      this.#rows(r, space)
+        .map(personOf)
+        .find((p) => p.handles.some((x) => isSame(x, h))) ?? null
+    );
+  }
+  all(r: Reader, { space }: PeopleContext): Person[] {
+    return this.#rows(r, space)
+      .map(personOf)
+      .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  }
+  spaceOf(r: Reader, entityId: string): string {
+    return String(this.#row(r, entityId)['space']);
+  }
+  /** By id, by address, or by a name. A name that a joined row had still finds them. */
+  find(r: Reader, ctx: PeopleContext, query: string): Person[] {
+    const asked = query.trim();
+    if (asked === '') return [];
+    if (asked.startsWith('ent_')) return [this.get(r, ctx, asked)].filter((p) => p !== null);
+    const people = this.#rows(r, ctx.space).map(personOf);
+    if (/@|^\+?[\d\s()./-]{6,}$/.test(asked)) {
+      const h = handleFrom(asked);
+      return people.filter((p) => p.handles.some((x) => isSame(x, h)));
+    }
+    const names = r
+      .prepare(`SELECT name, merged_into FROM entities WHERE space = ? AND merged_into IS NOT NULL`)
+      .all([ctx.space])
+      .map((x) => ({ name: String(x['name']), of: String(x['merged_into']) }));
+    const all = [...people.map((p) => ({ name: p.name, of: p.entityId })), ...names];
+    const found = new Set(namedLike(all, asked).map((x) => x.of));
+    return people.filter((p) => found.has(p.entityId));
+  }
+  sameName(r: Reader, ctx: PeopleContext, h: Handle, shown: string): Person | null {
+    if (this.byHandle(r, ctx, h) !== null) return null;
+    const [one, ...more] = takenFor(this.#rows(r, ctx.space).map(personOf), shown, '');
+    return one === undefined || more.length > 0 || this.areApart(r, one.entityId, h.value) ? null : one;
+  }
+  narrow(r: Reader, ctx: PeopleContext, matches: readonly Person[], hints: Hints = {}): Person[] {
+    const recent = writtenLately(r, ctx.space, this.#p.clock.now());
+    return narrowed(matches, (p) => p.handles.map((h) => h.value), { ...hints, recent });
+  }
+
+  // -- Somebody new
+
+  ensure(t: Tx, ctx: PeopleContext, h: Handle, name: string | null, origin: Origin): Person | null {
+    if (this.#isOwn(t, ctx.space, h)) return null;
+    const known = this.byHandle(t, ctx, h);
+    if (known === null) return this.#insert(t, ctx, [h], name, origin);
+    this.#learn(t, ctx, known.entityId, [], name, origin);
+    return this.get(t, ctx, known.entityId);
+  }
+  #isOwn(r: Reader, space: string, h: Handle): boolean {
+    return this.#p.own(r, space).some((own) => handleOf(own) === handleOf(h.value));
+  }
+  #insert(t: Tx, ctx: PeopleContext, handles: Entry[], name: string | null, origin: Origin): Person {
+    const id = this.#p.newId('ent');
+    const called = t.clean(name ?? handles[0]?.value ?? '', null);
+    t.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+       VALUES (?, ?, 'person', ?, ?, 0, ?, ?, ?)`,
+    ).run([
+      ...[id, ctx.space, called, textOfEntries(handles)],
+      ...[origin, JSON.stringify(labelsFor(ctx, origin)), this.#p.clock.now()],
+    ]);
+    return personOf(this.#row(t, id));
+  }
+  /** What a better source says of somebody known: more addresses, and the name when it was a stranger's word until now. */
+  #learn(
+    t: Tx,
+    ctx: PeopleContext,
+    id: string,
+    more: readonly Entry[],
+    name: string | null,
+    origin: Origin,
+  ): void {
+    const row = this.#row(t, id);
+    const isBetter = name !== null && rank(origin) > rank(row['origin'] as Origin);
+    if (!isBetter && more.length === 0) return;
+    const entries = [...entriesIn(row['handles']), ...more];
+    const labels = unionLabels(labelsIn(row), labelsFor(ctx, origin));
+    t.prepare('UPDATE entities SET name = ?, handles = ?, origin = ?, labels = ? WHERE id = ?').run([
+      isBetter ? t.clean(name, null) : String(row['name']),
+      textOfEntries(entries),
+      isBetter ? origin : String(row['origin']),
+      JSON.stringify({ ...labels, untrusted: !isBetter && row['origin'] === 'untrusted' }),
+      String(row['id']),
+    ]);
+  }
+
+  ofCard(t: Tx, ctx: PeopleContext, card: ContactCard): FromCard {
+    const name = nameOn(card);
+    const ref = cardRef(ctx.account ?? 'book', card.id);
+    const given = addressesOn(card).filter((h) => !this.#isOwn(t, ctx.space, h));
+    this.#letGo(t, ctx.space, ref, given);
+    const holders = this.#rows(t, ctx.space)
+      .map(holderOf)
+      .filter((p) => p.entries.some((h) => isAmong(given, h)));
+    // Nobody but the card has said it, so it goes with the card.
+    const ofRef = (h: Handle): Entry => ({ ...h, from: [ref] });
+    const free = given.filter((h) => !holders.some((p) => isAmong(p.entries, h)));
+    const [only] = holders;
+    // Without a name it can only be about the one who has all of it.
+    if (name === null && only !== undefined && holders.length === 1 && free.length === 0) {
+      this.#hold(t, [only.id], ref, given);
+      return { person: this.get(t, ctx, only.id), shared: [], maybe: [] };
+    }
+
+    const { theirs, isOne } = meantBy(name, holders, (id, other) => this.areApart(t, id, other));
+    const shared = holders
+      .filter((p) => !isOne || !theirs.includes(p))
+      .flatMap((p) =>
+        given.filter((h) => isAmong(p.entries, h)).map((h) => ({ handle: h.value, with: p.name })),
+      );
+    const people = (all: readonly Holder[]): Person[] => all.flatMap((p) => this.get(t, ctx, p.id) ?? []);
+    const alone = (handles: readonly Handle[]): Person | null => {
+      if (handles.length === 0) return null;
+      const { entityId } = this.#insert(t, ctx, handles.map(ofRef), name, 'imported');
+      return this.get(t, ctx, entityId);
+    };
+    if (!isOne) return { person: alone(free), shared, maybe: people(theirs) };
+    if (theirs.length === 0) return { person: alone(free), shared, maybe: [] };
+
+    // The owner once said that such an address is of somebody else, and a card does not know better.
+    const fresh = free.filter((h) => !theirs.some((p) => this.areApart(t, p.id, h.value)));
+    const confirmed = theirs.filter((p) => p.isConfirmed);
+    // What the owner said of somebody was said of those addresses, so one more is a question to them.
+    const mustAsk = confirmed.length > 0 && theirs.length + fresh.length > 1;
+    const [first, ...others] = mustAsk ? theirs.filter((p) => !p.isConfirmed) : theirs;
+    if (mustAsk)
+      this.#hold(
+        t,
+        confirmed.map((p) => p.id),
+        ref,
+        given,
+      );
+    const maybe = mustAsk ? people(confirmed) : [];
+    if (first === undefined) return { person: alone(fresh), shared, maybe };
+    for (const other of others) this.merge(t, first.id, other.id, 'code');
+    this.#learn(t, ctx, first.id, fresh.map(ofRef), name, 'imported');
+    this.#hold(t, [first.id], ref, given);
+    if (fresh.length > 0) this.#tell(t, ctx.space, first.id, fresh);
+    return { person: this.get(t, ctx, first.id), shared, maybe };
+  }
+  #setEntries(t: Tx, id: string, was: unknown, now: readonly Entry[]): void {
+    const text = textOfEntries(now);
+    if (text !== was) t.prepare('UPDATE entities SET handles = ? WHERE id = ?').run([text, id]);
+  }
+  #hold(t: Tx, ids: readonly string[], card: string, given: readonly Handle[]): void {
+    for (const id of ids) {
+      const row = this.#row(t, id);
+      this.#setEntries(t, String(row['id']), row['handles'], heldBy(entriesIn(row['handles']), card, given));
+    }
+  }
+  /** Also in the rows that were joined to others, which can come back. */
+  #letGo(t: Tx, space: string, card: string, given: readonly Handle[]): void {
+    for (const row of t
+      .prepare(`${SELECT} AND space = ? AND instr(handles, ?) > 0`)
+      .all([space, JSON.stringify(card)]))
+      this.#setEntries(t, String(row['id']), row['handles'], letGoBy(entriesIn(row['handles']), card, given));
+  }
+  refresh(
+    t: Tx,
+    { space, account }: PeopleContext & { account: string },
+    cards: (refs: ReadonlySet<string>) => ReadonlyMap<string, ContactCard>,
+    isWhole: boolean,
+  ): void {
+    const refs = new Set(
+      t
+        .prepare('SELECT handles FROM entities WHERE space = ? AND instr(handles, ?) > 0')
+        .all([space, `"${account}/`])
+        .flatMap((row) => cardsOf(entriesIn(row['handles']), account)),
+    );
+    if (refs.size === 0) return;
+    const there = cards(refs);
+    for (const ref of refs) {
+      const card = there.get(ref);
+      // One that was not found in a book that broke off may be in the rest of it.
+      if (card !== undefined || isWhole)
+        this.#letGo(t, space, ref, card === undefined ? [] : addressesOn(card));
+    }
+  }
+
+  // -- Two who are one, and one who is two
+
+  merge(t: Tx, intoId: string, fromId: string, by: 'owner' | 'code'): Person {
+    const [a, b] = [this.#row(t, intoId), this.#row(t, fromId)];
+    const [into, from] = [personOf(a), personOf(b)];
+    if (into.entityId === from.entityId) return into;
+    // Nobody is told that there is somebody of that id in the other space.
+    if (a['space'] !== b['space']) throw new XinuError('not_found', 'there is no such person in this space');
+    const [mine, theirs] = [entriesIn(a['handles']), entriesIn(b['handles'])];
+    const gained = without(theirs, mine);
+    const said = [into, from].flatMap((p) =>
+      p.audienceConfirmed && p.audience !== null ? [p.audience] : [],
+    );
+    const pins = new Set([into.voicePin, from.voicePin].filter((v) => v !== null));
+    // One answer beside another one's voice would be neither of the two that the owner gave.
+    const isDivided = new Set(said).size > 1 || pins.size > 1;
+    const audience = isDivided ? null : (said[0] ?? into.audience ?? from.audience);
+    const isTheirName = into.name.includes('@') || rank(b['origin'] as Origin) > rank(a['origin'] as Origin);
+    const origin = isTheirName ? b['origin'] : a['origin'];
+    const labels = { ...unionLabels(labelsIn(a), labelsIn(b)), untrusted: origin === 'untrusted' };
+    t.prepare(
+      `UPDATE entities SET name = ?, handles = ?, audience = ?, audience_confirmed = ?, voice_pin = ?, origin = ?,
+         labels = ? WHERE id = ?`,
+    ).run([
+      isTheirName ? from.name : into.name,
+      textOfEntries(joined(mine, theirs)),
+      ...[audience, !isDivided && said.length > 0 ? 1 : 0, isDivided ? null : ([...pins][0] ?? null)],
+      ...[String(origin), JSON.stringify(labels), into.entityId],
+    ]);
+    // The row stays as it was, under its own id, so that a split gives the same person back.
+    t.prepare('UPDATE entities SET merged_into = ?1 WHERE id = ?2 OR merged_into = ?2').run([
+      ...[into.entityId, from.entityId],
+    ]);
+    const now = personOf(this.#row(t, into.entityId));
+    note(
+      t,
+      {
+        ...{ op: 'people_join', target: into.entityId, origin: by === 'owner' ? 'owner' : 'system' },
+        before: JSON.stringify({ into: keptOf(a), from: { id: from.entityId, ...keptOf(b) } }),
+        after: JSON.stringify(keptOf(this.#row(t, into.entityId))),
+      },
+      this.#p.clock.now(),
+    );
+    if (gained.length > 0) this.#tell(t, String(a['space']), into.entityId, gained);
+    if (isDivided) this.#p.divided(t, String(a['space']), now, [...new Set(said)]);
+    return now;
+  }
+  #tell(t: Tx, space: string, id: string, added: Handle[]): void {
+    for (const fn of this.#joined) fn(t, { space }, id, added);
+  }
+
+  give(t: Tx, intoId: string, h: Handle): Person {
+    const row = this.#row(t, intoId);
+    const ctx = { space: String(row['space']) };
+    const holder = this.byHandle(t, ctx, h);
+    const id = String(row['id']);
+    if (holder === null) {
+      this.#learn(t, ctx, id, [h], null, 'owner');
+      this.#tell(t, ctx.space, id, [h]);
+    } else if (holder.entityId !== id) {
+      // Somebody with other addresses keeps those: only this one was said to belong elsewhere.
+      const from = holder.handles.length > 1 ? this.split(t, holder.entityId, [h]).entityId : holder.entityId;
+      this.merge(t, id, from, 'owner');
+    }
+    const now = this.#row(t, id)['handles'];
+    this.#setEntries(t, id, now, saidOf(entriesIn(now), h));
+    return personOf(this.#row(t, id));
+  }
+
+  apart(t: Tx, entityId: string, other: string): void {
+    keepApart(t, entityId, other, this.#p.clock.now());
+  }
+  areApart(r: Reader, entityId: string, other: string): boolean {
+    return areTwo(r, entityId, other);
+  }
+
+  split(t: Tx, entityId: string, handles: Handle[]): Person {
+    const row = this.#row(t, entityId);
+    const [space, id] = [String(row['space']), String(row['id'])];
+    const p = personOf(row);
+    const entries = entriesIn(row['handles']);
+    const theirs = entries.filter((h) => isAmong(handles, h));
+    if (theirs.length === 0 || theirs.length !== handles.length || theirs.length === p.handles.length)
+      throw new XinuError('invalid_argument', 'give some of the addresses of this person, and not all', {
+        field: 'handles',
+      });
+    // Whoever had just these before gets their own row back, with their name and what the owner had said of them.
+    const back = t
+      .prepare(`${SELECT} AND merged_into = ? ORDER BY created_at, id`)
+      .all([id])
+      .find((x) => {
+        const had = personOf(x).handles;
+        return had.length > 0 && without(had, theirs).length === 0;
+      });
+    const before = back === undefined ? null : this.#beforeJoin(t, id, String(back['id']), keptOf(row));
+    t.prepare(
+      'UPDATE entities SET handles = ?, audience = ?, audience_confirmed = ?, voice_pin = ? WHERE id = ?',
+    ).run([
+      textOfEntries(without(entries, theirs)),
+      ...(before === null
+        ? [p.audience, p.audienceConfirmed ? 1 : 0, p.voicePin]
+        : [before.audience, before.audienceConfirmed ? 1 : 0, before.voicePin]),
+      id,
+    ]);
+    let other: Person;
+    if (back === undefined) {
+      const origin = row['origin'] as Origin;
+      other = this.#insert(
+        t,
+        { space, privateSources: labelsIn(row).privateSources },
+        theirs,
+        p.name,
+        origin,
+      );
+    } else {
+      t.prepare('UPDATE entities SET merged_into = NULL, handles = ? WHERE id = ?').run([
+        ...[textOfEntries(theirs), String(back['id'])],
+      ]);
+      other = personOf(this.#row(t, String(back['id'])));
+    }
+    note(
+      t,
+      {
+        ...{ op: 'people_split', target: id, origin: 'owner' as const },
+        before: JSON.stringify(keptOf(row)),
+        after: JSON.stringify({ other: other.entityId }),
+      },
+      this.#p.clock.now(),
+    );
+    this.apart(t, id, other.entityId);
+    return other;
+  }
+  /** What the owner had said of the one before the other came, unless they have said something since. */
+  #beforeJoin(r: Reader, into: string, from: string, now: Kept): Kept | null {
+    const row = r
+      .prepare(
+        `SELECT before, after FROM memory_audit WHERE op = 'people_join' AND target = ?
+           AND json_valid(before) AND before ->> '$.from.id' = ? ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get([into, from]);
+    if (row === undefined) return null;
+    const [was, then] = [
+      (JSON.parse(String(row['before'])) as { into: Kept }).into,
+      JSON.parse(String(row['after'])) as Kept,
+    ];
+    const said = (k: Kept): string => JSON.stringify([k.audience, k.audienceConfirmed, k.voicePin]);
+    return said(then) === said(now) ? was : null;
+  }
+
+  pinVoice(t: Tx, entityId: string, voice: string | null): Person {
+    const id = String(this.#row(t, entityId)['id']);
+    t.prepare('UPDATE entities SET voice_pin = ? WHERE id = ?').run([voice, id]);
+    return personOf(this.#row(t, id));
+  }
+}
+
+const formOf = (x: string): string => (x.startsWith('ent_') ? x : handleOf(x));
+/** Whether the owner has said that these are two: a person, and another one or an address. */
+export function areTwo(r: Reader, entityId: string, other: string): boolean {
+  // An id stands for those of the rows that were joined to it too.
+  const family = (id: string): string[] => [
+    formOf(id),
+    ...r
+      .prepare('SELECT id FROM entities WHERE merged_into = ?')
+      .all([id])
+      .map((x) => String(x['id'])),
+  ];
+  return family(entityId).some((x) => family(other).some((y) => noted(r, 'people_apart', pairOf(x, y))));
+}
+export function keepApart(t: Tx, entityId: string, other: string, now: number): void {
+  if (areTwo(t, entityId, other)) return;
+  note(t, { op: 'people_apart', target: pairOf(entityId, formOf(other)), origin: 'owner' }, now);
+}
+/** Whom the owner has written to from this space in the last three months, by the proofs of the policy. */
+export const writtenLately = (r: Reader, space: string, now: number): string[] =>
+  r
+    .prepare(
+      `SELECT DISTINCT c.handle FROM contacts_sent c JOIN accounts a ON a.id = c.account_id AND a.binding = c.binding
+       WHERE a.space = ? AND max(ifnull(c.sent_import_at, 0), ifnull(c.owner_send_at, 0),
+         ifnull(c.owner_confirmed_at, 0)) >= ?`,
+    )
+    .all([space, now - RECENT_MS])
+    .map((x) => String(x['handle']));
+/** An address that no card has any more, and whose it was. */
+export interface Retired {
+  handle: string;
+  entityId: string;
+  name: string;
+}
+/**
+ * Those of the addresses that a message or an invitation is about to go to which were put right in the address book, and
+ * which the owner has not named: a bot can still read the old one in an earlier mail or in the notes. Whoever settles
+ * recipients asks here last, wherever the address came from (R-609). `said`: the owner's own words of this request.
+ */
+export function retiredAmong(r: Reader, space: string, handles: readonly string[], said: string): Retired[] {
+  const open = handles.filter((h) => !namesHandle(said, h));
+  if (open.length === 0) return [];
+  const people = r
+    .prepare(`${SELECT} AND space = ? AND merged_into IS NULL ORDER BY id`)
+    .all([space])
+    .map(personOf);
+  return open.flatMap((handle) => {
+    const theirs = people.flatMap((p) =>
+      p.handles.filter((h) => sameHandle(h.value, handle)).map((h) => ({ p, isOld: h.old === true })),
+    );
+    const [first] = theirs;
+    // Somebody else can have it by now, and then it is an address like any other.
+    return first === undefined || theirs.some((x) => !x.isOld)
+      ? []
+      : [{ handle, entityId: first.p.entityId, name: first.p.name }];
+  });
+}
+const pairOf = (a: string, b: string): string => JSON.stringify([a, b].sort());
+const labelsIn = (row: Row): Labels => {
+  const l = JSON.parse(String(row['labels'])) as Partial<Labels>;
+  return {
+    ...{ spaces: l.spaces ?? [], private: l.private ?? true, untrusted: l.untrusted ?? false },
+    privateSources: l.privateSources ?? [],
+  };
+};
+const labelsFor = ({ space, privateSources = [], account }: PeopleContext, origin: Origin): Labels => ({
+  ...{ spaces: [space], private: true, untrusted: origin === 'untrusted' },
+  privateSources: [...new Set([...privateSources, ...(account === undefined ? [] : [account])])],
+});
+
+/**
+ * An account is forgotten, and whoever came from there is gone already. Somebody whom the owner knew before keeps what
+ * the owner knows of them, and loses the addresses that only its cards had.
+ */
+export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {
+  for (const id of accounts)
+    for (const row of t
+      .prepare("SELECT * FROM entities WHERE kind = 'person' AND instr(handles, ?) + instr(labels, ?) > 0")
+      .all([`"${id}/`, id])) {
+      const labels = labelsIn(row);
+      t.prepare('UPDATE entities SET handles = ?, labels = ? WHERE id = ?').run([
+        textOfEntries(forgotten(entriesIn(row['handles']), accounts)),
+        JSON.stringify({
+          ...labels,
+          privateSources: labels.privateSources.filter((s) => !accounts.some((x) => s.startsWith(x))),
+        }),
+        String(row['id']),
+      ]);
+    }
+}
+
+/**
+ * Of several people with one name those who are meant (rule 23): whoever takes part in the conversation, then whoever has
+ * an address of the channel, then whom the owner wrote to of late. The first of these that leaves one person decides, and
+ * where none does the owner is asked about those who are left.
+ */
+export function narrowed<P>(
+  matches: readonly P[],
+  handlesOf: (p: P) => readonly string[],
+  hints: Hints & { recent?: readonly string[] },
+): P[] {
+  let left = [...matches];
+  const among = (known: readonly string[] | undefined) => {
+    const all = new Set((known ?? []).map(handleOf));
+    return (p: P): boolean => handlesOf(p).some((h) => all.has(handleOf(h)));
+  };
+  const { channel } = hints;
+  if (left.length < 2) return left;
+  const there = left.filter(among(hints.thread));
+  if (there.length === 1) return there;
+  if (channel !== undefined) {
+    const reached = left.filter((p) => handlesOf(p).some(channel));
+    if (reached.length > 0) left = reached;
+    if (left.length === 1) return left;
+  }
+  const late = left.filter(among(hints.recent));
+  return late.length === 1 ? late : left;
+}
+
+/** The other rows of a space that have a name: organisations and places. */
+export const othersOf = (r: Reader, space: string): JsonObject[] =>
+  r
+    .prepare(
+      `SELECT id, kind, name FROM entities WHERE space = ? AND kind IN ('org', 'place') AND merged_into IS NULL
+       ORDER BY name, id`,
+    )
+    .all([space])
+    .map((x) => ({ entityId: String(x['id']), kind: String(x['kind']), name: String(x['name']) }));

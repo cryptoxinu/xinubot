@@ -6,6 +6,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { wasInRescue } from '../update/rescue.ts';
+import { ALL } from '../update/taken.ts';
 import { FEATURES, isFeature } from './list.ts';
 import { stateOf, turn } from './switches.ts';
 
@@ -21,6 +22,15 @@ export function featuresModule(o: { root: string }): DaemonModule {
     requires: ['botList', 'audit'],
     wire(h) {
       host = h;
+      h.extend('updates', (u) =>
+        u.onAgain('features', (ids) =>
+          Promise.try(() =>
+            h.store.tx((t) => {
+              offAgain(t, h, ids);
+            }),
+          ),
+        ),
+      );
       mount<RouteInput, FeaturesAnswer>('GET /features', {
         handle: (t) => ({
           status: 200,
@@ -47,6 +57,19 @@ export function featuresModule(o: { root: string }): DaemonModule {
       return Promise.resolve();
     },
   };
+}
+
+/** The owner had switched these off in the data that a way back has put aside. This build may not know all of them. */
+function offAgain(t: Tx, h: Host, ids: readonly string[]): void {
+  const those = ids.includes(ALL) ? all : ids;
+  // A word about all bots ends what was said of single ones, so it comes first.
+  for (const name of those.toSorted()) {
+    const [id = '', bot] = name.split('/');
+    if (!isFeature(id)) continue;
+    const change = { id, on: false, ...(bot === undefined ? {} : { bot }) };
+    turn(t, { ...change, now: h.clock.now() });
+    h.port('audit').append(t, { kind: 'policy', body: { feature: id, ...change, why: 'way_back' } });
+  }
 }
 
 /** A start that is cut off comes here again, and says it once. */

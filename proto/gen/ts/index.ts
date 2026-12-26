@@ -249,6 +249,16 @@ export interface ErrandSubject {
   digest: string;
 }
 
+/** One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name. */
+export interface CalendarSubject {
+  kind: "calendar";
+  account: string;
+  calendar: string;
+  name: string;
+  audience: "only_owner" | "shared" | "unknown";
+  readers: string[];
+}
+
 /** Any one of these people. */
 export interface PeopleClass {
   kind: "people";
@@ -275,10 +285,10 @@ export interface WroteFirstClass {
 }
 
 /** The last four are classes: only a grant names one, never an action. */
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | CalendarSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
 
 /** A reason to ask that a term of a mandate may cover (R-154). */
-export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot" | "shared_calendar";
 
 export interface GrantErrand {
   digest: string;
@@ -1521,7 +1531,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "too_large";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {
@@ -2247,12 +2257,13 @@ export interface RecipientName {
   name?: string;
 }
 
-/** An action or a hand-off that may have gone or was sent. */
+/** An action or a hand-off that may have gone or was sent, or a draft that older data brought back and that may have gone since. */
 export interface EarlierCopy {
   id: string;
   state: string;
   at: Millis;
   to?: string;
+  count?: number;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -2262,7 +2273,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2313,6 +2324,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  mayHaveGone?: string;
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
@@ -2599,6 +2611,12 @@ export interface MandateChange {
   to: Json;
 }
 
+/** Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone. */
+export interface GroupCount {
+  people: number;
+  unreached?: number;
+}
+
 /** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
 export interface MandateTerm {
   grant: GrantBody;
@@ -2607,6 +2625,7 @@ export interface MandateTerm {
   replaces?: string;
   usedToday?: number;
   helperChecks?: boolean;
+  group?: GroupCount;
 }
 
 /** What counts when another limit is tighter than a number on the sheet. */
@@ -3270,6 +3289,7 @@ export interface PrepareRequest {
 export interface PrepareAnswer {
   actionId: ActionId;
   content: ActionContent;
+  text: string;
   digest: string;
   expiresAt: Millis;
   epoch: number;
@@ -3280,6 +3300,8 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  notes?: DraftNote[];
+  mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
 }
@@ -4016,6 +4038,7 @@ export interface AutomationView {
   unread: number;
   why?: string;
   waitsFor?: string;
+  waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
   waiting?: AutomationSheet;
@@ -4856,7 +4879,7 @@ export interface StageRequest {
   from: "sheet" | "view" | "code";
 }
 
-/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. */
+/** Where the login may go. The tab is dark until until. address: the page that the owner signs for. isNew: it is not the page where they signed in the last time. fields: those that the page has, a password alone where it asks for that alone. */
 export interface StageAnswer {
   stageId: string;
   attempt: string;
@@ -4878,7 +4901,7 @@ export interface StageFieldAnswer {
   result?: FillAnswer;
 }
 
-/** What came of one sign-in. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one for five minutes. */
+/** What came of one sign-in; the same request sent again gets the same. why: a name of the reason, never a word of the page. With `needs_code` the page waits for one until five minutes after the signature. With `to_confirm` the site shows no name, and `done` on the card of the sign-in says that it is the owner. */
 export interface FillAnswer {
   ok: boolean;
   why?: string;
@@ -5180,6 +5203,7 @@ export interface HealthResult {
   loadPerCore: Json;
   freeDiskBytes: number;
   freeOutsideBytes?: number;
+  volume?: "open" | "locked" | "missing" | "wrong";
   memory?: HostMemory;
 }
 
@@ -5720,44 +5744,6 @@ export interface AllDayEvent {
 
 export type EventTime = TimedEvent | AllDayEvent;
 
-export interface CalendarListParams {
-  start: Millis;
-  end: Millis;
-  calendarIds?: string[];
-}
-
-export interface CalendarGetParams {
-  id: string;
-  occurrenceStart?: Millis;
-}
-
-export interface CalendarCreateParams {
-  calendarId: string;
-  title: string;
-  start: EventTime;
-  end: EventTime;
-  location?: string;
-  notes?: string;
-  recurrence?: string;
-}
-
-export interface CalendarUpdateParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-  changes: JsonObject;
-}
-
-export interface CalendarDeleteParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-}
-
-export interface EventsResult {
-  events: Json[];
-}
-
 export interface ChangesResult {
   changed: Json[];
   removedIds: string[];
@@ -5790,23 +5776,6 @@ export interface ReminderUpdateParams {
 
 export interface RemindersResult {
   reminders: Json[];
-}
-
-export interface ContactSearchParams {
-  query: string;
-  limit: number;
-}
-
-export interface ContactCard {
-  id: string;
-  name: string;
-  organisation?: string;
-  emails: string[];
-  phones: string[];
-}
-
-export interface ContactsResult {
-  contacts: ContactCard[];
 }
 
 export interface NoteListParams {
@@ -6017,6 +5986,25 @@ export interface AlarmDevice {
   token: string;
   environment: string;
   topic: string;
+}
+
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+  unknown?: boolean;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one. */
+export interface HouseStartParams {
+  word: Base64Url32;
+  mark: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
@@ -6795,7 +6783,7 @@ export const ROUTES = {
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
@@ -6873,19 +6861,11 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.calendar.list": CalendarListParams;
-  "apple.calendar.get": CalendarGetParams;
-  "apple.calendar.create": CalendarCreateParams;
-  "apple.calendar.update": CalendarUpdateParams;
-  "apple.calendar.delete": CalendarDeleteParams;
-  "apple.calendar.changes_since": CursorParams;
   "apple.reminders.list": ReminderListParams;
   "apple.reminders.get": IdParams;
   "apple.reminders.create": ReminderCreateParams;
   "apple.reminders.update": ReminderUpdateParams;
   "apple.reminders.changes_since": CursorParams;
-  "apple.contacts.search": ContactSearchParams;
-  "apple.contacts.get": IdParams;
   "apple.notes.list": NoteListParams;
   "apple.notes.get": IdParams;
   "apple.notes.create": NoteCreateParams;
@@ -6911,6 +6891,9 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.network_mark": Nothing;
+  "house.start": HouseStartParams;
+  "house.stop": Nothing;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6928,6 +6911,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
@@ -7003,19 +6987,11 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.calendar.list": EventsResult;
-  "apple.calendar.get": Json;
-  "apple.calendar.create": Json;
-  "apple.calendar.update": Json;
-  "apple.calendar.delete": Done;
-  "apple.calendar.changes_since": ChangesResult;
   "apple.reminders.list": RemindersResult;
   "apple.reminders.get": Json;
   "apple.reminders.create": Json;
   "apple.reminders.update": Json;
   "apple.reminders.changes_since": ChangesResult;
-  "apple.contacts.search": ContactsResult;
-  "apple.contacts.get": ContactCard;
   "apple.notes.list": NotesResult;
   "apple.notes.get": Json;
   "apple.notes.create": Json;
@@ -7041,6 +7017,9 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.network_mark": NetworkSeen;
+  "house.start": Done;
+  "house.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;
@@ -7058,6 +7037,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;

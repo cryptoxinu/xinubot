@@ -46,8 +46,11 @@ public struct Aside: Sendable {
     var id: String { name }
   }
 
-  /// Of this Mac and not of its Xinu Bot, or worth nothing.
+  /// Of this Mac and not of its Xinu Bot, or worth nothing. `house` holds what the devices at home and this Mac know of each
+  /// other. No backup has it, and its key in the Keychain stays too: parted from that one it would be lost, and every
+  /// device would have to be added again.
   static let stays: Set = [
+    "house",
     "restore", "logs", "run", "runtimes", "vm", "previous", "tmp", "backup",
     // What macOS keeps at the top of a volume, as the data folder may be one. Most of it only root can move.
     ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100",

@@ -276,7 +276,8 @@
         "out_of_scope",
         "no_right",
         "copy_only",
-        "switched_off"
+        "switched_off",
+        "too_large"
       ]
     },
     "ThreadFork": {

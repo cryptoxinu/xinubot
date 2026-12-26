@@ -7,6 +7,7 @@ import type {
   PrepareRequest,
   SendTarget,
 } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { actionContent } from '../engine/freeze.ts';
 import { type Reader, epochOf, isBlanked, readAction } from '../engine/rows.ts';
@@ -20,7 +21,7 @@ import { type Policy, type ProposedAction, storedFacts } from '../policy/types.t
 import type { CallContext, Clock } from '../ports.ts';
 import type { RouteHandler, RouteInput } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
-import { flagsOf, warned } from '../voices/card.ts';
+import { flagsOf, restoredWords, warned } from '../voices/card.ts';
 import type { Drafts } from '../voices/drafts.ts';
 import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import { retarget } from '../voices/retarget.ts';
@@ -67,6 +68,18 @@ type Prepared = { noted: Noted; signature?: string } & (
 /** Kept for a repeat: no word of the message is in it. */
 type Kept = { draftId: string; actionId: string } | { draftId: string; refused: Refusal };
 const MOVED: Refusal = { code: 'conflict', message: 'the draft has changed since' };
+
+/** Whether the owner lets something leave there now. False where nobody can say. */
+function mayLeaveNow(r: Reader, { id, kind }: Account): boolean {
+  const ways = waysOf(kind);
+  if (ways?.mayLeave === undefined) return false;
+  try {
+    ways.mayLeave(r, { account: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const refusal = ({ code, message, details }: XinuError): Refusal => ({
   ...{ code, message },
@@ -137,7 +150,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const can: CanSend =
       ways === null
         ? 'unsupported'
-        : await read('the service', async () => (await ways.canSend?.(target)) ?? 'ok');
+        : await read('the service', async () => (await ways.canSend?.(target, bytesIn(text, d))) ?? 'ok');
     const no = refusalOf(can);
     if (no !== null) return { refused: refusal(no), canSend: can };
     const live = await read('the service', async () => (await ways?.liveTarget?.(target)) ?? target);
@@ -201,13 +214,16 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const d = o.voices().edit(t, there, mine, 'send');
     const refuse = (refused: Refusal): Kept => ({ draftId, refused });
     if ('refused' in p) {
+      // The owner can have switched it on while the service was asked, and then nothing else would take the word back.
+      if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account)) return refuse(MOVED);
       if (p.canSend !== undefined)
         o.drafts().save(t, { ...d, context: { ...d.context, canSend: p.canSend } });
       return refuse(p.refused);
     }
     if ('live' in p) {
+      // Whoever has switched the block off was not asked for it, so what is known of it stays for when they want it.
       const context = {
-        ...without(d.context, 'signature'),
+        ...(d.withSignature ? without(d.context, 'signature') : d.context),
         accountName: p.noted.account.label,
         ...(p.signature === undefined ? {} : { signature: p.signature }),
       };
@@ -256,11 +272,16 @@ function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareA
   const offer = offerOf(r, a);
   if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
   const { choices, covers, earlier, grant } = offer;
+  const signed = bytesIn(text, d);
+  // A repeat of the question can come after the draft was changed.
+  if (sha256Hex(signed) !== a.payloadBlob) throw new XinuError(MOVED.code, MOVED.message);
   return {
-    ...{ actionId, content: actionContent(a), digest: a.digest, expiresAt: a.expiresAt },
+    ...{ actionId, content: actionContent(a), text: new TextDecoder().decode(signed) },
+    ...{ digest: a.digest, expiresAt: a.expiresAt },
     ...{ epoch: a.epoch, policyVersion: a.policyVersion },
     ...{ floor: a.decision.floor || earlier.length > 0, rules: a.decision.rules },
-    ...{ choices, covers, earlier, flags: flagsOf(d).flags },
+    ...{ choices, covers, earlier, ...flagsOf(d) },
+    ...restoredWords(d),
     ...warned(d, text),
     ...(grant === undefined ? {} : { grant }),
   };

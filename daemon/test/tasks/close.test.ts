@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject, MessageBlock } from '@xinu/proto';
+import type { DaemonModule } from '../../src/host.ts';
+import { asksCheckpoint, checkpoint, withShortLegs } from '../support/checkpoints.ts';
+import { page, startFixtureWeb } from '../support/fixture-web.ts';
+import { until } from '../support/model-lab.ts';
+import { LONG } from '../support/pages.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import {
+  type Decides,
+  type TeachDay,
+  calls,
+  decidesBy,
+  proposal,
+  says,
+  teachDay,
+} from '../support/teach-day.ts';
+import { factsOf, fakeTool } from '../support/tool-start.ts';
+
+// Whatever ends the run of a task, code has the last word on it: what is missing and how each rule stands.
+
+const CHEAP = 'Never above 900 euros.';
+const NO_BASIC = 'Leave out the Basic cabin.';
+const TEACHES = `Whenever I ask for a trip, check fares at example.org and then at example.com. ${CHEAP} ${NO_BASIC}`;
+const TRIP: JsonObject = proposal({
+  ...{ title: 'Trip', when: 'Whenever I ask for a trip' },
+  sources: ['example.org', 'example.com'].map((x) => ({ label: x, name: x, site: x })),
+  steps: [
+    { words: 'check fares at example.org', source: 'example.org' },
+    { words: 'then at example.com', source: 'example.com' },
+  ],
+  rules: [
+    { words: CHEAP, check: JSON.stringify({ kind: 'limit', field: 'price', op: 'max', value: '900 euros' }) },
+    {
+      words: NO_BASIC,
+      check: JSON.stringify({ kind: 'leave_out', field: 'cabin', op: 'eq', value: 'Basic' }),
+    },
+  ],
+});
+const [ORG, COM] = ['https://example.org/fares', 'https://example.com/fares'];
+const teaches: Decides = (words) => (words.startsWith('Whenever') ? { as: 'task' } : null);
+const fetches = (...urls: string[]): Turn => calls('web_fetch', { op: 'fetch', urls });
+const TABLE = [
+  '| Where | Price | Cabin |',
+  '|---|---|---|',
+  '| example.org | 950 EUR | Economy |',
+  '| example.com | 400 EUR | Basic |',
+  '| example.com | 600 EUR | Economy |',
+].join('\n');
+
+interface Plan {
+  rules?: { id: string; state: string }[];
+}
+/** A turn, or what makes one at the moment in which it is asked for. */
+type Plays = Turn | (() => Turn);
+interface Day {
+  d: TeachDay;
+  /** Asks for a trip, plays these turns and gives the run. */
+  trip: (...turns: Plays[]) => Promise<string>;
+  /** What code has said in a run. */
+  lines: (runId: string) => string;
+  row: (runId: string) => { end: unknown; plan: Plan };
+}
+async function day(t: TestContext, stepLimit?: number): Promise<Day> {
+  const web = await startFixtureWeb(t);
+  for (const url of [ORG, COM]) web.set(url.replace('https://', ''), { body: page('Fares', LONG) });
+  const booker = fakeTool(
+    'booker',
+    { press: { effect: 'external_effect' } },
+    {
+      facts: () =>
+        Promise.resolve(factsOf({ target: { origin: ORG, control: 'Next' }, payload: new Uint8Array([1]) })),
+    },
+  );
+  let turns: Plays[] = [];
+  const talk = decidesBy(teaches, () => {
+    const next = turns.shift() ?? says('All right.');
+    return typeof next === 'function' ? next() : next;
+  });
+  const d = await teachDay(t, {
+    ...{ web, tools: [booker], writes: () => TRIP },
+    ...(stepLimit === undefined
+      ? {}
+      : { swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m) }),
+    chat: (seen) => (asksCheckpoint(seen) ? says(checkpoint('A stretch is over.')) : talk(seen)),
+  });
+  assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual(
+    d.task('trip')?.rules.map((r) => r.check?.kind),
+    ['limit', 'leave_out'],
+    JSON.stringify(d.task('trip')),
+  );
+  return {
+    d,
+    async trip(...given) {
+      turns = given;
+      const { runId } = await d.phone.send(await d.thread(), `Trip, please: ${ORG} ${COM}`);
+      await d.settled(runId as string);
+      return runId as string;
+    },
+    lines: (runId) =>
+      d
+        .rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' ORDER BY n", runId)
+        .flatMap((m) => JSON.parse(String(m['blocks'])) as (MessageBlock & { checkpoint?: true })[])
+        .flatMap((b) => (b.type === 'text' && b.checkpoint !== true ? [b.text] : []))
+        .join('\n'),
+    row(runId) {
+      const [x] = d.rows('SELECT end, plan FROM task_runs WHERE run_id = ?', runId);
+      return { end: x?.['end'], plan: JSON.parse((x?.['plan'] ?? '{}') as string) as Plan };
+    },
+  };
+}
+
+test('close: code mends the answer, and says what was not kept, whatever the model claims', async (t) => {
+  const { d, trip, lines, row } = await day(t);
+  const run = await trip(fetches(ORG), fetches(COM), says(`All your rules are kept.\n\n${TABLE}`));
+  const [answer] = d.rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot'", run);
+  const shown = String(answer?.['blocks']);
+  assert.match(shown, /600 EUR/);
+  assert.doesNotMatch(shown, /400 EUR/);
+  assert.match(shown, /Left out 1 row by your rule/);
+  assert.match(lines(run), /Not kept: "Never above 900 euros", by .*950 EUR/);
+  assert.match(lines(run), /Your rule kept/);
+  assert.equal(row(run).end, 'partly');
+});
+
+test('close: a model that breaks off, says nothing or is stopped leaves no run without an end and its words', async (t) => {
+  const { d, trip, lines, row } = await day(t);
+  const broken = await trip(fetches(ORG), { events: [{ error: { code: 'invalid_argument', status: 400 } }] });
+  assert.equal(row(broken).end, 'partly');
+  assert.match(lines(broken), /Not all of this was done\.\nNo sign that step 2/);
+
+  const silent = await trip(fetches(ORG), says(''));
+  assert.equal(row(silent).end, 'partly');
+  assert.match(lines(silent), /No sign that step 2/);
+
+  const stopped = await trip(fetches(ORG), calls('booker', { op: 'press' }));
+  const [thread] = d.rows('SELECT thread_id AS id FROM runs WHERE id = ?', stopped);
+  await d.phone.send(String(thread?.['id']), 'Stop');
+  await until('it is over', () => row(stopped).end !== null);
+  assert.equal(row(stopped).end, 'stopped');
+  assert.match(lines(stopped), /You stopped this before it was done\.\nNo sign that step 2/);
+});
+
+test('close: what one leg has checked is in the row, and the end in a later leg still says it', async (t) => {
+  const { d, trip, lines, row } = await day(t, 4);
+  // The table comes with a call in the first leg, and the last answer has none.
+  let before: unknown;
+  const run = await trip({ events: [{ text: TABLE }, ...(fetches(ORG).events ?? [])] }, fetches(COM), () => {
+    // The run is in its second leg, and nothing has ended it yet.
+    [before] = d.rows("SELECT end, json_extract(plan, '$.rules[0].state') AS first FROM task_runs");
+    return says('That is all.');
+  });
+  const [now] = d.rows('SELECT state, leg FROM runs WHERE id = ?', run);
+  assert.deepEqual([now?.['state'], Number(now?.['leg']) >= 2], ['succeeded', true], JSON.stringify(now));
+  assert.deepEqual({ ...(before as object) }, { end: null, first: 'broken' });
+  assert.match(lines(run), /Not kept: "Never above 900 euros", by .*950 EUR/);
+  assert.deepEqual(
+    row(run).plan.rules?.map((r) => r.state),
+    ['broken', 'kept'],
+  );
+});

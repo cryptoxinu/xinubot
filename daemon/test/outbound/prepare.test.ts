@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CanSend, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { XinuError } from '../../src/errors.ts';
+import { waysOf } from '../../src/outbound/senders.ts';
+import type { StoredDrafts } from '../../src/voices/drafts.ts';
+import { retarget } from '../../src/voices/retarget.ts';
+import type { Draft } from '../../src/voices/types.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   type OutboundTest,
@@ -24,6 +30,7 @@ test('prepare.refused: what cannot go now is said, the card leads on, and the wo
     ['permission_missing', 'permission_missing'],
     ['copy_only', 'unsupported'],
     ['reply_window', 'unsupported'],
+    ['too_large', 'too_large'],
   ];
   for (const [n, [can, code]] of cases.entries()) {
     x.channel.can = can;
@@ -43,6 +50,43 @@ test('prepare.refused: what cannot go now is said, the card leads on, and the wo
   x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok'").run());
   assert.equal(await codeOf(x.prepare(d, { text: '  \n ' })), 'invalid_argument');
   await x.send(d);
+  assert.deepEqual(x.service.texts(), [MINE]);
+});
+
+test('prepare.refused: that it was switched off is said no more once the owner has switched it on', async (t) => {
+  const x = await outboundStart(t);
+  const isOff = async (d: Draft): Promise<void> => {
+    x.channel.can = 'switched_off';
+    assert.equal(await codeOf(x.prepare(d)), 'policy_blocked');
+    x.channel.can = 'ok';
+  };
+  // It was over when they switched it on, so nobody has told it.
+  const d = await x.text();
+  await isOff(d);
+  assert.equal(x.card(d).body.canSend, 'switched_off');
+  x.tx((tx) => {
+    tx.prepare('UPDATE drafts SET edited_at = 0 WHERE id = ?').run([d.id]);
+    (x.port('drafts') as unknown as StoredDrafts).expire(tx);
+  });
+  const again = await x.tap(d, { action: 'reopen', rev: x.now(d).rev });
+  assert.deepEqual([x.card(again).body.state, x.card(again).body.canSend], ['open', undefined]);
+
+  // The answer that it is off comes after they have switched it on: the sender says so in the transaction itself.
+  let isOn = false;
+  const ways = waysOf('apple_messages') ?? assert.fail('nobody sends it');
+  ways.mayLeave = () => {
+    if (!isOn) throw new XinuError('policy_blocked', 'it is switched off');
+  };
+  const late = await x.text({ brief: 'another thing' });
+  await isOff(late);
+  assert.equal(x.card(late).body.canSend, 'switched_off', 'it is off');
+  await x.tap(late, { action: 'edit', rev: x.now(late).rev, text: MINE });
+  isOn = true;
+  x.channel.can = 'switched_off';
+  assert.equal(await codeOf(x.prepare(late)), 'conflict');
+  assert.equal(x.card(late).body.canSend, undefined);
+  x.channel.can = 'ok';
+  await x.send(x.now(late));
   assert.deepEqual(x.service.texts(), [MINE]);
 });
 
@@ -90,6 +134,51 @@ test('prepare.signature: another signature block than the card shows is shown fi
   await x.tap(off, { action: 'signature', rev: 1, on: false });
   await x.send(off, { text: 'And one more thing.' });
   assert.equal(x.service.texts().at(-1), 'And one more thing.');
+});
+
+test('prepare.signature: switched off, the block is still there for when it is wanted again, also after something has moved', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  await x.tap(d, { action: 'signature', rev: 1, on: false });
+  x.channel.from = 'office@acorn.example';
+  assert.equal(await codeOf(x.prepare(d)), 'conflict', 'nothing has moved');
+  await x.tap(d, { action: 'signature', rev: x.now(d).rev, on: true });
+  const p = await x.prepare(d);
+  assert.equal(p.text, `${x.shown(d)}\n\n${x.channel.block}`);
+  x.sign(p);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [p.text]);
+});
+
+test('prepare.notes: the sheet has beside each warning what the card says of it', async (t) => {
+  const x = await outboundStart(t);
+  const office = 'office@holt.example';
+  const thread = asked(x);
+  x.channel.answers = [office];
+  const how = { said: `Answer them at ${office}.` };
+  const d = await x.mail({ thread, recipients: [{ handle: office }] }, how);
+  const p = await x.prepare(d);
+  const { flags, notes } = x.card(d).body;
+  assert.ok(
+    notes?.some((n) => n.flag === 'answers_elsewhere'),
+    flags.join(),
+  );
+  assert.deepEqual([p.flags, p.notes], [flags, notes]);
+});
+
+test('prepare.exact_text: the answer has the very text that is signed and sent, without outer blanks and with the block', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { text: `  \n${MINE}\n\n ` });
+  assert.equal(p.text, `${MINE}\n\n${x.channel.block}`);
+  assert.equal(sha256Hex(p.text), p.content.payloadSha256);
+  x.sign(p);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [p.text]);
+  const off = await x.mail({ brief: 'and one more thing' });
+  await x.tap(off, { action: 'signature', rev: 1, on: false });
+  const q = await x.prepare(off, { text: `${MINE}\n` });
+  assert.deepEqual([q.text, sha256Hex(q.text)], [MINE, q.content.payloadSha256]);
 });
 
 const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
@@ -191,6 +280,29 @@ test('prepare.field_order: an answer goes out in whatever order an app writes it
   const f = await x.tap(e, { action: 'edit', rev: e.rev, text: MINE, target });
   await x.send(f, { target });
   assert.deepEqual(x.service.texts(), [`${MINE}\n\n${x.channel.block}`]);
+});
+
+test('prepare.files: a file can be left out or moved, and none goes twice', () => {
+  const file = (name: string): JsonObject => ({ name, sha256: 'a'.repeat(64), size: 1 });
+  const [a, b] = [file('a.txt'), file('b.txt')];
+  const of = (...attachments: JsonObject[]): JsonObject => ({
+    ...{ channel: 'mail', account: 'acc_01JZ0000000000000000000000', to: [MIRA], cc: [], bcc: [] },
+    ...{ subject: 'The plan', attachments },
+  });
+  // The same bytes under two names are two files, and the same file is there as often as the draft has it.
+  for (const [now, wanted] of [
+    [of(a, b), of(b, a)],
+    [of(a, b), of(b)],
+    [of(a, a), of(a, a)],
+    [of(a), of()],
+  ] as const)
+    assert.deepEqual(retarget(now, wanted, undefined), wanted);
+  for (const [now, wanted] of [
+    [of(a), of(a, a)],
+    [of(a, b), of(a, a)],
+    [of(a), of(b)],
+  ] as const)
+    assert.throws(() => retarget(now, wanted, undefined), /added by asking/);
 });
 
 test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {

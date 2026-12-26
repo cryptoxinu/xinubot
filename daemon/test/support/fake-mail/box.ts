@@ -24,6 +24,8 @@ export interface Mail {
 }
 export interface MailFile {
   name: string;
+  /** The name as it stands in the lines of the part, where that is another form of it. */
+  line?: string;
   type: string;
   data: Uint8Array;
   /** A picture inside of the text. */
@@ -43,6 +45,8 @@ export class MailBox {
   signature = '';
   /** What the provider writes before the address of this person. */
   name = '';
+  /** From which this person sends, when it is another one than that of the sign-in. */
+  address: string | null = null;
   /** Every change has the next number, as the history of Google does. */
   now = 1000;
   readonly came: { n: number; id: string }[] = [];

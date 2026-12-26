@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readBot } from '../../src/bots/bot-file.ts';
-import { likeness } from '../../src/bots/like-names.ts';
+import { likeness } from '../../src/bots/likeness.ts';
 import { COLOURS, SHAPES, lookOf } from '../../src/bots/look.ts';
 import { starter, starters } from '../../src/bots/starters.ts';
 import type { XinuError } from '../../src/errors.ts';

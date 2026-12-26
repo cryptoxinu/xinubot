@@ -1,4 +1,4 @@
-import type { ErrorCode, JsonObject } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 
 /** Codes after which the same request can succeed without a change. */
 const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
@@ -20,6 +20,25 @@ export class XinuError extends Error {
   }
 }
 
+/**
+ * An error whose words name what stands in a file or came from outside, such as the names of the sheets that there are. It
+ * reaches a model as text of that origin and never a log. `labels`: of what is quoted, where that is known.
+ */
+export class Quoted extends XinuError {
+  readonly labels: Labels | undefined;
+  constructor(e: Pick<XinuError, 'code' | 'message' | 'details'>, labels?: Labels) {
+    super(e.code, e.message, e.details);
+    this.name = 'Quoted';
+    this.labels = labels;
+  }
+}
+
+/** The same error with more that is known of it. One that quotes somebody still does. */
+export function withMore(e: XinuError, more: JsonObject): XinuError {
+  const next = new XinuError(e.code, e.message, { ...e.details, ...more });
+  return e instanceof Quoted ? new Quoted(next, e.labels) : next;
+}
+
 /** For what moves things at home: a request that was held up on its way is refused, and not done minutes later (R-537). */
 export function mustBeInTime(until: number | undefined, now: number): void {
   if (until !== undefined && now > until) throw new XinuError('house_too_late', 'it came too late');
@@ -27,6 +46,7 @@ export function mustBeInTime(until: number | undefined, now: number): void {
 
 /** What may be logged about any thrown value: its code or kind, and a message only when we wrote it. */
 export function errorFields(e: unknown): { error: string; message?: string } {
+  if (e instanceof Quoted) return { error: e.code };
   if (e instanceof XinuError) return { error: e.code, message: e.message };
   if (!(e instanceof Error)) return { error: 'unknown' };
   const code = (e as { code?: unknown }).code;

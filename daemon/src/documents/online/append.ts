@@ -9,9 +9,10 @@ import { tablesOf } from '../tables.ts';
 import type { TableRef } from '../types.ts';
 import { MOST_LINES } from '../verify.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import { changedMeanwhile } from './cells.ts';
+import { changedMeanwhile, checkName } from './cells.ts';
 import { handsOut, sendsOf } from './outward.ts';
-import { type Holds, type Page, holdsOf, lonelySpot, nameOf, pagesOf } from './spots.ts';
+import { type Holds, type Page, fromRow, holdsOf, lonelySpot, nameOf, pagesOf } from './spots.ts';
+import { cellsOf } from './structure.ts';
 import { NotInPlace, isExcel } from './excel.ts';
 import { type OnlinePlan, type Step, type Watched, checkOpen, formatIn, lookFor, seenAs } from './steps.ts';
 
@@ -26,6 +27,7 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
   const old = [...was.values()].find((p) => p.name === first.sheet);
   const page = old === undefined ? undefined : pages.get(old.online.id);
   if (old === undefined || page === undefined) throw changedMeanwhile([`the sheet "${first.sheet}" is gone`]);
+  checkName(old, page);
   const found =
     now === base
       ? first
@@ -128,16 +130,29 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     else same.n += 1;
   }
   const kinds = [...distinct.values()];
+  const formulas = (rows[0] ?? []).flatMap(({ column, holds }) =>
+    holds.startsWith('f:') ? [{ column, reads: fromRow(holds, top) }] : [],
+  );
+  // A table of a workbook takes the whole rows, and they cannot go again without what stands beside them.
+  const isBeside =
+    own !== null &&
+    Array.from({ length: count }, (_, i) => cellsOf(page, [{ row: top + i, count: 1 }])).some((all) =>
+      all.some((c) => c.column < left || c.column > right),
+    );
   const watched: Watched[] = [
     {
       ...{ is: 'rows', name: `${page.name}!${top}:${top + count - 1}`, sheetId: id, top },
       ...{ rows: kinds.map((k) => k.row), wanted: kinds.map((k) => k.n) },
-      had: kinds.map((k) => countRows(page, k.row)),
+      ...{ had: kinds.map((k) => countRows(page, k.row)), formulas },
+      ...(isMoved || own !== null ? {} : { within: { left, right } }),
     },
-    ...longer.map(({ page: at, from, row, column, own, next, back }): Watched => ({
-      ...{ is: 'cell', name: nameOf(at, row, column), before: `f:=${own}`, after: `f:=${next}` },
+    ...longer.map(({ page: at, from, row, column, own: old, next, back }): Watched => ({
+      ...{ is: 'cell', name: nameOf(at, row, column), before: `f:=${old}`, after: `f:=${next}` },
       spot: { ...lonelySpot(at, from, column), row },
-      ...(back === undefined ? { follows: true } : { back: { holds: `f:=${back}`, row: from } }),
+      // Where no row goes again, none of these gets shorter by itself.
+      ...(back === undefined && (isMoved || own !== null)
+        ? { follows: true }
+        : { back: { holds: `f:=${back ?? old}`, row: from } }),
     })),
   ];
   const sends = new Set(sendsOf(pages));
@@ -146,12 +161,17 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
   return {
     ...{ steps, watched, asText, diff: diff.slice(0, MOST_LINES), counts: { cells: diff.length } },
     guard: ['append', id, table.names, rows.map((r) => r.map((c) => [c.column, plainHolds(c.holds)]))],
-    ...{ stale: staleTotals(plan), sends: [...sends], canUndo: true },
-    notes: notesOf(now, page, plan, right),
+    ...{ stale: staleTotals(plan), sends: [...sends], canUndo: !isBeside },
+    notes: [
+      ...notesOf(now, page, plan, right),
+      ...(isBeside
+        ? ['Something stands beside the new rows, so undo could not take them out again and is not offered']
+        : []),
+    ],
   };
 }
 /** The text of a formula has the number of its row, which is another one when somebody has added rows before. */
-const plainHolds = (h: Holds): Holds => (h.startsWith('f:') ? 'f:' : h);
+export const plainHolds = (h: Holds): Holds => (h.startsWith('f:') ? 'f:' : h);
 
 /** So many rows of the sheet hold all of this. */
 export function countRows(page: Page, row: readonly { column: number; holds: Holds }[]): number {

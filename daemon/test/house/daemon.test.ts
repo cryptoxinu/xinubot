@@ -6,7 +6,7 @@ import { ContactSensorDevice } from '@matter/node/devices/contact-sensor';
 import type { HouseActAnswer, HouseCard, JsonObject } from '@xinu/proto';
 import { PLACE } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
-import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
 
 /** Every byte of the data folder and of the log. */
@@ -194,4 +194,22 @@ test('daemon.house_helped: a step waits for the thing itself, and goes when it i
     ['open', 'Step 2 of 2'],
   ]);
   assert.equal(d.server.calls().length, 0, 'no model was asked');
+});
+
+test('daemon.house_old_row: a maker that was read about too long ago is looked up again, and the model is told what was known', async (t) => {
+  const answer = 'Their page says the same today.';
+  const later = Date.parse('2028-02-01') - Date.now();
+  const d = await wholeDaemon(t, [{ events: [{ text: answer }, { stop: 'end' }] }], { clockOff: later });
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'I have a Dreame vacuum'), 'succeeded', d.lines.slice(-8).join(''));
+  const said = d
+    .rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n")
+    .map((m) => String(m['blocks']));
+  assert.match(said[0] ?? '', /What I know of Dreame I read on 2026-12-24\./);
+  assert.match(said.at(-1) ?? '', new RegExp(answer));
+  assert.match(
+    JSON.stringify(d.server.calls().at(-1)),
+    /What this program knows of Dreame was read on 2026-12-24/,
+  );
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE body ->> '$.code' = 'house_step'"), []);
 });

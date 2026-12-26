@@ -47,8 +47,17 @@ export interface CloudQuery {
   who?: string;
 }
 export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
+/** Of two lists the one that lets more people in. One that nobody knows counts as more than the owner alone. */
+export const wider = (a: WhoCanOpen, b: WhoCanOpen): WhoCanOpen =>
+  a === 'shared' || b === 'shared' ? 'shared' : a === 'only_owner' ? b : a;
 /** `space`: that of the bot. An account of another one is not there for it. */
 export type CloudAccount = Pick<Account, 'id' | 'space'>;
+
+/** A request to this service waits for its turn, until then by the clock on the wall. */
+export interface Waits {
+  service: string;
+  until: number;
+}
 
 /** The files of an account in the cloud. They are read, and a sheet is changed where the owner has switched that on. The port `cloudFiles`. */
 export interface CloudFiles {
@@ -62,6 +71,8 @@ export interface CloudFiles {
   meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
   /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** The same of a new file that `upload` puts beside this one: it takes the rights of the folder that it comes into. */
+  accessBeside(a: CloudAccount, file: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen>;
   /** The file that a call names by its id or a link, and the account that can open it. */
   locate(
     space: string,
@@ -70,17 +81,19 @@ export interface CloudFiles {
   ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
   /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
   read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
+  /** Does this work, and says of each request in it that waits for its turn until when, and with null that it goes on. */
+  telling<T>(tells: (w: Waits | null) => void, work: () => Promise<T>): Promise<T>;
   /** Whether the owner has allowed this account to change files, beside reading them. */
   mayWrite(a: CloudAccount): boolean;
   /**
    * Changes a sheet where it is, in one batch that is sent once. `mayGo` is asked right before it goes out. Throws
    * `outcome_unknown` when the answer was lost or a part of a workbook was not taken; after any other error nothing was
-   * changed. `book`: for a workbook of Excel.
+   * changed. `Later` and `Stale` ask for a new plan. `book`: what the steps were planned on, read again before they go.
    */
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void>;
   /** Whether this file is one that is changed where it is: a sheet of Google, or a workbook in an account with a proof. */
   isInPlace(a: CloudAccount, file: CloudFile): boolean;
@@ -129,6 +142,8 @@ export interface Content {
 export interface Drive {
   /** The id of its descriptor. */
   id: string;
+  /** Who runs it, as the owner knows them. */
+  by: string;
   suite: string;
   /** A piece of the sentence "Xinu Bot reads …". */
   reads: string;
@@ -147,7 +162,7 @@ export interface Drive {
   change(
     line: Line,
     file: CloudFile,
-    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void },
+    o: { steps: readonly Step[]; book: InBook; mayGo: () => void },
   ): Promise<void>;
   beside(line: Line, file: CloudFile, name: string): Promise<CloudFile | null>;
   /** `into`: a file whose folder it goes to, or the folder of this app. */

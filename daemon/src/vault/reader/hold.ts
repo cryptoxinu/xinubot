@@ -1,6 +1,6 @@
 import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
 import { LINK, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
-import { goesOn } from '../doubt.ts';
+import { givenBehind, goesOn } from '../doubt.ts';
 import { isClockOrSize } from '../locks.ts';
 import { givesNext } from '../next-sentence.ts';
 import { isOtherFigure, isPlainThing } from '../ordinary.ts';
@@ -130,9 +130,6 @@ function behindName(
       if (how !== 'ask' && isWhereToSignIn(text.slice(list[from]!.start, list[i]!.end), list[next]!)) {
         namesSite = true;
         next++;
-        while (next < to && BY_IT.test(bare(list[next]!.text))) next++;
-        const isPolite = next === to && PLEASE.test(bare(list[to]!.text));
-        if (next <= to && !isPolite && goesOn(list, next) !== 'job') starts.push(next);
       } else starts.push(next);
       begin = Math.min(next, to);
       i = next - 1;
@@ -149,13 +146,28 @@ function behindName(
 
 /**
  * "Sign in to https://shop.example.com": the site itself, and no value. Without it no bot knows where to sign in. An
- * address with a path, a question or a name in it may hold one, and whatever comes behind it can be one as well.
+ * address with a path, a question or a name in it may hold one, and so can what comes behind it (`givenBehind`).
  */
 const isWhereToSignIn = (before: string, t: Token): boolean =>
   /(?<!\p{L})(?:sign|log) ?in to$/iu.test(before) &&
   /^(?:https?:\/\/)?(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}(?::\d+)?\/?[.,;!?]?$/i.test(t.text);
-const PLEASE = /^(?:please|pls|thanks)$/;
-const BY_IT = /^(?:with|using|as)$/;
+/**
+ * What stands behind such a site and may be the login for it, also in a question: "can you sign in to … with …?" Nobody
+ * can say which of these words is the value, so all of them wait, however ordinary they are.
+ */
+function behindSite(
+  text: string,
+  list: readonly Token[],
+  { from, to }: { from: number; to: number },
+): Token[] {
+  for (let i = from + 1; i <= to; i++) {
+    if (!isWhereToSignIn(text.slice(list[from]!.start, list[i - 1]!.end), list[i]!)) continue;
+    const at = givenBehind(list, i + 1, to);
+    if (at === null) continue;
+    return list.slice(at, to + 1).flatMap((t, n) => (isAddress(t.text) ? [] : [span(list, at + n, at + n)]));
+  }
+  return [];
+}
 
 const GOES_ON = [BREAKS, REST, LINK, STILL, JUST];
 
@@ -207,6 +219,7 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
   for (const { from, to } of sentences(blank, list)) {
     const sentence = blank.slice(list[from]!.start, list[to]!.end);
     const names = isNamed(sentence);
+    if (how !== 'ask') out.push(...behindSite(blank, list, { from, to }).filter(isFree));
     if (how === 'unread' && !names) continue;
     const before = out.length;
     for (let i = from; i <= to; i++) {
