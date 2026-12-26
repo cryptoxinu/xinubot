@@ -65,6 +65,24 @@ test('fetch.cache: what was kept goes when a newer answer may not be kept', asyn
 });
 
 const THIN = '<!doctype html><title>Shop</title><div id="root"></div><script src="/app.js"></script>';
+const PERSON = '<!doctype html><title>Just a moment...</title><script src="/app.js"></script>';
+test('fetch.cache: a page that is there again is not missing, also when it cannot be read', async (t) => {
+  const x = await webLab(t);
+  const w = await task(x);
+  const looks = async (path: string, second: Answer): Promise<unknown[]> => {
+    x.web.set(path, (n) => (n === 1 ? { status: 404 } : n === 2 ? second : { body: page('Back', LONG) }));
+    await open(x, w, at(path));
+    await x.p.clock.advance(1000);
+    const then = (await open(x, w, at(path), { maxAgeSeconds: 0 })).pages[0];
+    const now = (await open(x, w, at(path))).pages[0];
+    return [then?.['reason'], now?.['title'], x.web.hits(path)];
+  };
+  assert.deepEqual(await looks('/shop', { body: THIN }), ['needs_script', 'Back', 3]);
+  assert.deepEqual(await looks('/empty', { body: '' }), ['refused', 'Back', 3]);
+  // This says nothing of the page, so what was known of it holds.
+  assert.deepEqual(await looks('/guarded', { body: PERSON }), ['challenge', undefined, 2]);
+});
+
 test('fetch.reader: a request that was stopped does not count as the one that finds out whether its rest is over', async (t) => {
   const x = await webLab(t);
   x.list('jina', { kind: 'reader' });

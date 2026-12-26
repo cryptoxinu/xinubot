@@ -27,6 +27,8 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Every bot needs your OK each time to use mail, send in Work',
     ],
     ['thing_setting', 'ada/*/shell.*', 'block', 'Ada may never run commands on your Mac'],
+    ['thing_setting', 'ada/work/sheet', 'block', 'Ada may never read and change tables in Work'],
+    ['thing_setting', 'ada/*/doc.pdf', 'always_ask', 'Ada needs your OK each time to make PDFs'],
     [
       ...(['thing_setting', 'poppy/personal/calendar.create', 'allow'] as const),
       'Poppy may create events in your personal calendar without asking',

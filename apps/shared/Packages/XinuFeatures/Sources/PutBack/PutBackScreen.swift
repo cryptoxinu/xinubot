@@ -67,8 +67,7 @@ struct PutBackScreen: View {
     }
     .safeAreaInset(edge: .bottom) { if !textSize.isAccessibilitySize { foot } }
     .background(Tint.canvas)
-    // Also when the bots are paused or go on, here or from elsewhere.
-    .task(id: stage.host.link) { await model.read() }
+    .task { await model.follow() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("put_back")
   }
 
