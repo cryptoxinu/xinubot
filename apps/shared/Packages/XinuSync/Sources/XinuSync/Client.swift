@@ -22,6 +22,14 @@ public struct LockRules: Sendable {
   public static let mac = LockRules(idle: .seconds(5 * 60), onSleep: true, trustsDevice: true)
 }
 
+/// How this device hears what a bot wants of its owner while nobody looks at the app.
+public enum NoticeWay: Sendable {
+  /// Through Apple, also when the app was ended.
+  case push
+  /// Over a line that the app keeps open for as long as it runs. A Mac has no address at Apple.
+  case line
+}
+
 /// The app without its screens: paired or not, locked or open, and what happens at each change. Both apps use it.
 @MainActor @Observable
 public final class Client {
@@ -55,6 +63,12 @@ public final class Client {
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let offers: OfferWays
   @ObservationIgnored private let locks: LockRules
+  @ObservationIgnored private let noticeWay: NoticeWay
+  @ObservationIgnored private var listening: NoticeLine?
+  /// Ends when nothing more comes to the screen from the lines before this one.
+  @ObservationIgnored private var silencing: Task<Void, Never>?
+  /// The device is awake and the app does not end, so there is somebody to tell.
+  @ObservationIgnored private var mayListen = true
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
@@ -85,7 +99,8 @@ public final class Client {
   public init(
     platform: Platform, identities: any IdentityStore,
     transport: @escaping Ways, offers: OfferWays = .none,
-    locks: LockRules = .phone, clock: any Clock<Duration> = ContinuousClock(),
+    locks: LockRules = .phone, notices: NoticeWay = .push,
+    clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
@@ -93,6 +108,7 @@ public final class Client {
     self.transport = transport
     self.offers = offers
     self.locks = locks
+    noticeWay = notices
     self.clock = clock
     self.now = now
   }
@@ -110,11 +126,13 @@ public final class Client {
           try? identities.save(.paired(identity))
         }
         phase = .locked
+        listen()
         await unlock()
       case .moving(_, let identity, _):
         // What the device keeps is moved when it is opened, and until then the record says so.
         try? platform.keys.destroy(allBut: identity.allKeys)
         phase = .locked
+        listen()
         await unlock()
       case .wiping(_, let revoked): await remove(revoked)
       // A first pairing that was cut off may have left keys. Nothing else may be here without a pairing either.
@@ -172,6 +190,7 @@ public final class Client {
       return
     }
     show(workspace)
+    listen()
     await workspace.open()
   }
 
@@ -286,8 +305,61 @@ public final class Client {
 
   /// Also returns whether the daemon ended this pairing meanwhile.
   private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
+    var isSent = false
+    let wasRevoked = try await quietly { workspace in
+      let id = try await workspace.outbox.enqueue(mutation)
+      await workspace.open(isInFront: false)
+      isSent = await workspace.sent(id, within: Self.sendLimit)
+    }
+    return (wasRevoked, isSent)
+  }
+
+  /// The system woke the app for a moment and nobody looks at it: after a push, for its refresh, or when an answer on a
+  /// notice has gone out. The work is done when the Mac is there soon. Returns false for the app in front, which keeps
+  /// itself up to date.
+  @discardableResult
+  public func wake(
+    within limit: Duration = .seconds(8), _ work: @escaping @MainActor (Workspace) async -> Void
+  ) async -> Bool {
+    if let workspace = present { return await wake(workspace, within: limit, work) }
+    var (wasRevoked, isDone) = (false, true)
+    // A phone that is locked cannot read what is kept here, and does it at the next wake.
+    try? await alone {
+      if let workspace = self.present {
+        isDone = await self.wake(workspace, within: limit, work)
+        return
+      }
+      wasRevoked = try await self.quietly { workspace in
+        await workspace.open(isInFront: false)
+        // The owner opens the app meanwhile, and waits for this to end.
+        if await workspace.isLive(within: limit, while: { !self.asking }) { await work(workspace) }
+      }
+    }
+    if wasRevoked { await wipe(revoked: true) }
+    return isDone
+  }
+
+  private func wake(
+    _ workspace: Workspace, within limit: Duration, _ work: @MainActor (Workspace) async -> Void
+  ) async -> Bool {
+    // One that goes on behind the lock is not in front of anybody either.
+    let isUnseen = { self.isAway || self.resting === workspace }
+    guard isUnseen() else { return false }
+    carrying += 1
+    await workspace.resumeForAMoment()
+    if await workspace.isLive(within: limit, while: isUnseen) { await work(workspace) }
+    carrying -= 1
+    if isAway, carrying == 0 { await workspace.pauseSync() }
+    return true
+  }
+
+  /// Over a store that is open for this alone and closed again. Returns whether the daemon ended this pairing meanwhile.
+  private func quietly(_ work: @MainActor (Workspace) async throws -> Void) async throws -> Bool {
     guard let record = try identities.load(), let identity = record.identity, identity.isBound
     else { throw KeyVaultError.noKeys }
+    // Never two ways to the host at once.
+    stopListening()
+    defer { listen() }
     let transport = way(of: identity)
     let store = try store(of: identity, record)
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
@@ -299,18 +371,13 @@ public final class Client {
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
       onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
-    var isSent = false
-    do {
-      let id = try await workspace.outbox.enqueue(mutation)
-      await workspace.open(isInFront: false)
-      isSent = await workspace.sent(id, within: Self.sendLimit)
-    } catch {
+    do { try await work(workspace) } catch {
       await workspace.close()
       throw error
     }
     await workspace.close()
     platform.mirror.lock()
-    return (revoked.withLock { $0 }, isSent)
+    return revoked.withLock { $0 }
   }
 
   /// A push that shows nothing: it takes notices away that were answered on another device.
@@ -347,7 +414,45 @@ public final class Client {
       }
       await workspace.close()
       self.platform.mirror.lock()
+      if case .locked = self.phase { self.listen() }
     }
+  }
+
+  // MARK: The line of the notices
+
+  /// On a Mac, open or closed, for as long as it is paired. An app that is open has a way to the host already, and the
+  /// host knows this device by one key, so the line takes that one.
+  private func listen() {
+    stopListening()
+    let workspace = present
+    guard noticeWay == .line, mayListen, let identity = try? identities.identity(),
+      identity.isBound, let signer = try? platform.keys.signers(identity.keys).device
+    else { return }
+    let line = NoticeLine(
+      daemon: Daemon(
+        transport: workspace?.way ?? way(of: identity), signer: signer,
+        deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now
+      ),
+      isItsOwn: workspace == nil, notifier: platform.notifier, clock: clock,
+      showsWords: { [identities] in (try? identities.identity())??.previews == true },
+      isAttended: { [weak self] in await self?.isAttended ?? false },
+      onRevoked: { [weak self] in await self?.revoked(identity.keys) })
+    listening = line
+    Task { await line.start() }
+  }
+
+  private func stopListening() {
+    guard let line = listening else { return }
+    listening = nil
+    silencing = Task { [silencing] in
+      await line.stop()
+      await silencing?.value
+    }
+  }
+
+  /// The owner sits before the open app and sees there what a notice would say.
+  private var isAttended: Bool {
+    if case .open(let workspace) = phase { isSeen && workspace.isAttended } else { false }
   }
 
   /// The time begins anew at each touch, and stands still while the owner looks at something that goes on by itself.
@@ -392,11 +497,13 @@ public final class Client {
       isAway = true
       leftAt = leftAt ?? now()
       hasAsked = false
+      mayListen = false
       if locks.onSleep {
         await closeWorkspace()
       } else if case .open(let workspace) = phase, carrying == 0 {
         await workspace.pauseSync()
       }
+      stopListening()
     case .behind:
       if case .open(let workspace) = phase { await workspace.left() }
     case .active:
@@ -422,6 +529,10 @@ public final class Client {
   private func comeBack(asks: Bool) async {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
+    if !mayListen {
+      mayListen = true
+      listen()
+    }
     pairing?.woke()
     switch phase {
     case .open(let workspace):
@@ -704,9 +815,11 @@ public final class Client {
     phase = .removing
     do { try identities.save(.wiping(name, revoked: revoked)) } catch {
       phase = .notRemoved
+      stopListening()
       await before?.close()
       return
     }
+    stopListening()
     if let workspace = before {
       // The engine is the caller when the daemon ended the pairing, so it is not waited for then.
       if !revoked { await workspace.pauseSync() }
@@ -736,6 +849,8 @@ public final class Client {
 
   /// The app on the Mac ends, and with it all that it shows outside its window.
   public func quit() async {
+    mayListen = false
+    stopListening()
     await removeNotices()
     await closeWorkspace()
     let before = resting
@@ -747,7 +862,8 @@ public final class Client {
   /// go as soon as it answers, and nobody waits for it.
   private func removeNotices() async {
     let (done, finish) = AsyncStream<Void>.makeStream()
-    Task { [notifier = platform.notifier] in
+    Task { [notifier = platform.notifier, silencing] in
+      await silencing?.value
       await notifier.unregister()
       await notifier.withdraw(notifier.delivered() + notifier.pending())
       await notifier.setBadge(0)

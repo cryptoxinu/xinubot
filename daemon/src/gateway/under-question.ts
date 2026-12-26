@@ -110,6 +110,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
+  'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
   // Connections: whose account it is, only the owner can say.
@@ -150,6 +151,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.
   'POST /reminders/held': 'own',
+  // When every later "in the morning" of the owner is.
+  'POST /reminders/dayparts': 'refused',
+  // What makes no sound any more, the owner would not hear of.
+  'POST /attention/less': 'refused',
   // Which build runs, and with which data. What a way back has put aside is there once.
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',

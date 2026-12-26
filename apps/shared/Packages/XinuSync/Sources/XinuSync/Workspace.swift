@@ -52,6 +52,10 @@ public final class Workspace {
   public var canApprove: Bool { approving == .yes }
   /// The owner signed that a Mac with Xinu Host on it may approve, as far as this app has heard it.
   private(set) var hostMayApprove = false
+  /// While the owner is still asked about this device: where they answer.
+  @ObservationIgnored private var sayFirst: String?
+  /// New devices of which the daemon takes no "It was me" from this one, and why. A "no" it always takes.
+  public private(set) var notByMe: [DeviceId: String] = [:]
   @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
   @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
@@ -92,6 +96,10 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   /// The last notice that the owner asked for here, by card.
   public internal(set) var notified: [CardId: CardNotice] = [:]
+  /// The owner touched the app in the last minute, and it is in front.
+  @ObservationIgnored private(set) var isAttended = false
+  /// The way to the host. Whoever else needs one uses this, as the host knows this device by one key.
+  @ObservationIgnored let way: any Transport
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -116,6 +124,7 @@ public final class Workspace {
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    way = transport
     self.earlier = earlier
     self.now = now
     vault = platform.keys
@@ -256,6 +265,16 @@ public final class Workspace {
     return await waiting.value
   }
 
+  /// Whether there is a verified link before the limit, and while it is still wanted.
+  func isLive(within limit: Duration, while isWanted: () -> Bool) async -> Bool {
+    let end = ContinuousClock.now + limit
+    while !link.isLive {
+      guard ContinuousClock.now < end, isWanted(), !Task.isCancelled else { return false }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    return isWanted()
+  }
+
   /// This pairing, for the one that may take its place after a restore.
   var former: FormerMac {
     FormerMac(
@@ -306,8 +325,23 @@ public final class Workspace {
   // MARK: The right to approve
 
   private func lookAtApproving() {
-    let new = Approving(vault, keys, isBarred: hasHost() && !hostMayApprove)
+    let new = Approving(
+      vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
     if new != approving { approving = new }
+  }
+
+  func heard(of devices: DeviceList) {
+    sayFirst = devices.sayFirst
+    let others = Dictionary(
+      (devices.notByYou ?? []).map { ($0.deviceId, $0.why) }, uniquingKeysWith: { $1 })
+    if others != notByMe { notByMe = others }
+    lookAtApproving()
+  }
+
+  /// Why the daemon would take no OK of this device to this card.
+  public func whyNoOK(_ card: CardRecord) -> String? {
+    guard case .notice(let notice) = card.body, let device = notice.device else { return nil }
+    return notByMe[device.id]
   }
 
   /// Xinu Host may have come to this Mac since the app looked last. Then its approval key ends, here and at the daemon,
@@ -361,11 +395,12 @@ public final class Workspace {
   /// Something is on its way to the daemon at this moment, as a large file.
   var isSending: Bool { hasOneOnItsWay && link.isLive }
 
-  /// The daemon does not have all that the owner wrote and tapped here.
+  /// The daemon does not have all that the owner wrote and tapped here, or has begun to write on a card.
   var hasUnsent: Bool {
     get async {
       let waiting = (try? await store.outbox())?.contains { $0.state != .accepted } ?? false
       if waiting { return true }
+      if (try? await store.hasHalfWritten()) == true { return true }
       return (try? await store.threadsWithUnsentText())?.isEmpty == false
     }
   }
@@ -377,9 +412,12 @@ public final class Workspace {
     // The lid is open again.
     if approving == .resting { lookAtApproving() }
     idling?.cancel()
-    idling = Task { [engine, clock] in
+    isAttended = true
+    idling = Task { [weak self, engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
-      if !Task.isCancelled { await engine.set(presence: .idle) }
+      guard !Task.isCancelled else { return }
+      self?.isAttended = false
+      await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
   }
@@ -387,11 +425,17 @@ public final class Workspace {
   /// The app is no longer in front.
   func left() async {
     idling?.cancel()
+    isAttended = false
     await engine.set(presence: .idle)
   }
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
+  public var fillsInMessages: Bool { links.fillsInMessages }
+  /// Shows Messages with a text that the owner sends there themself.
+  public func compose(_ request: ComposeRequest) async -> ComposeResult {
+    await links.compose(request)
+  }
 
   // MARK: After a restore
 

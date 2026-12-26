@@ -145,10 +145,12 @@ test('prepare.slow: a service that does not answer ends the wait, and the words 
   const x = await outboundStart(t);
   const d = await x.text();
   x.channel.during = (what) => (what === 'canSend' ? new Promise(() => undefined) : undefined);
-  const asked = codeOf(x.prepare(d, { text: MINE }));
+  const said: (string | null)[] = [];
+  void codeOf(x.prepare(d, { text: MINE })).then((code) => said.push(code));
   await rest();
   await x.wait(10_000);
-  assert.equal(await asked, 'timeout');
+  await rest();
+  assert.deepEqual(said, ['timeout'], 'the owner is not left waiting');
   assert.deepEqual([x.card(d).body.text, actions(x)], [MINE, 0]);
 });
 

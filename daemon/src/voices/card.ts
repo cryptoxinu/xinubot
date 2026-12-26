@@ -30,6 +30,12 @@ export function sendingOf(r: Reader, d: Draft): Sending {
   };
 }
 
+/** A text looks the same on every service, and only the one of Messages can be opened there (R-108). */
+export function byHandOf(accountKind: string, channel: string): Pick<DraftContext, 'byHand'> {
+  if (accountKind === 'apple_messages') return { byHand: 'messages' };
+  return channel === 'text' ? { byHand: 'copy' } : {};
+}
+
 /** What the owner sees of a draft. The words of a voice's rules stay here; only what was found in this text goes along. */
 export function cardBody(d: Draft, text: string, choices: string[], sending: Sending): DraftCard {
   const { context: c, lint } = d;
@@ -46,6 +52,7 @@ export function cardBody(d: Draft, text: string, choices: string[], sending: Sen
     ...(d.actionId === null ? {} : { actionId: d.actionId }),
     recipients: c.recipients.map(({ handle, name }) => ({ handle, ...(name === undefined ? {} : { name }) })),
     ...(c.accountName === undefined ? {} : { accountName: c.accountName }),
+    ...(c.byHand === undefined ? {} : { byHand: c.byHand }),
     ...{
       withSignature: d.withSignature,
       language: d.language,

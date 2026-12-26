@@ -139,6 +139,11 @@
       "type": "string",
       "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft", "answers_elsewhere"]
     },
+    "ByHand": {
+      "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
+      "type": "string",
+      "enum": ["messages", "copy"]
+    },
     "DraftNote": {
       "description": "One line for the owner about a flag, with the time, the bot or the figure it is about.",
       "type": "object",
@@ -222,6 +227,7 @@
           "description": "The account it goes out from, as the owner calls it.",
           "type": "string"
         },
+        "byHand": { "$ref": "#/$defs/ByHand" },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
@@ -463,6 +469,10 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
+        "known": {
+          "description": "What the fact says that contradicts names, for the owner to read.",
+          "type": "string"
+        },
         "oneLine": { "type": "string" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 },
