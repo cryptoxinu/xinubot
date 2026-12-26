@@ -37,6 +37,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.view_page': VIEWS,
   'talk.view_change': VIEWS,
   'talk.view_help': VIEWS,
+  'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'tools.wishes': 'Look up what you asked for that it cannot do yet',

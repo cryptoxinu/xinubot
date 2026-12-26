@@ -32,9 +32,9 @@ export const longWork: Part = {
     cardOf(w, thread);
     return { thread };
   },
-  async tries(w, found) {
+  async tries(w, { thread }) {
     const { d } = w;
-    const { id, run } = cardOf(w, String(found['thread']));
+    const { id, run } = cardOf(w, thread as string);
     await d.phone.change('POST', `/cards/${id}/answer`, { answer: { action: 'go_on' } });
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
     assert.match(w.shown(), /The costs are not read\./, 'the next leg does not know how far the work came');

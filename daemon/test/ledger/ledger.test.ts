@@ -224,6 +224,29 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
   }
 });
 
+test('ledger.union: a broken file of which nothing is left takes the next line, and no number comes twice', async (t) => {
+  const x = await ledgerLab(t);
+  await x.p.crash((db) => {
+    db.exec(
+      "INSERT INTO meta (key, value, created_at) VALUES ('ledger_n', '3', 0) ON CONFLICT (key) DO UPDATE SET value = '3'",
+    );
+    writeFileSync(x.path, '{"n":1,"prev":"of nothing"}\n', { mode: 0o600 });
+  });
+  assert.equal(readFileSync(x.path, 'utf8'), '', 'no line of it can be read');
+  // Another start before the first new line.
+  await x.p.crash();
+  const phone = x.p.device('phone');
+  x.p.port('devices').revoke(phone.deviceId, 'owner');
+  assert.equal(x.ledger.head(), 4, 'a set of the backup knows the first three');
+  const [line] = x.ledger.since(0, 9, 9);
+  assert.ok(line !== undefined);
+  const { kind, id, refs, proof } = line;
+  assert.deepEqual([kind, id], ['device', phone.deviceId]);
+  assert.ok(proofHolds({ v: 1, kind, id, refs }, proof, [x.p.port('identity').publicKey()]));
+  await x.p.crash();
+  assert.deepEqual([x.ledger.state(), x.ledger.head()], ['ok', 4]);
+});
+
 test('ledger.union: the copy at the destination and the file each give what the other lacks', async (t) => {
   const x = await ledgerLab(t);
   const [m1, m2] = [x.message('one'), x.message('two')];

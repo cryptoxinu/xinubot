@@ -251,7 +251,7 @@ export class LateWords {
   /** Writes down that a value went out of what is kept, for the apps, the ledger and the audit. */
   #tell(
     t: Tx,
-    { seqs, threads, from, tombstone, left }: Withdrawn,
+    { seqs, reworded, threads, from, tombstone, left }: Withdrawn,
     s: { source: Source; by: By; values: readonly Swap[]; sealed: readonly SealedItem[] },
   ): void {
     const { clock } = this.#h();
@@ -267,9 +267,10 @@ export class LateWords {
     ).run([
       ...[tombstone, JSON.stringify({ source: sourceId(s.source), items }), REASONS[s.by], clock.now()],
     ]);
-    // It names no id: an app drops the whole of what a purge names, and here a few words of it went.
+    // An app drops the whole of what `refs` names, and here a few words of it went.
     const line = this.#h().optional('ledgerPort')?.purged(t, tombstone, []) ?? { n: 0 };
-    t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, refs: [], seqs } });
+    const what = { refs: [], seqs, ...(reworded.length === 0 ? {} : { reworded }) };
+    t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, ...what } });
     this.#h()
       .port('audit')
       .append(t, {

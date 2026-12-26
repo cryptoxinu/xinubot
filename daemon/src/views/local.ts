@@ -198,9 +198,11 @@ export function tapped(view: View, state: State, op: LocalOp, seed = 0): State {
   }
 }
 
-/** A value inside what the control can hold. */
+/** A value as the control holds it: a number inside its ends, and of a choice the list of what is chosen. */
 export function held(view: View, id: string, value: Json): Json {
   const block = view.blocks.find((b) => b.id === id);
+  if (block?.type === 'choice' && block.kind !== 'quiz' && !Array.isArray(value))
+    return isEmpty(value) ? [] : [value];
   if (block?.type !== 'slider' && block?.type !== 'stepper') return value;
   const n = amountOf(value)?.n ?? block.value;
   const [min, max] = [block.min ?? -Infinity, block.max ?? Infinity];

@@ -69,7 +69,7 @@ enum OwnerWords {
           ? [
             ("What goes", "Everything that was read through it, and what your bots made of that"),
             ("Stays", "What you wrote yourself"), ("Undo", "Not possible"),
-          ] : [("Items", purge.refs.joined(separator: "\n"))]
+          ] : [("What goes", things(purge.refs.count))]
       case .resume: []
       case .houseRemove: []
       case .houseNoHeat(let thing):
@@ -159,6 +159,13 @@ enum OwnerWords {
 
   static func money(_ micro: Int) -> String {
     (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
+  }
+
+  /// Their ids say nothing to anybody. What they are stood on the list that this sheet came from.
+  static func things(_ count: Int) -> String {
+    count == 1
+      ? "The one thing on the list before this"
+      : "The \(count) things you picked on the list before this"
   }
 
   /// A change that waits, one sentence for each thing in it. What gets signed is the exact text.

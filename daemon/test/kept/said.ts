@@ -37,6 +37,7 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
     'GET /state': ['/state?after=0'],
     'GET /threads/{id}/events': of('SELECT id FROM threads', (id) => `/threads/${id}/events`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
+    'GET /devices/{id}/work': of('SELECT id FROM devices', (id) => `/devices/${id}/work`),
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /tasks/{bot}': ['/tasks/primary'],

@@ -101,6 +101,15 @@
       "lane": "L90a"
     },
     {
+      "rowId": "talk.draft",
+      "kind": "operation",
+      "tool": "draft_message",
+      "operation": "draft",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L13a"
+    },
+    {
       "rowId": "tools.search",
       "kind": "operation",
       "tool": "tool_search",

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -17,7 +18,10 @@ function dataFolder(given: string | undefined): string {
     if (given !== undefined && !isAbsolute(given))
       throw new XinuError('invalid_argument', 'the data folder needs its whole path');
     if (given !== undefined) return given;
-    return join(userInfo().homedir, 'Library', 'Application Support', 'XinuBot');
+    const { homedir, username } = userInfo();
+    // Where the data has a volume of its own, it opens here. While it is closed the folder is root's and is refused.
+    const own = join('/Library/Application Support/XinuHome', username, 'data');
+    return existsSync(own) ? own : join(homedir, 'Library', 'Application Support', 'XinuBot');
   }
   if (given === undefined)
     throw new XinuError('invalid_argument', 'a development build needs --data <folder>');

@@ -51,6 +51,10 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      // The Mac came back from a backup, and nobody has read what that changed.
+      case "back":
+        await quiet()
+        await daemon.cameBack(Samples(now: now).restored())
       case "names": await names()
       case "long": await long()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))

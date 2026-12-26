@@ -113,8 +113,10 @@ public struct HealthResult: Codable, Sendable, Equatable {
   public var dates: [DateRow]
   public var loadPerCore: JSONValue
   public var freeDiskBytes: Int
+  public var freeOutsideBytes: Int?
+  public var memory: HostMemory?
 
-  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int) {
+  public init(schemaVersion: Int, appVersion: String, macosBuild: String, bootTime: Millis, epoch: Int, namespaces: [HelperNamespace], posture: [PostureCheck], dates: [DateRow], loadPerCore: JSONValue, freeDiskBytes: Int, freeOutsideBytes: Int? = nil, memory: HostMemory? = nil) {
     self.schemaVersion = schemaVersion
     self.appVersion = appVersion
     self.macosBuild = macosBuild
@@ -125,6 +127,21 @@ public struct HealthResult: Codable, Sendable, Equatable {
     self.dates = dates
     self.loadPerCore = loadPerCore
     self.freeDiskBytes = freeDiskBytes
+    self.freeOutsideBytes = freeOutsideBytes
+    self.memory = memory
+  }
+}
+
+/// freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.
+public struct HostMemory: Codable, Sendable, Equatable {
+  public var freeBytes: Int
+  public var pressure: Int
+  public var swappedOutBytes: Int
+
+  public init(freeBytes: Int, pressure: Int, swappedOutBytes: Int) {
+    self.freeBytes = freeBytes
+    self.pressure = pressure
+    self.swappedOutBytes = swappedOutBytes
   }
 }
 
@@ -1976,6 +1993,27 @@ public struct LinkPlace: Codable, Sendable, Equatable {
   }
 }
 
+public struct AlarmDevice: Codable, Sendable, Equatable {
+  public var token: String
+  public var environment: String
+  public var topic: String
+
+  public init(token: String, environment: String, topic: String) {
+    self.token = token
+    self.environment = environment
+    self.topic = topic
+  }
+}
+
+/// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
+public struct AlarmDevicesParams: Codable, Sendable, Equatable {
+  public var devices: [AlarmDevice]
+
+  public init(devices: [AlarmDevice]) {
+    self.devices = devices
+  }
+}
+
 /// The whole list of who may call over the link. `code` is the key of the open pairing code.
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
@@ -2530,14 +2568,16 @@ public struct DaemonStatus: Codable, Sendable, Equatable {
   public var paused: Bool
   public var epoch: Int
   public var counts: JSONObject
+  public var atWork: Int?
   public var components: [HealthComponent]?
 
-  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, components: [HealthComponent]? = nil) {
+  public init(serving: Bool, port: Int, paused: Bool, epoch: Int, counts: JSONObject, atWork: Int? = nil, components: [HealthComponent]? = nil) {
     self.serving = serving
     self.port = port
     self.paused = paused
     self.epoch = epoch
     self.counts = counts
+    self.atWork = atWork
     self.components = components
   }
 }
@@ -2547,6 +2587,15 @@ public struct DeviceParams: Codable, Sendable, Equatable {
 
   public init(deviceId: DeviceId) {
     self.deviceId = deviceId
+  }
+}
+
+/// epoch: that of the report that the owner has read at this Mac.
+public struct RestoreSeenParams: Codable, Sendable, Equatable {
+  public var epoch: Int
+
+  public init(epoch: Int) {
+    self.epoch = epoch
   }
 }
 
@@ -2688,6 +2737,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
@@ -2711,5 +2761,6 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
   case daemonRestoreStatus = "daemon.restore_status"
+  case daemonRestoreSeen = "daemon.restore_seen"
   case daemonShutdown = "daemon.shutdown"
 }

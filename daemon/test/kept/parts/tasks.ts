@@ -38,6 +38,10 @@ export const tasks: Part = {
       [['Trip search', 'owner']],
     );
     await w.ask(await w.thread(), 'Trip search to Lisbon.');
-    assert.match(w.shown(), /The owner asks for "Trip search"[^]*place: Lisbon/, 'the task does not run');
+    assert.match(
+      w.shown(),
+      /A task that the owner taught you: "Trip search"[^]*place: Lisbon/,
+      'the task does not run',
+    );
   },
 };

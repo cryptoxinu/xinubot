@@ -73,6 +73,8 @@ export interface Tool {
   name: string;
   description: string;
   load: 'always' | 'deferred';
+  /** False: in this build it can do nothing yet, so no bot is told of it. Settled once every module is wired. */
+  isOffered?(): boolean;
   /** At most 100 characters, written here: the only text of an outside tool in the prefix (R-115). */
   localSummary?: string;
   /** The vendor's own form of this tool, for the providers that have one. */

@@ -330,6 +330,7 @@
         "voice_not_qualified",
         "paused",
         "disk_low",
+        "host_busy",
         "sandbox_unavailable",
         "unsupported",
         "invalid_file",

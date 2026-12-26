@@ -64,10 +64,26 @@ test('update.signed_only: only the build that the owner has signed for is put in
   assert.deepEqual(mac.rows("SELECT value FROM meta WHERE key = 'paused'"), ['0']);
   assert.match(mac.notice('update_forged'), /was refused/);
 
-  // And the true one goes through with the next signature.
+  // What a restore changed is read first, or a way back of this update would hide it.
+  const restored = {
+    ...{ kind: 'restore', set: 'a-set', startedAt: 1, at: 1, epoch: 7, setAt: 1, auditN: 0 },
+    ...{ lost: [], lostBefore: [] },
+  };
+  mac.change(
+    "INSERT INTO meta (key, value, created_at) VALUES ('restored_from', ?, 1)",
+    JSON.stringify([restored]),
+  );
   shelf.lay(entry, image);
   mac.refuses = {};
   await mac.up();
+  // After a restore a phone is served nothing else before it has sent what it knows.
+  await mac.phone.call('POST', '/sync/ledger', { entries: [] });
+  const calls = mac.calls.length;
+  await assert.rejects(mac.sign(entry), /restore_unread/);
+  assert.equal(mac.calls.length, calls);
+  await mac.phone.change('POST', '/restore/seen', { restore: 7 });
+
+  // And the true one goes through with the next signature.
   await mac.sign(entry);
   await mac.hostGoesOn();
   await mac.rests('good');

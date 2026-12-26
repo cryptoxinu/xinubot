@@ -51,6 +51,8 @@ test('R-542: with a database that nobody can read it still answers the owner, sa
   const s = await mac.status();
   assert.deepEqual([s.state?.state, s.state?.reason, s.current.version], ['rescue', 'falls', '1.0.0']);
   assert.equal(await row(mac), 'rescue');
+  // It knows no phone, and Xinu Host has to wake them now.
+  assert.equal(mac.daemon.helper.alarms, null);
   // Nothing else is done, and each says where to look.
   for (const [method, path] of [
     ...([

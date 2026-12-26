@@ -35,6 +35,7 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
   'task',
+  ...['reworded'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);
@@ -48,16 +49,27 @@ export interface Visitor {
   key(s: string): string;
   /** After the fields of an object are done; `before` is what it was. */
   object?(after: JsonObject, before: JsonObject): JsonObject;
+  /** Also a number in a field of the record itself, and not only one in what a program was given. */
+  numbers?: boolean;
   /** Another visitor for all of an object, or null: it stays as it is. */
   enter?(v: JsonObject, name: string): Visitor | null;
 }
 /** `args`: the words of a call, of which nothing reads the names of its fields again. */
 type Whole = 'args' | 'all' | null;
 
+/** A secret of figures can stand as a number. A smaller one is a count or a place, and a short code only given to a program. */
+const [LEAST_GIVEN, LEAST_KEPT] = [100, 1000];
+
 /** The value with other words in its content, and otherwise as it is. A text by itself is content. */
 export function inContent(value: Json, visitor: Visitor, whole: Whole = null): Json {
   const go = (v: Json, name: string, whole: Whole, is: Visitor): Json => {
     if (typeof v === 'string') return whole !== null || name === '' || CONTENT.has(name) ? is.text(v) : v;
+    if (typeof v === 'number') {
+      const isRead = whole !== null || (is.numbers === true && !FORM.has(name));
+      if (!isRead || Math.abs(v) < (whole === null ? LEAST_KEPT : LEAST_GIVEN)) return v;
+      const [said, next] = [String(v), is.text(String(v))];
+      return next === said ? v : next;
+    }
     if (Array.isArray(v)) return v.map((x) => go(x, name, whole, is));
     if (!isObject(v)) return v;
     const its = is.enter === undefined ? is : is.enter(v, name);

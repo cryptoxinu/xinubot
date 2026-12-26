@@ -198,6 +198,9 @@ function forceLane(m: DaemonModule): DaemonModule {
 
 export interface PlanDaemon extends WholeDaemon {
   probe: PlanProbe;
+  /** The temp root holding the login and work folders; pass it to a second {@link planDaemon} with `again` so a
+   * restart keeps the same sign-in and work dirs (EN-18 resume tests). */
+  base: string;
 }
 
 /**
@@ -223,18 +226,22 @@ export async function planDaemon(
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The signed day/month spending ceiling in micros. Default $100; set low to refuse a priced fallback (BR8-4). */
     dayMicro?: number;
+    /** Restart on an existing data folder and its base (EN-18): the engine recovers the run the last daemon left. */
+    again?: { root: string; secrets: Record<string, string>; base: string };
   } = {},
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
   const force = o.force ?? true;
   // A real, writable temp root for the login and work folders the runtime makes (0700) and removes on close; kept out
-  // of the repo and cleaned up when the test ends.
-  const base = mkdtempSync(join(tmpdir(), 'xinu-plan-wd-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
+  // of the repo and cleaned up when the test ends. On a restart (`again`) the same base is reused, so the sign-in and
+  // the work the last daemon stored are still there for the recovered run.
+  const base = o.again?.base ?? mkdtempSync(join(tmpdir(), 'xinu-plan-wd-'));
+  if (o.again === undefined) t.after(() => rmSync(base, { recursive: true, force: true }));
   const d = await wholeDaemon(t, o.native ?? [], {
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
+    ...(o.again === undefined ? {} : { again: { root: o.again.root, secrets: o.again.secrets } }),
     swap: (m) => {
       if (m.name === 'claude-plan')
         return claudePlanModule({
@@ -251,7 +258,7 @@ export async function planDaemon(
       return o.stepLimit === undefined ? loop : withShortLegs(loop, o.stepLimit);
     },
   });
-  return { ...d, probe };
+  return { ...d, probe, base };
 }
 
 /** Turns the one account into a plan sign-in at the `claude` program, so that the planner chooses the lane by itself. */
