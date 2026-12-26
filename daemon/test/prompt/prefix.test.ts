@@ -79,9 +79,9 @@ test('prefix.golden: line ends, a byte order mark and spaces at line ends change
 
 const core = (n: number): Tool[] => TOOL_ORDER.slice(0, n).map((name) => fakeTool(name, { do: {} }));
 
-test('prefix.limits: the 17 core tools and two pins fit; a 20th tool and a third pin fail', () => {
+test('prefix.limits: the 16 core tools and two pins fit; a 19th tool and a third pin fail', () => {
   const pin = (name: string): Tool => fakeTool(name, { do: {} }, { localSummary: 'Of use.' });
-  const all = core(17);
+  const all = core(16);
   const { prefix } = assemble({
     tools: { core: [...all].reverse(), pinned: [pin('b_pin'), pin('a_pin')] },
     texts: texts(),
@@ -101,7 +101,7 @@ test('prefix.limits: the 17 core tools and two pins fit; a 20th tool and a third
         texts: texts(),
       }),
     ),
-    /20 tools are always loaded, at most 19 may be/,
+    /19 tools are always loaded, at most 18 may be/,
   );
   const outside = { ...pin('x'), name: 'mcp:mail:send' };
   delete outside.localSummary;

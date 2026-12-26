@@ -75,6 +75,7 @@ interface ModelRequest {
   maxOutputTokens: number; effort?: Effort; cacheTtl: 'short' | 'long';
   output?: JSONSchema;                                  // the answer must be data of this shape, rule 28
   attempts: AttemptGate;
+  repeatsBroken?: () => boolean;                         // once more on the same model after a broken connection (entry 678)
 }
 type ModelEvent =
   | { type: 'text'; index: number; text: string; done: boolean }       // done closes the block at this index

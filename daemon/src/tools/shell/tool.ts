@@ -110,6 +110,7 @@ export function shellTool(p: ShellParts): Tool {
     const held = p.folders.hold(
       ctx.space,
       plan.mounts.map((f) => f.id),
+      [],
     );
     p.atWork.add(ctx.stepId);
     try {

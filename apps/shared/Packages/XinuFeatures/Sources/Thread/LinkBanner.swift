@@ -13,8 +13,9 @@ struct LinkBanner: View {
   private static let patience: Duration = .seconds(3)
 
   @State private var explains = false
-  /// Two sheets cannot change places at once, so the page comes when this one is gone.
-  @State private var opensUpdate = false
+  /// Two sheets cannot change places at once, so what the owner chose comes when this one is gone.
+  @State private var next: Next?
+  private enum Next { case update, resume }
 
   var body: some View {
     Group {
@@ -28,7 +29,7 @@ struct LinkBanner: View {
         .accessibilityHint("Says what helps")
         .accessibilityIdentifier("link.banner")
         .transition(.opacity)
-        .sheet(isPresented: $explains, onDismiss: update) { sheet(look).sheetLook() }
+        .sheet(isPresented: $explains, onDismiss: goOn) { sheet(look).sheetLook() }
       }
     }
     .animation(Motion.calm(Motion.settle), value: workspace.link)
@@ -40,10 +41,15 @@ struct LinkBanner: View {
     }
   }
 
-  private func update() {
-    guard opensUpdate else { return }
-    opensUpdate = false
-    Task { await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil) }
+  private func goOn() {
+    guard let next else { return }
+    self.next = nil
+    let effect: ActionEffect =
+      switch next {
+      case .update: .open(surface: UpdateSurface.id, [:])
+      case .resume: .sign(.owner(OwnerAsk.resume))
+      }
+    Task { await stage.perform(effect, card: nil) }
   }
 
   private func sheet(_ look: LinkWords) -> some View {
@@ -56,10 +62,16 @@ struct LinkBanner: View {
         Text(verbatim: lastSeen).font(Letters.small).foregroundStyle(Tint.text2)
       }
     } buttons: {
+      if workspace.link == .paused {
+        Pill("Let them work again", size: .large, id: "link.resume") {
+          next = .resume
+          explains = false
+        }
+      }
       LinkHelp(workspace: workspace) {
         explains = false
       } update: {
-        opensUpdate = true
+        next = .update
       }
     }
     .accessibilityElement(children: .contain)
@@ -68,7 +80,7 @@ struct LinkBanner: View {
 
   private var look: LinkWords? {
     if workspace.link == .connecting, !isSlow { return nil }
-    return LinkWords(workspace.link)
+    return LinkWords.banner(workspace.link)
   }
 
   private var short: String {

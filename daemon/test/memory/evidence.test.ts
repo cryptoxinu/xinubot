@@ -43,9 +43,16 @@ test('evidence.sums: sums are read with their currency, and what is no sum is no
     { n: 5000, currency: 'dollar' },
     { n: 20, currency: 'euro' },
   ]);
+  assert.deepEqual(sumsIn('EUR 1.500, chf 20, JPY3000 and 40 yen'), [
+    { n: 1500, currency: 'euro' },
+    { n: 20, currency: 'franc' },
+    { n: 3000, currency: 'yen' },
+    { n: 40, currency: 'yen' },
+  ]);
   const bare = (text: string): number[] => bareIn(text).map((s) => s.n);
   assert.deepEqual(bare('paid back 200 of the €500'), [200]);
   assert.deepEqual(bare('paid Otto 2000'), [2000]);
+  assert.deepEqual(bare('paid 200 of the EUR 500'), [200]);
   for (const text of [
     'on 3 May 2026',
     'in 2025',

@@ -1,0 +1,208 @@
+import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
+import { writtenLast } from '../policy/correspondents.ts';
+import { plain } from './normalise.ts';
+import {
+  type Person,
+  audienceFor,
+  calledIn,
+  namedLike,
+  peopleOf,
+  sameHandle,
+  sharing,
+  takenFor,
+  toldToWrite,
+} from './relations.ts';
+import type { Account, Audiences, Recipient, SamePerson } from './types.ts';
+
+export interface Named {
+  entity?: string;
+  handle?: string;
+  kind: Recipient['kind'];
+}
+/** A name that more than one person, or more than one address of one, answers to. */
+export class Ambiguous extends XinuError {
+  readonly asked: string;
+  readonly options: { label: string; handle: string }[];
+  constructor(asked: string, options: { label: string; handle: string }[]) {
+    super('ambiguous_target', `"${asked}" can mean more than one`, {
+      name: asked,
+      options: options.map((o) => ({ ...o })),
+    });
+    this.asked = asked;
+    this.options = options;
+  }
+}
+
+/** `Karl Berg <karl@example.com>` as a name and an address. */
+function parted(handle: string): { handle: string; name?: string } {
+  const found = /^\s*"?([^"<]*?)"?\s*<([^<>\s]+)>\s*$/u.exec(handle);
+  const [, name = '', address = handle.trim()] = found ?? [];
+  return name === '' ? { handle: address } : { handle: address, name };
+}
+
+/** Each recipient as one exact address, with who they are to the owner as far as that is known (rules 1 to 3). */
+export function whoGets(
+  r: Reader,
+  q: {
+    space: string;
+    to: readonly Named[];
+    said: string;
+    audiences: Audiences;
+    account: Account;
+    fits: (handle: string) => boolean;
+  },
+): { recipients: Recipient[]; same: SamePerson | null } {
+  const people = peopleOf(r, q.space);
+  let same: SamePerson | null = null;
+  interface Found extends Pick<Recipient, 'kind' | 'handle' | 'name'> {
+    person?: Person;
+    /** They have the name of somebody known, and an address that nobody knows. */
+    isStranger?: true;
+  }
+  // The card asks about one of them. Any other stands there with the address alone.
+  const isAsked = (handle: string, known: Person): boolean => {
+    if (same !== null) return false;
+    same = { handle, entity: known.id, name: known.name, known: known.handles[0] ?? '' };
+    return true;
+  };
+  const stranger = (kind: Found['kind'], handle: string, known: Person, name?: string): Found => {
+    if (!isAsked(handle, known)) return { kind, handle, isStranger: true };
+    return { kind, handle, ...(name === undefined ? {} : { name }), isStranger: true };
+  };
+  const isReader = (p: Person): boolean =>
+    q.to.some((n) => {
+      const h = n.handle === undefined ? null : parted(n.handle).handle;
+      return h === null
+        ? n.entity === p.id || (n.entity !== undefined && namedLike([p], n.entity).length > 0)
+        : p.handles.some((x) => sameHandle(x, h));
+    });
+  const found = q.to.map((n): Found => {
+    const given = n.handle === undefined ? null : parted(n.handle);
+    const byHandle = (h: string): Person | undefined =>
+      people.find((p) => p.handles.some((x) => sameHandle(x, h)));
+    if (n.entity?.startsWith('ent_') === true) {
+      const person = people.find((p) => p.id === n.entity);
+      if (person === undefined) throw new XinuError('not_found', 'there is no such person in this space');
+      if (given === null) return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+      const theirs = byHandle(given.handle);
+      return theirs === undefined
+        ? stranger(n.kind, given.handle, person, person.name)
+        : { kind: n.kind, handle: given.handle, name: theirs.name, person: theirs };
+    }
+    const name = n.entity ?? given?.name;
+    if (given !== null) {
+      const person = byHandle(given.handle);
+      if (person !== undefined) return { kind: n.kind, handle: given.handle, name: person.name, person };
+      // Whoever has the name of a friend, or gets what was meant for one, is not that friend for it. Somebody with
+      // another surname beside the friend is somebody else, and nobody to ask about.
+      const [known] = [
+        ...(name === undefined
+          ? []
+          : takenFor(people, name, q.said).filter((p) => !isReader(p) || canBe(p.name, name))),
+        ...toldToWrite(
+          q.said,
+          people.filter((p) => !isReader(p)),
+          given.handle,
+        ),
+      ];
+      if (known !== undefined) return stranger(n.kind, given.handle, known, name);
+      return { kind: n.kind, handle: given.handle, ...(name === undefined ? {} : { name }) };
+    }
+    if (name === undefined)
+      throw new XinuError('invalid_argument', 'a recipient has a `handle` or an `entity`', {
+        field: 'recipients',
+      });
+    const within = (all: readonly Person[]): Person[] => all.filter((p) => p.handles.some(q.fits));
+    const alike = within(namedLike(people, name));
+    // "My friend Nora" is the one of them who is a friend, also beside somebody who is kept as "Nora" alone.
+    const all = within(people.filter((p) => ` ${plain(p.name)} `.includes(` ${plain(name)} `)));
+    const called = all.length > 1 ? calledIn(q.said, { handle: '', name }, q.audiences, false) : null;
+    const so = all.filter((p) => p.audience !== null && p.audience === called?.audience);
+    const meant = so.length === 1 ? so : alike;
+    const [person] = meant;
+    if (person === undefined)
+      throw new XinuError(
+        'not_found',
+        `no address is known for "${name}" there. Look it up, or ask the owner`,
+        {
+          name,
+        },
+      );
+    if (meant.length > 1)
+      throw new Ambiguous(
+        name,
+        meant.map((p) => {
+          const handle = p.handles.find(q.fits) ?? '';
+          return { label: `${p.name} (${handle})`, handle };
+        }),
+      );
+    return { kind: n.kind, name: person.name, person, handle: oneHandle(r, q, person) };
+  });
+  const isOnly = found.filter((f) => f.kind === 'to').length === 1;
+  const recipients = found.map(({ kind, handle, name, person, isStranger = false }): Recipient => {
+    const base = {
+      ...{ kind, handle },
+      ...(name === undefined ? {} : { name }),
+      ...(person === undefined ? {} : { entity: person.id }),
+      ...(person?.pin == null ? {} : { pin: person.pin }),
+    };
+    if (person?.confirmed === true && person.audience !== null)
+      return { ...base, audience: person.audience, knownBy: 'confirmed' };
+    // What the owner says of somebody is not true of whoever has their name. Until the owner has said who this is,
+    // nothing is taken for granted.
+    if (isStranger) return base;
+    const others = name === undefined ? [] : sharing(people, name).filter((p) => p.id !== person?.id);
+    const whom = { handle, ...(name === undefined ? {} : { name }), isShared: others.length > 0 };
+    if (whom.isShared && person !== undefined) {
+      // "My friend Nora" is true of the one of them who is a friend, and this is another one.
+      const word = calledIn(q.said, { ...whom, isShared: false }, q.audiences, false)?.audience;
+      const [friend, ...more] = others.filter((p) => p.audience !== null && p.audience === word);
+      const isSure = calledIn(q.said, whom, q.audiences, false) !== null || person.audience === word;
+      if (friend !== undefined && more.length === 0 && !isSure && !isReader(friend)) isAsked(handle, friend);
+    }
+    // An address alone beside somebody whom the owner named: the word is about them.
+    const isTheirs = name === undefined && toldToWrite(q.said, people.filter(isReader), handle).length > 0;
+    const known = audienceFor(r, {
+      ...{ space: q.space, said: q.said, audiences: q.audiences, whom },
+      ...{ account: q.account.label, isOnly: isOnly && kind === 'to' && !isTheirs },
+      ...(person?.audience == null ? {} : { suggested: person.audience }),
+    });
+    return known === null ? base : { ...base, audience: known.audience, knownBy: known.by };
+  });
+  return { recipients, same };
+}
+
+/** "Nora" can be Nora Lind, and Nora Falk cannot. */
+const canBe = (known: string, name: string): boolean => {
+  const [a, b] = [known, name].map((n) => plain(n).split(' ')) as [string[], string[]];
+  return a.length < 2 || b.length < 2 || a.at(-1) === b.at(-1);
+};
+
+/** The one address of a person in this channel; of several the one that was written to last. */
+function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolean }, person: Person): string {
+  const fit = person.handles.filter(q.fits);
+  const [first] = fit;
+  if (first === undefined)
+    throw new XinuError('not_found', `no address is known for "${person.name}" there`, { name: person.name });
+  if (fit.length === 1) return first;
+  const last = writtenLast(r, q.account.id, fit);
+  if (last !== null) return last;
+  throw new Ambiguous(
+    person.name,
+    fit.map((handle) => ({ label: handle, handle })),
+  );
+}
+
+/** How the owner signs: by their profile, else by what they once said of themself. */
+export function ownerName(r: Reader, profile: string | null): string | null {
+  const said = /\b(?:my name is|name\s*:|call me|i am|i'm)\s+(\p{Lu}[\p{L}'’-]+)/iu.exec(profile ?? '')?.[1];
+  if (said !== undefined && /^\p{Lu}/u.test(said)) return said;
+  const row = r
+    .prepare(
+      `SELECT value FROM facts WHERE lower(subject) = 'owner' AND predicate IN ('name', 'first_name') AND valid_to IS NULL
+         AND origin = 'owner' AND scope = 'owner' ORDER BY predicate, created_at DESC LIMIT 1`,
+    )
+    .get();
+  return /^\p{Lu}[\p{L}'’-]+/u.exec(String(row?.['value'] ?? ''))?.[0] ?? null;
+}

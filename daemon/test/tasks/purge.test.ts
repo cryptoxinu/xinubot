@@ -117,6 +117,49 @@ test('tasks.purge: a title of a word or two is looked for in receipts, and not i
   }
 });
 
+test('tasks.purge: a few words that a task has too may belong to it, and the owner is asked about the whole task', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Travel', when: 'Whenever I ask for travel' },
+        sources: [{ label: 'Kestrel', name: null, site: null }],
+        steps: [{ words: 'compare the offers', source: null }],
+      }),
+  });
+  await d.ask(await d.thread(), 'Compare the offers.');
+  const few = String(d.rows("SELECT max(id) AS id FROM messages WHERE role = 'owner'")[0]?.['id']);
+  await d.ask(await d.thread(), 'Whenever I ask for travel, check Kestrel, then compare the offers.');
+  assert.notEqual(d.task('travel'), null);
+
+  type Place = { ref: string; place: string; preview: string };
+  type Card = { places: Place[]; mayHold: Place[] };
+  const inHome = async (refs: string[]): Promise<{ places: Place[]; mayHold: Place[] }> => {
+    const card = (await d.phone.call(
+      'GET',
+      `/memory/search?places=1&refs=${refs.join(',')}`,
+    )) as unknown as Card;
+    const of = (list: Place[]): Place[] => list.filter((p) => p.place === 'home/');
+    return { places: of(card.places), mayHold: of(card.mayHold) };
+  };
+  const card = await inHome([few]);
+  assert.deepEqual(card.places, []);
+  // One tick for all of it, and none for a line: a task with a hole is none.
+  assert.equal(card.mayHold.length, 1);
+  const [task] = card.mayHold;
+  assert.match(task?.preview ?? '', /^The whole task Travel: /);
+  assert.match(task?.ref ?? '', /^path:/);
+
+  const purge = async (refs: string[], n: number): Promise<void> => {
+    const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+    await d.phone.change('POST', '/memory/purge', { refs, authority });
+    await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length === n);
+  };
+  await purge([few], 1);
+  assert.equal(d.task('travel')?.steps[0]?.text, 'compare the offers', 'without a tick it stays as it was');
+  await purge([few, task?.ref ?? ''], 2);
+  assert.equal(d.task('travel'), null);
+});
+
 const ACCOUNT = `acc_${'0'.repeat(25)}1`;
 /** What a connector brings: it names the account, and other people wrote it. */
 const mail = () =>

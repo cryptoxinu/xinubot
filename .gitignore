@@ -36,6 +36,7 @@ xcuserdata/
 /tools/.cache/
 
 # Data, logs and keys never belong in the repository
+/evals/.review/
 *.db
 *.db-*
 *.sqlite

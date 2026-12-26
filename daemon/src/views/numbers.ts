@@ -52,6 +52,21 @@ const CURRENCY = /^(?:[€$£¥]|kr|zł|Kč)$/;
 /** Whether an amount in this unit is money: "EUR" is, "EUR/l" is a price of something else. */
 export const isMoney = (unit: string): boolean => CURRENCY.test(unit) || CODES.has(canonical(unit));
 
+/** The signs that several currencies share. */
+const SHARED: Record<string, RegExp> = { $: /^[A-Z]{2}D\b/, '¥': /^(JPY|CNY)\b/, kr: /^(SEK|NOK|DKK)\b/ };
+export const mayStandFor = (sign: string, code: string): boolean => SHARED[sign]?.test(code) === true;
+
+/** The currency that a unit begins with, as "EUR per night" and "€ so far" do, else nothing. */
+export const moneyIn = (unit: string): string => {
+  const first = canonical(unit.trim().split(/[\s/]/, 1)[0] ?? '');
+  return isMoney(first) ? first : '';
+};
+/** Whether both are money and cannot be one currency. "$" may be either of USD and CAD. */
+export function isOtherMoney(a: string, b: string): boolean {
+  const [x, y] = [moneyIn(a), moneyIn(b)];
+  return x !== '' && y !== '' && x !== y && !mayStandFor(x, y) && !mayStandFor(y, x);
+}
+
 /** 12 digits, so that 0.1 + 0.2 is 0.3 in both languages. */
 export const tidy = (n: number): number => Number(n.toPrecision(12));
 

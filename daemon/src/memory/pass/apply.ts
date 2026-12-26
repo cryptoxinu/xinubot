@@ -117,6 +117,25 @@ export function apply(
 }
 const KEPT: ReadonlySet<Result['status']> = new Set(['saved', 'known', 'closed']);
 
+/** Parts of what a row says, each as a row of its own. Null, and none of them, when the ledger does not take one. */
+export function keepParts(
+  t: Tx,
+  ledger: Ledger,
+  row: Fact,
+  parts: readonly Pick<Fact, 'predicate' | 'value'>[],
+): string[] | null {
+  const { kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom } = row;
+  const as = { kind, scope, space, subject, origin, labels, sensitive, knownTo, knownBy, unsure, validFrom };
+  try {
+    return t.savepoint(() =>
+      parts.map((part) => ledger.write(t, { ...as, ...part, source: row.source ?? '' }).id),
+    );
+  } catch (e) {
+    if (!(e instanceof XinuError) || !['invalid_argument', 'conflict'].includes(e.code)) throw e;
+    return null;
+  }
+}
+
 function close(
   t: Tx,
   ledger: Ledger,

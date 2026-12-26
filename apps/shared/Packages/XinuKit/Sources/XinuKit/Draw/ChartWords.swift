@@ -81,11 +81,27 @@ struct ChartWords {
     return "\(name) · \(means)"
   }
 
+  /// The place of each point in time, or nil where nothing says that they follow each other: "Food", "Rent".
+  private var order: [Int]? {
+    Order.places(block.x ?? []).map { Array($0.suffix(count)) }
+  }
+
+  /// The oldest and the newest point that a line has, where there are two and it is known which came first.
+  private func ends(_ line: Line) -> (first: Int, last: Int)? {
+    guard let order else { return nil }
+    let known = zip(line.values, order).enumerated()
+      .compactMap { place, point in point.0.map { _ in (place: place, at: point.1) } }
+    guard let first = known.min(by: { $0.at < $1.at }),
+      let last = known.max(by: { $0.at < $1.at }), first.at < last.at
+    else { return nil }
+    return (first.place, last.place)
+  }
+
   /// How far a line came from its first to its last point. Only money is compared this way.
   func change(_ line: Line) -> String? {
     guard !isBars, lines.count > 1, Said.isMoney(unit),
-      let first = line.values.compactMap(\.self).first, first > 0,
-      let last = line.values.compactMap(\.self).last
+      let ends = ends(line), let first = line.values[ends.first], first > 0,
+      let last = line.values[ends.last]
     else { return nil }
     return clock.change(last / first - 1)
   }
@@ -97,17 +113,25 @@ struct ChartWords {
     return KitWords.others(String(words[1]))
   }
 
-  /// "Line chart. Your five, from 10,000 on 1 December to 10,412 today."
+  /// "Line chart. Your five, from 10,000 on 1 December to 10,412 today." What has no order is said one by one: "Costs:
+  /// Food 412 EUR and Rent 900 EUR".
   var spoken: String {
     var parts = [KitWords.chart(block.kind)]
     if let title = block.title { parts.insert(title, at: 0) }
     for line in lines {
-      let known = line.values.enumerated().compactMap { at in at.element.map { (at.offset, $0) } }
-      guard let first = known.first, let last = known.last else { continue }
-      parts.append(
-        KitWords.course(
-          line.name, from: said(first.1), clock.long(points[first.0]), to: said(last.1),
-          clock.long(points[last.0])))
+      if let ends = ends(line), let first = line.values[ends.first],
+        let last = line.values[ends.last]
+      {
+        parts.append(
+          KitWords.course(
+            line.name, from: said(first), clock.long(points[ends.first]), to: said(last),
+            clock.long(points[ends.last])))
+        continue
+      }
+      let known = zip(points, line.values).compactMap { point, value in
+        value.map { "\(clock.long(point)) \(said($0))" }
+      }
+      if !known.isEmpty { parts.append("\(line.name): \(clock.list(known))") }
     }
     if let goal = block.goal { parts.append("\(KitWords.goal) \(said(goal))") }
     if isBars, !picked.isEmpty {

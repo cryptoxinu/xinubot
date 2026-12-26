@@ -150,7 +150,7 @@ test('purge.undo: a daemon that dies between the new files and the new history e
   h.owner({ [BOT]: bot('role: Pays Orla', 'attention:', '  most: card') });
   const match = { refs: ['none'], undo: h.theirs };
   const nothing = { keyDigests: [], valueDigests: [], lines: [], others: [], left: [] };
-  const g = { named: [], stay: [], going: [], elsewhere: [], notOpened: [], gitObjects: [] };
+  const g = { named: [], stay: [], going: [], elsewhere: [], notOpened: [], mayHold: [], gitObjects: [] };
   x.tx((tx) => x.port('purger').record(tx, { ...g, match: { ...nothing, ...match } }));
   await crashAt(
     'purge_after_undo',

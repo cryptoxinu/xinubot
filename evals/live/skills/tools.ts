@@ -68,13 +68,6 @@ const text = (description?: string): Json => ({
  * its row out here and puts the real one above; `skills.live_tools` fails when one of a name is there twice or missing.
  */
 const PLANNED: Record<string, { about: string; operations: Record<string, Record<string, Json>> }> = {
-  draft_message: {
-    about:
-      'Prepare a mail, a Slack message or a text for the owner to look at and send. Nothing goes out by itself.',
-    operations: {
-      draft: { channel: text('mail, slack or text'), to: text(), subject: text(), body: text() },
-    },
-  },
   browser: {
     about: 'Use a page that needs clicks or a sign-in: open it, look at it, act on it.',
     operations: {

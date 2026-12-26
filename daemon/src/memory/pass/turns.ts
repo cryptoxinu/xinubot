@@ -27,14 +27,17 @@ const DUE = `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, 
   CROSS JOIN messages m ON m.id = d.message_id JOIN threads t ON t.id = m.thread_id
   WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})
     AND NOT ${WAITS}`;
+const hasRow = (message: string, which: string): string =>
+  `EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = ${message} AND ${which})`;
+/** A row that a reading has made, or one that is over. */
+const NAMED = `(f.valid_to IS NOT NULL OR f.predicate NOT GLOB '${SAID}/*')`;
 /** Neither read nor taken back by the owner before it was. */
 export const UNREAD = `${DUE} AND d.read = 0`;
 /**
  * Read once, in no second reading, and named by no row but by sentences that code kept as they stood while no model
  * answered. One of these that the owner has changed since is their word on it, and nothing reads it anew.
  */
-const AGAIN = `${DUE} AND d.read = 1 AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.source_msg = m.id
-  AND (f.valid_to IS NOT NULL OR f.predicate NOT GLOB '${SAID}/*'))`;
+const AGAIN = `${DUE} AND d.read = 1 AND NOT ${hasRow('m.id', NAMED)}`;
 
 /**
  * Whether all that a reading was made of stands as it was sent: each message still due in the same words, and what the
@@ -59,6 +62,20 @@ export function standsAsRead(
     .prepare(`SELECT blocks FROM messages WHERE id = ? AND id NOT IN (${HIDDEN})`)
     .get([g.previousId]);
   return bot !== undefined && masked(textOf(blocksOf(bot))) === previous;
+}
+/**
+ * Marks from before a time go: nothing more is made of such messages. Those stay of which code has kept a sentence as it
+ * stood, until a model has read them, however long none answers.
+ */
+export function dropMarks(t: Tx, before: number): void {
+  const isKept = hasRow(
+    'memory_due.message_id',
+    `f.valid_to IS NULL AND f.predicate GLOB '${SAID}/*' AND f.id NOT IN (${HIDDEN})`,
+  );
+  t.prepare(
+    `DELETE FROM memory_due WHERE read = 1 AND created_at < ?
+       AND (NOT ${isKept} OR ${hasRow('memory_due.message_id', NAMED)})`,
+  ).run([before]);
 }
 /** What was read once is read again only when no row names it and it says something. */
 export function markRead(t: Tx, m: Message, named: boolean): void {

@@ -81,7 +81,7 @@ export function toolSearch(o: {
   async function search(query: string, limit: number, ctx: ToolContext): Promise<ToolResult> {
     const own = o.tools
       .all()
-      .filter((t) => t.load === 'deferred')
+      .filter((t) => t.load === 'deferred' && t.isOffered?.() !== false)
       .flatMap(ownHits);
     const others = await Promise.all(
       o.tools.sources().map(async ({ source, module }) => {
@@ -107,7 +107,7 @@ export function toolSearch(o: {
   return {
     name: TOOL_SEARCH,
     description:
-      'Find more tools, for example for mail, calendar, contacts or a tracker, by words for what they do. Then use tool_call.',
+      'Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.',
     load: 'always',
     operations: {
       search: {

@@ -3,6 +3,7 @@ import type { CheckContext } from './check.ts';
 import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
 import { rowsIn } from './one-row.ts';
+import { standsOn } from './operands.ts';
 import { Report } from './report.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
 import { inWords } from './spoken.ts';
@@ -168,11 +169,11 @@ export function cutToLimits(view: View, report: Report): View {
 /** A row that no limit takes away. */
 const isKept = (row: JsonObject): boolean => row['keep'] === true || row['state'] === 'not_checked';
 
-/** The blocks whose rows something else counts, draws or filters. */
+/** The blocks that something else counts, draws or stands on. */
 function namedRows(view: View): string[] {
   const out: string[] = [];
   JSON.stringify(view, (key: string, v: unknown) => {
-    if (isWorked(v) && v.of?.block !== undefined) out.push(v.of.block);
+    if (isWorked(v)) out.push(...(v.of?.block === undefined ? [] : [v.of.block]), ...standsOn(v));
     if (key === 'rows' && typeof v === 'string') out.push(v);
     return v;
   });

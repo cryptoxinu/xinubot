@@ -109,9 +109,19 @@ public struct Rules: Codable, Equatable, Sendable {
     public let counts: Bool
     /// Nil when it is of a talk that stays on another device, or of a kind that nobody here knows.
     public let body: GrantBody?
+    /// Its folder was taken back or shared again since, so the permission stopped.
+    public let folder: ClosedFolder?
 
-    public init(id: String, counts: Bool, body: GrantBody?) {
-      (self.id, self.counts, self.body) = (id, counts, body)
+    public struct ClosedFolder: Codable, Equatable, Sendable {
+      public let label: String
+      /// The folder in the same place that bots may use now.
+      public let now: FolderId?
+
+      public init(label: String, now: FolderId?) { (self.label, self.now) = (label, now) }
+    }
+
+    public init(id: String, counts: Bool, body: GrantBody?, folder: ClosedFolder? = nil) {
+      (self.id, self.counts, self.body, self.folder) = (id, counts, body, folder)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -119,6 +129,7 @@ public struct Rules: Codable, Equatable, Sendable {
       id = try fields.decode(String.self, forKey: .id)
       counts = try fields.decode(Bool.self, forKey: .counts)
       body = try? fields.decodeIfPresent(GrantBody.self, forKey: .body)
+      folder = try? fields.decodeIfPresent(ClosedFolder.self, forKey: .folder)
     }
   }
 

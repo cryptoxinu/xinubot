@@ -1,0 +1,298 @@
+# Thirty invented messages for the owner's review: five for each of six kinds of people, in three channels and four
+# languages, short and long. Nobody here exists. `says` is what the scripted model writes, `better` what it writes when it
+# is told what is wrong, and `fails: true` lets that second call fail. A real model never sees any of the three.
+# `ask` is what the owner tells the bot, and `brief` with `points` what the bot hands on.
+
+# -- Investors
+- id: churn
+  kind: investor
+  to: { name: Dana Whitfield, handle: dana@northpier.example }
+  via: mail
+  subject: Churn in the third quarter
+  ask: Write to our investor Dana Whitfield about the churn in the third quarter.
+  brief: churn fell to 2.1 percent in the third quarter because of the new onboarding; offer the full table
+  says: Churn fell to 2.1 percent in the third quarter, which is the lowest it has been since we started. The new onboarding is the reason, because customers now finish the setup in a day. Would you like to see the full table before we speak next?
+- id: runway
+  kind: investor
+  to: { name: Omar Lindqvist, handle: omar@fjordfund.example }
+  via: mail
+  ask: Answer our investor Omar Lindqvist about the runway.
+  brief: 16 months at what we spend now, that includes the two people who join in spring
+  thread:
+    subject: A short question
+    messages:
+      - { from: them, text: 'Hi Sam, a short one before our partner meeting: how long does the money last at the moment?' }
+  says: The money lasts for 16 months at what we spend now. That already includes the two people who join us in spring, so nothing planned makes it shorter.
+- id: quarter
+  kind: investor
+  to: { name: Ruth Okafor, handle: ruth@longacre.example }
+  via: mail
+  subject: Where we stand
+  ask: Write our investor Ruth Okafor the update for the quarter, it can be a longer one.
+  brief: the update for the quarter
+  points:
+    - revenue was 1.3 million dollars, a fifth above the plan
+    - the second warehouse opened on October 6 and runs at half of its capacity
+    - we lost Brightwell as a customer because their parent company chose one supplier for everything
+    - we look for a finance lead and would like an introduction
+  says: |-
+    Revenue in the quarter was 1.3 million dollars, which is a fifth above the plan. Most of that came from customers who were already with us and ordered more often than before.
+
+    The second warehouse opened on October 6 and runs at half of its capacity. That is what we expected for this year, and it leaves room for the orders that come with spring.
+
+    We lost Brightwell as a customer. Their parent company chose one supplier for everything, and there was no price at which we could have kept them.
+
+    We are looking for a finance lead who has seen a company grow through this stage. If somebody comes to mind, an introduction would help us more than anything else at the moment.
+- id: board
+  kind: investor
+  to: { name: Miles Tarrant, handle: miles@quayside.example }
+  via: mail
+  ask: Tell our investor Miles Tarrant no about the board seat, but nicely.
+  brief: thank for the offer; no new board seat in this round, the board stays small; open to talk about observer rights
+  thread:
+    subject: Joining the board
+    messages:
+      - { from: them, text: 'Sam, I have thought about our last conversation and I would like to take a seat on your board with this round. I believe that I could be of use there.' }
+  says: Thank you for the offer! I am thrilled that you would like to be involved — it truly means the world. We are not adding a board seat in this round, as the board should stay small at our size. Observer rights are something that we can talk about.
+  better: Thank you for the offer, which I have thought about for some days. We are not adding a board seat in this round, because the board should stay small at our size. Observer rights are something that we can talk about.
+- id: pruefung
+  kind: investor
+  to: { name: Jonas Reuter, handle: jonas.reuter@hafenkapital.example }
+  via: mail
+  subject: Prüfung abgeschlossen
+  ask: Tell our investor Jonas Reuter that the audit is done, in German.
+  brief: the audit is finished and there were no findings, the report follows on Friday; write it in German
+  says: |-
+    Guten Tag Herr Reuter,
+
+    die Prüfung ist abgeschlossen, und es gab keine Beanstandungen. Den Bericht schicke ich Ihnen am Freitag, sobald er unterschrieben ist.
+
+    Viele Grüße
+    Sam
+
+# -- Colleagues
+- id: room
+  kind: colleague
+  to: { name: Priya Nair, handle: U0PRIYA }
+  via: slack
+  ask: Tell Priya from the team that we have the room from 2.
+  brief: we have the room from 2, we start then
+  says: We've got the room from 2. Let's start right then.
+- id: review
+  kind: colleague
+  to: { name: Tom Ashby, handle: U0TOM }
+  via: slack
+  ask: Answer Tom that I look at it after lunch.
+  brief: yes, after lunch
+  thread:
+    messages:
+      - { from: me, text: I'm at my desk from ten if you need me }
+      - { from: them, text: could you have a look at my change today? it's only the date picker }
+  says: Yes, I'll look at it right after lunch
+- id: release
+  kind: colleague
+  to: { name: Lena Brandt, handle: U0LENA }
+  via: slack
+  ask: Tell Lena the release waits until Thursday.
+  brief: the release waits until Thursday, two tests still fail, ask whether she can look at the login one
+  says: I wanted to touch base on the release. It's worth noting that two tests still fail, so we'll circle back on Thursday. Could you take a deep dive into the login one?
+  better: The release has to wait until Thursday. Two tests still fail. Could you look at the login one today?
+- id: handover
+  kind: colleague
+  to: { name: Marek Dvorak, handle: marek@acorn.example }
+  via: mail
+  subject: While I'm away
+  ask: Write Marek the handover for my week off.
+  brief: the handover for the week that I am off
+  points:
+    - the contract with Fennel Foods has to go out by Wednesday
+    - Aiko knows the numbers and signs for me
+    - the supplier call on Tuesday can be moved
+    - only call me if the payments stop
+  says: I'm off all of next week, so here's what I'd ask you to keep an eye on. The contract with Fennel Foods has to go out by Wednesday. It's finished and only needs a last look at the dates. Aiko knows the numbers and signs for me. The supplier call on Tuesday can be moved if it doesn't suit you. Call me if the payments stop. Everything else can wait until I'm back.
+- id: servidor
+  kind: colleague
+  to: { name: Inés Robledo, handle: U0INES }
+  via: slack
+  ask: Tell Inés in Spanish that the test server is down until 4.
+  brief: the test server is down until 4, I tell her when it is back; write it in Spanish
+  says: El servidor de pruebas está caído hasta las 4. Te aviso en cuanto vuelva.
+
+# -- People the owner writes to for the first time
+- id: bakery
+  kind: cold_outreach
+  to: { name: Greta Solberg, handle: greta@solbergbakery.example }
+  via: mail
+  subject: Flour deliveries on Mondays
+  ask: Write a first mail to Greta Solberg, she runs three bakeries and could be a customer.
+  brief: she runs three bakeries; we deliver flour on Mondays before 5 am; ask for ten minutes on the phone this week
+  says: I hope this email finds you well! We deliver flour to bakeries on Mondays before 5 am, so that nobody has to wait for it at opening time. You run three shops, and one order for all of them would save you some calls. Would you have ten minutes on the phone this week?
+  better: We deliver flour to bakeries on Mondays before 5 am, so nobody waits for it at opening time. You run three shops, and one order for all of them would save you some calls. Would you have ten minutes on the phone this week?
+- id: podcast
+  kind: cold_outreach
+  to: { name: Caleb Moreno, handle: caleb@longhaul.example }
+  via: mail
+  subject: A guest for your show on ports
+  ask: Write to Caleb Moreno, he makes a podcast about freight, I'd like to be a guest.
+  brief: I offer to be a guest on his show about ports; I ran a night shift in a harbour for six years; no advertising for the company
+  says: Your episode about ports made me want to write to you. I ran the night shift in a harbour for six years, and little of what happens there is ever told. I would like to talk about that on your show. It would not be about my company at all.
+- id: speaker
+  kind: cold_outreach
+  to: { name: Helen Marsh, handle: h.marsh@coastcollege.example }
+  via: mail
+  subject: A talk for our open day
+  ask: Ask Professor Helen Marsh if she would speak at our open day.
+  brief: would she speak at our open day on May 14, twenty minutes about tides, we pay the travel and 400 dollars
+  fails: true
+  says: I am reaching out to you because we are looking for a speaker for our open day on May 14. It would be twenty minutes about tides — for an audience that knows ships but not the sea. We pay your travel and 400 dollars. Please don't hesitate to reach out if you have any questions!
+- id: traiteur
+  kind: cold_outreach
+  to: { name: Camille Roche, handle: contact@traiteur-roche.example }
+  via: mail
+  subject: Repas pour quarante personnes
+  ask: Ask the caterer Camille Roche in French whether they can do a dinner for forty people.
+  brief: a dinner for forty people on June 20, is the date free and what would it cost; write it in French
+  says: |-
+    Bonjour Madame Roche,
+
+    nous cherchons un traiteur pour un dîner de quarante personnes le 20 juin. Est-ce que la date est libre chez vous, et quel serait le prix par personne ?
+
+    Merci et bonne journée
+    Sam
+- id: licence
+  kind: cold_outreach
+  to: { name: Noor Haddad, handle: noor@papergarden.example }
+  via: mail
+  subject: Your map of the old town
+  ask: Ask Noor Haddad whether we can print her map in our booklet.
+  brief: we would like to print her map of the old town in our visitor booklet, 2,000 copies, her name beside it; ask for her price
+  says: We are making a booklet for visitors, and your map of the old town is the best one that I have found. May we print it in 2,000 copies with your name beside it? Please tell me what you would like to be paid for that.
+
+# -- Friends
+- id: late
+  kind: friend
+  to: { name: Nora Fields, handle: '+12125550111' }
+  via: text
+  ask: Text my friend Nora that I'm late.
+  brief: twenty minutes late, order without me
+  says: I'm twenty minutes late, sorry! Order without me
+- id: climbing
+  kind: friend
+  to: { name: Ben Castell, handle: '+12125550112' }
+  via: text
+  ask: Tell my friend Ben that Sunday works.
+  brief: yes, Sunday works, I bring the rope
+  thread:
+    messages:
+      - { from: me, text: my arms still hurt from last time }
+      - { from: them, text: haha same. climbing on sunday? the wall's empty before 11 }
+  says: sunday works. I'll bring the rope
+- id: move
+  kind: friend
+  to: { name: Yusuf Demir, handle: '+12125550113' }
+  via: text
+  ask: Ask my friend Yusuf if he can help me move on Saturday.
+  brief: can he help me move on Saturday from 10, it's the sofa and boxes, pizza after
+  fails: true
+  says: Hey Yusuf! I hope you're doing well! I was wondering if perhaps you could help me move on Saturday from 10 — it's just the sofa and some boxes. Pizza's on me after!
+- id: playa
+  kind: friend
+  to: { name: Lucía Prado, handle: '+12125550114' }
+  via: text
+  ask: Answer my friend Lucía that I come to the beach.
+  brief: yes I come, I bring drinks, I leave after work at 6
+  thread:
+    messages:
+      - { from: them, text: '¿Vienes mañana a la playa con nosotros? Vamos por la tarde y nos quedamos a cenar' }
+  says: ¡Claro que voy! Salgo del trabajo a las 6 y llevo algo de beber.
+- id: exam
+  kind: friend
+  to: { name: Mina Sato, handle: '+12125550115' }
+  via: text
+  ask: Text my friend Mina, she failed her driving test today and she's sad.
+  brief: she failed her driving test today; I'm sorry, most people need two tries, offer to go for a drive with her this weekend
+  says: Ah no, I'm sorry about today. Most people need two tries and nobody asks about it later. Want to go for a drive this weekend? You drive, I'll bring snacks.
+
+# -- Family
+- id: train
+  kind: family
+  to: { name: Mum, handle: '+12125550121' }
+  via: text
+  ask: Text my mum when I arrive.
+  brief: I arrive on Saturday at 12:40, no need to pick me up, I take the bus
+  says: I'm there on Saturday at 12:40. You don't need to pick me up, I'll take the bus. Can't wait for your soup!
+- id: present
+  kind: family
+  to: { name: Leo, handle: '+12125550122' }
+  via: text
+  ask: Ask my brother Leo about a present for dad.
+  brief: do we give dad the tent together, it costs 180 dollars, I would order it tonight
+  says: Shall we give Dad the tent together? It's 180 dollars, so half of that each. I'd order it tonight.
+- id: tante
+  kind: family
+  to: { name: Tante Hilde, handle: '+12125550123' }
+  via: text
+  ask: Thank my aunt Tante Hilde in German for the parcel.
+  brief: thank her for the parcel, the biscuits are gone already, I call on Sunday; write it in German
+  says: Danke für das Paket! Die Kekse sind leider schon weg, so gut waren sie. Ich rufe dich am Sonntag an, dann erzählst du mir vom Garten.
+- id: recipe
+  kind: family
+  to: { name: Ida, handle: '+12125550124' }
+  via: text
+  ask: Answer my sister Ida about the oven.
+  brief: 180 degrees, 45 minutes, foil on top for the last ten
+  thread:
+    messages:
+      - { from: me, text: did it rise? }
+      - { from: them, text: it rose!! how hot and how long again }
+  says: 180 degrees for 45 minutes. Put foil on top for the last ten
+- id: hospital
+  kind: family
+  to: { name: Uncle Ray, handle: '+12125550125' }
+  via: text
+  ask: Write to my uncle Uncle Ray, he comes out of hospital tomorrow.
+  brief: glad that he comes home tomorrow; I drive him, I'm there at 9; his plants are watered and the fridge is full; he need not carry anything
+  says: I'm so glad you're coming home tomorrow. I'll drive you, and I'm at the hospital at 9. Don't carry anything, I'll get your bag. Your plants are watered and the fridge is full. We'll take it slowly.
+
+# -- Whoever does something for the owner's daily life
+- id: heating
+  kind: logistics
+  to: { name: Karl Berg, handle: karl.berg@post.example }
+  via: mail
+  subject: Heating in flat 7
+  ask: Mail my landlord Karl Berg that the heating is out again.
+  brief: the heating in flat 7 is out again since Monday, it was repaired in October, ask when somebody comes, I'm home every day from 5
+  says: The heating in flat 7 has been out again since Monday. It was repaired in October, so I think something's still wrong with it. When can somebody come and look? I'm home every day from 5.
+- id: dentist
+  kind: logistics
+  to: { name: Dr Amari, handle: '+12125550131' }
+  via: text
+  ask: Text my dentist Dr Amari that I can't come tomorrow.
+  brief: cannot come tomorrow at 9, ask for another day next week
+  says: I can't come tomorrow at 9, I'm sorry. Do you have something free next week?
+- id: plumber
+  kind: logistics
+  to: { name: Pete, handle: '+12125550132' }
+  via: text
+  ask: Tell my plumber Pete the price is fine.
+  brief: the price is fine, Thursday at 8 is good, the water tap is behind the washing machine
+  thread:
+    messages:
+      - { from: them, text: 'Would be 240 all in. Could do Thursday 8am. Where do I turn the water off?' }
+  says: Thank you for your message! The price is fine, and Thursday at 8 is good. Please note that the tap for the water is behind the washing machine.
+  better: The price is fine and Thursday at 8 is good. The tap for the water is behind the washing machine.
+- id: school
+  kind: logistics
+  to: { name: Mrs Calder, handle: office@hillsideschool.example }
+  via: mail
+  subject: Mia is ill today
+  ask: Write to Mrs Calder, the teacher, that Mia is ill.
+  brief: Mia has a fever and stays home today, probably tomorrow too; ask which pages she should read
+  says: Mia has a fever and stays home today. She'll probably miss tomorrow too. Could you tell me which pages she should read? We'll do them as soon as she's better.
+- id: handwerker
+  kind: logistics
+  to: { name: Herr Vogel, handle: '+12125550133' }
+  via: text
+  ask: Ask my electrician Herr Vogel in German for an appointment.
+  brief: the socket in the kitchen has no power, ask when he can come, mornings are good; write it in German
+  says: Guten Tag Herr Vogel, die Steckdose in der Küche hat keinen Strom mehr. Wann könnten Sie vorbeikommen? Vormittags passt es mir am besten.

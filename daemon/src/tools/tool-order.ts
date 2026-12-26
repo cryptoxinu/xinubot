@@ -2,7 +2,6 @@
 export const TOOL_ORDER = [
   'ask_owner',
   'send_card',
-  'draft_message',
   'files',
   'files_write',
   'shell',

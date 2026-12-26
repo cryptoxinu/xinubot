@@ -114,7 +114,7 @@ struct TableWords {
     unsaid.contains(column.key) && row.cells[column.key]?.double != nil
   }
 
-  /// A second price, or a number of years, does not say what it is of: "610 EUR a year", "7 years cover".
+  /// A score, a second price or a number of years does not say what it is of: "68 fit", "610 EUR a year", "7 years cover".
   private func needsName(_ column: Column) -> Bool {
     if column.kind == .time { return false }
     let unit = column.unit ?? ""
@@ -122,8 +122,8 @@ struct TableWords {
       .contains(unit)
     let same = block.columns.first { ($0.unit ?? "") == unit && Self.isNumber($0) }
     let isBare = column.kind == .number && unit.isEmpty
-    return Self.isNumber(column) && column.kind != .score
-      && (isTime || isBare || same?.key != column.key)
+    return Self.isNumber(column)
+      && (column.kind == .score || isTime || isBare || same?.key != column.key)
   }
 
   var hasScore: Bool { total?.kind == .score }
@@ -359,7 +359,6 @@ struct TableWords {
       }
       // As in the table: what a row does not say is no empty place.
       if words.end == nil, words.score == nil, !words.isTotal { words.end = ListRowWords.nothing }
-      if isNarrow, let total { used.insert(total.key) }
     }
     let summed = block.columns.filter { $0 == last || !used.contains($0.key) }
     let lack = lack(row, summed)
@@ -407,7 +406,11 @@ struct TableWords {
   private func isSaid(_ row: TableRow, _ column: Column, by total: Column) -> Bool {
     guard column.kind == .money, total.kind == .money, column.key != total.key else { return false }
     let own = row.cells[column.key]?.double
-    if let sum = row.cells[total.key]?.double { return own == 0 || own == sum }
+    if let sum = row.cells[total.key]?.double {
+      // 20 USD beside 20 EUR is another price.
+      let isSame = Amount.canonical(column.unit ?? "") == Amount.canonical(total.unit ?? "")
+      return own == 0 || (own == sum && isSame)
+    }
     guard let said = row.cells[total.key]?.said, let bare = cell(row, column, withUnit: false)
     else { return false }
     return said.components(separatedBy: " + ").contains(bare)

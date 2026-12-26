@@ -5,7 +5,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { TaskJson } from './schema/types.ts';
 import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
-import { stepIds } from './teach/keep-parts.ts';
+import { ruleIds, stepIds } from './teach/keep-parts.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
 import { voiced } from './teach/voice.ts';
 
@@ -46,7 +46,7 @@ export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly 
 
 /** The lines of a note in the order in which a person would tell them. */
 function linesOf(t: TaskJson): TaskNote['lines'] {
-  const ids = stepIds(t.steps);
+  const [ids, rules] = [stepIds(t.steps), ruleIds(t.rules)];
   return [
     ...t.sources.map((s) => ({
       id: `where:${s.id}`,
@@ -58,8 +58,8 @@ function linesOf(t: TaskJson): TaskNote['lines'] {
       part: 'step' as const,
       text: upper(line(voiced(s.text))),
     })),
-    ...t.rules.map((x) => ({
-      id: `rule:${x.id}`,
+    ...t.rules.map((x, i) => ({
+      id: `rule:${rules[i] ?? ''}`,
       part: 'rule' as const,
       text: upper(line(voiced(x.words))),
     })),

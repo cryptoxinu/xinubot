@@ -42,6 +42,7 @@ import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
+import { voicesModule } from './voices/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -97,6 +98,8 @@ export const modules = (o: {
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
+    ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined

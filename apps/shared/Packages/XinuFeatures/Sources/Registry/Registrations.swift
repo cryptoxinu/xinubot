@@ -18,6 +18,7 @@ public let registrations: [Registration] = [
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
   .card(SecretFormModule.self),
+  .surface(PurgeSurface.self),
   .card(HouseModule.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),

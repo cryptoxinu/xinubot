@@ -4,6 +4,7 @@ import { labelsOfInputs, resolveInputs } from '../../src/tasks/inputs/resolve.ts
 import { valueIn } from '../../src/tasks/inputs/values.ts';
 import type { TaskInput } from '../../src/tasks/schema/types.ts';
 import { type LedgerLab, ledgerLab } from '../support/memory-lab.ts';
+import { decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 const w = { bot: 'primary', space: 'personal', threadId: 'thr_1', runId: 'run_1' };
 const input = (name: string, type: TaskInput['type'], more: Partial<TaskInput> = {}): TaskInput => ({
@@ -83,4 +84,28 @@ test('one-question: a number of people is no budget, a day is neither, and each 
     ['One.', '1', null],
   ] as const)
     assert.deepEqual([valueIn(people, words, today), valueIn(budget, words, today)], [count, money], words);
+});
+
+test('one-question: a message that leaves it open is asked about, and nothing older answers for it', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Hotel search', when: 'Whenever I ask for a hotel' },
+        sources: [{ label: 'Innfinder', name: null, site: null }],
+        inputs: [{ name: 'budget', type: 'money', required: false, choices: [], assume: '500 euros' }],
+      }),
+    chat: decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null)),
+  });
+  const tell = async (thread: string, words: string): Promise<unknown> => {
+    assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-6).join(''));
+    const plan = JSON.parse(
+      d.rows('SELECT plan FROM task_runs ORDER BY rowid DESC LIMIT 1')[0]?.['plan'] as string,
+    ) as { inputs: { value: string; from: string }[]; missing: string[] };
+    return [plan.inputs.map((i) => [i.value, i.from]), plan.missing];
+  };
+  await d.ask(await d.thread(), 'Whenever I ask for a hotel, look at Innfinder, with 500 euros.');
+  const thread = await d.thread();
+  assert.deepEqual(await tell(thread, 'Hotel search, please.'), [[['500 euros', 'default']], []]);
+  assert.deepEqual(await tell(thread, 'Hotel search for 800 euros.'), [[['800 EUR', 'message']], []]);
+  assert.deepEqual(await tell(thread, 'Hotel search for 900 euros or 1,200 euros.'), [[], ['budget']]);
 });

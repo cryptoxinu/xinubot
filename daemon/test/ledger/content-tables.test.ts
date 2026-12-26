@@ -26,7 +26,7 @@ const GOES: Record<string, Record<string, string>> = {
       client_ops: 'response',
     },
     ...{ owner_state: 'value', sessions: 'prefix_blob observation_blob', steps: 'result_blob' },
-    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint' },
+    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint recipients' },
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
     ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },
@@ -66,6 +66,8 @@ const GOES: Record<string, Record<string, string>> = {
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
+  // `drafts_blanked`; `drafts.purge` looks into every column after the purger has run.
+  'a trigger of the store: with the text of its draft (L13a)': { drafts: 'context' },
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */

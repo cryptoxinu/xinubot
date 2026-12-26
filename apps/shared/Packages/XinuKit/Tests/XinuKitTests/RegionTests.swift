@@ -91,6 +91,37 @@ import XinuProtocol
     #expect(said[2].lowercased() == "9 february, 3:30 pm")
   }
 
+  // MARK: The day that the clocks change
+
+  private static func newYork(_ now: String) throws -> Clock {
+    let zone = try #require(TimeZone(identifier: "America/New_York"))
+    func clock(_ now: Date) -> Clock {
+      Clock(
+        now: now, locale: Locale(identifier: "en_US"), calendar: Calendar(identifier: .gregorian),
+        timeZone: zone)
+    }
+    return clock(try #require(clock(.now).stamp(now).date))
+  }
+
+  @Test(arguments: ["2027-03-14", "2027-11-07", "2027-06-01"])
+  func threeInTheAfternoonIsThree(day: String) throws {
+    let clock = try Self.newYork("\(day)T00:10")
+    let said = { (words: String) in words.replacing("\u{202f}", with: " ") }
+    #expect(said(clock.time(15 * 60)) == "3:00 PM")
+    #expect(said(clock.time(0)) == "12:00 AM")
+    #expect(said(clock.short(clock.stamp("\(day)T15:00"))) == "3:00 PM")
+    #expect(said(clock.time(try #require(clock.stamp("\(day)T09:41").date))) == "9:41 AM")
+  }
+
+  /// The clocks have changed at 8:30, and there are 30 minutes until 9:00.
+  @Test(arguments: ["2027-03-14", "2027-11-07", "2027-06-01"])
+  func halfAnHourIsLeftUntilNine(day: String) throws {
+    let clock = try Self.newYork("\(day)T08:30")
+    #expect(Countdown("09:00", clock)?.left(clock) == "30:00")
+    // The end of the day, on a day of 23, 25 and 24 hours.
+    #expect(Countdown("24:00", clock)?.left(clock) == "15 h 30")
+  }
+
   // MARK: Countdown
 
   private func words(_ text: String, at now: String) throws -> StatWords {

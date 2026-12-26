@@ -77,13 +77,18 @@ struct OwnRelayPage: View {
             }
           }
         }
-        if let key = connection.hostKey {
-          FactRow(Text("Its setting HOST_KEYS")) {
-            VStack(alignment: .leading, spacing: Space.s) {
-              Text(verbatim: key).exactly().textSelection(.enabled)
-              WordButton("Copy", .ink, id: "relay.copy") { Compat.copy(key) }
-            }
-          }
+        hostKey
+      }
+    }
+  }
+
+  /// The relay admits the Macs that this setting names. After a restore the key is a new one.
+  @ViewBuilder private var hostKey: some View {
+    if let key = connection.hostKey {
+      FactRow(Text("Its setting HOST_KEYS")) {
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text(verbatim: key).exactly().textSelection(.enabled)
+          WordButton("Copy", .ink, id: "relay.copy") { Compat.copy(key) }
         }
       }
     }
@@ -113,6 +118,7 @@ struct OwnRelayPage: View {
             }
           }
         }
+        hostKey
       }
     }
     .task(id: "\(relay.url) \(isOn) \(tries)") {

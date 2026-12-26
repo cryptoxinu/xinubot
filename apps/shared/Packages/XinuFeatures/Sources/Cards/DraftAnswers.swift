@@ -1,0 +1,125 @@
+import SwiftUI
+import XinuCards
+import XinuProtocol
+
+/// What the owner can say about a draft with one tap: who somebody is, and whether two addresses are one person. Code
+/// has picked an answer already, so nothing waits for either.
+extension DraftModule.Model {
+  /// The first reader whose kind the owner has not confirmed. Nil where there is nothing to say.
+  var reader: Reader? {
+    guard isEditable, let asked = draft.audience, !asked.choices.isEmpty else { return nil }
+    return Reader(
+      who: asked.name ?? asked.handle,
+      kinds: asked.choices.map { .init(slug: $0, isTaken: $0 == asked.taken) }, asked: asked)
+  }
+
+  /// Whether a new address belongs to somebody whom the owner knows.
+  var twin: Twin? {
+    guard isEditable, let same = draft.samePerson else { return nil }
+    return Twin(same: same)
+  }
+
+  struct Reader: Equatable {
+    struct Kind: Equatable, Identifiable {
+      let slug: String
+      /// What the draft was written for.
+      let isTaken: Bool
+      var id: String { slug }
+      var title: String { Words.space(slug.replacingOccurrences(of: "_", with: " ")) }
+    }
+    enum Scope: String, CaseIterable { case person, thread }
+
+    let who: String
+    let kinds: [Kind]
+    fileprivate let asked: DraftAudience
+
+    /// `person` holds from now on for them, `thread` for this conversation alone.
+    func answer(_ kind: String, for scope: Scope) -> CardAnswerBody {
+      var fields: JSONObject = [
+        "audience": .string(kind), "scope": .string(scope.rawValue),
+      ]
+      if scope == .person {
+        if let entity = asked.entity {
+          fields["entity"] = .string(entity)
+        } else {
+          fields["handle"] = .string(asked.handle)
+        }
+      }
+      return CardAnswerBody(action: "audience", fields)
+    }
+  }
+
+  struct Twin: Equatable {
+    fileprivate let same: SamePerson
+
+    /// Of somebody without an address there is only the name to go by.
+    var question: String {
+      same.known.isEmpty
+        ? "Is \(same.handle) the \(same.name) you know?"
+        : "Is \(same.handle) the same person as \(same.name), \(same.known)?"
+    }
+    /// The only answer that joins the two. Without it they stay apart.
+    var answer: CardAnswerBody {
+      CardAnswerBody(
+        action: "join", ["handle": .string(same.handle), "entity": .string(same.entity)])
+    }
+  }
+}
+
+/// What the owner has typed into a draft, and what the card held when they began. A rewrite by the bot raises the
+/// revision while they type: then a field that they have not touched follows the card, and one that they have stays.
+struct DraftTyping: Equatable {
+  struct Fields: Equatable {
+    var text: String
+    var subject: String
+    var to: String
+    var copies: String
+    var withSignature: Bool
+
+    init(_ draft: DraftCard) {
+      let target = Addressed(draft.target)
+      text = draft.text
+      subject = target.subject ?? ""
+      to = target.to.joined(separator: ", ")
+      copies = target.copies.joined(separator: ", ")
+      withSignature = draft.withSignature
+    }
+  }
+
+  static var behind: LocalizedStringKey {
+    "This draft has changed while you were typing. Your words are kept, and saving puts them in place of the new ones."
+  }
+
+  var now: Fields
+  /// What is on the card.
+  private(set) var card: Fields
+  /// The card has got other words in a field since the owner changed it. Saving puts theirs in its place.
+  private(set) var isBehind = false
+
+  init(_ draft: DraftCard) {
+    now = Fields(draft)
+    card = now
+  }
+
+  mutating func meet(_ draft: DraftCard) {
+    let next = Fields(draft)
+    guard next != card else { return }
+    var isLost = false
+    func follow<Value: Equatable>(_ field: WritableKeyPath<Fields, Value>) {
+      if now[keyPath: field] == card[keyPath: field] {
+        now[keyPath: field] = next[keyPath: field]
+      } else if next[keyPath: field] != card[keyPath: field],
+        next[keyPath: field] != now[keyPath: field]
+      {
+        isLost = true
+      }
+    }
+    follow(\.text)
+    follow(\.subject)
+    follow(\.to)
+    follow(\.copies)
+    follow(\.withSignature)
+    card = next
+    isBehind = now != next && (isBehind || isLost)
+  }
+}

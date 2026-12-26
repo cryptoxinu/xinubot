@@ -16,11 +16,19 @@ struct LinkWords {
     self.symbol = symbol
   }
 
-  /// Nil when all is well.
+  /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
+  /// way of saying it.
+  static func banner(_ link: LinkState) -> LinkWords? {
+    guard link == .paused else { return LinkWords(link) }
+    return Self(
+      title: "Xinu Bot is paused", words: "Your bots do nothing until you let them work again.",
+      symbol: "pause")
+  }
+
+  /// Nil when the link is well.
   init?(_ link: LinkState) {
-    if link.isLive || link == .revoked { return nil }
     switch link {
-    case .live, .revoked: return nil
+    case .live, .paused, .revoked: return nil
     case .connecting:
       self = Self(
         title: "Connecting to your Mac",
@@ -62,10 +70,6 @@ struct LinkWords {
         words:
           "Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, scan its code and go on where you were.",
         symbol: "exclamationmark.triangle")
-    case .paused:
-      self = Self(
-        title: "Xinu Bot is paused", words: "Your bots do not work until you resume.",
-        symbol: "pause")
     // Only a host that proved who it is still takes a Stop and a No.
     case .tooOld(.app, let isProven):
       self = Self(

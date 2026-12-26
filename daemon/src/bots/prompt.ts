@@ -82,7 +82,7 @@ export function promptParts(o: PromptParts): void {
     'tools',
     (slug) => {
       const pinned = o.store().readTx((r) => o.roster.find(r, slug)?.rights.pinned) ?? [];
-      const tools = o.tools().filter((t) => t.load === 'deferred');
+      const tools = o.tools().filter((t) => t.load === 'deferred' && t.isOffered?.() !== false);
       return { pinned: pinned.flatMap((name) => tools.find((t) => t.name === name) ?? []) };
     },
     ['pinned'],

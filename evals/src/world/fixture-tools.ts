@@ -3,7 +3,7 @@ import { intentOf, onActionState, registerEffect } from '../../../daemon/src/eng
 import { epochOf, readAction } from '../../../daemon/src/engine/rows.ts';
 import type { LookedUp, Receipt } from '../../../daemon/src/engine/types.ts';
 import { XinuError } from '../../../daemon/src/errors.ts';
-import { onCardAnswer } from '../../../daemon/src/gateway/mount.ts';
+import { type CardAnswer, cardAnswers } from '../../../daemon/src/gateway/ports.ts';
 import type { DaemonModule, Host } from '../../../daemon/src/host.ts';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import { registerFacts, registerSubjectRule } from '../../../daemon/src/policy/registries.ts';
@@ -204,8 +204,9 @@ function followDraft(t: Tx, h: Host, actionId: string): void {
   if (now === 'sent') h.port('signals').reviewEnded(t, { ref: draftId, state: 'sent', actionId });
 }
 
-function answerDraft(h: () => Host): void {
-  onCardAnswer('draft', (t, card, answer) => {
+/** The owner's answer to a card of `fixture_mail`. */
+function answerOf(h: () => Host): CardAnswer {
+  return (t, card, answer) => {
     const { action, actionId, text: words } = answer as { action: string; actionId?: string; text?: string };
     if (card.kind !== 'draft' || card.body.actionId !== actionId)
       throw new XinuError('conflict', 'the card is about another action now');
@@ -236,7 +237,7 @@ function answerDraft(h: () => Host): void {
       });
     } else throw new XinuError('invalid_argument', 'the answer does not fit the card');
     return 'stays';
-  });
+  };
 }
 
 /** The tools of the world. They are part of the program of the evals alone: no bundle of the owner holds them. */
@@ -266,7 +267,32 @@ export function fixtureModule(o: { service: Service; mail: string }): DaemonModu
         lookup: (a) => o.service.look(a.id),
       });
       onActionState('fixture_mail', 'send', (t, a) => followDraft(t, x, a.id));
-      answerDraft(h);
     },
   };
 }
+
+/** The voices of the program answer the cards of drafts. Those of `fixture_mail` are drafts of ours. */
+export function besideVoices(m: DaemonModule): DaemonModule {
+  if (m.name !== 'voices') return m;
+  return {
+    ...m,
+    wire(h) {
+      const ours = answerOf(() => h);
+      const add = cardAnswers.add.bind(cardAnswers);
+      cardAnswers.add = (kind, theirs) =>
+        add(
+          kind,
+          kind !== 'draft'
+            ? theirs
+            : (t, card, ...rest) => (isOurs(t, card.id) ? ours : theirs)(t, card, ...rest),
+        );
+      try {
+        m.wire(h);
+      } finally {
+        Reflect.deleteProperty(cardAnswers, 'add');
+      }
+    },
+  };
+}
+const isOurs = (t: Tx, card: string): boolean =>
+  t.prepare("SELECT 1 FROM drafts WHERE card_id = ? AND voice = 'plain'").get([card]) !== undefined;

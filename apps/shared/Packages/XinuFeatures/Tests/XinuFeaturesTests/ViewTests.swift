@@ -97,6 +97,8 @@ import XinuSync
     reader.take(ask())
     try await settle("said") { reader.model.said != nil }
     #expect(reader.model.said == words)
+    // One that waited in the outbox says the same under its card.
+    #expect(Words.refusal(ErrorCode(rawValue: why.rawValue)) == words)
   }
 
   /// The card still says revision 1 and nobody has told this device of another. An old one never stands as fresh.

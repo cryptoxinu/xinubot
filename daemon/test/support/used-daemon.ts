@@ -78,8 +78,9 @@ export async function usedDaemon(
   });
   const blob = sha256Hex(Buffer.from(text));
   const file = { type: 'attachment', blob, name: 'list.txt', mediaType: 'text/plain', size: text.length };
+  // A line that is known by its words, and one that is too short for that.
   const blocks = [
-    ...typed('remember the word marzipan'),
+    ...typed('remember the word marzipan for the next letter\nmarzipan and nuts please'),
     { ...file, inputKind: 'attached' },
   ] as unknown as Json;
   const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });
@@ -98,6 +99,17 @@ export async function usedDaemon(
   await d.host.port('backupService').idle();
   await d.stop();
   return { d, key, disk, set, thread, post, stolen };
+}
+
+/** The owner has a relay of their own, and chose that nothing else carries. */
+export async function onlyOurRelay(d: WholeDaemon): Promise<void> {
+  const authority = d.phone.own({
+    kind: 'link_relay',
+    url: 'https://relay.example/',
+  }) as unknown as JsonObject;
+  const { rev } = await d.phone.change('PUT', '/link/relay', { authority });
+  d.host.port('linkSwitch').seen({ free: 'https://free.example/', freeOn: true, ownOn: true });
+  await d.phone.change('PUT', '/link/choice', { choice: 'own', rev: rev as number });
 }
 
 export interface Tried {

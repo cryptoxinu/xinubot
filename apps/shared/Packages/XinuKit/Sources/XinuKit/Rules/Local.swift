@@ -155,13 +155,16 @@ extension Rules {
     return after
   }
 
-  /// A value inside what the control can hold.
+  /// A value as the control holds it: a number inside its ends, and of a choice the list of what is chosen.
   public static func held(_ view: KitView, _ id: BlockId, _ value: JSONValue) -> JSONValue {
     let (low, high, step, now): (Double?, Double?, Double, Double)
     switch view.block(id) {
     case .slider(let b): (low, high, step, now) = (b.min, b.max, b.step ?? 0, b.value)
     case .stepper(let b):
       (low, high, step, now) = (b.min.map(Double.init), b.max.map(Double.init), 1, Double(b.value))
+    case .choice(let b) where b.kind != .quiz:
+      if case .array = value { return value }
+      return .array(isEmpty(value) ? [] : [value])
     default: return value
     }
     let n = Amount(value)?.n ?? now

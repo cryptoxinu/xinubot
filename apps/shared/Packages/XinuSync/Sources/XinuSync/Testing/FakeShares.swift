@@ -73,8 +73,12 @@
         else { throw refusal(.approvalMismatch) }
         set {
           $0.shares.removeAll { $0.id == share.id }
-          $0.folders.removeAll { $0.path == folder.path && $0.space == folder.space }
+          let before = $0.folders.filter { $0.path == folder.path && $0.space == folder.space }
+          $0.folders.removeAll { before.contains($0) }
           $0.folders.append(folder)
+          $0.grants = $0.grants.map { grant in
+            Self.stopped(grant, by: before, now: folder.folderId)
+          }
           $0.note("policy")
         }
         return
@@ -96,8 +100,14 @@
         }
         $0.grants.removeAll {
           guard let old = $0.body else { return false }
+          let isSamePlace =
+            if case .folder(let folder) = signed.subject { $0.folder?.now == folder.folderId } else
+            {
+              false
+            }
           return old.tool == signed.tool && old.operation == signed.operation
-            && old.subject == signed.subject && old.bot == signed.bot && old.space == signed.space
+            && (old.subject == signed.subject || isSamePlace) && old.bot == signed.bot
+            && old.space == signed.space
         }
         $0.grants.append(Rules.Grant(id: signed.grantId, counts: true, body: signed))
         $0.note("policy")
@@ -107,9 +117,22 @@
     /// One tap, which may come twice.
     func close(folder id: FolderId) {
       set {
+        let before = $0.folders.filter { $0.folderId == id }
         $0.folders.removeAll { $0.folderId == id }
+        $0.grants = $0.grants.map { grant in Self.stopped(grant, by: before, now: nil) }
         $0.note("policy")
       }
+    }
+
+    /// A permission names its folder by an id, and a folder that is shared again has a new one.
+    private static func stopped(
+      _ grant: Rules.Grant, by closed: [Rules.Folder], now: FolderId?
+    ) -> Rules.Grant {
+      guard case .folder(let place)? = grant.body?.subject,
+        let folder = closed.first(where: { $0.folderId == place.folderId })
+      else { return grant }
+      return Rules.Grant(
+        id: grant.id, counts: false, body: grant.body, folder: .init(label: folder.label, now: now))
     }
 
     func revoke(grant id: String) {

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { TASK_TOKENS } from '../../src/prompt/built-in-sources.ts';
 import { textTokens } from '../../src/prompt/estimate.ts';
-import { doubtLines } from '../../src/tasks/note.ts';
+import { blockOf, doubtLines } from '../../src/tasks/note.ts';
 import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
+import { TRAVEL, made, typed } from './words.ts';
 
 // What stands beside a message about tasks and rules has a size over which its run does not begin (TASK_TOKENS).
 
@@ -98,4 +99,32 @@ test('note.doubts: with less room each part says what is left out of it', () => 
   assert.match(all, /Changed last: 1 = one and 1 more\./);
   assert.match(all, /Your tasks: 2, each among your skills\./);
   assert.match(doubtLines(doubts, []).join('\n'), /Your tasks: none yet\./);
+});
+
+test('note.values: twelve long values leave the note its room, each whole or by its name alone', () => {
+  const { task } = made([typed(TRAVEL)]);
+  const most = 600;
+  const names = Array.from({ length: 12 }, (_, i) => `thing ${String.fromCharCode(97 + i)}`);
+  for (const letter of ['m', '海']) {
+    const inputs = names.map((name, i) => ({
+      ...{ name, value: letter.repeat(i === 0 ? 5 : 189 + i) },
+      from: i % 2 === 0 ? ('message' as const) : ('answer' as const),
+    }));
+    const note = blockOf(task, { inputs, missing: ['dates'] }, most);
+    assert.ok(textTokens(note) <= most, `${textTokens(note)} tokens`);
+    for (const { name, value } of inputs) {
+      const line = `${name}: ${value} (from: `;
+      assert.ok(note.includes(line) || !note.includes(`${name}: `), name);
+      assert.ok(note.includes(name), name);
+    }
+    // The longest go first, and what is short stays with the rules.
+    assert.ok(note.includes(`thing a: ${letter.repeat(5)} (from: message)`), note);
+    assert.match(note, /too long to stand here[^\n]*thing l[^\n]*\(in the owner's answer\)/);
+    for (const { words } of task.rules) assert.ok(note.includes(`Rule: ${words}`), note);
+  }
+  // Also with names that are as long as they may be, and with none of the values said.
+  const long = names.map((n) => `${n} ${'名'.repeat(32)}`);
+  const inputs = long.map((name) => ({ name, value: '海'.repeat(200), from: 'message' as const }));
+  assert.ok(textTokens(blockOf(task, { inputs, missing: [] }, 400)) <= 400);
+  assert.ok(textTokens(blockOf(task, { inputs: [], missing: long }, 400)) <= 400);
 });

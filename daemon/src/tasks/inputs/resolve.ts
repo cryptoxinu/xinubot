@@ -5,7 +5,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
 import { saidIn } from '../teach/said.ts';
-import { valueIn } from './values.ts';
+import { type Read, readIn } from './values.ts';
 
 export type From = 'message' | 'thread' | 'memory' | 'calendar' | 'trips' | 'default' | 'answer';
 export interface InputValue {
@@ -15,7 +15,7 @@ export interface InputValue {
 }
 export interface Resolved {
   inputs: InputValue[];
-  /** What the task needs and nobody has said, in the order of the task. */
+  /** What the task needs and nobody has said, and what was said so that it can mean two things, in the order of the task. */
   missing: string[];
 }
 const EARLIER = 5;
@@ -103,19 +103,26 @@ export function resolveInputs(
     `(?<![\\p{L}\\p{N}])${RegExp.escape(task.title)}(?![\\p{L}\\p{N}])[\\s,:;-]*`,
     'giu',
   );
-  const find = (i: TaskInput, from: readonly Words[]): string | null => {
+  const find = (i: TaskInput, from: readonly Words[]): Read => {
     for (const { words, day } of from) {
-      const value = valueIn(i, words.replace(title, ' ').trim(), day);
-      if (value !== null && !isOver(i, value)) return value;
+      const read = readIn(i, words.replace(title, ' ').trim(), day);
+      // What was said before a message that leaves it open may be what that message has changed.
+      if (read.isDoubtful || (read.value !== null && !isOver(i, read.value))) return read;
     }
-    return null;
+    return { value: null, isDoubtful: false };
   };
   for (const i of task.inputs) {
     const given = known.find((k) => k.name === i.name && k.from === 'answer');
+    const said = find(i, now);
+    // "900 euros or 1,200 euros": they did speak of it, so neither the thread nor what the task assumes answers for them.
+    if (given === undefined && said.isDoubtful) {
+      missing.push(i.name);
+      continue;
+    }
     const sources: [From, () => string | null][] = [
       ['answer', () => given?.value ?? null],
-      ['message', () => find(i, now)],
-      ['thread', () => (i.type === 'text' ? null : find(i, before))],
+      ['message', () => said.value],
+      ['thread', () => (i.type === 'text' ? null : find(i, before).value)],
       ['memory', () => remembered(r, i, w)],
       ['default', () => i.assume?.value ?? null],
     ];

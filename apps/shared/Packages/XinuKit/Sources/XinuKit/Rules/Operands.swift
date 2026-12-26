@@ -79,7 +79,7 @@ extension Rules {
         guard Amount.holds(x - y) else { throw Failed(code: .tooLarge) }
         w.result = .number(tidy(x - y))
       }
-      w.unit = asked.unit ?? (unit.isEmpty ? nil : unit)
+      w.unit = told(in: asked.unit, w.result, unit)
       return w
     } catch {
       faults.append(DeriveFault(path: "\(path).\(at)", code: error.code))
@@ -141,8 +141,8 @@ extension Rules {
       rule: part.rule, of: part.of, where: part.where, show: part.show,
       as: part.as.flatMap { Worked.As(rawValue: $0.rawValue) })
     if w.isOfTwo { throw Failed(code: .noSuchValue) }
-    // A total row is no row that a rule counts, here as in a figure of its own.
-    guard let block = view.block(part.of.block), let rows = view.counted(block, state: state)
+    // The rows are those of a figure of its own: no total among them, and a date range without an event.
+    guard let block = view.block(part.of.block), let rows = view.ruled(block, by: w, state: state)
     else { throw Failed(code: .noSuchRows) }
     let got = try workOut(w, rows, state, block)
     guard let result = got.result else { return Side(missing: got.missing) }

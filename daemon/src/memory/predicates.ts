@@ -86,15 +86,15 @@ export function predicateKey(given: string, value: string): string {
   return qualifier === '' ? key : `${key}/${short(qualifier)}`;
 }
 
-const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|dollars?|euros?|pounds?|francs?)(?![\\p{L}\\p{N}])|[%$€£¥]`;
+const UNIT = `(?:mg|mcg|µg|g|ml|iu|units?|tablets?|pills?|drops?|k|m|thousand|million|percent|usd|eur|gbp|chf|jpy|dollars?|euros?|pounds?|francs?|yen)(?![\\p{L}\\p{N}])|[%$€£¥]`;
 const NUMBER = `\\d+(?:[.,]\\d+)*`;
 const AMOUNT = new RegExp(
-  `(?<![\\p{L}\\p{N}])(?:[$€£¥]\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
+  `(?<![\\p{L}\\p{N}])(?:(?:[$€£¥]|usd|eur|gbp|chf|jpy)\\s?${NUMBER}(?:\\s?(?:${UNIT}))?|${NUMBER}\\s?(?:${UNIT}))`,
   'giu',
 );
 const HOW_OFTEN =
   /(?<!\p{L})(?:once|twice|daily|weekly|(?:a|per|each|every|in the|at) (?:day|week|month|morning|evening|night)|now|instead|only)(?!\p{L})/giu;
-/** The amounts of money and medicine in a value: "5 mg", "€300". */
+/** The amounts of money and medicine in a value: "5 mg", "€300", "EUR 300". */
 export const amountsIn = (value: string): string[] => value.match(AMOUNT) ?? [];
 export const besideAmounts = (value: string): string =>
   value

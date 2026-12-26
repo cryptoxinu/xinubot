@@ -7,7 +7,7 @@ import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt } from '../support/race.ts';
 
 const BOT = 'bots/ada/BOT.yaml';
-const SAID = 'boathouse at quokkatown';
+const SAID = 'the old boathouse at quokkatown';
 const file = (...lines: string[]): string => [...lines, 'spaces:', '  - work', ''].join('\n');
 
 /** The owner said it, and wrote it into the file of a bot, which then got another version. */
@@ -37,9 +37,9 @@ test('purge.bot_by_words: a bot that is called or described by the words of a me
   const x = await memoryStart(t);
   const message = await told(
     x,
-    '# Ada looks after the boathouse at quokkatown.',
-    'name: Boathouse at Quokkatown',
-    'role: Rents the boathouse at quokkatown',
+    '# Ada looks after the old boathouse at quokkatown.',
+    'name: The old boathouse at Quokkatown',
+    'role: Rents the old boathouse at quokkatown',
     'voice:',
     '  conversation: calm # mine',
   );
@@ -66,9 +66,27 @@ test('purge.bot_by_words: a bot that is called or described by the words of a me
   }
 });
 
+test('purge.bot_by_words: a value with a short text is offered by itself, and ticked it goes without cutting a line', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  await x.tell(x.chat(), 'Gone to quokkatown', says('Noted.'));
+  x.put({ [BOT]: file('name: Ada', 'role: "Is gone to', '  quokkatown now"') });
+  const message = x.store.readTx((r) =>
+    String(r.prepare("SELECT id FROM messages WHERE role = 'owner'").get()?.['id']),
+  );
+  const { places, mayHold } = await x.port('purger').card([message], '');
+  assert.ok(!places.some((p) => p.place === 'home/'));
+  const refs = mayHold.flatMap((p) => (p.place === 'home/' ? [p.ref] : []));
+  assert.equal(refs.length, 1);
+  await record(x, [message, ...refs]);
+  await x.port('purger').resume();
+  assert.equal(x.file(BOT), file('name: Ada'));
+  for (const text of await versions(x)) assert.doesNotMatch(text, /quokkatown/i);
+});
+
 test('purge.bot_by_words: a daemon that dies between the new file and the new history ends both when it starts', async (t) => {
   const x = await memoryStart(t);
-  const message = await told(x, 'name: Boathouse at Quokkatown');
+  const message = await told(x, 'name: The old boathouse at Quokkatown');
   await record(x, [message, ...(await ticked(x, message))]);
   await crashAt(
     'purge_after_undo',

@@ -13,9 +13,7 @@ struct Countdown: Equatable {
     let stamp = clock.stamp(text)
     if let date = stamp.date {
       (until, isDay) = (date, stamp.isDay)
-    } else if let minute = stamp.minute,
-      let date = clock.calendar.date(byAdding: .minute, value: minute, to: clock.today)
-    {
+    } else if let date = stamp.minute.flatMap(clock.moment) {
       (until, isDay) = (date, false)
     } else {
       return nil

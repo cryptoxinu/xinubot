@@ -43,7 +43,7 @@ interface Format {
   catalogue(models: ScriptModel[]): JsonObject;
   /** The frames of an answer. */
   open?(seen: Seen): Json[];
-  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'error' | 'raw' }>, at: State): Json[];
+  frames(b: Exclude<Beat, { type: 'stall' | 'cut' | 'breaks' | 'error' | 'raw' }>, at: State): Json[];
   close?: string;
   failure(e: ScriptError, status: number, words: Words): JsonObject;
   failureFrame(e: ScriptError, status: number, words: Words): Json;
@@ -635,6 +635,8 @@ export async function wireServer(
       } else if (b.type === 'cut') {
         begin();
         return void setImmediate(() => res.destroy());
+      } else if (b.type === 'breaks') {
+        return void (b.how === 'reset' ? req.socket.resetAndDestroy() : req.socket.destroy());
       } else if (b.type === 'error') {
         const status = b.error.status ?? STATUS[b.error.code];
         const usual = WORDS[b.error.code][wire === 'openai_compatible' ? 'openai' : wire];
@@ -661,6 +663,9 @@ export async function wireServer(
   const http: Server = createServer((req, res) => {
     answer(req, res).catch(() => res.destroy());
   });
+  // A connection that is closed for its age just when the next request goes out on it breaks that one, and whether it
+  // does depends on how busy the computer is. Here one breaks only where the script says so.
+  http.keepAliveTimeout = 0;
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;

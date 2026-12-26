@@ -8,6 +8,7 @@ import { checkChanges, inOrder } from './charts.ts';
 import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
 import { type DeriveFault, derive, isComputed } from './derive.ts';
 import { standsOn } from './operands.ts';
+import { inOwnTime } from './own-time.ts';
 import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
 import { withRowIds } from './row-ids.ts';
@@ -191,11 +192,13 @@ function pass(sent: JsonObject, ctx: CheckContext, out: LeftOut): Pass {
   if (blocks.gone.size > 0) view = without(view, blocks.gone);
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
   const stated = view;
+  // Before anything asks on which day an event is, and again for the rows that come from a source.
+  view = inOwnTime(view, ctx, report);
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
   view = checkLabels(view, ctx, report);
   checkSliders(view, bad, report);
   view = withPictures(view, ctx, report);
-  view = withSources(view, bad, ctx, report);
+  view = inOwnTime(withSources(view, bad, ctx, report), ctx, report);
   const read = cellsRead(view);
   if (read > MOST_READ) {
     const says = `its figures go through ${read} cells and may go through ${MOST_READ} together; send fewer of them, or fewer rows`;

@@ -45,6 +45,22 @@ export function countedRows(view: View, block: Block, state: State = stateOf(vie
   return keptRows(rows, block.where, state, block);
 }
 
+/**
+ * The rows that this rule reads. The nights and the days of a date range are there without an event. A filter asks for
+ * events, as a range has nothing that it could judge.
+ */
+export function ruledRows(
+  view: View,
+  block: Block,
+  { rule, where }: Pick<Worked, 'rule' | 'where'>,
+  state: State,
+): Row[] | null {
+  const isRange = (rule === 'nights' || rule === 'days') && where === undefined;
+  if (isRange && block.type === 'calendar' && block.from !== undefined)
+    return [{ at: block.from, until: block.to ?? block.from }];
+  return countedRows(view, block, state);
+}
+
 /** Every row of a block as it is drawn. */
 export function blockRows(view: View, block: Block, state: State = stateOf(view)): Row[] | null {
   switch (block.type) {

@@ -6,6 +6,7 @@ import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Case, sameJson } from './case.ts';
+import { foldersAt } from './host-view.ts';
 import { checkSigned } from './keys.ts';
 import { type Where, grantLimits, isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
@@ -100,16 +101,40 @@ export function bindingOf(r: Reader, s: Subject): number {
   return Number(row['binding']);
 }
 
-/** The standing grants for the same thing: who may do what, where and to whom. */
+/** Of a permission for a folder that is closed now: its name, and the one that the owner signed in its place since. */
+export function closedFolderOf(
+  r: Reader,
+  { subject }: Partial<GrantBody>,
+): { label: string; now?: string } | null {
+  if (subject?.kind !== 'folder') return null;
+  const was = r
+    .prepare('SELECT label, path, space, access, revoked_at FROM folders WHERE id = ?')
+    .get([subject.folderId]);
+  if (was === undefined || was['revoked_at'] === null) return null;
+  const now = foldersAt(r, String(was['path']), String(was['space'])).find(
+    ({ access }) => access === 'write' || was['access'] === 'read',
+  );
+  return { label: String(was['label']), ...(now !== undefined && { now: now.id }) };
+}
+
+/**
+ * The standing grants for the same thing: who may do what, where and to whom. A folder that was signed again is the same
+ * place, and what named its earlier id is over.
+ */
 export const standingLike = (r: Reader, b: GrantBody): string[] =>
   b.scope !== 'standing'
     ? []
     : r
         .prepare(
           `SELECT id FROM grants WHERE state <> 'revoked' AND scope = 'standing' AND tool = ? AND operation = ?
-             AND bot = ? AND space = ? AND subject = ? ORDER BY id`,
+             AND bot = ? AND space = ? AND (subject = ? OR json_extract(subject, '$.folderId') IN (
+               SELECT was.id FROM folders was JOIN folders f ON f.path = was.path AND f.space = was.space
+               WHERE f.id = ? AND was.revoked_at IS NOT NULL)) ORDER BY id`,
         )
-        .all([b.tool, b.operation, b.bot, b.space, String(grantColumns(b)['subject'])])
+        .all([
+          ...[b.tool, b.operation, b.bot, b.space, String(grantColumns(b)['subject'])],
+          b.subject.kind === 'folder' ? b.subject.folderId : null,
+        ])
         .map(({ id }) => String(id));
 
 /** `only`: the grant that authorised the action, at dispatch; null: none; undefined: any. */

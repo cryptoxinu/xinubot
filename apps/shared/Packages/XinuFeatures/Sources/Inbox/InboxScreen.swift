@@ -124,7 +124,7 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())

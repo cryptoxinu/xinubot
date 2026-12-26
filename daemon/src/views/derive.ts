@@ -19,15 +19,18 @@ import {
   dayText,
   holds,
   instant,
+  isOtherMoney,
   isTooLarge,
   isUnclear,
   isUnread,
   momentOf,
+  moneyIn,
   sayAmount,
   sayNumber,
   saySpan,
   tidy,
 } from './numbers.ts';
+import { aspect } from './local.ts';
 import { cellIn, isOfTwo, ofTwo, standsOn } from './operands.ts';
 import { placesIn } from './order.ts';
 import {
@@ -48,6 +51,7 @@ import {
   textOf,
   omit,
   partsOf,
+  ruledRows,
   unfiltered,
 } from './rows.ts';
 
@@ -136,6 +140,17 @@ function amounts(
 const total = (list: number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
 const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
+
+/**
+ * The unit that a figure is told in: the one that was given, if there is one. But the host has taken it from the rows
+ * that stood there then, and a finger may have chosen others since: a currency that is not theirs is not kept. An amount
+ * that names its own, "25 USD", has none beside it.
+ */
+export function toldIn(given: string | undefined, { result, unit = '' }: Result): { unit?: string } {
+  const own = typeof result === 'string' ? (amountOf(result)?.unit ?? '') : '';
+  const isNamed = moneyIn(own) !== '' && moneyIn(given ?? '') !== '';
+  return given === undefined || isNamed || isOtherMoney(given, unit) ? inUnit(unit) : { unit: given };
+}
 
 /**
  * One rule over rows. `state` is what stands in the controls, `block` the one that the rows are of. A row that a filter
@@ -409,7 +424,12 @@ function fillFromRows(view: View, b: Block, state: State): Block {
       .filter((d): d is { r: Row; day: number } => d.day !== null);
     const marks = [...new Set(dated.map((d) => d.day))].sort((x, y) => x - y).map(dayText);
     const { field } = b;
-    if (b.rows === undefined || field === undefined) return marks.length === 0 ? b : { ...b, marks };
+    if (b.rows === undefined || field === undefined) {
+      if (marks.length > 0) return { ...b, marks };
+      // The last row has gone to another month, and its dot with it. One without rows has the dots of the bot.
+      const isDrawn = b.rows !== undefined || (b.events ?? []).length > 0;
+      return isDrawn && b.marks !== undefined ? omit(b, 'marks') : b;
+    }
     const byDay = new Map<number, number>();
     for (const d of dated) {
       const n = amountOf(d.r[field])?.n;
@@ -453,23 +473,19 @@ function fillValue(view: View, v: Value | undefined, at: string, held: Held): Va
   const block = view.blocks.find((b) => b.id === id);
   // What was worked out before its rows were left out still stands.
   if (block?.type === 'left_out') return v;
-  // A date range has its nights and days without a row.
-  const range =
-    block?.type === 'calendar' && (v.rule === 'nights' || v.rule === 'days') && block.from !== undefined;
-  const rows = range
-    ? [{ at: block.from ?? null, until: block.to ?? block.from ?? null }]
-    : block && countedRows(view, block, state);
+  const rows = block && ruledRows(view, block, v, state);
   if (rows === undefined || rows === null) {
     found(`${at}.of`, 'no_such_rows');
     return asked;
   }
   const got = workOut(v, rows, state, block);
-  const fault = failed(got) ? got.fault : isTooLarge(got.result) ? 'too_large' : undefined;
-  if (fault !== undefined) {
-    found(`${at}.of`, fault);
+  if (failed(got) || isTooLarge(got.result)) {
+    found(`${at}.of`, failed(got) ? got.fault : 'too_large');
     return asked;
   }
-  return { ...asked, ...got, ...(v.unit === undefined ? {} : { unit: v.unit }) };
+  const told = toldIn(v.unit, got);
+  const filled = { ...asked, ...got, ...told };
+  return told.unit === undefined ? omit(filled, 'unit') : filled;
 }
 
 const VALUES = ['aside', 'value', 'note', 'change', 'goal'] as const;
@@ -493,7 +509,9 @@ function fillBlock(view: View, b: Block, at: string, held: Held): Block {
   }
   if (b.type === 'table') {
     delete out['foot'];
-    const foot = (b.total ?? []).map((field, i) =>
+    // A finger's filter hides the rows that the foot counts, as it hides the totals that a bot wrote.
+    const isWhole = held.state[aspect(b.id, 'where')] === undefined;
+    const foot = (isWhole ? (b.total ?? []) : []).map((field, i) =>
       fillValue(view, { rule: 'sum', of: { block: b.id, field } }, `${at}.foot[${i}]`, held),
     );
     if (foot.length > 0) out['foot'] = foot;

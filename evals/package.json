@@ -5,6 +5,7 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
+    "review:style": "node style/review.ts",
     "typecheck": "tsc --noEmit",
     "test": "node ../tools/src/run-tests.ts --package evals"
   }
