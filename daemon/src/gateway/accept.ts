@@ -5,6 +5,7 @@ import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
+import { tellReplaced } from '../vault/replaced.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
 import { Visibility, hidden } from './private.ts';
@@ -85,6 +86,7 @@ export class OwnerWords {
   }
   note(t: Tx, source: Source, threadId: string, { items }: Taken): void {
     noteTakes(t, { source, threadId, items, clock: this.#h().clock });
+    tellReplaced(t, { source, threadId, items });
   }
 }
 

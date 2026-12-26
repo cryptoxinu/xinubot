@@ -48,7 +48,7 @@ export class Newcomers {
     // Of one that is not asked about, or that was paired at Xinu Host, nobody has to say anything first.
     const isHeldUp = this.#isAsked(t, id) && this.#devices.find(t, id)?.letInBy != null;
     this.#vouch(t, id, isHeldUp ? null : this.#h().clock.now());
-    if (by === 'host') this.#pass(t);
+    this.#pass(t);
     this.#tellAlone(t);
   }
 
@@ -90,25 +90,43 @@ export class Newcomers {
     const isOver = ![id, LEDGER, ENDED_BEFORE].includes(by) && !this.#isAsked(t, by);
     this.#drop(
       t,
-      (n) => (isOver && n.device.id === id) || (!this.#hasAsker(t, n) && !isHeld(t, n.device.id)),
+      (n) =>
+        (isOver && n.device.id === id) ||
+        (!isHeld(t, n.device.id) && !able(t).some((d) => n.device.shownTo.includes(d.id))),
     );
     this.#pass(t);
     this.#tellAlone(t);
   }
 
-  #enrolled(r: Reader): string[] {
-    return r
-      .prepare("SELECT id FROM devices WHERE state = 'enrolled' ORDER BY created_at, id")
-      .all()
-      .map((d) => String(d['id']));
+  /** Those that can answer and that the owner is not asked about themselves. */
+  #settled(r: Reader): string[] {
+    return able(r).flatMap((d) => (this.#isAsked(r, d.id) ? [] : [d.id]));
   }
 
   /**
-   * Whether one of those that are asked can still answer: an app, on a device that the owner has not to answer for
-   * itself. A command line shows no card, and one that is held says OK to nothing.
+   * The one rule of who says that a device is the owner's: why this one cannot, or null when it can. It decides over each
+   * answer and over whom a question still goes to, so that no question stays with devices that are all refused (R-541).
    */
+  #whyNot(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): string | null {
+    // A command line can take a device's rights away. That it was the owner is said on an app.
+    if (c.kind === 'cli') return 'Say on a phone or a Mac that this was you';
+    const others = this.#settled(r).filter((id) => id !== c.deviceId);
+    // Two that gave each other a key are both asked about. Where no other is left, either of them answers.
+    if (isHeld(r, c.deviceId) || (others.length > 0 && this.#isAsked(r, c.deviceId)))
+      return sayFirst(r, { id: c.deviceId, kind: c.kind });
+    // Whoever holds this device could let in another one with it, and answer for everybody.
+    if (about.letInBy === c.deviceId && about.shownTo.some((id) => others.includes(id)))
+      return 'It came in through this device, so say on another one that this was you';
+    return null;
+  }
+
+  /** Whether one of those that are asked can still answer. A card that only tells something needs one that can read it. */
   #hasAsker(r: Reader, n: Notice): boolean {
-    return able(r).some((d) => n.device.shownTo.includes(d.id));
+    return able(r).some(
+      (d) =>
+        n.device.shownTo.includes(d.id) &&
+        (n.code !== ENROLLED || this.#whyNot(r, n.device, { deviceId: d.id, kind: d.kind }) === null),
+    );
   }
 
   /** What nobody is left to answer goes to the owner's other devices, or later to the one that comes next (R-541). */
@@ -117,7 +135,9 @@ export class Newcomers {
       if (this.#hasAsker(t, n)) return null;
       // One that has paired again with its key is still the one that the owner is asked about.
       const about = this.#devices.find(t, n.device.id)?.signPub;
-      const more = able(t).flatMap((d) => (d.signPub === about ? [] : [d.id]));
+      const more = able(t).flatMap((d) =>
+        d.signPub === about || n.device.shownTo.includes(d.id) ? [] : [d.id],
+      );
       return more.length === 0
         ? null
         : { ...n, device: { ...n.device, shownTo: [...n.device.shownTo, ...more] } };
@@ -139,7 +159,10 @@ export class Newcomers {
    * them has to know why, and the way out (R-541).
    */
   unanswered(r: Reader): { id: string; name: string }[] {
-    return able(r).length > 0 ? [] : held(r).map(({ id, name }) => ({ id, name }));
+    const answered = this.#asked(r).filter((n) => n.code === ENROLLED && this.#hasAsker(r, n));
+    return held(r)
+      .filter((d) => !answered.some((n) => n.device.id === d.id))
+      .map(({ id, name }) => ({ id, name }));
   }
 
   /** An app in question says so itself for as long as no other can. A command line reads it when it is refused. */
@@ -249,21 +272,8 @@ export class Newcomers {
 
   /** Throws unless an OK of this device settles the notice for all the others that are asked. */
   vouches(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): void {
-    const no = (why: string): never => {
-      throw new XinuError('policy_blocked', why);
-    };
-    // A command line can take a device's rights away. That it was the owner is said on an app.
-    if (c.kind === 'cli') no('Say on a phone or a Mac that this was you');
-    const isOther = (id: string): boolean => {
-      const d = id === c.deviceId ? null : this.#devices.find(r, id);
-      return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
-    };
-    // Two that gave each other a key are both asked about. Where no other is left, either of them answers.
-    if (isHeld(r, c.deviceId) || (this.#isAsked(r, c.deviceId) && this.#enrolled(r).some(isOther)))
-      no(sayFirst(r, { id: c.deviceId, kind: c.kind }));
-    // Whoever holds this device could let in another one with it, and answer for everybody.
-    if (about.letInBy === c.deviceId && about.shownTo.some(isOther))
-      no('It came in through this device, so say on another one that this was you');
+    const why = this.#whyNot(r, about, c);
+    if (why !== null) throw new XinuError('policy_blocked', why);
   }
 
   /**
@@ -407,15 +417,15 @@ const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notic
     .all([JSON.stringify(codes)])
     .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
 
-/** Those that can answer a question about a device, oldest first. */
-const able = (r: Reader): { id: string; signPub: string }[] =>
+/** Whose yes counts, oldest first. Which of them says it about another device: `#whyNot`. */
+const able = (r: Reader): { id: string; kind: DeviceKind; signPub: string }[] =>
   r
     .prepare(
-      `SELECT id, sign_pub FROM devices
+      `SELECT id, kind, sign_pub FROM devices
        WHERE state = 'enrolled' AND is_owners = 1 AND kind IN ('phone', 'mac') ORDER BY created_at, id`,
     )
     .all()
-    .map((d) => ({ id: String(d['id']), signPub: String(d['sign_pub']) }));
+    .map((d) => ({ id: String(d['id']), kind: d['kind'] as DeviceKind, signPub: String(d['sign_pub']) }));
 
 /** Those that are paired and that the owner has still to answer for, oldest first. */
 const held = (r: Reader): { id: string; name: string; kind: DeviceKind }[] =>

@@ -5,7 +5,7 @@ import { emptyTemp } from '../store/temp.ts';
 import { spendCalls } from './calls.ts';
 import { expireLogs } from './logs.ts';
 import { type NightParts, agedBefore, nightOf, noteNight } from './night.ts';
-import { expireAudit, expirePolicyLog, expireSessions } from './rows.ts';
+import { expireAudit, expirePlans, expirePolicyLog, expireSessions } from './rows.ts';
 import { expireRuns } from './runs.ts';
 
 /**
@@ -50,6 +50,7 @@ export async function expire(p: NightParts, dir: DataDir): Promise<void> {
       ['sessions', () => expireSessions(n)],
       ['audit', () => expireAudit(n)],
       ['policy_log', () => expirePolicyLog(n)],
+      ['task_runs', () => Promise.try(() => expirePlans(n))],
       ['logs', () => expireLogs(dir, { log: p.log(), before: agedBefore(n, LOG_DAYS) })],
       ['temp', () => emptyTemp(dir, { log: p.log(), before: agedBefore(n, 1) })],
       ['files', () => p.blobs().sweep(p.clock.now() - agedBefore(n, 1))],
