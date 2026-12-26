@@ -21,3 +21,13 @@ export class HouseError extends Error {
     this.fault = { code: CODES[why], why };
   }
 }
+
+/** Stop waiting without cancelling the underlying work. */
+export function aborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = (): void => reject(new HouseError('no_answer'));
+    if (signal.aborted) stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}

@@ -110,6 +110,9 @@ export class House {
   readonly #heard: HeardThings;
   /** What the owner has asked for and waits for right now. All else that is not finished broke off. */
   readonly #atWork = new Set<number>();
+  /** From the request through its last transaction, including time spent waiting for the program. */
+  #pairing = 0;
+  #removingAll = false;
   /** What broke off is being finished. Nothing new is asked before that. */
   #finishing: Promise<void> = Promise.resolve();
   /** What the program that runs has said of its files. */
@@ -614,6 +617,8 @@ export class House {
   /** The code goes to the program and stands nowhere else (rule 10). */
   async pair(proof: PairProof, candidate?: string): Promise<PairEnd> {
     this.keeper.needHome();
+    if (this.#removingAll) return { state: 'failed', words: words.PAIRING.failed };
+    this.#pairing += 1;
     let asked: number | undefined;
     try {
       return await this.keeper.using(async (c) => {
@@ -654,6 +659,7 @@ export class House {
       const state = words.pairingOf(why);
       return { state, words: words.PAIRING[state] };
     } finally {
+      this.#pairing -= 1;
       if (asked !== undefined) this.#atWork.delete(asked);
     }
   }
@@ -750,6 +756,8 @@ export class House {
    */
   async removeAll(): Promise<{ unanswered: number; hasKeys?: true }> {
     const { store } = this.#o;
+    if (this.#pairing > 0 || this.#removingAll)
+      throw new XinuError('conflict', 'Wait for the house to finish adding or removing devices.');
     // The helper can still hold both keys after a restore with no device rows or files.
     const hasHome = store().readTx((r) => (readHouse(r)?.marks ?? []).length > 0);
     if (!hasHome) {
@@ -762,6 +770,7 @@ export class House {
     }
     this.keeper.needHome();
     const id = this.#begins('forget');
+    this.#removingAll = true;
     try {
       const gone = await this.keeper.using(async (c) => {
         await this.#finishing;
@@ -773,6 +782,7 @@ export class House {
     } catch (e) {
       throw this.#brokeOff(e, id);
     } finally {
+      this.#removingAll = false;
       this.#atWork.delete(id);
     }
   }

@@ -44,7 +44,7 @@ import type { Clock } from '../../../ports.ts';
 import { classOf } from '../../classes.ts';
 import { ABILITIES, type Ability, type Value, isWhatWasAsked, shownText } from '../../model.ts';
 import type { ActResult, HouseDriver, MatterDialer, SecretSide, Sign } from '../../ports.ts';
-import { HouseError } from '../fault.ts';
+import { HouseError, aborted } from '../fault.ts';
 import type { Things } from '../things.ts';
 import { Given, type Numbered } from './given.ts';
 import {
@@ -191,6 +191,8 @@ export class MatterDriver implements HouseDriver {
   #adding = 0;
   /** The owner removed the last device while one was being added. */
   #isLeft = false;
+  /** A whole-house removal also owns the time spent reopening and decommissioning. */
+  #removingAll: Promise<number> | null = null;
   #forgetting: Promise<void> = Promise.resolve();
   /** Left, and that is not on the disk yet: whether each has answered. */
   readonly #left = new Map<string, boolean>();
@@ -344,6 +346,9 @@ export class MatterDriver implements HouseDriver {
     this.#stop.abort();
     this.#again?.cancel();
     this.#again = null;
+    // Opening can already be writing a migration or completing an interrupted erase.
+    await this.#opening?.catch(() => undefined);
+    await this.#removingAll?.catch(() => undefined);
     const controller = await this.#controller?.catch(() => null);
     this.#controller = null;
     for (const here of this.#nodes.values()) here.off();
@@ -397,6 +402,7 @@ export class MatterDriver implements HouseDriver {
   // Adding and removing.
 
   async pair(_: Candidate | null, proof: PairProof, signal: AbortSignal): Promise<Paired> {
+    if (this.#removingAll !== null || this.#stop.signal.aborted) throw late();
     const code = 'code' in proof ? codeOf(proof.code) : null;
     if (code === null) throw new HouseError('wrong_code');
     this.#adding += 1;
@@ -529,6 +535,18 @@ export class MatterDriver implements HouseDriver {
   }
 
   async forget(signal: AbortSignal): Promise<number> {
+    // The caller may have timed out while commissioning still owns the controller.
+    if (this.#adding > 0 || this.#removingAll !== null || this.#stop.signal.aborted) throw late();
+    this.#removingAll = this.#forgetAll(signal);
+    try {
+      return await this.#removingAll;
+    } finally {
+      this.#removingAll = null;
+    }
+  }
+
+  async #forgetAll(signal: AbortSignal): Promise<number> {
+    await this.#forgetting.catch(() => undefined);
     // What cannot be read cannot be told so. It goes all the same.
     const isRead = await this.#reopened();
     let unanswered = isRead ? 0 : Math.max(1, this.#known().length);
@@ -1156,11 +1174,3 @@ function whyNot(e: unknown, isCodeRight: boolean): 'wrong_code' | 'no_room' | 'n
 const isAnswer = (e: unknown): boolean => [...causes(e)].some((c) => c instanceof StatusResponseError);
 
 const late = (): Error => new HouseError('no_answer');
-function aborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const stop = (): void => reject(late());
-    if (signal.aborted) stop();
-    signal.addEventListener('abort', stop, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}

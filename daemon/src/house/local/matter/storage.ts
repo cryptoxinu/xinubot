@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { MemoryStorageDriver, type SupportedStorageTypes, fromJson, toJson } from '@matter/general';
 import type { Clock } from '../../../ports.ts';
-import { HouseError } from '../fault.ts';
+import { HouseError, aborted } from '../fault.ts';
 import { ownFolder } from '../folder.ts';
 import { type Found, KeptFile } from '../kept.ts';
 import { FABRIC_SECRET, type SecretSide } from '../../ports.ts';
@@ -98,7 +98,9 @@ export class MatterStorage {
       s.#isErased = true;
       return s;
     }
-    const secret = await o.secrets.secretRead(FABRIC_SECRET);
+    // A read can be abandoned. Once a write starts, shutdown waits for it to settle.
+    const read = o.secrets.secretRead(FABRIC_SECRET);
+    const secret = await (signal === undefined ? read : aborted(signal, read));
     signal?.throwIfAborted();
     // Without the keys nothing here is of use, so what a file still says is not believed.
     if (secret === null || secret.byteLength === 0) return s;
@@ -110,6 +112,7 @@ export class MatterStorage {
       // An older build kept in it what it had agreed on with each device. When that cannot be written now, it goes later.
       if (!Buffer.from(secret).equals(s.#lost))
         await o.secrets.secretStore(FABRIC_SECRET, s.#lost).catch(() => undefined);
+      signal?.throwIfAborted();
       s.#found = found === 'whole' && s.#file.hasLost ? 'whole' : 'gone';
       if (s.#found === 'gone') s.#file.setAside();
       return s;

@@ -143,6 +143,43 @@ test('house.unfinished: with no home the rows go at once, and the keys as soon a
   );
 });
 
+test('house.unfinished: removal cannot erase a pairing before its late answer is recorded', async (t) => {
+  const h = await fakeHouse(t, { has: two });
+  const entered = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  h.driver.pair = async () => {
+    entered.resolve();
+    await answer.promise;
+    return adds(h, 3, 'New')();
+  };
+  const pairing = h.house.pair({ code: '111' });
+  await entered.promise;
+  await assert.rejects(h.house.removeAll(), codeIs('conflict'));
+  assert.deepEqual(doing(h), [['add', null]]);
+  answer.resolve();
+  assert.equal((await pairing).state, 'added');
+  assert.deepEqual(await h.house.removeAll(), { unanswered: 0 });
+  assert.deepEqual([h.driver.parts.size, names(h), doing(h)], [0, [], []]);
+});
+
+test('house.unfinished: pairing cannot start during a whole-house removal', async (t) => {
+  const h = await fakeHouse(t, { has: two });
+  const entered = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  h.driver.hold = () => {
+    entered.resolve();
+    return answer.promise;
+  };
+  h.driver.codes.set('111', adds(h, 3, 'New'));
+  const removing = h.house.removeAll();
+  await entered.promise;
+  assert.equal((await h.house.pair({ code: '111' })).state, 'failed');
+  assert.deepEqual(h.driver.asked, ['forget']);
+  answer.resolve();
+  await removing;
+  assert.deepEqual([h.driver.parts.size, names(h), doing(h)], [0, [], []]);
+});
+
 test('house.unfinished: a failed recovery blocks pairing until the keys are gone', async (t) => {
   const h = await fakeHouse(t, { confirmed: false });
   assert.deepEqual(await h.house.removeAll(), { unanswered: 0, hasKeys: true });
