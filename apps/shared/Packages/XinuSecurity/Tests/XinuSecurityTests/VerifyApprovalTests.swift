@@ -400,6 +400,14 @@ private func card(
         == [.subject, .recipients])
   }
 
+  @Test func namesAnotherSender() throws {
+    let changed = try answer("Hi") {
+      $0["from"] = .object(["address": .string("other@example.com")])
+    }
+    #expect(
+      try verify(prepared: changed, text: "Hi", target: target).differences == [.account])
+  }
+
   @Test func refusesAnotherText() throws {
     #expect(throws: VerifyError.payloadMismatch) {
       try verify(prepared: answer("Hello"), text: "Hi", target: target)
