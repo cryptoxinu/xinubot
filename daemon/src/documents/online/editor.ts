@@ -439,11 +439,14 @@ function planIn(got: OnlineAnswer, ask: Exclude<OnlineAsk, { do: 'look' }>): Onl
   return { ...plan, sends: [...new Set([...plan.sends, ...checkSteps(plan, ask)])] };
 }
 
+/** Whether nothing is lost for good. What an undo takes away is only what the edit had written itself. */
+export const keepsEarlier = (planned: OnlinePlanned): boolean =>
+  'copy' in planned || planned.plan.canUndo || planned.undoes !== undefined;
+
 /** What was allowed, and nothing that has become of it since. */
 function requireSame(planned: OnlinePlanned, allowed: JsonObject): void {
   const { file, guard, who, isPlain } = planned;
   const { account, fileId } = file.online;
-  const canUndo = 'copy' in planned || planned.plan.canUndo;
   if (allowed['account'] !== account || allowed['fileId'] !== fileId || allowed['change'] !== guard)
     throw new XinuError(
       'conflict',
@@ -454,7 +457,7 @@ function requireSame(planned: OnlinePlanned, allowed: JsonObject): void {
       'conflict',
       'other people can open the file now who could not when this was allowed. Nothing was changed',
     );
-  if ((allowed['keepsEarlier'] === true && !canUndo) || (allowed['plain'] === true && !isPlain))
+  if ((allowed['keepsEarlier'] === true && !keepsEarlier(planned)) || (allowed['plain'] === true && !isPlain))
     throw new XinuError(
       'conflict',
       'it was allowed because it can be taken back, which does not hold any more. Try again; nothing was changed',

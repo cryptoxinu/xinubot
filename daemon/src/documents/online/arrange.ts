@@ -14,6 +14,7 @@ import {
   cellsOf,
   checkRows,
   deletesOf,
+  namesOf,
   plain,
   printsOf,
   readersOn,

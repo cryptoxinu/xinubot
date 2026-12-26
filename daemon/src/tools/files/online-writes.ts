@@ -2,7 +2,12 @@ import type { JsonObject } from '@xinu/proto';
 import { reachesOut } from '../../documents/editor.ts';
 import { writtenBy } from '../../connections/files/steps.ts';
 import type { PlannedCopy } from '../../documents/online/beside.ts';
-import type { OnlineEditAsk, OnlineEditor, PlannedInPlace } from '../../documents/online/editor.ts';
+import {
+  type OnlineEditAsk,
+  type OnlineEditor,
+  type PlannedInPlace,
+  keepsEarlier,
+} from '../../documents/online/editor.ts';
 import { textsOf } from '../../documents/online/asks.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { addressesIn, inLines, listed, onCard } from './card-words.ts';
@@ -17,10 +22,10 @@ export async function onlineFacts(
   const planned = await editor.plan(ask, ctx);
   const { file, who, guard, isPlain } = planned;
   const isCopy = 'copy' in planned;
-  const keepsEarlier = isCopy || planned.plan.canUndo;
+  const isKept = keepsEarlier(planned);
   const target: JsonObject = {
     ...{ online: true, ...file.online, space: ctx.space, name: file.name, change: guard, access: who },
-    ...{ keepsEarlier, plain: isPlain, ...(isCopy ? { newName: planned.copy.name } : {}) },
+    ...{ keepsEarlier: isKept, plain: isPlain, ...(isCopy ? { newName: planned.copy.name } : {}) },
   };
   const sends = isCopy ? reachesOut(planned.copy.told) : planned.plan.sends.length > 0;
   return {
@@ -28,7 +33,7 @@ export async function onlineFacts(
     payload: bytes(isCopy ? wordsOfCopy(planned, ask) : wordsOf(planned)),
     // A formula that hands its values on reaches more than whoever can open the sheet.
     ...(sends ? {} : { reach: 'own' as const }),
-    ...(keepsEarlier ? { keepsEarlier: true } : {}),
+    ...(isKept ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
   };
 }

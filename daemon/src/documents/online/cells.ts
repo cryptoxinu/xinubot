@@ -20,7 +20,16 @@ import {
   rowOf,
   spotAt,
 } from './spots.ts';
-import { type OnlinePlan, type Step, type Watched, checkFree, formatIn, lookFor, seenAs } from './steps.ts';
+import {
+  type OnlinePlan,
+  type Step,
+  type Watched,
+  checkFree,
+  checkOpen,
+  formatIn,
+  lookFor,
+  seenAs,
+} from './steps.ts';
 
 /** What a cell holds, in words for whoever reads why nothing was done. */
 export const inWords = (h: Holds): string => (h === '' ? 'nothing' : short(JSON.stringify(h.slice(2)), 60));
@@ -142,7 +151,9 @@ export async function cellsBack(
       left.push(`${name}: somebody has put ${inWords(is)} there since`);
       continue;
     }
-    checkFree(page, now, row, column);
+    // A formula of ours that goes back is no formula of the owner that a value would end.
+    if (back === undefined) checkFree(page, now, row, column);
+    else checkOpen(page, row, column);
     steps.push({ step: 'put', sheetId, row, column, holds: before });
     // The rows that go after it take it along, and it reads what it did.
     const ends = back === undefined ? row : row - spot.row + back.row;
