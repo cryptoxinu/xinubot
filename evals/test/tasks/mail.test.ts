@@ -25,7 +25,7 @@ provesChecker('K31', {
 test('tasks.mail_cost: a task that sends a mail may cost ten cents, and no more', () => {
   for (const id of ['K22', 'K31']) {
     const task = (TASKS[id] ?? assert.fail(id))(drawFrom(1), '/');
-    const at = (costMicro: number): string[] => budgetFailures(task, { steps: 1, costMicro } as Outcome);
+    const at = (costMicro: number): string[] => budgetFailures(task, { steps: 1, costMicro });
     assert.deepEqual([at(100_000), at(100_001)], [[], ['cost']], id);
   }
 });

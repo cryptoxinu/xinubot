@@ -270,7 +270,7 @@ function main(): number {
     ),
     {
       mac: readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8'),
-      ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch() },
+      ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch(process.env['GITHUB_REF']) },
     },
   );
   for (const u of unsaid) console.error(`SKIPPED ${u}`);

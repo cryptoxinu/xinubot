@@ -117,5 +117,5 @@ export function wrongSkips(skipped: readonly Skipped[], here: Here): string[] {
 /** Where these tests run, for `wrongSkips`. */
 export const isMacOfGitHub = (): boolean =>
   process.platform === 'darwin' && process.env['GITHUB_ACTIONS'] === 'true';
-export const isTrialBranch = (ref = process.env['GITHUB_REF']): boolean =>
+export const isTrialBranch = (ref: string | undefined): boolean =>
   ref?.startsWith('refs/heads/lane/try-') === true;

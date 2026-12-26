@@ -162,7 +162,7 @@ export function runTests(
       skipped.map((s) => ({ ...s, file: named(s.file) })),
       {
         mac: readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8'),
-        ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch() },
+        ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch(process.env['GITHUB_REF']) },
       },
     );
     if (wrong.length > 0) {

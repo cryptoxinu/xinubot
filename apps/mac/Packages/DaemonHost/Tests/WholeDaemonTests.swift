@@ -35,7 +35,8 @@ private let environment = ProcessInfo.processInfo.environment
 
   /// A daemon that cannot start. After the fifth time it is only started to say what is wrong, and that one falls here
   /// too. `XINU_LIMIT_START`: its program and arguments, one on each line.
-  @Test(.enabled(if: environment["XINU_LIMIT_START"] != nil, "needs a daemon; runs on GitHub's Mac"))
+  @Test(
+    .enabled(if: environment["XINU_LIMIT_START"] != nil, "needs a daemon; runs on GitHub's Mac"))
   func theFifthFailedStartIsTheLast() async throws {
     let command = try #require(environment["XINU_LIMIT_START"]).split(separator: "\n").map(
       String.init)

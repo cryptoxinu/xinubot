@@ -57,7 +57,7 @@ test('skips.place: what is skipped at the place that it names runs nowhere', () 
   ] as const) {
     assert.equal(said(file, onMac('x')), '');
     assert.ok(MAC.includes(line), line);
-    assert.match(said(file, onMac('x'), { mac: MAC.replace(line, 'true') }), /no step of mac\.yml/);
+    assert.match(said(file, onMac('x'), { mac: MAC.replace(line, 'echo no') }), /no step of mac\.yml/);
   }
 });
 
