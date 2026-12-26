@@ -494,12 +494,13 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     ])
     #expect(parts.count == 4)
     guard case .pictures(let first) = parts[0], case .file(let paper) = parts[1],
-      case .pictures(let last) = parts[2], case .words("hi") = parts[3]
+      case .pictures(let last) = parts[2], case .words(let said) = parts[3]
     else {
       Issue.record("\(parts)")
       return
     }
     #expect(first.map(\.name) == ["a.png", "b.png"] && paper.name == "c.pdf" && last.count == 1)
+    #expect(said.text == "hi")
   }
 
   @Test func aPictureThatWasLostStandsAsAFileThatSaysSo() {

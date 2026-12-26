@@ -142,7 +142,7 @@ export async function keptRows(
     const late = (): Error => new XinuError('timeout', 'the rows to keep took too long');
     const { text, labels } = await withDeadline(p.clock, KEPT_MS, p.sources().kept(threadId), late);
     if (text.trim() === '') return { text: '', labels: NONE };
-    const clean = p.redactor().redact(text.trim(), 'store').text;
+    const clean = p.redactor().redact(text.trim(), 'store', { thread: threadId }).text;
     return { text: firstLines(clean, Math.floor(tokens / 2)), labels };
   } catch (e) {
     p.log().error('runtime.kept', e, { thread: threadId });

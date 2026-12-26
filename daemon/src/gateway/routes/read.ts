@@ -22,6 +22,7 @@ import { putOwnerState } from '../state.ts';
 import { PAGE_BYTES } from '../sync.ts';
 
 const HISTORY = 100;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
@@ -70,6 +71,8 @@ export function mountReads(p: Parts): void {
     handle: (t, q, c) => {
       const { store, clock } = h();
       const parts = { store, clock, redactor: h().port('redactor'), t, deviceId: c.deviceId };
+      // The owner writes, so a message may come that somebody has to read.
+      if (q.params['key']?.startsWith('unsent:') === true) h().optional('vaultReader')?.wake();
       return ok(putOwnerState(parts, q.params['key'] ?? '', q.body));
     },
   });
@@ -102,7 +105,13 @@ export function mountReads(p: Parts): void {
   mount<RouteInput, Inbox>('GET /inbox', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      const cards = t.prepare("SELECT * FROM cards WHERE state = 'open' ORDER BY created_at, id").all();
+      // An archived thread asks for nothing.
+      const cards = t
+        .prepare(
+          `SELECT cards.* FROM cards JOIN threads ON threads.id = cards.thread_id
+           WHERE state = 'open' AND archived_at IS NULL ORDER BY cards.created_at, cards.id`,
+        )
+        .all();
       const { counts, badge } = h().store.inbox(c.deviceId);
       return ok({
         ...{ counts, badge, items: [] },
@@ -118,12 +127,20 @@ export function mountReads(p: Parts): void {
       await p.owners.forRead(module);
       return h().port('budget');
     },
-    handle: (_t, _q, c, budget) => ok(asJson((budget as Budget).report(c.deviceId))),
+    handle(_t, _q, c, budget) {
+      const week = h().clock.now() - WEEK_MS;
+      const askedMost = h().optional('policy')?.askedMost(week, c.deviceId) ?? null;
+      return ok(
+        asJson({ ...(budget as Budget).report(c.deviceId), ...(askedMost === null ? {} : { askedMost }) }),
+      );
+    },
   });
 
   mount<RouteInput, HealthAnswer>('GET /health', {
     handle() {
       const parts = p.owners.now('healthParts');
+      const trouble = h().optional('pushStatus')?.trouble() ?? null;
+      const push = trouble === null ? [] : [{ component: 'push.key', state: 'degraded', detail: trouble }];
       const own = parts?.components() ?? [];
       const modules = h()
         .health()
@@ -133,15 +150,19 @@ export function mountReads(p: Parts): void {
           ...(reason === undefined ? {} : { detail: reason }),
         }));
       // The numbers since the start: how often each was done, and nothing of what (rule 24 of the vault).
-      const intake = {
-        component: 'vault.intake',
-        state: 'ok',
-        detail: Object.entries(p.intake.counts)
+      const numbers = (component: string, counts: object) => ({
+        ...{ component, state: 'ok' },
+        detail: Object.entries(counts)
           .map(([name, n]) => `${name} ${n}`)
           .join(', '),
-      };
+      });
+      const vault = [
+        numbers('vault.intake', p.intake.counts),
+        numbers('vault.reader', p.intake.readerCounts),
+        numbers('vault.catch', p.late.counts),
+      ];
       return ok({
-        components: [...modules, intake, ...own],
+        components: [...modules, ...push, ...vault, ...own],
         dates: parts?.dates() ?? [],
       });
     },

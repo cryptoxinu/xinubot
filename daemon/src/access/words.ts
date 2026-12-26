@@ -1,0 +1,123 @@
+import type { OnRow } from './manifest.ts';
+
+const TALK = 'Ask you things and show you cards, files and progress in your chats';
+const VIEWS = 'Show you tables, charts and small screens it puts together, and change them';
+const TOOLS = 'Look up its own tools and skills, and use them';
+const FILES = 'Read, list and search the folders you opened';
+const DOCUMENTS =
+  'Read documents and tables you send or that lie in those folders, and work out figures from them';
+const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
+const CHANGE =
+  'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
+const MOVE =
+  'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
+const WEB = 'Search the web and read pages';
+const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
+const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+const TOGETHER =
+  'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
+const BOTS = 'Read and export your bots, and suggest changes to them';
+
+/**
+ * What the sheet says of each row, by its `rowId`. A row of a manifest that was shipped keeps its sentence for good.
+ * Rows with one sentence are shown once.
+ */
+const ROWS: Readonly<Record<string, string>> = {
+  'talk.ask': TALK,
+  'talk.card_model': TALK,
+  'talk.card_text': TALK,
+  'talk.card_file': TALK,
+  'talk.card_progress': TALK,
+  'talk.card_table': TALK,
+  'talk.card_digest': TALK,
+  'talk.view': VIEWS,
+  'talk.view_page': VIEWS,
+  'talk.view_change': VIEWS,
+  'talk.view_help': VIEWS,
+  'tools.search': TOOLS,
+  'tools.call': TOOLS,
+  'skills.load': TOOLS,
+  'skills.teach':
+    'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
+  'skills.list': TOOLS,
+  'skills.show': TOOLS,
+  'files.read': FILES,
+  'files.list': FILES,
+  'files.search': FILES,
+  'docs.read': DOCUMENTS,
+  'sheets.describe': DOCUMENTS,
+  'sheets.sample': DOCUMENTS,
+  'sheets.query': DOCUMENTS,
+  'sheets.find': DOCUMENTS,
+  'pictures.look': PICTURES,
+  'files.write': CHANGE,
+  'files.edit': CHANGE,
+  'files.move': MOVE,
+  'files.trash': MOVE,
+  'shell.run': 'Run commands in a closed workspace of its own. A package it has not used before still asks',
+  'web.search': WEB,
+  'web.x_search': WEB,
+  'web.fetch': WEB,
+  'bots.read': BOTS,
+  'bots.propose': BOTS,
+  'bots.export': BOTS,
+  'memory.search': MEMORY,
+  'memory.save': MEMORY,
+  'memory.forget': MEMORY,
+  'memory.chats': MEMORY,
+  'memory.chat': MEMORY,
+  'bots.ask': TOGETHER,
+  'work.spawn': TOGETHER,
+  'work.check': TOGETHER,
+  'work.message': TOGETHER,
+  'work.stop': TOGETHER,
+  'tasks.list': TOGETHER,
+  'tasks.create': TOGETHER,
+  'tasks.update': TOGETHER,
+  'tasks.hand_on': TOGETHER,
+  'house.find': HOME,
+  'house.read': HOME,
+  'house.explain': HOME,
+  'house.name': HOME,
+  'house.room': HOME,
+  'house.group': HOME,
+  'house.runs': HOME,
+  'house.save': HOME,
+};
+
+const NEVER: Readonly<Record<string, string>> = {
+  money: 'Spending real money',
+  vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
+  backup: 'Choosing where the backups go, showing their key, or turning them off',
+  media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  connect: 'Installing something new, or connecting an account',
+  'mcp:*.*':
+    'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
+  delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
+  starts_itself:
+    'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
+  other_space: 'Taking something from one space to another',
+  house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
+  'house.act': ACTS,
+  'house.scene': ACTS,
+  outside_text:
+    'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
+  earlier_copy: 'Sending again when an earlier copy may have gone',
+  failed_check: 'Sending a draft that failed its check twice',
+  authority: 'Giving a bot more rights, or raising a limit',
+  'bot_admin.create': 'Making a new bot. You sign its page once',
+  command_line: 'Reaching outside from a chat that the command line started',
+  always_ask: 'Anything you set to "Always ask" or "Never"',
+};
+
+/** Undefined for a row that nobody has put into words, which the check refuses. */
+export const wordsOfRow = (rowId: string): string | undefined => ROWS[rowId];
+export const wordsOfNever = (what: string): string | undefined => NEVER[what];
+
+const said = (words: string | undefined, name: string): string => {
+  if (words === undefined) throw new Error(`no words for ${name}`);
+  return words;
+};
+export const rowWords = (row: OnRow): string => said(wordsOfRow(row.rowId), row.rowId);
+export const neverWords = (what: string): string => said(wordsOfNever(what), what);

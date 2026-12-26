@@ -1,3 +1,4 @@
+import { nameIn } from '../../vault/replaced.ts';
 import type { ReadStatement } from '../route/read.ts';
 import { tasksAt } from '../route/read.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
@@ -55,12 +56,61 @@ export const saysNothingElse = (words: string, items: readonly KeptItem[]): bool
   return left.length === 0 && !USED.test(spokenPlainly(withoutStandIns(words)));
 };
 
-/** An item of the vault goes to the place that it is said of: by its name, or beside it in the same sentence. */
+/** The sentence in which an item stands. */
+function sentenceOf(said: readonly Said[], messageId: string, item: KeptItem): string {
+  const words = said.find((s) => s.messageId === messageId)?.words ?? '';
+  const start = Math.max(words.lastIndexOf('. ', item.start), words.lastIndexOf('\n', item.start)) + 1;
+  const ends = [words.indexOf('. ', item.end), words.indexOf('\n', item.end)].filter((n) => n >= 0);
+  return words.slice(start, Math.min(words.length, ...ends));
+}
+/** What an item is called that has no name of its own. */
+const NO_NAME = new Set(
+  `login log sign in password passcode passphrase pin code codes key card number account user username name id company
+  corporate corp member membership loyalty customer reward rewards bonus discount employee identity bank licence license
+  recovery note address the my our your i ok passwort kennwort benutzername benutzer zugang zugangsdaten nummer konto
+  schlüssel contraseña clave usuario mot de passe`.split(/\s+/),
+);
+const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/**
+ * Whether an item is said to be of something that is none of these places: by its name, or by a name in its sentence. "The
+ * password is ..." names nothing.
+ */
+export function isOfAnother(
+  said: readonly Said[],
+  messageId: string,
+  item: KeptItem,
+  sources: readonly TaskSource[],
+): boolean {
+  const own = placesOf({ sources: [...sources] }).map(letters);
+  const isOurs = (name: string): boolean => {
+    const is = letters(name);
+    return is === '' || own.some((p) => p.length > 2 && (p.includes(is) || is.includes(p)));
+  };
+  const title = nameIn(item.title.replace(/ ending \S+$/u, ''));
+  const isNamed = title
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .some((w) => w !== '' && !NO_NAME.has(w));
+  if (isNamed) return !isOurs(title);
+  // Every sentence begins with a capital, so its first word tells nothing.
+  const rest = withoutStandIns(sentenceOf(said, messageId, item)).replace(/^\s*[\p{L}\p{N}'’]+/u, '');
+  const names =
+    rest.match(/(?<![\p{L}\p{N}])(?:\p{Lu}[\p{L}\p{N}&]*|[\p{L}\p{N}.-]+\.\p{L}{2,})(?!\p{L})/gu) ?? [];
+  // Beside the name of a thing its title holds who signs in.
+  const isUser = (n: string): boolean => letters(item.title).includes(letters(n));
+  return names.some((n) => !NO_NAME.has(n.toLowerCase()) && !isUser(n) && !isOurs(n));
+}
+
+/**
+ * An item of the vault goes to the place that it is said of: by its name, or beside it in the same sentence. The only
+ * place of a task gets it without either, unless it is of something else.
+ */
 export function giveItem(
   said: readonly Said[],
   messageId: string,
   item: KeptItem,
   sources: TaskSource[],
+  isOther = false,
 ): boolean {
   const give = (s: TaskSource): void => {
     s.items = [...new Set([...(s.items ?? []), item.item])];
@@ -77,12 +127,9 @@ export function giveItem(
     named.forEach(give);
     return true;
   }
-  const words = said.find((s) => s.messageId === messageId)?.words ?? '';
-  const start = Math.max(words.lastIndexOf('. ', item.start), words.lastIndexOf('\n', item.start)) + 1;
-  const ends = [words.indexOf('. ', item.end), words.indexOf('\n', item.end)].filter((n) => n >= 0);
-  const sentence = words.slice(start, Math.min(words.length, ...ends)).toLowerCase();
+  const sentence = sentenceOf(said, messageId, item).toLowerCase();
   const beside = sources.filter((s) => sentence.includes(s.label.toLowerCase()));
-  const only = beside.length > 0 ? beside : sources.length === 1 ? sources : [];
+  const only = beside.length > 0 ? beside : sources.length === 1 && !isOther ? sources : [];
   only.forEach(give);
   return only.length > 0;
 }

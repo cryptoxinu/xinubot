@@ -150,8 +150,13 @@ export class Backups {
   verify(set?: string): Promise<Check[]> {
     return this.#p.runner.verify(set);
   }
-  keep(set: string, keep: boolean): Promise<void> {
-    return this.#p.runner.keep(set, keep);
+  /** When the last good set goes by it, a new one is made at once. */
+  async keep(set: string, keep: boolean): Promise<void> {
+    const { runner, store } = this.#p;
+    await runner.keep(set, keep);
+    if (keep || store().readTx((r) => lastGoodAt(r)) !== null) return;
+    await runner.idle();
+    await this.housekeeping().catch((e: unknown) => this.#p.log.error('backup.housekeeping', e));
   }
   /** For the test of a set. */
   lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {

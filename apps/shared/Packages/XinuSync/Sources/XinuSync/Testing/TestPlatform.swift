@@ -9,19 +9,48 @@
   public final class TestNotifier: Notifier {
     public struct State: Sendable {
       public var shown: [String] = []
+      /// The same with their words.
+      public var notes: [Notice] = []
       public var withdrawn: [String] = []
       public var badge = 0
       public var scheduled: [(notice: Notice, time: NoticeTime)] = []
       public var categories: [NoticeCategory] = []
+      public var permission: NoticePermission = .notAsked
+      /// What the owner says to the question of the system.
+      public var allows = true
+      /// So many times the question was asked.
+      public var questions = 0
+      public var address: PushRegistration?
+      /// The push service says nothing, and so many wait for it.
+      public var isSilent = false
+      public var waiting = 0
     }
     public let state = Mutex(State())
     public let answers = NoticeReplies()
     public init() {}
-    public func register() -> PushRegistration? { nil }
+    public func register() async throws -> PushRegistration? {
+      if state.withLock({ $0.isSilent }) {
+        state.withLock { $0.waiting += 1 }
+        defer { state.withLock { $0.waiting -= 1 } }
+        try await Task.sleep(for: .seconds(3600))
+      }
+      return state.withLock { $0.permission == .allowed ? $0.address : nil }
+    }
+    public func unregister() { state.withLock { $0.address = nil } }
+    public func permission() -> NoticePermission { state.withLock { $0.permission } }
+    public func askPermission() -> Bool {
+      state.withLock {
+        $0.questions += 1
+        if $0.permission == .notAsked { $0.permission = $0.allows ? .allowed : .refused }
+        return $0.permission == .allowed
+      }
+    }
+    public func finished(_ reply: NoticeReply) { answers.finish(reply) }
     public func show(_ notice: Notice) {
       state.withLock {
         $0.forget([notice.id])
         $0.shown.append(notice.id)
+        $0.notes.append(notice)
       }
     }
     public func schedule(_ notice: Notice, _ time: NoticeTime) {
@@ -49,6 +78,7 @@
     /// One id is one notice, whether it was shown or waits for its time.
     fileprivate mutating func forget(_ ids: [String]) {
       shown.removeAll(where: ids.contains)
+      notes.removeAll { ids.contains($0.id) }
       scheduled.removeAll { ids.contains($0.notice.id) }
     }
   }
@@ -57,6 +87,8 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So often the app has asked for time after it left the screen, and has not given it back.
+    public let awake = Mutex(0)
     public init(opens: Bool = true) {
       (events, continuation) = AsyncStream.makeStream()
       answer = Mutex(opens)
@@ -64,6 +96,12 @@
     public func send(_ event: SessionEvent) { continuation.yield(event) }
     public func set(opens: Bool) { answer.withLock { $0 = opens } }
     public func authenticateOwner(reason: String) -> Bool { answer.withLock { $0 } }
+    @MainActor public func stayAwake(
+      ended: @escaping @MainActor () -> Void
+    ) -> @MainActor () -> Void {
+      awake.withLock { $0 += 1 }
+      return { self.awake.withLock { $0 -= 1 } }
+    }
   }
 
   public final class TestLinks: LinkOpener {

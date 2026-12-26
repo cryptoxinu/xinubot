@@ -8,8 +8,11 @@ import type { PicturePlace } from '../../../src/pictures/index.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { picturesModule } from '../../../src/pictures/module.ts';
+import { coreToolsModule } from '../../../src/tools/core-tools.ts';
+import type { Quarantined } from '../../../src/tools/files/outside.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
-import { onOneDisk } from '../../support/open-folder.ts';
+import { oneDisk } from '../../support/mac-disk.ts';
+import { onOneDisk, trashIn } from '../../support/open-folder.ts';
 import { ON_MAC } from '../../support/sandbox-lab.ts';
 import { textOf } from '../../support/loop-lab.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -71,9 +74,11 @@ export async function pictureDaemon(
     joined?: true;
     /** The owner can open folders: the list of disks is that of a Mac. */
     folders?: true;
+    /** What macOS marked as brought from outside. With it the owner can open folders too. */
+    quarantined?: Quarantined;
   } = {},
 ): Promise<PictureTest> {
-  const { blind, joined, folders, ...more } = o;
+  const { blind, joined, folders, quarantined, ...more } = o;
   const eyes = new Eyes();
   const index = new IndexDouble();
   let place: PicturePlace | undefined;
@@ -81,13 +86,15 @@ export async function pictureDaemon(
     ...(blind === true ? {} : { sees: true }),
     ...{ ...more, fixtures: eyes.fixtures },
     swap: (m, folder) =>
-      m.name === 'documents' && ON_MAC.skip
-        ? documentsModule({ folder, sandbox: new PlainRunner() })
-        : m.name === 'pictures' && joined !== true
-          ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
-          : folders === true
-            ? onOneDisk(m, folder)
-            : m,
+      m.name === 'core-tools' && quarantined !== undefined
+        ? coreToolsModule({ folder, volumes: oneDisk(), quarantined, toTrash: trashIn(folder) })
+        : m.name === 'documents' && ON_MAC.skip
+          ? documentsModule({ folder, sandbox: new PlainRunner() })
+          : m.name === 'pictures' && joined !== true
+            ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
+            : folders === true
+              ? onOneDisk(m, folder)
+              : m,
   });
   eyes.folder = dataDir(d.root).blobs;
   watch(d.script);

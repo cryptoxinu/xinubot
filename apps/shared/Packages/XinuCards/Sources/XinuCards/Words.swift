@@ -17,6 +17,7 @@ public enum Words {
     case .progress: "Progress"
     case .table: "Table"
     case .trip: "Trip"
+    case .view: "Made for you"
     case .digest: "Digest"
     case .challenge: "Check on a website"
     case .signIn: "Sign-in"
@@ -125,6 +126,14 @@ public enum Words {
       "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
+    // The Mac says here how to go on, and only it knows.
+    case DaemonError.refused(let body)
+    where [.needsDevice, .vaultUnavailable].contains(body.code) && !body.message.isEmpty
+      && !MarkedText.hasMarks(body.message):
+      body.message
+    case DaemonError.refused(let body)
+    where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
+      body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
@@ -169,6 +178,8 @@ public enum Words {
     // It was asked, and whether it did it nobody knows.
     case .houseNoAnswer: "It did not answer."
     case .houseTooLate: "Not sent: it was too late."
+    case .unreachable:
+      "Your Mac could not reach the new device. Bring both onto the same network and show a new code there."
     default: "Your Mac did not take this. Nothing was done."
     }
   }

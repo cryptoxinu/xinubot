@@ -50,8 +50,10 @@ export async function placeAttachments(
     .slice(0, MOST);
   for (const f of files)
     // One that the bot has changed, renamed or put away since stays as it is.
-    await o.workspaces.placeOnce(run.runId, { blob: f.blob }, placedName(f)).catch((e: unknown) => {
-      // It was purged. Its message is about to go too.
-      if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
-    });
+    await o.workspaces
+      .placeOnce(run.runId, { blob: f.blob, threadId: run.threadId }, placedName(f))
+      .catch((e: unknown) => {
+        // It was purged. Its message is about to go too.
+        if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
+      });
 }

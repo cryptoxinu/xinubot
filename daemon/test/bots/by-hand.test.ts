@@ -150,6 +150,29 @@ test('home.branch_names: a commit on a branch of any name is found', async (t) =
   }
 });
 
+test('home.branch_unborn: a new branch without a commit keeps HEAD and what is staged for it', async (t) => {
+  const h = homeStart(t);
+  await h.edit({ path: SOUL, text: LINES }, { path: NOTE, text: 'note\n' });
+  gitIn(h.root, 'checkout', '-q', '--orphan', 'idea');
+  writeFileSync(join(h.root, SOUL), 'an idea\n');
+  gitIn(h.root, 'add', '--', SOUL);
+  writeFileSync(join(h.root, SOUL), LINES);
+  const { commit } = await h.edit({ path: NOTE, text: 'ours\n' });
+  h.home.takeBranch();
+  const git = (...args: string[]): string => gitIn(h.root, ...args);
+  assert.equal(git('symbolic-ref', 'HEAD'), 'refs/heads/idea');
+  assert.equal(git('rev-parse', 'main'), commit);
+  assert.equal(git('show', `:${SOUL}`), 'an idea');
+
+  // Its first commit is found as any other, and then HEAD goes back.
+  git('-c', 'user.name=x', '-c', 'user.email=x@x.example', 'commit', '-qm', 'first');
+  const first = git('rev-parse', 'idea');
+  assert.deepEqual(wanted(h), [[SOUL, 'an idea\n']]);
+  await h.edit({ path: NOTE, text: 'ours again\n' });
+  assert.equal(git('symbolic-ref', 'HEAD'), 'refs/heads/main');
+  assert.deepEqual([git('rev-parse', 'idea'), git('status', '--porcelain')], [first, '']);
+});
+
 /** The disk does nothing more after a file was moved out of the way, as when the process ends there. */
 function endsAfterMove(t: TestContext, path: string, fn: () => void): void {
   const real = fs.linkSync;
@@ -186,7 +209,10 @@ test('home.put_back_cut_off: it is no removal, and a removal is one', async (t) 
 
 const withClient = (t: TestContext): Promise<BotsTest> =>
   botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
 const look = async (b: BotsTest): Promise<void> => {
   await b.clock.advance(61_000);

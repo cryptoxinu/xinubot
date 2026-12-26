@@ -360,8 +360,18 @@ import XinuSync
 
     func queue(_ mutation: Mutation) async throws {}
     func now(_ mutation: Mutation) async throws -> JSONValue { .null }
+    func atHome(_ mutation: Mutation) async throws {}
     func sendAgain(_ item: String) async throws {}
     func discard(_ item: String) async throws {}
+    func keptView(_ id: ViewId) async -> KeptView? { nil }
+    func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
+      throw CancellationError()
+    }
+    func keep(state: JSONObject, of view: ViewId) async {}
+    func revisions(of view: ViewId) -> AsyncStream<Int?> { AsyncStream { $0.finish() } }
+    func updateStatus() async throws -> UpdateStatus { throw CancellationError() }
+    func tasks(of bot: Slug) async throws -> TaskList { throw CancellationError() }
+    func task(_ name: Slug, of bot: Slug) async throws -> TaskNote { throw CancellationError() }
     func browse(_ url: URL) async -> Bool { false }
     func ownFile(_ sha: Sha256) async -> Data? { here.contains(sha) ? Data(sha.utf8) : nil }
     func unaskedBlob(_ sha: Sha256) async throws -> Data {

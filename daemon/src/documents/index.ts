@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { IdPrefix } from '../ids.ts';
 import { finderOf } from '../memory/purge/texts.ts';
 import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
+import { isKnownIn } from '../store/file-records.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Reference } from './files.ts';
 import type { Entries } from './parse.ts';
@@ -68,7 +69,7 @@ export class DocFiles {
     const { place, thread = null } = f.reference;
     if (reading.gone.has(keyOf(f.space, f.reference))) return null;
     return store().tx((t) => {
-      if (!isThere(t, f.reference)) return null;
+      if (!isThere(t, f.space, f.reference)) return null;
       const [labels, name] = [JSON.stringify(f.labels), t.clean(f.name)];
       const there = t
         .prepare(
@@ -109,7 +110,7 @@ export class DocFiles {
           `SELECT id, indexed_tag FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,
         )
         .get([space, reference.thread ?? '', reference.place]);
-      return !this.#isIndexed(row, tag) && isThere(r, reference) && mayIndex(r, reference);
+      return !this.#isIndexed(row, tag) && isThere(r, space, reference) && mayIndex(r, reference);
     });
   }
 
@@ -118,15 +119,19 @@ export class DocFiles {
    * this conversation knows it: the same bytes can have another name in a private one, or in another space.
    */
   outdate(tag: string, at: { space: string; threadId: string }): string | null {
+    const place = `blob:${tag}`;
     return this.#p.store().tx((t) => {
       t.prepare('UPDATE doc_files SET indexed_tag = NULL WHERE tag = ?').run([tag]);
       const row = t
         .prepare(
-          `SELECT f.name FROM doc_files f JOIN threads t ON t.id = ?
+          `SELECT f.name, f.thread_id FROM doc_files f JOIN threads t ON t.id = ?
            WHERE f.place = ? AND f.space = ? AND ifnull(f.thread_id, '') = iif(t.private_to IS NULL, '', t.id)`,
         )
-        .get([at.threadId, `blob:${tag}`, at.space]);
-      return row === undefined ? null : String(row['name']);
+        .get([at.threadId, place, at.space]);
+      if (row === undefined) return null;
+      // Its space may have let the file go while the pages were read. Then nobody makes entries of it.
+      const thread = row['thread_id'] === null ? {} : { thread: String(row['thread_id']) };
+      return isThere(t, at.space, { place, ...thread }) ? String(row['name']) : null;
     });
   }
 
@@ -179,13 +184,13 @@ export class DocFiles {
     }
   }
 
-  /** Lets go of what nobody may read any more: a file that is gone from the store, and a folder that was closed. */
+  /** Lets go of what nobody there may read any more: a file that its space let go, and a folder that was closed. */
   tidy(): void {
     this.#p.store().tx((t) => {
       const gone = t
         .prepare(
           `SELECT id FROM doc_files WHERE
-             (place GLOB 'blob:*' AND substr(place, 6) NOT IN (SELECT sha256 FROM blobs))
+             (place GLOB 'blob:*' AND NOT ${isKnownIn('substr(place, 6)', 'doc_files.space', 'doc_files.thread_id')})
              OR (place GLOB 'folder:*' AND substr(place, 8, 30) NOT IN (SELECT id FROM folders WHERE revoked_at IS NULL))
              OR (thread_id IS NOT NULL AND thread_id NOT IN (SELECT id FROM threads))`,
         )
@@ -248,10 +253,13 @@ export class DocFiles {
   }
 }
 
-/** The store still has it, when it is kept there. */
-function isThere(r: Reader, { place }: Reference): boolean {
+/** Its space still has it, when it is kept in the store. That another one has the same bytes counts for nothing. */
+function isThere(r: Reader, space: string, { place, thread }: Reference): boolean {
   if (!place.startsWith('blob:')) return true;
-  return r.prepare('SELECT 1 AS n FROM blobs WHERE sha256 = ?').get([place.slice(5)]) !== undefined;
+  const known = r
+    .prepare(`SELECT ${isKnownIn('?1', '?2', '?3')} AS n`)
+    .get([place.slice(5), space, thread ?? null]);
+  return known?.['n'] === 1;
 }
 
 /** A folder gives entries unless what the owner signed for it says no. */

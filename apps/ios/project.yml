@@ -1,20 +1,30 @@
-# Xinu Bot for the iPhone. Who signs it is never written here: `apps/ios/Tools` reads that from an ignored file (L09b).
+# Xinu Bot for the iPhone. Who signs it is never written here: that stands in an ignored file beside
+# `Config/Identity.xcconfig`.
 name: XinuPhone
 options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:
     iOS: '27.0'
+configFiles:
+  Debug: Config/Identity.xcconfig
+  Release: Config/Identity.xcconfig
 settings:
   base:
     SWIFT_VERSION: '6.0'
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+    XINU_PUSH_ENVIRONMENT: development
+    XINU_MADE_AT: ''
+    # The build for TestFlight has its own. Without one the system refuses to install the extension.
+    MARKETING_VERSION: 0.0.0
+    CURRENT_PROJECT_VERSION: 1
 targets:
   XinuPhone:
     type: application
     platform: iOS
-    sources: [App, Platform]
+    sources: [App, Platform, Shared]
     dependencies:
+      - target: XinuNotices
       - package: XinuPlatform
         product: XinuPlatform
       - package: XinuSecurity
@@ -32,7 +42,8 @@ targets:
         product: XinuDemo
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.example.xinubot.phone
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PHONE_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_PHONE_PROFILE)
         PRODUCT_NAME: Xinu Bot
         PRODUCT_MODULE_NAME: XinuPhone
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -45,6 +56,60 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+    info:
+      path: Config/XinuPhone-Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.example.xinubot
+            CFBundleURLSchemes: [xinubot]
+        UIBackgroundModes: [remote-notification]
+        XinuSharedGroup: $(XINU_SHARED_GROUP)
+        # The workflow for TestFlight writes the moment of the build here. Such a build ends 90 days after it.
+        XinuMadeAt: $(XINU_MADE_AT)
+    entitlements:
+      path: Config/XinuPhone.entitlements
+      properties:
+        aps-environment: $(XINU_PUSH_ENVIRONMENT)
+        com.apple.developer.usernotifications.time-sensitive: true
+        # The first one is the app's own. The second holds the pairing and the key of the pushes, for the extension.
+        keychain-access-groups:
+          - $(XINU_TEAM).$(XINU_PHONE_ID)
+          - $(XINU_SHARED_GROUP)
+  # Opens the words of a push on the phone. It keeps nothing and writes no log.
+  XinuNotices:
+    type: app-extension
+    platform: iOS
+    sources: [NotificationService, Shared]
+    dependencies:
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuSecurity
+        product: XinuSecurity
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_NOTICES_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_NOTICES_PROFILE)
+        PRODUCT_NAME: XinuNotices
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuNotices-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XinuSharedGroup: $(XINU_SHARED_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NoticeService
+    entitlements:
+      path: Config/XinuNotices.entitlements
+      properties:
+        keychain-access-groups:
+          - $(XINU_SHARED_GROUP)
   XinuPhoneTests:
     type: bundle.unit-test
     platform: iOS

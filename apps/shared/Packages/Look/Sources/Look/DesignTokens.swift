@@ -47,6 +47,7 @@ public enum Corner {
   public static let key: CGFloat = 7
   public static let siteIcon: CGFloat = 5
   public static let fileKind: CGFloat = 8
+  public static let saved: CGFloat = 8
   public static let shapeCell: CGFloat = 20
   public static let pinned: CGFloat = 22
   public static let held: CGFloat = 24
@@ -57,8 +58,6 @@ public enum Size {
   public static let touch: CGFloat = 44
   public static let pointer: CGFloat = 24
   public static let target: CGFloat = Compat.isPhone ? touch : pointer
-  /// The lowest line that a word to tap has.
-  static let wordLine: CGFloat = 15
 
   public enum Avatar {
     public static let inline: CGFloat = 20
@@ -164,6 +163,7 @@ public enum Size {
   public static let tileSmall: CGFloat = 32
   public static let key: CGFloat = 26
   public static let mark: CGFloat = 22
+  public static let saved: CGFloat = 24
   public static let emptyRing: CGFloat = 9
   public static let factLabel: CGFloat = 74
   public static let voicePlay: CGFloat = 30

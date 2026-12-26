@@ -20,6 +20,9 @@ final class SecretForm {
   var kind = Kind.provider
   var name = ""
   var entry = ""
+  /// The two names that Apple gives with a push key. Neither is secret.
+  var keyId = ""
+  var teamId = ""
   var value = "" { didSet { if value != oldValue { valueChanged() } } }
   private(set) var saved: String?
   @ObservationIgnored private let clock: any HostClock
@@ -37,16 +40,42 @@ final class SecretForm {
     }
   }
   var isComplete: Bool {
-    SecretName(secretName) != nil && (kind != .connector || !entry.isEmpty)
+    guard SecretName(secretName) != nil else { return false }
+    return switch kind {
+    case .connector: !entry.isEmpty
+    case .push: Self.isAppleName(keyId) && Self.isAppleName(teamId)
+    default: true
+    }
+  }
+  private static func isAppleName(_ text: String) -> Bool {
+    text.wholeMatch(of: /[A-Z0-9]{10}/) != nil
+  }
+
+  /// A key alone is no sign-in at a model: the owner makes one of it on the phone, where it is signed.
+  var nextStep: String? {
+    guard let saved, saved.hasPrefix("provider.") else { return nil }
+    return "If this key is new, open the page “A key” on your iPhone. There you say what it is for."
   }
 
   func save(_ text: String? = nil, to secrets: Secrets) throws {
     defer { clear() }
-    let text = JSONValue.string(text ?? value)
-    let isBundle = kind == .connector
-    try secrets.put(
-      secretName, isBundle ? .object(["entry": .string(entry), "value": text]) : text)
+    let text = text ?? value
+    let stored: JSONValue =
+      switch kind {
+      case .connector: .object(["entry": .string(entry), "value": .string(text)])
+      case .push: .string(try pushKey(text))
+      default: .string(text)
+      }
+    try secrets.put(secretName, stored)
     saved = secretName
+  }
+
+  /// The form in which the daemon reads it.
+  private func pushKey(_ text: String) throws -> String {
+    let parts = ["keyId": keyId, "teamId": teamId, "key": text]
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return String(decoding: try encoder.encode(parts), as: UTF8.self)
   }
 
   func clear() {
@@ -109,6 +138,12 @@ struct SecretsWindow: View {
         }
         if form.kind != .push { TextField("Name", text: $form.name) }
         if form.kind == .connector { TextField("Entry", text: $form.entry) }
+        if form.kind == .push {
+          TextField("Key ID", text: $form.keyId)
+          TextField("Team ID", text: $form.teamId)
+          Text("Choose the .p8 file that Apple gave you. Apple shows both IDs beside the key.")
+            .font(.callout).foregroundStyle(.secondary)
+        }
         SecureField("Key or password", text: $form.value)
         HStack {
           Button("Choose File…") { isChoosing = true }.disabled(!form.isComplete)
@@ -117,6 +152,7 @@ struct SecretsWindow: View {
           Button("Save") { save() }.disabled(!form.isComplete || form.value.isEmpty)
             .keyboardShortcut(.defaultAction)
         }
+        if let step = form.nextStep { Text(step).font(.callout).foregroundStyle(.secondary) }
       }
       Section {
         if let note = stored.note { Text(note).foregroundStyle(.secondary) }

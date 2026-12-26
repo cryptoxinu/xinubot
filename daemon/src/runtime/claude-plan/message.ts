@@ -7,7 +7,7 @@
 import type { Logger } from '../../log.ts';
 import type { Redactor } from '../../ports.ts';
 import type { Resumed } from '../../tools/types.ts';
-import { type Entry, inWords, plainText } from '../history.ts';
+import { type Entry, inWords, isOwners, plainText } from '../history.ts';
 import type { PlanPicture } from './pictures.ts';
 import type { SdkUserMessage } from './transport.ts';
 
@@ -29,10 +29,17 @@ export interface MessageDeps {
 
 export async function buildUserMessage(
   deps: MessageDeps,
-  o: { handover: string | null; input: readonly Entry[]; resumed: readonly Resumed[]; runId: string },
+  o: {
+    handover: string | null;
+    input: readonly Entry[];
+    resumed: readonly Resumed[];
+    runId: string;
+    thread: string;
+  },
 ): Promise<SdkUserMessage> {
   const content: SdkUserMessage['message']['content'] = [];
-  const redact = (s: string): string => deps.redactor.redact(s, 'provider').text;
+  const redact = (s: string, isOwner = false): string =>
+    deps.redactor.redact(s, 'provider', { thread: o.thread, isOwners: isOwner }).text;
   if (o.handover !== null) content.push({ type: 'text', text: redact(o.handover) });
   // Tell the child what became of a call it was told was waiting: the owner has answered and the action has run.
   for (const r of o.resumed) {
@@ -47,7 +54,7 @@ export async function buildUserMessage(
     for (const p of e.parts) {
       const b = inWords(p);
       if (b.type === 'text') {
-        if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
+        if (b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text, isOwners(p)) });
       } else if (b.type === 'image') {
         const img = deps.image === undefined ? null : await deps.image(b.blob);
         if (img !== null)

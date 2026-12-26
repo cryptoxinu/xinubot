@@ -116,13 +116,21 @@ final class StubPlacer: Placing {
     #expect(left.count.withLock { $0 } == 1)
   }
 
-  @Test(arguments: [true, false])
-  func aBuildThatWasGoodAndFallsAgainAndAgainIsLeftWhileThereIsAWayBack(isKept: Bool) async throws {
+  /// Also while a second update lies ready, and after one that was not put in place (AP-15).
+  @Test(
+    arguments: [
+      Placement(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0"),
+      Placement(.staged, from: "1.1.0", to: "1.2.0", previous: "1.0.0"),
+      Placement(.good, from: "1.1.0", to: "1.2.0", reason: .notPlaced, previous: "1.0.0"),
+    ], [true, false])
+  func aBuildThatWasGoodAndFallsAgainAndAgainIsLeftWhileThereIsAWayBack(
+    now: Placement, isKept: Bool
+  ) async throws {
     let launcher = StubLauncher()
     launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 1) }
     let bench = try HostBench(launcher, table: launcher.table)
     let (placer, left) = (StubPlacer(), Left())
-    placer.now.withLock { $0 = .init(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0") }
+    placer.now.withLock { $0 = now }
     let builds = builds(bench, placer, left, wayBack: isKept ? .free : .none)
     await bench.core.begin()
     let task = Task { await builds.judge() }

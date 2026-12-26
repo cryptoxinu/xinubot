@@ -2,7 +2,7 @@ import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } f
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
-import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
@@ -10,17 +10,21 @@ import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
 import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import { PART_TYPE } from '../../store/blob-rows.ts';
+import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
 import type { Digest } from './rows.ts';
 import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
+/** An upload that no message has yet, whoever brought the same bytes first. */
+const UNSENT = `(refs = 0 AND sha256 IN (${UPLOADED}))`;
 /** The text of a file, or null for one that holds something else or is too long. */
 function textOf(bytes: Uint8Array): string | null {
   if (bytes.length > LARGEST || bytes.subarray(0, 8000).includes(0)) return null;
@@ -46,7 +50,7 @@ export async function searchBlobs(
   const rows = read((r) =>
     r
       .prepare(
-        `SELECT sha256, created_at, (refs = 0 AND origin <> 'owner') OR sha256 IN (
+        `SELECT sha256, created_at, (refs = 0 AND origin <> 'owner' AND NOT ${UNSENT}) OR sha256 IN (
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
@@ -104,7 +108,7 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
       .all(args)
       .map((x) => String(x['sha']));
   const alone = all(
-    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
+    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
@@ -175,9 +179,9 @@ export function removeBlobs(
   for (const sha of beside) letGoIn(t, sha);
   const left = t
     .prepare(
-      `SELECT sha256 FROM blobs WHERE refs = 0 AND (sha256 IN (SELECT value FROM json_each(?))
-         OR media_type = '${PART_TYPE}'
-         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND (media_type = '${PART_TYPE}'
+         OR NOT ${UNSENT} AND (sha256 IN (SELECT value FROM json_each(?))
+         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json')))`,
     )
     .all([JSON.stringify(beside)]);
   const alone = new Set(left.map((x) => String(x['sha256'])));
@@ -220,7 +224,7 @@ export interface HomeHit {
   ref: string;
   path: string;
   preview: string;
-  /** The versions that hold it, and the lines in them, as digests. */
+  /** The versions that hold it, and the lines in them, as digests. Of `BOT.yaml` its values and remarks. */
   versions: string[];
   lines: string[];
 }
@@ -251,8 +255,10 @@ export async function searchHome(
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
-    if (find(text) === null && taught.words.length === 0) continue;
-    const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
+    const isBot = BOT.test(path);
+    if (!isBot && find(text) === null && taught.words.length === 0) continue;
+    const parts = isBot ? textsOfBot(text) : text.split('\n');
+    const lines = parts.filter((line) => old.some((x) => holds(plain(line), x)));
     const [first] = lines;
     // Words that run over the end of a line stand in none.
     if (first === undefined) continue;
@@ -288,14 +294,30 @@ export async function searchHome(
   return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
 }
 
-/** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
+/** What is named of `home/` and its versions, and what goes out of those. */
+interface Lines {
+  refs: readonly string[];
+  objects: readonly string[];
+  lines: readonly string[];
+  digest: Digest;
+}
+/** The files of bots in force that say something else without the lines. */
+export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
+  const [refs, lines] = [new Set(o.refs), new Set(o.lines)];
+  return view.list('bots').flatMap((path) => {
+    const now = BOT.test(path) && refs.has(homeRef(o.digest, path)) ? view.read(path) : null;
+    const text = now === null ? null : botWithout(path, now, (x) => lines.has(o.digest(x)));
+    return text === now ? [] : [{ path, text }];
+  });
+}
+
+/**
+ * Writes the history anew without the lines. A version that held the item and has no such line goes whole, and of a bot
+ * its name and its rights stay.
+ */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
-  o: {
-    refs: readonly string[];
-    objects: readonly string[];
-    lines: readonly string[];
-    digest: Digest;
+  o: Lines & {
     /** What a version of a file with fields says now; undefined for every other file. */
     says?: (path: string, text: string) => string | null | undefined;
   },
@@ -313,6 +335,11 @@ export async function removeFromHome(
       const says = o.says?.(path, text);
       if (says !== undefined) return says;
       if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
+      const [, slug] = BOT.exec(path) ?? [];
+      if (slug !== undefined) {
+        const bot = botWithout(path, text, (x) => lines.has(o.digest(x)));
+        return bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
+      }
       const left = text
         .split('\n')
         .filter((line) => !lines.has(o.digest(line)))
@@ -346,8 +373,19 @@ export const FOLDERS: readonly FolderPlace[] = [
 /**
  * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
  * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
+ * `profiles/` (L86).
  */
-export const WHOLE = ['previous/', 'profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+export const WHOLE = [
+  'previous/',
+  'profiles/',
+  'claude/logins/',
+  'runtimes/',
+  'vm/',
+  'backup/',
+  'restore/',
+  'house/',
+];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {

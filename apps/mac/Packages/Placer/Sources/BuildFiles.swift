@@ -17,6 +17,8 @@ public struct BuildFiles: Sendable {
   let commands: any CommandRunner
   /// For tests: how much is free.
   var free: (@Sendable () -> Int)?
+  /// For tests, in which a folder does not come onto the disk after a build has changed its place.
+  var onFlush: @Sendable (URL) throws -> Void = { _ in }
 
   public init(app: URL, work: URL, owner: uid_t = 0, commands: any CommandRunner) {
     self.app = app
@@ -76,8 +78,10 @@ public struct BuildFiles: Sendable {
     try settled()
   }
   private func settled() throws {
-    try flush(app.deletingLastPathComponent())
-    try flush(work)
+    for folder in [app.deletingLastPathComponent(), work] {
+      try onFlush(folder)
+      try flush(folder)
+    }
   }
 
   /// A copy that nobody else can change any more, with the size and the digest that were signed for.

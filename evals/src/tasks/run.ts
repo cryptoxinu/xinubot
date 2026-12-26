@@ -9,10 +9,9 @@ import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
-import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
-import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { SEES } from '../../../daemon/test/support/two-models.ts';
@@ -26,7 +25,6 @@ import type {
   ModelRequest,
 } from '../../../daemon/src/models/types.ts';
 import { dataDir } from '../../../daemon/src/store/datadir.ts';
-import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
@@ -66,17 +64,16 @@ const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
-    const module =
-      m.name === 'core-tools'
-        ? coreToolsModule({ folder: root, volumes: oneDisk() })
-        : entry({ module: m }).module;
+    const module = m.name === 'core-tools' ? onOneDisk(m, root) : entry({ module: m }).module;
     return gone.length === 0 ? module : withoutTools(module, gone);
   };
 };
 
 /** The model of a live run, in the place of a trace. `ledger` holds the worst cost of each request before it leaves. */
 export interface Live {
-  model: Omit<RealModel, 'dayMicro'>;
+  // A live run always has a real sign-in: its `at` and `key` are set at the source (live/tasks/play.ts), unlike the
+  // optional fields a scripted whole-daemon test may leave to defaults, so require them here.
+  model: Required<Omit<RealModel, 'dayMicro'>>;
   ledger: Ledger;
 }
 /** A real model thinks, and a page or a command takes its time. */

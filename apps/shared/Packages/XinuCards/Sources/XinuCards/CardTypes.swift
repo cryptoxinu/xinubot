@@ -18,6 +18,8 @@ public protocol CardModule {
   static func actions(_ model: Model, _ status: CardStatus) -> [CardAction]
   /// What the framework draws around the row in a thread.
   static var look: CardLook { get }
+  /// It opens as a page of the app, as a talk does, and not as a sheet over the talk.
+  static var opensAsPage: Bool { get }
   /// In a thread and in the inbox.
   @MainActor static func row(_ model: Model, _ context: CardContext) -> Row
   /// The full screen, which a deep link opens too.
@@ -36,6 +38,7 @@ public enum CardLook: Sendable {
 
 extension CardModule {
   public static var look: CardLook { .card }
+  public static var opensAsPage: Bool { false }
 }
 
 /// More actions for a kind that another lane built. Never for `approval` or `grant_renewal`.
@@ -92,7 +95,7 @@ public struct CardStatus: Sendable, Equatable {
   public var isWaiting: Bool {
     switch outbox {
     case .queued, .sending, .accepted, .held: true
-    case .refused, .expired, nil: false
+    case .refused, .expired, .kept, nil: false
     }
   }
 }
@@ -169,6 +172,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// Several amounts of money, each a request of its own, with one look at the face for all.
+  case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }
@@ -216,7 +221,7 @@ public struct CardContext {
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
 
   /// The card on a screen of its own, where all of it is shown.
-  public func open() { stage.opened = card.id }
+  public func open() { stage.open(card) }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

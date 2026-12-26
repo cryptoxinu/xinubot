@@ -191,6 +191,65 @@ import XinuStore
     await workspace.close()
   }
 
+  enum Ending: CaseIterable {
+    case fileFirst, answerFirst, ownerIsBack
+  }
+
+  /// The app left the screen with a picture on its way, and the owner answers a notice meanwhile. Whichever ends first
+  /// leaves the line to the other (BR8-23).
+  @Test(arguments: Ending.allCases)
+  func aFileAndTheAnswerOfANoticeLeaveEachOtherTheLine(_ ending: Ending) async throws {
+    defer { clean() }
+    let device = try await device(ContinuousClock())
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.line.isHeld = true
+      $0.holds = "/sample"
+      $0.beside = { _, path, _ in path.hasPrefix("/sample") ? Data("{}".utf8) : nil }
+    }
+    let asked = { await daemon.seen.filter { $0.path == "/sample/crd_1/no" }.count }
+    try await workspace.send(try await files(1, workspace), in: thread)
+    try await eventually("it is on its way") { await daemon.line.begun == 1 }
+    await device.client.take(.sleep)
+    try await eventually("the app has asked for time") {
+      device.session.awake.withLock { $0 } == 1
+    }
+    let answer = Task {
+      try await device.client.carry(Mutation(kind: .denial, route: "POST /sample/crd_1/no"))
+    }
+    try await eventually("the answer is on its way") { await asked() == 1 }
+    switch ending {
+    case .fileFirst:
+      await daemon.letFilesGo()
+      try await eventually("the app has given its time back") {
+        device.session.awake.withLock { $0 } == 0
+      }
+      #expect(await daemon.messages.count == 1)
+      #expect(await daemon.isWatched)
+      await daemon.letGo()
+    case .answerFirst:
+      await daemon.letGo()
+      _ = try await answer.value
+      #expect(await daemon.isWatched)
+      await daemon.letFilesGo()
+    case .ownerIsBack:
+      await device.client.take(.active)
+      await daemon.letGo()
+      _ = try await answer.value
+      await daemon.letFilesGo()
+    }
+    #expect(try await answer.value)
+    try await eventually("the picture arrives") { await daemon.messages.count == 1 }
+    #expect(await asked() == 1, "it did not have to go twice")
+    #expect(await daemon.line.begun == 1, "nor did the picture")
+    if ending == .ownerIsBack {
+      #expect(workspace.link.isLive)
+    } else {
+      try await eventually("nothing is connected") { await !daemon.isWatched }
+    }
+    await workspace.close()
+  }
+
   @Test func whatTheHostDoesNotTakeIsSaid() async throws {
     defer { clean() }
     let workspace = try await device().open()

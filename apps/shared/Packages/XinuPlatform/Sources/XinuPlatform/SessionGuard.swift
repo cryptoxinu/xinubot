@@ -27,15 +27,18 @@ public struct Platform: Sendable {
   public let notifier: any Notifier
   public let links: any LinkOpener
   public let session: any SessionGuard
+  /// The day from which the system does not start this build any more, where there is one.
+  public let buildEnds: Date?
 
   public init(
     keys: any KeyVault, mirror: any MirrorVault, notifier: any Notifier, links: any LinkOpener,
-    session: any SessionGuard
+    session: any SessionGuard, buildEnds: Date? = nil
   ) {
     self.keys = keys
     self.mirror = mirror
     self.notifier = notifier
     self.links = links
     self.session = session
+    self.buildEnds = buildEnds
   }
 }

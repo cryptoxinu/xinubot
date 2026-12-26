@@ -222,6 +222,8 @@ export async function planDaemon(
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The part of Xinu Host that reads pictures. */
     eyes?: Eyes;
+    /** The signed day/month spending ceiling in micros. Default $100; set low to refuse a priced fallback (BR8-4). */
+    dayMicro?: number;
   } = {},
 ): Promise<PlanDaemon> {
   const probe = new PlanProbe(steps);
@@ -234,6 +236,7 @@ export async function planDaemon(
     ...(o.tools === undefined ? {} : { tools: o.tools }),
     ...(o.signIns === undefined ? {} : { signIns: o.signIns }),
     ...(o.eyes === undefined ? {} : { fixtures: o.eyes.fixtures }),
+    ...(o.dayMicro === undefined ? {} : { real: { dayMicro: o.dayMicro } }),
     swap: (m) => {
       if (m.name === 'claude-plan')
         return claudePlanModule({

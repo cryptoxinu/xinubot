@@ -86,14 +86,14 @@ export class DocumentReader implements Workbooks, DocText {
       const got = await this.#p.parser.ask(file, {
         ...{ ask, withEntries, isUrgent: true, signal, ...this.#scans(ctx) },
       });
-      const known = file.knownOf(got.tag);
-      const made = this.#note(file, got, ctx.space, reading);
+      const known = await file.knownOf(got.tag);
+      const made = this.#note(file, { ...got, known }, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx, s, made.id));
       return { known, path: file.name, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
-      return { known: e.tag === '' ? NOTHING : file.knownOf(e.tag), fault: e.fault };
+      return { known: e.tag === '' ? NOTHING : await file.knownOf(e.tag), fault: e.fault };
     } finally {
       this.#p.references.end(reading);
     }
@@ -113,7 +113,7 @@ export class DocumentReader implements Workbooks, DocText {
       const got = await parser.ask(file, {
         ...{ ask: { op: 'index' }, withEntries: true, isUrgent: false, signal, ...this.#scans(at) },
       });
-      this.#note(file, got, at.space, reading);
+      this.#note(file, { ...got, known: await file.knownOf(got.tag) }, at.space, reading);
     } catch (e) {
       // A file that cannot be read has nothing to find. Whoever asks for it is told why.
       if (!(e instanceof Unread)) throw e;
@@ -124,14 +124,15 @@ export class DocumentReader implements Workbooks, DocText {
 
   #note(
     file: DocFile,
-    got: Answered,
+    got: Answered & { known: Known },
     space: string,
     reading: Reading,
   ): { id: string; wantsEntries: boolean } | null {
     const { references } = this.#p;
     const reference = file.reference(got.tag);
     if (reference === null) return null;
-    const known = file.knownOf(got.tag);
+    const { known } = got;
+    // What is kept of it no longer says that it is the owner's own: nobody looks at the file again before it is found.
     const labels = unionLabels(known.labels, { ...NONE, untrusted: known.origin === 'untrusted' });
     const { tag, kind } = got;
     const read: Read = { reference, space, name: file.name, kind, tag, labels };

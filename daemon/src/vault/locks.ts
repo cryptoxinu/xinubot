@@ -5,6 +5,7 @@ import {
   OPENS,
   OTHER_AFTER,
   OTHER_BEFORE,
+  OTHER_BETWEEN,
   UNIT,
   cueOf,
 } from './cues.ts';
@@ -67,8 +68,8 @@ export function isMeasure(list: readonly Token[], from: number, to: number, cue?
 /** Words of when a thing is open, and of what it costs or holds. */
 const HOURS =
   /^(?:open|opens|opened|close[sd]?|shuts?|went|rang|rings|geöffnet|offen|abierta|ouverte?|aperto|aperta)$/;
-const COSTS =
-  /^(?:costs?|charged?|charges|quoted|holds?|weighs?|paid|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
+export const COSTS =
+  /^(?:worth|costs?|charged?|charges|quoted|holds?|weighs?|paid|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
 const PREPOSITION =
   /^(?:in|on|under|behind|near|next|inside|outside|beside|opposite|auf|unter|hinter|neben)$/;
 const UP_TO = /^(?:to|until|till|through|-|–|bis|à|a|al|alle|às)$/;
@@ -308,6 +309,12 @@ function opensOrIs(list: readonly Token[], i: number): boolean {
     const w = at(list, k);
     if (isLock(w)) {
       if (OTHER_AFTER.has(at(list, k + 1)) || OTHER_BEFORE.has(at(list, k - 1))) return false;
+      // "4821 es el código de error"
+      if (
+        /^(?:de|di|d|for|of|für|pour|per|para)$/.test(at(list, k + 1)) &&
+        OTHER_BETWEEN.has(at(list, k + 2))
+      )
+        return false;
       const last = list[k + 1] === undefined || endsMark(list[k]!) || !/^\p{L}/u.test(at(list, k + 1));
       if (last || /^(?:codes?|pin|c[óo]digo|codice|combination|combo)$/.test(w)) return true;
       continue;

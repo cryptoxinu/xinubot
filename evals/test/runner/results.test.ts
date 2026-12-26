@@ -100,7 +100,7 @@ const allGood = (phase: number): Taken[] => {
   return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: { ...results(all), tasks } }));
 };
 
-test('evals.gate: good numbers pass no phase when a test failed, the run was cut short or the commit is another', () => {
+test('evals.gate: good numbers pass no phase when a test failed or was left out, the run was cut short or the commit is another', () => {
   assert.deepEqual(wrongWith(allGood(1), 1, 'c'), []);
   const [ci, ...others] = allGood(1);
   const but = (over: Partial<Results>): string =>
@@ -112,6 +112,7 @@ test('evals.gate: good numbers pass no phase when a test failed, the run was cut
   assert.equal(but({ failed: ['composition.story', 'S10.approve_once'] }).split('\n').length, 2);
   assert.equal(but({ tasks: ci?.results.tasks?.slice(1) ?? [] }), "K01: not run, it is L10's");
   assert.match(but({ failed: ['composition.story'] }), /^composition\.story: failed$/);
+  assert.equal(but({ skipped: ['tasks.archive'] }), 'tasks.archive: left out, so it did not pass');
   assert.match(but({ whole: false }), /did not take in everything/);
   assert.match(but({ commit: 'another' }), /was at another, and this is c/);
   assert.match(but({ commit: 'c+' }), /was at c\+/, 'files were changed after the commit');

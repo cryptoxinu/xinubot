@@ -31,6 +31,7 @@ public actor SyncEngine {
   /// Messages whose files went a second time, because the daemon did not know them any more.
   private var broughtAgain: Set<String> = []
   private let live: LiveTexts
+  private let news: News
   private let house: HouseFeed
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
@@ -66,8 +67,8 @@ public actor SyncEngine {
   let transfers: Transfers
 
   init(
-    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, house: HouseFeed,
-    uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
+    store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
+    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -75,6 +76,7 @@ public actor SyncEngine {
     self.daemon = daemon
     self.notifier = notifier
     self.live = live
+    self.news = news
     self.house = house
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
@@ -356,6 +358,8 @@ public actor SyncEngine {
       await uploads.hurry()
       await flush()
     }
+    // What was read elsewhere while nobody listened.
+    Task { await withdrawRead(shownTalks()) }
     while true {
       try Task.checkCancellation()
       let text = try await socket.receive()
@@ -478,7 +482,7 @@ public actor SyncEngine {
       next = part.next.value
       guard next != token else { throw DaemonError.refused(.snapshotNeeded) }
     }
-    await withdraw(snapshot.missed.flatMap(\.refs))
+    try await forget(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
     if snapshot.epoch != daemon.epoch {
       daemon.epoch = snapshot.epoch
@@ -534,7 +538,11 @@ public actor SyncEngine {
     switch frame.payload {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
-    case .stateChanged(let entry): try await store.applyState([entry])
+    case .stateChanged(let entry):
+      try await store.applyState([entry])
+      if entry.key.hasPrefix("read:") {
+        await withdrawRead([ThreadId(entry.key.dropFirst("read:".count))])
+      }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
     case .unknown: break
@@ -543,9 +551,11 @@ public actor SyncEngine {
 
   private func take(_ events: [EventFrame]) async throws {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
+    try await forget(events.flatMap(Self.forgotten))
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
+    await news.take(events)
     // One word for all of them: the house is read whole.
     if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
       await house.say(.changed)
@@ -583,10 +593,13 @@ public actor SyncEngine {
     try? await store.setBots(answer.bots)
   }
 
+  private static func forgotten(_ event: EventFrame) -> [String] {
+    if case .purgeApplied(let purge) = event.payload { purge.refs } else { [] }
+  }
+
   /// The ids whose notifications have no use any more.
   private static func handled(_ event: EventFrame) -> [String] {
     switch event.payload {
-    case .purgeApplied(let purge): purge.refs
     case .cardUpdated(let change) where change.card.state != .open: [change.card.id]
     case .cardSeen(let change): [change.card.id]
     default: []
@@ -595,6 +608,24 @@ public actor SyncEngine {
 
   private func withdraw(_ ids: [String]) async {
     if !ids.isEmpty { await notifier.withdraw(ids) }
+  }
+
+  /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
+  /// here any notice can tell, so all of them go: what is unread is still in the inbox.
+  private func forget(_ refs: [String]) async throws {
+    let talks = try await store.talks(of: refs)
+    await withdraw(refs + talks.found)
+    // The service of the system can stand still, and nothing else waits for it.
+    if !talks.isWhole { Task { await withdraw(shownTalks()) } }
+  }
+
+  /// Whichever device they were read on: of what is read no notice is needed.
+  func withdrawRead(_ talks: [ThreadId]) async {
+    await withdraw((try? await store.read(among: talks)) ?? [])
+  }
+
+  private func shownTalks() async -> [ThreadId] {
+    await notifier.delivered().filter { $0.hasPrefix("thr_") }
   }
 
   // MARK: Presence
@@ -608,7 +639,8 @@ public actor SyncEngine {
 
   private func tellPresence() async throws {
     guard let socket else { return }
-    let frame = StreamPresence(presence: presence, timeZone: TimeZone.current.identifier)
+    let frame = StreamPresence(
+      presence: presence, timeZone: TimeZone.current.identifier, kit: StreamPresence.ownKit)
     try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
   }
 
@@ -633,9 +665,13 @@ public actor SyncEngine {
       {
         do {
           let (method, path) = Self.split(item.mutation.route)
-          _ = try await proven(for: lane).send(
+          let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          try await store.settle(item.id, .accepted)
+          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+            try await store.settle(item.id, .refused, error: reason)
+          } else {
+            try await store.settle(item.id, .accepted)
+          }
           refusals[lane] = nil
           gotThrough = true
         } catch DaemonError.refused(let body) {
@@ -647,6 +683,13 @@ public actor SyncEngine {
         }
       }
     }
+  }
+
+  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
+  private static func leftAlone(_ answer: Data) -> ErrorCode? {
+    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+    else { return nil }
+    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
   }
 
   /// Returns true when this lane stops for now.
@@ -792,6 +835,11 @@ extension ErrorBody {
 
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
+
+  /// The owner has not said yet that this device is theirs. The message says where to.
+  public var isNotYoursYet: Bool {
+    code == .policyBlocked && details?["reason"] == .string("not_yours_yet")
+  }
 
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)

@@ -576,12 +576,14 @@ export class MatterDriver implements HouseDriver {
 
   /**
    * The device has missed its keep-alives. A sensor on a battery sleeps, and is given twice its own interval before it
-   * counts as one that does not answer (rule 22).
+   * counts as one that does not answer (rule 22). Several sensors in one device have one battery, and one of them tells it.
    */
   #silent(here: NodeHere): void {
-    const sleeps = [...here.parts.values()].every(
-      (p) => p.thing.kind === 'sensor' && p.thing.endpoints.some((e) => battery(e)),
+    const parts = [...here.parts.values()];
+    const onBattery = new Set(
+      parts.filter((p) => p.thing.endpoints.some((e) => battery(e))).map((p) => p.device),
     );
+    const sleeps = parts.every((p) => p.thing.kind === 'sensor' && onBattery.has(p.device));
     if (!sleeps || here.parts.size === 0) return this.#reached(here, 'no_answer');
     this.#reached(here, 'sleeping');
     const at = here.since;

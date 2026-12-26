@@ -4,6 +4,7 @@ import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
 import type { PurgePlace } from '../../src/ports.ts';
+import { forgetFiles } from '../../src/store/file-records.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
@@ -235,6 +236,16 @@ test('index.scope: the name of a file in a private conversation, or in another s
   assert.equal(rows().length, 1);
 });
 
+test('index.scope: a file that its conversation let go meanwhile gets no new entries, and nothing fails', async (t) => {
+  const { x, host, index, sends, rows } = await lab(t);
+  const thread = x.p.thread();
+  const blob = await sends(thread, GUESTS, 'guests.xlsx');
+  await until('its entries', () => index.whole.size === 1);
+  x.p.tx((tx) => tx.prepare('DELETE FROM file_refs WHERE thread_id = ?').run([thread]));
+  host.port('docText').again(blob, { space: SPACE, threadId: thread, blobs: host.port('blobs') });
+  assert.equal(rows()[0]?.['indexed_tag'], null);
+});
+
 test('index.scope: a file goes with the last message that has it, where that message was said and nowhere else', async (t) => {
   const { x, index, place, sends, rows } = await lab(t);
   const [open, second, alone, home] = [x.p.thread(), x.p.thread(), x.p.thread(), x.p.thread('home')];
@@ -253,6 +264,28 @@ test('index.scope: a file goes with the last message that has it, where that mes
   assert.deepEqual(await goes(open, second), [idOf(SPACE, null)], 'whole conversations');
   assert.deepEqual(await goes(said(alone)), [idOf(SPACE, alone)]);
   assert.deepEqual(await goes(said(home)), [idOf('home', null)]);
+});
+
+test('index.scope: a space that has let a file go finds nothing of it, though another one still has it', async (t) => {
+  const { x, index, describes } = await lab(t);
+  const spaces = ['work', 'personal'];
+  const holders: string[] = [];
+  for (const space of spaces) {
+    const file = await x.known(GUESTS, { space });
+    holders.push(`step ${holders.length + 1}`);
+    const w = await x.p.atWork({ thread: x.p.thread(space) });
+    await describes(w, file);
+    await w.end();
+  }
+  const found = (): number[] =>
+    spaces.map((space) => index.find('Ada', { space, thread: x.p.thread(space) }).length);
+  assert.deepEqual(found(), [1, 1]);
+  x.p.tx((tx) => {
+    forgetFiles(tx, holders[1] ?? '');
+  });
+  await x.p.clock.advance(11 * 60_000);
+  await until('the upkeep', () => found()[1] === 0);
+  assert.deepEqual(found(), [1, 0]);
 });
 
 test('index.scope: a purge while a file is read or its entries are given leaves nothing', async (t) => {

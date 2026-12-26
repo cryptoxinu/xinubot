@@ -21,15 +21,15 @@
 
     public func card(
       _ body: CardRecord.Body, id: CardId = "crd_01JZ0000000000000000000001",
-      state: CardState = .open, by creator: CardFields.CreatedBy? = nil
+      state: CardState = .open, by creator: CardFields.CreatedBy? = nil, fallback: String? = nil
     ) -> CardRecord {
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
+      let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
-        createdBy: creator ?? (fromBot ? .bot : .engine), body: body)
+        createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)
     }
 
     // MARK: From a bot
@@ -138,6 +138,37 @@
             hours: "Arrive from 15:00, leave by 11:00", status: .booked),
         ], gaps: [TripGap(date: "7 May", problem: "No way to the airport yet")]))
 
+    public static let view = CardRecord.Body.view(
+      ViewCard(viewId: "vw_01JZ0000000000000000000001", rev: 1))
+
+    /// What the card above names: a control of the device, a list that it filters, and a question to the bot.
+    public static func shown(rev: Int = 1, first: String = "8:12, direct") -> KitView {
+      KitView(
+        id: "vw_01JZ0000000000000000000001", rev: rev, title: "Trains to Bergen",
+        blocks: [
+          .slider(
+            SliderBlock(
+              id: "most", label: "At most", min: 40, max: 120, step: 5, value: 120, unit: "€")),
+          .list(
+            ListBlock(
+              id: "trains",
+              rows: [
+                ListRow(id: "a", title: first, detail: "2 h 40 min", end: .text("€88")),
+                ListRow(
+                  id: "b", title: "9:40, one change", detail: "3 h 25 min", end: .text("€61")),
+                ListRow(id: "c", title: "14:05, direct", detail: "2 h 40 min", end: .text("€104")),
+              ])),
+          .button(ButtonBlock(id: "acts", action: "cheaper")),
+        ],
+        actions: [
+          Action(
+            id: "cheaper", label: "Look for cheaper ones", role: .main,
+            does: Does(ask: "Look for cheaper trains")),
+          Action(
+            id: "open", label: "All trains", role: .quiet, does: Does(local: LocalOp(op: .open))),
+        ])
+    }
+
     public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
     public static let file = CardRecord.Body.file(
       FileCard(
@@ -160,16 +191,19 @@
     public static func draft(
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
-      earlier: [EarlierCopy] = []
+      earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
-          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, target: target,
+          draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
+          target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
-          canSend: canSend, earlier: earlier))
+          undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
+          earlier: earlier))
     }
 
     public func action(
@@ -197,6 +231,13 @@
         nonce: String(repeating: "A", count: 22))
     }
 
+    private static func evening(_ time: String) -> JSONValue {
+      .object([
+        "kind": .string("timed"), "local": .string("2027-05-14T\(time)"),
+        "timeZone": .string("Europe/Oslo"),
+      ])
+    }
+
     /// An action that may be allowed for longer.
     public func approval(
       _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],
@@ -205,7 +246,11 @@
       let payload = "Dinner with Mara\nFriday, 14 May, 19:30 to 21:30\nPension Alder, garden room"
       let content = action(
         tool: "calendar", operation: "create",
-        target: ["account": .string("me@example.com"), "calendar": .string("Home")],
+        target: [
+          "account": .string("me@example.com"), "calendar": .string("Home"),
+          "title": .string("Dinner with Mara"), "start": Self.evening("19:30"),
+          "end": Self.evening("21:30"),
+        ],
         payload: payload)
       return approval(
         id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
@@ -263,7 +308,12 @@
         diffDigest: change.diffDigest, policyVersion: 3))
     /// The same change as the daemon lists it.
     public static let change = PolicyNow.Change(
-      pendingId: "prp_1", diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
+      pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
+      words: ruleWords)
+    public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
+    public static let ruleWords = [
+      "Poppy may create events in your personal calendar without asking"
+    ]
 
     public static let diff = """
       - Prefers a window seat
@@ -271,11 +321,63 @@
       + Takes only hand luggage on short trips
       """
 
-    public static func proposal(oneLine: String? = nil, _ diff: String = diff) -> CardRecord.Body {
+    /// What the daemon says of full access for every bot, with mail to people the owner knows (`accessText` in
+    /// `daemon/src/policy/access.ts`).
+    // swift-format-ignore
+    public static let access = """
+      thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
+      Full access for every bot. It works without asking about your own things, also when you are away.
+      What this turns on:
+      • Ask you things and show you cards, files and progress in your chats
+      • Show you tables, charts and small screens it puts together, and change them
+      • Look up its own tools and skills, and use them
+      • Read, list and search the folders you opened
+      • Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back
+      • Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back
+      • Run commands in a closed workspace of its own. A package it has not used before still asks
+      • Search the web and read pages
+      • Read and export your bots, and suggest changes to them
+      • Remember things for you, and look up what it knows and your earlier chats
+      • See how things are at home, and keep the names, rooms and scenes you say
+      What stays off, or still asks:
+      • Spending real money
+      • Using a login, card or paper in your vault that is set to "Ask me" or "Never"
+      • Installing something new, or connecting an account
+      • Deleting anything for good, or changing a file so that Undo could not bring it back
+      • Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item
+      • Taking something from one space to another
+      • Locks, garage doors, alarms, valves and heating at home
+      • Setting lamps, blinds, scenes and other things at home
+      • What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on
+      • Sending again when an earlier copy may have gone
+      • Sending a draft that failed its check twice
+      • Giving a bot more rights, or raising a limit
+      • Making a new bot. You sign its page once
+      • Reaching outside from a chat that the command line started
+      • Anything you set to "Always ask" or "Never"
+      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
+      Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.
+      Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
+      You can take this back at any time with one tap.
+      thing_setting send.known: not set -> "send" (loosens)
+      People you have written to: send without showing you first.
+      """
+
+    /// The same when a new version can do more than was signed for.
+    // swift-format-ignore
+    public static let newAccess = """
+      thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
+      Full access for every bot, with what is new in this version:
+      • Search the web and read pages
+      """
+
+    public static func proposal(
+      oneLine: String? = nil, _ diff: String = diff, fullAccess: Bool? = nil
+    ) -> CardRecord.Body {
       .proposal(
         ProposalCard(
           proposalId: "prp_01JZ0000000000000000000001", diff: diff, contradicts: nil,
-          oneLine: oneLine))
+          oneLine: oneLine, fullAccess: fullAccess))
     }
 
     public func renewal(_ count: Int = 2) -> CardRecord.Body {
@@ -306,8 +408,14 @@
 
     /// Short, long, empty and hostile cards of one kind.
     public func fixtures(_ kind: CardKind) -> [CardHarness.Fixture] {
-      bodies(kind).enumerated().map { index, body in
-        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card(body))
+      // A view is not in its card: without the daemon only the words of the card are there.
+      let cards =
+        kind == .view
+        ? [nil, "Three trains to Bergen. The 8:12 is direct.", Self.longText, "", Self.trickText]
+          .map { card(Self.view, fallback: $0) }
+        : bodies(kind).map { card($0) }
+      return cards.enumerated().map { index, card in
+        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card)
       }
     }
 
@@ -391,6 +499,8 @@
                   status: .cancelled)
               ], gaps: [TripGap(date: "", problem: long)])),
         ]
+      case .view:
+        return [Self.view]
       case .challenge: return [challenge(), challenge(long), challenge(""), challenge(trick)]
       case .signIn:
         return [

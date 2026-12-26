@@ -10,6 +10,8 @@ import XinuSync
 struct OwnerBubble: View {
   let blocks: [MessageBlock]
   let stage: Stage
+  /// The Mac has it. Only then does it show what went to the vault.
+  var message: MessageRecord?
   var isWaiting = false
   /// Nothing stands below it then. The eye sees it in the pale bubble, and a listener hears it.
   var isSending = false
@@ -20,7 +22,7 @@ struct OwnerBubble: View {
         ForEach(Array(TalkPart.parts(of: blocks).enumerated()), id: \.offset) { _, part in
           Group {
             switch part {
-            case .words(let text): Bubble(text, from: .owner)
+            case .words(let block): OwnerText(block: block, message: message, stage: stage)
             case .pictures(let files): PictureStrip(files: files, stage: stage, isOwners: true)
             case .file(let file): FileView(file: file, stage: stage)
             }
@@ -35,7 +37,7 @@ struct OwnerBubble: View {
 
 /// A message as it is drawn: its pictures in one row, any other file for itself.
 enum TalkPart: Equatable {
-  case words(String)
+  case words(TextBlock)
   case pictures([ShownFile])
   case file(ShownFile)
 
@@ -43,7 +45,7 @@ enum TalkPart: Equatable {
     var parts: [TalkPart] = []
     for block in blocks {
       switch block {
-      case .text(let text): parts.append(.words(text.text))
+      case .text(let text): parts.append(.words(text))
       case .attachment(let block):
         let file = ShownFile(block)
         if !file.isPicture {
@@ -91,11 +93,11 @@ struct MessageView: View {
 
   var body: some View {
     Group {
-      switch message.role {
-      case .owner: OwnerBubble(blocks: message.blocks, stage: stage)
-      case .bot: botBlocks
-      case .peer: PeerNote(text: words)
-      default: EventLine(Text(MarkedText.attributed(words)))
+      if let tap {
+        // Code wrote it for the owner's tap, so it never looks like the owner's own words.
+        EventLine(Text("You tapped \u{201C}\(Text(MarkedText.attributed(tap)))\u{201D}"))
+      } else {
+        words(of: message.role)
       }
     }
     .contextMenu {
@@ -103,11 +105,44 @@ struct MessageView: View {
       if message.role == .bot {
         Button("Quote", systemImage: "text.quote") { quote(words) }
       }
+      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+        Button {
+          Task { await stage.perform(VaultAct.save(message.id), card: nil) }
+        } label: {
+          Label("Save this", systemImage: "lock")
+          Text("Moves this message to the vault.")
+        }
+      }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }
 
   private var words: String { MarkedText.words(of: message.blocks) }
+
+  /// The label of the button, where this message is a tap on a view.
+  private var tap: String? {
+    for case .viewAction(let block) in message.blocks { return block.label }
+    return nil
+  }
+
+  @ViewBuilder private func words(of role: MessageRecord.Role) -> some View {
+    switch role {
+    case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
+    case .bot: botBlocks
+    case .peer: PeerNote(text: words)
+    default: EventLine(Text(MarkedText.attributed(words)))
+    }
+  }
+
+  private var holdsSaved: Bool {
+    message.blocks.contains {
+      if case .text(let text) = $0 {
+        text.ranges?.contains { $0.kind == .vault } == true
+      } else {
+        false
+      }
+    }
+  }
 
   private var botBlocks: some View {
     VStack(alignment: .leading, spacing: Space.sender) {
@@ -204,7 +239,7 @@ struct WaitingMessage: View {
     switch item.state {
     case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil
-    case .expired: "Not sent"
+    case .expired, .kept: "Not sent"
     case .held: "From before you paired again"
     case .refused:
       item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"

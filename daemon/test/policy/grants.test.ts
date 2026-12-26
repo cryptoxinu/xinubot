@@ -234,6 +234,9 @@ test('grants.renewal', async (t) => {
     );
     await p.route('POST /policy/confirm', { body: { grants: [sign(p, g)] } });
     const w = await p.atWork();
+    // At a mailbox that was connected anew nobody is known by what the old one proved (R-163).
+    assert.equal((await p.judge(w.ctx, send(reply(p.mail), 'Yes'))).answer, 'ask');
+    p.known(p.mail, SAM);
     assert.equal((await p.judge(w.ctx, send(reply(p.mail), 'Yes'))).answer, 'allow');
   });
 });
@@ -425,6 +428,32 @@ test('grants.helper', async (t) => {
   p.tx((t) => p.port('grants').revoke(t, last, 'owner'));
   await rest();
   assert.ok((await both(last)).every((x) => x !== null));
+});
+
+test('grants.private: one for a task of a talk that is private to another device says only that it is there', async (t) => {
+  const { p } = await start(t);
+  const [mac, thread] = [p.device('mac'), p.thread()];
+  p.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([p.phone.deviceId, thread]));
+  const { run } = await p.atWork({ thread });
+  const call = send(reply(p.mail, SAM));
+  const own = grantFor(p, call, { scope: 'task', runId: run.id });
+  const standing = grantFor(p, call);
+  interface Shown {
+    id: string;
+    words?: string;
+    body?: JsonObject;
+  }
+  const shown = async (by = p.phone): Promise<Record<string, Shown>> => {
+    const { grants } = await p.route<{ grants: Shown[] }>('GET /policy', {}, p.context(by));
+    return Object.fromEntries(grants.map((g) => [g.id, g]));
+  };
+  const [here, there] = [await shown(), await shown(mac)];
+  assert.ok(here[own]?.body && here[standing]?.body && there[standing]?.body);
+  const { words = '', ...rest } = there[own] ?? { id: own };
+  assert.match(words, /^A permission for one task/);
+  assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);
+  await p.route('POST /grants/{id}/revoke', { params: { id: own }, body: {} }, p.context(mac));
+  assert.equal(p.grantRow(own).state, 'revoked');
 });
 
 test('grants.revoke', async (t) => {

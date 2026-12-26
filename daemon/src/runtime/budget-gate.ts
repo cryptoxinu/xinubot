@@ -28,7 +28,11 @@ export class BudgetGate implements AttemptGate {
     });
     if (!r.ok) {
       this.refusal = r;
-      return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
+      // Carry the limit's name in the details, as the plan lane does: the worker maps an out_of_budget refusal to a
+      // wait the owner can lift only when it names which limit was reached (BR8-4).
+      return Promise.reject(
+        new XinuError('out_of_budget', `the limit "${r.limit}" is reached`, { limit: r.limit }),
+      );
     }
     this.#tickets.set(r.id, { ref, requestBytes });
     this.leaves?.();

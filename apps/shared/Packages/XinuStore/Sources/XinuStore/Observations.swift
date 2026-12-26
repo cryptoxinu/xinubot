@@ -74,6 +74,19 @@ extension Store {
 
   public func observeOutbox() -> AsyncStream<[OutboxItem]> { stream { try XinuStore.outbox($0) } }
 
+  /// The devices that a card asks about, with what became of that card.
+  public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
+    stream { db in
+      let rows: [CardRecord] = try rows(
+        db, "SELECT json FROM cards WHERE kind = 'notice' AND instr(json, 'shownTo') ORDER BY id")
+      return rows.reduce(into: [:]) { all, card in
+        if case .notice(let notice) = card.body, let device = notice.device {
+          all[device.id] = card.state
+        }
+      }
+    }
+  }
+
   public func observeInbox() -> AsyncStream<InboxChanged?> {
     stream { db in
       try String.fetchOne(db, sql: "SELECT inbox FROM link").map {
@@ -105,14 +118,14 @@ extension Store {
       // An archived thread asks for nothing.
       let shown = Set(content.threads.map(\.id))
       content.waiting = try rows(
-        db, "SELECT json FROM cards WHERE state = 'open' AND kind IN (\(needsOwner)) ORDER BY id"
+        db, "SELECT json FROM cards WHERE state = 'open' AND \(waits) ORDER BY id"
       )
       .filter { (card: CardRecord) in shown.contains(card.threadId) }
       content.earlier = try rows(
         db,
         """
         SELECT json FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
-        AND kind IN (\(needsOwner)) ORDER BY id DESC LIMIT 20
+        AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }
       return content
@@ -166,6 +179,48 @@ extension Store {
     }
   }
 
+  /// The talks that these messages and runs belong to. `isWhole` is false when one of them is not here, so that nobody
+  /// knows which talk it is.
+  public func talks(of refs: [String]) async throws -> (found: [ThreadId], isWhole: Bool) {
+    let ids = refs.filter { $0.hasPrefix("msg_") || $0.hasPrefix("run_") }
+    guard !ids.isEmpty else { return ([], true) }
+    return try await db.read { db in
+      let known = try Row.fetchAll(
+        db,
+        sql: """
+          WITH ids AS (SELECT value FROM json_each(?))
+          SELECT id AS ref, thread_id FROM messages WHERE id IN ids
+          UNION SELECT json ->> '$.runId', thread_id FROM messages WHERE json ->> '$.runId' IN ids
+          UNION SELECT id, thread_id FROM runs WHERE id IN ids
+          """, arguments: [try encoded(ids)])
+      let refs = Set(known.map { $0["ref"] as String })
+      return (Set(known.map { $0["thread_id"] as String }).sorted(), refs.isSuperset(of: ids))
+    }
+  }
+
+  /// Of these talks, those in which the owner has read the last answer. One of which nobody knows that is left out: the
+  /// number of its last message is missing, or a run that failed since has said nothing.
+  public func read(among talks: [ThreadId]) async throws -> [ThreadId] {
+    try await db.read { db in
+      try talks.filter { talk in
+        let newest = try Int.fetchOne(
+          db,
+          sql: """
+            SELECT seq FROM messages WHERE thread_id = ? AND role != 'owner' ORDER BY position DESC LIMIT 1
+            """, arguments: [talk])
+        guard let mark = try readUpTo(talk, db), let newest, newest <= mark else { return false }
+        let failed = try Bool.fetchOne(
+          db,
+          sql: """
+            SELECT EXISTS (SELECT 1 FROM runs r WHERE thread_id = ?1 AND seq > ?2
+              AND state IN ('failed', 'out_of_budget', 'outcome_unknown') AND NOT EXISTS (
+                SELECT 1 FROM messages WHERE thread_id = ?1 AND json ->> '$.runId' = r.id))
+            """, arguments: [talk, mark])
+        return failed != true
+      }
+    }
+  }
+
   /// Every text cell of every table, for the test that looks for a purged word.
   func everyText() async throws -> String {
     try await db.read { db in
@@ -191,7 +246,7 @@ extension Store {
   }
 
   /// Ends quietly when the store closes, as it does when the phone locks.
-  private func stream<T: Sendable & Equatable>(
+  func stream<T: Sendable & Equatable>(
     _ fetch: @escaping @Sendable (Database) throws -> T
   ) -> AsyncStream<T> {
     let (stream, continuation) = AsyncStream.makeStream(
@@ -294,7 +349,16 @@ private func content(
 }
 
 /// The kinds of cards that wait for the owner. Everything that counts them counts these.
-private let needsOwner = "'approval', 'question', 'draft', 'challenge', 'sign_in', 'grant_renewal'"
+/// What the owner is asked. A list of what was asked before has these.
+private let asked =
+  "kind IN ('approval', 'question', 'draft', 'challenge', 'sign_in', 'proposal', 'grant_renewal')"
+/// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
+/// what was done and can be taken back, and a digest only when something in it asks.
+private let waits = """
+  (\(asked) OR (kind = 'notice' AND json ->> '$.body.code' != 'files_changed')
+    OR (kind = 'digest' AND EXISTS (
+      SELECT 1 FROM json_each(json, '$.body.items') WHERE value ->> '$.asksOwner')))
+  """
 
 private func actionId(_ card: CardRecord) -> ActionId? {
   switch card.body {
@@ -304,14 +368,19 @@ private func actionId(_ card: CardRecord) -> ActionId? {
   }
 }
 
+/// How far the owner has read, on any device.
+private func readUpTo(_ thread: ThreadId, _ db: Database) throws -> Int? {
+  try XinuStore.state(db, "read:\(thread)").flatMap {
+    try? decoded(ReadMark.self, encoded($0.value)).seq
+  }
+}
+
 private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSummary {
   let last: MessageRecord? = try rows(
     db, "SELECT json FROM messages WHERE thread_id = ? ORDER BY position DESC LIMIT 1",
     [thread.id]
   ).first
-  let mark = try XinuStore.state(db, "read:\(thread.id)").flatMap {
-    try? decoded(ReadMark.self, encoded($0.value)).seq
-  }
+  let mark = try readUpTo(thread.id, db)
   let newest = try Int.fetchOne(
     db, sql: "SELECT max(seq) FROM messages WHERE thread_id = ? AND role != 'owner'",
     arguments: [thread.id])
@@ -319,7 +388,7 @@ private func summary(_ thread: ThreadRecord, _ db: Database) throws -> ThreadSum
     db,
     sql: """
       SELECT count(*) FROM cards WHERE thread_id = ? AND state = 'open'
-        AND kind IN (\(needsOwner))
+        AND \(waits)
       """, arguments: [thread.id])
   return ThreadSummary(
     thread: thread, last: last, run: try run(thread.id, db),

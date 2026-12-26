@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import { RunWorkspaces } from '../../src/engine/workspace.ts';
+import { noteFiles } from '../../src/store/file-records.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { NO_LABELS, codeIs, tempStore } from '../support/temp-store.ts';
 
@@ -34,17 +35,27 @@ const put = (path: string, text: string): void => writeFileSync(path, text);
 test('file_labels.placed', async (t) => {
   const { s, ws, root } = lab(t);
   const labels = { ...NO_LABELS, private: true, privateSources: ['mail:box'] };
+  // Somebody else had the same letter first. What this conversation knows of it counts, and not the row of the bytes.
   const { sha256: blob } = await s.blobs.put(chunks('a letter'), {
-    ...{ mediaType: 'text/plain', maxBytes: 100, origin: 'owner', labels },
+    ...{
+      mediaType: 'text/plain',
+      maxBytes: 100,
+      origin: 'untrusted',
+      labels: { ...TAINTED, spaces: ['personal'] },
+    },
   });
-  const path = await ws.place(RUN, { blob }, '../../.zshrc');
+  const threadId = s.thread();
+  const letter = { blob, threadId };
+  await assert.rejects(ws.place(RUN, letter, 'a'), codeIs('not_found'));
+  s.store.tx((tx) => noteFiles(tx, { holder: 'a step', threadId, files: [blob], origin: 'owner', labels }));
+  const path = await ws.place(RUN, letter, '../../.zshrc');
   assert.equal(path, 'files/in/zshrc');
   assert.equal(readFileSync(join(root, path), 'utf8'), 'a letter');
   assert.deepEqual(ws.labelsOf(RUN, path), { relPath: path, sha256: blob, origin: 'owner', labels });
-  assert.equal(await ws.place(RUN, { blob }, 'zshrc'), 'files/in/zshrc-2');
-  assert.match(await ws.place(RUN, { blob }, 'x\u202etxt.sh'), /^files\/in\/xtxt\.sh$/);
-  assert.equal(await ws.place(RUN, { blob }, '/'), 'files/in/file');
-  await assert.rejects(ws.place(RUN, { blob: 'f'.repeat(64) }, 'a'), codeIs('not_found'));
+  assert.equal(await ws.place(RUN, letter, 'zshrc'), 'files/in/zshrc-2');
+  assert.match(await ws.place(RUN, letter, 'x\u202etxt.sh'), /^files\/in\/xtxt\.sh$/);
+  assert.equal(await ws.place(RUN, letter, '/'), 'files/in/file');
+  await assert.rejects(ws.place(RUN, { blob: 'f'.repeat(64), threadId }, 'a'), codeIs('not_found'));
 
   mkdirSync(join(s.dir.root, 'quarantine'), { recursive: true });
   put(join(s.dir.root, 'quarantine/one'), '#!/bin/sh');

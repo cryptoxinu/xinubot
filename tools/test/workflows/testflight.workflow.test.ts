@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { parse } from 'yaml';
+import { ROOT } from '../../src/lib.ts';
+import { checkWorkflow } from '../../src/workflows.ts';
+import { cleanEnv, scratchDir } from '../helpers.ts';
+
+const FILE = '.github/workflows/testflight.yml';
+interface Step {
+  name?: string;
+  uses?: string;
+  run?: string;
+  if?: string;
+  env?: Record<string, string>;
+}
+interface Flow {
+  on: Record<string, unknown>;
+  jobs: Record<string, { if?: string; environment?: string; steps: Step[] }>;
+}
+const source = readFileSync(join(ROOT, FILE), 'utf8');
+const flow = parse(source) as Flow;
+
+test('it is started by hand on main, in its environment, and keeps every rule for workflows', () => {
+  assert.deepEqual(Object.keys(flow.on), ['workflow_dispatch']);
+  assert.deepEqual(checkWorkflow(FILE, source), []);
+  for (const [id, job] of Object.entries(flow.jobs)) {
+    assert.equal(job.if, "github.ref == 'refs/heads/main'", id);
+    const text = JSON.stringify(job.steps);
+    if (text.includes('secrets.')) assert.equal(job.environment, 'testflight', id);
+    assert.ok(!/actions\/cache/.test(text), `${id} takes nothing from a cache`);
+  }
+});
+
+test('no package is installed where the certificate is, and the keychain always goes', () => {
+  const steps = flow.jobs['upload']?.steps ?? [];
+  assert.ok(!steps.some((s) => /setup|pnpm|npm /.test(`${s.uses ?? ''}${s.run ?? ''}`)));
+  const last = steps.at(-1);
+  assert.equal(last?.if, 'always()');
+  assert.match(last?.run ?? '', /security delete-keychain/);
+  assert.match(last?.run ?? '', /rm -rf "\$work"/);
+  // Once the certificate is there, nothing is fetched but what Xcode itself needs.
+  const keychain = steps.findIndex((s) => s.name === 'Keychain');
+  const fetched = steps.slice(keychain + 1).flatMap((s) => (s.uses === undefined ? [] : [s.uses]));
+  assert.deepEqual(
+    fetched.map((u) => u.split('@')[0]),
+    ['actions/attest-build-provenance'],
+  );
+});
+
+test('a script whose output is also written down cannot fail unseen', () => {
+  for (const step of Object.values(flow.jobs).flatMap((job) => job.steps))
+    if (/ \| /.test(step.run ?? '')) assert.match(step.run ?? '', /set -euo pipefail/, step.name);
+});
+
+const LOCAL = `XINU_TEAM = TEAM123456
+XINU_PREFIX = org.owner.bot
+XINU_PHONE_PROFILE = Phone paper
+XINU_NOTICES_PROFILE = Notices paper
+XINU_DEVICES = phone-one phone-two
+`;
+
+/** The scripts in a folder of their own, with stand-ins for the tools of Apple. */
+function place(t: TestContext, o: { names?: string; xcodebuild?: string } = {}) {
+  const dir = scratchDir(t);
+  const write = (path: string, text: string): void => {
+    mkdirSync(join(dir, path, '..'), { recursive: true });
+    writeFileSync(join(dir, path), text);
+  };
+  cpSync(join(ROOT, 'apps/ios/Tools'), join(dir, 'apps/ios/Tools'), { recursive: true });
+  write('tools/src/xcode-generate.ts', '');
+  mkdirSync(join(dir, 'apps/ios/Config'), { recursive: true });
+  if (o.names !== undefined) write('apps/ios/Config/Identity.local.xcconfig', o.names);
+  const tool = (name: string, body: string): void => {
+    write(`bin/${name}`, `#!/bin/bash\n${body}\n`);
+    chmodSync(join(dir, 'bin', name), 0o755);
+  };
+  tool(
+    'xcodebuild',
+    o.xcodebuild ??
+      `printf '%s\\n' "$*" >> "${dir}/calls"
+while [ $# -gt 0 ]; do case "$1" in
+  -exportPath) mkdir -p "$2"; echo app > "$2/Phone.ipa";;
+  -exportOptionsPlist) cp "$2" "${dir}/export.plist";;
+esac; shift; done`,
+  );
+  tool('xcrun', `printf '%s\\n' "$*" >> "${dir}/calls"`);
+  tool('shasum', 'echo "0123  $3"');
+  const run = (args: string[], env: Record<string, string> = {}, script = 'device-build.sh') => {
+    const clean = cleanEnv(env);
+    for (const name of ['CI', 'GITHUB_ACTIONS']) if (!(name in env)) delete clean[name];
+    return spawnSync(join(dir, 'apps/ios/Tools', script), args, {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...clean, PATH: [join(dir, 'bin'), process.env['PATH']].join(delimiter) },
+    });
+  };
+  return { dir, run, read: (path: string) => readFileSync(join(dir, path), 'utf8') };
+}
+
+test('the build for the phones of the owner refuses to run in CI', (t) => {
+  const { dir, run } = place(t, { names: LOCAL });
+  for (const env of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }]) {
+    const done = run([], env);
+    assert.equal(done.status, 1);
+    assert.match(done.stderr, /never in CI/);
+  }
+  assert.ok(!existsSync(join(dir, 'calls')));
+});
+
+test('it signs with the names of the ignored file, and says which one is missing', (t) => {
+  const bare = place(t).run([]);
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr, /Identity\.local\.xcconfig/);
+  const partly = place(t, { names: LOCAL.replace(/XINU_NOTICES_PROFILE.*\n/, '') }).run([]);
+  assert.match(partly.stderr, /XINU_NOTICES_PROFILE is missing/);
+
+  const there = place(t, { names: LOCAL });
+  const done = there.run(['--install']);
+  assert.equal(done.status, 0, done.stderr);
+  assert.ok(existsSync(join(there.dir, 'dist/phone/Xinu Bot.ipa')));
+  const [archive = '', ...rest] = there.read('calls').split('\n');
+  assert.match(
+    archive,
+    /^archive .*-configuration Release .*DEVELOPMENT_TEAM=TEAM123456 .*XINU_PUSH_ENVIRONMENT=production/,
+  );
+  assert.match(archive, /XINU_MADE_AT=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/);
+  assert.equal(rest.filter((c) => c.startsWith('devicectl device install app --device phone-')).length, 2);
+  const options = there.read('export.plist');
+  assert.match(options, /<key>method<\/key><string>release-testing<\/string>/);
+  assert.match(options, /<key>org\.owner\.bot\.phone<\/key><string>Phone paper<\/string>/);
+  assert.match(options, /<key>org\.owner\.bot\.phone\.notices<\/key><string>Notices paper<\/string>/);
+});
+
+test('what it prints holds no team, no prefix and no phone, also when Xcode fails', (t) => {
+  const fails = place(t, {
+    names: LOCAL,
+    xcodebuild: 'echo "error: No profile for team TEAM123456 matching org.owner.bot.phone"; exit 65',
+  });
+  const done = fails.run([]);
+  assert.equal(done.status, 1);
+  assert.match(done.stderr, /error: No profile for team <team> matching <prefix>\.phone/);
+  const well = place(t, { names: LOCAL }).run(['--install']);
+  for (const text of [done.stdout, done.stderr, well.stdout, well.stderr])
+    assert.doesNotMatch(text, /TEAM123456|org\.owner|phone-one/);
+});
+
+test('in a workflow, whose log is public, a failure says its kind and no word of Xcode', (t) => {
+  const says = [
+    'error: No profiles for "org.owner.bot.phone" were found: Paper of Alma Quist',
+    'error: Provisioning profile "Paper of Alma Quist" doesn\'t include signing certificate "Apple: Alma Quist"',
+    '/Users/runner/work/bot/bot/apps/ios/App/PhoneApp.swift:12:3: error: cannot find Quist in scope',
+    'error: something new about Alma Quist',
+  ];
+  const { dir, run } = place(t, {
+    names: LOCAL,
+    xcodebuild: `cat <<'SAID'\n${says.join('\n')}\nSAID\nexit 65`,
+  });
+  const done = run(['app-store-connect', join(dir, 'out')], { CI: 'true' }, 'archive.sh');
+  assert.equal(done.status, 1);
+  assert.equal(done.stdout, '');
+  assert.deepEqual(done.stderr.trim().split('\n'), [
+    'error: a provisioning profile is missing',
+    'error: a provisioning profile does not fit the app or its certificate',
+    'error in apps/ios/App/PhoneApp.swift:12',
+    'xcodebuild archive failed',
+  ]);
+  const local = place(t, { names: LOCAL, xcodebuild: 'echo "error: Phone paper is old"; exit 65' }).run([]);
+  assert.match(local.stderr, /error: <profile> is old/);
+});

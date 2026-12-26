@@ -40,27 +40,21 @@ struct FileView: View {
   let stage: Stage
   /// A picture is shown as itself by who holds this view, so its page is not drawn too.
   var hasPage = true
-  @State private var page: Image?
-  /// The size of a file that is loaded only when the owner taps "Open" or "Save".
-  @State private var tooLarge: Int?
+  @State private var drawn = DrawnFile()
   @Environment(\.displayScale) private var displayScale
 
   var body: some View {
-    let file = tooLarge.map(file.waiting) ?? file
+    let file = drawn.size(of: file).map(file.waiting) ?? file
     Group {
-      if let page, !file.isLost {
+      if let page = drawn.image(of: file) {
         PagePreview(page: page) { FileRow(file: file, stage: stage) }
       } else {
         FileRow(file: file, stage: stage).padding(Space.card)
           .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
       }
     }
-    // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
-      guard page == nil, hasPage, !file.isLost else { return }
-      do { page = try await FirstPage.draw(file, stage: stage, scale: displayScale) } catch {
-        tooLarge = (error as? AnswerTooLarge)?.size
-      }
+    .draws(file, from: stage, into: $drawn) {
+      hasPage ? try await FirstPage.draw(file, stage: stage, scale: displayScale) : nil
     }
   }
 }

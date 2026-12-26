@@ -127,7 +127,7 @@ import XinuVerify
     await daemon.turn { $0.impostor = true }
     let device = try await Device(daemon, id: "dev_1")
     await device.client.start()
-    guard case .open(let workspace) = device.client.phase else { return }
+    let workspace = try opened(device.client)
     try await workspace.outbox.enqueue(Mutation(kind: .message, route: "POST /threads/x/messages"))
     try await eventually("it says so") { workspace.link == .notVerified }
     #expect(await daemon.seen.isEmpty)
@@ -524,7 +524,7 @@ import XinuVerify
     await daemon.turn { $0.signsStream = false }
     let device = try await Device(daemon, id: "dev_1")
     await device.client.start()
-    guard case .open(let workspace) = device.client.phase else { return }
+    let workspace = try opened(device.client)
     try await eventually("it says so") { workspace.link == .notVerified }
   }
 
@@ -563,6 +563,112 @@ import XinuVerify
     #expect(device.identities.load() == nil)
     #expect(throws: (any Error).self) { try device.vault.signers(device.keys) }
     #expect(device.notifier.delivered().isEmpty)
+  }
+
+  /// The notice of an answer stands under its talk, and a purge names the message or its run.
+  @Test(arguments: ["message", "run"])
+  func aForgottenAnswerLeavesTheLockScreen(named: String) async throws {
+    let daemon = FakeDaemon()
+    let other = "thr_01JZ0000000000000000000002"
+    for id in [thread, other] { await daemon.add(thread: plainThread(id)) }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    var said = await botMessage("forget me", daemon)
+    said.runId = "run_1"
+    await daemon.add(message: said)
+    try await eventually("it is here") { try await workspace.texts().count == 1 }
+    for id in [thread, other] { device.notifier.show(.init(id: id, title: "", body: "")) }
+    func forget(_ ref: String, _ n: Int) async {
+      let proof = Proof(keyId: "k", sig: "s")
+      let purge = PurgeApplied(n: n, tombstoneId: "tmb_\(n)", refs: [ref], seqs: [], proof: proof)
+      await daemon.append(.purgeApplied(purge), in: nil)
+    }
+    await forget(named == "run" ? "run_1" : said.id, 1)
+    try await eventually("only its own went") { device.notifier.delivered() == [other] }
+    // Nobody here knows where that one stood.
+    await forget("msg_gone", 2)
+    try await eventually("all went") { device.notifier.delivered().isEmpty }
+    await workspace.close()
+  }
+
+  @Test func whatIsReadElsewhereNeedsNoNotice() async throws {
+    let daemon = FakeDaemon()
+    let other = "thr_01JZ0000000000000000000002"
+    for id in [thread, other] { await daemon.add(thread: plainThread(id)) }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let shown = [thread, other]
+    for id in shown { device.notifier.show(.init(id: id, title: "", body: "")) }
+    func mark(_ id: ThreadId, _ seq: Int) async {
+      await daemon.store("read:\(id)", .object(["seq": .integer(Int64(seq))]), "dev_2")
+    }
+    /// Everything before this has been looked at.
+    func passed(_ word: String) async throws {
+      var said = await botMessage(word, daemon)
+      said.threadId = other
+      await daemon.add(message: said)
+      try await eventually("\(word) is here") { try await workspace.texts(other).last == word }
+    }
+    var seqs: [Int] = []
+    for word in ["first", "second"] {
+      await daemon.add(message: await botMessage(word, daemon))
+      seqs.append(try #require(await daemon.log.last?.seq))
+    }
+    await mark(thread, seqs[0])
+    try await passed("one")
+    #expect(device.notifier.delivered() == shown, "the second is not read")
+    await mark(thread, seqs[1])
+    try await eventually("read") { device.notifier.delivered() == [other] }
+
+    // A run that failed without a word came after what was read.
+    let last = try #require(await daemon.log.last?.seq)
+    await daemon.run("run_1", .failed, in: other)
+    await mark(other, last)
+    try await eventually("marked") {
+      await workspace.ownerState.get(.read(thread: other))?.rev == 1
+    }
+    try await passed("two")
+    #expect(device.notifier.delivered() == [other])
+    // Read on this phone itself.
+    let end = try #require(await daemon.log.last?.seq)
+    await workspace.ownerState.read(other, upTo: end)
+    try await eventually("none is left") { device.notifier.delivered().isEmpty }
+    await workspace.close()
+  }
+
+  @Test(arguments: [false, true])
+  func whatWasReadOrForgottenMeanwhileLosesItsNotice(bySnapshot: Bool) async throws {
+    let daemon = FakeDaemon()
+    let (gone, read, unread) = (
+      thread, "thr_01JZ0000000000000000000002", "thr_01JZ0000000000000000000003"
+    )
+    for id in [gone, read, unread] { await daemon.add(thread: plainThread(id)) }
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    var first: MessageId?
+    for id in [gone, read, unread] {
+      var said = await botMessage("words", daemon)
+      said.threadId = id
+      first = first ?? said.id
+      await daemon.add(message: said)
+      try await eventually("here") { try await workspace.texts(id).count == 1 }
+      device.notifier.show(.init(id: id, title: "", body: ""))
+    }
+    let refs = [try #require(first)]
+    await workspace.pauseSync()
+    await daemon.turn {
+      let proof = Proof(keyId: "k", sig: "s")
+      $0.missed.append(MissedEntry(kind: .purge, id: "tmb_1", refs: refs, proof: proof, n: 1))
+      $0.store("read:\(read)", .object(["seq": .integer(Int64($0.log.last!.seq))]), "dev_2")
+      $0.append(
+        .purgeApplied(
+          PurgeApplied(n: 1, tombstoneId: "tmb_1", refs: refs, seqs: [], proof: proof)), in: nil)
+      if bySnapshot { $0.oldest = $0.log.last!.seq + 1 }
+    }
+    #expect(device.notifier.delivered().count == 3)
+    await workspace.resumeSync()
+    try await eventually("one is left") { device.notifier.delivered() == [unread] }
+    await workspace.close()
   }
 
   @Test func afterARestoreTheLedgerGoesFirst() async throws {

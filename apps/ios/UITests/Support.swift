@@ -22,6 +22,8 @@ class DemoCase: XCTestCase {
       "XINU_DEMO": scenario, "XINU_TROUBLE": trouble, "XINU_FACTS": "1", "XINU_PACE": "\(pace)",
       // Faces that move all the time would keep the tests waiting for a quiet screen.
       "XINU_STILL": "1",
+      // The demo decides this itself. `TEST_RUNNER_XINU_DARK=1 xcodebuild …` makes every picture a dark one.
+      "XINU_DARK": ProcessInfo.processInfo.environment["XINU_DARK"] ?? "0",
     ].merging(more) { $1 }
     app.launch()
   }
@@ -112,7 +114,8 @@ class DemoCase: XCTestCase {
       if let now = fact(name), holds(now, value) { return }
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
     }
-    XCTFail("\(name) is \(fact(name) ?? -1), not \(value)", line: line)
+    let all = element("demo.facts").label
+    XCTFail("\(name) is \(fact(name) ?? -1), not \(value): \(all)", line: line)
   }
 
   /// Waits until the fact holds, then makes sure that nothing more comes.
@@ -136,13 +139,24 @@ class DemoCase: XCTestCase {
     see("signing.sheet")
   }
 
+  /// A short sheet finds out by itself, a moment after it came, that its end is in view. Says whether it took a tap.
+  @discardableResult
+  func readsToTheEnd(_ button: XCUIElement, _ line: UInt = #line) -> Bool {
+    let isReady = { (time: TimeInterval) in
+      button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: time)
+    }
+    if isReady(3) { return false }
+    let way = element("signing.scroll")
+    let isAsked = way.exists
+    if isAsked { way.tap() }
+    XCTAssertTrue(isReady(Self.patience), "\(button) stays grey", line: line)
+    return isAsked
+  }
+
   /// Approve works only after the end of the content was in view.
   func approve(_ line: UInt = #line) {
     let button = see("signing.approve", line)
-    if !button.isEnabled { tap("signing.scroll", line) }
-    XCTAssertTrue(
-      button.isEnabled || button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience),
-      line: line)
+    readsToTheEnd(button, line)
     button.tap()
     isGone("signing.sheet", line)
   }
@@ -157,8 +171,7 @@ class DemoCase: XCTestCase {
   /// "Always" and "For the rest of this task" wait until the act itself was read.
   func choose(_ choice: String, _ line: UInt = #line) {
     let way = see("signing.choice.\(choice)", line)
-    if !way.isEnabled { tap("signing.scroll", line) }
-    XCTAssertTrue(way.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience), line: line)
+    readsToTheEnd(way, line)
     way.tap()
     see("signing.back", line)
   }

@@ -1,12 +1,14 @@
 import type { Labels } from '@xinu/proto';
 import type { FileWords, SealedFile } from '../bots/file-words.ts';
 import { spacesOfFiles } from '../bots/file-spaces.ts';
+import { botOf, spaceOf as spaceIn } from '../bots/home-paths.ts';
 import { noticeThread } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
-import { put, standIn } from '../vault/chip.ts';
+import { put } from '../redact/edits.ts';
+import { standIn } from '../vault/chip.ts';
 import { quoted, valuesIn } from '../vault/file-text.ts';
 import { standsOf, writeFileItems } from '../vault/files.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
@@ -92,8 +94,19 @@ export class FileIntake implements FileWords {
     };
     t.putCard({
       ...{ id: source, kind: 'notice', threadId, createdBy: 'engine', labels },
-      body: { code: VAULT_MOVED, text: lineOf(path, taken, stays), actions: ['ack'], chips },
+      body: { code: VAULT_MOVED, text: lineOf(this.#whose(t, path), taken, stays), actions: ['ack'], chips },
     });
+  }
+
+  /** Whose file it is, in words that somebody understands who never saw `home/`. */
+  #whose(t: Tx, path: string): string {
+    const [bot, space] = [botOf(path), spaceIn(path)];
+    if (bot !== null) {
+      const known = this.#h().optional('botList')?.list(t) ?? [];
+      return `${known.find((b) => b.slug === bot)?.name ?? bot}’s notes`;
+    }
+    if (space !== null) return `the notes about ${space}`;
+    return path.startsWith('skills/') ? 'a skill' : 'the notes about you';
   }
 
   #spaces(r: Reader, path: string, text: string): string[] | null {
@@ -106,13 +119,12 @@ const textIn = ({ blocks: [b] }: Taken): string => (b?.type === 'text' ? b.text 
 const spaceOf = (spaces: readonly string[] | null): string =>
   spaces?.length === 1 ? (spaces[0] ?? 'personal') : 'personal';
 
-/** "I moved a password from SOUL.md to the vault." */
-function lineOf(path: string, { items }: Taken, stays: boolean): string {
+/** "I moved a password from Poppy’s notes to the vault." */
+function lineOf(whose: string, { items }: Taken, stays: boolean): string {
   const kinds = [...new Set(items.map((s) => KINDS[s.kind].short))];
   const what = items.length === 1 ? (kinds[0] ?? '') : `${items.length} things`;
-  const name = path.split('/').at(-1) ?? path;
   const old = stays
     ? ` An older commit in the history of home/ still holds ${items.length === 1 ? 'it' : 'them'}.`
     : '';
-  return `I moved ${what} from ${name} to the vault.${old}`;
+  return `I moved ${what} from ${whose} to the vault.${old}`;
 }

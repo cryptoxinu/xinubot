@@ -48,6 +48,7 @@ async function loop(t: TestContext, extend: () => void = () => undefined) {
           return root;
         },
         toTrash: () => Promise.reject(new Error('there is no Trash in this test')),
+        quarantined: () => Promise.resolve(false),
       }),
     ],
   });

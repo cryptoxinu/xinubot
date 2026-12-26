@@ -76,6 +76,11 @@ test('handoff.cross_space: the own words of the owner go over unasked, and anyth
     x.decide(asks.id, 'once');
     await x.quiet();
     assert.equal(x.tasks().length, before + 1, name);
+    // The bot reads what the owner has said yes to, each thing once.
+    const read = x.requests('home/task').at(-1) ?? '';
+    for (const word of Object.values(args).filter((a) => a !== 'last'))
+      assert.equal(read.split(word).length - 1, 1, `${name}: ${read}`);
+    assert.doesNotMatch(read, /Forwarded message/, name);
     assert.deepEqual(
       x.tasks().find(
         (k) =>
@@ -166,21 +171,23 @@ test('handoff.no_notes: what the owner was not shown does not go over with a tas
       ?.body.notes.map((n) => n.text),
     ['It is heavy.'],
   );
+  const [read = ''] = x.requests('research/task');
+  for (const word of ['Box', 'Bring the box.', 'It is heavy.']) assert.ok(read.includes(word), read);
 });
 
-test('handoff.badge: a task in the same space calls the owner once, and one in the other space for itself', async (t) => {
+test('handoff.badge: a task that is done asks nothing of the owner, in the same space or in another', async (t) => {
   const x = await delegationLab(t, { bots: { home: ['work', 'personal'] } });
-  const badge = (): unknown => x.events('inbox.changed').at(-1)?.['badge'];
+  // What is new and asks nothing is told by a push (`push: of bots that work together`) and counts nowhere.
+  const badge = (): unknown => x.events('inbox.changed').at(-1)?.['badge'] ?? 0;
   x.plays('primary', handoff('home', { body: 'Do it.' }), says('Given.'), says('It is done.'));
   x.plays('home/task', says('Done.'));
   await x.talk(x.chat(), 'Give it to home.');
   await x.quiet();
   assert.equal(x.tasks()[0]?.state, 'done');
-  assert.equal(badge(), 1, 'the talk alone');
-  // Nobody tells of this one in the talk, so its own thread does.
+  assert.equal(badge(), 0);
   x.plays('primary', handoff('home', { space: 'personal', forwardMessageId: 'last' }), says('Passed on.'));
   x.plays('home/task', says('Done.'));
   await x.talk(x.chat(), 'Tell home to book it.');
   await x.quiet();
-  assert.equal(badge(), 3);
+  assert.equal(badge(), 0);
 });

@@ -198,6 +198,48 @@ test('view.change: one row by its id, and code counts again', () => {
   assert.deepEqual(ids(left), ids(base));
 });
 
+test('view.change: a price that is the number of people by chance changes alone', () => {
+  const base = stored(
+    viewOf([
+      { type: 'stat', id: 'sum', label: 'Guests', value: { rule: 'sum', of: 'tours.people' } },
+      {
+        ...{ type: 'list', id: 'tours', title: 'Tours', unit: 'EUR' },
+        rows: [
+          { id: 'a', title: 'Harbour', end: 2, cells: { people: 2 } },
+          { id: 'b', title: 'Old town', end: 30, cells: { people: 4 } },
+          { id: 'c', title: 'Castle', cells: { people: 1 } },
+        ],
+      },
+    ]),
+  );
+  const after = (row: object): unknown[] => {
+    const { view } = change(base, [{ op: 'row', block: 'tours', row: { id: 'a', ...row } }] as Json);
+    const [sum, tours] = view.blocks;
+    assert.ok(sum?.type === 'stat' && typeof sum.value === 'object' && tours?.type === 'list');
+    return [tours.rows[0]?.end, tours.rows[0]?.cells?.['people'], sum.value.result];
+  };
+  assert.deepEqual(after({ end: 3 }), [3, 2, 7]);
+  assert.deepEqual(after({ cells: { people: 5 } }), [2, 5, 10]);
+});
+
+test('view.change: the dots of a calendar go with the events that they were drawn from', () => {
+  const visit = { at: '2027-03-17T10:00', title: 'Visit' };
+  const month = { type: 'calendar', kind: 'month', from: '2027-03-01', to: '2027-03-31' };
+  const base = stored(
+    viewOf([
+      { ...month, id: 'cal', title: 'March', events: [visit] },
+      { ...month, id: 'own', title: 'Marked', marks: ['2027-03-05'] },
+    ]),
+  );
+  const marks = (block: object): unknown[] =>
+    change(base, [{ op: 'set', block }] as Json).view.blocks.map((b) => b.type === 'calendar' && b.marks);
+  assert.deepEqual(marks({ id: 'cal', title: 'Spring' }), [['2027-03-17'], ['2027-03-05']]);
+  assert.deepEqual(marks({ id: 'cal', events: [] }), [undefined, ['2027-03-05']]);
+  assert.deepEqual(marks({ id: 'cal', events: [{ ...visit, at: '2027-03-19' }] })[0], ['2027-03-19']);
+  // No event has drawn this one.
+  assert.deepEqual(marks({ id: 'own', events: [] })[1], ['2027-03-05']);
+});
+
 test('view.change: a row of a table by its id or its name, with cells beside it', () => {
   const base = stored(
     viewOf([

@@ -55,6 +55,18 @@ import XinuVerify
     #expect(try read(written) == .paired(identity))
   }
 
+  /// What is needed to pause the Mac before the restored one stays with the pairing, and an older record has none.
+  @Test func theEarlierMacReadsBack() throws {
+    var identity = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
+    #expect(identity.earlier == nil)
+    identity.earlier = EarlierPairing(identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
+    let written = String(
+      decoding: try JSONEncoder().encode(PairingRecord.paired(identity)), as: UTF8.self)
+    let earlier = try #require(try read(written).identity?.earlier)
+    #expect(earlier.deviceId == "dev_1" && earlier.epoch == 3 && earlier.daemonPub == "pub")
+    #expect(earlier.linkSecret == Data(repeating: 7, count: 32) && earlier.since == 9)
+  }
+
   /// Until the store has moved, both names are known, and the new one counts.
   @Test func aMoveToTheRestoredMacReadsBack() throws {
     let before = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
@@ -63,11 +75,35 @@ import XinuVerify
       keys: KeyRef(with: "other"))
     after.hostSignPub = "sign"
     after.gaveSecret = true
-    let moving = PairingRecord.moving(from: before, to: after)
+    let moving = PairingRecord.moving(from: before, to: after, isProven: true)
     let written = String(decoding: try JSONEncoder().encode(moving), as: UTF8.self)
     #expect(try read(written) == moving && moving.identity == after)
     after.auditN = 6
-    #expect(moving.with(after) == .moving(from: before, to: after))
+    #expect(moving.with(after) == .moving(from: before, to: after, isProven: true))
+  }
+
+  /// The Keychain is the only place that knows it at the next start, so every field has to come back.
+  @Test func nothingOfAPairingIsForgotten() throws {
+    var identity = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
+    identity.auditEpoch = 3
+    identity.auditNote = .restored(lost: 2)
+    identity.previews = true
+    identity.knownDevices = ["dev_2"]
+    identity.arrivals = ["dev_3": 7]
+    identity.hostSignPub = "sign"
+    identity.gaveSecret = true
+    var earlier = EarlierPairing(
+      identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
+    earlier.keys = KeyRef(for: identity.pairing)
+    identity.earlier = earlier
+    #expect(identity.allKeys.first == identity.keys && identity.allKeys.last == earlier.keys)
+    let fields = [Mirror(reflecting: identity), Mirror(reflecting: earlier)].flatMap(\.children)
+    for field in fields {
+      #expect("\(field.value)" != "nil", "fill in \(field.label ?? "") above")
+    }
+    let written = String(
+      decoding: try JSONEncoder().encode(PairingRecord.paired(identity)), as: UTF8.self)
+    #expect(try read(written) == .paired(identity))
   }
 
   @Test func aPairingThatNamesNoHostIsNone() {

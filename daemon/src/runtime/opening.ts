@@ -148,7 +148,7 @@ async function digestOf(
   try {
     const late = (): Error => new XinuError('timeout', 'the digest took too long');
     const got = await withDeadline(p.clock, DIGEST_MS, p.sources().opening(threadId), late);
-    return { ...got, text: p.redactor().redact(got.text, 'store').text };
+    return { ...got, text: p.redactor().redact(got.text, 'store', { thread: threadId }).text };
   } catch (e) {
     p.log().error('runtime.opening', e, { thread: threadId });
     return null;

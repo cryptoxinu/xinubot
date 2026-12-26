@@ -28,6 +28,7 @@ import {
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
+import type { ModelRef } from '../models/types.ts';
 import { runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
@@ -61,6 +62,17 @@ export interface WorkerParts extends OpeningParts {
     session: Session,
     history: Entry[],
   ) => Promise<{ session: Session; history: Entry[] } | null>;
+  /**
+   * On the lane `runtime`: which model of the owner's plan is to answer this run now, and what makes its runtime. The
+   * runtime asks that model first of the chain, and the rest of the chain stays for the native fallback (BR8-1). Null:
+   * no plan stands behind `chain` here, so the runtime registered for the lane is used with the chain unchanged.
+   */
+  plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+}
+/** One model of a plan, and the program that runs it. */
+export interface PlanWay {
+  ref: ModelRef;
+  make: () => AgentRuntime;
 }
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
@@ -137,9 +149,13 @@ export class Worker implements RunWorker {
     };
     try {
       const shared = { session, history, vision, tail, progress, setReader };
+      // On the plan lane, the worker chooses the model that answers now and has the runtime ask it first in the chain
+      // (BR8-1); null keeps the registered runtime and the chain as the resolver gave it.
+      const way = run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
       const first = await this.#driveLane(ctx, screen, run.lane, {
         ...shared,
         talk,
+        way,
         begins: tail?.runId === run.id,
         fallback: run.lane === 'runtime',
       });
@@ -159,11 +175,17 @@ export class Worker implements RunWorker {
         log().error('runtime.fallback_reload', e);
         return history;
       });
+      // `begins` is true only when the plan lane has already stored this run's step, so the owner's message stands once
+      // in the reloaded history. When the plan lane ended before storing a step (a hung start, a changed account, a hold
+      // before the start), there is no such step, and a hardcoded `begins: true` would make `Inbox.next` skip `leftOver`
+      // and the note that a run was stopped — losing the owner's words. Read the tail fresh, after the reload (LN-38).
+      const storedThisRun = (await contexts.tail(run.threadId))?.runId === run.id;
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
         history: reloaded,
         talk,
-        begins: true,
+        way: null,
+        begins: storedThisRun,
         fallback: false,
         fellBackFrom: first.fellBack,
       });
@@ -196,11 +218,13 @@ export class Worker implements RunWorker {
       /** Only on the native fallback: the plan lane's own error, shown if this lane fails without asking any model. */
       fellBackFrom?: ErrorBody;
       setReader: (look: () => void) => void;
+      /** Only on the lane `runtime`: the model of a plan that is to answer, first in the chain the runtime asks. */
+      way: PlanWay | null;
     },
   ): Promise<RunOutcome | { fellBack: ErrorBody }> {
     const { run } = ctx;
     const { executor } = this.#p;
-    const make = runtimes.get(lane);
+    const make = o.way?.make ?? runtimes.get(lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     const runtime = make();
     const interrupt = (): void => runtime.interrupt();
@@ -213,7 +237,7 @@ export class Worker implements RunWorker {
       const tools = executor.as({ progress: (summary) => o.progress.tell({ tool: '', summary }) });
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
-        ...{ prefix: o.session.prefix, history: o.history, chain: o.talk.chain, tools },
+        ...{ prefix: o.session.prefix, history: o.history, chain: chainFrom(o.way, o.talk.chain), tools },
         ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
@@ -235,6 +259,16 @@ export class Worker implements RunWorker {
           (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           activity,
         );
+        // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
+        // (BR8-1: a held model stood ahead of it), the choice bookkeeping would otherwise never learn which model
+        // answered, so record it here once the turn has ended well.
+        const way = o.way;
+        if (way !== null && !isFirst(way, o.talk.chain) && end.type === 'done' && end.reason === 'end')
+          await this.#answered(
+            ctx,
+            { ...{ type: 'answered', ref: way.ref }, ...{ passed: [], seen: false } },
+            { talk: o.talk, vision: o.vision },
+          );
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
@@ -243,8 +277,16 @@ export class Worker implements RunWorker {
           if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
           // On the native fallback, when no model could be asked (nothing reached the owner), the plan's own error is
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
-          // "this build cannot run it" (LN-6).
-          if (o.fellBackFrom !== undefined && !activity.any) return this.#ended(screen, o.fellBackFrom);
+          // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
+          // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
+          // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
+          // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
+          // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
+          if (o.fellBackFrom !== undefined && !activity.any)
+            return this.#ended(
+              screen,
+              err.code === 'provider_auth' || err.code === 'out_of_budget' ? err : o.fellBackFrom,
+            );
           return this.#ended(screen, err);
         }
         begun = true;
@@ -463,7 +505,7 @@ export class Worker implements RunWorker {
     const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
     return volatileTexts({ now, ...given }).map(({ kind, text }) =>
-      textPart(kind, redactor().redact(text, 'store').text, labels),
+      textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
     );
   }
 }
@@ -477,6 +519,14 @@ function isPlanLimit(err: ErrorBody): boolean {
   if (err.code === 'out_of_budget') return true;
   return err.code === 'provider_quota' && err.details?.['ownText'] === true;
 }
+
+const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
+const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;
+const isFirst = (way: PlanWay, [first]: readonly ModelRef[]): boolean =>
+  first !== undefined && isSame(first, way.ref);
+/** A runtime of a plan asks its chosen model first; the rest of the chain stays for the native fallback (BR8-1). */
+const chainFrom = (way: PlanWay | null, chain: ModelRef[]): ModelRef[] =>
+  way === null || isFirst(way, chain) ? chain : [way.ref, ...chain.filter((r) => !isSame(r, way.ref))];
 
 /** The model that a run talks with: the one of its bot, or for a child that was given the small one, that. */
 const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ? 'background' : 'talk');

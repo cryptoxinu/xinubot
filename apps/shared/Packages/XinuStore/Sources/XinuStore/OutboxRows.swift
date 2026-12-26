@@ -6,6 +6,8 @@ public enum OutboxState: String, Codable, Sendable {
   case queued, sending, accepted, refused, expired
   /// Made before this device was paired again. It goes only when the owner taps it.
   case held
+  /// Written for another Mac. It is here to be read and copied, and goes nowhere.
+  case kept
 }
 
 /// Something the owner did that the daemon has not taken yet.
@@ -158,6 +160,10 @@ extension Store {
     let epoch = try XinuStore.link(db).epoch
     var body = mutation.body
     body["clientOpId"] = .string(id.uuidString.lowercased())
+    // A Stop can wait a long time. It ends only what this device knew of at the tap.
+    if mutation.kind == .cancel {
+      body["knownSeq"] = .integer(Int64(try XinuStore.link(db).lastSeq))
+    }
     if namesRevision { body[revisionKey] = .null }
     let hasFiles = mutation.kind == .message && !mutation.files.isEmpty
     let end = hasFiles ? now + OutboxLimits.ageWithFiles : mutation.expiresAt
@@ -258,7 +264,7 @@ extension Store {
         sql: """
           UPDATE outbox SET state = 'queued', created_at = ?1, epoch = (SELECT epoch FROM link), last_error = NULL,
             expires_at = CASE WHEN kind = 'message' AND expires_at IS NOT NULL THEN ?2 ELSE expires_at END
-          WHERE client_op_id = ?3 AND kind != 'decision'
+          WHERE client_op_id = ?3 AND kind != 'decision' AND state != 'kept'
           """, arguments: [now, now + OutboxLimits.ageWithFiles, id])
     }
   }
@@ -285,6 +291,38 @@ extension Store {
       try put(
         Mutation(kind: .other, route: "POST /devices/\(before)/revoke"), id: UUID(), at: now, db)
     }
+  }
+
+  /// The owner has what they need of the words for the Mac before.
+  public func discardKept() async throws {
+    try await db.write { try removeWaiting(where: "state = 'kept'", [], $0) }
+  }
+
+  /// Leaves of the pairing before only what the owner wrote and did not send, without a place where it could go. What
+  /// was half written comes along.
+  func keepOnlyWords(_ db: Database) throws {
+    let drafts = try Row.fetchAll(db, sql: "SELECT json FROM composer").map {
+      try decoded(UnsentText.self, $0["json"])
+    }
+    for draft in drafts where !draft.isEmpty {
+      let blocks =
+        (draft.text.isEmpty
+          ? [] : [MessageBlock.text(TextBlock(text: draft.text, inputKind: .typed))])
+        + draft.attachments.map(MessageBlock.attachment)
+      let body: JSONObject = ["blocks": try decoded(JSONValue.self, encoded(blocks))]
+      try db.execute(
+        sql: """
+          INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at)
+          VALUES (?, 0, 'message', '', ?, 'queued', 0)
+          """, arguments: [UUID().uuidString.lowercased(), encoded(body)])
+    }
+    try db.execute(
+      sql: """
+        DELETE FROM outbox WHERE kind != 'message' OR state = 'accepted';
+        UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
+        DELETE FROM composer;
+        DELETE FROM ledger;
+        """)
   }
 
   public func discard(_ id: String) async throws {

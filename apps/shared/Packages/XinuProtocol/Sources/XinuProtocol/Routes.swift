@@ -50,12 +50,14 @@ public struct PairStatus: Codable, Sendable, Equatable {
   public var epoch: Int
   public var daemonPub: String
   public var hostTag: String?
+  public var link: LinkPlace?
 
-  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil) {
+  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil, link: LinkPlace? = nil) {
     self.deviceId = deviceId
     self.epoch = epoch
     self.daemonPub = daemonPub
     self.hostTag = hostTag
+    self.link = link
   }
 }
 
@@ -565,10 +567,12 @@ public struct StreamHello: Codable, Sendable, Equatable {
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
+  public var kit: Int?
 
-  public init(presence: Presence, timeZone: String) {
+  public init(presence: Presence, timeZone: String, kit: Int? = nil) {
     self.presence = presence
     self.timeZone = timeZone
+    self.kit = kit
   }
 
   public enum Presence: OpenEnum {
@@ -1000,12 +1004,14 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case limits
     case modelKey
     case ask
+    case access
+    case permissions
     case backup
     case accounts
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .access, .permissions, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1014,6 +1020,8 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "limits": self = .limits
       case "model_key": self = .modelKey
       case "ask": self = .ask
+      case "access": self = .access
+      case "permissions": self = .permissions
       case "backup": self = .backup
       case "accounts": self = .accounts
       case "voices": self = .voices
@@ -1028,6 +1036,8 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .limits: "limits"
       case .modelKey: "model_key"
       case .ask: "ask"
+      case .access: "access"
+      case .permissions: "permissions"
       case .backup: "backup"
       case .accounts: "accounts"
       case .voices: "voices"
@@ -3588,6 +3598,104 @@ public struct PushRequest: Codable, Sendable, Equatable {
       switch self {
       case .alert: "alert"
       case .liveActivity: "live_activity"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What a push carries in its field x: a box only the device can open. HKDF-SHA256 of the agreement between epk and the device's pushKey, salt epk, info xinu-push-v1|<deviceId>; AES-256-GCM, whose tag ends box, with id as authenticated data.
+public struct PushSealed: Codable, Sendable, Equatable {
+  public let v: Int
+  public var id: String
+  public var epk: String
+  public var nonce: String
+  public var box: String
+
+  public init(id: String, epk: String, nonce: String, box: String) {
+    self.v = 1
+    self.id = id
+    self.epk = epk
+    self.nonce = nonce
+    self.box = box
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, id, epk, nonce, box
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.id = try values.decode(String.self, forKey: .id)
+    self.epk = try values.decode(String.self, forKey: .epk)
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    self.box = try values.decode(String.self, forKey: .box)
+  }
+}
+
+/// What the box holds. kind is withdraw for one that takes the notices in ids away and shows nothing.
+public struct PushBody: Codable, Sendable, Equatable {
+  public var kind: String
+  public var title: String
+  public var body: String
+  public var url: String
+  public var cardId: CardId?
+  public var actionId: ActionId?
+  public var badge: Int?
+  public var ids: [String]?
+
+  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil) {
+    self.kind = kind
+    self.title = title
+    self.body = body
+    self.url = url
+    self.cardId = cardId
+    self.actionId = actionId
+    self.badge = badge
+    self.ids = ids
+  }
+}
+
+/// knownSeq is the newest event the device held at the tap. A run that a message from another device joined after it is left alone.
+public struct CancelRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var knownSeq: Int?
+
+  public init(clientOpId: ClientOpId, knownSeq: Int? = nil) {
+    self.clientOpId = clientOpId
+    self.knownSeq = knownSeq
+  }
+}
+
+public struct CancelAnswer: Codable, Sendable, Equatable {
+  public var runId: RunId
+  public var stopped: Bool
+  public var reason: Reason?
+
+  public init(runId: RunId, stopped: Bool, reason: Reason? = nil) {
+    self.runId = runId
+    self.stopped = stopped
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case newerMessage
+    case unknown(String)
+
+    public static let known: [Self] = [.newerMessage]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "newer_message": self = .newerMessage
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .newerMessage: "newer_message"
       case .unknown(let value): value
       }
     }

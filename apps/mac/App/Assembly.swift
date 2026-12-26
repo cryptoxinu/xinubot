@@ -3,12 +3,14 @@ import Backup
 import DaemonHost
 import Foundation
 import HelperCore
+import PermissionGuide
 import Placer
 import ServiceManagement
 
 /// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
 struct Assembly {
   let model: HostModel
+  let guide: GuideModel
   /// Held for as long as the app runs.
   let offers: OfferService?
   /// Changes the build, and judges one that was just put in place.
@@ -105,6 +107,7 @@ struct Assembly {
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
+        dial: { try await link.dial($0) },
         signer: EnclaveHostSigner(vault: outside.vault)))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable rescues in
@@ -140,7 +143,19 @@ struct Assembly {
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
         data: data))
-    model = HostModel(core: core, backup: backup, available: Set(handlers.keys))
+    let model = HostModel(core: core, backup: backup)
+    self.model = model
+    var installed = Set(handlers.keys)
+    if installed.contains("apple.messages") { installed.insert(Switches.textGrants) }
+    let switches = service.switches
+    let isJob = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == config.agentLabel
+    guide = GuideModel(
+      .standard(agentFile: HostConfig.agentFile, permissions: permissions), installed: installed,
+      .init(
+        load: { HostConfig.guideMemory }, save: { HostConfig.guideMemory = $0 },
+        isOn: switches.isOn, turnOn: switches.turnOn,
+        turnOff: { [weak model] in try await model?.turnOff($0) ?? false }, clock: clock,
+        comesBack: { isJob }, restart: { [weak model] in await model?.leaveForNewStart() }))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),

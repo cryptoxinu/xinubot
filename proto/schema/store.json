@@ -126,6 +126,21 @@
       },
       "primaryKey": ["sha256", "message_id"]
     },
+    "file_records": {
+      "columns": {
+        "sha256": { "type": "text", "mark": "metadata" },
+        "holder": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "agent", "untrusted", "imported", "system"],
+          "mark": "metadata"
+        },
+        "labels": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["sha256", "holder"]
+    },
     "client_ops": {
       "columns": {
         "device_id": { "type": "text", "mark": "metadata" },
@@ -750,13 +765,18 @@
     "contacts_sent": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },
+        "binding": { "type": "integer", "mark": "metadata" },
         "handle": { "type": "text", "mark": "content" },
+        "sent_import_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "owner_send_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "owner_confirmed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "bot_send_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "first_confirmed_at": { "type": "integer", "mark": "metadata" },
         "last_confirmed_at": { "type": "integer", "mark": "metadata" },
         "count": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["account_id", "handle"]
+      "primaryKey": ["account_id", "binding", "handle"]
     },
     "facts": {
       "columns": {
@@ -1000,10 +1020,15 @@
         "id": { "type": "integer", "mark": "metadata" },
         "run_id": { "type": "text", "mark": "metadata" },
         "folder_id": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["change", "move", "made", "trash"], "mark": "metadata" },
         "path": { "type": "text", "mark": "content" },
+        "moved_to": { "type": "text", "optional": true, "mark": "content" },
         "temporary": { "type": "text", "optional": true, "mark": "content" },
         "old_blob": { "type": "text", "optional": true, "mark": "content" },
         "new_digest": { "type": "text", "mark": "metadata" },
+        "made_folders": { "type": "json", "mark": "content" },
+        "put_aside": { "type": "text", "optional": true, "mark": "content" },
+        "bytes": { "type": "integer", "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },
         "state": {
@@ -1016,12 +1041,34 @@
         "why": {
           "type": "text",
           "optional": true,
-          "values": ["edited", "gone", "no_room", "away", "closed", "no_access", "unlike", "lost", "failed"],
+          "values": [
+            "edited",
+            "moved",
+            "taken",
+            "gone",
+            "no_room",
+            "away",
+            "closed",
+            "no_access",
+            "unlike",
+            "lost",
+            "failed"
+          ],
           "mark": "metadata"
         },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "outside_files": {
+      "columns": {
+        "place": { "type": "text", "mark": "metadata" },
+        "folder_id": { "type": "text", "mark": "metadata" },
+        "within": { "type": "json", "mark": "metadata" },
+        "sha256": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["place", "sha256"]
     },
     "doc_files": {
       "columns": {
@@ -1940,6 +1987,27 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "pushes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "subject": { "type": "text", "mark": "metadata" },
+        "notice_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "level": { "type": "text", "values": ["passive", "active", "time_sensitive"], "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["waiting", "sending", "sent", "taken_back", "ended", "refused"],
+          "mark": "metadata"
+        },
+        "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "tries": { "type": "integer", "mark": "metadata" },
+        "due_at": { "type": "integer", "mark": "metadata" },
+        "expires_at": { "type": "integer", "mark": "metadata" },
+        "sent_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
     }
   },
   "fts": {
@@ -1956,6 +2024,7 @@
     "extensions/<id>/<digest>/": { "mark": "metadata", "tools": "none" },
     "ledger/revocations.jsonl": { "mark": "metadata", "tools": "none" },
     "profiles/<space>/": { "mark": "content", "tools": "none" },
+    "claude/logins/<account>/": { "mark": "content", "tools": "none" },
     "runtimes/": { "mark": "content", "tools": "none" },
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },

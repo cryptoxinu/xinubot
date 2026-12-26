@@ -28,10 +28,12 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
     // Closer than the container's own distance the shapes would flow into each other at rest.
     GlassEffectContainer(spacing: Space.xs) {
       HStack(spacing: Space.s) {
-        leading
-        middle
+        // What stands alone in the glass gets the frame of the whole bar for VoiceOver, and can keep it when others come.
+        // So each part has a frame of its own there.
+        leading.accessibilityElement(children: .contain)
+        middle.accessibilityElement(children: .contain)
         Spacer(minLength: 0)
-        trailing
+        trailing.accessibilityElement(children: .contain)
       }
     }
     // The name grows downwards while its bot works, and the page below stays where it is.
@@ -104,20 +106,48 @@ public struct NamePill: View {
   }
 }
 
-/// The title of a page that is no chat.
+/// The title of a page that is no chat. A page that a bot made has the face of the bot beside it, and on the Mac a
+/// quiet note, such as when it was read.
 public struct TitlePill: View {
-  private let title: LocalizedStringKey
+  private let bot: BotFace?
+  private let title: Text
+  private let note: String?
   @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(_ title: LocalizedStringKey) { self.title = title }
+  public init(_ title: LocalizedStringKey) {
+    self.title = Text(title)
+    (bot, note) = (nil, nil)
+  }
+
+  public init(_ bot: BotFace, title: String, note: String? = nil) {
+    self.bot = bot
+    self.title = Text(verbatim: title)
+    self.note = Compat.isPhone ? nil : note
+  }
 
   public var body: some View {
-    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).nameLines()
-      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.horizontal, Corner.menu)
-      .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
-      .floating(.pill)
-      .accessibilityAddTraits(.isHeader)
+    HStack(spacing: Space.s) {
+      if let bot { Avatar(bot, size: Size.Avatar.header, isHead: true) }
+      title.font(Letters.message.medium).foregroundStyle(Tint.ink).nameLines()
+      if let note {
+        Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
+          .lineLimit(1).fixedSize()
+      }
+    }
+    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+    .padding(.leading, bot == nil ? Corner.menu : Space.s)
+    .padding(.trailing, bot == nil ? Corner.menu : Space.l)
+    .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
+    .floating(.pill)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(
+      [title, bot.map { Text(verbatim: $0.name) }, note.map { Text(verbatim: $0) }]
+        .compactMap(\.self).reduce(nil) { whole, part in
+          whole.map { Text("\($0), \(part)") } ?? part
+        }
+        ?? title
+    )
+    .accessibilityAddTraits(.isHeader)
   }
 }
 

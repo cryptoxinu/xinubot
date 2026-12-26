@@ -256,4 +256,72 @@ import XinuSync
       house.look("Porch light").line == "Porch light is to be left alone."
     }
   }
+
+  /// The link breaks while the house is read. What was heard before that is replayed when the reading is back, and is
+  /// no word of now; what was heard after it is.
+  @Test(arguments: [false, true]) func aWordKeepsTheAgeItCameWith(isAfter: Bool) throws {
+    let view = SampleHouse.design().view
+    let door = try #require(view.parts.first { $0.name == "Front door" })
+    let word = HousePartNow(
+      id: door.id, reach: .ok, since: SampleHouse.evening,
+      state: [
+        HouseState(
+          ability: .lock, value: .string("unlocked"), at: SampleHouse.evening + 1000, source: .told)
+      ], asked: nil)
+    var told = HouseTold()
+    told.take(view, age: told.age)
+    let asked = told.age
+    told.asks()
+    if !isAfter { _ = told.take(word, at: SampleHouse.evening + 1000) }
+    told.breaks()
+    told.doubts()
+    if isAfter { _ = told.take(word, at: SampleHouse.evening + 1000) }
+    var late = view
+    late.asOf = SampleHouse.evening + 500
+    told.take(late, age: asked)
+    #expect(told.part(door.id)?.told(.lock) == .string("unlocked"))
+    #expect(told.isOfNow(door.id) == isAfter)
+    let shown = told.shown(isLong: true)?.parts.first { $0.id == door.id }
+    #expect(shown?.reach == (isAfter ? .ok : .lost))
+  }
+
+  /// Another device asked for something, and then the way to the house was gone. Nobody knows whether it is still under
+  /// way, so no ring turns for it.
+  @Test func whatOthersAskedForIsNotOnItsWayForEver() async throws {
+    var sample = SampleHouse.design()
+    sample.change("Big lamp") { $0.asked = HouseSetting(ability: .power, value: .string("off")) }
+    let was = "Was on · 62% at 19:10"
+
+    let kept = Followed(sample, link: .hostSilent(.now))
+    kept.host.kept = sample.view
+    try await kept.start()
+    try await eventually("known") { kept.model.isKnown }
+    #expect(kept.look("Big lamp").line == was)
+    #expect(!kept.look("Big lamp").isWaiting)
+
+    let house = Followed(sample)
+    try await house.start()
+    #expect(house.look("Big lamp").line == "Turning off")
+    house.host.link = .hostSilent(.now)
+    try await eventually("a wait") { house.clock.waits.contains(RoomsModel.grace) }
+    #expect(house.look("Big lamp").isWaiting, "a short break is not worth a word")
+    house.clock.pass(RoomsModel.grace)
+    try await eventually("old") { house.look("Big lamp").line == was }
+    #expect(!house.look("Big lamp").isWaiting)
+  }
+
+  /// "21.5° now" is said of now alone.
+  @Test func anOldTemperatureIsNotCalledNow() async throws {
+    let house = try await open { _ in }
+    func under() throws -> String? {
+      let part = try #require(house.model.part(house.id("Heating")))
+      return PartView(model: house.model, part: part).under
+    }
+    #expect(try under()?.hasSuffix(" now") == true)
+    house.host.link = .hostSilent(.now)
+    try await eventually("a wait") { house.clock.waits.contains(RoomsModel.grace) }
+    house.clock.pass(RoomsModel.grace)
+    try await eventually("old") { house.model.isStale }
+    #expect(try under()?.hasSuffix(" now") != true)
+  }
 }

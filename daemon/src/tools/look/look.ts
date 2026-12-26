@@ -23,10 +23,10 @@ import { unionLabels } from '../../store/tx.ts';
 import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import { headOf } from '../cut.ts';
 import { pictureType } from '../files/kinds.ts';
-import { readEffect, readFacts, readOnce } from '../files/outside.ts';
 import { type FileParts, type Known, facts, textAt } from '../files/parts.ts';
 import { MAX_READ_BYTES } from '../files/hash.ts';
 import { isDigest } from '../files/read.ts';
+import { readEffect, readFacts, readOnce } from '../files/reading.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
 interface LookArgs {
@@ -73,7 +73,8 @@ type Refused = { none: string };
 export function lookTool(p: LookParts): Tool {
   async function look(args: LookArgs, ctx: ToolContext): Promise<ToolResult> {
     const { blob, name, known, head } = await source(p, args.file, ctx);
-    const labels = asData(known.labels);
+    // The words are data whoever has sent them. What came out of the owner's own folders goes on saying so (R-535).
+    const labels = known.labels.untrusted ? known.labels : asData(known.labels);
     // Code says where it comes from, for the record of addresses.
     const where = name.startsWith('/') ? { path: name } : known.origin === 'owner' ? { attached: true } : {};
     const answer = (value: JsonObject, isError = false): ToolResult => ({
@@ -249,7 +250,7 @@ export function lookTool(p: LookParts): Tool {
           additionalProperties: false,
         },
         effect: (args, ctx): Effect => readEffect(p.files(), (args as LookArgs).file, ctx.runId),
-        ...{ labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
+        ...{ reach: 'own', labels: 'per_result', idempotent: true, timeoutMs: CALL_MS },
       },
     },
     run: (_, args, ctx) => readOnce(ctx, () => look(args as LookArgs, ctx)),
@@ -293,12 +294,12 @@ async function source(
   const at = join(p.folder, `.up-look-${randomUUID()}`);
   if (isDigest(file)) {
     const { knownOf } = keptFile(p.files(), file, ctx);
-    return { blob: file, name: file, known: knownOf(file), head: await headIn(ctx, file) };
+    return { blob: file, name: file, known: await knownOf(file), head: await headIn(ctx, file) };
   }
   const { name, copy, knownOf } = await docFile(p.files(), file, ctx);
   try {
     const { tag } = await copy(at);
-    const known = knownOf(tag);
+    const known = await knownOf(tag);
     const about = { ...known, maxBytes: MAX_READ_BYTES, mediaType: 'application/octet-stream' };
     const { sha256: blob } = await ctx.blobs.put(createReadStream(at), about);
     return { blob, name, known, head: await headOfFile(at) };
