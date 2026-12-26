@@ -65,7 +65,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     assert.deepEqual(
       rows(
         d,
-        "SELECT slug, enabled, approved_digest, next_due_at, json_extract(holds, '$[#-1].cause'), json_array_length(holds) FROM automations ORDER BY slug",
+        "SELECT slug, enabled, approved_digest, next_due_at, json_extract(holds, '$[#-1].cause'), json_array_length(holds) FROM automations WHERE slug <> 'week-ahead' ORDER BY slug",
       ),
       [...['held 1 d null restore 2', 'morning 1 d null restore 1']],
     );
@@ -82,7 +82,8 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
       'handed_off',
       'sent',
     ]);
-    for (const table of ['cursors', 'breakers', 'cache', 'leases', 'push_tokens'])
+    assert.deepEqual(rows(d, 'SELECT account_id, position FROM cursors'), ['aut:primary/morning {"last":7}']);
+    for (const table of ['breakers', 'cache', 'leases', 'push_tokens'])
       assert.deepEqual(rows(d, `SELECT * FROM ${table}`), [], table);
     assert.deepEqual(rows(d, "SELECT id FROM reservations WHERE state = 'held'"), []);
     assert.equal(post.ran.length, 0);
@@ -91,7 +92,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.equal(report.expired, 2);
   assert.equal(report.unconfirmed.length, 1);
   assert.deepEqual(new Set(report.lost), new Set(without));
-  assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 2, 1]);
+  assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 3, 1]);
   // A suite once, without its parts, and the key of the model.
   assert.equal(report.accountsToSignIn.length, 4);
   assert.ok(
@@ -114,6 +115,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.deepEqual(waits.automations, [
     { bot: 'primary', slug: 'held', alsoStopped: true },
     { bot: 'primary', slug: 'morning', alsoStopped: false },
+    { bot: 'primary', slug: 'week-ahead', alsoStopped: true },
   ]);
   assert.deepEqual(new Set(waits.settings.map((s) => s.id)), new Set(report.settingsToSign));
   await resume(phone);

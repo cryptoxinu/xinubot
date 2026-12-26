@@ -146,7 +146,11 @@ export async function connectionsStart(
   o: {
     guard?: ConnectGuard;
     isTest?: boolean;
+    /** Where the document of this program is published. */
+    document?: string;
     more?: (h: Host, ask: AskService) => void;
+    /** Without the made-up services: the modules `beside` bring connectors of their own. */
+    fakes?: false;
     /** Made-up services that this build does not have. */
     without?: readonly string[];
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
@@ -169,7 +173,10 @@ export async function connectionsStart(
   let life = { alive: true };
   let ops = 0;
 
-  const module = connectionsModule({ ca: web.ca, isTest: o.isTest ?? true });
+  const module = connectionsModule({
+    ...{ ca: web.ca, isTest: o.isTest ?? true },
+    ...(o.document === undefined ? {} : { document: o.document }),
+  });
   /** From here on nothing of the old process does anything: not its timers, not its calls. */
   const kill = (): void => {
     life.alive = false;
@@ -194,10 +201,11 @@ export async function connectionsStart(
         dialer.connect = (...a) => (mine.alive ? connect(...a) : new Promise(() => undefined));
         h.provide('guardedDialer', dialer);
         const ask: AskService = (q) => h.port('connections').ask(q);
-        registerFakes(ask, {
-          ...{ told, waits, mail: o.mail ?? 'made_up' },
-          ...(o.without === undefined ? {} : { without: o.without }),
-        });
+        if (o.fakes !== false)
+          registerFakes(ask, {
+            ...{ told, waits, mail: o.mail ?? 'made_up' },
+            ...(o.without === undefined ? {} : { without: o.without }),
+          });
         if (beside === undefined) h.provide('toolRegistry', new Tools());
         if (o.isTest !== false) registerConnectGuard('test', (...a) => o.guard?.(...a) ?? guard.reason);
         o.more?.(h, ask);

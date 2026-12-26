@@ -81,6 +81,22 @@ test('manifest.moment: midnight and a time without seconds are what was asked fo
     /does not read back/,
   );
 });
+test('manifest.moment: a day or a time that there is not is refused, and the check takes it for none', async () => {
+  const old = oneSheet([
+    ['Item', 'Start'],
+    ['Tea', { v: 46086.5, z: 'yyyy-mm-dd hh:mm' }],
+    ['Bread', { v: 46087.25, z: 'yyyy-mm-dd hh:mm' }],
+  ]);
+  const at = (value: OneCell['value']): OneCell[] => [{ sheet: 'Data', ref: 'B2', value }];
+  for (const value of [
+    ...[{ date: '2027-02-29' }, { datetime: '2027-01-05T24:00' }, { datetime: '2027-02-29T10:00' }],
+  ])
+    assert.throws(() => patch(old, at(value)), /there is no such day or time/, JSON.stringify(value));
+  const leap = at({ date: '2028-02-29' });
+  await verified(old, patch(old, leap), leap);
+  const march = patch(old, at({ date: '2027-03-01' }));
+  await assert.rejects(verified(old, march, at({ date: '2027-02-29' })), /does not read back/);
+});
 test('manifest.bytes: a chart and a pivot table that show the old number are named, and no other', () => {
   const told = (name: string, edit: string): string[] => {
     const { bytes, cases } = of(name);

@@ -15,9 +15,12 @@ struct MacPage: View {
   @State private var rules = Reading<WaitingChanges>()
   @State private var showsAll = false
 
+  /// On the Mac "This Mac" is the one with this window, and the bots may live on another.
+  static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
+
   var body: some View {
     let trouble = LinkWords(workspace.link)
-    SidePage("This Mac", id: "mac") {
+    SidePage(Self.title, id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)
         if workspace.auditNote != nil { AuditCard(workspace: workspace) }
@@ -84,7 +87,10 @@ struct MacPage: View {
     } else if faults.isEmpty {
       Hero(
         face, state: .done, title: Text("Everything works"),
-        line: Text("Your Mac is connected, and what you see here is up to date."))
+        line: Text(
+          Compat.isPhone
+            ? "Your Mac is connected, and what you see here is up to date."
+            : "Your bots are connected, and what you see here is up to date."))
     } else {
       Hero(
         face, state: .needs,

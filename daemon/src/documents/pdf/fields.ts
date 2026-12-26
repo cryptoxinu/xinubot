@@ -90,6 +90,10 @@ export function valueOf(a: Annotation): string | null | undefined {
   }
 }
 
+/** A text of a page without what a script would show. A page of a new file has none, and shows the same all the same. */
+export const withoutShown = (text: string): string =>
+  text.replaceAll(/(\[filled in: [^\]]*?), shown as [^\]]*\]/g, '$1]');
+
 /** Parts a text in which a field lies, as the gap in `Yes     No`, at the blank that is nearest to the field. */
 function split(item: Item, left: number): [Item, Item] | null {
   const [a = 1, b = 0, c = 0, d = 1, x = 0, y = 0] = item.transform;
