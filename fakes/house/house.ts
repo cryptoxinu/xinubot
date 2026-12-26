@@ -44,12 +44,19 @@ export interface SimulatedHouse {
   readonly devices: MatterDevice[];
   /** Everything that announces itself and is no simulated device. */
   readonly others: Announcer;
-  lamp(name: string, o?: { delayMs?: number; lies?: boolean; dims?: boolean }): Promise<MatterDevice>;
+  /** `at`: the only address that it gives, for a home that a test plays. */
+  lamp(
+    name: string,
+    o?: { delayMs?: number; lies?: boolean; dims?: boolean; at?: string },
+  ): Promise<MatterDevice>;
   /** A lock on a door. It is open at first. */
   lock(name: string): Promise<SimulatedLock>;
   /** A device that is made up by hand and not started yet. */
   /** `tellsEveryS`: how long it is silent at most when nothing changes. */
-  device(name: string, o?: { delayMs?: number; maker?: string; tellsEveryS?: number }): Promise<MatterDevice>;
+  device(
+    name: string,
+    o?: { delayMs?: number; maker?: string; tellsEveryS?: number; at?: string },
+  ): Promise<MatterDevice>;
   /** A bridge with lamps behind it, each in a room that the bridge knows. */
   bridge(name: string, children: number, rooms?: readonly string[]): Promise<MatterDevice>;
   addChild(bridge: MatterDevice, nth: number, room?: string): Promise<Endpoint>;
@@ -116,8 +123,8 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
   };
   return {
     ...{ hub, devices, others, device, addChild },
-    async lamp(name, { delayMs = 0, lies = false, dims = true } = {}) {
-      const made = await device(name, { delayMs });
+    async lamp(name, { lies = false, dims = true, ...o } = {}) {
+      const made = await device(name, o);
       await made.add(
         lies ? OnOffLightDevice.with(LyingOnOff) : dims ? DimmableLightDevice : OnOffLightDevice,
         'main',

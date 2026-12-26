@@ -109,12 +109,38 @@ const emptyGroup = (): DatagramSocket => ({
   close: () => Promise.resolve(),
 });
 
+/** Another home for a simulated house: its addresses, and for each device that has one the address here behind it. */
+export interface Played {
+  home(): Home;
+  behind: ReadonlyMap<string, string>;
+}
+
 /**
  * The dialer of the simulated house: this machine and nothing else. `hub` is the port of its relay, which stands for the
- * two groups, so nothing is ever sent to a group of a real network.
+ * two groups, so nothing is ever sent to a group of a real network. With `plays` an address is judged as in that home, and
+ * what is let through still goes to this machine alone.
  */
-export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): LocalDialer {
-  const home = LOOPBACK;
+export function loopbackDialer({
+  log,
+  hub,
+  plays = { home: () => LOOPBACK, behind: new Map() },
+}: {
+  log: Logger;
+  hub: number;
+  plays?: Played;
+}): LocalDialer {
+  /** The address here to which it goes. */
+  function here(how: 'stream' | 'datagram', address: string, port: number): string {
+    check(plays.home(), log, how, address, port);
+    const at = plays.behind.get(address) ?? address;
+    check(LOOPBACK, log, how, at, port);
+    return at;
+  }
+  /** The address by which that home knows who has spoken. */
+  const there = (d: Datagram): Datagram => {
+    const [address] = [...plays.behind].find(([, at]) => at === d.address) ?? [d.address];
+    return { ...d, address };
+  };
 
   async function group(name: 'mdns' | 'ssdp'): Promise<DatagramSocket> {
     const socket = createSocket('udp4');
@@ -129,8 +155,7 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
       ...{ socket, family: 4 },
       to(to) {
         if (to === undefined) return relay;
-        check(home, log, 'datagram', to.address, to.port);
-        return to;
+        return { address: here('datagram', to.address, to.port), port: to.port };
       },
       read(d) {
         if (d.port !== hub) return d;
@@ -144,8 +169,7 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
   return {
     connect(address, port, { signal }): Promise<LocalStream> {
       return new Promise((resolve, reject) => {
-        check(home, log, 'stream', address, port);
-        const stream = connect({ host: address, port, signal });
+        const stream = connect({ host: here('stream', address, port), port, signal });
         stream.once('error', reject);
         stream.once('connect', () => {
           stream.off('error', reject);
@@ -162,12 +186,13 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
         to(address) {
           const given = address ?? { address: '', port: 0 };
           const wrong = readAddress(given.address)?.family !== family;
-          check(home, log, 'datagram', wrong ? '' : given.address, given.port);
-          return given;
+          return { address: here('datagram', wrong ? '' : given.address, given.port), port: given.port };
         },
+        read: there,
       });
     },
     own: () => ['127.0.0.1', '::1'],
+    interface: () => plays.home().interface,
   };
 }
 

@@ -4,7 +4,7 @@ import type { HouseEvent, HouseOp, Requests } from '@xinu/proto/house';
 import { type SimulatedHouse, simulatedHouse } from '../../../../fakes/house/index.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { HouseClient } from '../../../src/house/links.ts';
-import { loopbackDialer } from '../../../src/house/local/dialer.ts';
+import { type Played, loopbackDialer } from '../../../src/house/local/dialer.ts';
 import { MatterDriver } from '../../../src/house/local/matter/driver.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import { dialedSigns } from '../../../src/house/local/signs.ts';
@@ -48,14 +48,15 @@ export interface Running {
 
 /**
  * The program of the house as it runs, in this process, against a simulated house on the loopback interface. `dialer`
- * makes of the one that it has another, whose network does not do what it should.
+ * makes of the one that it has another, whose network does not do what it should. `plays`: the home it takes itself to be in.
  */
 export async function runningHouse(
   t: TestContext,
   {
     clock = systemClock,
     dialer: made = (d) => d,
-  }: { clock?: Clock; dialer?: (d: LocalDialer) => LocalDialer } = {},
+    plays,
+  }: { clock?: Clock; dialer?: (d: LocalDialer) => LocalDialer; plays?: Played } = {},
 ): Promise<Running> {
   const dir = tempRoot(t);
   const house = await simulatedHouse();
@@ -75,7 +76,9 @@ export async function runningHouse(
   let client: HouseClient;
   const start = async (): Promise<void> => {
     const [mine, theirs] = duplexPair();
-    const dialer = made(loopbackDialer({ log, hub: house.hub.port }));
+    const dialer = made(
+      loopbackDialer({ log, hub: house.hub.port, ...(plays === undefined ? {} : { plays }) }),
+    );
     const base = { clock, log };
     program = new HouseProgram({
       ...{ ...base, dialer, stream: theirs, signs: dialedSigns({ ...base, dialer }) },

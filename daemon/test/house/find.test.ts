@@ -151,6 +151,7 @@ test('house.find: a flood of 20,000 names is one limit for what is held, listed 
   const waiting: (() => void)[] = [];
   const dialer: LocalDialer = {
     own: () => [],
+    interface: () => null,
     udp: (to) =>
       Promise.resolve({
         ...{ port: 1, family: 4, send: () => Promise.resolve(), close: () => Promise.resolve() },
@@ -192,6 +193,7 @@ test('house.find: names of Bonjour are held up to the same limit, and those that
   let hear: (d: Datagram) => void = () => undefined;
   const dialer: LocalDialer = {
     own: () => [],
+    interface: () => null,
     connect: () => Promise.reject(new Error('nothing is dialled here')),
     udp: (to) =>
       Promise.resolve({

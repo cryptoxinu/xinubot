@@ -14,7 +14,7 @@ import {
 import type { DatagramSocket, LocalDialer } from '../../ports.ts';
 import { readAddress } from '../address.ts';
 
-/** The name under which matter.js knows the home. There is no other interface for it. */
+/** The name under which matter.js knows a home whose interface has none of its own. */
 const HOME = 'home';
 const MDNS_PORT = 5353;
 /** What a home carries in one datagram without cutting it: Matter's own limit, and mDNS's. */
@@ -32,8 +32,16 @@ export class HouseNetwork extends Network {
     this.#dialer = dialer;
   }
 
+  /**
+   * The one interface, by its real name. matter.js writes the name of the interface on which it heard of a link-local
+   * address behind that address, and under any other name the system finds no way to it.
+   */
+  #on(): string {
+    return this.#dialer.interface() ?? HOME;
+  }
+
   getNetInterfaces(): NetworkInterface[] {
-    return [{ name: HOME, type: InterfaceType.Ethernet }];
+    return [{ name: this.#on(), type: InterfaceType.Ethernet }];
   }
 
   getIpMac(): NetworkInterfaceDetails {
@@ -45,12 +53,16 @@ export class HouseNetwork extends Network {
 
   async createUdpSocket(o: UdpSocketOptions): Promise<UdpSocket> {
     const family = o.type === 'udp4' ? 4 : 6;
-    if (!this.#dialer.own().some((a) => readAddress(a)?.family === family))
+    const own = this.#dialer.own().map((a) => readAddress(a)?.family);
+    // Without the older kind matter.js goes on. Without the newer one it does not start, so a home where that is turned off
+    // has a socket for it that reaches nobody.
+    if (!own.includes(family) && (family === 4 || own.length === 0))
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
     if (o.listeningPort === MDNS_PORT)
-      return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns');
+      return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns', this.#on());
     try {
-      return asMatterSocket(await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 }), 'home');
+      const socket = await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 });
+      return asMatterSocket(socket, 'home', this.#on());
     } catch (e) {
       // matter.js wants one number for both kinds of address. Told in its own words that another program has it, it
       // takes the next. Any other error ends the start, and with it the pairing.
@@ -62,14 +74,14 @@ export class HouseNetwork extends Network {
 
 const isGroup = (address: string): boolean => address === '224.0.0.251' || /^ff02::fb(%|$)/i.test(address);
 
-function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home'): UdpSocket {
+function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home', on: string): UdpSocket {
   return {
     maxPayloadSize: MOST[to],
     port: socket.port,
     addMembership: () => undefined,
     dropMembership: () => undefined,
     onData(listener) {
-      const off = socket.onDatagram((d) => listener(HOME, d.address, d.port, d.data as Bytes));
+      const off = socket.onDatagram((d) => listener(on, d.address, d.port, d.data as Bytes));
       return {
         close: () => {
           off();
