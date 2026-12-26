@@ -138,6 +138,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('quotas', e.quotas);
       h.provide('bigPieces', e.pieces);
       h.provide('actionPurge', e.purge);
+      h.extend('healthParts', (parts) => parts.also(() => e.host.health(), ['disk']));
       h.extend('mandates', (m) => m.onStop((t, id) => void cancelMandate(e, t, id)));
       registerArchive(() => e);
       h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));

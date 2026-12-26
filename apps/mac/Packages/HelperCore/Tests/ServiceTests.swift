@@ -183,6 +183,41 @@ private struct Spy: NamespaceHandling {
     #expect(ThisMac(dataFolder: missing).freeDiskBytes() > 0)
   }
 
+  /// Asked what it could clear, macOS adds what is only marked as removable, also beyond the limit of a volume. Of a disk
+  /// in a file it says 0.
+  @Test func onlyWhatIsFreeNowCountsOnTheStartVolumeAndOnOneOfItsOwn() throws {
+    let folder = URL.temporaryDirectory.appending(path: "\(UUID())", directoryHint: .isDirectory)
+    let volume = folder.appending(path: "volume", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: volume, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let image = folder.appending(path: "disk.dmg").path
+    #expect(
+      try hdiutil("create", "-size", "20m", "-fs", "APFS", "-volname", "xinu-room", "-quiet", image)
+        == 0)
+    try #require(
+      try hdiutil("attach", image, "-mountpoint", volume.path, "-nobrowse", "-quiet") == 0)
+    defer { _ = try? hdiutil("detach", volume.path, "-force", "-quiet") }
+
+    for path in ["/System/Volumes/Data", volume.path] {
+      let free = try #require(
+        FileManager.default.attributesOfFileSystem(forPath: path)[.systemFreeSize] as? NSNumber)
+      let said = ThisMac(dataFolder: URL(filePath: path)).freeDiskBytes()
+      // The start volume is written to in between.
+      #expect(said > 0 && abs(said - free.intValue) < 1 << 28, "\(path)")
+    }
+    let room = ThisMac(dataFolder: volume.appending(path: "data")).freeDiskBytes()
+    #expect(room > 0 && room < 20 << 20)
+  }
+
+  private func hdiutil(_ words: String...) throws -> Int32 {
+    let tool = Process()
+    tool.executableURL = URL(filePath: "/usr/bin/hdiutil")
+    tool.arguments = words
+    try tool.run()
+    tool.waitUntilExit()
+    return tool.terminationStatus
+  }
+
   /// A volume of its own can have a limit, and what it says of itself is then not what others have left.
   @Test func aVolumeOfItsOwnOnTheStartDiskAlsoTellsWhatTheWholeDiskHasFree() throws {
     let outside = { (path: String) in ThisMac(dataFolder: URL(filePath: path)).freeOutsideBytes() }

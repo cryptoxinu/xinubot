@@ -43,9 +43,12 @@ export function serviceOn(port: number, now: () => number): Service {
   };
 }
 
-/** An effect outside that its own run does, once the owner has signed it. */
+/**
+ * An effect outside that its own run does, once the owner has signed it. A request has room for two tools beside the
+ * program's own, as many as the owner may pin, and those are the two below. This one is called by its name all the same.
+ */
 const post = (s: Service): Tool => ({
-  ...{ name: 'fixture_post', description: 'Puts a note on the board.', load: 'always' },
+  ...{ name: 'fixture_post', description: 'Puts a note on the board.', load: 'deferred' },
   operations: {
     send: {
       ...{ schema: object({ text }), effect: 'external_effect' },

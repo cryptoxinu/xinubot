@@ -13,7 +13,7 @@ const call = (name: string, args: JsonObject): Turn => ({
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const TEXT = 'The harbour of the town was made deeper in this year, and larger ships come now. '.repeat(6);
 
-/** The part of S6 without a browser: what a page behind a challenge needs comes with L17. */
+/** The part of S6 without a browser; `journey.chrome.test.ts` has all of it. */
 test('journey.S6_phase3: cache, a service that is full, a second one, X, four pages of five, and an answer that says what is missing', async (t) => {
   const web = await startFixtureWeb(t);
   const search = new FakeSearch(web);

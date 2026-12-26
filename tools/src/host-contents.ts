@@ -39,6 +39,7 @@ const APP_FILES = [
   'Contents/MacOS/Xinu Host',
   'Contents/MacOS/xinu-docs',
   'Contents/MacOS/xinu-link',
+  'Contents/MacOS/xinu-media',
   'Contents/MacOS/xinu-place',
   'Contents/MacOS/xinu-stop',
   'Contents/PkgInfo',

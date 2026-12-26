@@ -345,6 +345,7 @@
     }
 
     public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
+    public func ownFile(_ sha: Sha256) async -> Data? { nil }
 
     /// The harness never opens the viewer.
     public func viewerCopy(_ data: Data, named name: String) async throws -> URL {

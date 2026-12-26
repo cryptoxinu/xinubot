@@ -67,6 +67,11 @@ targets:
         codeSign: true
         copy:
           destination: executables
+      - target: XinuMedia
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
       - target: LinkTool
         embed: true
         codeSign: true
@@ -146,6 +151,20 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).docs
         PRODUCT_NAME: xinu-docs
         PRODUCT_MODULE_NAME: XinuDocs
+        ENABLE_HARDENED_RUNTIME: YES
+  # Opens pictures and PDF files for Xinu Host, which never opens one itself.
+  XinuMedia:
+    type: tool
+    platform: macOS
+    sources: [Packages/HelperCore/MediaTool]
+    dependencies:
+      - package: HelperCore
+        product: MediaWork
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).media
+        PRODUCT_NAME: xinu-media
+        PRODUCT_MODULE_NAME: XinuMedia
         ENABLE_HARDENED_RUNTIME: YES
   XinuHostTests:
     type: bundle.unit-test

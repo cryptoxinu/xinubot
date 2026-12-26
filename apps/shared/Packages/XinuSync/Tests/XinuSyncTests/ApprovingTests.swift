@@ -219,6 +219,52 @@ import XinuVerify
     await second.close()
   }
 
+  /// `RePairTwoClients` (ST-70). The phone comes back first, and the Mac days later. Neither brings the other along, and
+  /// what each of them had not sent waits there until the owner says so.
+  @Test func eachDeviceComesBackByItself() async throws {
+    defer { clean() }
+    let other = folder.appendingPathExtension("phone")
+    defer { try? FileManager.default.removeItem(at: other) }
+    let (mac, first) = try await paired()
+    let new = FakeDaemon(host: "b.example.net")
+    let phone = Phone([host, new], folder: other)
+    await phone.client.start()
+    let there = try await phone.pair(.first, host)
+    try await eventually("the host has its secret") { phone.identity?.gaveSecret == true }
+    try await eventually("the talk is there") {
+      try await there.store.thread(thread, limit: 1).thread != nil
+    }
+    await new.restore(from: host.backup)
+    try await cutOff(first)
+    try await eventually("no line there") { !there.link.isLive }
+    try await first.say("from the Mac")
+    try await there.say("from the phone")
+
+    phone.client.beginPairing(.newKeys)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(new.qr, deviceName: "Test phone")
+    await pairing.answer(match: true)
+    let back = try opened(phone.client)
+    try await eventually("the phone is back") { back.link.isLive }
+    #expect(await new.rePairs.map(\.deviceId) == [there.deviceId])
+    #expect(try await back.store.outbox().map(\.state) == [.held])
+    #expect(mac.identity?.daemonPub == host.publicKey && !first.link.isLive)
+
+    _ = mac.begin()
+    let code = try await mac.shownCode()
+    mac.road.lead(to: new)
+    await new.letIn(code, by: FakeDaemon.place)
+    mac.places.last?.call(new.transport)
+    try await eventually("let in") { mac.client.offering == nil }
+    let second = try opened(mac.client)
+    try await eventually("the Mac is back") { second.link.isLive }
+    #expect(await new.rePairs.map(\.deviceId) == [there.deviceId, first.deviceId])
+    #expect(try await second.store.outbox().map(\.state) == [.held])
+    #expect(second.canApprove && back.canApprove && back.link.isLive)
+    #expect(await new.messages.isEmpty, "nothing goes by itself")
+    for one in [second, back] { await one.close() }
+  }
+
   /// Whoever has the owner's iPhone let it in, and it is not the host that this Mac knew.
   @Test func anotherHostGetsNothing() async throws {
     defer { clean() }

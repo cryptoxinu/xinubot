@@ -8,9 +8,13 @@ import type { TestContext } from 'node:test';
 import type { NetworkParts } from '../../src/web/egress/dialer.ts';
 import { ownLine } from '../../src/web/egress/own-line.ts';
 import type { OwnNetwork } from '../../src/web/egress/addresses.ts';
+import type { ProxyParts } from '../../src/web/egress/proxy.ts';
 
 /** Public addresses that the test network gives out. They stand in no list of documentation, which the guard refuses. */
 export const PUBLIC = { a: '45.20.0.1', b: '45.20.0.2', c: '45.20.0.3' };
+
+/** For a proxy whose clients can have any port: none is held. */
+export const NONE_HELD: ProxyParts['ports'] = { ready: () => Promise.resolve(), stop: () => undefined };
 
 /**
  * The internet of a test: which name has which addresses, and what listens at an address. Whatever is not here cannot
@@ -23,6 +27,8 @@ export class FakeNetwork implements NetworkParts {
   readonly opened: string[] = [];
   readonly asked: string[] = [];
   near: OwnNetwork[] = [];
+  /** By which addresses the internet sees the home. */
+  home?: () => Promise<string[]>;
   /** Told of each connection that begins, with 1, and that ends, with -1. */
   onOpen: (change: 1 | -1) => void = () => undefined;
 

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type {
+  HealthComponent,
   LinkPlace,
   PairCompleteAnswer,
   PairStatus,
@@ -29,6 +30,11 @@ const MATCH_MS = 5 * 60_000;
 const HOST_MS = 60_000;
 const WRONG_PER_SECOND = 5;
 const TELL_FAILURES_MS = 10_000;
+const TROUBLE_MS = 24 * 60 * 60 * 1000;
+const TROUBLE = {
+  wrong_code: 'Somebody tried to add a device with a wrong code. It was not added.',
+  not_saved: 'A new device could not be saved, so it was not added. Try it again.',
+} as const;
 /** A key whose claim ended gets `not_found` for this long, and then what any unknown key gets. */
 const ENDED_MS = 10 * 60_000;
 
@@ -95,6 +101,8 @@ export class Pairing implements PairingService {
   #wrong: number[] = [];
   #untold = 0;
   #toldAt = Number.NEGATIVE_INFINITY;
+  /** What went wrong last, until a device was added or a day has passed. The owner who says no is no fault. */
+  #trouble: { why: keyof typeof TROUBLE; at: number } | null = null;
 
   constructor(o: {
     host: () => Host;
@@ -316,9 +324,17 @@ export class Pairing implements PairingService {
     throw new XinuError('unauthenticated', 'the code is wrong');
   }
 
+  /** For `GET /health`. */
+  health(): HealthComponent[] {
+    const now = this.#h().clock.now();
+    if (this.#trouble === null || now - this.#trouble.at >= TROUBLE_MS) return [];
+    return [{ component: 'pairing', state: 'failed', detail: TROUBLE[this.#trouble.why] }];
+  }
+
   /** A pairing that failed goes to the audit log and to the paired clients (rule 10). */
-  #failed(why: 'wrong_code' | 'declined' | 'not_saved', count = 1): void {
+  #failed(why: keyof typeof TROUBLE | 'declined', count = 1): void {
     const h = this.#h();
+    if (why !== 'declined') this.#trouble = { why, at: h.clock.now() };
     try {
       h.store.tx((t) => {
         t.append({ type: 'health.changed', payload: { component: 'pairing', state: 'failed', detail: why } });
@@ -391,6 +407,8 @@ export class Pairing implements PairingService {
         this.#devices.succeeds(t, { id: deviceId, ...claim });
         this.#devices.tellEnrolled(t, deviceId, { by: 'host', isNew });
         this.#offers.clearNote(t, deviceId);
+        if (this.#trouble !== null)
+          t.append({ type: 'health.changed', payload: { component: 'pairing', state: 'ok' } });
         return before;
       });
     } catch (e) {
@@ -399,6 +417,7 @@ export class Pairing implements PairingService {
       this.#undo(w);
       return 'declined';
     }
+    this.#trouble = null;
     w.timer.cancel();
     this.#waiting.delete(deviceId);
     this.#letGo();

@@ -198,9 +198,10 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // The vault takes in what the owner gives from the first start, and the work on files reads only what the daemon has
-    // put into the folder of a job, so there is no right that the owner could withhold.
-    if !["docs", "vault"].contains(namespace) {
+    // The vault takes in what the owner gives from the first start, the media tool reads nothing but files that the daemon
+    // has already, and the work on files only what the daemon has put into the folder of a job, so there is no right that
+    // the owner could withhold.
+    if !["docs", "media", "vault"].contains(namespace) {
       guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
     }
     if namespace == "cred", hasCriticalFault() {

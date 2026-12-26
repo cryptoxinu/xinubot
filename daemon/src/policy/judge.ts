@@ -12,10 +12,11 @@ import {
 } from './grants.ts';
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
-import { accessOf, isMet, leavesOwner, startsByItself } from './kinds.ts';
+import { type Errand, errandOf } from './errand.ts';
+import { type AccessAnswer, accessOf, isMet, leavesOwner, startsByItself } from './kinds.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
-import { tightenersOf } from './tighteners.ts';
+import { type Tight, tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
@@ -53,7 +54,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
   // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
   const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
-  const tight = tightenersOf(c, access);
+  const errand = errandOf(c);
+  const before = tightenersOf(c, access);
+  const tight = errand === null ? before : tightenersOf(c, access, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
@@ -62,7 +65,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
-  const start = startOf(c, doubt, access);
+  const start = errand === null ? startOf(c, doubt, access) : startOfErrand(c, errand, before, access);
+  if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
@@ -99,7 +103,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const step7: [string, boolean, boolean][] = [
     ['tight.untrusted', left.tainted, false],
     ['tight.address', false, tight.address === 'logged'],
-    ['tight.typed', tight.typed === 'ask', false],
+    ['tight.typed', tight.typed === 'ask', tight.typed === 'logged'],
     ['tight.disclosure', left.disclosure, tight.disclosure === 'logged'],
     ['tight.control', tight.control, false],
   ];
@@ -126,7 +130,10 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      ...choicesFor(c, allowed, { onFloor, uncovered, conditions, stopped, taskFirst }),
+      ...choicesFor(c, allowed, {
+        ...{ onFloor, uncovered, conditions, stopped, taskFirst },
+        isErrand: errand !== null,
+      }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
       ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
     },
@@ -144,6 +151,8 @@ interface Asked {
   stopped: { grant: GrantRow; limit: string; alone: boolean } | null;
   /** Whether "for this task" is what a card offers first. */
   taskFirst: boolean;
+  /** It only looks something up on a site: one card for the site, for this task, for good, or not. */
+  isErrand: boolean;
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -151,6 +160,24 @@ function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choice
   const term = choices.includes('always') ? o.stopped?.grant.id : undefined;
   return { choices, ...(term === undefined ? {} : { limitedBy: term }) };
 }
+
+/**
+ * Step 5 of an act that only looks something up: the owner's yes for the task lets it go in every mode that reaches this
+ * step. Without one it asks where it would have asked, once for the site and not for each act. Null: the owner said no.
+ */
+function startOfErrand(
+  c: Case,
+  errand: Errand,
+  before: Tight,
+  access: AccessAnswer | null,
+): ReturnType<typeof startOf> | null {
+  if (errand.yes !== null) return { answer: 'allow', rules: [{ step: 5, ruleId: `errand.${errand.yes}` }] };
+  const mode = startOf(c, null, access);
+  const isOver = before.typed === 'ask' || before.typed === 'refused';
+  if (mode.answer === 'allow' && !before.untrusted && !isOver && before.disclosure !== 'ask') return mode;
+  return errand.isRefused ? null : { answer: 'ask', rules: [{ step: 5, ruleId: 'errand.site' }] };
+}
+
 /**
  * What the owner can answer (rule 11), the one that a card offers first at the front. What cannot be shown whole can only
  * be refused.
@@ -164,6 +191,7 @@ function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
     const mayGrow = limit === 'per_day' && alone && !o.uncovered && grant.body.mandateId !== undefined;
     return ['once', ...(mayGrow ? (['always'] as const) : []), 'deny'];
   }
+  if (o.isErrand && o.conditions.length === 0) return ['task', 'always', 'never', 'deny'];
   const [subject] = c.subjects;
   const isTerm = !o.uncovered && mayBeGranted(c) && subject !== undefined && canCover(subject, o.conditions);
   const more = isTerm ? (['always'] as const) : [];

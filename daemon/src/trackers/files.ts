@@ -111,8 +111,8 @@ export class TrackerFiles {
   schemaFrom(r: Reader, slug: string, bot: string | null): Schema | null {
     const found = this.template(slug);
     if (found === null) return null;
-    const { slug: name, when, ...schema } = found;
-    void [name, when];
+    const { slug: name, when, about, keptBy, ...schema } = found;
+    void [name, when, about, keptBy];
     const writers = schema.writers.map((w) => (w === PRIMARY ? primaryOf(r) : w));
     return { ...schema, writers: [...new Set([...writers, ...(bot === null ? [] : [bot])])] };
   }

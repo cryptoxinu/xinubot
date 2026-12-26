@@ -1,0 +1,33 @@
+# What the owner paid and got, from their words or from a file they exported (R-507).
+when:
+  - paid
+  - spent
+  - bought
+  - expenses
+  - refund
+  - refunded
+  - bezahlt
+  - ausgegeben
+  - gekauft
+  - ausgaben
+about: >-
+  What the owner paid, less than zero, and what they got. Write what the owner says and nothing you worked out: the
+  amount, its currency and the words of text have to stand in their own message. Leave out ref for a new row: it gets
+  one. To correct a row, give the ref that query shows. Leave out account when they do not say it, and source always.
+  date only when they name a day. A file they export goes in with fill.
+kept_by: money
+fields:
+  - { name: account, type: text }
+  - { name: date, type: date }
+  - { name: amount, type: money }
+  - { name: text, type: text }
+  - { name: ref, type: text }
+  - { name: source, type: select, options: [owner, file, connection] }
+key: [account, ref]
+views:
+  - name: newest
+    columns: [date, amount, text, account]
+    where: []
+    sort: [{ field: date, dir: desc }]
+writers: [primary]
+private: true
