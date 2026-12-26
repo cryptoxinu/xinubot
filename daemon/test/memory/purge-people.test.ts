@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { putNotice } from '../../src/engine/health.ts';
+import { type ContactCard, StoredPeople, handleFrom } from '../../src/memory/people.ts';
+import { columnsWith, traces } from '../support/canary.ts';
+import { FakeLedger } from '../support/fake-ledger.ts';
+import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+
+const ACCOUNT = `acc_${'0'.repeat(25)}1`;
+const OTHER = `acc_${'0'.repeat(25)}2`;
+const WORK = { space: 'work' };
+const card = (id: string, name: string, ...emails: string[]): ContactCard => ({
+  ...{ id, name, phones: [] },
+  emails: emails.map((x) => `${x}@post.example`),
+});
+
+async function begun(t: TestContext) {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, {
+    extend: (h) => {
+      ledger.extend(h);
+    },
+  });
+  const people = new StoredPeople({
+    ...{ clock: x.clock, newId: x.e.newId, own: () => [], divided: () => undefined },
+  });
+  const knows = (name: string, address: string): string =>
+    x.tx((tx) => {
+      const p = people.ensure(tx, WORK, handleFrom(`${address}@post.example`), name, 'owner');
+      return p?.entityId ?? assert.fail('this is the owner');
+    });
+  const reads = (account: string, c: ContactCard): string =>
+    x.tx((tx) => people.ofCard(tx, { ...WORK, account }, c)).person?.entityId ?? assert.fail('nobody');
+  const all = () => x.store.readTx((r) => people.all(r, WORK));
+  return { x, people, knows, reads, all };
+}
+async function forget(x: MemoryTest, ...refs: string[]): Promise<void> {
+  const p = x.port('purger');
+  const g = await p.gather(refs);
+  await p.written(x.tx((tx) => p.begin(tx, g, false)));
+  await p.idle();
+}
+/** The row that a change of the calendar leaves for its Undo. */
+function undoRow(x: MemoryTest, title: string, account = ACCOUNT): string {
+  const kept = { act: 'update', account, before: { title, location: `${title} hall` }, after: {}, title };
+  const threadId = x.chat();
+  const labels = { ...NO_LABELS, private: true, privateSources: [account] };
+  return x.tx((tx) => {
+    const id = putNotice(tx, {
+      ...{ code: 'calendar_changed', text: `“${title}” was moved.`, threadId, labels },
+      actions: ['undo', 'ack'],
+    });
+    tx.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)').run([
+      ...[account, `card:${String(id)}`, JSON.stringify(kept), x.clock.now()],
+    ]);
+    return String(id);
+  });
+}
+
+test('purge.people: what a forgotten address book said of somebody goes, and what the owner knew of them stays', async (t) => {
+  const { x, people, knows, reads, all } = await begun(t);
+  const dana = knows('Dana Reed', 'dana');
+  reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
+  // The names and addresses of both stand in the note of each join.
+  const [one, two] = [
+    reads(ACCOUNT, card('c2', 'Dana Quokkatown', 'd.quokkatown')),
+    reads(ACCOUNT, card('c3', 'Kim Quokkatown', 'kim')),
+  ];
+  const three = reads(ACCOUNT, card('c4', 'K. Quokkatown', 'k.quokkatown'));
+  x.tx((tx) => people.merge(tx, dana, one, 'owner'));
+  x.tx((tx) => people.merge(tx, two, three, 'owner'));
+  reads(OTHER, card('c1', 'Ben Holt', 'ben'));
+  undoRow(x, 'Quokkatown');
+  const places = columnsWith(x).map((c) => c.split(':')[0]);
+  for (const place of ['entities.name', 'entities.handles', 'memory_audit.before', 'cursors.position'])
+    assert.ok(places.includes(place), place);
+
+  await forget(x, `from:${ACCOUNT}`);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  assert.deepEqual(
+    all()
+      .filter((p) => p.name !== '')
+      .map((p) => [p.name, p.handles.map((h) => h.value)]),
+    [
+      ['Ben Holt', ['ben@post.example']],
+      ['Dana Reed', ['dana@post.example']],
+    ],
+  );
+  assert.equal(x.store.readTx((r) => people.find(r, WORK, 'Dana'))[0]?.entityId, dana);
+});
+
+test('purge.people: what the button of a card needs goes with the card, and that of another one stays', async (t) => {
+  const { x } = await begun(t);
+  const [gone, stays] = [undoRow(x, 'Quokkatown'), undoRow(x, 'Dentist')];
+  await forget(x, gone);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(
+    x.store
+      .readTx((r) => r.prepare("SELECT stream FROM cursors WHERE stream LIKE 'card:%'").all())
+      .map((r) => r['stream']),
+    [`card:${stays}`],
+  );
+});

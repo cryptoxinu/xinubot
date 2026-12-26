@@ -348,6 +348,11 @@ test('trigger.calendar, the calendars of the owner alone, and a whole day where 
   const kim = book.calendar({
     ...{ name: 'Kim', id: 'kim@firm.example', role: 'writer', owner: 'kim@firm.example' },
   });
+  // That of a club is nobody's own, and has an address that Google made for it.
+  const club = book.calendar({
+    ...{ name: 'Club', id: ['club', 'group.calendar.google.com'].join('@'), role: 'writer' },
+    owner: 'kim@firm.example',
+  });
   const far = book.calendar({ name: 'Far', zone: 'Pacific/Auckland' });
   const source = calendarSource({
     ...{ clock: x.clock, store: () => x.f.host?.store ?? assert.fail('no daemon is there') },
@@ -367,7 +372,9 @@ test('trigger.calendar, the calendars of the owner alone, and a whole day where 
     start: { date: '2027-01-16' },
     end: { date: '2027-01-17' },
   });
-  book.put({ title: 'Of Kim', calendar: kim.id, start: { at: '2027-01-15T12:00', zone: 'Europe/Vienna' } });
+  const noon = { at: '2027-01-15T12:00', zone: 'Europe/Vienna' };
+  book.put({ title: 'Of Kim', calendar: kim.id, start: noon });
+  book.put({ title: 'Of the club', calendar: club.id, start: noon });
   await x.clock.advance(2 * HOUR + MINUTE);
   const { firings } = await source.poll(w, first.state, signal);
   assert.deepEqual(

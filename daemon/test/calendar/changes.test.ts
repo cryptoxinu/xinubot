@@ -26,6 +26,13 @@ async function named(x: CalendarTest, w: AtWork, title: string): Promise<JsonObj
   const e = all.find((one) => one['title'] === title) ?? assert.fail(`there is no ${title}`);
   return { account: e['account'] as string, eventId: e['id'] as string, version: e['version'] as string };
 }
+/** So many days ago that change was made. */
+const age = (x: CalendarTest, card: string, days: number): void =>
+  void x.tx((t) =>
+    t
+      .prepare('UPDATE cursors SET created_at = created_at - ? WHERE stream = ?')
+      .run([days * 86_400_000, `card:${card}`]),
+  );
 type Said = Awaited<ReturnType<CalendarTest['tool']>>;
 const asks = (c: Said): boolean => c.wait?.needs === 'approval';
 /** Why it asked at step 4. */
@@ -185,12 +192,34 @@ both('calendar.undo, a press goes on after the service was away and after a cras
   x.calendars.refuse({ status: 503 }, { times: 4 });
   await x.undo();
   assert.equal(e.title, 'Doctor');
+  // However long that takes: whoever has pressed gets it.
+  age(x, x.changes().at(-1)?.id ?? '', 8);
+  await x.job('calendar.undo');
   await x.restart();
   for (let n = 0; n < 200 && (e.title as string) === 'Doctor'; n += 1) {
     await new Promise((resolve) => setTimeout(resolve, 5));
     await x.clock.advance(500);
   }
   assert.equal(e.title, 'Dentist');
+});
+
+both('calendar.undo, what an event held before is kept for a week and no longer', async (x) => {
+  const book = x.book(sam);
+  const [a, b] = [
+    book.put({ title: 'Dentist', start: at('10:15') }),
+    book.put({ title: 'Lunch', start: at('12:00') }),
+  ];
+  const w = await x.atWork();
+  await x.tool(w, 'update', { ...(await named(x, w, 'Dentist')), changes: { title: 'Doctor' } });
+  await x.tool(w, 'update', { ...(await named(x, w, 'Lunch')), changes: { title: 'Brunch' } });
+  await w.end();
+  const [first = '', second = ''] = x.changes().map((c) => c.id);
+  age(x, first, 8);
+  age(x, second, 6);
+  await x.job('calendar.undo');
+  await assert.rejects(x.undo(first), /cannot be taken back any more/);
+  await x.undo(second);
+  assert.deepEqual([a.title, b.title], ['Doctor', 'Lunch']);
 });
 
 test('calendar.unasked, only so many changes of a run go without a yes, and none while nobody is there', async (t) => {

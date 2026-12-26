@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { isSamePlace } from '../../src/connectors/dav/places.ts';
 import { eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import { refused } from '../support/connections-start.ts';
 import { ADDRESS, type DavTest, PASSWORD, VIENNA, davStart } from '../support/dav-start.ts';
+import { FakeDav } from '../support/fake-dav.ts';
 import { inTime } from '../support/mcp-start.ts';
 
 const davTest = (name: string, fn: (d: DavTest, id: string) => Promise<void>): void =>
@@ -78,6 +80,48 @@ test('dav.password: a server that sends to another site gets no password there',
   await x.enter(id, { address: 'sam@example.org', password: PASSWORD });
   await assert.rejects(inTime(x, x.check(id)), refused('key_missing'));
   assert.ok(x.web.asked.every((a) => a.host !== 'www.example.net'));
+});
+
+test('dav.password: another host is another place, also one with the same ending', async (t) => {
+  const { x } = await davStart(t);
+  const hosts = ['a.host.example', 'b.host.example'] as const;
+  const [front, back] = hosts;
+  const own = new FakeDav(x.web, { front: { caldav: front, carddav: front }, back });
+  Object.assign(own, { user: 'sam@host.example', password: PASSWORD, addresses: ['sam@host.example'] });
+  own.calendar('Home', { sharedWith: [] });
+  const { id } = await x.add('dav', { space: 'work' });
+  await x.enter(id, { address: 'sam@host.example', password: PASSWORD, server: front });
+  await assert.rejects(inTime(x, x.check(id)));
+  assert.ok(own.asked.some((a) => a.host === front && a.signed));
+  assert.deepEqual(
+    own.asked.filter((a) => a.host === back),
+    [],
+  );
+  // The owner may name it themself.
+  await x.enter(id, { server: back });
+  assert.equal((await inTime(x, x.check(id))).status, 'connected');
+});
+
+test('dav.password: only of known services more than one host is the same place', () => {
+  const same = (a: string, b: string): boolean =>
+    isSamePlace(new URL(`https://${a}/`), new URL(`https://${b}/dav`));
+  for (const [a, b] of [
+    ['caldav.icloud.com', 'p07-caldav.icloud.com'],
+    ['caldav.gmx.net', 'carddav.gmx.net'],
+    ['dav.example.org:8443', 'dav.example.org:8443'],
+  ] as const)
+    assert.ok(same(a, b), `${a} ${b}`);
+  for (const [a, b] of [
+    ['a.host.example', 'b.host.example'],
+    ['example.org', 'dav.example.org'],
+    ['one.co.uk', 'two.co.uk'],
+    ['dav.example.org', 'dav.example.org:8443'],
+    ['caldav.icloud.com', 'p07-caldav.icloud.com:8443'],
+    ['caldav.icloud.com', 'caldav.fastmail.com'],
+    ['caldav.icloud.com', 'evilicloud.com'],
+    ['caldav.icloud.com', 'icloud.com.evil.example'],
+  ] as const)
+    assert.ok(!same(a, b), `${a} ${b}`);
 });
 
 davTest(

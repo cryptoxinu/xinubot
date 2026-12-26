@@ -101,6 +101,8 @@ interface Sent {
 /** A service as this test needs it. */
 interface Service {
   account: string;
+  /** The owner is asked here about what is their own as well. */
+  asks?: boolean;
   empty: () => void;
   put: (kind: NonNullable<Act['there']>) => void;
   /** Everything that asked for a change. */
@@ -134,7 +136,7 @@ async function stopEverywhere(x: CalendarTest, of: Service, act: Act): Promise<v
       );
     // Nobody is asked about the owner's own events, so the first step is one of the call itself.
     const isOwn = (act.there ?? 'own') === 'own' && act.args?.['attendees'] === undefined;
-    if (isOwn) return { w, go: () => x.begin(w, act.op, args), id };
+    if (isOwn && of.asks !== true) return { w, go: () => x.begin(w, act.op, args), id };
     const c = await x.tool(w, act.op, args);
     assert.equal(c.wait?.needs, 'approval', textOf(c));
     x.decide(id(), 'once');
@@ -231,6 +233,8 @@ for (const [name, act] of Object.entries(ACTS).filter(([, a]) => (a.there ?? 'ow
         x,
         {
           account,
+          // Nothing brings it back there.
+          asks: act.op === 'delete',
           empty() {
             home.files.clear();
             home.version += 1;

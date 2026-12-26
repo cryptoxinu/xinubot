@@ -11,9 +11,8 @@ test('brief.today: the events of the day with place, people and what clashes, an
   const x = await calendarStart(t);
   const mia = { ...sam, id: 'person-9', email: 'mia@home.example' };
   const zoe = { ...sam, id: 'person-8', email: 'zoe@home.example' };
-  await x.link('google', sam);
-  await x.link('microsoft', mia);
-  await x.link('google', zoe, { space: 'personal' });
+  const accounts = [await x.link('google', sam), await x.link('microsoft', mia)];
+  const other = await x.link('google', zoe, { space: 'personal' });
   const [one, two] = [x.book(sam), x.book(mia)];
   const guests = [{ address: 'dana@firm.example', name: 'Dana', answer: 'accepted' as const }];
   one.put({ title: 'Plans', start: at('10:00'), end: at('11:00'), place: 'Main street', guests });
@@ -27,7 +26,9 @@ test('brief.today: the events of the day with place, people and what clashes, an
   });
   x.book(zoe).put({ title: 'Of the other space', start: at('12:00') });
   const today = todaySection({ calendar: x.port('calendar').connector });
-  const items = await today('work', x.clock.now());
+  const { items, accounts: from } = await today('work', x.clock.now());
+  // With one of them the card is forgotten too.
+  assert.deepEqual([...from].sort(), accounts.sort());
   assert.deepEqual(
     items.map((i) => [i.title, i.summary]),
     [
@@ -36,15 +37,16 @@ test('brief.today: the events of the day with place, people and what clashes, an
       ['Dentist', `10:30–11:30 (${ZONE}) · at the same time as “Plans”`],
     ],
   );
+  const personal = await today('personal', x.clock.now());
   assert.deepEqual(
-    (await today('personal', x.clock.now())).map((i) => i.title),
-    ['Of the other space'],
+    [personal.items.map((i) => i.title), personal.accounts],
+    [['Of the other space'], [other]],
   );
 
   // Twelve at the most, and an account that is silent is named.
   for (let n = 0; n < 14; n += 1) two.put({ title: `More ${n}`, start: at('15:00') });
   x.calendars.refuse(no(403, 'forbidden'), { when: /calendarList$/ });
-  const many = await today('work', x.clock.now());
+  const { items: many } = await today('work', x.clock.now());
   assert.equal(many.length, 14);
   assert.match(many.at(-2)?.title ?? '', /^\d+ more$/);
   assert.match(many.at(-1)?.summary ?? '', /^Not read whole: /);

@@ -1,38 +1,8 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import type { Handle } from '../../src/connectors/shared/handles.ts';
-import { type Person, StoredPeople, handleFrom, narrowed } from '../../src/memory/people.ts';
-import { policyStart } from '../support/policy-start.ts';
+import { test } from 'node:test';
+import { handleFrom, narrowed } from '../../src/memory/people.ts';
+import { WORK, mail, peopleStart } from '../support/people-start.ts';
 import { codeIs } from '../support/temp-store.ts';
-
-const WORK = { space: 'work' };
-const mail = (x: string): Handle => handleFrom(`${x}@post.example`);
-
-async function peopleStart(t: TestContext) {
-  const p = await policyStart(t);
-  const divided: { name: string; said: string[] }[] = [];
-  const joined: { id: string; added: string[] }[] = [];
-  const people = new StoredPeople({
-    ...{ clock: p.clock, newId: p.newId, own: () => ['sam@post.example'] },
-    divided: (_, __, who, said) => void divided.push({ name: who.name, said: [...said] }),
-  });
-  people.onJoined((_, __, id, added) => void joined.push({ id, added: added.map((h) => h.value) }));
-  const make = (name: string, handles: Handle[], space = 'work'): Person =>
-    p.tx((x) => {
-      const [first = mail('nobody'), ...more] = handles;
-      const made = people.ensure(x, { space }, first, name, 'owner') ?? assert.fail('this is the owner');
-      return more.reduce((_, h) => people.give(x, made.entityId, h), made);
-    });
-  const says = (id: string, audience: string, pin: string | null = null): void =>
-    p.tx((x) => {
-      x.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1, voice_pin = ? WHERE id = ?').run([
-        ...[audience, pin, id],
-      ]);
-    });
-  const get = (id: string, space = 'work'): Person | null => p.read((r) => people.get(r, { space }, id));
-  const values = (x: Person | null): string[] => (x?.handles ?? []).map((h) => h.value).sort();
-  return { p, people, divided, joined, make, says, get, values };
-}
 
 test('people.join: the same address is one person, the same name is not', async (t) => {
   const { p, people, make } = await peopleStart(t);
