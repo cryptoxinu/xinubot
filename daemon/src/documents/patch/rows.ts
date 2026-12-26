@@ -100,7 +100,7 @@ export function patchRows(
     from1904,
     formulasAsText: o.formulasAsText,
   });
-  if (plan.isMoved) lower(w);
+  if (plan.isMoved) renumber(ours, plan.last, (row) => rowAfter(plan, row), put);
   const around = new Around(w);
   for (const sheet of sheets) if (sheet !== undefined) around.sheet(sheet);
   around.names();
@@ -418,26 +418,21 @@ function newRows(
 const withPlace = (cell: string, p: string, column: number, row: number): string =>
   /^<[^>]*?\sr\s*=/.test(cell) ? cell : cell.replace(`<${p}c`, `<${p}c r="${letterOf(column)}${row}"`);
 
-/** Every row below the table, and each cell in it, has its new number. */
-function lower({ plan, ours, put }: Work): void {
+/** Every row below this one, and each cell in it, has its new number. */
+export function renumber(ours: Scanned, last: number, after: (row: number) => number, put: Put): void {
   const number = (from: number, head: number, row: number): void => {
     const tag = ours.text.slice(from, head);
     const attributes = tag.slice(tag.search(/[\s/>]/), -1);
     const value = valueIn({ from, head, attributes }, 'r');
     if (value === null) return;
     const digits = String(row).length;
-    put(ours.part, {
-      from: value.to - digits,
-      to: value.to,
-      text: String(rowAfter(plan, row)),
-      kind: 'place',
-    });
+    put(ours.part, { from: value.to - digits, to: value.to, text: String(after(row)), kind: 'place' });
   };
   for (const list of [ours.rows, ours.bare])
-    for (const [row, r] of list) if (row > plan.last) number(r.from, r.head, row);
+    for (const [row, r] of list) if (row > last) number(r.from, r.head, row);
   for (const [key, c] of ours.cells) {
     const row = Number(key.slice(0, key.indexOf(',')));
-    if (row > plan.last) number(c.from, c.head, row);
+    if (row > last) number(c.from, c.head, row);
   }
 }
 
