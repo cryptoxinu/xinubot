@@ -88,7 +88,7 @@ function verify(t: Tx, a: Action, o: VerifyParts, fresh: StoreAccess | undefined
   const c = judgedAgain(t, { ...a, facts: nowFacts }, payload, o, now);
   if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now });
   const grant = by === 'grant' && id !== '' ? id : null;
-  if (grant === null && (by !== 'policy' || a.decision.answer !== 'allow'))
+  if (grant === null && (a.authorisedBy !== 'policy' || a.decision.answer !== 'allow'))
     throw new XinuError('stale_policy', 'nothing allows this action');
 
   // Under the policy no grant may help now, and under a grant only that one.

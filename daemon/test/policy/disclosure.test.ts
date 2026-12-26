@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
+import { joinLabels } from '../../src/policy/labels.ts';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
@@ -177,7 +178,7 @@ test('reply_grant.elsewhere', async (t) => {
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']], source);
   }
   // Private content of which nobody said where it came from is nobody's own, also beside some that is known.
-  const unnamed: Labels[] = [from(), { ...BOTH, privateSources: [] }];
+  const unnamed: Labels[] = [from(), joinLabels(from('slack:C1'), from())];
   for (const labels of unnamed) {
     const d = await judge(call, labels);
     assert.deepEqual([d.answer, d.covers], ['ask', ['tainted', 'disclosure']]);

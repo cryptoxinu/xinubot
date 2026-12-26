@@ -211,7 +211,6 @@ test('dispatch.judged_again', async (t) => {
     const gate = (): void => x.p.tx((t) => x.p.port('gate').verifyAndConsume(t, x.id));
     for (const by of ['', 'grant:', 'grant:grt_x', 'approval:', 'approval:apr_x', 'owner', 'policy:x:y']) {
       set(by);
-      if (by === 'policy:x:y') continue;
       assert.throws(gate, { name: /XinuError|StricterAnswer|Error/ }, by);
     }
     // A decision to ask cannot be turned into one of the policy.
