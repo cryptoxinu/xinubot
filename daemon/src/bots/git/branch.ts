@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { staged } from './beside.ts';
@@ -227,6 +227,7 @@ export class Repository {
       if (branch === null || (isElsewhere && head === null)) return;
       this.keepHeads((at) => at === commit || isOurs(at));
       if (!isNew) {
+        this.#keepUnreadIndex();
         this.#keepStaged(commit, tree);
         putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
       }
@@ -236,6 +237,19 @@ export class Repository {
     } finally {
       head?.release();
       branch?.release();
+    }
+  }
+  /**
+   * An index that we cannot read, in a newer form of git or damaged, stays beside the new one: only it names what the
+   * owner has staged. Such a file is work of the owner, so no history is written anew from then on.
+   */
+  #keepUnreadIndex(): void {
+    try {
+      staged(this.dir);
+    } catch {
+      const index = join(this.dir, 'index');
+      const aside = `${index}.kept-${Math.round(lstatSync(index).mtimeMs)}`;
+      if (!existsSync(aside)) linkSync(index, aside);
     }
   }
   /** What is staged and stands in no commit loses its name with the index, so it gets a commit of its own. */

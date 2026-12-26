@@ -117,6 +117,21 @@ test('home.kept_work: a text that is staged, over two passwords', async (t) => {
   assert.equal(found(x.home, 'with it').text, 'Brief.\nThe wifi password is a password\nKind.');
 });
 
+test('home.kept_work: what is staged in an index that we cannot read is there after an edit and a password', async (t) => {
+  const x = await homeLab(t);
+  stage(x);
+  gitIn(x.home, 'update-index', '--index-version', '4');
+  await x.edit('From the app.\n');
+  commitOnly(x, TELLS, 'with it');
+  await x.look();
+  assert.equal(x.lines_()[0]?.body.text, MOVED + STAYS);
+  const git = join(x.home, '.git');
+  const [aside, ...others] = readdirSync(git).filter((name) => name.startsWith('index.kept-'));
+  assert.ok(aside !== undefined && others.length === 0);
+  cpSync(join(git, aside), join(git, 'index'));
+  assert.equal(gitIn(x.home, 'show', `:${NOTE}`), 'First thought.');
+});
+
 test('home.kept_work: a password that only an old commit holds is in no vault, so it stays there', async (t) => {
   const x = await homeLab(t);
   commitByHand(x, TELLS_AGAIN, 'with another');
