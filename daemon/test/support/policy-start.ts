@@ -30,6 +30,7 @@ import { MANDATE_MS } from '../../src/policy/mandates/draw.ts';
 import { digestOf, everydayOf, termRows } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
   type Decision,
@@ -128,8 +129,8 @@ export interface PolicyTest {
   action(id: string): Action;
   /** A run that this one asked for, in a thread of its own. */
   child(of: string): string;
-  /** A run whose worker does what the test does. Its columns are set before it starts. */
-  atWork(o?: { thread?: string } & Record<string, SqlValue>): Promise<AtWork>;
+  /** A run whose worker does what the test does. Its columns are set before it starts. `device`: the one that began it. */
+  atWork(o?: { thread?: string; device?: string } & Record<string, SqlValue>): Promise<AtWork>;
   device(name: string, o?: Partial<Parameters<typeof enrol>[2]>): Signer;
   /** Judges a call as the executor does, without doing it. */
   judge(ctx: { run: Run }, call: Call, more?: Partial<ProposedAction>): Promise<Decision>;
@@ -148,6 +149,8 @@ export interface PolicyTest {
   grantRow(id: string): { state: string; reason: SqlValue; uses: number };
   /** A policy item in force, as after a change that this device confirmed. */
   item(kind: string, key: string, value: Json | null, by?: Signer): void;
+  /** The owner has signed "run everything" for this bot, unless that is in force already. */
+  everything(bot: string): void;
   /** Makes these handles known at the account. */
   known(account: string, ...handles: string[]): void;
   context(s?: Signer, signed?: OwnerBody): CallContext;
@@ -335,12 +338,12 @@ export async function policyStart(
       return id;
     },
     async atWork(runOf = {}) {
-      const { thread = p.thread(), mode, ...set } = runOf;
+      const { thread = p.thread(), device = p.phone.deviceId, mode, ...set } = runOf;
       const w = await atWork(p as unknown as EngineTest, () => {
         // The run is as it should be before the engine takes it up.
         const { runId } = tx((t) => {
           const made = t.acceptOwnerMessage({
-            ...{ deviceId: p.phone.deviceId, clientOpId: `op${++ops}`, threadId: thread },
+            ...{ deviceId: device, clientOpId: `op${++ops}`, threadId: thread },
             blocks: typed('Go on'),
           });
           for (const [column, value] of Object.entries(set))
@@ -350,9 +353,10 @@ export async function policyStart(
         engine().notify(thread);
         return runId;
       });
-      // The planner sets the mode when the run starts.
+      // The planner sets the mode when the run starts. The widest one counts as long as the owner's signature on it does.
       if (mode !== undefined)
         tx((t) => t.prepare('UPDATE runs SET mode = ? WHERE id = ?').run([mode, w.run.id]));
+      if (mode === 'run_everything') p.everything(w.run.bot);
       return w;
     },
     device(name, more = {}) {
@@ -560,6 +564,10 @@ export async function policyStart(
             signature: signItem(by, { kind, key, value, epoch, at }),
           });
       });
+    },
+    everything(bot) {
+      const mode = 'run_everything';
+      if (read((r) => modeOf(r, bot)) !== mode) p.item('bot_permission', `${bot}.mode`, mode);
     },
     known: (account, ...handles) =>
       tx((t) => handles.forEach((h) => port('contactsSent').record(t, account, h, clock.now(), 'owner'))),

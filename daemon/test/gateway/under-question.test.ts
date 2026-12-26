@@ -45,6 +45,7 @@ test('under_question.table: each route that changes something has its way while 
     'PUT /automations/{bot}/{slug}',
     'POST /automations/enable',
     'POST /reminders',
+    'POST /folders/{id}/close',
     'POST /memory/purge',
     'POST /resume',
     'DELETE /bots/{slug}',

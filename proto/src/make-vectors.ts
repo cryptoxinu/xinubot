@@ -308,6 +308,12 @@ good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] 
 good('owner, resume', 'OwnerBody', owner('resume'));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
+  'owner, a relay of its own',
+  'OwnerBody',
+  owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
+);
+good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
+good(
   'owner, a plug that does not heat',
   'OwnerBody',
   owner('house_no_heat', { part: id('prt'), name: 'Größe 5, desk' }),
@@ -485,7 +491,7 @@ for (const [name, change, why] of offers) {
   cases.push({
     name,
     type: 'PairingOffer',
-    input: { ...offer },
+    input: offer as unknown as Json,
     canonical,
     sha256: sha256Hex(canonical),
     publicKey,
@@ -647,16 +653,28 @@ bad(
   canonicalJson({ ...matched, match: false }),
 );
 
-const linked: PairingOffer = { ...unsigned, linkPub };
+const offeredLink = { id: linkPub, relays: [{ kind: 'free' as const, url: 'https://relay.example/' }] };
+const linked: PairingOffer = { ...unsigned, link: offeredLink };
 const linkedProof = signed(offerProofText(linked));
-for (const [name, key, why] of [
-  ['offer, with a link key', linkPub],
-  ['offer, another link key', '0b'.repeat(32), 'linkPub was changed after the proof'],
+for (const [name, link, why] of [
+  ['offer, with its link', offeredLink],
+  [
+    'offer, another key in its link',
+    { ...offeredLink, id: '0b'.repeat(32) },
+    'link was changed after the proof',
+  ],
+  ['offer, no relay in its link', { ...offeredLink, relays: [] }, 'link was changed after the proof'],
 ] as const) {
-  const offer = { ...linked, linkPub: key, proof: linkedProof };
+  const offer = { ...linked, link, proof: linkedProof } as PairingOffer;
   const canonical = offerProofText(offer);
   cases.push({
-    ...{ name, type: 'PairingOffer', input: { ...offer }, canonical, sha256: sha256Hex(canonical) },
+    ...{
+      name,
+      type: 'PairingOffer',
+      input: JSON.parse(JSON.stringify(offer)) as Json,
+      canonical,
+      sha256: sha256Hex(canonical),
+    },
     ...{ publicKey, signature: linkedProof, valid: why === undefined },
     ...(why === undefined ? {} : { why }),
   });

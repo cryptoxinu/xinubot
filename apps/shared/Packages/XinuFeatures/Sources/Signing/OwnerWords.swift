@@ -20,6 +20,8 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .linkRelay(let relay):
+      relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .folder(let folder):
       folder.access == .write
         ? "Let your bots read and change this folder" : "Let your bots read this folder"
@@ -44,7 +46,8 @@ enum OwnerWords {
     case .purge: "Delete for good"
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
-    case .houseNoHeat: "Let it go on"
+    case .houseNoHeat: "It doesn't heat anything"
+    case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
@@ -73,11 +76,29 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .linkRelay(let relay):
+        [
+          ("Address", relay.url),
+          (
+            "What it learns",
+            relay.url == nil
+              ? nil
+              : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
+          ),
+          ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
       case .folder(let folder):
         [
           ("Folder", folder.path),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
-          ("Used for", Words.space(folder.space)),
+          ("Used for", Words.space(folder.space)), ("Copied by", folder.copiedBy),
+          (
+            "Before a change",
+            folder.access == .read
+              ? nil
+              : folder.copiedBy == nil
+                ? "Your bots ask when others can read it too" : "Your bots ask each time"
+          ),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -142,7 +163,16 @@ enum OwnerWords {
   static func lines(_ change: WaitingChanges.Change) -> [String] {
     if let folder = change.folder {
       let may = folder.access == "write" ? "read and change" : "read"
-      return ["Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"]
+      let line = "Your bots may \(may) \(folder.path), for \(Words.space(folder.space))"
+      let others: String? =
+        switch folder.place {
+        case "copied": "\(folder.copiedBy ?? "A service") copies it"
+        case "shared": "Others can read it"
+        case "unknown": "Nobody could tell who else can read it"
+        default: nil
+        }
+      guard folder.access == "write", let others else { return [line] }
+      return [line, "\(others), so they ask before each change"]
     }
     if let words = change.words, !words.isEmpty { return words }
     return change.diff.split(separator: "\n").map(String.init)

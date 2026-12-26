@@ -1,7 +1,7 @@
-import type { Block, Value, View } from '@xinu/proto';
-import { cutRows } from './cut.ts';
-import { sayMissing, sayValue } from './derive.ts';
-import { clockOf, dayIn, dayText } from './numbers.ts';
+import type { Block, TableBlock, Value, View } from '@xinu/proto';
+import { cutRows, sayUnshown } from './cut.ts';
+import { sayLack, sayMissing, sayValue } from './derive.ts';
+import { clockOf, dayIn, dayText, isMoney } from './numbers.ts';
 import { cellIn } from './operands.ts';
 import { isWorked, stateOf, textOf } from './rows.ts';
 import { shortened } from './words.ts';
@@ -29,11 +29,27 @@ const joined = (...parts: (string | undefined)[]): string =>
 const named = (name: string | undefined, said: string): string =>
   name === undefined || name === '' ? said : said === '' ? name : `${name}: ${said}`;
 
-/** "(1 not known)": a sum that lacks a row says so wherever it stands. */
-const missing = (v: Value | undefined): string => {
-  const said = sayMissing(v);
-  return said === '' ? '' : `(${said})`;
+/** "(1 cost not known)": a sum that lacks a row says so wherever it stands. */
+const missing = (view: View, v: Value | undefined): string => inBrackets(sayMissing(v, view));
+const inBrackets = (...said: string[]): string => {
+  const all = said.filter((s) => s !== '').join(', ');
+  return all === '' ? '' : `(${all})`;
 };
+
+const NO_CURRENCY = 'currency not known';
+const NUMBERS = ['number', 'money', 'duration', 'percent', 'change', 'share', 'sum', 'score'];
+const IN_MONEY = /^(?:[€$£¥]|[A-Z]{3})/;
+/** The columns of money that do not say which, beside one that does. Nobody guesses it: `TableWords` in XinuKit does the same. */
+function unsaidIn(b: TableBlock): ReadonlySet<string> {
+  if (!b.columns.some((c) => NUMBERS.includes(c.kind ?? '') && IN_MONEY.test(c.unit ?? ''))) return new Set();
+  const bare = b.columns.slice(1).filter((c) => (c.unit ?? '') === '');
+  const money = bare
+    .filter((c) => c.kind === 'money' && !c.title.split(/[\s,()]+/).some(isMoney))
+    .filter((c) => b.rows.some((r) => typeof r.cells[c.key] === 'number'))
+    .map((c) => c.key);
+  const sums = bare.filter((c) => c.kind === 'sum' && c.of?.some((k) => money.includes(k)) === true);
+  return new Set([...money, ...sums.map((c) => c.key)]);
+}
 /** A count of days is another tomorrow, and these words are kept; the date it runs to is not. */
 function dateOf(view: View, v: Value): string | undefined {
   if (!isWorked(v) || v.rule !== 'until' || typeof v.a !== 'string') return undefined;
@@ -48,7 +64,7 @@ function dateText(text: string): string {
   return day.minute === null ? dayText(day.day) : `${dayText(day.day)} ${clockOf(text)}`;
 }
 const say = (view: View, v: Value | undefined, unit?: string): string =>
-  (v === undefined ? undefined : dateOf(view, v)) ?? joined(sayValue(v, unit), missing(v));
+  (v === undefined ? undefined : dateOf(view, v)) ?? joined(sayValue(v, unit), missing(view, v));
 
 const LEFT = /^\s*\d[\d.,]*\s*(?:days?|weeks?|hours?|h|min(?:utes?)?|tage?|wochen?|stunden?|minuten?)\b/i;
 /** What a stat says beside its moment: not the moment again, and not how long it is until then. */
@@ -75,7 +91,10 @@ function inWords(view: View, b: Block): string[] {
       const change = sayValue(b.change);
       const goal = b.goal === undefined ? undefined : `of ${sayValue(b.goal, b.unit)}`;
       const value = joined(say(view, b.value, b.unit), goal, change === '' ? '' : `(${change})`);
-      return [named(b.label, joined(withUntil(value, b.until), say(view, b.note)))];
+      // What the goal or the change lacks, where the value has not said the same.
+      const own = missing(view, b.value);
+      const more = new Set([missing(view, b.goal), missing(view, b.change)].filter((m) => m !== own));
+      return [named(b.label, joined(withUntil(joined(value, ...more), b.until), say(view, b.note)))];
     }
     case 'list':
       return rows(view, b, (i) => {
@@ -85,9 +104,13 @@ function inWords(view: View, b: Block): string[] {
           : row(joined(at(r.at), r.title), joined(say(view, r.end, b.unit), say(view, r.endNote)), r.state);
       });
     case 'table': {
+      const unsaid = unsaidIn(b);
       const foot = (b.total ?? []).flatMap((key, i) => {
         const [sum, title] = [b.foot?.[i], b.columns.find((c) => c.key === key)?.title ?? key];
-        return sum === undefined ? [] : [`${title} in all: ${joined(sayValue(sum), missing(sum))}`];
+        if (sum === undefined) return [];
+        const currency =
+          unsaid.has(key) && sum.unit === undefined && sum.result !== undefined ? NO_CURRENCY : '';
+        return [`${title} in all: ${joined(sayValue(sum), inBrackets(currency, sayMissing(sum, view)))}`];
       });
       const lines = rows(view, b, (i) => {
         const r = b.rows[i];
@@ -97,7 +120,13 @@ function inWords(view: View, b: Block): string[] {
           typeof v === 'boolean'
             ? `${c.title} ${v ? 'yes' : 'no'}`
             : typeof v === 'string' || typeof v === 'number'
-              ? sayValue(v, c.unit)
+              ? joined(
+                  sayValue(v, c.unit),
+                  inBrackets(
+                    typeof v === 'number' && unsaid.has(c.key) ? NO_CURRENCY : '',
+                    sayLack(b, r.cells, c.key),
+                  ),
+                )
               : '';
         return row(
           first === undefined ? '' : say(first),
@@ -157,5 +186,5 @@ function rows(
   const events = b.type !== 'calendar' || (b.events !== undefined && b.rows === undefined);
   const groups = events ? cutRows(view, b, { state: stateOf(view) }) : [];
   const lines = groups.flatMap((g) => [g.group, ...g.rows.slice(0, 12).map(say), g.line ?? '']);
-  return [b.title ?? '', ...lines, ...(b.more === undefined ? [] : [b.more])];
+  return [b.title ?? '', ...lines, ...(b.more === undefined ? [] : [b.more]), sayUnshown(view, b)];
 }

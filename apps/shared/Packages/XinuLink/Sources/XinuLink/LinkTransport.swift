@@ -16,26 +16,39 @@ public enum LinkState: Sendable, Equatable {
 
 /// The way to one host over the link: it dials the key of the QR code and no other. An HTTP request and a WebSocket are
 /// one stream each, and nothing of them is changed on the way.
-public final class LinkTransport: Transport {
+public final class LinkTransport: RelayedTransport {
   /// How long nothing of a request may move, in either direction, before it is given up.
   static let patience: Duration = .seconds(20)
+  /// A request that has no answer for so long puts the line in doubt (R-355, point 2). The request goes on.
+  static let doubt: Duration = .seconds(4)
   /// A message with many large files is some hundred requests, and the host takes only so many streams at once. The
   /// others wait here, so that a word, a Stop and the open stream never wait behind them.
   static let uploads = 8
   private let turns = Slots(LinkTransport.uploads)
 
   private let line: LinkLine
+  /// Makes one more like this one, by another plan.
+  private let another: @Sendable (LinkPlan) -> LinkTransport
   private let network: any NetworkReport
   private let clock: any Clock<Duration>
 
-  /// `secret` is this device's link key, or while pairing the one that the code gives.
+  /// `secret` is this device's link key, or while pairing the one that the code gives. `others`: free relays that
+  /// everybody knows, for a host that is on none of those that are known here.
   public init(
-    to place: LinkPlace, secret: Data, carrier: any LinkCarrier,
-    network: any NetworkReport = NetworkWatch(), clock: any Clock<Duration> = ContinuousClock()
+    to place: LinkPlace, secret: Data, carrier: any LinkCarrier, choice: LinkChoice = .auto,
+    others: [String] = [], network: any NetworkReport = NetworkWatch(),
+    clock: any Clock<Duration> = ContinuousClock()
   ) {
     self.network = network
     self.clock = clock
-    line = LinkLine(to: place, secret: secret, carrier: carrier, clock: clock)
+    line = LinkLine(
+      to: place.id, by: LinkPlan(choice: choice, relays: place.relays), secret: secret,
+      carrier: carrier, others: others, clock: clock)
+    another = { plan in
+      LinkTransport(
+        to: LinkPlace(id: place.id, relays: plan.relays), secret: secret, carrier: carrier,
+        choice: plan.choice, network: network, clock: clock)
+    }
   }
 
   deinit { line.close() }
@@ -79,6 +92,23 @@ public final class LinkTransport: Transport {
     return stream
   }
 
+  public var way: LinkWay { LinkWay(state) }
+
+  public var wayChanges: AsyncStream<LinkWay> {
+    let states = states
+    let (stream, one) = AsyncStream.makeStream(
+      of: LinkWay.self, bufferingPolicy: .bufferingNewest(1))
+    let task = Task {
+      for await state in states { one.yield(LinkWay(state)) }
+      one.finish()
+    }
+    one.onTermination = { _ in task.cancel() }
+    return stream
+  }
+
+  public func follow(_ plan: LinkPlan) { line.follow(plan) }
+  public func apart(_ plan: LinkPlan) -> any Transport { another(plan) }
+
   private func state(_ value: LinkState) -> LinkState {
     guard case .none = value else { return value }
     return switch network.path {
@@ -88,7 +118,11 @@ public final class LinkTransport: Transport {
     }
   }
 
-  public func woke() { line.doubt() }
+  /// How many requests with a body wait for a place.
+  var inLine: Int { turns.inLine }
+
+  public func woke() { line.woke() }
+  public func rested() { line.rested() }
   public func close() { line.close() }
 
   public func send(_ request: WireRequest) async throws -> WireAnswer {
@@ -137,7 +171,14 @@ public final class LinkTransport: Transport {
   ) async throws -> T {
     if let error = Self.reason(network.path) { throw error }
     let opened = try await stream()
-    defer { opened.way.requests.leave() }
+    let doubt = Task { [line, clock] in
+      guard (try? await clock.sleep(for: Self.doubt)) != nil else { return }
+      line.doubt(opened.way)
+    }
+    defer {
+      doubt.cancel()
+      opened.way.requests.leave()
+    }
     do {
       let result = try await withTaskCancellationHandler {
         try await work(opened)
@@ -198,10 +239,8 @@ public final class LinkTransport: Transport {
     }
     if let network = Self.reason(network.path) { return network }
     if case LinkError.noDaemon = error { return error }
-    if let way, case LinkError.cut = error {
-      let connection = way.connection
-      let end = try? await limited(.milliseconds(500), clock) { await connection.ended() }
-      if case .notListed(let word)? = end { return TransportError.notListed(word: word) }
+    if let way, case LinkError.cut = error, case .notListed(let word)? = await way.end(clock) {
+      return TransportError.notListed(word: word)
     }
     return switch error as? LinkError {
     case .noAnswer where way == nil, .notBuilt: TransportError.unreachable
@@ -211,12 +250,31 @@ public final class LinkTransport: Transport {
   }
 }
 
+extension LinkWay {
+  init(_ state: LinkState) {
+    self =
+      switch state {
+      case .direct: .direct
+      case .own: .own
+      case .free: .free
+      case .none: .none
+      }
+  }
+}
+
 /// Holds one connection to the host and makes a new one when that is needed.
 final class LinkLine: Sendable {
   /// How long the present connection has to show that it lives before another one is dialled beside it.
   static let question: Duration = .seconds(1)
   /// How long it has to be silent before it is left (R-355, point 2).
   static let silence: Duration = .seconds(3)
+  /// When a second relay is asked, where the first has not answered yet and nothing was lost (13.18).
+  static let second: Duration = .seconds(2.5)
+  /// How long the relay may be gone from under a connection before that counts as lost.
+  static let gone: Duration = .seconds(1)
+  /// How often a line in front is asked whether it lives, and a better one is looked for.
+  static let look: Duration = .seconds(5)
+  static let looksForBetter = 60
 
   /// A dialled way. It is never dialled a second time: after a loss the library waits up to 16 seconds between its own
   /// attempts, and a fresh endpoint does not (R-355, point 5).
@@ -239,6 +297,12 @@ final class LinkLine: Sendable {
       endpoint.close()
     }
 
+    /// How the connection ended, if it has or does in a moment. Nil while it goes on.
+    func end(_ clock: any Clock<Duration>) async -> LinkClose? {
+      let connection = connection
+      return try? await limited(.milliseconds(500), clock) { await connection.ended() }
+    }
+
     func state(isDirect: Bool) -> LinkState {
       isDirect ? .direct : relay.kind == .own ? .own : .free
     }
@@ -246,6 +310,13 @@ final class LinkLine: Sendable {
 
   private typealias Dial = Once<Result<Way, any Error>>
   private struct State {
+    var plan: LinkPlan
+    /// The app is in front.
+    var watch: Task<Void, Never>?
+    /// There was a connection before, so the next is wanted at once.
+    var hadOne = false
+    /// A better way is being tried.
+    var isMoving = false
     var way: Way?
     var isDoubted = false
     var dialling: Dial?
@@ -256,27 +327,127 @@ final class LinkLine: Sendable {
 
   /// `none` says nothing about the network of this device. The transport knows that.
   let state = Told(LinkState.none(.unreachable))
-  private let place: LinkPlace
+  private let host: LinkKey
   private let secret: Data
   private let carrier: any LinkCarrier
+  private let others: [String]
   private let clock: any Clock<Duration>
-  private let now = Mutex(State())
+  private let now: Mutex<State>
 
-  init(to place: LinkPlace, secret: Data, carrier: any LinkCarrier, clock: any Clock<Duration>) {
-    self.place = place
+  init(
+    to host: LinkKey, by plan: LinkPlan, secret: Data, carrier: any LinkCarrier, others: [String],
+    clock: any Clock<Duration>
+  ) {
+    self.host = host
     self.secret = secret
     self.carrier = carrier
+    self.others = others
     self.clock = clock
+    now = Mutex(State(plan: plan))
   }
 
   func close() {
     let ways = now.withLock { now in
       now.isClosed = true
+      now.watch?.cancel()
+      now.watch = nil
       defer { (now.way, now.leaving) = (nil, []) }
       return now.leaving + [now.way].compactMap(\.self)
     }
     for way in ways { way.close() }
     state.end()
+  }
+
+  /// The app is in front: what is open is asked at once, and then every few seconds, so that a dead line is noticed also
+  /// where nobody waits for an answer.
+  func woke() {
+    doubt()
+    now.withLock { now in
+      guard now.watch == nil, !now.isClosed else { return }
+      now.watch = Task { [weak self, clock] in
+        await self?.better()
+        var looks = 0
+        while (try? await clock.sleep(for: Self.look)) != nil {
+          guard let self else { return }
+          self.doubt()
+          looks += 1
+          if looks % Self.looksForBetter == 0 || self.isElsewhere { await self.better() }
+        }
+      }
+    }
+  }
+
+  func rested() {
+    now.withLock { now in
+      now.watch?.cancel()
+      now.watch = nil
+    }
+  }
+
+  func follow(_ plan: LinkPlan) {
+    let isNew = now.withLock { now in
+      guard now.plan != plan else { return false }
+      now.plan = plan
+      return true
+    }
+    if isNew { Task { await self.better() } }
+  }
+
+  /// On a relay that the owner no longer wants, or that is none of the host's any more.
+  private var isElsewhere: Bool {
+    now.withLock { now in now.way.map { !now.plan.ways.contains($0.relay) } ?? false }
+  }
+
+  /// Takes the relay that comes first in the plan, once it has answered beside the present one (R-354, and R-355 point
+  /// 3). What is under way on the present one ends there, so that no file is cut.
+  private func better() async {
+    let relays: [LinkRelay]? = now.withLock { now in
+      guard let way = now.way, !now.isMoving, !now.isClosed, let first = now.plan.ways.first
+      else { return nil }
+      let isAllowed = now.plan.ways.contains(way.relay)
+      // A direct connection costs nobody anything, over whichever relay it began.
+      guard !isAllowed || way.relay.kind != first.kind && !way.connection.isDirect else {
+        return nil
+      }
+      now.isMoving = true
+      return isAllowed ? [first] : now.plan.ways
+    }
+    guard let relays else { return }
+    guard let new = try? await dial(over: relays, atOnce: true, isProven: true) else {
+      return now.withLock { $0.isMoving = false }
+    }
+    var old: Way?
+    var isWanted = false
+    // Whoever asks whether the present one lives, as at each opening, hears that first. Then this one takes its place:
+    // given up here, it would be missed until the next look in five minutes.
+    while true {
+      let question = now.withLock { now -> Dial? in
+        if let question = now.dialling, !now.isClosed, !Task.isCancelled { return question }
+        now.isMoving = false
+        old = now.way
+        isWanted =
+          now.dialling == nil && !now.isClosed && now.plan.ways.contains(new.relay)
+          && old?.relay != new.relay
+        return nil
+      }
+      guard let question else { break }
+      _ = await question.wait()
+    }
+    if !isWanted || !take(new, insteadOf: old) { new.close() }
+  }
+
+  /// False when it came too late: the line was closed, or has another connection by now.
+  private func take(_ way: Way, insteadOf old: Way?) -> Bool {
+    let isTaken = now.withLock { now in
+      guard !now.isClosed, now.way === old else { return false }
+      if let former = now.way { now.leaving.append(former) }
+      (now.way, now.isDoubted, now.hadOne) = (way, false, true)
+      return true
+    }
+    guard isTaken else { return false }
+    follow(way)
+    if let old { leave(old) }
+    return true
   }
 
   /// What is open now has to show that it lives before anything else goes over it. It is asked at once, since whoever
@@ -335,22 +506,14 @@ final class LinkLine: Sendable {
         return old
       }
     } else {
-      way = try await dial()
+      way = try await dial(isLoss: now.withLock { $0.hadOne })
     }
-    let (isClosed, former) = now.withLock { now -> (Bool, Way?) in
-      guard !now.isClosed else { return (true, nil) }
-      let former = now.way
-      if let former { now.leaving.append(former) }
-      (now.way, now.isDoubted) = (way, false)
-      return (false, former)
-    }
-    if isClosed {
-      way.close()
-      throw LinkError.cut
-    }
-    follow(way)
-    if let former { leave(former) }
-    return way
+    // The present one may have ended, or given way to a better one, while this one was dialled.
+    let former = now.withLock { $0.way }
+    if take(way, insteadOf: former) { return way }
+    way.close()
+    guard let present = now.withLock({ $0.isClosed ? nil : $0.way }) else { throw LinkError.cut }
+    return present
   }
 
   /// The old connection, or a new one that answered while the old one said nothing. The new one is dialled beside it,
@@ -371,7 +534,7 @@ final class LinkLine: Sendable {
       timer.cancel()
       guard first.value == nil else { return }
       do {
-        let new = try await self.dial()
+        let new = try await self.dial(isLoss: true)
         if !first.set(.success(new)) { new.close() }
       } catch {
         // Nobody else answers either. Then the old one is not left, unless it ends by itself.
@@ -408,25 +571,56 @@ final class LinkLine: Sendable {
     return answer == true
   }
 
-  /// All relays side by side, since a key that is not on one of them gives no answer for a long time.
-  private func dial() async throws -> Way {
-    let relays = place.relays.filter { $0.kind == .own || $0.kind == .free }
+  /// By the plan. After a loss all relays at once, and the first over which the daemon has answered; a relay that takes
+  /// a connection need not pass anything on. A host that is on none of them may have moved to another free one (R-358).
+  private func dial(isLoss: Bool) async throws -> Way {
+    let plan = now.withLock { $0.plan }
+    do {
+      return try await dial(over: plan.ways, atOnce: isLoss, isProven: isLoss)
+    } catch let error as LinkError where error == .away || error == .noAnswer {
+      let known = Set(plan.relays.map(\.url))
+      let others = others.filter { !known.contains($0) }.map { LinkRelay(kind: .free, url: $0) }
+      guard plan.choice != .own, !others.isEmpty,
+        let way = try? await dial(over: others, atOnce: true, isProven: true)
+      else { throw error }
+      return way
+    }
+  }
+
+  /// Side by side, since a key that is not on a relay gives no answer for a long time. Without `atOnce` each waits for
+  /// the one before it, for a while or until that has failed.
+  private func dial(over relays: [LinkRelay], atOnce: Bool, isProven: Bool) async throws -> Way {
     let first = Once<Result<Way, any Error>>()
     let failures = Mutex<[any Error]>([])
     // Whoever waited for its turn while the line was closed asks only now.
     guard !now.withLock({ $0.isClosed }) else { throw LinkError.cut }
     guard !relays.isEmpty else { throw LinkError.noAnswer }
+    var before: Once<Bool>?
     for relay in relays {
+      let (turn, mine) = (before, Once<Bool>())
+      before = mine
       Task {
+        if !atOnce, let turn { _ = await turn.wait() }
+        let timer = Task {
+          if (try? await self.clock.sleep(for: Self.second)) != nil { mine.set(true) }
+        }
+        defer {
+          timer.cancel()
+          mine.set(true)
+        }
+        guard first.value == nil else { return }
         do {
           let way = try await self.dial(over: relay)
+          if isProven { try await self.prove(way) }
           if !first.set(.success(way)) { way.close() }
         } catch {
           let all = failures.withLock {
             $0.append(error)
             return $0
           }
-          if all.count == relays.count { first.set(.failure(Self.best(all))) }
+          // When the host itself sends this device away, no other relay leads any further.
+          let isSentAway = if case LinkError.notListed = error { true } else { false }
+          if isSentAway || all.count == relays.count { first.set(.failure(Self.best(all))) }
         }
       }
     }
@@ -434,8 +628,18 @@ final class LinkLine: Sendable {
     return try result.get()
   }
 
+  /// Returns once the daemon has answered over it, and closes it otherwise. A host that sends this device away says so,
+  /// and that is never taken for one that cannot be reached.
+  private func prove(_ way: Way) async throws {
+    if await lives(way) { return }
+    let end = await way.end(clock)
+    way.close()
+    if case .notListed(let word)? = end { throw LinkError.notListed(word: word) }
+    throw LinkError.noAnswer
+  }
+
   private func dial(over relay: LinkRelay) async throws -> Way {
-    let (carrier, secret, host) = (carrier, secret, place.id)
+    let (carrier, secret, host) = (carrier, secret, host)
     let made = Once<any LinkEndpoint>()
     do {
       return try await limited(
@@ -463,13 +667,24 @@ final class LinkLine: Sendable {
 
   private func follow(_ way: Way) {
     state.set(way.state(isDirect: way.connection.isDirect))
+    Task { [weak self, clock] in
+      for await isOn in way.endpoint.places() {
+        guard self?.isPresent(way) == true else { return }
+        if isOn { continue }
+        try? await clock.sleep(for: Self.gone)
+        // Its relay is gone, and nothing else carries it. A direct connection goes on without one.
+        if !way.endpoint.isOnRelay, !way.connection.isDirect { self?.drop(way) }
+      }
+    }
     Task { [weak self] in
       for await isDirect in way.connection.ways() {
-        guard let self, now.withLock({ $0.way === way }) else { break }
+        guard let self, isPresent(way) else { break }
         state.set(way.state(isDirect: isDirect))
       }
       _ = await way.connection.ended()
       self?.drop(way)
     }
   }
+
+  private func isPresent(_ way: Way) -> Bool { now.withLock { $0.way === way } }
 }

@@ -81,3 +81,27 @@ final class SocketStream: ByteStream, @unchecked Sendable {
   }
   func abort() { c.cancel() }
 }
+
+/// A port of this Mac that hands over each connection as a stream. Gives the port that the system chose.
+public func listenLocally(_ take: @escaping @Sendable (any ByteStream) -> Void) async throws -> UInt16 {
+  let only = NWParameters.tcp
+  only.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+  let listener = try NWListener(using: only)
+  listener.newConnectionHandler = { c in
+    c.start(queue: DispatchQueue(label: "caller"))
+    take(SocketStream(c))
+  }
+  return try await withCheckedThrowingContinuation { k in
+    nonisolated(unsafe) var done = false
+    // The handler keeps the listener for as long as the program runs.
+    listener.stateUpdateHandler = { s in
+      guard !done else { return }
+      switch s {
+      case .ready: done = true; k.resume(returning: listener.port!.rawValue)
+      case .failed(let e), .waiting(let e): done = true; k.resume(throwing: e)
+      default: break
+      }
+    }
+    listener.start(queue: DispatchQueue(label: "listener"))
+  }
+}

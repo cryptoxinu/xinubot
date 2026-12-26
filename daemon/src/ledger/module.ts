@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { DaemonModule, Host } from '../host.ts';
-import { registerResumeGuard } from '../engine/registry.ts';
+import { registerResumeGuard, registerSpaceGate, spaceOpened } from '../engine/registry.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { Ledger } from './ledger.ts';
 import { endTrust } from './trust.ts';
@@ -24,6 +24,10 @@ export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModul
         updates: () => h.optional('updates'),
         pause: () => h.port('engine').pause('ledger'),
         whole: (t) => h.optional('mandates')?.reconciled(t),
+        opened: () => {
+          h.port('engine').notify('');
+          spaceOpened();
+        },
         end: (t, e) =>
           endTrust(t, e, {
             ...{ devices: h.port('devices'), policy: h.port('policyChanges'), stops: made.stops },
@@ -34,6 +38,7 @@ export function ledgerModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModul
       h.provide('ledgerPort', made);
       h.provide('ledgerCopy', made);
       h.provide('ledgerReplay', made);
+      registerSpaceGate('ledger', (space) => made.isClosed(space));
       registerResumeGuard('ledger', (r) => {
         const count = made.awaited(r).length;
         if (count === 0) return null;

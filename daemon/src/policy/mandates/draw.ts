@@ -90,6 +90,11 @@ const kindOf = (r: Reader, b: Pick<GrantBody, 'subject'>): string | null => {
 const key = (b: Pick<TermDraft, 'tool' | 'operation' | 'subject'>): string =>
   canonicalJson([b.tool, b.operation, { ...b.subject }] as Json);
 
+interface Standing {
+  g: GrantRow;
+  digest: string;
+}
+
 /** The complete sheet that would result, with what is to be signed anew, worked out by code from typed fields alone. */
 export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   const { want, base, now } = d;
@@ -98,11 +103,13 @@ export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   const end = want.notAfter ?? (base === null || isRenewed(d) ? at + lengthOf(d) : base.notAfter);
   if (end <= at || end > at + LONGEST_MS) wrong('a mandate ends within a year');
   const sheet = sheetOf(r, d, sameEnd(d, end));
-  const kept =
-    base === null ? [] : keptTerms(r, base, new Set([...(want.remove ?? []), ...(want.again ?? [])]), at);
+  const holding = base === null ? [] : countingTerms(r, base, at);
+  const gone = new Set([...(want.remove ?? []), ...(want.again ?? [])]);
+  const kept = holding.filter(({ g }) => !gone.has(g.id));
+  const removed = holding.filter(({ g }) => want.remove?.includes(g.id) === true);
   const fresh = [
     ...(want.again ?? []).flatMap((id) => againTerm(r, d, id, at) ?? []),
-    ...(want.add ?? []).map((x) => newTerm(r, d, wholeTerm(x), kept, at)),
+    ...(want.add ?? []).map((x) => newTerm(r, d, wholeTerm(x), { kept, removed }, at)),
   ];
   const replaced = new Set(fresh.map((x) => x.replaces));
   const stays = kept.filter(({ g }) => !replaced.has(g.id));
@@ -199,15 +206,9 @@ function assertForm(sheet: MandateBody): void {
   }
 }
 
-/** The terms that count now and stay as they were signed. */
-function keptTerms(
-  r: Reader,
-  base: Mandate,
-  gone: ReadonlySet<string>,
-  at: number,
-): { g: GrantRow; digest: string }[] {
+/** The terms that count now, as they were signed. */
+function countingTerms(r: Reader, base: Mandate, at: number): Standing[] {
   return termRows(r, base.id).flatMap((row: Row) => {
-    if (gone.has(String(row['id']))) return [];
     try {
       const g = readGrant(row);
       checkGrant(r, g, at);
@@ -224,15 +225,20 @@ const shown = (r: Reader, g: GrantRow, at: number): Partial<MandateTerm> => ({
 /** Where nobody knows, everything counts as used. */
 export const finite = (used: number, most: number): number => (Number.isFinite(used) ? used : most);
 
-/** One that is there already for the same act is signed again with both, and ends (R-153, point 1). */
+/**
+ * One that is there already for the same act is signed again with both, and ends (R-153, point 1). One that the same
+ * draft takes away adds nothing, so that the new one can say less, but its numbers and what was used of them go on.
+ */
 function newTerm(
   r: Reader,
   d: Drawn,
   x: TermDraft,
-  kept: readonly { g: GrantRow }[],
+  { kept, removed }: Record<'kept' | 'removed', readonly Standing[]>,
   at: number,
 ): MandateTerm {
-  const there = kept.find(({ g }) => key(g.body) === key(x))?.g;
+  const same = ({ g }: Standing): boolean => key(g.body) === key(x);
+  const there = kept.find(same)?.g;
+  const replaces = there ?? removed.find(same)?.g;
   const old = there?.body;
   // Under any name: the switch, the operation that tells by itself, or a term that has the switch turned on already.
   const isAsked = x.operation === DISCLOSE && x.tool === d.want.tells;
@@ -243,12 +249,12 @@ function newTerm(
   return mintTerm(r, d, at, {
     ...{ tool: x.tool, operation: x.operation, subject: x.subject, covers },
     // What the owner gives now, else what they gave before, else what every new one has.
-    ...{ ...numbersFor(x.subject, covers), ...numbersOf(there), ...numbersOf(x) },
+    ...{ ...numbersFor(x.subject, covers), ...numbersOf(replaces), ...numbersOf(x) },
     ...(x.errand === undefined ? {} : { errand: x.errand }),
     ...(x.codeSource === undefined ? {} : { codeSource: x.codeSource }),
     tainted: x.coversTainted === true || old?.coversTainted === true,
     disclosure: x.coversDisclosure === true || old?.coversDisclosure === true,
-    ...(there === undefined ? {} : { replaces: there }),
+    ...(replaces === undefined ? {} : { replaces }),
   });
 }
 

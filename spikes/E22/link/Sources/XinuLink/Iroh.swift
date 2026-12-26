@@ -98,19 +98,25 @@ public final class Forwarder: @unchecked Sendable {
   }
   func join(_ a: IrohStream) async {
     guard let b = try? await daemon.open() else { a.abort(); return }
-    await withTaskGroup(of: Void.self) { g in
-      g.addTask { await Self.pump(a, b) }
-      g.addTask { await Self.pump(b, a) }
-    }
+    await joinStreams(a, b)
     b.abort()
   }
-  static func pump(_ from: any ByteStream, _ to: any ByteStream) async {
-    do {
-      while true {
-        let d = try await from.read()
-        if d.isEmpty { try await to.finish(); return }
-        try await to.write(d)
-      }
-    } catch { to.abort() }
+}
+
+/// Passes bytes both ways until both have ended.
+public func joinStreams(_ a: any ByteStream, _ b: any ByteStream) async {
+  await withTaskGroup(of: Void.self) { g in
+    g.addTask { await pump(a, b) }
+    g.addTask { await pump(b, a) }
   }
+}
+
+func pump(_ from: any ByteStream, _ to: any ByteStream) async {
+  do {
+    while true {
+      let d = try await from.read()
+      if d.isEmpty { try await to.finish(); return }
+      try await to.write(d)
+    }
+  } catch { to.abort() }
 }

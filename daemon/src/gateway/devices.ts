@@ -73,6 +73,13 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
 
+/** Those runs, by their ids. */
+export const runsOf = (r: Reader, devices: readonly string[]): string[] =>
+  r
+    .prepare(RUNS_OF)
+    .all([JSON.stringify(devices)])
+    .map((x) => String(x['id']));
+
 /** What ended, with what each part took back, in words. */
 export type Gone = Disowned & { lines: string[] };
 
@@ -152,6 +159,11 @@ export class Devices implements DeviceService {
     return row === undefined ? null : toDevice(row);
   }
 
+  linkKey(r: Reader, id: string): string | null {
+    const row = r.prepare('SELECT link_pub FROM devices WHERE id = ?').get([id]);
+    return row?.['link_pub'] == null ? null : String(row['link_pub']);
+  }
+
   /** The approval key in force that this device may use, or null. */
   approvalKey(r: Reader, d: Device): string | null {
     if (d.revoked || (d.hostInstalled && this.#h().optional('hostApproval')?.allowed() !== true)) return null;
@@ -224,9 +236,11 @@ export class Devices implements DeviceService {
     }
   }
 
-  /** Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. */
-  enrol(t: Tx, d: NewDevice): void {
-    const now = this.#h().clock.now();
+  /**
+   * Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. `now` is
+   * the same for its approval key: a key as old as its device came with it.
+   */
+  enrol(t: Tx, d: NewDevice, now: number): void {
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
          capabilities, last_seen_at, let_in_by, created_at, link_pub)
@@ -321,11 +335,7 @@ export class Devices implements DeviceService {
       // Nobody goes on under the name of a device that was never the owner's.
       if (d !== null) this.#settleFormer(t, d);
     }
-    const runs = t
-      .prepare(RUNS_OF)
-      .all([all])
-      .map((x) => String(x['id']));
-    const gone = { devices, runs, by, deeds };
+    const gone = { devices, runs: runsOf(t, devices), by, deeds };
     return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
@@ -469,15 +479,17 @@ export class Devices implements DeviceService {
       now,
       keyId,
     ]);
-    if (key['replaces'] === null) {
-      this.tell(t, deviceId, 'paired', { kind: 'pairing', by: deviceId });
-      return;
-    }
+    const replaced = key['replaces'] === null ? null : String(key['replaces']);
     // Sent also when the old key was dropped meanwhile: it alone makes the new one active at the helper (R-142).
-    const replaced = String(key['replaces']);
+    if (replaced !== null) this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
+    const wasUsed =
+      t
+        .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND activated_at IS NOT NULL')
+        .get([replaced]) !== undefined;
+    if (replaced === null || !wasUsed)
+      return this.tell(t, deviceId, 'paired', { kind: 'pairing', by: deviceId });
     const entry = this.#keyEntry(deviceId, replaced);
     this.tell(t, deviceId, 'approval_key_replaced', { kind: 'pairing', by: deviceId, entry });
-    this.#calls.add(t, { op: 'retire', keyId: replaced, activates: keyId });
   }
 
   addApprovalKey(
@@ -490,15 +502,17 @@ export class Devices implements DeviceService {
       owner?: string;
       offer?: string;
     },
+    now: number,
   ): void {
-    const now = this.#h().clock.now();
     const old = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'active'")
       .get([k.deviceId]);
-    // A second offer before the first one was used: only the newest key can still become active.
+    // A second offer before the first one was used: only the newest key can still become active. A first key of a device
+    // waits here alone, as Xinu Host counts it at once, so to Xinu Host the new one takes its place.
     const waiting = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND state = 'pending'")
       .all([k.deviceId]);
+    const before = old ?? waiting[0];
     for (const w of waiting) {
       this.#retire(t, k.deviceId, String(w['key_id']), 'dropped');
       this.#calls.add(t, { op: 'retire', keyId: String(w['key_id']) });
@@ -508,7 +522,7 @@ export class Devices implements DeviceService {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[k.keyId, k.deviceId, k.pub, k.state, k.owner ?? null, k.offer ?? null],
-      ...[old === undefined ? null : String(old['key_id']), k.state === 'active' ? now : null, now],
+      ...[before === undefined ? null : String(before['key_id']), k.state === 'active' ? now : null, now],
     ]);
   }
 
@@ -529,7 +543,7 @@ export class Devices implements DeviceService {
           next ??= at - oldest;
           continue;
         }
-        // Written in one transaction with its device: the device is as old as the key.
+        // Written with the same time as its device, where it came with one.
         const isNew = this.find(t, deviceId)?.createdAt === at;
         if (isNew) this.revokeIn(t, deviceId, 'host');
         else this.dropIn(t, { deviceId, keyId, by: 'host' });

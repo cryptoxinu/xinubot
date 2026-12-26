@@ -50,9 +50,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
   const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
-  // What the owner chose with full access. A word of somebody else takes that away, too. Work of a mandate never falls
-  // back to it (L42, rule 27).
-  const access = doubt === null && c.run.mandate === undefined ? accessOf(c) : null;
+  // What the owner chose with full access. A word of somebody else takes that away, too, and so does the end of the
+  // device that began this (R-578). Work of a mandate never falls back to it (L42, rule 27).
+  const access = doubt === null && !c.isLeftBehind && c.run.mandate === undefined ? accessOf(c) : null;
   const tight = tightenersOf(c, access);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')

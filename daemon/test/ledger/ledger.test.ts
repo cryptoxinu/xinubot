@@ -3,9 +3,11 @@ import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { newKey } from '@xinu/proto/keys';
 import { putMeta } from '../../src/backup/claim.ts';
+import { isClosedSpace } from '../../src/engine/registry.ts';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import type { IdentityKey } from '../../src/gateway/ports.ts';
 import { idOf, proofBodyOf } from '../../src/ledger/entries.ts';
+import { spacesOf } from '../../src/ledger/open-lines.ts';
 import { identityOf } from '../support/fake-gateway.ts';
 import { rest } from '../support/engine-start.ts';
 import { type LedgerLab, LedgerPlace, ledgerLab } from '../support/ledger-lab.ts';
@@ -20,6 +22,17 @@ const hostOff = (x: LedgerLab): void =>
     t.prepare("DELETE FROM policy_items WHERE key = ? AND state = 'in_force'").run([HOST]);
     x.ledger.hostApprovalOff(t, HOST);
   });
+/** Until the answer is called, the purger cannot do what the owner had forgotten. */
+function forgetFails(x: LedgerLab): () => void {
+  const proto = Object.getPrototypeOf(x.purger) as { reapply: (e: { kind: string }) => Promise<unknown> };
+  const { reapply } = proto;
+  proto.reapply = function (e) {
+    return e.kind === 'forget'
+      ? Promise.reject(new TypeError('it has no keyDigests'))
+      : reapply.call(this, e);
+  };
+  return () => void (proto.reapply = reapply);
+}
 const isPaused = (x: LedgerLab): boolean => x.meta('paused') === '1';
 
 test('ledger.order: a line is on the disk before anything goes, with a proof, and one act gives one line', async (t) => {
@@ -256,7 +269,7 @@ test('ledger.union: the copy at the destination and the file each give what the 
   assert.equal(there.text, '{"v":2,"keys":[]}', 'and never over what a newer version wrote');
 });
 
-test('ledger.replay: in the order of the lines, only what the database lacks, and a line that fails stops the start', async (t) => {
+test('ledger.replay: in the order of the lines, and only what the database lacks', async (t) => {
   const x = await ledgerLab(t);
   const [m1, m2] = [x.message('one'), x.message('two')];
   await x.purger.purge(TOMB(1), [m1]);
@@ -272,16 +285,130 @@ test('ledger.replay: in the order of the lines, only what the database lacks, an
   assert.deepEqual([x.blocks(m2), x.shown(m2)], ['[]', true]);
   assert.equal(x.lines().length, 5, 'what is done again adds no line');
   assert.equal(x.meta('ledger_n'), '5');
+});
 
-  const { reapply } = Object.getPrototypeOf(x.purger) as { reapply: unknown };
-  const proto = Object.getPrototypeOf(x.purger) as { reapply: unknown };
-  proto.reapply = () => Promise.reject(new Error('the file is locked'));
+test('ledger.line_open: a line that the purger cannot do stops no start, its space stays closed, and it is done later', async (t) => {
+  const x = await ledgerLab(t);
+  const [m1, m2] = [x.message('one'), x.message('two')];
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(1), [m1]);
+  await x.purger.forget(TOMB(1), [m1], true);
+  await x.purger.purge(TOMB(2), [m2]);
+  const works = forgetFails(x);
+  const space = String(
+    x.p.read((r) =>
+      r
+        .prepare('SELECT t.space FROM messages m JOIN threads t ON t.id = m.thread_id WHERE m.id = ?')
+        .get([m1]),
+    )?.['space'],
+  );
+  const notices = () =>
+    x.p
+      .read((r) =>
+        r.prepare("SELECT state FROM cards WHERE json_extract(body, '$.code') = 'removal_open'").all(),
+      )
+      .map((c) => c['state']);
   try {
-    await assert.rejects(back(), new RegExp(`line 2 of the ledger \\(forget ${TOMB(2)}\\)`));
-    assert.equal(x.p.f.serving, true);
+    await back();
+    // The undo of what could not be done waits for it, and the purge of another message does not.
+    assert.deepEqual(x.purger.again, [`purge ${TOMB(2)}`]);
+    assert.equal(x.blocks(m2), '[]');
+    assert.equal(x.meta('ledger_n') ?? '0', '0', 'the next start tries it again');
+    assert.deepEqual([x.ledger.isClosed(space), x.ledger.isClosed('another')], [true, false]);
+    assert.equal(isClosedSpace(space), true);
+    assert.deepEqual(notices(), ['open']);
+    await x.ledger.settle();
+    assert.deepEqual(notices(), ['open'], 'said once');
   } finally {
-    proto.reapply = reapply;
+    works();
   }
+  await x.ledger.settle();
+  assert.deepEqual(x.purger.again.slice(1), [`forget ${TOMB(1)}`, `forget_undone ${TOMB(1)}`]);
+  assert.equal(x.ledger.isClosed(space), false);
+  assert.deepEqual(notices(), ['resolved'], 'it has nothing left to say');
+  assert.equal(x.shown(m1), true);
+  assert.equal(x.meta('ledger_n'), '3');
+});
+
+test('ledger.line_open: a notice goes as well when the line is done by the next start', async (t) => {
+  const x = await ledgerLab(t);
+  const m1 = x.message('one');
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(1), [m1]);
+  const works = forgetFails(x);
+  const open = () =>
+    x.p.read((r) =>
+      r
+        .prepare(
+          "SELECT id FROM cards WHERE json_extract(body, '$.code') = 'removal_open' AND state = 'open'",
+        )
+        .all(),
+    ).length;
+  try {
+    await back();
+    assert.equal(open(), 1);
+  } finally {
+    works();
+  }
+  await x.p.crash();
+  assert.deepEqual([open(), x.meta('ledger_n')], [0, '1']);
+});
+
+test('ledger.line_open: what the owner switched on again stays on at every start while a line is open (LC-34)', async (t) => {
+  const x = await ledgerLab(t);
+  const m1 = x.message('one');
+  const kept = x.p.device('c');
+  x.p.item('thing_setting', HOST, 'allow');
+  const back = await x.snapshot();
+  await x.purger.forget(TOMB(1), [m1]);
+  const mandate = (state: string): void =>
+    x.p.tx((tx) => {
+      putMeta(tx, 'fake_mandate:man_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+    });
+  const now = () => [x.meta('fake_mandate:man_1'), x.p.port('hostApproval').allowed()];
+  const works = forgetFails(x);
+  try {
+    await back();
+    mandate('stopped');
+    hostOff(x);
+    assert.deepEqual([now(), x.meta('ledger_n') ?? '0'], [['stopped', false], '0']);
+    const off = await x.snapshot();
+    mandate('runs');
+    x.p.item('thing_setting', HOST, 'allow', kept);
+    await x.p.crash();
+    assert.deepEqual(now(), ['runs', true]);
+    await x.p.crash();
+    assert.deepEqual(now(), ['runs', true], 'and at the start after it');
+    // One that was stopped once more has a line of its own, which a copy from before does not know.
+    const on = await x.snapshot();
+    mandate('stopped');
+    await on();
+    assert.deepEqual(now(), ['stopped', true]);
+    await off();
+    assert.deepEqual(now(), ['stopped', false]);
+  } finally {
+    works();
+  }
+  mandate('runs');
+  await x.ledger.settle();
+  assert.deepEqual([x.meta('ledger_n'), x.meta('ledger_switches')], ['4', null]);
+  await x.p.crash();
+  assert.deepEqual(now(), ['runs', false]);
+});
+
+test('ledger.line_open: a line about something that belongs to no space can be about all of them', () => {
+  const rows: Record<string, { space: string | null }> = {
+    fct_owner: { space: null },
+    fct_work: { space: 'work' },
+    msg_home: { space: 'personal' },
+  };
+  const r = { prepare: () => ({ get: ([id]: [string]) => rows[id] }) } as unknown as Parameters<
+    typeof spacesOf
+  >[0];
+  const of = (...refs: string[]) => spacesOf(r, { kind: 'purge', refs } as never);
+  assert.deepEqual(of('fct_work', 'msg_home', 'msg_gone'), new Set(['work', 'personal']));
+  assert.equal(of('fct_work', 'fct_owner'), 'all');
 });
 
 test('ledger.trust_lines: what ended stays ended in a copy from before, and a switch signed on again stands', async (t) => {

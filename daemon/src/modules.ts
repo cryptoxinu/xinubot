@@ -42,6 +42,7 @@ import type { ProvenanceCheck } from './update/provenance.ts';
 import { waitsForWord } from './update/release.ts';
 import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
+import { localReader } from './vault/reader/local.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
@@ -139,7 +140,11 @@ export const modules = (o: {
           { module: schedulerModule({ dir: o.dir }) },
         ]
       : []),
-    { module: vaultModule(), whenPaused: true },
+    // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
+    {
+      module: vaultModule(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      whenPaused: true,
+    },
     { module: viewsModule(), whenPaused: true },
     // Nothing grows old in the copy of a daemon that waits.
     ...(o.waits === undefined

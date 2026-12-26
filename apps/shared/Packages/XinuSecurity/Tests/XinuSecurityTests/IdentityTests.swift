@@ -92,8 +92,14 @@ import XinuVerify
     identity.arrivals = ["dev_3": 7]
     identity.hostSignPub = "sign"
     identity.gaveSecret = true
-    identity.earlier = EarlierPairing(identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
-    for field in Mirror(reflecting: identity).children {
+    identity.link = LinkView(choice: .own, rev: 1, relays: [], freeOn: true, spent: false)
+    var earlier = EarlierPairing(
+      identity, linkSecret: Data(repeating: 7, count: 32), since: 9)
+    earlier.keys = KeyRef(for: identity.pairing)
+    identity.earlier = earlier
+    #expect(identity.allKeys.first == identity.keys && identity.allKeys.last == earlier.keys)
+    let fields = [Mirror(reflecting: identity), Mirror(reflecting: earlier)].flatMap(\.children)
+    for field in fields {
       #expect("\(field.value)" != "nil", "fill in \(field.label ?? "") above")
     }
     let written = String(

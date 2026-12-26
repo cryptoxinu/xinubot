@@ -21,15 +21,15 @@
 
     public func card(
       _ body: CardRecord.Body, id: CardId = "crd_01JZ0000000000000000000001",
-      state: CardState = .open, by creator: CardFields.CreatedBy? = nil
+      state: CardState = .open, by creator: CardFields.CreatedBy? = nil, fallback: String? = nil
     ) -> CardRecord {
       let kind = CardRecord(
         id: id, threadId: thread, state: state, createdBy: .bot, body: body
       ).kind
-      let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
+      let fromBot = ["text", "question", "file", "progress", "table", "trip", "view"].contains(kind)
       return CardRecord(
         id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
-        createdBy: creator ?? (fromBot ? .bot : .engine), body: body)
+        createdBy: creator ?? (fromBot ? .bot : .engine), fallback: fallback, body: body)
     }
 
     // MARK: From a bot
@@ -137,6 +137,37 @@
             end: .string("2027-05-07"), startPlace: "Lisbon", endPlace: "Lisbon",
             hours: "Arrive from 15:00, leave by 11:00", status: .booked),
         ], gaps: [TripGap(date: "7 May", problem: "No way to the airport yet")]))
+
+    public static let view = CardRecord.Body.view(
+      ViewCard(viewId: "vw_01JZ0000000000000000000001", rev: 1))
+
+    /// What the card above names: a control of the device, a list that it filters, and a question to the bot.
+    public static func shown(rev: Int = 1, first: String = "8:12, direct") -> KitView {
+      KitView(
+        id: "vw_01JZ0000000000000000000001", rev: rev, title: "Trains to Bergen",
+        blocks: [
+          .slider(
+            SliderBlock(
+              id: "most", label: "At most", min: 40, max: 120, step: 5, value: 120, unit: "€")),
+          .list(
+            ListBlock(
+              id: "trains",
+              rows: [
+                ListRow(id: "a", title: first, detail: "2 h 40 min", end: .text("€88")),
+                ListRow(
+                  id: "b", title: "9:40, one change", detail: "3 h 25 min", end: .text("€61")),
+                ListRow(id: "c", title: "14:05, direct", detail: "2 h 40 min", end: .text("€104")),
+              ])),
+          .button(ButtonBlock(id: "acts", action: "cheaper")),
+        ],
+        actions: [
+          Action(
+            id: "cheaper", label: "Look for cheaper ones", role: .main,
+            does: Does(ask: "Look for cheaper trains")),
+          Action(
+            id: "open", label: "All trains", role: .quiet, does: Does(local: LocalOp(op: .open))),
+        ])
+    }
 
     public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
     public static let file = CardRecord.Body.file(
@@ -282,6 +313,28 @@
     public static let change = PolicyNow.Change(
       pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
       words: ruleWords)
+    /// What the page of full access shows besides.
+    public static let folders = [
+      Rules.Folder(
+        folderId: "fld_1", space: "personal", label: "Taxes", path: "/Users/me/Documents/Taxes",
+        access: "read"),
+      Rules.Folder(
+        folderId: "fld_2", space: "work", label: "Plans", path: "/Users/me/Work/Plans",
+        access: "write"),
+    ]
+    public var grants: [Rules.Grant] {
+      var calendar = grant(
+        action(tool: "calendar", operation: "create"),
+        .account(AccountSubject(account: "me@example.com")))
+      calendar.mandateId = "man_01JZ0000000000000000000009"
+      var ended = grant(
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_2")))
+      ended.grantId = "grt_01JZ0000000000000000000002"
+      return [
+        Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
+        Rules.Grant(id: ended.grantId, counts: false, body: ended),
+      ]
+    }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"
@@ -472,9 +525,17 @@
 
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
-      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
+      code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
+      opens: NoticePlace? = nil
     ) -> CardRecord.Body {
-      .notice(NoticeCard(code: code, text: text, actions: actions))
+      .notice(NoticeCard(code: code, text: text, actions: actions, opens: opens))
+    }
+
+    /// A bot offers to connect a service that the owner has named.
+    public static func connectOffer(_ values: JSONObject) -> CardRecord.Body {
+      notice(
+        "Google can be connected to Work.", code: "connect_offer", [.open],
+        opens: NoticePlace(place: .connectionSheet, values: values))
     }
 
     public static func reminder(
@@ -490,8 +551,14 @@
 
     /// Short, long, empty and hostile cards of one kind.
     public func fixtures(_ kind: CardKind) -> [CardHarness.Fixture] {
-      bodies(kind).enumerated().map { index, body in
-        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card(body))
+      // A view is not in its card: without the daemon only the words of the card are there.
+      let cards =
+        kind == .view
+        ? [nil, "Three trains to Bergen. The 8:12 is direct.", Self.longText, "", Self.trickText]
+          .map { card(Self.view, fallback: $0) }
+        : bodies(kind).map { card($0) }
+      return cards.enumerated().map { index, card in
+        CardHarness.Fixture("\(kind.rawValue) \(index + 1)", card)
       }
     }
 
@@ -582,6 +649,8 @@
                   status: .cancelled)
               ], gaps: [TripGap(date: "", problem: long)])),
         ]
+      case .view:
+        return [Self.view]
       case .challenge: return [challenge(), challenge(long), challenge(""), challenge(trick)]
       case .signIn:
         return [

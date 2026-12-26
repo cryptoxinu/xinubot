@@ -21,6 +21,32 @@ public struct SignedOperation: Codable, Sendable, Equatable {
   }
 }
 
+/// rev is the one that the owner saw.
+public struct LinkChoiceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var choice: LinkChoice
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, choice: LinkChoice, rev: Int) {
+    self.clientOpId = clientOpId
+    self.choice = choice
+    self.rev = rev
+  }
+}
+
+/// 10 GB more over our relay, for this month alone (R-363).
+public struct LinkMoreRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var month: Month
+  public var rev: Int
+
+  public init(clientOpId: ClientOpId, month: Month, rev: Int) {
+    self.clientOpId = clientOpId
+    self.month = month
+    self.rev = rev
+  }
+}
+
 /// body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.
 public struct SignedPairing: Codable, Sendable, Equatable {
   public var body: String
@@ -50,12 +76,14 @@ public struct PairStatus: Codable, Sendable, Equatable {
   public var epoch: Int
   public var daemonPub: String
   public var hostTag: String?
+  public var link: LinkPlace?
 
-  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil) {
+  public init(deviceId: DeviceId, epoch: Int, daemonPub: String, hostTag: String? = nil, link: LinkPlace? = nil) {
     self.deviceId = deviceId
     self.epoch = epoch
     self.daemonPub = daemonPub
     self.hostTag = hostTag
+    self.link = link
   }
 }
 
@@ -335,6 +363,7 @@ public struct SnapshotRun: Codable, Sendable, Equatable {
   }
 }
 
+/// paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.
 public struct Snapshot: Codable, Sendable, Equatable {
   public var epoch: Int
   public var seq: Int
@@ -342,6 +371,7 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var ledgerN: Int
   public var missed: [MissedEntry]
   public var nextExpectedAt: Nullable<Millis>
+  public var paused: Bool?
   public var threads: [ThreadRecord]
   public var messages: [MessageRecord]
   public var bots: [BotRecord]
@@ -351,13 +381,14 @@ public struct Snapshot: Codable, Sendable, Equatable {
   public var state: [OwnerStateEntry]
   public var next: Nullable<String>
 
-  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
+  public init(epoch: Int, seq: Int, stateSeq: Int, ledgerN: Int, missed: [MissedEntry], nextExpectedAt: Nullable<Millis>, paused: Bool? = nil, threads: [ThreadRecord], messages: [MessageRecord], bots: [BotRecord], inbox: InboxChanged, cards: [CardRecord], runs: [SnapshotRun], state: [OwnerStateEntry], next: Nullable<String>) {
     self.epoch = epoch
     self.seq = seq
     self.stateSeq = stateSeq
     self.ledgerN = ledgerN
     self.missed = missed
     self.nextExpectedAt = nextExpectedAt
+    self.paused = paused
     self.threads = threads
     self.messages = messages
     self.bots = bots
@@ -565,10 +596,12 @@ public struct StreamHello: Codable, Sendable, Equatable {
 public struct StreamPresence: Codable, Sendable, Equatable {
   public var presence: Presence
   public var timeZone: String
+  public var kit: Int?
 
-  public init(presence: Presence, timeZone: String) {
+  public init(presence: Presence, timeZone: String, kit: Int? = nil) {
     self.presence = presence
     self.timeZone = timeZone
+    self.kit = kit
   }
 
   public enum Presence: OpenEnum {
@@ -4464,6 +4497,35 @@ public struct RevokeRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct DeviceWorkAnswer: Codable, Sendable, Equatable {
+  public var work: [DeviceWork]
+
+  public init(work: [DeviceWork]) {
+    self.work = work
+  }
+}
+
+/// A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.
+public struct DeviceWork: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var threadId: ThreadId?
+  public var title: String?
+
+  public init(bot: Slug, threadId: ThreadId? = nil, title: String? = nil) {
+    self.bot = bot
+    self.threadId = threadId
+    self.title = title
+  }
+}
+
+public struct DeviceStopAnswer: Codable, Sendable, Equatable {
+  public var stopped: Int
+
+  public init(stopped: Int) {
+    self.stopped = stopped
+  }
+}
+
 public struct WhoseDevice: Codable, Sendable, Equatable {
   public var deviceId: DeviceId
   public var `is`: Is
@@ -4856,6 +4918,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/mandates/confirm", auth: .device, approvalKey: ["mandate", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/{id}/shrink", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/mandates/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/folders/{id}/close", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/limits/raise", auth: .device, approvalKey: ["limit"], mutation: true, transient: false),
     Route(method: "GET", path: "/audit", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/audit/head", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -4940,6 +5003,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/runtime/login/{account}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PUT", path: "/link/relay", auth: .device, approvalKey: ["link_relay"], mutation: true, transient: false),
+    Route(method: "POST", path: "/link/more", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "GET", path: "/update", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/update/start", auth: .device, approvalKey: ["release"], mutation: true, transient: false),
@@ -4959,6 +5026,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/revoke", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/devices/{id}/work", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/devices/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/devices/{id}/drop-approval", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/house", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/house/act", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -48,6 +48,7 @@ test('tools.untrusted: nothing that a server says of itself, its tools or its re
   x.grant({
     ...{ tool: 'mcp:reads', operation: 'disclose', subject: { kind: 'account', account: reads } },
   });
+  x.everything('primary');
   const before = authority(x);
   for (const [i, { id, text }] of hostile.entries()) {
     const w = await x.atWork({ thread: x.thread() });

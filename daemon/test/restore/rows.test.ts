@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { RestoreReport } from '../../src/restore/report.ts';
+import { openBytes } from '../../src/backup/seal.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
@@ -165,4 +166,53 @@ test('restore.no_ledger_local: without the ledger nothing goes on until every de
   for (const { id } of others) await phone.change('POST', `/devices/${String(id)}/revoke`);
   assert.deepEqual(await resume(phone), { paused: false });
   assert.equal(d.script.seen.length, 0);
+});
+
+test('restore.no_ledger_local: another restore from the same place asks the devices too, until all have been heard', async (t) => {
+  const used = await usedDaemon(t, {
+    after: async (d) => {
+      const [{ name = '' } = {}] = d.host.port('backupService').status().sets;
+      await d.mac.call('daemon.backup_keep', { set: name, keep: true });
+    },
+  });
+  const { disk, key, set } = used;
+  rmSync(join(disk, 'ledger.age'));
+  const awaited = (d: WholeDaemon): string[] =>
+    JSON.parse(String(d.rows("SELECT value FROM meta WHERE key = 'ledger_waits'")[0]?.['value'])) as string[];
+  const lacks = async (): Promise<unknown> => {
+    const text = Buffer.from(await openBytes(join(disk, 'claim.age'), key, 1e6)).toString();
+    return (JSON.parse(text.split('\n')[0] ?? '') as { lacks?: true }).lacks;
+  };
+  /** Restores, and stays paused with the first set of the new Mac made. */
+  const back = async (from: string): Promise<WholeDaemon> => {
+    const d = await onNewMac(t, newMac(t, { disk, key, set: from }), []);
+    assert.equal((await status(d)).report.ledgerCopy, 'missing', from);
+    await d.host.port('backupService').idle();
+    assert.equal(await lacks(), true, from);
+    await assert.rejects(d.mac.call('daemon.resume', {}));
+    return d;
+  };
+  const first = await back(set);
+  const devices = awaited(first);
+  assert.equal(devices.length, 3);
+  await first.stop();
+  assert.ok(existsSync(join(disk, 'ledger.age')), 'the new Mac wrote one of its own');
+
+  // Its own set knows no device but as one that is awaited.
+  const made = setsIn(disk).at(-1) ?? '';
+  assert.notEqual(made, set);
+  const second = await back(made);
+  assert.deepEqual(awaited(second), devices);
+  await second.stop();
+
+  // The older one again, and now they are heard or given up.
+  const third = await back(set);
+  assert.deepEqual(awaited(third), devices);
+  const phone = await pairAgain(third, used.d.phone);
+  for (const id of devices.filter((one) => one !== used.d.phone.id))
+    await phone.change('POST', `/devices/${id}/revoke`);
+  assert.deepEqual(await resume(phone), { paused: false });
+  await phone.change('POST', '/backup/run', {});
+  await rested(Object.assign(third, { phone }));
+  assert.equal(await lacks(), undefined);
 });

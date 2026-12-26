@@ -294,16 +294,9 @@ final class SigningModel {
     let covers = approval == nil ? termsCover : [term.grant.grantId: covering]
     do {
       let draft = sheet.draft(most: number, on: term, covering: covers)
-      let answer = try await workspace.now(
-        Mutation(
-          kind: .other, route: "POST /mandates/pending",
-          body: [
-            "draft": try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(draft))
-          ]))
+      let drawn = try await workspace.draw(draft)
       // A card changes with it, and `follow` shows that. A sheet from the list has none.
       guard card == nil, case .mandate(let sheets) = content else { return }
-      let drawn = try verify(
-        JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer)))
       show(.mandate(sheets.map { $0.id == drawn.id ? drawn : $0 }))
     } catch { problem = Words.problem(error) }
   }

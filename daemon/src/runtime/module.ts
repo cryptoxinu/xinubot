@@ -42,8 +42,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         h.health().some((x) => x.module === module && x.state !== 'degraded');
       h.provide('promptSources', builtInSources({ clock, tools, store, log, texts, isOn }));
       const sources = (): PromptSources => h.port('promptSources');
-      const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
-      const contexts = new Contexts(clock, store, blobs);
+      const sessions = new Sessions({ clock, log, store, blobs, sources, redactor, harness: texts.harness });
+      const contexts = new Contexts(clock, store, blobs, redactor);
       const control = () => h.optional('modelControl');
       const choice = () => h.optional('modelChoice');
       const pickModels = modelPicker({ store, sources, control, choice });

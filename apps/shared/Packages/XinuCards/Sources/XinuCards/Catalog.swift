@@ -54,7 +54,8 @@ struct ErasedModule {
     load = { card in
       guard let model = try? M.model(card) else { return nil }
       return LoadedCard(
-        look: M.look, actions: { M.actions(model, $0) }, row: { AnyView(M.row(model, $0)) },
+        look: M.look, opensAsPage: M.opensAsPage, actions: { M.actions(model, $0) },
+        row: { AnyView(M.row(model, $0)) },
         detail: { AnyView(M.detail(model, $0)) })
     }
   }
@@ -63,6 +64,7 @@ struct ErasedModule {
 @MainActor
 package struct LoadedCard {
   let look: CardLook
+  let opensAsPage: Bool
   let actions: (CardStatus) -> [CardAction]
   let row: (CardContext) -> AnyView
   let detail: (CardContext) -> AnyView

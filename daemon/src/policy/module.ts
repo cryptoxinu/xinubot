@@ -147,6 +147,7 @@ function build(h: Host, dir: DataDir) {
   const hostRules: HostRules = new HostRules({
     ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
     ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+    foldersChanged: () => h.optional('folders')?.changed(),
     answered: () => h.port('signals').limitChanged(),
   });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });
@@ -185,7 +186,7 @@ function build(h: Host, dir: DataDir) {
             )
             .all(),
     );
-    for (const k of keys) devices.dropApproval(String(k['device_id']), String(k['key_id']), 'policy', true);
+    for (const k of keys) devices.dropApproval(String(k['device_id']), String(k['key_id']), 'policy');
   }
 
   followActions({ clock, audit });
@@ -215,9 +216,7 @@ function build(h: Host, dir: DataDir) {
     signals: () => h.port('signals'),
     async confirmed() {
       await hostRules.heard();
-      dropHostKeys();
-      files.sync();
-      checkItems();
+      upkeep();
     },
     counts: (rules) => store().readTx((r) => requireCounts(r, rules)),
   });
@@ -265,11 +264,23 @@ function build(h: Host, dir: DataDir) {
     }
   }
 
+  /** What follows from the rules as they are now. One part that fails stops neither the others nor a start. */
   function upkeep(): void {
-    store().tx((t) => mandates.upkeep(t));
-    files.sync();
-    dropHostKeys();
-    checkItems();
+    safely('policy.mandates', () => {
+      store().tx((t) => mandates.upkeep(t));
+    });
+    safely('policy.files', () => {
+      files.sync();
+    });
+    safely('policy.host_keys', dropHostKeys);
+    safely('policy.items', checkItems);
+  }
+  function safely(what: string, fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      log.error(what, e);
+    }
   }
 
   /** An item without a good signature is as if it were not there, and the owner hears of it (SH-14). */
@@ -346,13 +357,6 @@ function build(h: Host, dir: DataDir) {
   function saw(events: readonly EventRow[]): void {
     health.saw(events);
     const has = (fn: (e: EventRow) => boolean): boolean => events.some(fn);
-    const safely = (what: string, fn: () => void): void => {
-      try {
-        fn();
-      } catch (e) {
-        log.error(what, e);
-      }
-    };
     for (const e of events)
       if (e.type === 'approval.resolved')
         safely('policy.decided', () =>

@@ -1,5 +1,6 @@
 import { fault } from '../engine/fault.ts';
 import { waitsFor } from '../engine/budget.ts';
+import { isClosedSpace } from '../engine/registry.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
@@ -353,6 +354,8 @@ export class Scheduler {
     const j = judge(this.#p, t, s);
     if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
     const { a } = j;
+    // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
+    if (isClosedSpace(a.delivery.space)) return { go: false };
     const isManual = all.some((x) => x.key.startsWith('n:'));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {

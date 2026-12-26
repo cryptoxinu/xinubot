@@ -42,6 +42,7 @@ export {
   automationWork,
   onMandateLimit,
   registerResumeGuard,
+  registerSpaceGate,
   registerSystemJob,
   setAutomationGate,
   setLinkHooks,

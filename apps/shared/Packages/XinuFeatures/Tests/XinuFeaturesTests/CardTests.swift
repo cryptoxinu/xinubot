@@ -26,6 +26,7 @@ import XinuSync
   @Test func progress() { #expect(check(ProgressModule.self) == []) }
   @Test func table() { #expect(check(TableModule.self) == []) }
   @Test func trip() { #expect(check(TripModule.self) == []) }
+  @Test func view() { #expect(check(ViewModule.self) == []) }
   @Test func challenge() { #expect(check(ChallengeModule.self) == []) }
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
@@ -36,10 +37,14 @@ import XinuSync
   @Test func reminder() { #expect(check(ReminderModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
-    let card = samples.card(.unknown("hologram", .object(["title": .string("Approve")])))
-    let fixture = CardHarness.Fixture("unknown", card, isUnreadable: true)
+    let body = CardRecord.Body.unknown("hologram", .object(["title": .string("Approve")]))
+    let words = [nil, "Three trains to Bergen", Samples.longText, Samples.trickText]
+    let fixtures = words.enumerated().map { place, words in
+      CardHarness.Fixture(
+        "unknown \(place)", samples.card(body, fallback: words), isUnreadable: true)
+    }
     #expect(
-      CardHarness.check(Catalog(registrations), fixtures: [fixture], kind: .unknown("hologram"))
+      CardHarness.check(Catalog(registrations), fixtures: fixtures, kind: .unknown("hologram"))
         == [])
   }
 
@@ -137,6 +142,32 @@ import XinuSync
     }
   }
 
+  /// The one tap of an offer leads to the sheet of that service, with the space that was asked for.
+  @Test func anOfferOpensTheSheetOfItsService() async {
+    let card = samples.card(
+      Samples.connectOffer(["service": .string("google"), "space": .string("work")]))
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["open"])
+    #expect(actions.map(\.style) == [.main])
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(actions[0].effect, card: card)
+    #expect(stage.surface?.surface == "connections")
+    #expect(stage.surface?.parameters == ["service": "google", "space": "work"])
+    // Once it is connected, or a day has gone by, there is nothing left to tap.
+    #expect(catalog.actions(card, CardStatus(state: .resolved)).isEmpty)
+    #expect(catalog.actions(card, CardStatus(state: .expired)).isEmpty)
+  }
+
+  /// A newer daemon may lead somewhere that this app has not got. It says so instead of a button that does nothing.
+  @Test func aPlaceThatThisAppDoesNotKnowHasNoButton() {
+    let place = NoticePlace(place: .unknown("somewhere_new"))
+    let new = NoticeCard(code: "x", text: "Look at this.", actions: [.open, .ack], opens: place)
+    #expect(ids(.notice(new)) == ["ack"])
+    #expect(NoticeModule.isUnknown(new))
+    #expect(ids(Samples.connectOffer([:])) == [])
+    #expect(!NoticeModule.isUnknown(NoticeCard(code: "x", text: "", actions: [.open])))
+  }
+
   @Test func aWordThatWaitsCanBeAnsweredNow() {
     let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
     #expect(ids(waits) == ["answer_now"])
@@ -159,6 +190,74 @@ import XinuSync
     #expect(ShownFile(lost).facts == "This file was lost")
     #expect(ShownFile(lost).name == "plan.pdf")
     #expect(ShownFile(FileCard(blob: blob, name: "plan.pdf", lost: true)).isLost)
+  }
+
+  #if os(macOS)
+    /// The bot sends the file anew and the card stays where it is: the old picture may not stand over the new name.
+    @Test func aChangedFileIsDrawnAnew() async throws {
+      let host = HarnessHost()
+      let stage = Stage(host: host, catalog: Catalog(registrations))
+      func file(_ name: String, _ colour: CGColor) throws -> AttachmentBlock {
+        let blob = String(repeating: name, count: 64)
+        host.blobs[blob] = try Self.png(colour)
+        return AttachmentBlock(
+          blob: blob, name: "plan.png", mediaType: "image/png", size: 9)
+      }
+      let red = try file("a", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+      let blue = try file("b", CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+      let view = NSHostingView(rootView: AttachmentView(file: red, stage: stage))
+      let window = NSWindow(
+        contentRect: NSRect(x: -9000, y: -9000, width: 300, height: 300),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = view
+      window.orderFrontRegardless()
+      defer { window.close() }
+      func middle() throws -> NSColor? {
+        view.layoutSubtreeIfNeeded()
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        return picture.colorAt(x: picture.pixelsWide / 2, y: picture.pixelsHigh / 2)?
+          .usingColorSpace(.sRGB)
+      }
+      try await eventually("the first is drawn") {
+        try (middle()?.redComponent ?? 0) > 0.8
+          && (middle()?.blueComponent ?? 1) < 0.3
+      }
+      view.rootView = AttachmentView(file: blue, stage: stage)
+      try await eventually("the second is drawn") {
+        try (middle()?.blueComponent ?? 0) > 0.8
+          && (middle()?.redComponent ?? 1) < 0.3
+      }
+    }
+
+    private static func png(_ colour: CGColor) throws -> Data {
+      let side = 200
+      let context = try #require(
+        CGContext(
+          data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.setFillColor(colour)
+      context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+      let image = try #require(context.makeImage())
+      return try #require(
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+    }
+  #endif
+
+  /// Neither a file that takes the place of another nor one that was lost shows what was drawn before.
+  @Test func whatWasDrawnIsOfItsFileAlone() {
+    func file(_ name: String, isLost: Bool = false) -> ShownFile {
+      var file = ShownFile(name: "plan.pdf", blob: String(repeating: name, count: 64))
+      file.isLost = isLost
+      return file
+    }
+    let drawn = DrawnFile(blob: file("a").blob, image: Image(systemName: "doc"))
+    #expect(drawn.image(of: file("a")) != nil)
+    #expect(drawn.image(of: file("b")) == nil && drawn.image(of: file("a", isLost: true)) == nil)
+    let large = DrawnFile(blob: file("a").blob, tooLarge: 60_000_000)
+    #expect(large.size(of: file("a")) == 60_000_000 && large.size(of: file("b")) == nil)
   }
 
   @Test func aSignatureNeedsALiveLink() {
@@ -225,10 +324,10 @@ import XinuSync
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {
-    #expect(
-      LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
-        .contains(":25"))
-    #expect(LocalTime.range(.string("soon"), .null).isEmpty)
+    let flight = LocalTime.both(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
+    #expect(flight.start == "2027-05-03T14:05")
+    #expect(flight.until == "2027-05-03T16:25")
+    #expect(LocalTime.both(.string("soon"), .null) == (nil, nil))
   }
 }
 

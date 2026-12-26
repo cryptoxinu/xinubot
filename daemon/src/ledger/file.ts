@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import type { Proof } from '@xinu/proto';
+import type { PurgeLine } from '../backup/retention.ts';
 import { diskError } from '../errors.ts';
 import {
   type LedgerEntry,
@@ -45,6 +46,7 @@ interface Place {
   kind: LedgerKind;
   id: string;
   at: number;
+  keep?: true;
 }
 export type NewLine = { entry: LedgerEntry; proof?: Proof };
 /** `n`: the number it had. */
@@ -112,7 +114,8 @@ export class LedgerFile {
   }
   #took(line: LedgerLine, raw: string, from: number, length: number): void {
     const { kind, at, n } = line;
-    this.#places.push({ n, from, length, kind, id: idOf(line), at });
+    const keep = line.kind === 'purge' && line.keepOldSets ? { keep: true as const } : {};
+    this.#places.push({ n, from, length, kind, id: idOf(line), at, ...keep });
     this.#names.set(nameOf(line), n);
     if (kind === 'device') {
       // Whichever way it ended, it has ended: a plain line says no more than this one.
@@ -159,8 +162,10 @@ export class LedgerFile {
     return this.#revoked.has(id);
   }
   /** In order, from memory alone. */
-  purges(): { n: number; id: string; at: number }[] {
-    return this.#places.flatMap(({ n, kind, id, at }) => (kind === 'purge' ? [{ n, id, at }] : []));
+  purges(): PurgeLine[] {
+    return this.#places.flatMap(({ n, kind, id, at, keep }) =>
+      kind === 'purge' ? [{ n, id, at, ...(keep === undefined ? {} : { keep }) }] : [],
+    );
   }
 
   /** The first place whose number is above this one. */

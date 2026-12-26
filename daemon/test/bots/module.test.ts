@@ -187,7 +187,7 @@ test('bot.archive', async (t) => {
   };
   assert.ok((await scopes()).includes('bot:ada@work'));
 
-  const { changeId } = await say(true);
+  await say(true);
   await rest();
   assert.ok(w.ctx.signal.aborted, 'the run at work ends');
   assert.deepEqual(slugs(b), ['primary active', 'ada archived', 'ben active']);
@@ -206,8 +206,10 @@ test('bot.archive', async (t) => {
   await say(false);
   assert.deepEqual(slugs(b), ['primary active', 'ada active', 'ben active']);
   // One tap takes it back from the history too.
-  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } }).catch(() => undefined);
-  await say(false);
+  const { changeId } = await say(true);
+  assert.deepEqual(slugs(b), ['primary active', 'ada archived', 'ben active']);
+  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
+  assert.deepEqual(slugs(b), ['primary active', 'ada active', 'ben active']);
 
   await assert.rejects(say(true, 'primary'), codeIs('conflict'));
   const path = 'bots/ada/BOT.yaml';

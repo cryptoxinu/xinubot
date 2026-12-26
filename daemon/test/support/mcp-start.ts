@@ -92,10 +92,13 @@ export async function mcpStart(
     wire?: (h: Host) => void;
     /** With the real sandbox, so that servers on this Mac run. */
     runs?: boolean;
+    /** Made-up services that this build does not have. */
+    without?: readonly string[];
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
+    ...(o.without === undefined ? {} : { without: o.without }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);

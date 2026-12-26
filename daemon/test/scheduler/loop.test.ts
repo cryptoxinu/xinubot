@@ -4,6 +4,7 @@ import { WHY, automation, every } from '../support/automations.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { registerTrigger } from '../../src/scheduler/registries.ts';
+import { registerSpaceGate, spaceOpened } from '../../src/engine/registry.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   DAY,
@@ -33,6 +34,30 @@ test('occurrence.once: a script runs at its time, once, and its report is one ca
   assert.equal(lab.runs().length, 0, 'no model');
   await lab.pass(HOUR, MINUTE);
   assert.equal(lab.scripts.seen.length, 1);
+});
+
+test('occurrence.closed_space: what is due in a closed space waits, code and reminders too, and comes when it opens', async (t) => {
+  let isClosed = true;
+  const lab = await schedulerLab(t, {
+    wire: () => registerSpaceGate('test', (space) => isClosed && space === 'personal'),
+  });
+  lab.scripts.answer = () => report('Three are left.');
+  await lab.make(automation());
+  await lab.make(automation({ slug: 'desk', delivery: { space: 'work', notify: 'push' } }));
+  const pills = { text: 'Take the pills', when: { at: '30m' }, space: 'personal' };
+  lab.b.tx((x) =>
+    lab.b.port('reminders').make(x, pills, { bot: 'primary', by: 'owner', labels: NO_LABELS, given: [] }),
+  );
+  await lab.pass(DAY, HOUR);
+  assert.deepEqual([lab.states('desk'), lab.states('shop')], [['done'], ['due']], 'the other space goes on');
+  assert.deepEqual([lab.scripts.seen.length, lab.b.cards('reminder').length], [1, 0]);
+
+  isClosed = false;
+  spaceOpened();
+  await rest();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.states('shop'), lab.b.cards('reminder').length], [['done'], 1]);
+  assert.equal(lab.scripts.seen.length, 2);
 });
 
 test('occurrence.idle: while nothing is planned no timer waits, and with a plan there is one', async (t) => {

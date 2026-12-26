@@ -298,4 +298,61 @@ import XinuSync
     #expect(house.host.acts.map(\.setting.value) == [.string("on"), .string("off")])
     #expect(house.look("Porch light").line == "Turning off")
   }
+
+  /// The button of the page says "Turn on" until the lamp has said that it is on, and does that each time.
+  @Test func aButtonDoesWhatStandsOnIt() async throws {
+    let house = try await open()
+    for _ in 1...2 {
+      let part = try #require(house.model.part(house.id("Porch light")))
+      let flip = try #require(PartView(model: house.model, part: part).flip)
+      #expect(flip.words == "Turn on")
+      flip.act()
+    }
+    try await eventually("asked twice") { house.host.acts.count == 2 }
+    #expect(house.host.acts.map(\.setting.value) == [.string("on"), .string("on")])
+  }
+
+  /// The app was locked while the house could not be read. Nothing reads on, and nothing keeps it.
+  @Test func aHouseThatIsNotFollowedIsLetGo() async throws {
+    let host = StandInHouse(SampleHouse.design().view)
+    host.failures = 100
+    let clock = HeldClock()
+    weak var kept: RoomsModel?
+    do {
+      let model = RoomsModel(host: host, clock: clock)
+      kept = model
+      let following = Task { await model.follow() }
+      try await eventually("a pause") { clock.waits.contains(.seconds(1)) }
+      following.cancel()
+      await following.value
+    }
+    try await eventually("let go") { kept == nil }
+    #expect(host.reads == 1)
+    #expect(clock.waits.isEmpty)
+  }
+
+  /// And whoever waited for the house, or for a way to it, is told that nothing comes.
+  @Test func nobodyWaitsForAHouseThatIsNotFollowed() async throws {
+    let house = try await open()
+    house.host.failures = 100
+    house.host.say(.changed)
+    try await eventually("a pause") { house.clock.waits.contains(.seconds(1)) }
+    house.host.link = .hostSilent(.now)
+    try await eventually("a break") { house.model.isOld }
+    let said = Said()
+    Task.immediate { [model = house.model] in
+      await model.readAgain()
+      said.isTried = true
+    }
+    Task.immediate { [model = house.model] in said.hasWay = await model.hasWay() }
+    #expect(!said.isTried && said.hasWay == nil)
+    house.stop()
+    try await eventually("told") { said.isTried && said.hasWay == false }
+    #expect(house.look("Front door").line == "Was locked at 19:10")
+  }
+
+  private final class Said {
+    var isTried = false
+    var hasWay: Bool?
+  }
 }

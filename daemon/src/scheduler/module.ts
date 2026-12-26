@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
+import { onSpaceOpened } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { registerWritten } from '../engine/wrong-clock.ts';
@@ -123,6 +124,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           });
         },
       });
+      onSpaceOpened('scheduler', pulse);
       onOwnerBack((t, from) => ownerBack(p, t, from));
       registerWritten('occurrences', latestOccurrence);
       onClockRight((t) => {

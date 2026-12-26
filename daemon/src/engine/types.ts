@@ -240,7 +240,7 @@ export interface ActionStates {
 
 export interface ActionPurge {
   /** Works in every state and does not wait for the outside. `unresolved`: the action may have taken effect. */
-  blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean };
+  blank(t: Tx, actionId: string, tombstoneId: string, o?: { digest: true }): { unresolved: boolean };
 }
 
 export interface ReviewEnd {

@@ -158,6 +158,7 @@ public enum SignedKind: String, Sendable, CaseIterable {
   case release, rollback, device, mandate
   case houseRemove = "house_remove"
   case houseNoHeat = "house_no_heat"
+  case linkRelay = "link_relay"
 }
 
 /// Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`.

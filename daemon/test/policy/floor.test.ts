@@ -320,5 +320,5 @@ test('policy.log', async (t) => {
       ['mode.ask', 'ask'],
     ],
   );
-  assert.equal(p.port('policy').askedMost(0), null, 'nobody was asked');
+  assert.equal(p.port('policy').askedMost(0, p.phone.deviceId), null, 'nobody was asked');
 });

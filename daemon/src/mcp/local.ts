@@ -5,6 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { JOB_LIMITS, type SandboxRunner, type ServerChild } from '../tools/shell/runner.ts';
+import type { FolderHold } from '../tools/paths/folders.ts';
 import type { EgressProxy } from '../web/egress/proxy.ts';
 import { McpClient, NotSent, STOPPED } from './client.ts';
 import type { LocalServer } from './config.ts';
@@ -26,6 +27,8 @@ export interface LocalSpec extends Pick<
 > {
   space: string;
   definition: LocalServer;
+  /** The folders of the owner that it gets, from now on. It ends when it loses one. */
+  hold: () => FolderHold;
 }
 export interface LocalParts {
   clock: Clock;
@@ -135,11 +138,14 @@ export class LocalServers {
       r.usedAt = this.#p.clock.elapsed();
       if (r.uses === 0) {
         // One that ended meanwhile rests no more, and by now its name may be that of another program.
-        if (this.#up.get(server) === r)
-          r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
+        if (this.#up.get(server) === r) this.#rest(server, r);
         this.#makeRoom();
       }
     }
+  }
+  /** It ends after five minutes unless somebody works with it. */
+  #rest(server: string, r: Running): void {
+    r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
   }
   /** The program that has this key. One with another key ends first. */
   async #held(
@@ -213,7 +219,9 @@ export class LocalServers {
     let folder = join(this.#p.jobs, `${server}-${randomUUID()}`);
     let credential: string | null = null;
     let child: ServerChild | null = null;
+    let folders: FolderHold | null = null;
     const clear = async (): Promise<void> => {
+      folders?.release();
       if (credential !== null) this.#p.proxy().revoke(credential);
       credential = null;
       if (this.#p.sandbox()?.isAlive(folder) !== true)
@@ -222,6 +230,8 @@ export class LocalServers {
     };
     try {
       const s = await spec();
+      folders = s.hold();
+      folders.signal.addEventListener('abort', () => void this.stop(server, 'folder_closed'), { once: true });
       await untilAborted(this.#p.ready(), end.signal);
       const sandbox = this.#p.sandbox();
       if (sandbox === null || !(await sandbox.available()))
@@ -257,6 +267,8 @@ export class LocalServers {
         gone: exited.catch(() => undefined).then(clear),
       };
       this.#up.set(server, running);
+      // Whoever started it may have gone meanwhile, and then nobody else would end it.
+      this.#rest(server, running);
       this.#p.audit(server, 'start');
       void line.over.then((why) => {
         this.#gone(server, running);

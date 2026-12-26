@@ -1,13 +1,14 @@
 import { realpathSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
 import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { isFolderClosed } from '../../policy/host-view.ts';
+import { foldersAt, isFolderClosed } from '../../policy/host-view.ts';
 import { checkSigned } from '../../policy/keys.ts';
-import type { Tx } from '../../store/index.ts';
+import { type Tx, openOf } from '../../store/index.ts';
 import { isIn } from './guard.ts';
 import { folded, isSensitive } from './sensitive.ts';
 
@@ -31,18 +32,41 @@ export interface Layer {
   folder: Folder | null;
 }
 
+/** Folders of the owner that a program has been given, for as long as it runs. */
+export interface FolderHold {
+  /** Ends as soon as one of them is closed to it, or a part of one. */
+  signal: AbortSignal;
+  release(): void;
+}
+interface Held {
+  space: string;
+  ids: readonly string[];
+  /** What was closed to it when it began. */
+  closed: ReadonlySet<string>;
+  end: AbortController;
+}
+
 /**
  * The folders of the owner, the outer ones first: the last one that holds a path decides about it. Closed are those of
- * another space, and those for which no signature counts. The path guard and the sandbox both follow this order, so a
- * command can never read what a file tool refuses.
+ * another space, and those for which no signature counts. So is one in an open folder that was taken back (`taken`),
+ * until it is signed again: else the folder around it would give what the owner took away. The path guard and the
+ * sandbox both follow this order, so a command can never read what a file tool refuses.
  */
-export function layered(rows: readonly { folder: Folder; counts: boolean }[], space: string): Layer[] {
+export function layered(
+  rows: readonly { folder: Folder; counts: boolean }[],
+  space: string,
+  taken: readonly Pick<Layer, 'path' | 'label'>[] = [],
+): Layer[] {
   const layers = rows.map(({ folder, counts }) => ({
     ...{ path: folder.path, label: folder.label },
     folder: counts && folder.space === space ? folder : null,
   }));
   const open = new Set(layers.flatMap((l) => (l.folder === null ? [] : [l.path])));
-  return layers
+  const known = new Set(layers.map((l) => l.path));
+  const closed = taken.flatMap(({ path, label }) =>
+    !known.has(path) && [...open].some((around) => isIn(path, around)) ? [{ path, label, folder: null }] : [],
+  );
+  return [...layers, ...closed]
     .filter((l) => l.folder !== null || !open.has(l.path))
     .sort((a, b) => a.path.length - b.path.length);
 }
@@ -59,8 +83,14 @@ export interface Folders {
   confirm(t: Tx, item: Json): void;
   /** Whether it is still open and only its path leads nowhere now, as when a disk was taken away. */
   isAway(folderId: string): boolean;
-  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. */
+  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. Whoever holds it loses it. */
   revoke(t: Tx, folderId: string): void;
+  /** The same for a tap of the owner, which may come twice. False when it was closed already. */
+  takeBack(t: Tx, folderId: string): boolean;
+  /** Before a program gets these. Throws `not_found` when one of them is not open to the space. */
+  hold(space: string, folderIds: readonly string[]): FolderHold;
+  /** A folder may be closed now that was open, by whatever way: each program that has it hears of it. */
+  changed(): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
   tellMoved(t: Tx): void;
 }
@@ -74,6 +104,7 @@ export class StoredFolders implements Folders {
   readonly #clock: Clock;
   readonly #dataRoot: string;
   readonly #tell: () => void;
+  readonly #held = new Set<Held>();
 
   /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
   constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string; tell: () => void }) {
@@ -90,10 +121,11 @@ export class StoredFolders implements Folders {
   }
 
   layers(space: string): Layer[] {
-    const rows = this.#read(folderRows);
+    const { rows, taken } = this.#read((r) => ({ rows: folderRows(r), taken: takenBack(r) }));
     return layered(
       rows.map(({ folder, counts }) => ({ folder, counts: counts && leadsTo(folder.path) === folder.path })),
       space,
+      taken,
     );
   }
 
@@ -113,6 +145,8 @@ export class StoredFolders implements Folders {
       throw new XinuError('policy_blocked', 'this folder is never opened to a bot');
     const { deviceId, space: signed } = parseSignedBody(authority.body, ['folder']);
     if (signed !== space) return wrong('another space was signed');
+    // One folder has one rule in a space, so the newer signature takes the place of the one before.
+    for (const { id } of foldersAt(t, path, space)) this.revoke(t, id);
     t.prepare(
       `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
        VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?)`,
@@ -134,6 +168,33 @@ export class StoredFolders implements Folders {
       .run([this.#clock.now(), folderId]);
     if (done.changes === 0) throw new XinuError('not_found', 'no such folder');
     this.#tell();
+    openOf(t).afterCommit.push(() => this.changed());
+  }
+
+  takeBack(t: Tx, folderId: string): boolean {
+    const row = t.prepare('SELECT revoked_at FROM folders WHERE id = ?').get([folderId]);
+    if (row === undefined) throw new XinuError('not_found', 'no such folder');
+    if (row['revoked_at'] !== null) return false;
+    this.revoke(t, folderId);
+    return true;
+  }
+
+  hold(space: string, folderIds: readonly string[]): FolderHold {
+    const end = new AbortController();
+    if (folderIds.length === 0) return { signal: end.signal, release: () => undefined };
+    const layers = this.layers(space);
+    const held: Held = { ...{ space, ids: folderIds, end }, closed: closedOf(layers) };
+    if (!hasAll(layers, held)) throw new XinuError('not_found', 'a folder is not open any more');
+    this.#held.add(held);
+    return { signal: end.signal, release: () => void this.#held.delete(held) };
+  }
+
+  changed(): void {
+    for (const held of [...this.#held]) {
+      if (hasAll(this.layers(held.space), held)) continue;
+      this.#held.delete(held);
+      held.end.abort();
+    }
   }
 
   /** Those that a device opened which was never the owner's. */
@@ -169,6 +230,15 @@ interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
   authority: { body: string; keyId: string; signature: string };
 }
 
+const closedOf = (layers: readonly Layer[]): Set<string> =>
+  new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : [])));
+/** Each of its folders is open, and nothing in one of them was closed since. */
+function hasAll(layers: readonly Layer[], { ids, closed }: Pick<Held, 'ids' | 'closed'>): boolean {
+  const open = layers.flatMap(({ folder }) => (folder !== null && ids.includes(folder.id) ? [folder] : []));
+  const isNew = (path: string): boolean => !closed.has(path) && open.some((f) => isIn(path, f.path));
+  return new Set(ids).size === open.length && ![...closedOf(layers)].some(isNew);
+}
+
 /** Where the folder is now; null when there is none. */
 function leadsTo(path: string): string | null {
   try {
@@ -177,6 +247,21 @@ function leadsTo(path: string): string | null {
     return null;
   }
 }
+
+/**
+ * Every place that was open once and was taken back, also one that only Xinu Host still knows of, as after an old copy of
+ * the database was put back. `layered` leaves out what was signed again.
+ */
+const takenBack = (r: Reader): Pick<Layer, 'path' | 'label'>[] =>
+  r
+    .prepare(
+      `SELECT path, max(label) AS label FROM (
+         SELECT path, label FROM folders WHERE opened_by = 'daemon' AND revoked_at IS NOT NULL
+         UNION ALL SELECT value ->> '$.path', NULL FROM host_closed WHERE kind = 'folder' AND value IS NOT NULL)
+       GROUP BY path ORDER BY path`,
+    )
+    .all()
+    .map(({ path, label }) => ({ path: String(path), label: String(label ?? basename(String(path))) }));
 
 /** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
 function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {

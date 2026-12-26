@@ -422,6 +422,15 @@ public struct HealthChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// The choice, a relay or its state changed; the bytes alone do not make one.
+public struct LinkChanged: Codable, Sendable, Equatable {
+  public var link: LinkView
+
+  public init(link: LinkView) {
+    self.link = link
+  }
+}
+
 public struct DeviceChanged: Codable, Sendable, Equatable {
   public var device: DeviceRecord
   public var change: Change
@@ -757,6 +766,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case leaseChanged(LeaseChanged)
     case healthChanged(HealthChanged)
     case deviceChanged(DeviceChanged)
+    case linkChanged(LinkChanged)
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
@@ -804,6 +814,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .leaseChanged: "lease.changed"
       case .healthChanged: "health.changed"
       case .deviceChanged: "device.changed"
+      case .linkChanged: "link.changed"
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
@@ -872,6 +883,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "lease.changed": self.payload = .leaseChanged(try values.decode(LeaseChanged.self, forKey: .payload))
     case "health.changed": self.payload = .healthChanged(try values.decode(HealthChanged.self, forKey: .payload))
     case "device.changed": self.payload = .deviceChanged(try values.decode(DeviceChanged.self, forKey: .payload))
+    case "link.changed": self.payload = .linkChanged(try values.decode(LinkChanged.self, forKey: .payload))
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
@@ -927,6 +939,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .leaseChanged(let value): try values.encode(value, forKey: .payload)
     case .healthChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceChanged(let value): try values.encode(value, forKey: .payload)
+    case .linkChanged(let value): try values.encode(value, forKey: .payload)
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)

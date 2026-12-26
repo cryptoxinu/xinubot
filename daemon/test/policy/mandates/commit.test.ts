@@ -108,6 +108,34 @@ test('mandate.commit: every kind of selection ends in one sheet', async (t) => {
     assert.equal(lab.view(id).balance.modelDayMicro, 9_000_000);
   });
 
+  await t.test(
+    'one that is taken off and put back says exactly that, and its count of the day goes on',
+    async () => {
+      const id = await lab.made({ add: [lab.thread('th-25', { perDay: 3, coversTainted: true })] });
+      const old = lab.view(id).terms[0]?.grant.grantId ?? '';
+      await lab.shrink(id, { terms: [{ grantId: old, perDay: 2 }] });
+      const w = await lab.bound(id);
+      assert.equal((await p.act(w.ctx, lab.replyIn('th-25'))).action?.state, 'confirmed');
+      const offer = await lab.stage({ mandateId: id, remove: [old], add: [lab.thread('th-25')] });
+      const [term, ...rest] = offer.terms;
+      assert.deepEqual([rest.length, term?.grant.coversTainted, term?.usedToday], [0, false, 1]);
+      // It is one that changes, not one that goes and another that comes.
+      assert.deepEqual(
+        offer.changes.map((c) => [c.field, c.from !== null, c.to !== null]),
+        [['term', true, true]],
+      );
+      await lab.confirm(lab.sign(offer));
+      const now = lab.view(id).terms;
+      assert.deepEqual(
+        now.map((x) => [x.grant.coversTainted, x.usedToday, x.leftToday]),
+        [[false, 1, 1]],
+      );
+      assert.equal((await p.act(w.ctx, lab.replyIn('th-25', 'Two'))).action?.state, 'confirmed');
+      assert.equal(await lab.answer(w, lab.replyIn('th-25', 'Three')), 'ask');
+      await w.end();
+    },
+  );
+
   await t.test('several under one gesture: all of them or none', async () => {
     const [one, two] = [
       await lab.stage({ purpose: 'The first of two.', add: [lab.thread('th-30')] }),

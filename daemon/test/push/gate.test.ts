@@ -21,10 +21,10 @@ test('attention: what waits for the owner is urgent, news is not, and the rest i
     ['urgent', 'urgent', 'urgent', 'urgent', 'urgent', 'urgent', 'notify', 'notify', 'card'],
   );
   assert.deepEqual(
-    ['audit_broken', 'budget_reached', 'held_summary', 'away_report', 'date_near'].map((c) =>
+    ['audit_broken', 'budget_reached', 'held_summary', 'away_report', 'date_near', 'connect_offer'].map((c) =>
       of('notice', c),
     ),
-    ['urgent', 'notify', 'notify', 'notify', 'card'],
+    ['urgent', 'notify', 'notify', 'notify', 'card', 'card'],
   );
 });
 

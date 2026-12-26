@@ -253,8 +253,14 @@ export interface Policy extends PolicyEngine {
   offer(t: Tx, actionId: string): ApprovalOffer;
   /** What a helper-gated effect passes on; null for an action that the policy itself allowed. */
   authority(actionId: string): SignedAuthority | null;
-  /** The rule that asked most often since then, and in plain words what it asked about most, of which bot, for `GET /usage` (R-123). */
-  askedMost(since: number): { ruleId: string; count: number; bot: string; words: string } | null;
+  /**
+   * The rule that asked most often since then, and in plain words what it asked about most, of which bot, for
+   * `GET /usage` (R-123). What was asked in a thread that is private to another device is not counted (R-127).
+   */
+  askedMost(
+    since: number,
+    deviceId: string,
+  ): { ruleId: string; count: number; bot: string; words: string } | null;
 }
 
 export interface AuditLog extends AuditSink {

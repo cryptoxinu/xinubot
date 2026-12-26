@@ -40,6 +40,7 @@
       let present = try? demo.identities.identity()?.keys
       let facts: [(String, Int)] = [
         ("messages", owner.count), ("different", Set(owner.compactMap(\.clientOpId)).count),
+        ("numbered", Self.numbered(owner)), ("waiting", await waiting()),
         ("decisions", resolved),
         ("tries", seen.count { $0.path.hasSuffix("/decision") }),
         ("grants", decisions.count { $0.grant != nil }),
@@ -57,6 +58,25 @@
         ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
       ]
       return facts.map { "\($0)=\($1)" }.joined(separator: " ")
+    }
+
+    /// How many of "message 1", "message 2" and so on have come, wherever they stand. With fewer messages than these, two
+    /// went out as one; with fewer of these too, words were lost.
+    private static func numbered(_ messages: [MessageRecord]) -> Int {
+      let said = messages.flatMap(\.blocks).compactMap { block -> String? in
+        if case .text(let text) = block { text.text } else { nil }
+      }
+      return Set(said.flatMap { $0.matches(of: /message (\d+)/).map { $0.output.1 } }).count
+    }
+
+    /// What this device has not handed over yet.
+    private func waiting() async -> Int {
+      guard case .open(let workspace) = demo.client.phase else { return 0 }
+      var count = 0
+      for thread in await demo.daemon.threads {
+        count += (try? await workspace.store.thread(thread.id, limit: 1))?.outbox.count ?? 0
+      }
+      return count
     }
 
     private func compare() async -> (missing: Int, doubled: Int) {

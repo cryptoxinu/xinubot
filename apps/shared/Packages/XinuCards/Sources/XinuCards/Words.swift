@@ -17,6 +17,7 @@ public enum Words {
     case .progress: "Progress"
     case .table: "Table"
     case .trip: "Trip"
+    case .view: "Made for you"
     case .digest: "Digest"
     case .challenge: "Check on a website"
     case .signIn: "Sign-in"
@@ -179,6 +180,8 @@ public enum Words {
     // It was asked, and whether it did it nobody knows.
     case .houseNoAnswer: "It did not answer."
     case .houseTooLate: "Not sent: it was too late."
+    case .unreachable:
+      "Your Mac could not reach the new device. Bring both onto the same network and show a new code there."
     default: "Your Mac did not take this. Nothing was done."
     }
   }
