@@ -241,6 +241,7 @@ test('S1: a follow-up with the approved figure and a first note go out, each aft
   );
   const note = x.drafts()[1] ?? assert.fail();
   assert.ok(flagged(note, 'first_contact'), note.flags.join());
+  assert.ok(flagged(note, 'from_outside'), 'the address is from the mail, and the card says so');
   assert.match(note.text, /^Hi Kim,/);
   assert.equal((note.lint as { passed?: boolean }).passed, true, JSON.stringify(note.lint));
   await d.waited(UNDONE_BY);
