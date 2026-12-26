@@ -192,7 +192,7 @@ test('R-542: what works by itself is off before a house is asked that does not a
   d.store.tx((tx) => putAgain(tx, { bots: ['travel'] }, 1));
   updates.takeAgain();
   await until('it was tried', () => d.lines.some((l) => l.includes('update.again')));
-  await assert.rejects(resume(), (e: { details?: JsonObject }) => e.details?.['reason'] === 'update_settles');
+  await assert.rejects(resume(), /"reason":"update_settles"/);
   await d.waited(60_000);
   await until('it is tried again within the minute', () => again() === '');
 
