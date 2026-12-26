@@ -33,7 +33,7 @@ export function placesOf(p: Proposed, sources: readonly TaskSource[]): Place[] {
   const { subject, target } = p;
   const pages = [
     ...(subject?.kind === 'site' ? [subject.origin] : []),
-    ...[p.address?.url, p.typed?.origin, p.audience?.site, target['origin'], target['url']],
+    ...[p.address?.url, p.typed?.origin, p.audience?.site, target['origin'], target['url'], target['site']],
   ].flatMap(hostOf);
   const accounts = [p.account, target['account'], target['server'], p.tool].filter(
     (x) => typeof x === 'string',

@@ -106,6 +106,27 @@ test('acts: a control of a page is read by its name, and by what code found out 
   );
 });
 
+test('acts: what only looks something up on a page is none of them, whatever it is called (R-540)', () => {
+  const as = (is: string, o: Partial<Proposed> = {}): string =>
+    shown(
+      doingOf(
+        onPage('Select', {
+          target: { origin: 'https://kestrel.example', control: 'Select', class: is },
+          ...o,
+        }),
+      ),
+    );
+  assert.deepEqual([as('lookup'), as('read'), as('write')], ['- | -', '- | -', '- | any']);
+  // What is filled in goes nowhere before something is pressed.
+  assert.equal(as('write', { typed: { origin: 'https://kestrel.example', text: 'Lisbon' } }), '- | -');
+  assert.equal(as('sign', { risks: ['sign'] }), 'submit | book buy send delete');
+  assert.equal(as('lookup', { risks: ['unclassified_control'] }), '- | any');
+  assert.equal(
+    shown(doingOf(call({ tool: 'sign_in', operation: 'sign_in', effect: 'external_effect' }))),
+    '- | -',
+  );
+});
+
 test('acts: a message is a message, wherever it goes, and money is money', () => {
   const target = { channel: 'mail', account: 'acc_1', to: ['a@example.org'], cc: [], bcc: [] };
   const draft = { tool: 'draft_message', operation: 'send', effect: 'external_effect' } as const;

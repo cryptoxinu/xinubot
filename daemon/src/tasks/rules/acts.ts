@@ -36,6 +36,7 @@ const doing = (is: readonly Act[], maybe: readonly Act[] = []): Doing => ({
 const OURS: Readonly<Record<string, Readonly<Record<string, readonly Act[]>>>> = {
   files_write: { trash: ['delete'] },
   ...{ sheet: {}, doc: {}, shell: {}, house: {}, bot_admin: {}, schedule: {}, skill: {}, skill_admin: {} },
+  sign_in: {},
 };
 /** What changes only things in here, and takes away something that the owner sees. */
 const TAKES_AWAY: ReadonlySet<string> = new Set(['tracker.remove']);
@@ -164,6 +165,14 @@ function ofServer(p: Proposed): Doing {
   );
 }
 
+const BROWSER = 'browser';
+/**
+ * On a page code reads from the form and its fields what an act is (R-540). One that only looks something up is none of
+ * these acts, whatever its control is called, and what is filled into a field goes nowhere before something is pressed.
+ */
+const isHarmlessThere = ({ target, typed, risks }: Proposed): boolean =>
+  risks.length === 0 && (target['class'] === 'lookup' || target['class'] === 'read' || typed !== undefined);
+
 /** What a call does, by its facts. Where a page or a tool leaves it open whether it books or buys, it is both. */
 export function doingOf(p: Proposed): Doing {
   const { target, risks } = p;
@@ -176,6 +185,7 @@ export function doingOf(p: Proposed): Doing {
       ? ['send' as const]
       : []),
     ...(isMoney ? (['book', 'buy'] as const) : []),
+    ...(risks.includes('sign') ? ['submit' as const] : []),
     ...(risks.includes('permanent_delete') || risks.includes('bulk_trash') ? ['delete' as const] : []),
   ];
   const { tool, operation, effect } = p;
@@ -183,6 +193,7 @@ export function doingOf(p: Proposed): Doing {
     return doing([...stated, ...(TAKES_AWAY.has(`${tool}.${operation}`) ? ['delete' as const] : [])]);
   const ours = Object.hasOwn(OURS, tool) ? OURS[tool] : undefined;
   if (ours !== undefined) return doing([...stated, ...(ours[operation] ?? [])]);
+  if (tool === BROWSER && isHarmlessThere(p)) return doing(stated);
   const control = target['control'];
   const named =
     mcpServer(tool) !== null ? ofServer(p) : doingIn(typeof control === 'string' ? control : operation);

@@ -3,7 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
-import { type Reader, findRun } from '../engine/rows.ts';
+import { type Reader, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
@@ -144,6 +144,21 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
   }
   return inQuestion(r, run.id) ? 'device_cap' : null;
 }
+
+/**
+ * Whether the owner's own words began it, and not a time, a mail, the program or a tap on a view, whose words are those
+ * of a program (R-414). Every run that a device asks for has the owner as its source, so the message itself is looked at.
+ */
+export function isBegunByOwner(r: Reader, root: Run): boolean {
+  if (root.source !== 'owner' || root.automation !== undefined) return false;
+  const first = r
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id LIMIT 1")
+    .get([root.id]);
+  return first?.['source'] === 'owner';
+}
+/** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
+export const isFromOwner = (r: Reader, run: Run): boolean =>
+  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
 
 /**
  * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the

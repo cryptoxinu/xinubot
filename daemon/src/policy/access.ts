@@ -45,6 +45,23 @@ export const isHeldToAsk = (r: Reader, run: Pick<Run, 'bot' | 'parentId'>): bool
 export const worksByMode = (r: Reader, run: Pick<Run, 'bot' | 'parentId'>): boolean =>
   modeOf(r, run.bot) === 'run_everything' && !isHeldToAsk(r, run);
 
+/**
+ * Whether the owner's signed choice covers this operation of ours for this run, and for each one above it. For what is no
+ * effect outside and still waits for one tap of the owner, as asking a public service for the first time does (R-590).
+ */
+export const isCoveredByAccess = (
+  r: Reader,
+  run: Pick<Run, 'bot' | 'parentId'>,
+  tool: string,
+  operation: string,
+): boolean =>
+  choicesAbove(r, run).every(
+    (said) =>
+      said !== null &&
+      said !== ASK_FIRST &&
+      accessManifest()?.covers(said.manifest, tool, operation, 'own') === true,
+  );
+
 /** The bots with a choice of their own that is wide. One tap on "Ask first" for every bot takes these back too. */
 export const botsWithOwn = (r: Reader): string[] =>
   itemsInForce(r, 'thing_setting').flatMap((i) => {

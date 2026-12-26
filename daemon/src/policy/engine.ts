@@ -13,6 +13,7 @@ import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
+import { ERRAND_REFUSAL } from './errand.ts';
 import { effectWords } from './item-words.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
@@ -138,7 +139,8 @@ export class StoredPolicy implements Policy {
 
   refusalText(d: Decision): string | null {
     const work = d.rules.find((r) => r.ruleId.startsWith(WORK))?.ruleId;
-    if (work === undefined || d.answer !== 'block') return addressText(d);
+    if (work === undefined || d.answer !== 'block')
+      return d.rules.some((r) => r.ruleId === 'errand.refused') ? ERRAND_REFUSAL : addressText(d);
     const said = this.#o.store().readTx((r) => workRules()?.wordsOf(r, work)) ?? null;
     return workRefusal(said?.rule);
   }

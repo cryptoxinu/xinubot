@@ -1,8 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { workRefusal } from '../../policy/asks.ts';
-import { workRules } from '../../policy/registries.ts';
+import { isRuled, onwardOf } from '../../policy/onward.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
 import type { Store } from '../../store/index.ts';
@@ -65,27 +64,13 @@ export function fetchTool(p: FetchParts): Tool {
 
   /** A site may send on to a place that a rule of the owner speaks of (R-606). Undefined where none of them holds. */
   const mayGoFor = (ctx: ToolContext): FetchOrder['mayGo'] => {
-    const rules = workRules();
     const { runId, stepId, clock } = ctx;
-    if (rules === null || !p.store().readTx((r) => rules.holds(r, runId, clock.now()))) return undefined;
+    if (!p.store().readTx((r) => isRuled(r, runId, clock.now()))) return undefined;
+    const by = { runId, stepId, tool: FETCH_TOOL, operation: 'fetch' };
     return (next) => {
-      const action: ProposedAction = {
-        ...{ runId, stepId, tool: FETCH_TOOL, operation: 'fetch', effect: 'read', risks: [], account: null },
-        ...{ subject: { kind: 'site', origin: next.origin }, target: { url: next.href }, machine: 'host' },
-        payload: new TextEncoder().encode(`Open ${next.href}`),
-      };
-      p.store().readTx((r) => {
-        const says = rules.of(r, action, clock.now());
-        if (says === null) return;
-        const rule = says.ruleIds.map((id) => rules.wordsOf(r, id)?.rule).find((x) => x !== undefined);
-        const where = `the site sends on to ${next.origin}`;
-        if (says.answer === 'block')
-          throw new XinuError('policy_blocked', `${where}, and ${workRefusal(rule)}`);
-        throw new XinuError(
-          'needs_approval',
-          `${where}, for which the owner has to be asked: open ${next.href} in a call of its own`,
-        );
-      });
+      const held = p.store().readTx((r) => onwardOf(r, by, next, clock.now()));
+      if (held !== null)
+        throw new XinuError(held.code, `the site sends on to ${next.origin}, and ${held.why}`);
     };
   };
 
@@ -208,6 +193,9 @@ async function shown(
     const { finalUrl, title, via, note, text, publishedAt, author } = x.page;
     const { piece, nextOffset } = pieceOf(text, o.offset, shares[n] ?? 0);
     if (piece !== '') texts.push(bounded(refs[n] ?? '', piece));
+    // The page may end there because no more of it is kept, so its own note stays.
+    const ended = piece === '' && o.offset > 0 ? ['the page ends before this offset'] : [];
+    const notes = [...(note === undefined ? [] : [note]), ...ended];
     return {
       ...{ status: 'ok', ref: refs[n] ?? '', url: finalUrl, title },
       ...(publishedAt === undefined ? {} : { publishedAt }),
@@ -217,8 +205,7 @@ async function shown(
       ...(nextOffset === undefined ? {} : { nextOffset }),
       ...(x.cached ? { cached: true } : {}),
       ...(via === 'local' ? {} : { via }),
-      ...(note === undefined ? {} : { note }),
-      ...(piece === '' && o.offset > 0 ? { note: 'the page ends before this offset' } : {}),
+      ...(notes.length === 0 ? {} : { note: notes.join('; ') }),
     } satisfies Record<string, Json>;
   });
   return webResult({ pages }, texts);
