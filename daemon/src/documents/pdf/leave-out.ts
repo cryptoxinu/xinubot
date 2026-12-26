@@ -45,8 +45,25 @@ export function leavable(l: Library, pdf: PDFDocument, signatures: Signatures): 
   return all;
 }
 
+/**
+ * Fields that hold no value of their own and have a default one. While the older form (XFA) is there, programs read its
+ * value for them. Without it some of them read the default as if somebody had filled it in.
+ */
+export function valueless(l: Library, pdf: PDFDocument): { dict: PDFDict; empty: PDFObject }[] {
+  const form = pdf.catalog.getAcroForm();
+  if (form?.dict.has(l.PDFName.of('XFA')) !== true) return [];
+  return form.getAllFields().flatMap(([f]) => {
+    if (!(f instanceof l.PDFAcroTerminal) || f instanceof l.PDFAcroSignature) return [];
+    const holds = (key: string): boolean => f.getInheritableAttribute(l.PDFName.of(key)) !== undefined;
+    if (holds('V') || !holds('DV')) return [];
+    const empty = f instanceof l.PDFAcroButton ? l.PDFName.of('Off') : l.PDFString.of('');
+    return [{ dict: f.dict, empty }];
+  });
+}
+
 /** Takes them out, with everything that only they have led to, so that nothing of a broken signature is left. */
 export function leaveOut(l: Library, pdf: PDFDocument, signatures: Signatures): void {
+  for (const { dict, empty } of valueless(l, pdf)) dict.set(l.PDFName.of('V'), empty);
   for (const [d, keys] of leavable(l, pdf, signatures)) for (const key of keys) d.delete(l.PDFName.of(key));
   const form = pdf.catalog.getAcroForm();
   // Fields for a signature that are still empty are stated in the form.

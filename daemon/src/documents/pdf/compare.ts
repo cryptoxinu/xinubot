@@ -3,7 +3,7 @@ import { DocFault, failed } from '../limits.ts';
 import { waysOut } from './by-itself.ts';
 import { type FieldValues, stoodIn } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
-import { leavable } from './leave-out.ts';
+import { leavable, valueless } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { outwardIn } from './pages.ts';
 import { ownersPart, picturesIn } from './read.ts';
@@ -55,6 +55,8 @@ export async function checkFilled(
   )
     throw failed('the old file does not stand in it as it was');
   const free = new Map<PDFDict, readonly string[]>(isAdded ? [] : leavable(l, a, was));
+  // They say now that they are empty. That each reads as it did, the values of all fields are compared for.
+  if (!isAdded) for (const { dict } of valueless(l, a)) free.set(dict, [...(free.get(dict) ?? []), 'V']);
   if (!isKept) {
     for (const { dict, key } of waysOut(l, a).spare) free.set(dict, [...(free.get(dict) ?? []), key]);
     if (waysOut(l, b).spare.length > 0) throw failed('something in it would start by itself');

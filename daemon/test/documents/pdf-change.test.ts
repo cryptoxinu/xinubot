@@ -113,6 +113,32 @@ describe('pdf.fill', () => {
     await refuses(filledIn(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
     await refuses(filledIn(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
   });
+  it('a field that is empty stays so when the older form goes, whatever its default says', async () => {
+    const withOlder = (told: string): Promise<Buffer> =>
+      madeForm((pdf) => {
+        const [form, { context }] = [pdf.getForm(), pdf];
+        for (const [name, value] of [
+          ['remarks', PDFString.of('See the notes')],
+          ['town', PDFString.of(' ')],
+          ['member', PDFName.of('Yes')],
+        ] as const) {
+          const { dict } = form.getField(name).acroField;
+          dict.delete(PDFName.of('V'));
+          dict.set(PDFName.of('DV'), value);
+        }
+        const data = `<xfa:datasets xmlns:xfa="x"><xfa:data><remarks>${told}</remarks><town/></xfa:data></xfa:datasets>`;
+        const older = [PDFString.of('datasets'), context.register(context.flateStream(data))];
+        form.acroForm.dict.set(PDFName.of('XFA'), context.obj(older));
+      });
+    const next = await filled(await withOlder(''), { name: 'Ana Moreau' });
+    const { name, remarks, town, member } = Object.fromEntries(await valuesIn(next));
+    assert.deepEqual(
+      { name, remarks, town, member },
+      { name: 'Ana Moreau', remarks: '', town: '', member: 'no' },
+    );
+    // What only the older form holds is not lost without a word.
+    await refuses(filled(await withOlder('by the lake'), { name: 'Ana Moreau' }), /"remarks" has changed/, 'tool_failed');
+  });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();
     pdf.addPage();
