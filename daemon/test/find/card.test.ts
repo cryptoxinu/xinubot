@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { textTokens } from '../../src/prompt/estimate.ts';
 import day from '../scripts/day-chat.json' with { type: 'json' };
-import { findStart } from '../support/find-start.ts';
+import { findStart, textAt } from '../support/find-start.ts';
 
 const names = (files: readonly { name: string }[]): string[] => files.map((f) => f.name);
 const STRANGER = 'dev_01JZ0000000000000000000009';
@@ -43,7 +42,7 @@ test('find.card.three: three are shown, "more" shows the rest on the same card, 
     ...[{ action: 'more', candidate: '1-1' }, { action: 'open' }, { action: 'pick' }, 'more'],
     { action: 'pick', candidate: '1-1', ref: 'l1' },
   ])
-    assert.throws(() => f.answers(card.id, answer as JsonObject), { code: 'invalid_argument' });
+    assert.throws(() => f.answers(card.id, answer), { code: 'invalid_argument' });
   assert.equal(f.answers(card.id, { action: 'more' }), 'stays');
   const [now] = f.cards(chat);
   assert.deepEqual([now?.body.candidates.length, now?.body.more, now?.state], [5, 0, 'open']);
@@ -122,10 +121,10 @@ test('find.pick.bound: a tap means one file of this card, for this run, once, fo
 
   const chosen = await f.resumes(chat, 'answer');
   assert.equal(chosen.value['status'], 'chosen');
-  const pickId = String(chosen.value['pickId']);
+  const pickId = textAt(chosen, 'pickId');
   await assert.rejects(f.use(other, 'hand_over', { pickId }), { code: 'not_found' });
   const handed = await f.use(chat, 'hand_over', { pickId });
-  assert.match(String(handed.value['path']), /^in\/Lease garage-[0-9a-f]{6}\.pdf$/);
+  assert.match(textAt(handed, 'path'), /^in\/Lease garage-[0-9a-f]{6}\.pdf$/);
   assert.deepEqual([handed.origin, handed.labels?.untrusted], ['untrusted', true]);
   assert.deepEqual(handed.labels?.privateSources, [f.place.labels.privateSources[0]]);
   assert.deepEqual(names(f.given(chat)), ['Lease garage.pdf']);
@@ -150,9 +149,9 @@ test('find.pick.changed: a file that changed, went or waited too long is not tak
     const [card] = f.cards(chat);
     const flat = card?.body.candidates.find((c) => c.name === 'Lease flat.pdf')?.id ?? '';
     f.answers(card?.id ?? '', { action: 'pick', candidate: flat });
-    const { value } = await f.resumes(chat, 'answer');
+    const chosen = await f.resumes(chat, 'answer');
     await happens();
-    const got = await f.use(chat, 'hand_over', { pickId: String(value['pickId']) });
+    const got = await f.use(chat, 'hand_over', { pickId: textAt(chosen, 'pickId') });
     assert.equal(got.value['handedOver'], false, name);
     assert.equal(got.wait?.needs, 'question', name);
     assert.deepEqual(f.given(chat), [], name);
@@ -163,7 +162,7 @@ test('find.pick.changed: a file that changed, went or waited too long is not tak
     if (name !== 'changed') continue;
     f.answers(again?.id ?? '', { action: 'pick', candidate: flat });
     const next = await f.resumes(chat, 'answer');
-    const taken = await f.use(chat, 'hand_over', { pickId: String(next.value['pickId']) });
+    const taken = await f.use(chat, 'hand_over', { pickId: textAt(next, 'pickId') });
     assert.equal(taken.value['handedOver'], true);
   }
 });
@@ -180,9 +179,9 @@ test('find.pick.device: a tap of a device that was removed, or was never the own
     const [card] = f.cards(chat);
     const id = card?.body.candidates[0]?.id ?? '';
     f.answers(card?.id ?? '', { action: 'pick', candidate: id }, device);
-    const { value } = await f.resumes(chat, 'answer');
+    const chosen = await f.resumes(chat, 'answer');
     happens();
-    const got = await f.use(chat, 'hand_over', { pickId: String(value['pickId']) });
+    const got = await f.use(chat, 'hand_over', { pickId: textAt(chosen, 'pickId') });
     assert.equal(got.value['handedOver'], false);
     assert.deepEqual(f.given(chat), []);
   }
@@ -198,9 +197,9 @@ test('find.pick.size: one above 50 MB stays where it is, and the run is told whe
   const chat = await f.chat();
   await f.finds(chat, ['lease'], { for: { kind: 'work' } });
   f.answers(f.cards(chat)[0]?.id ?? '', { action: 'pick', candidate: '1-1' });
-  const { value } = await f.resumes(chat, 'answer');
-  const got = await f.use(chat, 'hand_over', { pickId: String(value['pickId']) });
-  assert.match(String(got.value['why']), /too large to be brought here/);
+  const chosen = await f.resumes(chat, 'answer');
+  const got = await f.use(chat, 'hand_over', { pickId: textAt(chosen, 'pickId') });
+  assert.match(textAt(got, 'why'), /too large to be brought here/);
   assert.equal(got.wait, undefined);
   assert.equal(f.place.calls.includes('fetch a'), false);
 });

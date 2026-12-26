@@ -273,7 +273,8 @@ function labelsOf(f: FindAnswer, space: string): Labels {
     .flatMap((g) => [g, ...g.others.slice(0, MOST_VERSIONS)])
     .map(({ hit }) => hit.labels ?? hit.source.labels);
   const all = [...f.labels, ...files].reduce(unionLabels, { ...NONE, private: true, spaces: [space] });
-  return f.groups.length === 0 ? all : { ...all, untrusted: true };
+  // Without a file the answer holds the names of places and their states, and those are ours.
+  return { ...all, untrusted: f.groups.length > 0 };
 }
 
 function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal: Goal): JsonObject {

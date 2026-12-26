@@ -7,6 +7,7 @@ import type { Clock } from '../ports.ts';
 import { knownFile } from '../store/file-records.ts';
 import type { Store } from '../store/index.ts';
 import { SEEN, threadsOf } from '../tools/session-search/index.ts';
+import { without } from '../voices/without.ts';
 import { kindOf } from './kinds.ts';
 import { better, rankOf } from './rank.ts';
 import type { Asked, Asker, FileSource, SourceAnswer, SourceHit } from './types.ts';
@@ -125,7 +126,8 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
         .sort(better);
       // The same bytes under the same name in several chats are one line; under another name they are another one.
       const seen = new Set<string>();
-      const hits = fitting.flatMap(({ hit: { source: _, ...h }, why }): SourceHit[] => {
+      const hits = fitting.flatMap(({ hit, why }): SourceHit[] => {
+        const h = without(hit, 'source');
         const key = `${h.digest ?? ''} ${h.name}`;
         if (seen.has(key) || seen.size > limit) return [];
         const labels = knownIn(r, h.digest ?? '') ?? h.labels;

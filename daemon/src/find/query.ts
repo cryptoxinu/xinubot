@@ -2,7 +2,7 @@ import { plain } from '../connections/identity.ts';
 import { XinuError } from '../errors.ts';
 import { endOf, startOf } from '../memory/dates.ts';
 import { isKindWord } from './kinds.ts';
-import { type Asked, FILE_KINDS, type FileKind, type FindQuery } from './types.ts';
+import { type Asked, FILE_KINDS, type FindQuery } from './types.ts';
 import { sayingOf } from './words.ts';
 
 export const MOST_WORDS = 12;
@@ -42,7 +42,7 @@ export function askedOf(q: FindQuery, zone: string): Asked {
   return {
     ...{ words, said: [...new Set(written.filter(isMeant))].slice(0, MOST_WORDS) },
     ...(phrase === '' ? {} : { phrase }),
-    kinds: kinds as FileKind[],
+    kinds,
     days: { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) },
     ...(from === undefined ? {} : { from: startOf(from, zone) }),
     ...(to === undefined ? {} : { until: endOf(to, zone) }),

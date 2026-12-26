@@ -81,6 +81,11 @@ export class FixturePlace implements FileSource {
 export interface Told extends ToolResult {
   value: JsonObject;
 }
+/** A text of the answer, by its name. */
+export const textAt = (r: Told, name: string): string => {
+  const v = r.value[name];
+  return typeof v === 'string' ? v : assert.fail(`there is no ${name} in ${JSON.stringify(r.value)}`);
+};
 export interface Shown {
   id: string;
   state: string;
@@ -115,15 +120,16 @@ export async function findStart(t: TestContext, o: { modules?: DaemonModule[] } 
   lab.x = x;
   assert.equal(await x.h.need('find'), 'ready', x.f.lines.slice(-6).join(''));
   x.tx((tx) => {
-    for (const [id, owners] of [
-      [DEVICE, 1],
-      ['dev_01JZ0000000000000000000009', 0],
+    // The second was let in by the first, and the owner has not said yet that it is theirs.
+    for (const [id, letIn] of [
+      [DEVICE, null],
+      ['dev_01JZ0000000000000000000009', DEVICE],
     ] as const)
       tx.prepare(
         `INSERT OR IGNORE INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces,
-           capabilities, last_seen_at, time_zone, is_owners, created_at)
+           capabilities, last_seen_at, time_zone, let_in_by, created_at)
          VALUES (?1, 'A phone', 'phone', 0, 'enrolled', 'p' || ?1, 'k' || ?1, '[]', '[]', 1, 'UTC', ?2, 1)`,
-      ).run([id, owners]);
+      ).run([id, letIn]);
   });
   const tool = () =>
     x

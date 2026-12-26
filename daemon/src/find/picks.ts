@@ -33,7 +33,7 @@ export interface Candidates {
   keys: FileKey[];
 }
 /** A search with what the owner did about it. */
-export interface Request {
+export interface Search {
   id: string;
   space: string;
   threadId: string;
@@ -53,13 +53,13 @@ export interface Request {
   labels: Labels;
 }
 export type NewPick = Pick<
-  Request,
+  Search,
   'space' | 'threadId' | 'runId' | 'request' | 'words' | 'goal' | 'candidates' | 'searches' | 'labels'
 >;
 
 const read = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 const maybe = <T extends string | number>(v: unknown): T | null => (v === null ? null : (v as T));
-const pickOf = (r: Row): Request => ({
+const pickOf = (r: Row): Search => ({
   ...{ id: String(r['id']), space: String(r['space']), threadId: String(r['thread_id']) },
   ...{ runId: String(r['run_id']), cardId: maybe<string>(r['card_id']), request: String(r['request']) },
   ...{ words: read<string[]>(r['words']), goal: read<Goal>(r['goal']) },
@@ -69,7 +69,7 @@ const pickOf = (r: Row): Request => ({
   ...{ until: maybe<number>(r['until']), usedAt: maybe<number>(r['used_at']) },
   ...{ isNo: r['is_no'] === 1, labels: read<Labels>(r['labels']) },
 });
-const one = (r: Reader, where: string, ...values: string[]): Request | null => {
+const one = (r: Reader, where: string, ...values: string[]): Search | null => {
   const row = r.prepare(`SELECT p.* FROM find_picks p ${where}`).get(values);
   return row === undefined ? null : pickOf(row);
 };
@@ -82,14 +82,14 @@ export class Picks {
     this.#o = o;
   }
 
-  byId = (r: Reader, id: string): Request | null => one(r, 'WHERE p.id = ?', id);
-  ofCard = (r: Reader, cardId: string): Request | null =>
+  byId = (r: Reader, id: string): Search | null => one(r, 'WHERE p.id = ?', id);
+  ofCard = (r: Reader, cardId: string): Search | null =>
     one(r, 'WHERE p.card_id = ? ORDER BY p.id DESC LIMIT 1', cardId);
   /** The last search of a run in this conversation, whatever became of it. */
-  lastOf = (r: Reader, runId: string, threadId: string): Request | null =>
+  lastOf = (r: Reader, runId: string, threadId: string): Search | null =>
     one(r, 'WHERE p.run_id = ? AND p.thread_id = ? ORDER BY p.id DESC LIMIT 1', runId, threadId);
   /** The search whose card this run still shows. */
-  openOf = (r: Reader, runId: string): Request | null =>
+  openOf = (r: Reader, runId: string): Search | null =>
     one(
       r,
       `JOIN cards c ON c.id = p.card_id WHERE p.run_id = ? AND c.state = 'open' AND p.picked IS NULL
@@ -97,7 +97,7 @@ export class Picks {
       runId,
     );
   /** Files that were chosen for a chat and had not come when the daemon ended. */
-  unfinished = (r: Reader): Request[] =>
+  unfinished = (r: Reader): Search[] =>
     r
       .prepare(
         `SELECT p.* FROM find_picks p JOIN cards c ON c.id = p.card_id
@@ -106,7 +106,7 @@ export class Picks {
       .all()
       .map(pickOf);
 
-  add(t: Tx, n: NewPick): Request {
+  add(t: Tx, n: NewPick): Search {
     this.#tidy(t, n.space);
     const id = this.#o.newId('fpk');
     t.prepare(
@@ -119,7 +119,7 @@ export class Picks {
     return this.#there(t, id);
   }
   /** Another search for the same request. Its candidates have ids of their own, so an old tap means none of them. */
-  again(t: Tx, id: string, n: NewPick): Request {
+  again(t: Tx, id: string, n: NewPick): Search {
     t.prepare(
       'UPDATE find_picks SET request = ?, words = ?, goal = ?, candidates = ?, searches = ?, labels = ? WHERE id = ?',
     ).run([
@@ -132,7 +132,7 @@ export class Picks {
     t.prepare('UPDATE find_picks SET card_id = ? WHERE id = ?').run([cardId, id]);
   }
   /** What the owner has tapped. Nobody else makes one, and it holds for ten minutes and for one use. */
-  picked(t: Tx, id: string, key: FileKey, deviceId: string): Request {
+  picked(t: Tx, id: string, key: FileKey, deviceId: string): Search {
     const now = this.#o.clock.now();
     t.prepare(
       'UPDATE find_picks SET picked = ?, device_id = ?, picked_at = ?, until = ?, used_at = NULL WHERE id = ?',
@@ -140,7 +140,7 @@ export class Picks {
     return this.#there(t, id);
   }
   /** "None of these", of the files that the card showed. */
-  none(t: Tx, p: Request, shown: readonly string[], deviceId: string): void {
+  none(t: Tx, p: Search, shown: readonly string[], deviceId: string): void {
     const seen = p.candidates.shown.filter((c) => shown.includes(c.id));
     const ids = new Set(seen.map((c) => c.id));
     const left: Candidates = { shown: seen, keys: p.candidates.keys.filter((k) => ids.has(k.id)) };
@@ -148,13 +148,13 @@ export class Picks {
       'UPDATE find_picks SET is_no = 1, picked_at = ?, device_id = ?, candidates = ? WHERE id = ?',
     ).run([this.#o.clock.now(), deviceId, JSON.stringify(left), p.id]);
   }
-  used(t: Tx, p: Request, blob: string): void {
+  used(t: Tx, p: Search, blob: string): void {
     t.prepare('UPDATE find_picks SET used_at = ?, picked = ? WHERE id = ?').run([
       ...[this.#o.clock.now(), JSON.stringify({ ...p.picked, blob }), p.id],
     ]);
   }
   /** It could not be had, so the owner is asked again: with these files, of which each may be known anew. */
-  reopen(t: Tx, p: Request, candidates: Candidates): Request {
+  reopen(t: Tx, p: Search, candidates: Candidates): Search {
     t.prepare(
       `UPDATE find_picks SET candidates = ?, picked = NULL, device_id = NULL, picked_at = NULL, until = NULL WHERE id = ?`,
     ).run([JSON.stringify(candidates), p.id]);
@@ -197,7 +197,7 @@ export class Picks {
       t.prepare('DELETE FROM find_picks WHERE id = ?').run([String(id)]);
     }
   }
-  #there(r: Reader, id: string): Request {
+  #there(r: Reader, id: string): Search {
     const p = this.byId(r, id);
     if (p === null) throw new Error('the row of a search is gone');
     return p;

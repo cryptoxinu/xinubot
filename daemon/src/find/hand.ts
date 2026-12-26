@@ -5,6 +5,7 @@ import type { CardAnswer } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { StoredFile } from '../voices/drafts.ts';
+import { without } from '../voices/without.ts';
 import { cardOf, inWords } from './card.ts';
 import type { Candidates, FileKey, Goal, Picks, Search } from './picks.ts';
 import { sourcesFor } from './sources.ts';
@@ -183,7 +184,7 @@ export class Hands {
         t.updateCard(card.id, { body, fallback: inWords(body, zone) });
         return 'stays';
       };
-      const { problem: _, ...body } = card.body;
+      const body = without(card.body, 'problem');
       if (action === 'more') {
         const all = s.candidates.shown;
         return show({ ...body, candidates: all, more: 0 });
@@ -248,7 +249,7 @@ export class Hands {
       if (row?.['state'] !== 'open') return;
       const before = JSON.parse(String(row['body'])) as FilesCard;
       const next = picks.reopen(t, there, withNews(there, why));
-      const { chosen: _, ...rest } = before;
+      const rest = without(before, 'chosen');
       const ids = new Set(before.candidates.map((f) => f.id));
       const candidates = next.candidates.shown.filter((f) => ids.has(f.id));
       const body: FilesCard = {

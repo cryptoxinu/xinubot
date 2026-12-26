@@ -555,14 +555,12 @@ const PEOPLE =
   `Alden,Brisk,Corvin,Dunmore,Eskil,Farrow,Gable,Hollis,Ingram,Jarvis,Keld,Lowry,Marsh,Nolan,Osgood,Pell`.split(
     ',',
   );
-const KINDS: readonly [FileKind, string][] = [
-  ...([
-    ['pdf', 'pdf'],
-    ['document', 'docx'],
-    ['sheet', 'xlsx'],
-    ['picture', 'jpg'],
-    ['slides', 'pptx'],
-  ] as const),
+const KINDS: readonly (readonly [FileKind, string])[] = [
+  ['pdf', 'pdf'],
+  ['document', 'docx'],
+  ['sheet', 'xlsx'],
+  ['picture', 'jpg'],
+  ['slides', 'pptx'],
 ];
 const pick = <T>(all: readonly T[], n: number): T => all[n % all.length] as T;
 
@@ -604,7 +602,8 @@ export function invented(): { files: FileRecord[]; requests: Request[] } {
     const place = pick(PLACES, next(1000));
     const isMail = place === 'mail' || place === 'second-mail';
     const who = isMail ? `${person} Office <office@${person.toLowerCase()}.example>` : undefined;
-    add([place, pick(names, next(1000)), kind, at, text, ...(who === undefined ? [] : ([who] as const))]);
+    const name = pick(names, next(1000));
+    add(who === undefined ? [place, name, kind, at, text] : [place, name, kind, at, text, who]);
   }
   return { files, requests };
 }

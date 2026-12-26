@@ -7,6 +7,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { DAY_MS, asked, fakeSource, finderOf, hit } from '../support/find-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { askedOf } from '../../src/find/query.ts';
+import { without } from '../../src/voices/without.ts';
 
 const lease = { words: ['lease'] };
 const never = (): Promise<never> => new Promise(() => undefined);
@@ -56,7 +57,7 @@ test('find.sources.said: whatever keeps a place from answering is said of it, an
   );
   const { looked } = await find(lease);
   assert.deepEqual(
-    looked.map(({ label: _, ...l }) => l),
+    looked.map((l) => without(l, 'label')),
     [
       { source: 'a', state: 'needs_sign_in', found: 0 },
       { source: 'b', state: 'offline', found: 0 },

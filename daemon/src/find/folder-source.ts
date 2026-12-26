@@ -13,6 +13,7 @@ import type { Folder } from '../tools/paths/folders.ts';
 import { isIn } from '../tools/paths/guard.ts';
 import { openReal } from '../tools/paths/open.ts';
 import { folded, isHome, isSensitive } from '../tools/paths/sensitive.ts';
+import { without } from '../voices/without.ts';
 import { type Question, asking } from './account-source.ts';
 import type { Saying } from './index-source.ts';
 import { kindOf, typeByEnding } from './kinds.ts';
@@ -230,7 +231,7 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     const hits: SourceHit[] = [];
     let isMore = false;
     for (const { hit } of best) {
-      const { source: _, ...h } = hit;
+      const h = without(hit, 'source');
       if (!isOpen(join(folder.path, h.ref))) continue;
       isMore = hits.length === limit;
       if (isMore) break;

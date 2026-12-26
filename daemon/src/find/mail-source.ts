@@ -1,4 +1,10 @@
-import type { FoundFile, MailConnector, MailQuery, MailRef } from '../connectors/mail/index.ts';
+import {
+  type FoundFile,
+  type MailConnector,
+  type MailQuery,
+  type MailRef,
+  isMail,
+} from '../connectors/mail/index.ts';
 import { sourceRef } from '../connections/registry.ts';
 import type { Account } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
@@ -28,10 +34,12 @@ export interface MailSourceParts {
 
 /** The files that lie in mails: one place for each mailbox of the space of this run. No text and no file is read. */
 export const mailSources = (p: MailSourceParts, a: Asker): FileSource[] =>
-  accountsOf(p.store(), a.space, 'mail').map((account) => {
-    const about = { id: `mail:${account.id}`, label: labelOf(p.store(), 'Your mail', account), account };
-    return mailSource(p, about);
-  });
+  accountsOf(p.store(), a.space, 'mail')
+    .filter(isMail)
+    .map((account) => {
+      const about = { id: `mail:${account.id}`, label: labelOf(p.store(), 'Your mail', account), account };
+      return mailSource(p, about);
+    });
 
 function mailSource(p: MailSourceParts, about: { id: string; label: string; account: Account }): FileSource {
   const { account } = about;
