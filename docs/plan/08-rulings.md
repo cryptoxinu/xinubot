@@ -4229,6 +4229,43 @@ products of this kind. A task run is therefore held by a plan that lives outside
 6. **The first entries of the list** are written by L89d, each with the date of its reading. An official interface goes
    first where a source has one.
 
+**R-380. The result: one comparison, checked before it is shown.**
+
+1. **The answer is the pick and one comparison.** The message says the pick in one sentence and why in one more:
+   "Fly Larkwing on points and take the Rondo car. You pay 96 EUR and 42,000 points; the cheapest
+   fare is 241 EUR. Rondo is 40 EUR under Wayline with your code." Under it stands the comparison, made by the engine from rows that code wrote,
+   never from a model's text. It is grouped by what is compared ("Flights, return", "Cars, 7 days"), marks the row
+   picked in each group with "Pick", and ends with what is missing in the owner's words ("Not checked: Kestrel refused your
+   code today."). On the phone it shows the rows that matter and "All 14 rows"; on the Mac the whole of it opens
+   beside the chat, where the bot's computer stands, with "Search again" and "Copy". How it is drawn is section 27.
+
+   | Each row holds | From |
+   |---|---|
+   | Source and account | The plan; a code is named by its last two characters ("••42") and never more |
+   | Time seen ("seen 9:52") | The clock at the read; for an interface, the age the service states |
+   | What it is | Fields read from the page or the interface |
+   | Price, fees and the total | The page's own figures. A price the page shows before taxes is marked so and ranks after |
+   | Points and cash apart ("42,000 pts + 96 EUR"), and the worth used | Read apart. One figure is worked out by code only from "what a point is worth" as the owner gave it (R-377); without it the two stand side by side and are not ranked against each other |
+   | Code accepted: yes, no, could not tell | Read by code from the page's own sign that the code was applied. A rate where the code was dropped is "without your code" and never ranks as a rate with it; a site that refused the code is under "Not checked" |
+   | Conditions | Fare class, refund, mileage, pay now or at the desk, as read |
+   | Link | The page's own address for that offer, opened by the owner |
+
+2. **Numbers are copied by code or checked against the page.** A value comes from an interface as a typed field,
+   or from the text of one element that code read. A model may say where on the page a value stands, never what it
+   is. A figure that does not stand in what was read is not shown. Sums and differences are made by code in
+   decimal. The page as it was is kept for 30 days as the row's proof ("See the page") and then goes.
+3. **Complete, by code, before it is shown.** Every source of the plan, and every code, is in the table or under
+   "Not checked" with its reason: blocked, sign-in needed, by hand, timed out, page changed, nothing found, the
+   browser was busy. A source is never missing without a line.
+4. **The pick.** Code leaves out and orders the rows by the owner's rules and tastes and names the first. The sentence
+   that says why may be written by a model; code checks every figure in it against the rows and puts its own
+   sentence in its place when one differs. The pick's two sentences are the message; no figure stands in any text of the bot that is not in a row.
+5. **A follow-up reuses what is fresh.** Each row is fresh for a time its kind sets: 30 minutes for a fare or award
+   seat, 2 hours for a rental rate, unless the task says otherwise. "And a day earlier?" looks up only what the
+   changed input changes; rows that still answer the question are kept, with their time seen. "Search again" reads all of
+   it anew.
+6. **The owner can act on it:** a row opens its link; "watch this price", said in the chat, makes a routine (R-384); "Book it" starts an errand or
+   the checkout gate, which are L46's and L83's and ask as they always do. A task that compares never books.
 7. **Gates:** over 500 offers on the fake sites with a model that is told to lie: 0 figures shown that the page did
    not hold; 0 wrong sums; 0 rates ranked "with code" where the page dropped the code; every source of every plan in
    the table or under "Not checked".
@@ -7291,3 +7328,7 @@ does not want to be asked again for what it covers. It starts at once, with its 
 
 A watch that can cost more, and any other job with a model, takes one signature. Tests: journey S7 from the proposal on; the
 same watch with a tool asks.
+
+**R-583. Trust in a file follows the record of where it came from, never equal bytes.** A file from outside stays marked as
+outside content, also when its bytes are the same as those of a file that the owner has sent. Each file is judged by its own
+record, however many of them share the same bytes.
