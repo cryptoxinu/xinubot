@@ -1,23 +1,18 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
+import { GONE_MS, ProfileFolder, START_MS } from './folder.ts';
 import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
 
-const START_MS = 60_000;
 const PRIME_MS = 15_000;
 const TRIES = 3;
 /** All of a start together, whatever it waits for: then it is told to end. */
 export const WHOLE_START_MS = 180_000;
 const AGAIN_MS = 500;
-/** From the order to close until nothing of it is left. */
-const GONE_MS = 10_000;
-/** So often in a row the Mac may not say which processes there are. */
-const MOST_SILENT = 4;
-const LOOK_MS = 250;
 /** Rule 4: once before the first page, and once more. */
 const SECOND_LOOK_MS = 60_000;
 /** One silent answer of a busy Mac is no fault, so it is asked again after this. */
@@ -41,12 +36,10 @@ export interface ChromeStart {
   refuses?: (host: string) => boolean;
   /** Ends it while it starts: nothing of it is left, and `start` fails. */
   signal?: AbortSignal;
-  /** Nobody waits for this start any more, and its folder may have another Chrome: from here on it ends nothing there. */
-  letGo?: AbortSignal;
   /** It was told to end, by `signal` or because its own time is over. */
   onStop?(): void;
-  /** It begins a process on its folder. `launch` settles when the library knows how that went. */
-  onLaunch?(launch: Promise<unknown>): void;
+  /** What it begins and ends, before it does either. */
+  onFolder?(folder: ProfileFolder): void;
   /** Something that no browser of ours may have (rule 4). It is being closed when this is called. */
   onFault(what: string): void;
   onGone(): void;
@@ -59,6 +52,7 @@ const library = async (): Promise<typeof import('playwright-core')> => import('p
 export class Chrome {
   readonly #p: ChromeParts;
   readonly #o: ChromeStart;
+  readonly #folder: ProfileFolder;
   /** Of the profile: whoever is signed in there. */
   readonly profile: BrowserContext;
   readonly #credentials = new Map<BrowserContext, EgressCredential>();
@@ -72,15 +66,14 @@ export class Chrome {
   readonly startedAt: number;
   commandLine = '';
 
-  private constructor(p: ChromeParts, o: ChromeStart, profile: BrowserContext) {
-    [this.#p, this.#o, this.profile] = [p, o, profile];
+  private constructor(p: ChromeParts, o: ChromeStart, folder: ProfileFolder, profile: BrowserContext) {
+    [this.#p, this.#o, this.#folder, this.profile] = [p, o, folder, profile];
     this.startedAt = p.clock.elapsed();
   }
 
   /**
    * It is there with a good way out and nothing that listens, or it is gone again (H4, H5). After its time it is told to
-   * end. It settles only when nothing of it is at work any more, however long that takes, for its end goes by the folder
-   * and would take the next Chrome there with it. How long somebody waits for that is their own matter (`Running.need`).
+   * end. When it fails, `folder.isClear` says whether that end was seen.
    */
   static async start(p: ChromeParts, o: ChromeStart): Promise<Chrome> {
     const limit = new AbortController();
@@ -89,62 +82,69 @@ export class Chrome {
     });
     const signal = AbortSignal.any([limit.signal, ...(o.signal === undefined ? [] : [o.signal])]);
     signal.addEventListener('abort', () => o.onStop?.(), { once: true });
+    const folder = new ProfileFolder(p, o.profile);
+    o.onFolder?.(folder);
     try {
-      return await Chrome.#started(p, { ...o, signal });
+      return await Chrome.#started(p, { ...o, signal }, folder);
     } finally {
       timer.cancel();
     }
   }
-  static async #started(p: ChromeParts, o: ChromeStart & { signal: AbortSignal }): Promise<Chrome> {
-    await notInUse(p, o);
-    o.signal.throwIfAborted();
+  static async #started(
+    p: ChromeParts,
+    o: ChromeStart & { signal: AbortSignal },
+    folder: ProfileFolder,
+  ): Promise<Chrome> {
+    const { signal } = o;
+    signal.throwIfAborted();
+    // Whoever closes it does not wait for a Mac that says nothing. What is being ended there the folder knows.
+    const told = Promise.withResolvers<never>();
+    told.promise.catch(() => undefined);
+    signal.addEventListener('abort', () => told.reject(signal.reason as Error), { once: true });
+    await Promise.race([folder.prepare(signal), told.promise]);
+    signal.throwIfAborted();
     await mkdir(join(o.profile, 'Default'), { recursive: true, mode: 0o700 });
     await writeFile(join(o.profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES), {
       ...{ flag: 'wx', mode: 0o600 },
     }).catch((e: NodeJS.ErrnoException) => {
       if (e.code !== 'EEXIST') throw e;
     });
-    const { signal } = o;
-    const ending: Promise<void>[] = [];
-    // The library can wait its whole minute for the first word of a Chrome that was ended. Nobody waits for that with it.
+    // The library can wait its whole minute for the first word of a Chrome that was ended, or for good. Nobody waits with it.
     const ended = Promise.withResolvers<never>();
     ended.promise.catch(() => undefined);
     const stop = (): void => {
-      const isGone = endAll(p, o).then((hadSome) => {
-        if (hadSome) ended.reject(new XinuError('tool_failed', 'the browser was ended while it started'));
-      });
-      ending.push(isGone.catch(() => undefined));
+      const why = (): void => ended.reject(signal.reason as Error);
+      folder.clear().then(why, why);
     };
     signal.addEventListener('abort', stop, { once: true });
     try {
       for (let n = 1; ; n++) {
         try {
-          signal.throwIfAborted();
-          const c = await Chrome.#once(p, o, ended.promise);
-          if (signal.aborted) await c.close({ atOnce: true });
-          signal.throwIfAborted();
-          return c;
+          return await Chrome.#once(p, o, folder, ended.promise);
         } catch (e) {
-          // Whatever failed: what did start is ended by its folder, also when the library knows nothing of it.
-          await endAll(p, o);
           signal.throwIfAborted();
-          if (n === TRIES || !isWayOut(e)) throw e;
+          if (n === TRIES || !folder.isClear || !isWayOut(e)) throw e;
           await after(p.clock, AGAIN_MS);
         }
       }
     } finally {
       signal.removeEventListener('abort', stop);
-      // It ends whatever runs on this folder, so the next Chrome there begins only after it.
-      await Promise.all(ending);
     }
   }
 
-  static async #once(p: ChromeParts, o: ChromeStart, ended: Promise<never>): Promise<Chrome> {
+  /** One launch. When it fails, what it began was told to end first, and only once: by the Chrome, if there is one yet. */
+  static async #once(
+    p: ChromeParts,
+    o: ChromeStart & { signal: AbortSignal },
+    folder: ProfileFolder,
+    ended: Promise<never>,
+  ): Promise<Chrome> {
     const credential = await p.proxy().issue({ client: 'chrome', ...refusing(o) });
+    let c: Chrome | null = null;
     try {
       const { chromium } = await library();
-      // A wait before this could have been so long that another Chrome has the folder.
-      o.signal?.throwIfAborted();
+      // After the last wait before it: one that was told to end begins nothing any more.
+      o.signal.throwIfAborted();
       const launch = chromium.launchPersistentContext(o.profile, {
         executablePath: join(o.app, 'Contents', 'MacOS', 'Google Chrome'),
         ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
@@ -155,22 +155,27 @@ export class Chrome {
         args: [...OURS, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      o.onLaunch?.(launch);
+      folder.begins(launch);
       const context = await Promise.race([launch, ended]);
-      const c = new Chrome(p, o, context);
+      c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);
-      await context.addInitScript(NO_COPY);
-      await c.whileOpen(c.#begin(credential));
+      await Promise.race([c.whileOpen(c.#begin(credential)), ended]);
+      o.signal.throwIfAborted();
       return c;
     } catch (e) {
       p.proxy().revoke(credential.id);
+      // What did start is ended by its folder, also when the library knows nothing of it. Whether it is, the folder says.
+      await (c === null ? folder.clear() : c.close({ atOnce: true })).catch(() => undefined);
       throw e;
     }
   }
 
   async #begin(credential: EgressCredential): Promise<void> {
     const { system, records, clock } = this.#p;
-    const main = mainOf(await system.processesOf(this.#o.profile));
+    // Before anything else: from here on its end is heard of.
+    this.profile.on('close', () => void this.close());
+    await this.profile.addInitScript(NO_COPY);
+    const main = mainOf(await this.processes());
     if (main === undefined) throw new XinuError('tool_failed', 'the browser is not among the processes');
     this.commandLine = main.command;
     await mkdir(records, { recursive: true, mode: 0o700 });
@@ -183,7 +188,6 @@ export class Chrome {
     this.#recorded = main;
     const bad = forbiddenIn(main.command.split(' ').filter((a) => !(this.#p.test?.args ?? []).includes(a)));
     if (bad.length > 0) throw new XinuError('tool_failed', `the browser was started with ${bad.join(', ')}`);
-    this.profile.on('close', () => void this.close());
     await this.#noFault(credential);
     await prime(clock, await this.blank(), credential);
     this.#look = clock.setTimer(SECOND_LOOK_MS, () => void this.#lookAgain(credential, true));
@@ -198,7 +202,7 @@ export class Chrome {
         return;
       }
       this.#o.onFault(e instanceof Error ? e.message : 'its sockets cannot be read');
-      await this.close();
+      void this.close();
     }
   }
 
@@ -234,7 +238,7 @@ export class Chrome {
   publicFor(runId: string): Promise<BrowserContext> {
     const there = this.#public.get(runId);
     if (there !== undefined) return there;
-    const made = this.#empty(runId);
+    const made = this.whileOpen(this.#empty(runId));
     this.#public.set(runId, made);
     made.catch(() => this.#public.delete(runId));
     return made;
@@ -268,7 +272,9 @@ export class Chrome {
   async endPublic(runId: string): Promise<void> {
     const context = this.#public.get(runId);
     this.#public.delete(runId);
-    if (context !== undefined) await context.then((c) => this.#drop(c)).catch(() => undefined);
+    // One that never came to be has nothing to close.
+    const c = await context?.catch(() => null);
+    if (c != null) await this.#drop(c);
   }
   async #drop(context: BrowserContext): Promise<void> {
     const credential = this.#credentials.get(context);
@@ -290,16 +296,22 @@ export class Chrome {
   }
 
   processes(): Promise<Proc[]> {
-    return this.#p.system.processesOf(this.#o.profile);
+    return this.#folder.processes();
   }
   async memory(): Promise<number> {
     return this.#p.system.footprint((await this.processes()).map((p) => p.pid));
   }
 
-  /** Resolves when no process of it is left. `atOnce`: without asking, as when memory runs out. */
+  /**
+   * Resolves when no process of it is left, for everybody who asks. `atOnce`: without asking, as when memory runs out. When
+   * that cannot be shown it fails, and whoever asks after that tries again; who does not wait for it need not listen.
+   */
   close(o: { atOnce?: true } = {}): Promise<void> {
-    this.#closing ??= this.#close(o.atOnce === true);
-    return this.#closing;
+    if (this.#closing !== null) return this.#closing;
+    const work = this.#close(o.atOnce === true);
+    this.#closing = work;
+    work.catch(() => (this.#closing = null));
+    return work;
   }
   async #close(atOnce: boolean): Promise<void> {
     try {
@@ -317,7 +329,7 @@ export class Chrome {
     for (const c of this.#credentials.values()) this.#p.proxy().revoke(c.id);
     this.#credentials.clear();
     this.#public.clear();
-    await endAll(this.#p, this.#o);
+    await this.#folder.clear();
     if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
     if (this.#recorded !== null)
       await rm(join(this.#p.records, `${this.#recorded.pid}.json`), { force: true });
@@ -377,41 +389,3 @@ async function prime(clock: Clock, page: Page, c: EgressCredential): Promise<voi
 
 const mainOf = (ps: readonly Proc[]): Proc | undefined =>
   ps.find((p) => !p.command.includes('--type=') && !p.command.includes('crashpad'));
-
-type Folder = Pick<ChromeStart, 'profile' | 'letGo'>;
-
-/** Rule 7. One of our own that a crash left is ended, by our record of it. Anybody else's stands, as does its lock. */
-async function notInUse(p: ChromeParts, o: Folder): Promise<void> {
-  const { profile } = o;
-  const ps = await p.system.processesOf(profile);
-  if (ps.length === 0) return;
-  const main = mainOf(ps);
-  if (main !== undefined) {
-    const text = await readFile(join(p.records, `${main.pid}.json`), 'utf8').catch(() => '{}');
-    const { role, startedAt } = JSON.parse(text) as { role?: unknown; startedAt?: unknown };
-    if (role !== 'browser' || startedAt !== main.startedAt)
-      throw new XinuError('conflict', 'another program uses the profile of the browser');
-  }
-  await endAll(p, o);
-}
-
-/** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. True: something was, and is gone. */
-async function endAll(p: ChromeParts, { profile, letGo }: Folder): Promise<boolean> {
-  const end = p.clock.elapsed() + GONE_MS;
-  for (let [signals, silent] = [0, 0]; ; await after(p.clock, LOOK_MS)) {
-    try {
-      const left = await p.system.processesOf(profile);
-      if (letGo?.aborted === true) return false;
-      if (left.length === 0) return signals > 0;
-      await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL', () => letGo?.aborted !== true);
-      silent = 0;
-    } catch (e) {
-      // A Mac that is full of other work can be too slow to say which there are: it is asked again, or they would stay.
-      if (++silent >= MOST_SILENT) throw e;
-    }
-    if (letGo?.aborted === true) return false;
-    // Nobody is given up on who was not told to end.
-    if (signals > 2 && p.clock.elapsed() > end)
-      throw new XinuError('conflict', 'the profile of the browser is in use and does not get free');
-  }
-}

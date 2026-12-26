@@ -9,23 +9,36 @@ import {
   socketsIn,
 } from '../../src/browser/chrome/system.ts';
 
-test('the processes of one profile and no other', () => {
+test('chrome.family: the processes of one profile and no other', () => {
   const ps = processesIn(
     [
-      '  100     1 Thu Dec 24 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work --headless',
-      '  101   100 Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper (Renderer) --type=renderer',
-      '  102   101 Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper',
-      '  200     1 Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work2',
-      '  201     1 Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work/acc_1 --x',
-      '  300     1 Thu Dec 24 09:15:02 2026 /bin/daemon --profile=/d/profiles/work',
-      'not a line of ps',
+      '  100     1   100 Ss   Thu Dec 24 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work --headless',
+      '  101   100   100 S    Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper (Renderer) --type=renderer',
+      '  102   101   100 S    Thu Dec 24 09:15:03 2026 /Apps/Chrome Helper',
+      '  200     1   200 S+   Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work2',
+      '  201     1   201 S    Thu Dec  3 09:15:02 2026 /Apps/Chrome --user-data-dir=/d/profiles/work/acc_1 --x',
+      '  300     1   300 S    Thu Dec 24 09:15:02 2026 /bin/daemon --profile=/d/profiles/work',
+      // One that names nothing, and one that only waits to be collected.
+      '  400   300   300 S    Thu Dec 24 09:15:02 2026',
+      '  401   100   100 Z    Thu Dec 24 09:15:02 2026 (Chrome Helper)',
+      '',
     ].join('\n'),
   );
-  assert.equal(ps.length, 6);
+  assert.equal(ps.length, 7);
   assert.deepEqual(
     familyOf('/d/profiles/work', ps, 300).map((p) => p.pid),
     [100, 101, 102],
   );
+  // One that names nothing, and whose parent is gone, is found by its group.
+  assert.deepEqual(
+    familyOf('/d/profiles/none', ps, 300, new Set([200])).map((p) => p.pid),
+    [200],
+  );
+  // A line that cannot be read could be any process.
+  assert.throws(() =>
+    processesIn('  100     1   100 Ss   Thu Dec 24 09:15:02 2026 /Apps/Chrome\nps: no memory'),
+  );
+  assert.throws(() => processesIn('  100     1   100 Ss   Thu Foo 99 09:15:02 2026 /Apps/Chrome'));
 });
 
 test('launch.memory_sum: the memory of these processes and no others', () => {

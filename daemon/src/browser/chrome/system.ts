@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 export interface Proc {
   pid: number;
   ppid: number;
+  /** The group it is in, named by the process that began it. */
+  pgid: number;
   /** When it began, to the second. With the id it names one process. */
   startedAt: number;
   command: string;
@@ -19,8 +21,11 @@ export interface SocketLine {
 
 /** What the browser asks of the Mac. A test gives an invented one for what it plants. */
 export interface BrowserSystem {
-  /** Every process of the Chrome that has this profile folder: those that name it, and all their children. */
-  processesOf(profile: string): Promise<Proc[]>;
+  /**
+   * Every process that names this profile folder, or is in one of these groups, and all their children. Fails when the Mac
+   * does not say it: that is never an empty list.
+   */
+  processesOf(profile: string, groups?: ReadonlySet<number>): Promise<Proc[]>;
   /** The sum of what the system charges to them, swapped and compressed pages included (H10). */
   footprint(pids: readonly number[]): Promise<number>;
   socketsOf(pids: readonly number[]): Promise<SocketLine[]>;
@@ -51,27 +56,44 @@ function out(file: string, args: readonly string[]): Promise<{ code: number; tex
 }
 
 async function all(): Promise<Proc[]> {
-  const { text } = await out('/bin/ps', ['-axww', '-o', 'pid=,ppid=,lstart=,command=']);
-  return processesIn(text);
+  const { code, text } = await out('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,command=']);
+  const ps = code === 0 ? processesIn(text) : [];
+  // This program is in every whole answer.
+  if (!ps.some((p) => p.pid === process.pid)) throw new Error('/bin/ps gave no whole answer');
+  return ps;
 }
-/** `pid ppid Thu Dec 24 09:15:02 2026 /path/to/program --flags`. */
+/**
+ * `pid ppid pgid stat Thu Dec 24 09:15:02 2026 /path/to/program --flags`. A line that cannot be read could be any process,
+ * so then nothing is known. One that has ended and only waits to be collected is gone.
+ */
 export function processesIn(text: string): Proc[] {
   return text.split('\n').flatMap((line) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+\w{3}\s+(\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line);
-    if (m === null) return [];
-    const [, pid, ppid, at = '', command = ''] = m;
-    return [{ pid: Number(pid), ppid: Number(ppid), startedAt: Date.parse(at) / 1000, command }];
+    if (line.trim() === '') return [];
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+\w{3}\s+(\w{3}\s+\d+\s+[\d:]+\s+\d{4})(?:\s+(.*))?$/.exec(
+      line,
+    );
+    const [, pid, ppid, pgid, stat = '', at = '', command = ''] = m ?? [];
+    const startedAt = Date.parse(at) / 1000;
+    if (m === null || Number.isNaN(startedAt)) throw new Error('/bin/ps gave a line that cannot be read');
+    if (stat.startsWith('Z')) return [];
+    return [{ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), startedAt, command }];
   });
 }
-/** Those that name the folder, and whatever descends from them. */
-export function familyOf(profile: string, ps: readonly Proc[], self: number): Proc[] {
+/** Those that name the folder or are in one of these groups, and whatever descends from them. */
+export function familyOf(
+  profile: string,
+  ps: readonly Proc[],
+  self: number,
+  groups: ReadonlySet<number> = new Set(),
+): Proc[] {
   // The path ends at a space, so `…/work` is not taken for `…/work2` or for `…/work/acc_1`.
+  const names = (p: Proc): boolean => `${p.command} `.includes(`=${profile} `);
   const mine = new Set(
-    ps.filter((p) => p.pid !== self && `${p.command} `.includes(`=${profile} `)).map((p) => p.pid),
+    ps.filter((p) => p.pid !== self && (names(p) || groups.has(p.pgid))).map((p) => p.pid),
   );
   for (let before = -1; before !== mine.size;) {
     before = mine.size;
-    for (const p of ps) if (mine.has(p.ppid)) mine.add(p.pid);
+    for (const p of ps) if (p.pid !== self && mine.has(p.ppid)) mine.add(p.pid);
   }
   return ps.filter((p) => mine.has(p.pid));
 }
@@ -140,7 +162,7 @@ async function isSafe(app: string): Promise<boolean> {
 }
 
 export const macBrowserSystem: BrowserSystem = {
-  processesOf: async (profile) => familyOf(profile, await all(), process.pid),
+  processesOf: async (profile, groups) => familyOf(profile, await all(), process.pid, groups),
   async footprint(pids) {
     if (pids.length === 0) return 0;
     const fast = await out('/usr/bin/footprint', ['-f', 'bytes', ...pids.map(String)]).catch(() => null);

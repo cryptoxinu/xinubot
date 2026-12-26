@@ -40,6 +40,7 @@ const FRAMES_MS = 3000;
 export class ChromePages implements Pages {
   readonly #p: ChromePagesParts;
   readonly #tabs = new Map<Page, OpenTab>();
+  readonly #chromes = new WeakMap<Page, Chrome>();
   /** The same, by the name that Chrome has for the page: only those whose own rules stand before their addresses. */
   readonly #ruled = new Map<string, { o: OpenTab; guard: Guard }>();
   /**
@@ -83,6 +84,7 @@ export class ChromePages implements Pages {
   }
 
   async #dress(o: OpenTab, page: Page, chrome: Chrome): Promise<PageView> {
+    this.#chromes.set(page, chrome);
     page.once('close', () => this.#tabs.delete(page));
     const on = Tab.on(page, {
       ...{ clock: this.#p.clock, isPublic: o.as === 'public' },
@@ -258,7 +260,10 @@ export class ChromePages implements Pages {
   }
 
   async close(v: PageView): Promise<void> {
-    await v.page.close({ runBeforeUnload: false }).catch(() => undefined);
+    await this.during(v, v.page.close({ runBeforeUnload: false })).catch(() => undefined);
+  }
+  during<T>(v: PageView, work: Promise<T>): Promise<T> {
+    return this.#chromes.get(v.page)?.whileOpen(work) ?? work;
   }
   async endPublic(runId: string | null): Promise<void> {
     await this.#p.running.chrome?.endPublic(ownerOf(runId));

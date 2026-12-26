@@ -111,101 +111,58 @@ function runningOn(x: ChromeLab, clock: Clock): { running: Running; starts: stri
   return { running, starts };
 }
 
-test('chrome.start_ends: a Mac that never says which processes there are holds nobody for ever', async (t) => {
+test('chrome.start_ends: a Mac that never says which processes there are holds nobody for ever, and no Chrome begins', async (t) => {
   const { clock } = tempStore(t);
   const never = (): Promise<never> => new Promise(() => undefined);
   const x = await chromeLab(t, { clock, system: { processesOf: never } });
   const { running, starts } = runningOn(x, clock);
-  // The second one waits for the first, which never ends, and is held no longer than that one.
-  for (const which of ['the first', 'the second']) {
-    let why = '';
-    const asked = running
-      .need('work')
-      .catch((e: unknown) => (why = e instanceof XinuError ? e.code : 'another'));
-    await clock.advance(WHOLE_START_MS);
-    assert.equal(why, '', `${which} is told to end first`);
-    await clock.advance(MOST_WAIT_MS - WHOLE_START_MS);
+  for (const n of [1, 2]) {
+    const asked = assert.rejects(running.need('work'), codeIs('tool_failed'));
+    await clock.advance(30_000);
     await asked;
-    assert.equal(why, 'tool_failed', which);
+    assert.equal(starts.length, n);
   }
-  assert.equal(starts.length, 1);
-  // The Mac does not say either whether something of it is left, so the browser stays off, and that is said.
-  assert.equal(running.why, STUCK);
-  const closing = assert.rejects(running.close(), codeIs('conflict'));
-  await clock.advance(30_000);
-  await closing;
+  // Nothing was begun, so nothing has to end.
+  assert.equal(running.why, null);
+  // Whoever closes it does not wait for that Mac either.
+  const asked = assert.rejects(running.need('work'), codeIs('tool_failed'));
+  await settle();
+  await withDeadline(systemClock, 5000, running.close(), () => new Error('the close waits for the Mac'));
+  await asked;
 });
 
 test(
-  'chrome.late_start: a start that ends long after its time does not take the next Chrome with it',
+  'chrome.late_start: a look that comes back late does nothing to the next Chrome',
   { skip },
   async (t) => {
-    /** The times of a whole start are the test's; everything else takes as long as it takes. */
-    const long = new Set<{ ms: number; fn: () => void }>();
-    const clock: Clock = {
-      now: () => systemClock.now(),
-      elapsed: () => systemClock.elapsed(),
-      setTimer: (ms, fn) => {
-        if (ms < WHOLE_START_MS) return systemClock.setTimer(ms, fn);
-        const one = { ms, fn };
-        long.add(one);
-        return { cancel: () => void long.delete(one) };
-      },
-    };
-    const pass = (isIt: (ms: number) => boolean): void => {
-      const [one] = [...long].filter(({ ms }) => isIt(ms));
-      assert.ok(one !== undefined);
-      long.delete(one);
-      one.fn();
-    };
     const stuck = Promise.withResolvers<void>();
-    let [asked, answered, isGone, isUp] = [0, 0, false, false];
+    let [asked, isUp] = [0, false];
     const ended: number[] = [];
     const x = await chromeLab(t, {
-      clock,
       system: {
-        processesOf: async (profile) => {
-          // The Mac does not answer when the first Chrome is there, and does so only much later.
-          if (++asked === 2) {
-            await stuck.promise;
-            throw new Error('/bin/ps gave no answer');
-          }
-          const all = await macBrowserSystem.processesOf(profile);
-          answered += 1;
-          isGone = asked > 2 && all.length === 0;
-          return all;
+        processesOf: async (profile, groups) => {
+          // The Mac does not answer when the first Chrome is there, and does so only when the next one is.
+          if (++asked === 2) await stuck.promise;
+          return macBrowserSystem.processesOf(profile, groups);
         },
-        end: (ps, signal) => {
+        end: (ps, signal, may) => {
           if (isUp) ended.push(...ps.map((p) => p.pid));
-          return macBrowserSystem.end(ps, signal);
+          return macBrowserSystem.end(ps, signal, may);
         },
       },
     });
-    const { running, starts } = runningOn(x, clock);
+    const { running } = runningOn(x, systemClock);
     const first = assert.rejects(running.need('work'), codeIs('tool_failed'));
     await until('the first one hangs', () => asked === 2);
-    pass((ms) => ms === WHOLE_START_MS);
-    pass((ms) => ms > WHOLE_START_MS);
+    await running.close();
     await first;
-    // The order to end is done with its work, so from here on only the late end itself can do harm.
-    while (!isGone) await new Promise<void>((ok) => void systemClock.setTimer(5, ok));
-
-    const second = running.need('work').then((c) => {
-      isUp = true;
-      return c;
-    });
-    await settle();
-    // Did it not wait, it is let come up, so that the late end of the first one finds it.
-    const hasWaited = starts.length === 1;
-    if (!hasWaited) await second;
-    const before = answered;
+    const c = await running.need('work');
+    isUp = true;
     stuck.resolve();
-    const c = await second;
-    await until('the first one has looked for what to end', () => answered > before);
-    await settle();
-    assert.deepEqual(ended, [], 'nothing of the second one was told to end');
+    await new Promise<void>((ok) => void systemClock.setTimer(1000, ok));
+    assert.deepEqual(ended, []);
     assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
-    assert.equal(hasWaited, true);
+    isUp = false;
     await running.close();
   },
 );
@@ -215,22 +172,21 @@ test(
   { skip },
   async (t) => {
     const stop = new AbortController();
-    let looks = 0;
+    let orders = 0;
     let isSlow = false;
     const x = await chromeLab(t, {
       system: {
-        processesOf: async (profile) => {
-          looks++;
-          try {
-            // The first look after the order to stop is the slowest, as on a Mac that is full of other work.
-            if (isSlow) {
-              isSlow = false;
-              await new Promise<void>((ok) => void systemClock.setTimer(3000, ok));
-            }
-            return await macBrowserSystem.processesOf(profile);
-          } finally {
-            looks--;
+        processesOf: async (profile, groups) => {
+          // The first look after the order to stop is the slowest, as on a Mac that is full of other work.
+          if (isSlow) {
+            isSlow = false;
+            await new Promise<void>((ok) => void systemClock.setTimer(3000, ok));
           }
+          return macBrowserSystem.processesOf(profile, groups);
+        },
+        end: (ps, signal, may) => {
+          orders += 1;
+          return macBrowserSystem.end(ps, signal, may);
         },
       },
     });
@@ -246,21 +202,31 @@ test(
     isSlow = true;
     stop.abort(new Error('a pause'));
     assert.equal(await starting, 'ended');
-    assert.equal(looks, 0, 'somebody still looks for what to end');
-    await (await x.start()).close();
+    const c = await x.start();
+    const before = orders;
+    await new Promise<void>((ok) => void systemClock.setTimer(3500, ok));
+    assert.equal(orders, before, 'somebody still ends what is there');
+    await c.close();
   },
 );
 
 test('chrome.told_to_end: the two minutes run from the moment at which Chrome itself is told to end', async (t) => {
   const { clock } = tempStore(t);
-  const x = await chromeLab(t, { clock, system: { processesOf: () => new Promise(() => undefined) } });
-  const { running } = runningOn(x, clock);
-  const asked = assert.rejects(running.need('work'), codeIs('tool_failed'));
-  await clock.advance(WHOLE_START_MS + STUCK_MS - 1);
-  await asked;
-  assert.equal(running.why, null);
+  const x = await chromeLab(t, { clock, system: { processesOf: () => Promise.resolve([]) } });
+  // It hangs before its launch, and hears nothing.
+  const way = { issue: () => new Promise<never>(() => undefined), revoke: () => undefined };
+  x.parts.proxy = () => way;
+  const { running, starts } = runningOn(x, clock);
+  const first = assert.rejects(running.need('work'), codeIs('tool_failed'));
+  await clock.advance(MOST_WAIT_MS);
+  await first;
+  const second = assert.rejects(running.need('work'), codeIs('tool_failed'));
+  await clock.advance(WHOLE_START_MS + STUCK_MS - MOST_WAIT_MS - 1);
+  assert.equal(starts.length, 1);
   await clock.advance(1);
-  assert.equal(running.why, STUCK);
+  assert.equal(starts.length, 2, 'nothing of the first one was begun, so it is over');
+  await clock.advance(MOST_WAIT_MS);
+  await second;
 });
 
 test(
@@ -283,48 +249,56 @@ test(
       long.delete(one);
       one.fn();
     };
-    const mute = Promise.withResolvers<void>();
     let [asked, isMute] = [0, false];
-    const ended: number[] = [];
     const x = await chromeLab(t, {
       clock,
       system: {
-        processesOf: async (profile) => {
+        processesOf: (profile, groups) => {
           // Once Chrome is there the Mac says nothing any more, neither to the start nor to what should end it.
           isMute ||= ++asked === 2;
-          if (isMute) {
-            await mute.promise;
-            throw new Error('/bin/ps gave no answer');
-          }
-          return macBrowserSystem.processesOf(profile);
-        },
-        end: (ps, signal, may) => {
-          ended.push(...ps.map((p) => p.pid));
-          return macBrowserSystem.end(ps, signal, may);
+          return isMute
+            ? Promise.reject(new Error('/bin/ps gave no answer'))
+            : macBrowserSystem.processesOf(profile, groups);
         },
       },
     });
     const { running } = runningOn(x, clock);
-    const first = assert.rejects(running.need('work'), codeIs('tool_failed'));
-    await until('the first one hangs', () => isMute);
+    await assert.rejects(running.need('work'));
     const folder = join(x.folder, 'work');
-    const was = (await macBrowserSystem.processesOf(folder)).map((p) => p.pid);
-    assert.ok(was.length > 1);
-    pass(WHOLE_START_MS);
+    assert.ok((await macBrowserSystem.processesOf(folder)).length > 1, 'nobody could see it to end it');
+    await until('the browser stays off', () => running.why === STUCK);
+    await assert.rejects(running.need('personal'), codeIs('tool_failed'));
     isMute = false;
-    asked = 2;
     pass(STUCK_MS);
-    await until('its Chrome is ended', () => ended.includes(was[0] ?? 0));
-    await first;
+    await until('it works again', () => running.why === null);
     assert.deepEqual(await macBrowserSystem.processesOf(folder), []);
-    const c = await running.need('work');
-    const [{ length }, before] = [ended, asked];
-    mute.resolve();
-    await until('the first one has looked for what to end', () => asked > before);
-    await new Promise<void>((ok) => void systemClock.setTimer(500, ok));
-    assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
-    assert.equal(ended.length, length, 'the late end of the first one ends nothing');
+    assert.equal(await (await (await running.need('work')).blank()).evaluate('1 + 1'), 2);
     await running.close();
+  },
+);
+
+test(
+  'chrome.beside: another program on the folder is never ended, and no Chrome begins there',
+  { skip },
+  async (t) => {
+    const x = await chromeLab(t);
+    const folder = join(x.folder, 'work');
+    const c = await x.start();
+    const args = ['-e', 'setTimeout(() => 0, 60_000)', '--', `--user-data-dir=${folder}`];
+    const other = spawn(process.execPath, args, { stdio: 'ignore' });
+    t.after(() => other.kill('SIGKILL'));
+    const pids = async () => (await macBrowserSystem.processesOf(folder)).map((p) => p.pid);
+    while (!(await pids()).includes(other.pid ?? 0))
+      await new Promise<void>((ok) => void systemClock.setTimer(20, ok));
+    assert.ok(!(await c.processes()).some((p) => p.pid === other.pid));
+    await c.close();
+    const left = await macBrowserSystem.processesOf(folder);
+    assert.ok(left.some((p) => p.pid === other.pid));
+    assert.ok(
+      !left.some((p) => p.command.includes('--type=') || p.command.includes('remote-debugging-pipe')),
+    );
+    await assert.rejects(x.start(), codeIs('conflict'));
+    assert.equal(other.signalCode, null);
   },
 );
 
@@ -356,7 +330,7 @@ test('chrome.end_asks: right before each signal it is asked whether it may still
   const child = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
   t.after(() => child.kill('SIGKILL'));
   const ps = processesIn(
-    execFileSync('/bin/ps', ['-o', 'pid=,ppid=,lstart=,command=', '-p', String(child.pid)], {
+    execFileSync('/bin/ps', ['-o', 'pid=,ppid=,pgid=,stat=,lstart=,command=', '-p', String(child.pid)], {
       ...{ encoding: 'utf8', env: { LC_ALL: 'C' } },
     }),
   );
@@ -369,42 +343,6 @@ test('chrome.end_asks: right before each signal it is asked whether it may still
   await macBrowserSystem.end(ps, 'SIGKILL');
   assert.equal(await gone, 'SIGKILL');
 });
-
-test(
-  'chrome.let_go: a start that was let go touches nothing of the Chrome that came after it',
-  { skip },
-  async (t) => {
-    const stuck = Promise.withResolvers<void>();
-    let asked = 0;
-    const x = await chromeLab(t, {
-      system: {
-        processesOf: async (profile) => {
-          if (++asked === 2) {
-            await stuck.promise;
-            throw new Error('/bin/ps gave no answer');
-          }
-          return macBrowserSystem.processesOf(profile);
-        },
-      },
-    });
-    const letGo = new AbortController();
-    const first = assert.rejects(x.start({ letGo: letGo.signal }));
-    await until('the first one hangs', () => asked === 2);
-    const folder = join(x.folder, 'work');
-    await macBrowserSystem.end(await macBrowserSystem.processesOf(folder), 'SIGKILL');
-    while ((await macBrowserSystem.processesOf(folder)).length > 0)
-      await new Promise<void>((ok) => void systemClock.setTimer(20, ok));
-    letGo.abort(new Error('let go'));
-    const c = await x.start();
-    const pids = (await c.processes()).map((p) => p.pid);
-    stuck.resolve();
-    await first;
-    await settle();
-    const now = new Set((await c.processes()).map((p) => p.pid));
-    assert.ok(pids.length > 0 && now.has(pids[0] ?? 0));
-    assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
-  },
-);
 
 test('chrome.no_copy: a page cannot put anything on the clipboard of the Mac', { skip }, async (t) => {
   const x = await chromeLab(t);

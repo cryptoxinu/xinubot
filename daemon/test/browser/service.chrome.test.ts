@@ -8,6 +8,7 @@ import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { Tab } from '../../src/browser/page/tab.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { systemClock, withDeadline } from '../../src/clock.ts';
+import { XinuError } from '../../src/errors.ts';
 import { type BrowserLab, browserLab, outlineOf, refIn } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { said } from '../support/core-tools.ts';
@@ -339,6 +340,36 @@ describe('the browser service', { skip: noChrome }, () => {
     const o = await own('work');
     await x.browser.visit(o, `${SHOP}/`);
     await x.browser.drop(o);
+  });
+
+  test('lifecycle.two_tabs: a pause ends also when two tabs of nobody were just closed and the library forgets that', async () => {
+    const both = [await own('work'), await own('work')];
+    for (const o of both) await x.browser.visit(o, `${SHOP}/`);
+    const never = (): Promise<never> => new Promise(() => undefined);
+    const page = both[0]?.page?.page ?? assert.fail('no page');
+    page.context().close = never;
+    // One forgets the page, the other the whole context.
+    page.close = never;
+    const drops = both.map((o) => x.browser.drop(o));
+    await withDeadline(systemClock, 20_000, x.browser.pause(), () => new Error('the pause does not end'));
+    await withDeadline(systemClock, 1000, Promise.all(drops), () => new Error('a tab does not close'));
+    assert.deepEqual([x.browser.tabs.all.length, leases(), await running()], [0, 0, []]);
+  });
+
+  test('lifecycle.pause_fails: a browser that does not end while the tabs are still closing fails the pause, and nothing else', async () => {
+    const { running: r, tabs } = x.browser;
+    const [close, endAll] = [r.close.bind(r), tabs.endAll.bind(tabs)];
+    r.close = () => Promise.reject(new XinuError('conflict', 'it does not end'));
+    tabs.endAll = async () => {
+      await new Promise<void>((ok) => void systemClock.setTimer(100, ok));
+      await endAll();
+    };
+    try {
+      await assert.rejects(x.browser.pause(), codeIs('conflict'));
+    } finally {
+      [r.close, tabs.endAll] = [close, endAll];
+    }
+    await x.browser.pause();
   });
 
   test('governor.churn: 500 tabs leave no tab and no process', async (t) => {

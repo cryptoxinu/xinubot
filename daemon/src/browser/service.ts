@@ -843,11 +843,11 @@ export class Browser implements BrowserService {
   }
   /** Within two seconds nothing of it is left (rule 16). */
   async pause(): Promise<void> {
-    const closing = this.running.close({ atOnce: true });
-    await this.tabs.endAll();
-    await closing;
+    // Both are heard from the beginning: one that fails while the other is at work would stop the daemon.
+    const ends = await Promise.allSettled([this.running.close({ atOnce: true }), this.tabs.endAll()]);
     this.sites.forget();
     this.#changed();
+    for (const e of ends) if (e.status === 'rejected') throw e.reason;
   }
   #stayAwake(o: OpenTab): void {
     const now = this.#p.clock.elapsed();

@@ -24,6 +24,8 @@ export interface Pages {
   /** A page of its own in the Chrome of this tab, which is started if need be. */
   make(o: OpenTab): Promise<PageView>;
   close(v: PageView): Promise<void>;
+  /** Settles as `work` in this page does, or fails when its Chrome has ended: the library does not always say that. */
+  during<T>(v: PageView, work: Promise<T>): Promise<T>;
   /** The last public tab of this run is closed: nothing of what it did there stays. */
   endPublic(runId: string | null): Promise<void>;
   /** The last tab of all is closed. */
@@ -214,7 +216,7 @@ export class Tabs {
               throw new XinuError('not_found', 'the page of this tab is gone', { reason: 'page_gone' });
             const page = await this.#pageOf(o, opens);
             signal.throwIfAborted();
-            return await act(page);
+            return await this.#p.pages.during(page, act(page));
           } catch (e) {
             if (o.page?.page.isClosed() === true) o.page = null;
             throw e;
