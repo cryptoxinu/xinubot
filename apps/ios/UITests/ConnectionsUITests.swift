@@ -74,6 +74,15 @@ final class ConnectionsUITests: DemoCase {
     isGone("connection.sheet")
   }
 
+  /// The same card whole, as its notice opens it: what it leads to comes at the first tap.
+  func testTheWholeCardGivesWayToWhatItOpens() {
+    begin(["XINU_OPEN": "card.poppy"], scene: "connections_offer")
+    comesToRest("card.done")
+    tap("action.open")
+    comesToRest("connect.work")
+    isGone("card.done")
+  }
+
   func testPausesAndRemoves() {
     begin(["XINU_OPEN": "connections"])
     tap("connection.acc_home")
