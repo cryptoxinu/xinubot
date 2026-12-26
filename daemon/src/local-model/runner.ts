@@ -113,6 +113,11 @@ export class ModelRunner {
     if (this.#rest === null && this.pid !== undefined) this.#sleep(this.#p.restMs);
   }
 
+  /** Gives its memory back now. The next use starts it again. */
+  rest(): void {
+    this.#end();
+  }
+
   /** For good: at the end of the daemon, or when its user wants no other try. */
   stop(): void {
     this.#stopped = true;

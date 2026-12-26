@@ -241,12 +241,10 @@ export const NOT_ME = 'not_me';
 
 /** Where a row belongs. */
 type Place = Pick<Fact, 'scope' | 'space'>;
+/** What a row says, and of which space it is. */
+export type Said = { text: string; space: string | null };
 /** Each line goes that holds one of the values word for word, and can be of the space where that value was said. */
-export function withoutLines(
-  path: string,
-  text: string,
-  values: readonly { text: string; space: string | null }[],
-): string {
+export function withoutLines(path: string, text: string, values: readonly Said[]): string {
   const old = values
     .map((v) => ({ words: plain(v.text), isOf: ofSpace(path, text, v.space) }))
     .filter((v) => v.words.length >= LEAST);
@@ -257,11 +255,19 @@ export function withoutLines(
 }
 
 /** The files that bots and the owner's sheets begin with, without the lines that hold what these rows say. */
-export function linesGone(
+export const linesGone = (
   r: Reader,
   view: HomeView,
   refs: readonly string[],
-): { path: string; text: string }[] {
+): { path: string; text: string }[] =>
+  repeatsOf(r, view, refs).map(({ path, left }) => ({ path, text: left }));
+
+/** Those files, each with what the rows say that is read there, and with what is `left` of it without those lines. */
+export function repeatsOf(
+  r: Reader,
+  view: HomeView,
+  refs: readonly string[],
+): { path: string; values: Said[]; left: string }[] {
   const said = textsOf(r, refs);
   if (said.length === 0) return [];
   return view.list('').flatMap((path) => {
@@ -269,7 +275,7 @@ export function linesGone(
     const text = values.length === 0 ? null : view.read(path);
     if (text === null) return [];
     const left = withoutLines(path, text, values);
-    return left === text ? [] : [{ path, text: left }];
+    return left === text ? [] : [{ path, values, left }];
   });
 }
 
@@ -310,7 +316,7 @@ export function reaches(path: string, scope: string): boolean {
  * Which lines of a file can be of a space: a folder names it, or the first lines of a note do, or each line of a journal
  * and of the corrections. What names none can be of any. What is said of one space changes nothing of another.
  */
-function ofSpace(path: string, text: string, space: string | null): (line: string) => boolean {
+export function ofSpace(path: string, text: string, space: string | null): (line: string) => boolean {
   if (space === null) return () => true;
   const kind = kindOf(path);
   if (kind === 'journal' || kind === 'corrections') return (line) => (spaceOfLine(line) ?? space) === space;

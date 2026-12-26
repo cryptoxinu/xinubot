@@ -36,6 +36,8 @@
       let diff: String
       public let words: [String]
       var spaces: Set<Slug> = []
+      /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
+      var version: Int?
       public init(id: String, diff: String, words: [String] = []) {
         (self.id, self.diff, self.words) = (id, diff, words)
       }
@@ -202,11 +204,16 @@
       case ("pause", _):
         guard !settings.isPaused else { break }
         settings.isPaused = true
+        restored?.paused = true
         append(.systemPaused(PausedOrResumed(by: device)), in: nil)
       case ("resume", _):
         _ = try owner(fields, [.resume], device)
+        if restored?.seen == false {
+          throw refusal(.conflict, ["reason": .string("restore_unread")])
+        }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }
@@ -261,7 +268,7 @@
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
-        guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
+        try check(body, over: change.version)
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -281,6 +288,14 @@
     }
 
     // MARK: The rules
+
+    /// As in the daemon: neither what was put down nor what was signed may be of other rules than those of today.
+    func check(_ signed: OwnerPolicy, over version: Int?) throws {
+      let today = settings.policyVersion
+      guard signed.policyVersion == today, version ?? today == today else {
+        throw refusal(.conflict)
+      }
+    }
 
     private func stage(_ fields: JSONObject) throws -> Data {
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
@@ -306,6 +321,7 @@
       }
       var change = FakeSettings.Waiting(id: id, diff: lines.joined(separator: "\n"), words: words)
       change.spaces = spaces
+      change.version = settings.policyVersion
       settings.waiting.append(change)
       return try json(
         PolicyPendingAnswer(
@@ -374,8 +390,8 @@
       settings.waiting.map {
         [
           "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false, "policyVersion": settings.policyVersion,
-          "words": $0.words,
+          "createdAt": now().millis, "fromDisk": false,
+          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
         ]
       }
     }

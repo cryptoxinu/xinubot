@@ -118,6 +118,9 @@ export interface WholeDaemon {
   asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
 
+/** Without an address its models are those of the script. */
+type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
+
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
   at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
@@ -145,6 +148,10 @@ export async function wholeDaemon(
   o: {
     /** The data folder that an earlier daemon has left. Its phones are not known here, so a new one is paired. */
     root?: string;
+    /** There is nothing in `root` yet, and it stays when the daemon ends. */
+    isNew?: boolean;
+    /** The most that a day and a month may cost, in millionths of a dollar. */
+    ceilingMicro?: number;
     /** The spaces that may use the model; `personal` alone without it. */
     spaces?: string[];
     /**
@@ -177,7 +184,7 @@ export async function wholeDaemon(
     phoneKeys?: { sign: SigningKey; approve: SigningKey };
     vault?: FakeVault;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
-    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
@@ -200,6 +207,7 @@ export async function wholeDaemon(
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
+  const hasSetUp = o.root !== undefined && o.isNew !== true;
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -276,7 +284,7 @@ export async function wholeDaemon(
    * after a restore.
    */
   const setUp = (tx: Tx, by?: Signer): void => {
-    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+    const first = (o.spaces ?? ['personal']).map((space, n): MoreSignIn => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
       ...{
         model: 'main',
@@ -286,11 +294,17 @@ export async function wholeDaemon(
     }));
     for (const s of [...first, ...more]) {
       const isFirst = first.includes(s);
-      const at = { baseUrl: server.baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
-      const signs = { store: () => store, clock, ...(by === undefined ? {} : { by }) };
-      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), ...signs });
+      const at = { keyName: isFirst ? KEY : keyOf(s.id), store: () => store, clock };
+      const signs = by === undefined ? {} : { by };
+      putSignIn(tx, {
+        baseUrl: server.baseUrl(s.wire),
+        ...s,
+        ...(isFirst ? o.real?.at : {}),
+        ...at,
+        ...signs,
+      });
     }
-    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
+    const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
     for (const key of ['day', 'month'])
       signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, by);
   };
@@ -356,7 +370,7 @@ export async function wholeDaemon(
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
         // The models of this test are elsewhere than those of the test before. A plan has no address.
-        if (o.root !== undefined || o.again?.mac !== undefined)
+        if (hasSetUp || o.again?.mac !== undefined)
           store.tx((tx) => {
             for (const { slug, wire } of [{ slug: 'fake', wire: 'anthropic' as const }, ...more])
               tx.prepare(
@@ -374,7 +388,7 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-  if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
+  if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
 

@@ -8,7 +8,7 @@ import type { Tx } from '../store/index.ts';
 import { carryOps } from '../store/restore.ts';
 import type { LedgerEntry } from './entries.ts';
 
-/** The devices whose own entries were taken since they were enrolled. */
+/** The devices whose own entries were taken since the last restore. */
 const MERGED = 'ledger_merged';
 const DAY = 24 * 60 * 60_000;
 const CODE = 'ledger_from_client';
@@ -49,14 +49,21 @@ export class Clients {
     return { v: 1, kind: 'purge', at, tombstoneId: e.id, refs: e.refs, ...none };
   }
 
-  /** Once for each enrolment. What the old daemon had accepted from this device is answered as it was then. */
-  merge(t: Tx, deviceId: string, taken: readonly { n: number; entry: LedgerEntry }[]): void {
+  /**
+   * Once for each enrolment. What the old daemon had accepted from this device is answered as it was then. `owed`: lines
+   * that it knows too, that another one brought, and that are not done yet.
+   */
+  merge(
+    t: Tx,
+    deviceId: string,
+    taken: readonly { n: number; entry: LedgerEntry }[],
+    owed: readonly number[],
+  ): void {
     putMeta(t, MERGED, JSON.stringify([...mergedIn(t), deviceId]), this.#p.clock.now());
     carryOps(t, deviceId);
+    const left = new Set([...taken.map((x) => x.n), ...owed]);
+    if (left.size > 0) this.#open.set(deviceId, { left, count: taken.length, remaining: [] });
     if (taken.length === 0) return;
-    this.#open.set(deviceId, {
-      ...{ left: new Set(taken.map((x) => x.n)), count: taken.length, remaining: [] },
-    });
     this.#p.audit().append(t, {
       kind: 'ledger',
       body: { deviceId, taken: taken.map(({ n, entry }) => ({ n, kind: entry.kind })) },
@@ -67,12 +74,14 @@ export class Clients {
     this.#open.delete(deviceId);
   }
 
+  /** A line is done, for every device that waits for it. The owner hears of it from the one that brought it. */
   settled(t: Tx, n: number, remaining: readonly string[]): void {
-    for (const [deviceId, o] of this.#open) {
+    for (const [deviceId, o] of [...this.#open]) {
       if (!o.left.delete(n)) continue;
       o.remaining.push(...remaining);
-      if (o.left.size > 0) return;
+      if (o.left.size > 0) continue;
       this.#open.delete(deviceId);
+      if (o.count === 0) continue;
       const since = restoresIn(t).at(-1)?.at;
       const what = o.count === 1 ? 'something' : `${o.count} things`;
       const again =
@@ -84,7 +93,6 @@ export class Clients {
         code: CODE,
         text: `A paired device knew of ${what} that you had removed or revoked, and this Mac did not. It is done now.${again}${left}`,
       });
-      return;
     }
   }
 
@@ -107,6 +115,8 @@ export class Clients {
   }
 }
 
+/** A restore revokes every device, so whoever was heard before it is heard again. */
+export const hearAgain = (t: Tx, now: number): void => putMeta(t, MERGED, null, now);
 /** Whom this database still waits for, by its own word alone. */
 export const unheardIn = (r: Reader): string[] => stillAwaited(r, () => false, mergedIn(r));
 const mergedIn = (r: Reader): string[] => JSON.parse(metaOf(r, MERGED) ?? '[]') as string[];

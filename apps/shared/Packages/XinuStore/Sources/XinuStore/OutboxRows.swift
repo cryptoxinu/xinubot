@@ -45,6 +45,9 @@ public struct Mutation: Codable, Sendable, Equatable {
 }
 
 extension Mutation {
+  /// The answer to one can be that nothing was started.
+  public var isTapOnView: Bool { route.hasPrefix("POST /views/") && route.hasSuffix("/act") }
+
   var blocks: [MessageBlock] {
     guard let blocks = body["blocks"] else { return [] }
     return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
@@ -77,6 +80,12 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       kind: Mutation.Kind(rawValue: row["kind"]) ?? .other, route: row["route"],
       body: try decoded(JSONObject.self, row["body"]), expiresAt: row["expires_at"],
       threadId: row["thread_id"], cardId: row["card_id"])
+  }
+
+  /// The outbox adds names of its own to the body.
+  func isOne(of other: Mutation) -> Bool {
+    mutation.kind == other.kind && mutation.route == other.route
+      && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
   }
 
   /// The blocks of a message that waits.
@@ -119,6 +128,7 @@ extension Store {
               AND state IN ('held', 'refused', 'expired')
             """, arguments: [mutation.kind.rawValue, mutation.route])
       }
+      try dropRefused(before: mutation, db)
       let waiting = try Int.fetchOne(
         db,
         sql: """
@@ -135,6 +145,18 @@ extension Store {
       }
     }
     mutation.files.forEach(files.settle)
+  }
+
+  /// A tap on a view that was taken now. The reason why an earlier one was not is of no use any more.
+  public func took(_ tap: Mutation) async throws {
+    try await db.write { try dropRefused(before: tap, $0) }
+  }
+
+  private func dropRefused(before tap: Mutation, _ db: Database) throws {
+    guard tap.isTapOnView else { return }
+    try db.execute(
+      sql: "DELETE FROM outbox WHERE route = ? AND state IN ('refused', 'expired')",
+      arguments: [tap.route])
   }
 
   private func put(
@@ -165,7 +187,8 @@ extension Store {
 
   /// The next item to send, marked as being sent. What is too old, and a decision past its approval, expires here. A
   /// permission that was taken back never grows too old, and goes out in every epoch: the owner relies on it, and late is
-  /// better than not at all.
+  /// better than not at all. That a device goes is never too old either: after new keys nobody would say it again, and the
+  /// old one would stay on the list.
   public func nextToSend(
     at now: Millis, only kinds: Set<Mutation.Kind>? = nil
   ) async throws -> OutboxItem? {
@@ -173,8 +196,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired'
-          WHERE state IN ('queued', 'sending')
-            AND ((created_at < ? AND kind != 'revoke') OR expires_at <= ?)
+          WHERE state IN ('queued', 'sending') AND (expires_at <= ?2
+            OR (created_at < ?1 AND kind != 'revoke' AND route NOT GLOB 'POST /devices/*/revoke'))
           """, arguments: [now - OutboxLimits.age, now])
       let epoch = try XinuStore.link(db).epoch
       let filter = kinds.map { "AND " + isOne(of: $0) } ?? ""
@@ -240,14 +263,15 @@ extension Store {
   }
 
   /// "Send again" and the tap on a held item: a new time and the present epoch, the same id. A decision is never sent
-  /// again (R-044).
+  /// again (R-044). What may wait only so long may wait as long once more; only an approval ends when it ends.
   public func resend(_ id: String, at now: Millis) async throws {
     try await db.write { db in
       try db.execute(
         sql: """
-          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
+          UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL,
+            expires_at = iif(kind = 'other', expires_at - created_at + ?, expires_at)
           WHERE client_op_id = ? AND kind != 'decision' AND state != 'kept'
-          """, arguments: [now, id])
+          """, arguments: [now, now, id])
     }
   }
 
@@ -304,6 +328,7 @@ extension Store {
         UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
         DELETE FROM ledger;
+        DELETE FROM views;
         """)
   }
 

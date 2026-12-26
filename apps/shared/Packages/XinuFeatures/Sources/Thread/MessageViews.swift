@@ -190,7 +190,11 @@ private struct PeerNote: View {
     TalkSide(isOwner: false) {
       Bubble(from: .bot) {
         HStack(alignment: .top, spacing: Space.s) {
-          Avatar(.app, size: Size.Avatar.inline).accessibilityLabel("From another bot")
+          // The picture is hidden from who listens, so the words are on something of their own in its place.
+          Avatar(.app, size: Size.Avatar.inline)
+            .overlay {
+              Color.clear.accessibilityElement().accessibilityLabel("From another bot")
+            }
           MarkdownView(text)
         }
       }

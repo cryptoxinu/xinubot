@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { ChoiceBlock, Json, View } from '@xinu/proto';
 import { cardBlocks, cutRows } from '../../src/views/cut.ts';
 import { answered, quizOf, sayAge, shuffled, tapped, thinned } from '../../src/views/local.ts';
-import type { State } from '../../src/views/rows.ts';
+import { type State, countedRows, stateOf } from '../../src/views/rows.ts';
 import { fixture, read, viewOf } from './support.ts';
 import { FILE, buildVectors } from './vectors.ts';
 
@@ -153,4 +153,34 @@ test('view.owner_words: the age is the clock minus the stamp that the head shows
   assert.equal(sayAge(Date.UTC(2027, 2, 11, 10, 41), at), '1 hour old');
   // Read at 9:12:50 and shown as 9:12, so at 9:13:10 it is a minute old.
   assert.equal(sayAge(at + 70_000, at + 50_000), '1 minute old');
+});
+
+test('view.choice: a button sets a choice as a finger does, and the list beside it follows', () => {
+  const view = viewOf([
+    {
+      type: 'choice',
+      id: 'way',
+      options: [
+        { id: 'train', title: 'Train' },
+        { id: 'car', title: 'Car' },
+      ],
+      value: ['train'],
+    },
+    {
+      ...{ type: 'list', id: 'trips', where: { field: 'way', control: 'way' } },
+      rows: [
+        { title: 'Slow line', cells: { way: 'train' } },
+        { title: 'Ring road', cells: { way: 'car' } },
+      ],
+    },
+  ]);
+  const set = (to: string): State => tapped(view, {}, { op: 'set', block: 'way', to });
+  assert.deepEqual(set('car'), { way: ['car'] });
+  assert.deepEqual(set(''), { way: [] });
+  const [, trips] = view.blocks;
+  assert.ok(trips);
+  assert.deepEqual(
+    countedRows(view, trips, { ...stateOf(view), ...set('car') })?.map((r) => r['title']),
+    ['Ring road'],
+  );
 });

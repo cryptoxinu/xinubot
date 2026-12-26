@@ -238,7 +238,9 @@ final class HelperSession: Sendable {
         macosBuild: parts.mac.macosBuild(), bootTime: parts.mac.bootTime(),
         epoch: parts.state.now.epoch ?? 0, namespaces: service.switches.rows(),
         posture: parts.posture(), dates: parts.dates(),
-        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes()))
+        loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
+        freeOutsideBytes: parts.mac.freeOutsideBytes(),
+        memory: parts.mac.memory()))
   }
 
   private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -302,6 +304,10 @@ final class HelperSession: Sendable {
       return .object(["removed": .bool(true)])
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
+      return .object(["ok": .bool(true)])
+    case .systemAlarmDevices:
+      let list = try fromJSON(AlarmDevicesParams.self, params).devices
+      try parts.state.change { $0.alarmDevices = list }
       return .object(["ok": .bool(true)])
     case .systemLinkDial:
       let p = try fromJSON(DeviceEnrolParams.self, params)

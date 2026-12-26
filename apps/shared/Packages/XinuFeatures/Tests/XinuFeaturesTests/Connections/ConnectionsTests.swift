@@ -666,10 +666,12 @@ private final class HeldClock: Clock {
     try await scene.workspace.submit(body, reason: OwnerWords.title(body))
     #expect(await scene.asked("/memory/purge").count == 1)
 
-    // Any other purge still names what goes.
+    // With anything else in it, it is a purge like any other: it says how much goes, and shows no id.
     let other = OwnerBody.purge(
       OwnerPurge(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", refs: refs + ["msg:1"]))
-    #expect(OwnerWords.fields(other).map(\.value) == [(refs + ["msg:1"]).joined(separator: "\n")])
+    #expect(OwnerWords.title(other) == "Delete for good")
+    #expect(
+      OwnerWords.fields(other).map(\.value) == ["The 4 things you picked on the list before this"])
   }
 
   @Test func aTryThatNeverWorkedLeavesWithoutAQuestion() async throws {

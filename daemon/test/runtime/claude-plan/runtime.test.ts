@@ -25,7 +25,7 @@ import type {
   SdkMessage,
   SdkResultMessage,
 } from '../../../src/runtime/claude-plan/transport.ts';
-import { type Entry, part, textPart, userEntry } from '../../../src/runtime/history.ts';
+import { type Entry, part, resultPart, textPart, userEntry } from '../../../src/runtime/history.ts';
 import type { StoredStep } from '../../../src/runtime/context.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
@@ -540,6 +540,119 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
   assert.equal(m.transport.sessions.length, 0, 'no child session opened: nothing was pushed to the model');
   assert.equal(taken, false, 'the owner follow-up stays unread, so the engine picks it up at once');
   assert.equal(toldCalled, false, 'a call that still waits is not marked told');
+});
+
+// EN-18: a restart re-drives the run with nothing new and no resumed call. When this run's OWN last step ENDED cleanly
+// (`reason === 'end'`), the answer is already stored and `screen.repair` re-delivers it on a crash, so the turn must
+// finish without opening a child or asking again -- the owner must not be answered twice. The test is the step's
+// `reason`, not its `output`: an ended step is the one to finish on. RED before the resume handling: the plan lane
+// re-asked the model, opening a child and producing a second answer.
+test('EN-18: a last step of this run that ended cleanly finishes without asking again', async () => {
+  const m = makeRuntime({ onTurn: () => [say('this must never reach the model'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    step: {
+      v: 2,
+      sessionId: 'sess-1',
+      ref: { provider: 'anthropic', model: 'claude-sonnet-5-6', profile: 'anthropic' },
+      input: [],
+      through: 0,
+      output: {
+        role: 'assistant',
+        parts: [part('bot', { type: 'text', text: 'Answered before the restart.' }, HOME)],
+        at: 0,
+        run: 'run-1',
+      },
+      reason: 'end',
+    },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [] });
+  assert.equal(done(events).reason, 'end', 'the run finishes cleanly, no error');
+  assert.equal(m.transport.sessions.length, 0, 'no child opened: the stored answer is not asked for again');
+});
+
+// EN-18: when this run's own last step never ended (a crash after the owner's message was stored, before any answer),
+// the owner's message would otherwise sit in the handover record marked "do not act on it". The turn must carry the
+// owner's words OUT of the record and into the live prompt once, so the model answers the real question. The
+// continuation step stores NO re-copied owner input, so a crash before the answer promotes the same step again, never a
+// second copy (promote once). RED before the resume handling: the owner words stayed a dead record and nothing answered.
+test('EN-18: an unfinished last step is re-asked with the owner words as the live question, stored once', async () => {
+  const ask = {
+    ...userEntry(part('owner', { type: 'text', text: 'Please finish the report' }, HOME)),
+    run: 'run-1',
+  };
+  const m = makeRuntime({ onTurn: () => [say('On it.'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    step: { v: 2, sessionId: 'sess-1', ref: null, input: [], through: 0, output: null },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [], history: [ask] });
+  assert.equal(done(events).reason, 'end', 'the model answers the promoted question');
+  assert.equal(m.transport.sessions.length, 1, 'one child opened to answer the owner');
+  assert.match(pushedText(m), /Please finish the report/, 'the owner words are pushed as the live question');
+  assert.deepEqual(
+    m.contexts.last()?.input,
+    [],
+    'the continuation step stores no re-copied owner input, so a crash re-promotes the same step, never a second copy',
+  );
+});
+
+// EN-18 (the fault OWN-1 fixes): `#persistProgress` writes the tool calls of an UNFINISHED turn into the step's `output`
+// with `ref: null` and no reason. So a crash after the first tool call leaves a non-null `output` on a step that never
+// answered. Ending the run on `output !== null` would wrongly finish it and leave the owner with no answer; the check
+// must be whether the step ENDED (`reason === 'end'`), which this step did not. On resume the tool stays in the handover
+// record while the owner's words move to the live question, appearing exactly once. RED before the fix: the step's
+// non-null `output` made the lane finish the run as done, so NO child opened and the owner was never answered.
+test('EN-18: a crash with a tool call in the step output (no reason) resumes, it does not finish as done', async () => {
+  const ask = { ...userEntry(part('owner', { type: 'text', text: 'Build it please' }, HOME)), run: 'run-1' };
+  const toolRan = {
+    ...userEntry(
+      resultPart('call_1', { content: [{ type: 'text', text: 'BUILD-OUTPUT-XYZ' }], isError: false }),
+    ),
+    run: 'run-1',
+  };
+  const m = makeRuntime({ onTurn: () => [say('Done.'), resultOk()] });
+  m.contexts.tailResult = {
+    runId: 'run-1',
+    stopped: false,
+    // What `#persistProgress` leaves after a tool runs but before the turn answers: the tool call and its result in
+    // `output`, `ref` still null, and NO reason -- the real code never writes `output: null` for a tool that ran.
+    step: {
+      v: 2,
+      sessionId: 'sess-1',
+      ref: null,
+      input: [],
+      through: 0,
+      output: {
+        role: 'assistant',
+        parts: [
+          part('bot', { type: 'tool_call', id: 'call_1', name: 'lookup', args: {} }, HOME),
+          resultPart('call_1', { content: [{ type: 'text', text: 'BUILD-OUTPUT-XYZ' }], isError: false }),
+        ],
+        at: 0,
+        run: 'run-1',
+      },
+    },
+    tools: [],
+  };
+  const { events } = await turn(m, { input: [], history: [ask, toolRan] });
+  assert.equal(done(events).reason, 'end', 'the model answers the promoted question, not a wrong "done"');
+  assert.equal(
+    m.transport.sessions.length,
+    1,
+    'a child opened: a non-null output on an unfinished step still resumes',
+  );
+  const pushed = pushedText(m);
+  assert.match(pushed, /BUILD-OUTPUT-XYZ/, 'the tool result stays in the record');
+  assert.equal(
+    [...pushed.matchAll(/Build it please/g)].length,
+    1,
+    'the owner words are the live question only, not duplicated in the record',
+  );
 });
 
 // LN-33: a reached-limit frame that arrives BEFORE the first `init` frame must be kept, not dropped by readInit; it

@@ -4,10 +4,14 @@
  * round-B audit: each `audit N*` test holds a defect the audit found, and fails until that defect is fixed.
  */
 import assert from 'node:assert/strict';
+import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { ApprovalCard, Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { dataDir } from '../../../src/store/datadir.ts';
 import type { SdkMessage } from '../../../src/runtime/claude-plan/transport.ts';
+import type { Tool } from '../../../src/tools/types.ts';
+import type { TestContext } from 'node:test';
 import { factsOf, fakeTool, words } from '../../support/tool-start.ts';
 import { typed } from '../../support/temp-store.ts';
 import { until } from '../../support/model-lab.ts';
@@ -502,4 +506,93 @@ test('N25: an over-long history is compacted before the plan lane starts', async
     thread,
   );
   assert.ok(made[0]?.['compacted_from'] != null, 'the compaction session records which session it shortened');
+});
+
+/**
+ * Crash the plan daemon mid-run and start a fresh one on the SAME data folder (EN-18). A point-in-time snapshot of the
+ * live database is taken while the first daemon's turn is still in flight, then the daemon is stopped and the snapshot
+ * (with no WAL) is put back in place, so the restart sees exactly the state the crash left: the run still `running`, its
+ * step as the first daemon had persisted it. The engine's recovery re-drives that run through the plan lane, and the new
+ * daemon's scripted `steps` answer the resumed turn. The sign-in, work dirs and keys are reused through `again`/`base`.
+ */
+async function restart(
+  t: TestContext,
+  d: Awaited<ReturnType<typeof planDaemon>>,
+  steps: Step[],
+  o: { tools?: Tool[]; afterSnapshot?: () => void } = {},
+): Promise<Awaited<ReturnType<typeof planDaemon>>> {
+  const { database } = dataDir(d.root);
+  const aside = `${database}.crash`;
+  // Snapshot the mid-run state first, then let the stalled turn unwind so `stop()` returns promptly. Whatever the first
+  // daemon writes after this point lands only on the live file, which the snapshot below overwrites, so it is discarded.
+  await d.store.snapshotInto(aside);
+  o.afterSnapshot?.();
+  await d.stop();
+  for (const tail of ['-wal', '-shm']) rmSync(`${database}${tail}`, { force: true });
+  copyFileSync(aside, database);
+  rmSync(aside, { force: true });
+  return planDaemon(t, steps, {
+    again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets), base: d.base },
+    ...(o.tools === undefined ? {} : { tools: o.tools }),
+  });
+}
+
+// EN-18 (a): the daemon dies after the owner's message was stored and the plan step begun, before any answer. On a
+// restart the engine recovers the run; the plan lane must carry the owner's words out of the handover record and into
+// the live prompt and answer the real question ONCE -- not leave the owner's message a dead "do not act" record line.
+// This is the whole-daemon proof (real store, real Contexts) of the runtime-unit resume test.
+test('EN-18: a restart after the owner message was stored resumes and answers exactly once', async (t) => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  const stall: Step = async () => {
+    await held;
+    return [resultOk()];
+  };
+  const d = await planDaemon(t, [stall]);
+  t.after(() => release());
+  const runId = (await d.phone.send(await d.thread(), 'Finish the report.'))['runId'] as string;
+  await until('the plan turn is in flight', () => (d.probe.sessions[0]?.pushed.length ?? 0) > 0);
+  const d2 = await restart(t, d, [answers('Here is the report.')], { afterSnapshot: release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  const said = d2.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  assert.equal(said.length, 1, `exactly one answer after the restart; got ${said.length}`);
+  assert.match(String(said[0]?.['blocks']), /Here is the report\./);
+  assert.match(
+    handoverOf(d2.probe.sessions[0] as ProbeSession),
+    /Finish the report/,
+    'the owner words were promoted into the resumed prompt, so the recovered model answered the real question',
+  );
+});
+
+// EN-18 (b): the daemon dies after a tool ran but before the turn answered. `#persistProgress` had written the tool call
+// into the step's `output` with `ref` null and no reason, so the recovered step has a NON-NULL output yet never ended.
+// The run must RESUME (open a child, answer the owner, with the tool left in the record and run only once) -- not be
+// wrongly finished as done, which would leave the owner with no answer. RED before the OWN-1 fix: ending on
+// `output !== null` finished the run as done, so no child opened and the owner was never answered.
+test('EN-18: a restart after a tool ran resumes, answers once, and does not run the tool again', async (t) => {
+  const lookup = fakeTool('lookup', { find: { does: () => words('the answer is 42') } });
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => (release = r));
+  const toolThenStall: Step = async (opts) => {
+    const def = opts.mcpServers['xinu']?.tools.find((x) => x.name === 'lookup');
+    if (def === undefined) throw new Error('the child was given no lookup tool');
+    await def.handler({ operation: 'find', args: { text: 'q' } });
+    await held;
+    return [resultOk()];
+  };
+  const d = await planDaemon(t, [toolThenStall], { tools: [lookup] });
+  t.after(() => release());
+  const runId = (await d.phone.send(await d.thread(), 'Look it up and tell me.'))['runId'] as string;
+  await until('the tool has run before the crash', () => lookup.ran.length > 0);
+  const d2 = await restart(t, d, [answers('The answer is 42.')], { tools: [lookup], afterSnapshot: release });
+  assert.equal(await d2.settled(runId), 'succeeded', d2.lines.slice(-12).join(''));
+  const said = d2.rows("SELECT blocks FROM messages WHERE role = 'bot' AND run_id = ?", runId);
+  assert.equal(said.length, 1, `the owner is answered once, not left with no answer; got ${said.length}`);
+  assert.match(String(said[0]?.['blocks']), /The answer is 42\./);
+  assert.equal(lookup.ran.length, 1, 'the tool ran once before the crash and is not run again on resume');
+  assert.match(
+    handoverOf(d2.probe.sessions[0] as ProbeSession),
+    /used a tool/,
+    'the tool that ran before the crash stays in the record handed to the resumed child',
+  );
 });

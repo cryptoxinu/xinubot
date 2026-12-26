@@ -46,6 +46,7 @@ extension Store {
       let before = try XinuStore.link(db)
       for entry in snapshot.missed {
         try remove(refs: entry.refs, seqs: entry.seqs ?? [], db)
+        try drop(reworded: entry.reworded ?? [], db)
         let kept = ClientEntry(
           kind: .init(rawValue: entry.kind.rawValue)!, id: entry.id, refs: entry.refs,
           proof: entry.proof)
@@ -152,6 +153,7 @@ extension Store {
     case .systemResumed: try db.execute(sql: "UPDATE link SET paused = 0")
     case .purgeApplied(let purge):
       try remove(refs: purge.refs, seqs: purge.seqs, db)
+      try drop(reworded: purge.reworded ?? [], db)
       if let proof = purge.proof {
         try keep(
           ClientEntry(kind: .purge, id: purge.tombstoneId, refs: purge.refs, proof: proof),
@@ -371,6 +373,12 @@ extension Store {
     }
   }
 
+  /// Words went out of a view that stays. The copy here has them still, under the same revision, so it goes and is read
+  /// again when somebody looks at it. What else is named comes as an event of its own.
+  private func drop(reworded ids: [String], _ db: Database) throws {
+    for id in ids { try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [id]) }
+  }
+
   /// A daemon under another key counts from another number. The one that came back from a backup has not heard yet what
   /// this device knows was removed, and any other is not told.
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
@@ -394,6 +402,8 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
+    // Of a view it can have another one under the same revision or an earlier one.
+    try db.execute(sql: "DELETE FROM views")
     // The daemon counts from an earlier number again, so what it has now may be anything.
     for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
       var composer = try XinuStore.composer(thread, db)

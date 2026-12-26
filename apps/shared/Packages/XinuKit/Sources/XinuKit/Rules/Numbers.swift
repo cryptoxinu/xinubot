@@ -76,6 +76,25 @@ public struct Amount: Equatable, Sendable {
     ["€", "$", "£", "¥", "kr", "zł", "Kč"].contains(unit) || codes.contains(canonical(unit))
   }
 
+  /// The signs that several currencies share.
+  private static let shared: [String: Set<String>] = [
+    "$": ["USD", "CAD", "AUD", "NZD"], "¥": ["JPY", "CNY"], "kr": ["SEK", "NOK", "DKK"],
+  ]
+
+  /// The currency that a unit begins with, as "EUR per night" and "€ so far" do, else nothing.
+  static func money(in unit: String) -> String {
+    let words = unit.split(whereSeparator: { $0.isWhitespace || $0 == "/" })
+    guard let first = words.first.map({ canonical(String($0)) }), isMoney(first) else { return "" }
+    return first
+  }
+
+  /// Whether both are money and cannot be one currency. "$" may be either of USD and CAD.
+  static func isOtherMoney(_ a: String, _ b: String) -> Bool {
+    let (x, y) = (money(in: a), money(in: b))
+    if x.isEmpty || y.isEmpty || x == y { return false }
+    return shared[x]?.contains(y) != true && shared[y]?.contains(x) != true
+  }
+
   /// Two signs of one currency.
   static func canonical(_ unit: String) -> String { sameUnit[unit] ?? coded(unit) }
 }

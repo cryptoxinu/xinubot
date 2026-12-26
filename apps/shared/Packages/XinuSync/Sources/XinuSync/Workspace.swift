@@ -84,6 +84,8 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
+  /// The last entry of the log that this device had seen when it was paired or started.
+  @ObservationIgnored let auditSeen: Int?
   /// Nil when the daemon has it.
   @ObservationIgnored private let secret: Secret?
   @ObservationIgnored let clock: any Clock<Duration>
@@ -117,6 +119,7 @@ public final class Workspace {
     arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
+    auditSeen = identity.auditN
     notices = platform.notifier
     self.clock = clock
     deviceId = identity.deviceId
@@ -256,7 +259,7 @@ public final class Workspace {
         return (left ?? 0) + ((try? await store.unsentTexts()) ?? 0)
       },
       answers: { [engine] in await engine.daemon.isThere() },
-      pause: { [engine] in try await engine.daemon.pauseEverything($0) })
+      pause: { [engine] in try await engine.daemon.pauseEverything() })
   }
 
   func close() async {
@@ -460,8 +463,12 @@ public final class Workspace {
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
+
+  /// What a screen shows and this device does not keep: on a live, verified link, or not at all.
+  public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
@@ -536,10 +543,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.
@@ -597,13 +606,18 @@ public final class Workspace {
   }
 
   /// One revision of a view, or the newest where none is named, checked and as the daemon stored it. It is kept for the
-  /// times without a connection.
+  /// times without a connection. What was removed or restored while the answer was on its way is not in it: then it is
+  /// asked for again.
   public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
-    let answer: ViewAnswer = try await engine.daemon.get(
-      "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
-    guard answer.view.id == id else { throw DaemonError.unreadable }
-    try? await store.keepView(answer.view, of: thread)
-    return answer
+    while true {
+      let link = try? await store.link()
+      let answer: ViewAnswer = try await engine.daemon.get(
+        "/views/\(id)\(rev.map { "?rev=\($0)" } ?? "")")
+      guard answer.view.id == id else { throw DaemonError.unreadable }
+      if (try? await store.keepView(answer.view, of: thread, asked: link)) != false {
+        return answer
+      }
+    }
   }
 
   /// Which build runs at the Mac, what is there, and how an update goes.
@@ -616,7 +630,7 @@ public final class Workspace {
     try await read("/tasks/\(bot)/\(name)")
   }
 
-  private func read<T: Decodable>(_ path: String) async throws -> T {
+  func read<T: Decodable>(_ path: String) async throws -> T {
     let data = try await engine.read(path)
     guard let answer: T = Lenient.decode(try JSONDecoder().decode(JSONValue.self, from: data))
     else { throw DaemonError.unreadable }
