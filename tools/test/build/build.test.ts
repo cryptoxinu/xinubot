@@ -11,6 +11,8 @@ for (const kind of ['development', 'release'] as const) {
   test(`build.kind_is_constant: nothing outside changes a ${kind} bundle`, async (t) => {
     const outDir = scratchDir(t);
     await buildBundles({ kind, outDir });
+    // The day of the commit is in it, or that there is none.
+    assert.doesNotMatch(readFileSync(join(outDir, 'xinud.mjs'), 'utf8'), /__XINU_BUILT_AT__/);
     const other = kind === 'release' ? 'development' : 'release';
     const names = ['BUILD_KIND', '__XINU_BUILD_KIND__', 'XINU_BUILD_KIND', 'NODE_ENV'];
     const env = cleanEnv(Object.fromEntries(names.map((n) => [n, other])));

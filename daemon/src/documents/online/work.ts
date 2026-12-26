@@ -6,7 +6,8 @@ import { planAppend } from './append.ts';
 import { planArrange } from './arrange.ts';
 import { planCells } from './cells.ts';
 import { inBook, isExcel, onlineBook } from './excel.ts';
-import { lookAt, planBack } from './look.ts';
+import type { Tried } from './half.ts';
+import { type Known, lookAt, planBack } from './look.ts';
 import { type Strayed, strayed } from './expected.ts';
 import { rowsFor, sheetsOf } from './rows.ts';
 import { pagesOf } from './spots.ts';
@@ -20,11 +21,12 @@ import { planStructure } from './structure.ts';
 export type OnlineAsk =
   | { do: 'plan'; changes: CellChange[] }
   /**
-   * `sent`: what has just gone out, and whether the service has said that it was carried out. With it whoever looks
-   * compares all of the sheet with what it was before.
+   * `sent`: what has just gone out, and what the service has said of it. With it whoever looks compares all of the sheet
+   * with what it was before.
    */
-  | { do: 'look'; watched: Watched[]; sent?: { steps: Step[]; isSure: boolean } }
-  | { do: 'back'; watched: Watched[] };
+  | { do: 'look'; watched: Watched[]; sent?: { steps: Step[] } & Known }
+  /** `tried`: what is known of an undo of the same edit before this one, or of an edit whose end nobody has seen. */
+  | { do: 'back'; watched: Watched[]; tried?: Tried };
 /** `beside`: why a workbook is not changed where it is, though a changed copy of it can be made. */
 export type OnlineAnswer =
   { plan: OnlinePlan } | { looked: Looked[]; strayed?: Strayed } | { beside: string };
@@ -57,13 +59,13 @@ async function worked(ask: OnlineAsk, now: Book, base: Book): Promise<OnlineAnsw
       return { plan: await planOf(ask.changes, now, base) };
     case 'look':
       return {
-        looked: await lookAt(now, ask.watched),
+        looked: await lookAt(now, ask.watched, ask.sent),
         ...(ask.sent === undefined || base === now
           ? {}
           : { strayed: await strayed(base, now, ask.sent.steps, ask.sent.isSure) }),
       };
     case 'back':
-      return { plan: await planBack(now, ask.watched) };
+      return { plan: await planBack(now, ask.watched, ask.tried) };
   }
 }
 

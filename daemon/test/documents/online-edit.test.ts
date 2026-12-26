@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { LookedUp } from '../../src/engine/types.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { dayNumber } from '../support/fake-sheets.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
@@ -82,7 +83,7 @@ test('online.own: what somebody else has changed since is never overwritten, and
 test('online.own: a value typed after the last look is replaced, and whoever is asked was told so', async (t) => {
   const x = await lab(t, { isShared: true });
   const c = await x.edit(x.w, x.source, PIECES);
-  assert.match(asked(x, c), /What somebody types there in the second in which it goes out is replaced/);
+  assert.match(asked(x, c), /What somebody types there in the seconds until it goes out is replaced/);
   x.sheets.instead = (r, when) => {
     if (r.method === 'POST' && when === 'before') x.s.type('C3', 55);
     return null;
@@ -350,7 +351,7 @@ test('online.lost_answer: after a stop the engine looks at the sheet, and no bat
   const id = String(x.edits()[0]?.['action_id']);
   x.runner.isOpen = true;
   const tool = (await x.tools.find('sheet', {} as never)) ?? assert.fail('no tool');
-  const look = (): Promise<string | undefined> =>
+  const look = (): Promise<LookedUp | undefined> =>
     tool.lookup?.('edit', { id } as never) ?? Promise.resolve(undefined);
   assert.equal(await look(), 'applied');
   assert.deepEqual([x.edits()[0]?.['state'], x.sent(), x.s.at('C3')], ['settled', 1, 12]);

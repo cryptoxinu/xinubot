@@ -101,7 +101,7 @@ export async function botsStart(
   tools?: (dir: DataDir) => DaemonModule[],
   more?: (dir: DataDir) => DaemonModule[],
   beside?: (dir: DataDir) => DaemonModule[],
-  ships?: Pick<BotsOptions, 'starterOf'> & { version?: () => string },
+  ships?: Pick<BotsOptions, 'starterOf' | 'free'> & { version?: () => string },
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(

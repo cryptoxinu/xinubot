@@ -62,7 +62,7 @@ the signed body itself (SEC-291), when the update is ordered, and takes nothing 
 
 | Rule | |
 |---|---|
-| 1 | **Check.** L33's rule 3: once a week, a request that names nobody, a notice. Nothing is fetched before the owner's signature. |
+| 1 | **Check.** L33's rule 3: once a week, and once a day for a repair of a fault in safety alone (L95 rule 36), a request that names nobody, a notice. Nothing is fetched before the owner's signature. |
 | 2 | **Start.** The owner signs `release` for one version, commit and digest in either app. The helper verifies the download as L33's rule 4 says and refuses anything else, with an audit row and a security alert. |
 | 3 | **Install.** L33's rule 5, in the order of R-542: the order at the helper, the download, `BackupService.run('pre_update')` while the bots go on, pause, wait for dispatches, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
 | 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not, and the build stays only after the bots have worked on it for ten minutes (R-542, point 1). |

@@ -19,8 +19,9 @@ public struct LinkSheet: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
         Text("Open this page?").titleLetters().accessibilityAddTraits(.isHeader)
-        Text(MarkedText.attributed(link.host)).font(Letters.lead).exactly()
+        Text(address: MarkedText.attributed(link.host)).font(Letters.lead)
           .padding(.top, Space.xs)
+        // Without the places for a new line: they would go along in a copy.
         Text(MarkedText.attributed(link.address)).font(Letters.code).exactly()
           .foregroundStyle(Tint.text2).textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)

@@ -22,8 +22,9 @@ export type TakenKind =
   | 'vault';
 /** What works by itself, and is rows and files alone: it is done first, and nothing goes on before it is. */
 export const FIRST_KINDS: TakenKind[] = ['features', 'bots', 'automations'];
-/** In the order in which they are taken away. A device can be out of reach for long, and a purge takes its time. */
-export const TAKEN_KINDS: TakenKind[] = [...FIRST_KINDS, 'house', 'vault'];
+/** A device can be out of reach for long, and a purge takes its time. */
+export const LATER_KINDS: TakenKind[] = ['house', 'vault'];
+export const TAKEN_KINDS: TakenKind[] = [...FIRST_KINDS, ...LATER_KINDS];
 export const ALL = '*';
 
 /** Both, each id once. `ALL` takes everything of its kind along. */

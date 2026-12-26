@@ -5,7 +5,8 @@ import XinuProtocol
 
 @testable import XinuStore
 
-@Suite struct MirrorTests {
+/// They wait for the next word of the store, and one that never comes may not hold up all other tests.
+@Suite(.timeLimit(.minutes(2))) struct MirrorTests {
   let store: Store
 
   init() async throws {

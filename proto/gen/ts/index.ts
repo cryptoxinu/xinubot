@@ -565,6 +565,7 @@ export interface OwnerResolve {
   outcome: "confirmed" | "failed";
 }
 
+/** One build that may be put in place, once. tonight: only in the night that follows, in an hour in which nothing runs (R-568). */
 export interface OwnerRelease {
   v: 1;
   kind: "release";
@@ -575,6 +576,7 @@ export interface OwnerRelease {
   version: string;
   commit: string;
   digest: string;
+  tonight?: boolean;
 }
 
 /** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
@@ -2084,12 +2086,13 @@ export interface FeaturesChanged {
   bot?: Slug;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
+/** Where an update of Xinu Bot stands. tonight: the owner has signed, and it waits for a quiet hour from the time in from on. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
-  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
+  state: "tonight" | "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
   at: Millis;
   version?: string;
   reason?: string;
+  from?: Millis;
 }
 
 export interface HealthChanged {
@@ -2927,7 +2930,7 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2940,6 +2943,7 @@ export interface UpdateStatus {
   aside?: UpdateAside[];
   news?: UpdateNews[];
   bots?: UpdateOfBot[];
+  upkeep?: DateRow[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -5436,7 +5440,7 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** Xinu Host in release.json. sha256 is that of the disk image. */
+/** Xinu Host in release.json. sha256 is that of the disk image. safety: the newest version up to this one that repairs a fault in safety. */
 export interface ReleaseEntry {
   bundleId: string;
   version: string;
@@ -5447,6 +5451,7 @@ export interface ReleaseEntry {
   minMacos: string;
   schemaVersion?: number;
   notes?: string;
+  safety?: string;
 }
 
 /** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
@@ -5464,7 +5469,7 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. ordered: the digest that the owner's word counts for now. */
 export interface UpdateSeen {
   state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back";
   updater: boolean;
@@ -5475,6 +5480,7 @@ export interface UpdateSeen {
   reason?: string;
   previous?: string;
   again?: string;
+  ordered?: string;
 }
 
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
@@ -6252,6 +6258,16 @@ export interface LossList {
   items: LossItem[];
 }
 
+/** name: of a stored key, or `site.<account id>` for every field of that sign-in. label: what the owner calls the sign-in or the connection that it belongs to. Never a value. */
+export interface SecretLabel {
+  name: string;
+  label: string;
+}
+
+export interface SecretLabels {
+  items: SecretLabel[];
+}
+
 export interface BackupConfigureParams {
   label: string;
   fingerprint: string;
@@ -6730,6 +6746,7 @@ export const ROUTES = {
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /update/tonight": {"method":"DELETE","path":"/update/tonight","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6894,6 +6911,7 @@ export interface HelperParams {
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
   "daemon.secret_typed": SecretName;
+  "daemon.secret_labels": Nothing;
   "daemon.shutdown": Nothing;
 }
 
@@ -7019,5 +7037,6 @@ export interface HelperResults {
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
   "daemon.secret_typed": Done;
+  "daemon.secret_labels": SecretLabels;
   "daemon.shutdown": Done;
 }

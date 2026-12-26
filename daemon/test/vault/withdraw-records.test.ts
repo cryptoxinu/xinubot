@@ -229,11 +229,12 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
            VALUES (?, ?, 'mail', ?, 'a-mail', 1, 1)`,
         ).run([space, address, account]);
       db.prepare(
-        `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
-         VALUES (?, ?, 'person', ?, ?, 0, 'owner', '{}', 1)`,
+        `INSERT INTO entities (id, space, kind, name, handles, card_names, audience_confirmed, origin, labels, created_at)
+         VALUES (?, ?, 'person', ?, ?, ?, 0, 'owner', '{}', 1)`,
       ).run([
         ...[newId('ent'), space, `Orla ${VALUE}`],
         JSON.stringify([{ kind: 'text_chat', value: VALUE }, other]),
+        JSON.stringify({ [account]: `Orla ${VALUE}`, acc_other: 'Orla' }),
       ]);
     }
     // The counts of a task stay until it has ended.
@@ -247,7 +248,7 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
 
   const [mine, theirs] = ['personal', 'work'].map((space) => ({
-    person: d.rows('SELECT name, handles FROM entities WHERE space = ?', space)[0],
+    person: d.rows('SELECT name, handles, card_names FROM entities WHERE space = ?', space)[0],
     sent: d
       .rows(
         'SELECT c.handle FROM contacts_sent c JOIN accounts a ON a.id = c.account_id WHERE a.space = ? ORDER BY 1',
@@ -260,6 +261,10 @@ test('people, whom the owner wrote to, and the addresses of a task lose it, and 
   }));
   assert.match(String(mine?.person?.['name']), /^Orla \[vault: [^\]]+\]$/);
   assert.deepEqual(JSON.parse(String(mine?.person?.['handles'])), [other]);
+  // Nor does it stay in how an address book called them.
+  assert.doesNotMatch(String(mine?.person?.['card_names']), /Heron/);
+  assert.match(String(mine?.person?.['card_names']), /"acc_other":"Orla"/);
+  assert.match(String(theirs?.person?.['card_names']), /Heron/);
   assert.deepEqual([mine?.sent, mine?.came], [['orla'], ['orla@post.example']]);
   assert.match(JSON.stringify(theirs?.person), /Orla Heron#Lamp/);
   assert.deepEqual(theirs?.sent, ['heron#lamp', 'orla']);

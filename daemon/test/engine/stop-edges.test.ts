@@ -268,9 +268,14 @@ test('pause.unknown_notice', async (t) => {
           await x.clock.advance(31_000);
           await rest();
           assert.equal(x.state(id), answer === 'applied' ? 'confirmed' : 'unconfirmed');
-          assert.deepEqual(mine(), [
-            answer === 'applied' ? ['resolved', 'outcome_unchecked'] : ['open', 'outcome_unknown'],
-          ]);
+          // The run is over by now. A send of the engine's own shows on its card how it ended.
+          const told = what === "a run's own effect" ? [['open', 'outcome_done']] : [];
+          assert.deepEqual(
+            mine(),
+            answer === 'applied'
+              ? [['resolved', 'outcome_unchecked'], ...told]
+              : [['open', 'outcome_unknown']],
+          );
           assert.equal(x.service.done.length, 1);
         });
   await t.test('killed in the pause, before anybody marked it', async (t) => {
@@ -287,7 +292,7 @@ test('pause.unknown_notice', async (t) => {
     await rest();
     assert.deepEqual(
       [x.state(a.id), codes(x), codes(x, 'resolved')],
-      ['confirmed', [], ['outcome_unchecked']],
+      ['confirmed', ['outcome_done'], ['outcome_unchecked']],
     );
   });
   await t.test('what was being looked up when the pause came', async (t) => {

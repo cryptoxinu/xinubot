@@ -95,6 +95,8 @@ struct NewMac {
   var identity: Identity? { try? identities.identity() }
   var step: Offering.Step? { client.offering?.step }
   var isShown: Bool { if case .shown? = step { true } else { false } }
+  /// The offer came to its end, good or bad, and nothing goes on behind it.
+  var isThrough: Bool { if case .failed? = step { true } else { client.offering == nil } }
   var hasNoKeys: Bool {
     vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty && $0.link.isEmpty }
   }
@@ -148,10 +150,12 @@ struct NewMac {
     try await eventually("it was called") { await host.greetings > 0 }
     #expect(mac.isShown)
     await host.letIn(code, by: FakeDaemon.place)
-    try await eventually("open") { (try? opened(mac.client)) != nil }
+    try await eventually("open") {
+      mac.client.offering == nil && (try? opened(mac.client)) != nil
+    }
     let identity = try #require(try? mac.identities.identity())
     #expect(identity.daemonPub == host.publicKey && identity.place == .link(FakeDaemon.place))
-    #expect(identity.isBound && mac.client.offering == nil)
+    #expect(identity.isBound)
     // Under the name of the daemon and no other.
     mac.vault.state.withLock {
       #expect(
