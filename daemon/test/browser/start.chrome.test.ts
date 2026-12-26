@@ -155,7 +155,7 @@ test(
       one.fn();
     };
     const stuck = Promise.withResolvers<void>();
-    let [asked, answered, isUp] = [0, 0, false];
+    let [asked, answered, isGone, isUp] = [0, 0, false, false];
     const ended: number[] = [];
     const x = await chromeLab(t, {
       clock,
@@ -168,6 +168,7 @@ test(
           }
           const all = await macBrowserSystem.processesOf(profile);
           answered += 1;
+          isGone = asked > 2 && all.length === 0;
           return all;
         },
         end: (ps, signal) => {
@@ -182,8 +183,8 @@ test(
     pass((ms) => ms === WHOLE_START_MS);
     pass((ms) => ms > WHOLE_START_MS);
     await first;
-    while ((await macBrowserSystem.processesOf(join(x.folder, 'work'))).length > 0)
-      await new Promise<void>((ok) => void systemClock.setTimer(5, ok));
+    // The order to end is done with its work, so from here on only the late end itself can do harm.
+    while (!isGone) await new Promise<void>((ok) => void systemClock.setTimer(5, ok));
 
     const second = running.need('work').then((c) => {
       isUp = true;
