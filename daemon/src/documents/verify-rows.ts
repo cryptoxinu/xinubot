@@ -73,10 +73,12 @@ class Expected {
     const [top, bottom] = reachAfter(plan, reach, 'from' in meant ? meant.from : null);
     const isLonger = isOpen && bottom !== rowAfter(plan, reach.bottom);
     return {
-      ends: old.map(({ row, isFast }) => {
+      ends: old.map(({ row, isFast }, i) => {
         if ('by' in meant && !isFast) return row + meant.by;
         if (!isLonger) return rowAfter(plan, row);
-        return row === reach.bottom && old.at(-1)?.row === row ? bottom : row === reach.bottom ? bottom : top;
+        // The second end of a range of one row is its last one.
+        const isLast = reach.top === reach.bottom ? i > 0 : row === reach.bottom;
+        return isLast ? bottom : top;
       }),
       isLonger,
     };
@@ -136,7 +138,6 @@ function checkGrid(
 
 const LISTS = new Set(['conditionalFormatting', 'dataValidation', 'sparkline']);
 const FORMULAS = new Set(['formula', 'formula1', 'formula2', 'f']);
-const isTrue = (v: string | undefined): boolean => v === '1' || v === 'true';
 
 /** One element of a part: its name, its attributes, and its own text. */
 interface Mark {
@@ -294,7 +295,9 @@ function compareMarks(
   for (let i = 0; i < Math.max(wanted.length, now.length); i++) {
     if (sayOf(wanted[i]) === sayOf(now[i])) continue;
     // Two rules for one cell are a damaged file, so one of them may stay as it is.
-    if (now[i]?.name === 'dataValidation' && sayOf(old[i]) === sayOf(now[i])) continue;
+    const m = now[i];
+    const list = m?.name === 'sqref' ? now[m.parent] : m;
+    if (list?.name === 'dataValidation' && sayOf(old[i]) === sayOf(m)) continue;
     throw failed(`<${(wanted[i] ?? now[i])?.name ?? ''}> in ${part} is not what the new rows make of it`);
   }
 }

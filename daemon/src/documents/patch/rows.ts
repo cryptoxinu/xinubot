@@ -218,13 +218,9 @@ function checkRoom(w: Work): void {
   if (!isMoved) return;
   const fixed = /<(?:[\w.-]+:)?(controls|oleObjects|scenarios|customSheetViews)[\s>]/.exec(text);
   if (fixed !== null) throw needsApp(torn(`something on "${name}" (${fixed[1]})`));
-  if ([...tagsIn(text, 'rowBreaks')].length > 0)
-    for (const tag of tagsIn(text, 'brk', text.indexOf(`</${p}sheetData>`)))
-      if (
-        Number(attribute(tag.attributes, 'id')) >= last &&
-        Number(attribute(tag.attributes, 'max') ?? 0) > 1_000
-      )
-        if (isRowBreak(text, tag.from)) throw needsApp(torn('the pages of the sheet'));
+  for (const tag of tagsIn(text, 'brk', text.indexOf(`</${p}sheetData>`)))
+    if (Number(attribute(tag.attributes, 'id')) >= last && isRowBreak(text, tag.from))
+      throw needsApp(torn('the pages of the sheet'));
   for (const { reads, says, sheet } of chartsIn(parts, main))
     if (reads.some((f) => w.follow.of(f, sheet).goesDown)) throw needsApp(torn(`the cells of ${says}`));
   for (const { source, says } of pivotsIn(parts, main)) {
@@ -308,7 +304,7 @@ function moveFormulas(w: Work): Moved {
 const textOf = (formula: string): string => bytesOf(escaped(formula));
 /** Whether a formula reads the new rows by its own text, or by a name or a table that has grown. */
 function reads({ plan, index }: Work, f: Formula, own: string, next: string): boolean {
-  const { last, left, right } = plan;
+  const { first, last, left, right } = plan;
   const isLonger =
     next !== own &&
     // One that only goes down with its cells reads the same ones.
@@ -321,6 +317,8 @@ function reads({ plan, index }: Work, f: Formula, own: string, next: string): bo
       !r.moves.includes(true) &&
       r.top <= last &&
       r.bottom === last &&
+      // One cell is no list that has grown, but for a table of one row.
+      (r.top < last || first === last) &&
       r.left <= right &&
       r.right >= left,
   );

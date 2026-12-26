@@ -56,12 +56,20 @@ const a1 = (a: Area, [top, bottom]: readonly [number, number]): string =>
     ? `${letterOf(a.left)}${top}`
     : `${letterOf(a.left)}${top}:${letterOf(a.right)}${bottom}`;
 
+interface Known {
+  parts: Parts;
+  main: Main;
+  plan: RowsPlan;
+  index: number;
+  follow: Follow;
+  put: Put;
+}
 /** All that stands around the cells of the workbook and names some of them: each follows the new rows. */
 export class Around {
   /** Rules and formats that end with the old data. */
   readonly short: string[] = [];
-  readonly #o: { parts: Parts; main: Main; plan: RowsPlan; index: number; follow: Follow; put: Put };
-  constructor(o: Around['#o']) {
+  readonly #o: Known;
+  constructor(o: Known) {
     this.#o = o;
   }
   #set(part: string, value: Value, next: string): void {
