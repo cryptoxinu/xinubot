@@ -10,16 +10,17 @@ import { madeFile } from './support/made.ts';
 async function changed(
   text: string,
   cells: Record<string, CellValue>,
-  o: { isUntrusted?: boolean } = {},
+  o: { isUntrusted?: boolean; spoil?: (text: string) => string } = {},
 ): Promise<{ text: string; notes: string[]; asText: string[] }> {
   const old = await openBook(csv(text), 'list.csv');
   const sheet = old.entries[0]?.name ?? '';
   const changes = [
     { op: 'set' as const, sheet, cells: Object.entries(cells).map(([ref, value]) => ({ ref, value })) },
   ];
-  const { bytes, stated, notes, asText } = await editBook(csv(text), old, {
+  const { stated, notes, asText, ...made } = await editBook(csv(text), old, {
     ...{ changes, formulasAsText: o.isUntrusted === true },
   });
+  const bytes = o.spoil === undefined ? made.bytes : csv(o.spoil(made.bytes.toString('utf8')));
   await verifyBook({
     ...{ old, next: await openBook(bytes, 'list.csv'), main: '' },
     ...{ sides: { old: plainSide(csv(text)), next: plainSide(bytes) }, ...stated },
@@ -106,4 +107,48 @@ test('csv.look: a look that nobody can carry on is named', async () => {
   const { text, notes } = await changed('Item;Sum\nTea;1.5E+10\nBread;7.25\nMilk;8.5\n', { B2: n('12') });
   assert.equal(text, 'Item;Sum\nTea;12\nBread;7.25\nMilk;8.5\n');
   assert.match(notes.join(), /B2 is written as 12, without the look that "1\.5E\+10" had/);
+});
+
+test('csv.zone: a time keeps the zone of its cell, whether one row changes or the whole column', async () => {
+  const hours = ['08', '09', '10'];
+  const file = (joint: string, zone: string, of: readonly string[]): string =>
+    `ID,Start\n${of.map((h, i) => `${i + 1},2026-03-05${joint}${h}:00:00${zone}\n`).join('')}`;
+  const at = (h: string): CellValue => ({ datetime: `2026-03-05T${h}:00:00` });
+  for (const [joint, zone] of [
+    ['T', 'Z'],
+    ['T', '+02:00'],
+    [' ', ' UTC'],
+    ['T', ''],
+  ] as const) {
+    const old = file(joint, zone, hours);
+    const one = await changed(old, { B3: at('15') });
+    assert.equal(one.text, file(joint, zone, ['08', '15', '10']), `one row, "${zone}"`);
+    const whole = await changed(old, { B2: at('07'), B3: at('08'), B4: at('09') });
+    assert.equal(whole.text, file(joint, zone, ['07', '08', '09']), `the whole column, "${zone}"`);
+  }
+});
+test('csv.zone: a file that comes back without the zone, or with another one, does not pass', async () => {
+  const wanted = { B2: { datetime: '2026-03-05T09:00:00' } };
+  for (const [zone, other] of [
+    ['Z', ' '],
+    ['+02:00', '+03:00'],
+  ] as const) {
+    const old = `ID,Start\n1,2026-03-05T08:00:00${zone}\n`;
+    await changed(old, wanted);
+    await refuses(
+      changed(old, wanted, { spoil: (text) => text.replace(zone, other) }),
+      /does not read back/,
+      'tool_failed',
+    );
+  }
+});
+test('csv.minutes: a time without seconds is read back as what it is, and one minute off is another one', async () => {
+  const old = 'ID,Start\n1,2026-03-05T08:00:00\n2,2026-03-05T10:00:00\n';
+  const wanted = { B2: { datetime: '2026-03-05T13:20' } };
+  assert.match((await changed(old, wanted)).text, /^1,2026-03-05T13:20$/m);
+  await refuses(
+    changed(old, wanted, { spoil: (text) => text.replace('13:20', '13:21') }),
+    /does not read back/,
+    'tool_failed',
+  );
 });

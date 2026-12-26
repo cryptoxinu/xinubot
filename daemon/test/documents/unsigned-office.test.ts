@@ -2,18 +2,22 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { TextChange } from '../../src/documents/edits.ts';
-import { DocFault } from '../../src/documents/limits.ts';
+import { DocFault, LIMITS } from '../../src/documents/limits.ts';
+import type { NewFile } from '../../src/documents/make/spec.ts';
 import type { OwnersWord } from '../../src/documents/signed.ts';
-import type { Change } from '../../src/documents/work.ts';
-import { type SheetMade, oneSheet } from '../fixtures/workbooks/book.ts';
+import type { StatedSpan } from '../../src/documents/verify.ts';
+import { type Change, carryOut } from '../../src/documents/work.ts';
+import { MAX_READ_BYTES } from '../../src/tools/files/hash.ts';
+import { type SheetMade, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeDeck, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
-import { readFile } from './support/books.ts';
+import { TODAY, openBook, readFile, tagOf } from './support/books.ts';
 import {
   certificate,
   changed,
   partsOf,
   signedBy,
   textOf,
+  withPart,
   withParts,
   withoutPart,
 } from './support/signed-office.ts';
@@ -324,6 +328,273 @@ test('unsign.sheet.none: tables with such names hold data, and a blank form is s
 test('unsign.sheet.owner: no change sets the cell of a signature', async () => {
   const old = oneSheet([...PRICES, ['Signature', 'Ana Example']]);
   await refused(changed(old, cells('take_out', 'B5')), /only the owner does/, 'needs_app');
+});
+
+test('signs.word: no change makes a name stand as a signature in a form that nobody has signed', async (t) => {
+  const with_ = (find: string, replace: string): Change => text({ edits: [{ find, replace }] }, null);
+  const form = letter('Signature: ________', 'By: {{who}}', 'Remarks: none');
+  const row = letter(table([['Signature', 'open']]));
+  const cases: [what: string, old: Buffer, change: Change][] = [
+    ['on the line', form, with_('________', 'Ana Example')],
+    ['with /s/', form, with_('Remarks: none', '/s/ Ana Example')],
+    ['a mark that is filled', form, text({ fill: { who: '/s/ Ana Example' } }, null)],
+    ['in the cell for it', row, with_('open', 'Ana Example')],
+    ['the caption for a name', letter('Contact: Ana Example'), with_('Contact', 'Signature')],
+    ['on a slide', makeDeck([{ title: 'Offer', lines: ['Open'] }]), with_('Open', '/s/ Ana Example')],
+    [
+      'in a table on a slide',
+      makeDeck([{ title: 'Offer', rows: [['Signature', 'open']] }]),
+      with_('open', 'Ana Example'),
+    ],
+  ];
+  for (const [what, old, change] of cases)
+    await t.test(what, () =>
+      refused(changed(old, change), /Ana Example would stand in the copy as a signature/, 'needs_app'),
+    );
+});
+test('signs.sheet: no change makes a name stand as a signature in a sheet that nobody has signed', async (t) => {
+  const old = oneSheet([
+    ...PRICES,
+    ['Signature: Pending'],
+    ['Signature', 'Pending'],
+    ['Contact', 'Ana Example'],
+  ]);
+  const set = (ref: string, value: string): Change => ({
+    ...{ op: 'cells', formulasAsText: false },
+    changes: [{ op: 'set', sheet: 'Data', cells: [{ ref, value }] }],
+  });
+  for (const [ref, value] of [
+    ['A5', 'Signature: Ana Example'],
+    ['B6', 'Ana Example'],
+    ['A7', 'Signature'],
+    ['A5', '/s/ Ana Example'],
+  ] as const)
+    await t.test(`${ref} ${value}`, () =>
+      refused(
+        changed(old, set(ref, value)),
+        /Ana Example would stand in the copy as a signature/,
+        'needs_app',
+      ),
+    );
+});
+test('signs.blank: what the owner calls blank stays, and no other name comes beside it', async () => {
+  const old = letter('Lines above', 'Signature: Robin Example', 'Remarks: none');
+  const with_ = (find: string, replace: string): Change => text({ edits: [{ find, replace }] }, 'blank');
+  // A paragraph above it that is emptied gives it another number, and it is the same one still.
+  const { made } = await changed(old, with_('Lines above', ''));
+  assert.match(await wordOf(made), /Signature: Robin Example/);
+  await refused(changed(old, with_('none', '/s/ Ana Example')), /would stand in the copy/, 'needs_app');
+  await refused(changed(old, with_('Robin', 'Ana')), /Ana Example would stand in the copy/, 'needs_app');
+});
+test('signs.free: ordinary words, names in print and a contract with lines to sign on are changed as before', async (t) => {
+  const contract = letter(
+    'The parties sign on the signature lines below. Signed copies go to both.',
+    'Remarks: none',
+    'Signature of tenant: ____________',
+    'Name: {{tenant}}',
+    'Date: ____________',
+    table([
+      ['Contract', 'Signed by'],
+      ['A-1', 'open'],
+    ]),
+    'Kind regards',
+    '{{sender}}',
+  );
+  const edits: [find: string, replace: string][] = [
+    ['900', '950'],
+    ['none', 'call Ana Example'],
+    ['open', 'Ana Example'],
+    ['Signed copies go to both', 'One signed copy goes to Ana Example'],
+    ['The parties', 'Ana Example and Ben Example'],
+  ];
+  for (const [find, replace] of edits)
+    await t.test(`${find} becomes ${replace}`, async () => {
+      const { made } = await changed(contract, text({ edits: [{ find, replace }] }, null));
+      assert.ok((await wordOf(made)).includes(replace));
+    });
+  const { made } = await changed(
+    contract,
+    text({ fill: { tenant: 'Ana Example', sender: 'Ben Example' } }, null),
+  );
+  assert.match(await wordOf(made), /Name: Ana Example[^]*Kind regards[^]*Ben Example/);
+  const sheet = oneSheet([
+    ...PRICES,
+    ['Contract', 'Signed by', 'Value'],
+    ['A-1', 'open', 900],
+    ['A-2', 'open', 9],
+  ]);
+  const { made: book } = await changed(sheet, {
+    ...{ op: 'cells', formulasAsText: false },
+    changes: [{ op: 'set', sheet: 'Data', cells: [{ ref: 'B6', value: 'Ana Example' }] }],
+  });
+  assert.match(inCells(book), /Ana Example/);
+});
+test('signs.check: the checker by itself refuses a name that has come to stand as a signature', async () => {
+  const old = letter('Signature: ________');
+  const change = text({ edits: [{ find: '________', replace: 'Ana Example' }] }, null);
+  const made = letter('Signature: Ana Example');
+  const at = (partsOf(old).get('word/document.xml') ?? '').indexOf('________');
+  const manifest = [
+    { part: 'word/document.xml', was: [at, at + 8], now: [at, at + 11], kind: 'text' },
+  ] satisfies StatedSpan[];
+  const given = (b: Buffer): { name: string; tag: string } => ({ name: 'a.docx', tag: tagOf(b) });
+  await refused(
+    carryOut(
+      {
+        ...{ today: TODAY, work: { is: 'check', change }, stated: { manifest } },
+        files: { input: given(old), next: given(made) },
+      },
+      (name) => (name === 'next' ? made : old),
+    ),
+    /a name stands in it as a signature/,
+    'tool_failed',
+  );
+});
+test('signs.new: a new file is signed by nobody, and one with lines to sign on and printed names is made', async (t) => {
+  const make = (file: NewFile): Promise<unknown> =>
+    changed(Buffer.from('x'), { op: 'make', file, isUntrusted: false });
+  const sheet = (rows: string[][]): NewFile => ({
+    kind: 'xlsx',
+    sheets: [{ name: 'A', columns: [{ name: 'Point' }, { name: 'Answer' }], rows }],
+  });
+  const deck = (...bullets: string[]): NewFile => ({ kind: 'pptx', slides: [{ title: 'Offer', bullets }] });
+  const signed: NewFile[] = [
+    ...(['docx', 'pdf'] as const).flatMap((kind): NewFile[] => [
+      { kind, markdown: '# Lease\n\nSignature: Ana Example' },
+      { kind, markdown: 'The end.\n\n/s/ Ana Example' },
+      { kind, markdown: '| Signature | Ana Example |\n|---|---|\n| Place | Graz |' },
+    ]),
+    sheet([['Signature', 'Ana Example']]),
+    deck('/s/ Ana Example'),
+  ];
+  for (const file of signed)
+    await t.test(JSON.stringify(file).slice(0, 80), () =>
+      refused(make(file), /Ana Example would stand in the new file as a signature/, 'needs_app'),
+    );
+  const free: NewFile[] = [
+    ...(['docx', 'pdf'] as const).flatMap((kind): NewFile[] => [
+      { kind, markdown: '# Lease\n\nSignature: ____________\n\nName: Ana Example\n\nDate: ____________' },
+      { kind, markdown: 'Dear Ben,\n\nthe lease was signed by Ana Example.\n\nKind regards\n\nAna Example' },
+    ]),
+    sheet([
+      ['Signature', 'open'],
+      ['Name', 'Ana Example'],
+    ]),
+    deck('Ana Example has signed the lease'),
+  ];
+  for (const file of free) await t.test(JSON.stringify(file).slice(0, 80), () => make(file));
+});
+
+test('unsign.word.look: `/s/` in a paragraph of any look is one, and goes by an order', async (t) => {
+  const looks: [string, string][] = [
+    ['the level of the body', '<w:pPr><w:outlineLvl w:val="9"/></w:pPr>'],
+    ['a heading', '<w:pPr><w:pStyle w:val="berschrift1"/></w:pPr>'],
+  ];
+  for (const [what, look] of looks)
+    await t.test(what, async () => {
+      const old = letter(`<w:p>${look}${run('By: /s/ Ana Example')}</w:p>`, 'Last words');
+      await refused(changed(old, text(LOWER, null)), /This file is signed/);
+      const { made } = await changed(old, text());
+      assert.doesNotMatch(await wordOf(made), /Ana Example/);
+      assert.match(await wordOf(made), /By:/);
+    });
+  // Level 9 with a name behind a caption is an ordinary line too.
+  const body = letter(`<w:p>${looks[0]?.[1] ?? ''}${run('Signature: Ana Example')}</w:p>`);
+  await refused(changed(body, text(LOWER, null)), /This file is signed/);
+});
+test('unsign.sheet.long: `/s/` at the end, at the begin and in the middle of a long cell is one', async (t) => {
+  const words = 'The parties agree on all points above and below. '.repeat(6);
+  for (const cell of [
+    `${words}/s/ Ana Example`,
+    `/s/ Ana Example, ${words}`,
+    `${words}/s/ Ana Example\n${words}`,
+  ])
+    await t.test(cell.replace(words, '... ').slice(0, 40), async () => {
+      const old = oneSheet([...PRICES, [cell]]);
+      await refused(changed(old, cells(null)), /This file is signed/);
+      const { made } = await changed(old, cells());
+      assert.doesNotMatch(inCells(made), /Ana Example/);
+      assert.match(inCells(made), /The parties agree/);
+    });
+});
+
+test('unsign.brackets: words in brackets behind a name stay, and a day in them goes with it', async (t) => {
+  const cases: [line: string, left: string][] = [
+    ['Signature: Ana Example (subject to the annex)', 'Signature: (subject to the annex)'],
+    [
+      'Signature: Ana Example (deposit of $500 received on 4 March 2026)',
+      'Signature: (deposit of $500 received on 4 March 2026)',
+    ],
+    ['Signature: Ana Example (Tenant), 4 March 2026', 'Signature: (Tenant),'],
+    ['By: /s/ Ana Example (Tenant), 4 March 2026', 'By: (Tenant),'],
+    ['Signature: Ana Example (4 March 2026)', 'Signature:'],
+    ['Signature: Ana Example (signed electronically on 4 March 2026)', 'Signature:'],
+  ];
+  const tight = (s: string): string => s.replaceAll(/\s+/g, ' ').trim();
+  for (const [line, left] of cases)
+    await t.test(line, async () => {
+      await refused(changed(letter(line), text(LOWER, null)), /This file is signed/);
+      const { made } = await changed(letter(line), text());
+      assert.equal(tight((await wordOf(made)).split('[p3]')[1] ?? ''), left);
+      const { made: book } = await changed(oneSheet([...PRICES, [line]]), cells());
+      assert.ok(tight(inCells(book)).includes(`>${left}`), left);
+    });
+});
+
+test('unsign.sheet.amount: an amount near a place for a day stays, and a day is told by the days of its workbook', async (t) => {
+  const amount = [['Signature', 'Ana Example', 'Date', null, 45000]] satisfies Rows;
+  const { made, answer } = await changed(oneSheet([...PRICES, ...amount]), cells());
+  assert.match(inCells(made), /<v>45000<\/v>/);
+  assert.equal(all(answer, 'takenOut').length, 1);
+  for (const [date1904, v] of [
+    [false, 46085],
+    [true, 44623],
+  ] as const)
+    await t.test(`from ${date1904 ? 1904 : 1900}`, async () => {
+      const day = { v, z: 'yyyy-mm-dd' };
+      const old = oneSheet([...PRICES, ['Signature', 'Ana Example', 'Date', null, day]], {
+        book: { date1904 },
+      });
+      const { made, answer } = await changed(old, cells());
+      assert.doesNotMatch(inCells(made), new RegExp(`<v>${v}`));
+      assert.match(all(answer, 'takenOut').join(), /2026-03-04/);
+    });
+});
+
+test('unsign.sheet.places: a cell that does not say its place counts, as a signature and as one that shows the same text', async (t) => {
+  await t.test('a signature in such a sheet', async () => {
+    const old = oneSheet([...PRICES, ['Signature', 'Ana Example']], { book: { style: 'bare' } });
+    await refused(changed(old, cells(null)), /This file is signed: "Data!B5"/);
+    const { made } = await changed(old, cells());
+    assert.doesNotMatch(inCells(made), /Ana Example/);
+  });
+  await t.test('the same text on a hidden sheet', async () => {
+    const main = [...PRICES, ['Signature', 'Ana Example']];
+    const both = makeBook({
+      sheets: [
+        { name: 'Data', rows: main },
+        { name: 'Directory', rows: [['Ana Example']], state: 'hidden' },
+      ],
+    });
+    const xml = partsOf(both).get('xl/worksheets/sheet2.xml') ?? '';
+    const old = withPart(both, 'xl/worksheets/sheet2.xml', xml.replace(' r="A1"', ''));
+    assert.doesNotMatch(partsOf(old).get('xl/worksheets/sheet2.xml') ?? '', /r="A1"/);
+    const { made } = await changed(old, cells());
+    const [data, directory] = await Promise.all(
+      ['Data', 'Directory'].map(async (name) => (await (await openBook(made)).sheet(name))?.grid),
+    );
+    assert.equal(directory?.textOf(directory.find(1, 1)), 'Ana Example');
+    assert.equal(data?.textOf(data.find(5, 2)) ?? '', '');
+  });
+});
+
+test('made.large: a file that the keeper could not read back is not made at all', async (t) => {
+  assert.ok(LIMITS.madeBytes <= MAX_READ_BYTES);
+  const limits: { madeBytes: number } = LIMITS;
+  const was = limits.madeBytes;
+  t.after(() => void (limits.madeBytes = was));
+  limits.madeBytes = 500;
+  await refused(changed(letter('Last words'), text(LOWER, null)), /larger than/, 'too_large');
 });
 
 test('unsign.check: a copy with a signature left in it, or without something else, is not handed over', async (t: TestContext) => {

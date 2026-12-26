@@ -87,6 +87,8 @@ function fieldsIn(
   return found;
 }
 
+/** What follows a time and says where it holds, as it stands there: `Z`, ` UTC`, `+02:00`. */
+const ZONE = /[T ,]\d{1,2}:\d{2}.*?(\s*(?:Z|UTC|[+-]\d{2}:?\d{2}))\s*$/;
 const two = (text: string): string => text.padStart(2, '0');
 /** The day in the form that the column already has. Null when nobody can say it. */
 function dayLike(value: string, like: string, order: DateOrder): string | null {
@@ -94,7 +96,8 @@ function dayLike(value: string, like: string, order: DateOrder): string | null {
   const [y = '', m = '', d = ''] = day.split('-');
   if (/^\d{4}-\d{2}-\d{2}(?:$|[T ])/.test(like)) {
     const joint = /^\d{4}-\d{2}-\d{2}([T ])/.exec(like)?.[1] ?? ' ';
-    return time === '' ? day : `${day}${joint}${time}`;
+    // The new time is meant where the old one held. Without its zone it would be another moment.
+    return time === '' ? day : `${day}${joint}${time}${ZONE.exec(like)?.[1] ?? ''}`;
   }
   const form = /^(\d{1,4})([./-])(\d{1,2})\2(\d{1,4})$/.exec(like.trim());
   if (form === null || time !== '') return null;

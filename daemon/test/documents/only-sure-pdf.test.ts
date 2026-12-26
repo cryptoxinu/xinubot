@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PDFDict, PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import { DocFault } from '../../src/documents/limits.ts';
+import { checkFilled } from '../../src/documents/pdf/compare.ts';
 import { valuesIn } from '../../src/documents/pdf/read.ts';
-import { asks, fill, fillSigned, over, placeOf } from './support/hands.ts';
+import { refuses } from './support/books.ts';
+import { asks, carried, fill, fillSigned, over, placeOf } from './support/hands.ts';
 import { madeForm } from './support/made.ts';
 import type { Answer } from './support/signed-corpus.ts';
 
@@ -62,6 +64,34 @@ const cases: Case[] = [
     }),
   },
 ];
+
+test('signs.pdf: no text that reads as a signature comes into a field of a form that nobody has signed', async () => {
+  const old = await asks(['Amount', 'Remarks'], { q0: '100' });
+  for (const text of [`/s/ ${NAME}`, `All is well. /s/ ${NAME}`, `Digitally signed by ${NAME}`]) {
+    await refuses(
+      fill(old, { q1: text }),
+      /reads as a signature, which only the owner fills in/,
+      'needs_app',
+    );
+    // The checker, with a writer that lets it through.
+    const { next } = await fill(old, { q1: 'x' });
+    await refuses(checkFilled(old, next, { q1: text }), /would hold a signature/, 'tool_failed');
+  }
+  const toSign = await asks(['Amount', 'Signature']);
+  const { next } = await fill(toSign, { q0: '5' });
+  await refuses(checkFilled(toSign, next, { q1: NAME }), /only the owner fills in/, 'tool_failed');
+  for (const text of [`Call ${NAME}`, NAME, `${NAME} has signed the other copy.`]) {
+    const { next } = await fill(old, { q1: text });
+    assert.equal((await valuesIn(next)).get('q1'), text);
+  }
+});
+test('signs.pdf: what the owner calls blank may be written again as it stands, and no other name', async () => {
+  const old = await asks(['Amount', 'Remarks'], { q0: '100', q1: `/s/ ${NAME}` });
+  const change = (q1: string): Promise<unknown> =>
+    carried(old, { op: 'fill', fields: { q0: '5', q1 }, onSigned: 'blank' });
+  await change(`/s/ ${NAME}`);
+  await refuses(change('/s/ Ben Example'), /reads as a signature/, 'needs_app');
+});
 
 /** What lies over the pages beside the fields. */
 async function marksOf(bytes: Buffer): Promise<number> {

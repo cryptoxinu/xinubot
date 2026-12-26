@@ -52,6 +52,9 @@ export function withParts(
   return packed(parts);
 }
 
+export function withPart(bytes: Buffer, name: string, content: string): Buffer {
+  return packed(partsOf(bytes).set(name, content));
+}
 export function withoutPart(bytes: Buffer, name: string): Buffer {
   const parts = partsOf(bytes);
   parts.delete(name);

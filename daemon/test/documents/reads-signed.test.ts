@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LIMITS } from '../../src/documents/limits.ts';
 import { type Ask, parse } from '../../src/documents/parse.ts';
 import type { ReadArgs } from '../../src/documents/text.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
@@ -58,6 +59,17 @@ test('read.signed: a Word file and a workbook say it too, with the day', async (
   assert.match(await notes(typed, {}, 'a.docx'), /is signed: .*Robin Example/);
   assert.match(await mapOf(signedBy(book, cert)), signed);
   assert.equal(await mapOf(book), '');
+});
+test('read.signed: a file that a change would not take is read all the same, and says what was not looked at', async (t) => {
+  const letter = makeWord({ body: `${para(run('We agree.'))}<!-- a remark -->` });
+  assert.equal(await notes(letter, {}, 'a.docx'), 'Whether it is signed was not checked.');
+  // A digital signature is found before the text is taken apart.
+  assert.match(await notes(signedBy(letter, certificate(t)), {}, 'a.docx'), /is signed: .*Ana Example/);
+  const limits: { editBytes: number } = LIMITS;
+  const was = limits.editBytes;
+  t.after(() => void (limits.editBytes = was));
+  limits.editBytes = 100;
+  assert.equal(await mapOf(oneSheet([['Item'], ['Tea']])), 'Whether it is signed was not checked.');
 });
 test('read.signed: a very large PDF is not opened again for it, and only a digital signature is told', async (t) => {
   const fat = async (more: Buffer): Promise<string> => {

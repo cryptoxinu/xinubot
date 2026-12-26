@@ -6,6 +6,7 @@ import { DocFault, LIMITS } from '../../src/documents/limits.ts';
 import { Package } from '../../src/documents/package.ts';
 import { type Patched, patchWorkbook } from '../../src/documents/patch/workbook.ts';
 import { packageSide, verifyBook } from '../../src/documents/verify.ts';
+import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { files } from '../fixtures/workbooks/edits.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
 import { openBook } from './support/books.ts';
@@ -65,6 +66,21 @@ test('manifest.bytes: nothing differs outside the manifest, and every dependant 
   assert.ok(count >= 40, `${count} edits`);
 });
 
+test('manifest.moment: midnight and a time without seconds are what was asked for, and one minute off is not', async () => {
+  const day = (v: number): { v: number; z: string } => ({ v, z: 'yyyy-mm-dd hh:mm' });
+  const old = oneSheet([
+    ['Item', 'Start'],
+    ['Tea', day(46086.5)],
+    ['Bread', day(46087.25)],
+  ]);
+  const at = (datetime: string): OneCell[] => [{ sheet: 'Data', ref: 'B2', value: { datetime } }];
+  for (const asked of ['2026-03-05T00:00', '2026-03-05T00:00:00', '2026-03-05T13:20', '2026-03-05T13:20:10'])
+    await verified(old, patch(old, at(asked)), at(asked));
+  await assert.rejects(
+    verified(old, patch(old, at('2026-03-05T13:21')), at('2026-03-05T13:20')),
+    /does not read back/,
+  );
+});
 test('manifest.bytes: a chart and a pivot table that show the old number are named, and no other', () => {
   const told = (name: string, edit: string): string[] => {
     const { bytes, cases } = of(name);
