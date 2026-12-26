@@ -20,6 +20,7 @@ import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import { BROWSER_TOOL, browserTool, outlineLinks } from '../tools/browser/browser-tool.ts';
 import { SIGN_IN_TOOL, type SignInTier, signInTool } from '../tools/sign-in/sign-in-tool.ts';
+import { outcomeFor } from '../credentials/rows.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { Http } from '../web/http.ts';
 import { Chrome, type ChromeParts } from './chrome/chrome.ts';
@@ -114,6 +115,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
         }),
         signInTool({
           ...{ browser: made, canClaim: () => h.optional('siteConnections') !== null },
+          outcome: (of) => h.store.readTx((r) => outcomeFor(r, of)),
           tiers: () => (['1', '2'] as const).flatMap((n) => tiers.get(n) ?? []),
         }),
       ];
