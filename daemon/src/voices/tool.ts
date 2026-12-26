@@ -17,7 +17,7 @@ const MOST = { brief: 500, points: 12, verbatim: 5, subject: 200, recipients: 20
 
 const TEXT = { type: 'string' };
 const TEXTS = { type: 'array', items: TEXT };
-// It stands in every prompt, so sizes are checked in code and only what a model gets wrong without it is said here.
+// A search shows all of it and a bot can pin it, so sizes are checked in code and only what a model gets wrong is said here.
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -54,7 +54,7 @@ const SCHEMA = {
 const refuse = (field: string, why: string): never => {
   throw new XinuError('invalid_argument', `${field} ${why}`, { field });
 };
-/** What the schema leaves out, as it costs tokens in every prompt. */
+/** What the schema leaves out, as it costs tokens wherever it is shown. */
 function checkedArgs(args: unknown): DraftArgs {
   const a = args as DraftArgs;
   requireSizes(args as Record<string, unknown>, MOST);
@@ -146,8 +146,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      'Write to another person as the owner would. It makes a draft for the owner; give the aim and the facts, no wording.',
-    load: 'always',
+      'Write to, tell or answer somebody for the owner, as the owner would: a mail, a Slack message or a text. Give the aim and the facts, no wording. It makes a draft for the owner.',
+    load: 'deferred',
     isOffered: hasChannel,
     operations: {
       draft: {

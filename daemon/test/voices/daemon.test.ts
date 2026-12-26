@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DraftCard, JsonObject } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
+import { PART_FIGURES } from '../../src/prompt/assemble.ts';
+import { textTokens } from '../../src/prompt/estimate.ts';
 import { FixtureChannel } from '../fakes/fixture-channel.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const uses = (name: string, args: JsonObject): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+});
 const textOf = (seen: Seen): string =>
   [...seen.head.map((h) => h.body), ...seen.blocks.map((b) => b.text ?? b.body)].join('\n');
 const isWriting = (seen: Seen): boolean => /^BRIEF /m.test(textOf(seen));
@@ -26,11 +31,15 @@ const WANTS: Record<string, JsonObject> = {
     subject: 'The plan',
   },
 };
+/** For this one the bot looks for a tool first, by the owner's own words. */
+const LOOKS = 'write Anna that I come later';
+const TO_ANNA = { channel: 'text', recipients: [{ handle: '+12125550144' }], brief: 'I come later' };
 WANTS['keys'] = { ...WANTS['Nora'], brief: 'bring the spare keys' };
 WANTS['umbrella'] = { ...WANTS['Nora'], brief: 'take an umbrella' };
 WANTS['cinema'] = { ...WANTS['Nora'], brief: 'cinema on Saturday, does it suit' };
 /** What the model writes: at first in the words of a machine. */
 const WRITES: [about: string, first: string, better: string | null][] = [
+  ['I come later', 'I come later', 'I come later'],
   [
     'late tonight',
     "I hope this message finds you well! I wanted to reach out to let you know that I'm running late — I'll be there by eight.",
@@ -62,14 +71,13 @@ function answers(seen: Seen): Turn {
     return says(answer === null ? 'Of course!' : JSON.stringify({ text: answer, missing: [] }));
   }
   const last = seen.blocks.at(-1);
+  if (last?.type === 'text' && last.text?.includes(LOOKS) === true)
+    return uses('tool_search', { op: 'search', query: LOOKS });
+  if (last?.type !== 'text' && /name[\\":]+draft_message/.test(last?.text ?? last?.body ?? ''))
+    return uses('tool_call', { op: 'call', name: 'draft_message', operation: 'draft', args: TO_ANNA });
   const wanted = Object.keys(WANTS).findLast((word) => last?.text?.includes(word));
   if (last?.type !== 'text' || wanted === undefined) return says('It is on the card.');
-  return {
-    events: [
-      { tool_call: { name: 'draft_message', args: { op: 'draft', ...WANTS[wanted] } } },
-      { stop: 'tool_calls' },
-    ],
-  };
+  return uses('draft_message', { op: 'draft', ...WANTS[wanted] });
 }
 
 /** Texts and mail, whose later lanes bring them. All the rest is the daemon that ships. */
@@ -173,6 +181,16 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
   const now = (): DraftCard => cardOf(again, 'id = ?', plan.cardId);
   await until('the text in the other voice', () => now().voice === 'work-partner' && now().rev === 2);
   assert.ok(!now().flags.includes('unknown_audience'));
+
+  // In no request is the tool offered, and a search by the owner's own words finds it among all that ship.
+  const anna = await ask(again, LOOKS, 'personal');
+  assert.match(anna.text, /come later/);
+  const bots = again.script.seen.filter((s) => !isWriting(s) && s.tools.includes('tool_search'));
+  assert.ok(bots.length > 0 && bots.every((s) => !s.tools.includes('draft_message')));
+  const [one] = bots;
+  const offered = (one?.head ?? []).filter((h) => one?.tools.some((n) => h.body.includes(`"name":"${n}"`)));
+  assert.ok(offered.length > 0);
+  assert.ok(textTokens(offered.map((h) => h.body).join('')) <= PART_FIGURES.tools);
 
   await again.phone.answer(plan.cardId, { action: 'discard', rev: 2 });
   assert.equal(

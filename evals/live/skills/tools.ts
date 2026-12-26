@@ -16,7 +16,6 @@ import { spawnTaskTool } from '../../../daemon/src/tools/spawn-task/index.ts';
 import { taskTool } from '../../../daemon/src/tools/task/index.ts';
 import { TOOL_ORDER } from '../../../daemon/src/tools/tool-order.ts';
 import type { Tool } from '../../../daemon/src/tools/types.ts';
-import { draftTool } from '../../../daemon/src/voices/tool.ts';
 import { fetchTool } from '../../../daemon/src/tools/web/fetch-tool.ts';
 import { searchTool } from '../../../daemon/src/tools/web/search-tool.ts';
 import { registeringAs } from '../../../daemon/src/registry.ts';
@@ -55,7 +54,6 @@ const built: readonly Tool[] = [
   sessionSearch(unused<Parameters<typeof sessionSearch>[0]>({ store: unused() })),
   searchTool(unused()),
   fetchTool(unused()),
-  draftTool(unused()),
   taskTool(unused()),
   consultBotTool(unused),
   spawnTaskTool(unused),

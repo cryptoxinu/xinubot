@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ModelRequest } from '../../src/models/types.ts';
 import { wantedLanguage } from '../../src/voices/language.ts';
 import { isHeldOut, ownWords } from '../../src/voices/samples.ts';
 import { voicesModule } from '../../src/voices/module.ts';
-import { says } from '../support/loop-lab.ts';
+import { calls, says } from '../support/loop-lab.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { voicesStart } from '../support/voices-start.ts';
 
@@ -216,7 +217,7 @@ test('claims.owner_gave: a figure that the owner gave is no warning in Personal,
   assert.equal(claims(await x.draft(work, { said: here.said })), true);
 });
 
-test('tool.honest: the bot hears that nothing is sent, and has no such tool while no channel is there', async (t) => {
+test('tool.honest: the bot hears that nothing is sent', async (t) => {
   const x = await voicesStart(t);
   x.person({ name: 'Ann Lee', handles: ['UANN'], audience: 'colleague' });
   x.writes('The plan comes tomorrow.');
@@ -225,19 +226,47 @@ test('tool.honest: the bot hears that nothing is sent, and has no such tool whil
   });
   assert.doesNotMatch(told, /sends it there/);
   assert.match(told, /nothing here sends it/);
-  const has = (r: { tools: { name: string }[] } | undefined): boolean =>
-    r?.tools.some((s) => s.name === 'draft_message') === true;
-  assert.equal(has(x.asked.find((r) => r.output === undefined)), true);
 });
 
-test('tool.no_channel: without a channel the tool is not in the prompt', async (t) => {
+/** The names in the answer of a search, the best first. */
+const foundIn = (r: ModelRequest | undefined): string[] =>
+  [...JSON.stringify(r?.messages.at(-1) ?? '').matchAll(/\\"name\\":\\"([^"\\]+)\\"/g)].map(
+    ([, name = '']) => name,
+  );
+const search = (query: string) => calls({ name: 'tool_search', args: { op: 'search', query } });
+
+test('tool.found: "write Anna that I come later" finds the tool, which stands in no prompt', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Anna Berg', handles: ['UANNA'], audience: 'colleague' });
+  x.writes('I come later today.');
+  const said = 'write Anna that I come later';
+  const args = {
+    channel: 'slack',
+    recipients: [{ handle: 'UANNA', kind: 'to' }],
+    brief: 'I come later today',
+  };
+  await x.tell(
+    x.chat({ space: 'work' }),
+    said,
+    search(said),
+    calls({ name: 'tool_call', args: { op: 'call', name: 'draft_message', operation: 'draft', args } }),
+    says('It is on the card.'),
+  );
+  const asked = x.asked.filter((r) => r.output === undefined);
+  assert.ok(asked.every((r) => !r.tools.some((s) => s.name === 'draft_message')));
+  assert.equal(foundIn(asked[1])[0], 'draft_message', JSON.stringify(asked[1]?.messages.at(-1)));
+  const [draft, ...more] = x.drafts();
+  assert.deepEqual([draft?.voice, more.length], ['work-team', 0]);
+  assert.match(draft?.text ?? '', /come later today/);
+});
+
+test('tool.no_channel: without a channel no search finds the tool', async (t) => {
   const x = await memoryStart(t, { modules: [voicesModule()] });
   assert.equal(await x.h.need('voices'), 'ready');
   const thread = x.chat({ space: 'work' });
-  await x.tell(thread, 'Write Ann that the plan comes tomorrow.', says('The plan comes tomorrow.'));
-  const { tools = [] } = x.asked.find((r) => r.output === undefined) ?? {};
-  assert.ok(
-    tools.length > 0 && !tools.some((s) => s.name === 'draft_message'),
-    JSON.stringify(tools.map((s) => s.name)),
-  );
+  const said = 'Write Ann that the plan comes tomorrow.';
+  await x.tell(thread, said, search(said), says('The plan comes tomorrow.'));
+  const [, after] = x.asked.filter((r) => r.output === undefined);
+  assert.match(JSON.stringify(after?.messages.at(-1)), /tools/);
+  assert.ok(!foundIn(after).includes('draft_message'));
 });

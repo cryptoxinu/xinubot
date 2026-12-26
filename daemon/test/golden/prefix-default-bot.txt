@@ -1,5 +1,5 @@
 == tool tool_search
-Find more tools, for example for mail, calendar, contacts or a tracker, by words for what they do. Then use tool_call.
+Find more tools by words for what they do: writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.
 {"type":"object","properties":{"op":{"type":"string","enum":["search"],"description":"search(query, limit?)"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["op"],"additionalProperties":false}
 == tool tool_call
 Use a tool that tool_search found. Give its name, one of its operations and the arguments for that operation.
@@ -88,4 +88,4 @@ busy person would miss: the meeting that moved, the reply that is still owed, th
 # What you remember
 
 Nothing yet.
-== sha256 22c0d7e8e67afe273d72edd36a98870c519b90cbe2fe6373ba31639b3271ed19
+== sha256 763fcef72a1f0218efe61b9c9f32e4bb0ec30598c05e7f820eec0348422a6de0

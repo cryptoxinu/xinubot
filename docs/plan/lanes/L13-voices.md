@@ -87,7 +87,8 @@ section is for L13b; L13a is in work on its own branch and not merged.
 | Recall, purge itself, the entity table; joining people; approved figures and `last_contact`; opening Messages and the store match; the silence limit | L12; L21; L24; L23; L06 and L19a |
 
 ## Interfaces
-**Tool** (`load: always`, schema at most 300 tokens, `CHANGES.md` entry 470).
+**Tool** (`load: deferred`: `tool_search` finds it when the owner wants something written, while a channel is there; at
+most 320 tokens, for a bot that pins it).
 
 | Operation | Parameters | Result |
 |---|---|---|

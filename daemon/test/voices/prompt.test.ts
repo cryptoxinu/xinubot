@@ -100,7 +100,7 @@ test('prompt.names: a greeting has the first name, and a title is never dropped 
   for (const [name, greeted] of names) assert.equal(firstName(name), greeted, name);
 });
 
-test('prompt.tool: the tool is short, as it stands in every prompt', async (t) => {
+test('prompt.tool: the tool is short, as a bot may pin it', async (t) => {
   const x = await voicesStart(t);
   const tool = x
     .port('toolRegistry')
@@ -108,7 +108,7 @@ test('prompt.tool: the tool is short, as it stands in every prompt', async (t) =
     .find((o) => o.name === 'draft_message');
   assert.ok(tool !== undefined);
   const tokens = toolTokens([modelSchema(tool)]);
-  assert.ok(tokens <= 300, String(tokens));
+  assert.ok(tokens <= 320, String(tokens));
 });
 
 test('voices.files: a file that cannot be used is told once, and the voice stays as it was', async (t) => {

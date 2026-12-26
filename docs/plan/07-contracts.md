@@ -503,7 +503,7 @@ other places found, and the owner's signed answer is an `OwnerBody` of kind `pur
 
 ## 6. Tools
 
-`A` means always loaded: exactly 17 tools, identical for every bot. Everything else is found with `tool_search` and run
+`A` means always loaded: exactly 16 tools, identical for every bot. Everything else is found with `tool_search` and run
 with `tool_call`. A bot may pin up to two deferred tools in `BOT.yaml`, but no tool of a server added by address, whose
 text is data (R-115); they are placed after the core tools, so the cap of 20 holds and the shared part of the prefix
 stays identical across bots. The always-loaded schemas and the pins share 3,200 tokens, about 160 each (R-072); a tool
@@ -518,7 +518,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 |---|---|---|---|---|
 | `ask_owner` | A | internal_write: `ask` | none | L07 |
 | `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest`, `model`, `view`, `page`, `change`. read: `help` | none | L07; `model` L40; the last four L90a |
-| `draft_message` | A | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
+| `draft_message` | deferred | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
