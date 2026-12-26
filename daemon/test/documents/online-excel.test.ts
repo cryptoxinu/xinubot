@@ -280,6 +280,25 @@ test('online.excel: a service that is busy gets a change that was planned anew',
   assert.deepEqual([isMoved, x.book.at('C4'), x.book.at('C3')], [true, 12, 3]);
 });
 
+test('online.excel: rows that the service took long to say are read again', async (t) => {
+  const x = await excelLab(t);
+  let state: 'asked' | 'said' | 'moved' | null = null;
+  x.one.instead = async (path, r) => {
+    if (state !== null || !path.endsWith('$batch') || !r.body.includes('"method":"GET"')) return null;
+    state = 'asked';
+    await x.p.clock.advance(10_000);
+    state = 'said';
+    return null;
+  };
+  x.turns = () => {
+    if (state !== 'said') return;
+    state = 'moved';
+    x.book.insert(2, 1);
+  };
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+  assert.deepEqual([state, x.book.at('C4'), x.book.at('C3'), x.excel.reads], ['moved', 12, 3, 2]);
+});
+
 test('online.excel: a formula that is made longer has to be the one that was read', async (t) => {
   const [data] = STOCK;
   const sum = [null, null, { f: 'SUM(C2:C4)', v: 17 }];

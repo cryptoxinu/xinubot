@@ -52,7 +52,7 @@ test('online.moment: after a "later" the edit is planned anew, and never sent as
 test('online.waits: an edit that waits for its turn says so, and until when', async (t) => {
   const x = await lab(t);
   const [lines, waits]: [string[], number[]] = [[], []];
-  x.waits = (ms) => waits.push(ms);
+  x.waits = (ms) => void waits.push(ms);
   let calls = 0;
   x.call = (w, name, args) =>
     x.executor
@@ -62,13 +62,17 @@ test('online.waits: an edit that waits for its turn says so, and until when', as
   const minute = new Intl.DateTimeFormat('en-GB', {
     ...{ hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: x.p.read(ownerZone) },
   } as const);
-  const by = minute.format(Math.ceil((x.p.clock.now() + 60_000) / 60_000) * 60_000);
-  for (let n = 1; n <= 10 && waits.length === 0; n += 1) {
-    assert.deepEqual(lines, [], 'nobody hears of a wait that is none');
-    done(await x.edit(x.w, x.source, set(['C3', { n: String(20 + n) }])));
-    assert.equal(x.s.at('C3'), 20 + n);
-  }
-  assert.deepEqual(waits, [60_000]);
+  const by = minute.format(Math.ceil((x.p.clock.now() + 30_000) / 60_000) * 60_000);
+  done(await x.edit(x.w, x.source, PIECES));
+  assert.deepEqual([lines, waits], [[], []], 'nobody hears of a wait that is none');
+  let isBusy = true;
+  x.sheets.instead = (r, when) => {
+    if (!isBusy || !isSecond(r) || when !== 'before') return null;
+    isBusy = false;
+    return { status: 429, body: '{}', headers: { 'retry-after': '30' } };
+  };
+  done(await x.edit(x.w, x.source, set(['C3', { n: '21' }])));
+  assert.deepEqual([x.s.at('C3'), waits], [21, [30_000]]);
   assert.deepEqual(lines, [
     `Google takes no more requests of this account for now. It waits until ${by} and goes on by itself`,
     'It goes on with the file',
@@ -83,11 +87,11 @@ test('online.moment: an edit whose reading has grown old while it waited is plan
       if (when === 'before') isNext = isSecond(r);
       return null;
     };
-    // The turn of the change comes three seconds later than the reading.
+    // The turn of the change comes five seconds later than the reading.
     x.turns = async () => {
       if (!isNext || ++n > times) return;
       isNext = false;
-      await x.p.clock.advance(3_000);
+      await x.p.clock.advance(5_000);
       if (n === 1) x.s.insert(2, 1);
     };
     const c = await x.edit(x.w, x.source, PIECES);
@@ -95,10 +99,28 @@ test('online.moment: an edit whose reading has grown old while it waited is plan
       assert.equal(done(c)['state'], 'done');
       assert.deepEqual([x.s.at('C4'), x.s.at('C3'), x.sent()], [12, 3, 1]);
     } else {
-      refusedWith(c, 'conflict', /again and again right before the change can go out/);
+      refusedWith(c, 'conflict', /right before the change could go out/);
       assert.deepEqual([x.sent(), x.edits()], [0, []]);
     }
   }
+});
+
+test('online.moment: a slow answer is an old one, for nobody knows of which moment it is', async (t) => {
+  const x = await lab(t);
+  let [n, at] = [0, 0];
+  x.sheets.instead = async (r, when) => {
+    if (!isSecond(r) || when !== 'before' || ++n > 1) return null;
+    // The service looks at once and says it ten seconds later. In between somebody puts a row in.
+    const ranges = new URL(`https://${r.host}${r.path}`).searchParams.getAll('ranges');
+    const body = JSON.stringify(x.s.told(ranges));
+    x.s.insert(2, 1);
+    at = x.p.clock.now();
+    await x.p.clock.advance(10_000);
+    return { status: 200, type: 'application/json', body };
+  };
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+  assert.deepEqual([x.s.at('C4'), x.s.at('C3'), x.sent(), n], [12, 3, 1, 2]);
+  assert.ok(x.p.clock.now() >= at + 10_000);
 });
 
 test('online.moment: what changes between the plan and the second reading is seen before anything goes out', async (t) => {
