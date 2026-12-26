@@ -28,7 +28,7 @@ export const skill: Recipe = {
       does: (tree) =>
         tree.behind(
           'daemon/test/skills/spec-conformance.test.ts',
-          /deepEqual\(names, \[[^;]*(?=\n  \]\))/,
+          /deepEqual\(names, \[[^;]*(?=\n {2}\]\))/,
           `\n    '${NAME}',`,
         ),
       ...{ check: 'builtin-text', red: /yearly-look/ },
