@@ -62,10 +62,18 @@ test('file_records.erased: bytes that were erased are not known again when anoth
 
 test('store.file_records: only the store writes them', (t) => {
   const s = tempStore(t);
-  assert.throws(
-    () => s.store.tx((tx) => tx.prepare('DELETE FROM file_records').run()),
-    codeIs('invalid_argument'),
-  );
+  const write = (sql: string): void => s.store.tx((tx) => void tx.prepare(sql).run());
+  for (const sql of [
+    'DELETE FROM file_records',
+    'UPDATE file_records SET origin = origin',
+    'CREATE TEMP TRIGGER file_records_of_mine AFTER DELETE ON steps BEGIN DELETE FROM file_records; END',
+  ])
+    assert.throws(() => {
+      write(sql);
+    }, codeIs('invalid_argument'));
+  // Whoever takes a step away takes what it kept with it.
+  write("DELETE FROM steps WHERE id = 'none'");
+  write("UPDATE sessions SET observation_blob = 'purged:x' WHERE id = 'none'");
 });
 
 test('file_records.look: no table is read from end to end', (t) => {
