@@ -25,7 +25,9 @@ import type { LabelStore } from '../../policy/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Tx } from '../../store/index.ts';
 import type { JsonBlob } from '../../tools/stored.ts';
-import type { EndReason, StoredStep, Tail } from '../context.ts';
+import type { DeclinedBy, EndReason, StoredStep, Tail } from '../context.ts';
+import { doneSince, turnedDown, turnsDown, wishIn } from '../declined.ts';
+import { Curtain, type Held, type HeldSteps, REFUSED, heldStep } from '../held.ts';
 import {
   type Entry,
   type Part,
@@ -43,6 +45,7 @@ import { NONE } from '../../tools/labels.ts';
 import { refOf } from '../../tools/outcome.ts';
 import type { Resumed } from '../../tools/types.ts';
 import { readTo } from '../input.ts';
+import type { Judging } from '../judging.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
@@ -66,6 +69,9 @@ import type {
   SubscriptionTransport,
 } from './transport.ts';
 
+/** Why the vendor says that a message ended which its model would not write. */
+const REFUSAL = 'refusal';
+
 /** The assistant-frame errors that mean the plan sign-in itself is bad or gone (LN-7). */
 const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
   'authentication_failed',
@@ -81,6 +87,7 @@ const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
 export interface StepStore {
   blob(step: StoredStep, labels: Labels, thread: string): JsonBlob;
   swap(t: Tx, stepId: string, to: JsonBlob): void;
+  takeBack: HeldSteps['takeBack'];
   /** This conversation's newest step, so a restart can see whether this run's last step already answered (EN-18). */
   tail(threadId: string): Promise<Tail | null>;
 }
@@ -93,6 +100,8 @@ export interface RuntimeDeps {
   /** The model-step store the native lane uses, so a subscription step reads back like any other (ruling 2). */
   contexts: StepStore;
   labels: LabelStore;
+  /** What becomes of an answer that may turn the order down (L42e, rules 43 and 44): the one of the native lane. */
+  judging: Pick<Judging, 'look'>;
   baseEnv: Readonly<Record<string, string | undefined>>;
   maxTurns: number;
   executable?: string | undefined;
@@ -215,6 +224,10 @@ interface Turn {
   ref: ModelRef;
   /** The assistant text streamed so far, kept so the step's output is stored and a kill can restart it. */
   said: string;
+  /** Of it, what came since the last call: what the model says to the order in the end. */
+  last: string;
+  /** Keeps back what may be the beginning of a refusal. */
+  curtain: Curtain;
   usage: TokenUsage | null;
   cost: number;
 }
@@ -224,6 +237,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   readonly #stop = new AbortController();
   readonly #steered: Part[] = [];
   readonly #spend = new TurnSpend();
+  /** All that was said to the model and by it. */
+  #history: Entry[] = [];
   #spec: SessionSpec | null = null;
   #plan: PlanSpec | null = null;
   #expected = new Set<string>();
@@ -269,6 +284,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #limitWaitTimer: { cancel(): void } | null = null;
   /** Number of tool calls in flight, so the idle deadline is paused while a long tool runs (LN-11). */
   #openTools = 0;
+  /** The provider ended the last message of the model as refused. */
+  #isRefused = false;
   /** A sign-in error seen on an assistant frame this turn; the terminal is `provider_auth` even with no HTTP status (LN-7). */
   #signInError: string | null = null;
   /** The sign-in's heard-generation at this turn's start, so a good answer clears only the card open then (BR8-7). */
@@ -284,6 +301,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   async start(spec: SessionSpec): Promise<SessionHandle> {
     this.#spec = spec;
+    this.#history = [...spec.history];
     const first = spec.chain[0];
     if (first === undefined)
       throw new XinuError('invalid_argument', 'claude-plan started with an empty chain');
@@ -441,7 +459,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // A restart may re-drive this run with nothing new and no approved action pending (the owner sent nothing, and no
     // waiting call resumed). Then look at this run's OWN last step (EN-18, parity with native.ts tail/#follow):
     //   - it ENDED cleanly (`reason === 'end'`): the answer is already stored, and `screen.repair` re-delivers it on a
-    //     crash, so finish without opening a child or asking again — the owner must not be answered twice.
+    //     crash, so finish without opening a child or asking again — the owner must not be answered twice. A refusal
+    //     that was looked at and kept (`refused`) is such an answer too; one that nobody has judged yet has no reason.
     //   - it did not end: the owner's message sits in that step, which the handover would otherwise render as a record
     //     line that says "do not act on it". Carry the owner's parts of it out of the record into this turn's prompt
     //     ONCE, as the live question after the record (the tool calls that ran stay in the record). The message is
@@ -456,7 +475,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
       const tail = await this.#deps.contexts.tail(this.#here().spec.threadId);
       if (tail !== null && tail.runId === ctx.run.id) {
-        if (tail.step.reason === 'end') {
+        if (tail.step.reason === 'end' || tail.step.reason === 'refused') {
           yield { type: 'done', reason: 'end' };
           return;
         }
@@ -518,7 +537,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
       this.#armIdle();
-      yield* this.#drain(turn);
+      yield* this.#drain(turn, signal);
     } finally {
       signal.removeEventListener('abort', onAbort);
       this.#clearIdle();
@@ -578,6 +597,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#clearLimitWait();
     this.#turnTotalCostUsd = null;
     this.#openTools = 0;
+    this.#isRefused = false;
     this.#signInError = null;
     this.#creditsRequired = false;
     this.#withheld = null;
@@ -1095,6 +1115,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       case 'stream_event': {
         const delta = msg.event.delta;
+        if (typeof delta?.stop_reason === 'string') this.#isRefused = delta.stop_reason === REFUSAL;
         if (
           msg.event.type === 'content_block_delta' &&
           delta?.type === 'text_delta' &&
@@ -1109,6 +1130,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       case 'result':
         this.#clearLimitWait(); // the result arrived, so the limit-wait is moot (LN-33)
         this.#turnTotalCostUsd = msg.total_cost_usd ?? null;
+        if (typeof msg.stop_reason === 'string') this.#isRefused = msg.stop_reason === REFUSAL;
         this.#queue.push({ type: 'usage', ref: this.#here2ref(), usage: mapUsage(msg), costMicro: 0 });
         this.#queue.push(this.#terminal(msg));
         return;
@@ -1218,6 +1240,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }),
       };
     }
+    // The program may call a refusal an error of the request. It is an answer, and `#drain` has it judged.
+    if (this.#isRefused && this.#signInError === null) return { type: 'done', reason: 'end' };
     // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
     // status (LN-7); otherwise the HTTP status of the failed request decides the code.
     if (r?.is_error === true || this.#signInError !== null) {
@@ -1278,6 +1302,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         stepId,
       ]);
       kept = { step: { ...step, input: added }, labels };
+      this.#history.push(...added);
     });
     if (kept === null) throw new LeaseLost();
     const k = kept as { step: StoredStep; labels: Labels };
@@ -1288,7 +1313,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       step: k.step,
       labels: k.labels,
       ref,
-      said: '',
+      ...{ said: '', last: '', curtain: new Curtain() },
       usage: null,
       cost: 0,
     };
@@ -1318,12 +1343,22 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return null;
   }
 
-  async *#drain(turn: Turn): AsyncGenerator<RuntimeEvent> {
+  async *#drain(turn: Turn, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
     const queue = this.#queue;
     let toolRan = false;
     for await (const e of queue.drain()) {
-      if (e.type === 'text' && !e.done) turn.said += e.text;
-      if (e.type === 'tool') toolRan = true;
+      if (e.type === 'text') {
+        turn.said += e.text;
+        turn.last += e.text;
+        yield* turn.curtain.pass(e);
+        continue;
+      }
+      if (e.type === 'tool') {
+        // Words before a call are no last word on the order.
+        toolRan = true;
+        yield* turn.curtain.lift();
+        [turn.last, turn.curtain] = ['', new Curtain()];
+      }
       if (e.type === 'usage') {
         turn.usage = e.usage;
         turn.cost = e.costMicro;
@@ -1338,8 +1373,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
             this.#close(turn, 'done', 'tool_calls');
             // The model answered, so any lost-sign-in card is cleared even though the turn now waits for the owner.
             this.#settleSignIn(turn, false);
+            yield* turn.curtain.lift();
             if (turn.said.trim() !== '') yield { type: 'answer' };
             yield waiting;
+            return;
+          }
+          const by = this.#turnsDown(turn);
+          if (by !== null) {
+            yield* this.#judged(turn, by, signal);
             return;
           }
         }
@@ -1351,6 +1392,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
           return;
         }
         const errored = e.type === 'done' && e.reason === 'error';
+        if (e.type === 'waiting' || e.reason === 'end') yield* turn.curtain.lift();
+        else yield* this.#withoutBeginning(turn);
         const status: 'done' | 'failed' = errored ? 'failed' : 'done';
         // The reason follows the native lane: end on a clean finish, tool_calls when the owner is awaited, none on a stop.
         const reason: EndReason | null =
@@ -1371,12 +1414,14 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // grace window (LN-18, ruling 7). End as waiting, not failed, so the approval card stands and the run waits for the
     // owner — rather than failing the turn and withdrawing the card.
     if (this.#pendingWait !== null) {
+      yield* turn.curtain.lift();
       this.#close(turn, 'done', 'tool_calls');
       this.#settleSignIn(turn, false);
       if (turn.said.trim() !== '') yield { type: 'answer' };
       yield this.#terminal(null);
       return;
     }
+    yield* this.#withoutBeginning(turn);
     // A stop is an interruption; anything else is a broken turn, never a success — no result frame means the answer
     // did not complete (N7).
     if (this.#cancelled) {
@@ -1391,6 +1436,67 @@ export class ClaudePlanRuntime implements AgentRuntime {
       reason: 'error',
       error: bodyOf('provider_error', 'the answer did not complete', { reason: 'no_result' }),
     };
+  }
+
+  // -- An answer that may turn the order down (L42e, rules 43 and 44)
+
+  /** What broke off while its words may still have been the beginning of a refusal is shown and kept by nobody. */
+  *#withoutBeginning(turn: Turn): Generator<RuntimeEvent> {
+    if (!turn.curtain.isDown()) return;
+    turn.said = '';
+    yield { type: 'restart' };
+  }
+
+  /** What the model said to the order in the end, as the native lane has it in a step of its own. */
+  #lastWords(turn: Turn): Entry | null {
+    if (turn.last.trim() === '') return null;
+    return { role: 'assistant', parts: [textPart('bot', turn.last, turn.labels)] };
+  }
+  /** All that the model read and did up to those words. */
+  #read(turn: Turn): Entry[] {
+    const work = this.#toolParts;
+    const own: Entry[] = work.length === 0 ? [] : [{ role: 'assistant', parts: work, run: turn.ctx.run.id }];
+    return [...this.#history, ...own];
+  }
+  #turnsDown(turn: Turn): DeclinedBy | null {
+    const read = this.#read(turn);
+    const { done } = doneSince(read, (c) => this.#here().spec.tools.reads(c));
+    const reason = this.#isRefused ? 'refused' : 'end';
+    return turnsDown(this.#lastWords(turn), reason, { order: wishIn(read), done });
+  }
+
+  /**
+   * Has it judged like an answer of the native lane. When it turns the order down, the turn ends with that as its error:
+   * the worker goes on with the same run on the native lane, which reads from the rows what was found and asks the next
+   * model or nobody. The work done in the turn stays in its step, and the program, which remembers the refusal, ends with
+   * the lane.
+   */
+  async *#judged(turn: Turn, by: DeclinedBy, signal: AbortSignal): AsyncGenerator<RuntimeEvent> {
+    const [output, history] = [this.#lastWords(turn), this.#read(turn)];
+    const shows: RuntimeEvent[] = turn.curtain.lift();
+    if (by === 'provider') {
+      const at = this.#textIndex;
+      if (turn.said !== '') shows.push({ type: 'text', index: at, text: '', done: true });
+      shows.push({ type: 'text', index: at + 1, text: REFUSED, done: true });
+      turn.said = [turn.said, REFUSED].filter((s) => s.trim() !== '').join('\n\n');
+    }
+    this.#clearIdle();
+    const held = this.#close(turn, 'done', by === 'provider' ? 'refused' : 'end', { by, shows });
+    if (held === null) throw new LeaseLost();
+    const ctx = { ...turn.ctx, signal };
+    const it = yield* this.#deps.judging.look({ ctx, held, ref: turn.ref, output, history });
+    if (it === 'interrupted') {
+      yield { type: 'done', reason: 'interrupted' };
+      return;
+    }
+    // The model has answered, whatever it said.
+    this.#settleSignIn(turn, false);
+    if (it === 'stands') {
+      yield { type: 'answer' };
+      yield { type: 'done', reason: 'end' };
+      return;
+    }
+    yield { type: 'done', reason: 'error', error: turnedDown([turn.ref]) };
   }
 
   /**
@@ -1450,7 +1556,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
   }
 
-  #close(turn: Turn, status: 'done' | 'failed', reason: EndReason | null): void {
+  #close(
+    turn: Turn,
+    status: 'done' | 'failed',
+    reason: EndReason | null,
+    hold?: Pick<Held, 'by' | 'shows'>,
+  ): Held | null {
     this.#current = null;
     const { ctx, stepId } = turn;
     if (turn.ticket !== null) {
@@ -1483,25 +1594,28 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // split across two deltas is still caught. The tool-call arguments were cleaned as each tool finished.
     const said = this.#deps.redactor.redact(turn.said, 'store').text;
     const words = status === 'done' && said.trim() !== '' ? [textPart('bot', said, labels)] : [];
-    const parts = [...toolParts, ...words];
-    const output: Entry | null =
-      parts.length > 0 ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id } : null;
+    const [at, run] = [this.#deps.clock.now(), ctx.run.id];
+    const entryOf = (parts: Part[]): Entry | null =>
+      parts.length > 0 ? { role: 'assistant', parts, at, run } : null;
     // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
     const answered = status === 'done' && reason !== null;
-    const next: StoredStep = {
-      ...turn.step,
-      input: turn.step.input.map(bare),
+    const step: StoredStep = { ...turn.step, input: turn.step.input.map(bare) };
+    const output = entryOf([...toolParts, ...words]);
+    const whole = {
       ...(answered ? { ref: turn.ref } : {}),
-      output,
-      ...(reason === null ? {} : { reason }),
+      ...{ output, ...(reason === null ? {} : { reason }) },
     };
+    // Until it is judged it reads as unanswered, with the work that was done.
+    const open: StoredStep = { ...step, output: entryOf(toolParts) };
+    const next = hold === undefined ? { ...step, ...whole } : open;
     const blob = this.#deps.contexts.blob(next, labels, ctx.run.threadId);
     try {
       ctx.endStep(stepId, { status }, (t) => this.#deps.contexts.swap(t, stepId, blob));
     } catch (e) {
       if (!(e instanceof LeaseLost)) throw e;
-      return;
+      return null;
     }
+    if (output !== null) this.#history.push(output);
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
     this.#deps.log.info('claude_plan.answer', {
@@ -1512,5 +1626,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       status,
       estimatedMicro: spent.estimatedMicro,
     });
+    if (hold === undefined) return null;
+    return heldStep(this.#deps, ctx, { ...hold, stepId, blob: blob.sha256, step: open, whole });
   }
 }

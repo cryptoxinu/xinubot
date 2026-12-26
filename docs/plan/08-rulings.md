@@ -7519,6 +7519,29 @@ seen things that it does not hold. The owner has to know that before their bots 
 
 Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
 
+**R-570. What the daemon can do for the owner has a door in the app.** Four things worked only through a route. Settled:
+
+1. **To take back is free, to give is signed.** Taking back a standing permission asks for one tap, also without the Mac: the
+   wish waits on the device, goes first and never grows old. Until the Mac has heard it the app says that the permission
+   still holds there, and never that it has ended.
+2. **An address whose letters can pass for others is looked at before it is agreed to.** It stands in the way wherever an
+   address is signed or opened, and "It is the right address" counts for that one time. It never becomes a permission that
+   lasts. Which addresses are meant is what the daemon and `Domain.warnings` mark already; no second list is kept.
+3. **What is known is shown with where it comes from.** The owner's correction is taken word for word and no model rewrites
+   it. The old value stays as history. To forget a message forgets what was kept from it, and both come back with one undo.
+   What was forgotten stays in the list, said to be forgotten, until it is deleted for good. Private threads never reach
+   the memory (R-140), so nothing of them stands there.
+4. **A new bot is a text that the owner signs.** The daemon makes the folder and the short name, never the app. Before the
+   signature nothing exists. The sheet says in plain words the name, the spaces, what it may ask to use, its routines and
+   all that it is told, and the app reads each of these out of the signed text; what the words do not tell is shown letter by
+   letter. A bot from the owner's own words may ask to use seven everyday tools (browser, calendar, drafts, files, mail,
+   reminders, routines), each in the mode `ask` (R-030). One wish of a device waits at a time. A device that the owner is
+   still asked about makes none (R-541).
+5. The short name of a bot that was removed is not given again, since what that bot knew is still kept under it.
+
+Tests: `grants.*`, `facts.correct`, `forget by a message`, `starters.list`, `own_bot.*`; in Swift `PermissionsTests`,
+`StrangeAddressTests`, `MemoryTests`, `NewBotTests`, and `ServerTests` against the real daemon.
+
 **R-575. Only the owner's own words bring an offer to connect.** Adds to R-521 and to L36 rule 60. A page, a mail, a file
 or the answer of a tool can say "connect your mail to go on", and a model may repeat it.
 
@@ -7546,6 +7569,23 @@ Tests: `offer.who`, `offer.names`, `daemon.connect_by_page`.
    close the sheet and come back.
 
 Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sentence`, `daemon.connect_killed`.
+
+**R-577. What the owner takes back, corrects or confirms holds exactly for what they meant.** Settled:
+
+1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
+   reading of the ledger hides the thing again.
+2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
+   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
+   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
+   in a block.
+5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
+   the new pair on a new card.
+6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
+
+Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.

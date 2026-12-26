@@ -149,6 +149,42 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().isEmpty)
   }
 
+  /// The owner relies on it, so it goes out also after a long time without the Mac. A second tap is one act.
+  @Test func whatWasTakenBackNeverGrowsTooOld() async throws {
+    let revoke = Mutation(kind: .revoke, route: "POST /grants/grt_1/revoke")
+    try await store.enqueue(revoke, id: UUID(), at: 0)
+    let late = OutboxLimits.age * 10
+    let sent = try #require(try await store.nextToSend(at: late))
+    #expect(sent.mutation.kind == .revoke)
+    try await store.settle(sent.id, .refused)
+    try await store.enqueue(revoke, id: UUID(), at: late)
+    #expect(try await store.outbox().map(\.state) == [.queued])
+  }
+
+  /// The page said that the permission ends when the two connect again. So it does, also on a Mac that came back from a
+  /// backup and for a device with new keys.
+  @Test func whatWasTakenBackGoesToARestoredMacToo() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Store(StoreLocation(folder: folder), of: "one")
+    try await first.speak(as: "dev_1", at: 0)
+    try await first.keepPermissions(.array([]))
+    try await first.enqueue(
+      Mutation(kind: .revoke, route: "POST /grants/grt_1/revoke"), id: UUID(), at: 0)
+    try await first.enqueue(Mutation(kind: .other, route: "POST /threads"), id: UUID(), at: 0)
+    #expect(try await first.nextToSend(at: 1)?.mutation.kind == .revoke)
+    try first.close()
+    let second = try Store(
+      StoreLocation(folder: folder), of: "two",
+      moving: .init(from: "one", device: "dev_2", epoch: 5))
+    #expect(try await second.permissions() == nil)
+    #expect(try await second.nextToSend(at: 1)?.mutation.kind == .revoke)
+    #expect(try await second.outbox().map(\.state) == [.sending, .held])
+    try await second.speak(as: "dev_3", at: 1)
+    #expect(try await second.outbox().first?.state == .sending)
+    try second.close()
+  }
+
   @Test func theListHasAnEnd() async throws {
     for _ in 0..<OutboxLimits.items { _ = try await add() }
     await #expect(throws: OutboxError.full) { _ = try await add() }

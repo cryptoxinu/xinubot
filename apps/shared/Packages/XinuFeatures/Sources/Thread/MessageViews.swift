@@ -113,8 +113,25 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
+      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
+  }
+
+  /// The message itself stays in the talk, and its notice there has the undo.
+  @ViewBuilder private var forget: some View {
+    Divider()
+    Button {
+      Task { await stage.perform(MessageAct.forget(message.id, in: message.threadId), card: nil) }
+    } label: {
+      Label("Forget this", systemImage: "eye.slash")
+      Text("No bot finds it again.")
+    }
+    if stage.catalog.hasSurface(MessageAct.purgeSheet) {
+      Button("Delete for good", systemImage: "trash", role: .destructive) {
+        Task { await stage.perform(MessageAct.purge(message.id), card: nil) }
+      }
+    }
   }
 
   private var words: String { MarkedText.words(of: message.blocks) }

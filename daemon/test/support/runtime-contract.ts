@@ -60,6 +60,7 @@ function watched(inner: AgentRuntime, turns: Turn[]): AgentRuntime {
         ...spec,
         tools: {
           describe: (c) => spec.tools.describe(c),
+          reads: (c) => spec.tools.reads(c),
           resume: (ctx, o) => spec.tools.resume(ctx, o),
           call: (c, ctx) => {
             called.push(c.id);
