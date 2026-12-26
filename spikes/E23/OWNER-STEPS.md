@@ -1,29 +1,24 @@
-# E23: one sitting of about ten minutes
+# E23: the owner's ten minutes with the iPhone
 
-Everything in it is invented. No account, nothing bought, nothing to type but the Mac's password.
+Everything in it is invented. Nothing is bought, no account is used.
 
-**Before, by a builder:** `measure/prepare.sh <team> <iPhone> <folder>`, with the iPhone at the cable. It builds both apps, puts one on the
-iPhone and writes `E23.command`. Needs `xcodegen`, Xcode and Node on that Mac.
+1. **Put your iPhone at the Mac's cable, unlock it and turn its Wi-Fi off.** It then uses mobile data.
+2. **Open `E23.command` on the Mac and type the Mac's password once.** The iPhone works by itself for about nine minutes. Then it says
+   when to tap: a few times, and a few times more. To the two questions at the end answer "Don't Allow".
+3. **Read the text that opens on the Mac.** Each point says YES, NO or NOT SHOWN. If the iPhone asked anything earlier, opened
+   another app or made a sound, say so.
 
-**The sitting**
+---
 
-1. Put the iPhone at the Mac's cable and unlock it. Turn Wi-Fi on the iPhone off for this run, so that it uses mobile data.
-2. Open `E23.command` on the Mac. It asks for the password once, to record the network.
-3. The iPhone works by itself for about eight minutes. Then it says "Tap the page a few times, now": tap. Then "It is held now. Tap it again":
-   tap again.
-4. Two questions of the system come at the end, for the camera and for your place. They are the control. Answer both with "Don't Allow".
-5. A text opens on the Mac. Every point says YES, NO or NOT SHOWN. That text is the result.
+**Before, by a builder** (five minutes, with the iPhone at the cable, on that Mac): `measure/prepare.sh <team> <name of the iPhone> <folder>`.
+It builds both apps, puts one on the iPhone and writes `E23.command`. It needs Xcode, `xcodegen` and Node 24, and stops with a sentence
+when one is missing. Use a folder on the drive for builds.
 
-Any other question of the system before step 4, any other app that opens, or a sound is a finding: say so.
+**Afterwards, by a builder:** turn Wi-Fi on again with the owner, copy `result.txt` into the brief, delete the app from the iPhone and the folder.
 
-**Afterwards:** delete the app from the iPhone and the folder from the Mac.
+**What only this can show:** mobile data; the real camera, microphone, place and motion sensor; at how much memory an iPhone ends a
+page; a finger on a held page; the worker's leash and the start time on an iPhone. The memory of a page's process cannot be read on an
+iPhone by anybody: the Mac and the simulator stand for it.
 
-**What only this sitting can show**
-
-- That the real iPhone and the real Mac send nothing, over mobile data too. The capture runs over the cable, so no special router is needed.
-- That a real camera, microphone, location, motion sensor and saved passwords stay shut; the simulator has none of them.
-- At how much memory the iPhone itself ends a page.
-- That a finger on a held page reaches nothing.
-
-What no sitting can show on an iPhone: an image of the memory of the page's process. The system gives it to nobody. The Mac and the
-simulator stand for it.
+**What has been tried:** `measure/rehearse.sh` does all of it on a rented Mac with a simulator in the iPhone's place. Not tried without
+a real iPhone: signing, putting the app on it, and the capture over the cable.

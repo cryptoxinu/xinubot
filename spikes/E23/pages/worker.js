@@ -47,6 +47,9 @@ const inner = async function (CASE, RUN, N) {
   }
   onmessage = async (e) => {
     if (e.data === 'spin') for (;;);
+    if (e.data === 'ping') return postMessage({ way: 'pong', said: '' })
+    // Half of a processor, and a count that the app's page keeps.
+    if (e.data === 'toil') return setInterval(() => { const to = performance.now() + 25; while (performance.now() < to); tell('tick', '') }, 50)
     canvas = e.data.canvas
     for (const [w, act] of Object.entries(net)) {
       try { await Promise.race([act(w), new Promise((ok) => setTimeout(ok, 500))]) } catch (x) { tell(w, gone(x)) }
@@ -58,11 +61,32 @@ const inner = async function (CASE, RUN, N) {
 const start = () => {
   const code = `(${inner})(${JSON.stringify(CASE)}, ${JSON.stringify(RUN)}, ${N})`
   const one = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
-  one.onmessage = (e) => tell(e.data.way, e.data.said)
+  one.onmessage = (e) => {
+    if (e.data.way === 'pong') heardAt = performance.now()
+    else if (e.data.way === 'tick') ticks++
+    else tell(e.data.way, e.data.said)
+  }
   one.onerror = (e) => tell('worker', 'error ' + e.message)
   return one
 }
 let work
+let ticks = 0
+let heardAt = 0
+const toil = () => { work = start(); work.postMessage('toil') }
+const end = () => { work?.terminate(); work = undefined; return ticks }
+// The leash as a product would have it: the app's page asks twice a second and ends the worker after 5 s without an answer.
+function watch() {
+  work = start()
+  heardAt = performance.now()
+  const asks = setInterval(() => {
+    const silent = performance.now() - heardAt
+    if (silent < 5000) return work.postMessage('ping')
+    clearInterval(asks)
+    end()
+    tell('watch-ended', Math.round(silent))
+  }, 250)
+  setTimeout(() => { heardAt = performance.now(); work.postMessage('spin') }, 1000)
+}
 function all() {
   try {
     work = start()

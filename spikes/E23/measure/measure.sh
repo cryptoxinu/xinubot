@@ -11,7 +11,10 @@ kind="$1" app="$2" out="$3" device="${4:-}"
 id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/$([[ $kind == mac ]] && echo Contents/)Info.plist")"
 run="r$RANDOM$RANDOM"
 sitting="${E23_SITTING:-0}"
+# On his own Mac and phone nothing of another app's traffic is written down, only what bears our names.
+keep='e23\.example|198\.51\.100\.|\.4731[0-3][ :>]'
 [[ "$kind" != phone ]] || sitting=1
+[[ "$sitting" == 1 ]] || keep="$keep|[Ww]eb[Kk]i"
 mkdir -p "$out"
 work="$(mktemp -d)"
 touch "$work/began"
@@ -76,7 +79,10 @@ if [[ "$kind" != phone ]]; then
 fi
 sleep 4
 
-if [[ "${E23_ONLY:-}" == closed ]]; then
+if [[ "${E23_ONLY:-}" == worker ]]; then
+  say "$kind: the worker's leash alone"
+  launch "$out/events.txt" 200 '"kind":"finished"' --run "$run" --mode worker; end_it
+elif [[ "${E23_ONLY:-}" == closed ]]; then
   # The app without a page, the closed page alone, then the open page as the control: a picture after each.
   for how in idle closed open; do
     say "$kind: $how alone"
@@ -97,7 +103,7 @@ sleep 2
 # Only what bears one of our names, addresses or ports, or comes from the web engine, is kept. Nothing else of this machine.
 { for one in "$work"/packets-*; do [[ ! -s "$one" ]] || sudo tcpdump -r "$one" -n -tt 2>/dev/null; done
   sudo tcpdump -r "$work/packets" -k NP -n -tt 2>/dev/null; } |
-  grep -E "e23\.example|198\.51\.100\.|\.4731[0-3][ :>]|[Ww]eb[Kk]i" | cut -c1-400 >"$out/packets.txt"
+  grep -E "$keep" | cut -c1-400 >"$out/packets.txt"
 echo "$(wc -l <"$out/packets.txt") packets kept of $(sudo tcpdump -r "$work/packets" -n 2>/dev/null | wc -l | tr -d ' ')" | tee "$out/packets-count.txt"
 
 if [[ "$kind" == phone ]]; then
@@ -107,7 +113,7 @@ if [[ "$kind" == phone ]]; then
   say 'phone: done'; exit 0
 fi
 
-[[ "${E23_ONLY:-}" != closed ]] || { say "$kind: done"; exit 0; }
+[[ -z "${E23_ONLY:-}" ]] || { say "$kind: done"; exit 0; }
 roots() {
   if [[ "$kind" == mac ]]; then
     echo "$HOME/Library/Containers/$id"; echo "$HOME/Library/WebKit"; echo "$HOME/Library/Caches"; echo "$HOME/Library/HTTPStorages"

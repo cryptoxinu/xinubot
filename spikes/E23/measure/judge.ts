@@ -225,10 +225,13 @@ function leash(events: Note[], processes: string): Point {
   const seconds = (t: string): number => t.split(':').reduce((n, x) => n * 60 + Number(x), 0);
   const spins = (l: Note): string => {
     const at = events.find((e) => e.kind === 'loop-closed' && e['page'] === l['page'])?.at ?? 0;
-    const seen = processes.split('\n').map((p) => p.split(' ')).filter((p) => p[1] === String(l['page']) && Number(p[0]) >= at + 12 && Number(p[0]) <= at + 26);
-    return seen.length < 2 ? 'nothing, it is gone' : `${(seconds(seen.at(-1)![3] ?? '0') - seconds(seen[0]![3] ?? '0')).toFixed(1)} s in ${Number(seen.at(-1)![0]) - Number(seen[0]![0])} s`;
+    return used(l['page'], at + 12, at + 26);
   };
-  const dead = loops.every((l) => spins(l).startsWith('nothing'));
+  const used = (page: unknown, from: number, to: number): string => {
+    const seen = processes.split('\n').map((p) => p.split(' ')).filter((p) => p[1] === String(page) && Number(p[0]) >= from && Number(p[0]) <= to);
+    return seen.length < 2 ? 'not seen, its process is gone' : `${(seconds(seen.at(-1)![3] ?? '0') - seconds(seen[0]![3] ?? '0')).toFixed(1)} s in ${Number(seen.at(-1)![0]) - Number(seen[0]![0])} s`;
+  };
+  const dead = loops.every((l) => spins(l).startsWith('not seen'));
   const stops = hidden('closed') > 4000 && hidden('control') < 2000 && hidden('control') >= 0;
   const quiet = hidden('closed-sound') > 4000;
   const ends = dead && loops.length > 0 && loops.every((l) => Number(l['removedAfter']) <= 5.5 && l['startsAgain'] === true);
@@ -240,7 +243,12 @@ function leash(events: Note[], processes: string): Point {
       `off the screen for 6 s, longest silence of the page in ms: ${hidden('closed')}, with sound ${hidden('closed-sound')}, away for 30 s ${hidden('closed-long')}, control that lets it go on ${hidden('control')}`,
       ...loops.map((l) => `an endless loop: page taken away after ${Number(l['removedAfter']).toFixed(1)} s, its process gone ${String(l['processGoneAfter'])} s later (alive: ${String(l['process'])}; seen from outside ${lives(l['page'])}; processor used from 12 s after: ${spins(l)}), starts again: ${String(l['startsAgain'])}`),
       `memory: ${weighs ? `the app could see ${over[1]} MB when the page had taken ${over[0]}` : 'the app cannot see how much the page takes'}; ended by the system: ${String(eaten?.['endedBySystem'])} at ${steps.at(-1)?.[0] ?? 0} MB`,
-      ...events.filter((e) => e.kind === 'worker-loop').map((e) => `a loop in the worker: ${told(said(e).filter((s) => s.way === 'loop-ended').map((s) => `ended after ${s.said} ms`))}, page meanwhile: ${String(e['whileItSpun'])}`),
+      ...events.filter((e) => e.kind === 'worker-loop').map((e) => `a loop in the worker: ${told(said(e).filter((s) => s.way === 'watch-ended').map((s) => `ended after ${s.said} ms`))}, page meanwhile: ${String(e['whileItSpun'])}, processor used afterwards: ${used(e['page'], e.at, e.at + 12)}`),
+      ...events.filter((e) => e.kind === 'worker-away').map((e) => {
+        const at = (kind: string): Note | undefined => events.find((x) => x.kind === kind && x['ends'] === e['ends']);
+        const left = at('worker-left');
+        return `a worker off the screen for 12 s, ${e['ends'] === true ? `ended by the app in ${Number(e['endedAfter']).toFixed(2)} s` : 'control, not ended'}: counted ${String(e['left'])} when it left, ${String(e['back'])} when it came back, ${String(e['again'])} after a new start; processor used meanwhile: ${used(left?.['page'], (left?.at ?? 0) + 1, at('worker-back')?.at ?? 0)}`;
+      }),
       ...events.filter((e) => e.kind === 'held').map((e) => `held under a picture: clicks ${how(e['before']).clicks} before, ${how(e['after']).clicks} after; keys ${how(e['before']).keys} before, ${how(e['after']).keys} after`),
       ...events.filter((e) => e.kind === 'start').map((e) => `first word of a page after ${list(e['ms']).join(', ')} ms`),
       ...events.filter((e) => e.kind === 'typing').map((e) => `the app's bar above the keys is up: ${String(e['barUp'])}`),

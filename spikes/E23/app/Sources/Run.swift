@@ -141,6 +141,7 @@ final class Run: ObservableObject {
         await everything(short: true)
         await owner()
       case "idle": await rest(8)
+      case "worker": await workerLeash()
       case "closed", "open":
         // One kind alone, so that what the system then shows on the screen has one possible cause.
         await network(short: false, only: mode)
@@ -538,14 +539,7 @@ final class Run: ObservableObject {
         ])
       again.close()
     }
-    let work = await frame("worker-loop", .all, "worker.html")
-    _ = await work.ready()
-    work.js("leash()")
-    await rest(0.6)
-    let answers = await work.ask("'still answers'", within: 0.4)
-    await rest(2)
-    note("worker-loop", ["said": work.said, "whileItSpun": answers ?? "no answer"])
-    work.close()
+    await workerLeash()
     // Memory, up to a limit of ours, or on the phone until the system ends it.
     let limit = short ? 3000 : 500
     let one = await frame("eats", .all, "leash.html")
@@ -569,6 +563,49 @@ final class Run: ObservableObject {
     note("eaten", ["steps": steps, "endedBySystem": one.ended, "limit": limit])
     await rest(3)
     one.close()
+  }
+
+  /// The narrower form: a loop ended by the app's own page, and a worker ended when the page leaves the screen.
+  private func workerLeash() async {
+    let loop = await frame("worker-loop", .all, "worker.html")
+    _ = await loop.ready()
+    loop.js("watch()")
+    await rest(3)
+    let answers = await loop.ask("'still answers'", within: 0.4)
+    await rest(5)
+    note(
+      "worker-loop",
+      ["said": loop.said, "whileItSpun": answers ?? "no answer", "page": Int(loop.process ?? 0)])
+    await rest(12)
+    loop.close()
+    for ends in [false, true] {
+      let one = await frame("worker-away", .all, "worker.html")
+      _ = await one.ready()
+      one.js("toil()")
+      await rest(3)
+      let view = one.web
+      view?.removeFromSuperview()
+      let asked = Date()
+      let left = await one.ask(ends ? "end()" : "ticks", within: 4)
+      let took = Date().timeIntervalSince(asked)
+      note("worker-left", ["ends": ends, "page": Int(one.process ?? 0)])
+      await rest(12)
+      note("worker-back", ["ends": ends, "page": Int(one.process ?? 0)])
+      if let view { stage?.addSubview(view) }
+      let back = await one.ask("ticks", within: 4)
+      one.js("toil()")
+      await rest(3)
+      let again = await one.ask("ticks", within: 4)
+      note(
+        "worker-away",
+        [
+          "ends": ends, "endedAfter": took, "left": left ?? "no answer",
+          "back": back ?? "no answer",
+          "again": again ?? "no answer",
+        ])
+      one.close()
+      await rest(0.5)
+    }
   }
 
   #if os(macOS)
