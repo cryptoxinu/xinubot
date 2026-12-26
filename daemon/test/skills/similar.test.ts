@@ -15,7 +15,7 @@ const fake = (subjects: Record<string, RegExp>): Similar => ({
   near: (said, texts) =>
     Promise.resolve(
       texts.map((t) =>
-        Object.values(subjects).some((s) => s.test(said) && s.test(t)) ? (t.includes('. ') ? 0.9 : 1) : 0.1,
+        Object.values(subjects).some((s) => s.test(said) && s.test(t)) ? (t.includes('. ') ? 0.6 : 1) : 0.1,
       ),
     ),
   know: () => undefined,
