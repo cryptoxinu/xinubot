@@ -76,6 +76,8 @@ test('update.signed_only: only the build that the owner has signed for is put in
   shelf.lay(entry, image);
   mac.refuses = {};
   await mac.up();
+  // After a restore a phone is served nothing else before it has sent what it knows.
+  await mac.phone.call('POST', '/sync/ledger', { entries: [] });
   const calls = mac.calls.length;
   await assert.rejects(mac.sign(entry), /restore_unread/);
   assert.equal(mac.calls.length, calls);
