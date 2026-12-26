@@ -85,8 +85,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: sh relay/test/image.sh
+      - id: ready
+        uses: ./.github/actions/setup
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: sh relay/test/image.sh
+      # With the real library, in a network of its own that refuses IPv6. It needs `sudo`, so everywhere else it is skipped.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: sh relay/test/family.sh
 
   history:
     runs-on: ubuntu-24.04

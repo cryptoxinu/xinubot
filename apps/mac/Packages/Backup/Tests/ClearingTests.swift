@@ -13,7 +13,9 @@ private let command = ProcessInfo.processInfo.environment["XINU_CLEARING"]?
 
 /// BR-1, joined: the real listing of this app over the real channel, and the real clearing of the daemon, which deletes
 /// what no listed set needs. A disk with a bad moment costs a night and never a file.
-@Suite("backup-clearing", .enabled(if: command != nil), .timeLimit(.minutes(20)))
+@Suite(
+  "backup-clearing", .enabled(if: command != nil, "needs the daemon; runs on GitHub's Mac"),
+  .timeLimit(.minutes(20)))
 struct ClearingTests {
   enum Trouble: CaseIterable {
     /// Each folder answers with "Interrupted system call".

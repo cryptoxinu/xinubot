@@ -5,12 +5,10 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
-import { ALONE, outdated, partOf } from './test-parts.ts';
+import { type Skipped, isMacOfGitHub, isTrialBranch, wrongSkips } from './skips.ts';
+import { ALONE, LONG, outdated, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
-
-/** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
-const LONG = /^[^/]+\/test\/[^/]+-long\//;
 
 /** The test files to run. Throws when a package, or the area asked for, has none. */
 export function selectTests(root: string, o: { area?: string; package?: string }): string[] {
@@ -131,7 +129,8 @@ export function runTests(
         '--test-concurrency=1',
       );
     const named = (file: string): string => relative(realpathSync(root), realpathSync(file));
-    const lines = done.filter((l) => l !== '').map((l) => l.split('\t'));
+    const skipped = done.flatMap((l) => (l.startsWith('{') ? [JSON.parse(l) as Skipped] : []));
+    const lines = done.filter((l) => l !== '' && !l.startsWith('{')).map((l) => l.split('\t'));
     const times = lines.flatMap(([file = '', ms]): [string, number][] =>
       ms === undefined ? [] : [[named(file), Number(ms) / 1000]],
     );
@@ -157,6 +156,17 @@ export function runTests(
     );
     if (empty.length > 0) {
       console.error(`no test ran in: ${empty.join(', ')}`);
+      return 1;
+    }
+    const wrong = wrongSkips(
+      skipped.map((s) => ({ ...s, file: named(s.file) })),
+      {
+        mac: readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8'),
+        ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch() },
+      },
+    );
+    if (wrong.length > 0) {
+      console.error(`skipped, and nobody says where it runs (tools/src/skips.ts):\n${wrong.join('\n')}`);
       return 1;
     }
     return status;

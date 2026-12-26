@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
+import { byCommand } from '../../src/skips.ts';
 
 /**
  * home-setup.sh for real, with root, on a Mac that is thrown away after the run. It makes users, volumes and jobs, so it
@@ -23,7 +24,11 @@ const thrownAway =
   process.platform === 'darwin' &&
   env['GITHUB_ACTIONS'] === 'true' &&
   env['RUNNER_ENVIRONMENT'] === 'github-hosted';
-const only = { skip: (env['XINU_HOME_REAL'] !== 'yes' || !thrownAway) && 'needs a Mac that is thrown away' };
+const only = {
+  skip:
+    (env['XINU_HOME_REAL'] !== 'yes' || !thrownAway) &&
+    byCommand('needs a Mac that is thrown away', 'tools/test/install/home-real.test.ts'),
+};
 
 const root = (...args: string[]): string => execFileSync('sudo', ['-n', ...args], { encoding: 'utf8' });
 const ask = (program: string, ...args: string[]): string => execFileSync(program, args, { encoding: 'utf8' });

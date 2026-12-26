@@ -9,13 +9,14 @@ import { type TestContext, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Key } from '../support/client.ts';
 import type { Told } from './end.ts';
+import { byCommand } from '../../../tools/src/skips.ts';
 
 // A relay has an address of each family, and the system lets nobody connect over IPv6. The library, our relay and the
 // network are real; only the refusal is ours (`refuse.c`). `sh relay/test/family.sh` builds the home that this needs.
 
 const { XINU_IROH, XINU_RELAY = '', XINU_REFUSE = '' } = process.env;
 const o = {
-  skip: XINU_IROH === undefined ? 'needs the network that relay/test/family.sh makes' : false,
+  skip: XINU_IROH === undefined && byCommand('no network of its own', 'relay/test/family/family.test.ts'),
   timeout: 60_000,
 };
 

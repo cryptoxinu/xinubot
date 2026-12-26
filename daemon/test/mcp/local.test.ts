@@ -19,6 +19,7 @@ import { writeStdioServer } from '../fakes/mcp-server.ts';
 import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { isSecret } from '../support/real-redactor.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 const CANARY = 'canary-of-a-token-0123456789';
 const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeoutMs });
@@ -419,7 +420,7 @@ test(
 
 test(
   'local.sandbox: python takes its secret the same way, as a file and as a module',
-  { skip: process.platform !== 'darwin' || developerTools() === null },
+  { skip: ON_MAC.skip || (developerTools() === null && onMac('no developer tools with a Python')) },
   async (t) => {
     const { copy, servers, spec } = lab(t);
     const python = `import json, os, sys

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
 import { LIMITS, PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
+import { byCommand } from '../../src/skips.ts';
 import { outdated, partOf } from '../../src/test-parts.ts';
 import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
 
@@ -45,11 +46,20 @@ test('runner: every package needs a test that ran', (t) => {
 
 test('runner: a part with a file that needs a network of its own is no failure, and such a file alone is one', (t) => {
   const root = scratchDir(t);
-  const skipped = "import { test } from 'node:test'; test.skip('a', () => {});";
-  const files = ['proto/test/area/a.test.ts', 'relay/test/family/a.test.ts', 'relay/test/door/a.test.ts'];
+  const skipped = (file: string): string => {
+    const why = file.includes('/family/')
+      ? byCommand('no network', 'relay/test/family/family.test.ts')
+      : 'no door';
+    return `import { test } from 'node:test'; test('a', { skip: ${JSON.stringify(why)} }, () => {});`;
+  };
+  const files = [
+    'proto/test/area/a.test.ts',
+    'relay/test/family/family.test.ts',
+    'relay/test/door/a.test.ts',
+  ];
   files.forEach((file, i) => {
     mkdirSync(join(root, dirname(file)), { recursive: true });
-    writeFileSync(join(root, file), i === 0 ? GOOD : skipped);
+    writeFileSync(join(root, file), i === 0 ? GOOD : skipped(file));
   });
   const [good = '', family = '', door = ''] = files;
   const of = (...some: string[]): number => runTests(root, some, { stdio: 'ignore' });

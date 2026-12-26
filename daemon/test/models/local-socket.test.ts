@@ -7,6 +7,7 @@ import { checkPlace, openSocket, socketPath } from '../../src/models/local-socke
 import type { ContextPolicy, ModelRef } from '../../src/models/types.ts';
 import { errorOf, modelLab, refOf, textOf, until } from '../support/model-lab.ts';
 import { modelOnSocket, ownFolder } from '../support/model-socket.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
 import { putItem } from '../support/signer.ts';
 import { says, settings } from '../support/two-providers.ts';
 
@@ -214,15 +215,22 @@ test('socket.entries: the access entries are read once, and again when the folde
   assert.equal(read.splice(0).length, 2);
   found = undefined;
   assert.deepEqual([await reads(open_), await reads(open_)], [1, 0]);
-
-  // On a Mac with real ones, which change nothing but the time of the inode.
-  if (process.platform !== 'darwin') return;
-  execFileSync('/bin/chmod', ['+a', 'everyone allow read', folder]);
-  await assert.rejects(openSocket(socket, signal), { message: /has access entries for other/ });
-  execFileSync('/bin/chmod', ['-N', folder]);
-  (await openSocket(socket, signal)).destroy();
   assert.equal(lab.server.calls().length, 0);
 });
+
+test(
+  'socket.entries: real ones of this Mac are found, which change nothing but the time of the inode',
+  ON_MAC,
+  async (t) => {
+    const { lab, folder, socket } = await atHome(t, []);
+    const { signal } = new AbortController();
+    execFileSync('/bin/chmod', ['+a', 'everyone allow read', folder]);
+    await assert.rejects(openSocket(socket, signal), { message: /has access entries for other/ });
+    execFileSync('/bin/chmod', ['-N', folder]);
+    (await openSocket(socket, signal)).destroy();
+    assert.equal(lab.server.calls().length, 0);
+  },
+);
 
 test('socket.down: a model that is not running is out of capacity, and the next one answers', async (t) => {
   const { lab, ask, server, socket } = await atHome(t, ['away']);

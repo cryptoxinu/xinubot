@@ -171,7 +171,8 @@ struct PairingCase {
     #expect(await broken.host.service.pairing.look() == .ended("The code could not be made."))
   }
 
-  @Test(.enabled(if: SecureEnclave.isAvailable)) func theSigningKeyStays() throws {
+  @Test(.enabled(if: SecureEnclave.isAvailable, "no Secure Enclave; runs on GitHub's Mac"))
+  func theSigningKeyStays() throws {
     let vault = MemoryVault()
     let key = try EnclaveHostSigner(vault: vault).publicKey()
     let again = EnclaveHostSigner(vault: vault)

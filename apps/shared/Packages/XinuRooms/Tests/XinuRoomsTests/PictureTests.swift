@@ -52,12 +52,15 @@ import XinuSync
   @Test func aLargeHouse() { check(list(model(.large())), "rooms-60") }
 
   /// The narrowest window beside the bots: fewer tiles, and none narrower.
-  @Test(.enabled(if: Size.target != Size.touch)) func aNarrowWindow() {
+  @Test(.enabled(if: Size.target != Size.touch, "a phone has no window; runs on GitHub's Mac"))
+  func aNarrowWindow() {
     check(list(model(.design())), "rooms-narrow", width: 620)
   }
 
   /// Under its tile, and inside the page also at its right edge and its foot.
-  @Test(.enabled(if: Size.target != Size.touch), arguments: ["Big lamp", "Shelf strip", "Heating"])
+  @Test(
+    .enabled(if: Size.target != Size.touch, "a phone opens a sheet; runs on GitHub's Mac"),
+    arguments: ["Big lamp", "Shelf strip", "Heating"])
   func aThingUnderItsTile(name: String) {
     let model = model(.design()) { _, model in model.opened = SampleHouse.design().id(name) }
     check(

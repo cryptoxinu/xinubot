@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, renameSync, rmdirSync, writeFileSync } from 'nod
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { foldersStart } from '../support/folders.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 // The owner gives a folder another name, or another place, inside one that is open for writing. What they said of it
 // goes with it: a folder is known by the number that its disk gives it, and not only by its path.
@@ -86,7 +87,7 @@ test('folders.renamed: one that nobody has looked at since an earlier version is
 test('folders.renamed: before that look its capitals do not matter where the disk does not mind them', async (t) => {
   const x = await started(t, 'taken back');
   if (!existsSync(x.at(INNER.toUpperCase().replace('PAPERS/MINE', 'papers/mine')))) {
-    t.skip('this disk tells A from a');
+    t.skip(onMac('this disk tells A from a'));
     return;
   }
   x.p.tx((tx) => tx.prepare('UPDATE folders SET file_no = NULL').run());

@@ -8,9 +8,10 @@ import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { looksInVain, posting } from '../../src/world/story.ts';
 import { newWorld } from '../../src/world/world.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 /** They need the Stop command and the supervisor of the Mac, and compile them; `mac.yml` starts them by name. */
-const ON_MAC = { skip: process.platform === 'darwin' ? false : 'only a Mac has them' };
+const ON_MAC = { skip: process.platform !== 'darwin' && onMac('only a Mac has them') };
 const PACKAGE = join(import.meta.dirname, '../../../apps/mac/Packages/DaemonHost');
 
 /** Runs one test of `WholeDaemonTests.swift`. */

@@ -11,6 +11,7 @@ import { changed, n } from './support/rows.ts';
 import { type Worked, differences, saidIn } from './support/same-book.ts';
 import { PROGRAM, savedAgain } from './support/second-program.ts';
 import { certificate, partsOf, signedBy, withPart } from './support/signed-office.ts';
+import { byCommand } from '../../../tools/src/skips.ts';
 
 interface Meant {
   bytes: Buffer;
@@ -83,7 +84,10 @@ const COSTS: NewSheet = {
 };
 const COSTS_WORKED = { 'Costs!G2': 17406, 'Costs!G3': -20 };
 
-const skip = PROGRAM === undefined ? 'only a trial has a second program' : false;
+const skip =
+  PROGRAM === undefined
+    ? byCommand('no second program', 'daemon/test/documents/second-program.test.ts')
+    : false;
 group('second: LibreOffice opens our workbooks, works them out and finds what we meant', { skip }, () => {
   it('second.cells: each edit of a cell, in every kind of file that takes one', async () => {
     const all = new Map<string, Meant>();

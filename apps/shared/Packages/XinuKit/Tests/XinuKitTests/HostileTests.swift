@@ -89,7 +89,11 @@ import XinuProtocol
   }
 
   /// For the host's own check of these views: `XINU_HOSTILE_OUT=<file> swift test --filter hostileViewsAreWritten`.
-  @Test(.enabled(if: environment["XINU_HOSTILE_OUT"] != nil)) func hostileViewsAreWritten() throws {
+  @Test(
+    .enabled(
+      if: environment["XINU_HOSTILE_OUT"] != nil,
+      "only writes a file; runs by hand: XINU_HOSTILE_OUT=<file> swift test"))
+  func hostileViewsAreWritten() throws {
     let file = URL(filePath: try #require(Self.environment["XINU_HOSTILE_OUT"]))
     let all = (0..<Self.count).flatMap { seed in
       let sent = OddViews.view(UInt64(seed))

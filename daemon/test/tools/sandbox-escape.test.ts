@@ -20,6 +20,7 @@ import { canary } from '../../src/tools/shell/canary.ts';
 import { profile } from '../../src/tools/shell/profile.ts';
 import { ownRuntime } from '../../src/tools/shell/runtime.ts';
 import { type Lab, ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
+import { onMac } from '../../../tools/src/skips.ts';
 
 const PLANTED = 'planted words';
 
@@ -126,7 +127,7 @@ test('sandbox_escape.node', ON_MAC, (t) => nodeStaysInside(t, sandboxLab(t)));
 /** Signed as `tools/src/host-app.ts` signs it, with the hardened runtime and the one right that the daemon has. */
 test('sandbox_escape.node_as_shipped', ON_MAC, async (t) => {
   if (ownRuntime().libraries.length > 0)
-    return t.skip('this Node has libraries beside it; the one that ships has none');
+    return t.skip(onMac('this Node has libraries beside it, and the one that ships has none'));
   const rights = join(import.meta.dirname, '../../../apps/mac/Config/Daemon.entitlements');
   const lab = sandboxLab(t, (root) => {
     const folder = join(root, 'Xinu Host.app/Contents/Resources/daemon');

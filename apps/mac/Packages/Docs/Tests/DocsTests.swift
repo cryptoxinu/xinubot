@@ -237,7 +237,11 @@ private let isVirtual: Bool = {
     #expect(abs(left - 0.1) < 0.03 && top > 0.25 && low < 0.5 && top < low, "\(last.corners)")
   }
 
-  @Test("the worker reads the words of a picture in its sandbox", .disabled(if: isVirtual))
+  @Test(
+    "the worker reads the words of a picture in its sandbox",
+    .disabled(
+      if: isVirtual,
+      "a virtual Mac cannot read them; runs by hand: the tests of Docs on a real Mac"))
   func readsPictures() async throws {
     let lab = try Lab()
     let image = Fixture.picture(["Harbour ledger 1928", "Total 10.70"])

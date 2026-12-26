@@ -18,7 +18,8 @@
     .split(separator: " ").map(String.init)
 
   /// The client over real HTTP and WebSockets, against a server in another process.
-  @MainActor @Suite(.enabled(if: command != nil)) struct AgainstAServer {
+  @MainActor @Suite(.enabled(if: command != nil, "needs the daemon; runs on GitHub's Mac"))
+  struct AgainstAServer {
     @Test func itPairsAndNothingIsLostOrDoubled() async throws {
       let server = try Server()
       defer { server.stop() }

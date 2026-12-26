@@ -4,6 +4,8 @@
  * fault.
  */
 export const ALONE = /(?:\/(?:flood|load|port|reconnect|stream)|\.chrome)\.test\.ts$/;
+/** An area with this end takes minutes. It runs when it is asked for by name, and not among all the others. */
+export const LONG = /^[^/]+\/test\/[^/]+-long\//;
 /** How many of the others run at once on a hosted computer. A file that runs alone holds up as many. */
 const AT_ONCE = 3;
 

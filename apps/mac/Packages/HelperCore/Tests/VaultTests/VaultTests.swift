@@ -496,7 +496,8 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     await wire.close()
   }
 
-  @Test(.enabled(if: SecureEnclave.isAvailable)) func theEnclaveKeyServesTheSameScheme() throws {
+  @Test(.enabled(if: SecureEnclave.isAvailable, "no Secure Enclave; runs on GitHub's Mac"))
+  func theEnclaveKeyServesTheSameScheme() throws {
     let vault = MemoryVault()
     let header = VaultBox.header(
       installation: base64url(Data(repeating: 1, count: 16)), item: itemId(1), version: 1,

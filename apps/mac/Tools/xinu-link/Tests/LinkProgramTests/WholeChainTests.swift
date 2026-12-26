@@ -16,7 +16,8 @@ private let command = ProcessInfo.processInfo.environment["XINU_SERVER"]?
   .split(separator: " ").map(String.init)
 
 /// The app, `xinu-link` in its sandbox and the real daemon, which has no port.
-@MainActor @Suite("link.chain", .enabled(if: command != nil), .serialized)
+@MainActor @Suite(
+  "link.chain", .enabled(if: command != nil, "needs the daemon; runs on GitHub's Mac"), .serialized)
 struct WholeChainTests {
   @Test("a phone pairs, talks through the death of xinu-link, and hears that it was revoked")
   func chain() async throws {

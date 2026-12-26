@@ -12,6 +12,7 @@ import {
 } from '@cantoo/pdf-lib';
 import { tempRoot } from '../../support/temp-store.ts';
 import { madeForm } from './made.ts';
+import { byCommand } from '../../../../tools/src/skips.ts';
 
 /** Room for a signature in the file, in bytes, and the numbers that stand for the range until it is known. */
 const [ROOM, NOT_YET] = [6_000, 1_111_111_111];
@@ -137,7 +138,10 @@ const REAL = process.env['XINU_REAL_FORMS'];
 export const WITH_REAL =
   REAL === undefined
     ? {
-        skip: 'the real forms W-4 and W-9 do not lie in the repository: XINU_REAL_FORMS has to name a folder with them. The same way is tested with a form that is built and signed here',
+        skip: byCommand(
+          'the real forms W-4 and W-9 do not lie in the repository, and the same way is tested with one that is built here',
+          'daemon/test/documents/signed-forms.test.ts',
+        ),
       }
     : {};
 export const realForm = (name: 'fw4' | 'fw9'): Buffer => readFileSync(join(REAL ?? '', `${name}.pdf`));

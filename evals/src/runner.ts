@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
+import { isMacOfGitHub, isTrialBranch, wrongSkips } from '../../tools/src/skips.ts';
 import { type Budget, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
 import { JOURNEYS, SUITES, filesOf, filesOfJourney, isOf } from './suites.ts';
@@ -32,6 +33,8 @@ export interface Ran {
   ok: boolean;
   skipped: boolean;
   ms: number;
+  /** The reason that a skipped test gives. */
+  why?: string | boolean;
 }
 
 export const git = (...args: string[]): string => {
@@ -261,9 +264,21 @@ function main(): number {
   for (const w of worse) console.error(`WORSE than the baseline, ${w}`);
   if (other.length > 0)
     console.log(`not held against the baseline, since their tests are others now: ${other.join(', ')}`);
+  const unsaid = wrongSkips(
+    ran.flatMap(({ file, name, why }) =>
+      why === undefined ? [] : [{ file: relative(ROOT, file), name, why }],
+    ),
+    {
+      mac: readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8'),
+      ...{ isMacOfGitHub: isMacOfGitHub(), isSmallTrial: isTrialBranch() },
+    },
+  );
+  for (const u of unsaid) console.error(`SKIPPED ${u}`);
   if (results.skipped.length > 0)
     console.log(`left out: ${results.skipped.length}, and none of them counts as passed`);
-  return absent.length + failed.length + missed.length + due.length + worse.length > 0 ? 1 : 0;
+  return absent.length + failed.length + missed.length + due.length + worse.length + unsaid.length > 0
+    ? 1
+    : 0;
 }
 
 if (isMain(import.meta.url)) {
