@@ -166,8 +166,10 @@ export async function memoryStart(
     const { runId } = x.tx((tx) => tx.acceptOwnerMessage(about));
     x.e.notify(threadId);
     await x.settled(runId);
-    if (x.run(runId).state !== 'succeeded')
-      throw new Error(`${x.run(runId).state} ${x.f.lines.slice(-4).join('')}`);
+    const { state, needs } = x.run(runId);
+    // One that is to send a draft rests until the owner has done something with it.
+    if (state !== 'succeeded' && needs !== 'draft_review')
+      throw new Error(`${state} ${x.f.lines.slice(-4).join('')}`);
     await rest(6);
     const [first] = x.asked.slice(from).filter((r) => r.output === undefined);
     const request = JSON.stringify(first ?? '');

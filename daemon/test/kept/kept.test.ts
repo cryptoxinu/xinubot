@@ -47,6 +47,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
   { letter: 'e', part: 'mail', does: "UPDATE cards SET state = 'superseded' WHERE kind = 'draft'" },
   { letter: 'e', part: 'mail', does: 'DELETE FROM style_events' },
+  { letter: 'e', part: 'mail', does: 'DELETE FROM contacts_sent' },
   { letter: 'e', part: 'mail', does: 'UPDATE entities SET audience = NULL, audience_confirmed = 0' },
   // One choice was made, and one was not.
   {

@@ -12,6 +12,8 @@ import { Ambiguous } from './who.ts';
 const ANSWER_MS = 24 * 60 * 60_000;
 /** Two calls of a model at their longest, and what is read around them. */
 const TIMEOUT_MS = 180_000;
+/** How long a run that is to send waits for its owner (contracts, section 11). */
+const REVIEW_MS = 24 * 60 * 60_000;
 const MOST_OPTIONS = 6;
 const MOST = { brief: 500, points: 12, verbatim: 5, subject: 200, recipients: 20, channel: 40 } as const;
 
@@ -98,7 +100,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     for (;;) {
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
-        return told(args, await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal }));
+        const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal });
+        return args.intent === 'send_if_allowed' ? waits(made, ctx) : told(made);
       } catch (e) {
         if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row };
         if (!(e instanceof Ambiguous) || e.options.length > MOST_OPTIONS) throw e;
@@ -126,7 +129,12 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
     };
   }
-  function told(a: DraftArgs, { draft: d, text, labels }: Made): ToolResult {
+  /** One that the run is to send goes when the owner has signed it, and the run waits with its card (R-109). */
+  const waits = (made: Made, ctx: ToolContext): ToolResult => ({
+    ...told(made, { code: 'needs_approval' }),
+    wait: { needs: 'draft_review', draftId: made.draft.id, expiresAt: ctx.clock.now() + REVIEW_MS },
+  });
+  function told({ draft: d, text, labels }: Made, notSent?: { code: string }): ToolResult {
     const { passed, failures } = d.lint;
     return {
       content: facts(
@@ -134,13 +142,32 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
           ...{ draftId: d.id, cardId: d.cardId, rev: d.rev, voice: d.voice, voiceReason: d.voiceReason },
           ...{ flags: flagsOf(d).flags, missing: d.context.missing },
           lint: passed ? 'passed' : failures.map(({ rule, found, want }) => ({ rule, found, want })),
-          ...(a.intent === 'send_if_allowed' ? { notSent: { code: 'needs_approval' } } : {}),
+          ...(notSent === undefined ? {} : { notSent }),
           note: 'It is on a card that the owner can change, copy from or put away; nothing here sends it. Ask them for what is missing.',
         },
         text,
       ),
       ...{ origin: 'agent', labels },
     };
+  }
+  /** What became of the draft that the run waited for. It is told by code: the text is the owner's by now. */
+  function reviewed(draftId: string, by: WaitEnd['by']): ToolResult {
+    const state = o
+      .store()
+      .readTx((r) => r.prepare('SELECT state FROM drafts WHERE id = ?').get([draftId])?.['state']);
+    const over: Record<string, string> = {
+      sent: 'The owner has sent it.',
+      discarded: 'The owner has put it away. It does not go out.',
+      expired: 'Nobody sent it in time. It does not go out.',
+      sending: 'The owner has said yes, and it is not known yet whether it went.',
+    };
+    const status = typeof state === 'string' && over[state] !== undefined ? state : 'waiting';
+    const note =
+      over[status] ??
+      (by === 'owner_message'
+        ? 'The owner wrote a message instead; it follows. The draft is still on its card.'
+        : 'It has not gone out. It is still on its card, and the owner can send it from there.');
+    return { origin: 'system', content: facts({ draftId, status, note: `${note} Do not write it again.` }) };
   }
 
   return {
@@ -173,7 +200,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       },
     },
     run: async (_, args, ctx) => draft(checkedArgs(args), ctx),
-    async resume(_, args, ctx, { by }: WaitEnd) {
+    async resume(_, args, ctx, { by, wait }: WaitEnd) {
+      if (wait.needs === 'draft_review') return reviewed(wait.draftId, by);
       if (by === 'answer') return draft(checkedArgs(args), ctx);
       o.store().tx((t) => {
         const open = t
