@@ -1,4 +1,5 @@
 import type { Layer } from '../paths/folders.ts';
+import { isIn } from '../paths/guard.ts';
 import { sensitivePatterns } from '../paths/sensitive.ts';
 import type { Runtime } from './runtime.ts';
 
@@ -14,7 +15,10 @@ export interface Reach {
   noStart: readonly string[];
   /** Files that it may not even read, nor give another name. */
   noRead: readonly string[];
-  /** The folders of the owner, as `Folders.layers` orders them, and the data folder of the daemon, which none opens. */
+  /**
+   * The folders of the owner, as `Folders.layers` orders them, and the data folder of the daemon, which none opens. A
+   * closed one stays closed in a root of the job, too.
+   */
   owner?: { layers: readonly Layer[]; data: string };
 }
 /** What a job has besides its files. `mark`: the name by which the keeper knows its processes (`mac-system.ts`). */
@@ -68,6 +72,27 @@ const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly st
   paths.map((p) => `(${kind} ${quoted(p)})`).join(' ');
 /** A rule without a filter would hold for everything, so one without paths is left out. */
 const rule = (says: string, filters: string): string => (filters === '' ? '' : `(${says} ${filters})`);
+
+/**
+ * What the roots of a job must not open: a closed folder inside one of them. A root that lies inside of that folder is
+ * open again. `says`: the rule for a closed folder, and the ones for such a root.
+ */
+function closedWithin(
+  { readRoots, writeRoots, owner }: Reach,
+  says: { closed: string; open: (root: string) => readonly string[] },
+): string[] {
+  const roots = [...new Set([...readRoots, ...writeRoots])];
+  const closed = (owner?.layers ?? []).flatMap((l) =>
+    l.folder === null && roots.some((root) => isIn(l.path, root)) ? [l.path] : [],
+  );
+  const again = roots.filter((root) => closed.some((path) => root !== path && isIn(root, path)));
+  return [
+    ...closed.map((path) => ({ path, rules: [says.closed] })),
+    ...again.map((path) => ({ path, rules: says.open(path) })),
+  ]
+    .sort((x, y) => x.path.length - y.path.length)
+    .flatMap(({ path, rules }) => rules.map((r) => rule(r, each('subpath', [path]))));
+}
 
 /**
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
@@ -134,6 +159,10 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
       [each('literal', r.readFiles), each('subpath', [...reading, ...libraries])].filter(Boolean).join(' '),
     ),
     rule('allow file-write*', each('subpath', r.writeRoots)),
+    ...closedWithin(r, {
+      closed: 'deny file-read* file-write* file-link',
+      open: (root) => ['allow file-read*', ...(r.writeRoots.includes(root) ? ['allow file-write*'] : [])],
+    }),
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
     '(deny file-write-flags file-write-acl file-write-setugid file-mknod)',
     '',
@@ -141,6 +170,11 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
       'allow process-exec',
       each('subpath', [...PROGRAMS, ...tools, ...r.writeRoots, ...(r.startRoots ?? [])]),
     ),
+    ...closedWithin(r, {
+      closed: 'deny process-exec',
+      open: (root) =>
+        [...r.writeRoots, ...(r.startRoots ?? [])].includes(root) ? ['allow process-exec'] : [],
+    }),
     rule('deny process-exec', each('literal', [...NEVER, ...r.noStart])),
     rule('deny file-read* file-link', each('literal', r.noRead)),
     // Under another name nothing would be known of it.

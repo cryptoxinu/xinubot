@@ -4767,6 +4767,7 @@ export const ROUTES = {
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

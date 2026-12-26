@@ -44,6 +44,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /actions/{id}/decision": { body: validateDecisionRequest, query: null, whole: [] },
   "POST /actions/{id}/resolve": { body: validateSignedOperation, query: null, whole: [] },
   "POST /grants/{id}/revoke": { body: validateOperation, query: null, whole: [] },
+  "POST /folders/{id}/close": { body: validateOperation, query: null, whole: [] },
   "POST /limits/raise": { body: validateSignedOperation, query: null, whole: [] },
   "GET /audit": { body: null, query: validateAuditQuery, whole: ["after"] },
   "GET /audit/head": { body: null, query: null, whole: [] },

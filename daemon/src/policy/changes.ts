@@ -32,9 +32,10 @@ import { type RulesFile, settleEntries } from './file-state.ts';
 import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
+import { foldersAt } from './host-view.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
-import { toolDigestOf } from './grants.ts';
+import { standingLike, toolDigestOf } from './grants.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, type RuleItem, accessManifest, applierOf, changeRulesOf } from './registries.ts';
@@ -125,7 +126,8 @@ export class PolicyChanges {
     }
     if (kind === 'folder') {
       const item = folderItem(given, () => this.#o.newId('fld'), found);
-      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item));
+      const [before] = foldersAt(t, item.path, item.space);
+      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item, before?.access));
     }
     const items = withOwn(
       t,
@@ -529,6 +531,7 @@ export class PolicyChanges {
       throw new XinuError('invalid_argument', 'this choice is for a folder that a service copies');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
+    const before = foldersAt(t, body.path, body.space).map((f) => f.id);
     applier.fn(t, { ...waiting.item, authority: { ...signed } });
     this.#bump(t, policyVersion(t) + 1);
     this.#settle(t, String(row?.['id']), 'accepted', body.deviceId);
@@ -537,6 +540,7 @@ export class PolicyChanges {
       kind: 'policy',
       body: {
         ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...(before.length === 0 ? {} : { inPlaceOf: before }),
         ...(body.copiedBy === undefined
           ? {}
           : { copiedBy: body.copiedBy, editsCopied: body.editsCopied === true }),
@@ -560,6 +564,8 @@ export class PolicyChanges {
     const body = checkMinted(t, signed, {
       ...{ minted: waiting.body, switches: waiting.switches, deviceId, now },
     });
+    // The owner said it anew for the same thing, so what was signed before, wider or narrower, is over.
+    for (const id of standingLike(t, body)) this.#o.grants().revoke(t, id, 'replaced');
     putGrant(t, this.#o.audit, signed, body, now);
     this.#settle(t, String(row['id']), 'accepted', deviceId);
     return true;

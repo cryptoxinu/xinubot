@@ -5,9 +5,9 @@ import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { isFolderClosed } from '../../policy/host-view.ts';
+import { foldersAt, isFolderClosed } from '../../policy/host-view.ts';
 import { checkSigned } from '../../policy/keys.ts';
-import type { Tx } from '../../store/index.ts';
+import { type Tx, openOf } from '../../store/index.ts';
 import { isIn } from './guard.ts';
 import { folded, isSensitive } from './sensitive.ts';
 
@@ -29,6 +29,20 @@ export interface Layer {
   path: string;
   label: string;
   folder: Folder | null;
+}
+
+/** Folders of the owner that a program has been given, for as long as it runs. */
+export interface FolderHold {
+  /** Ends as soon as one of them is closed to it, or a part of one. */
+  signal: AbortSignal;
+  release(): void;
+}
+interface Held {
+  space: string;
+  ids: readonly string[];
+  /** What was closed to it when it began. */
+  closed: ReadonlySet<string>;
+  end: AbortController;
 }
 
 /**
@@ -59,8 +73,14 @@ export interface Folders {
   confirm(t: Tx, item: Json): void;
   /** Whether it is still open and only its path leads nowhere now, as when a disk was taken away. */
   isAway(folderId: string): boolean;
-  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. */
+  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. Whoever holds it loses it. */
   revoke(t: Tx, folderId: string): void;
+  /** The same for a tap of the owner, which may come twice. False when it was closed already. */
+  takeBack(t: Tx, folderId: string): boolean;
+  /** Before a program gets these. Throws `not_found` when one of them is not open to the space. */
+  hold(space: string, folderIds: readonly string[]): FolderHold;
+  /** A folder may be closed now that was open, by whatever way: each program that has it hears of it. */
+  changed(): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
   tellMoved(t: Tx): void;
 }
@@ -74,6 +94,7 @@ export class StoredFolders implements Folders {
   readonly #clock: Clock;
   readonly #dataRoot: string;
   readonly #tell: () => void;
+  readonly #held = new Set<Held>();
 
   /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
   constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string; tell: () => void }) {
@@ -113,6 +134,8 @@ export class StoredFolders implements Folders {
       throw new XinuError('policy_blocked', 'this folder is never opened to a bot');
     const { deviceId, space: signed } = parseSignedBody(authority.body, ['folder']);
     if (signed !== space) return wrong('another space was signed');
+    // One folder has one rule in a space, so the newer signature takes the place of the one before.
+    for (const { id } of foldersAt(t, path, space)) this.revoke(t, id);
     t.prepare(
       `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
        VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?)`,
@@ -134,6 +157,33 @@ export class StoredFolders implements Folders {
       .run([this.#clock.now(), folderId]);
     if (done.changes === 0) throw new XinuError('not_found', 'no such folder');
     this.#tell();
+    openOf(t).afterCommit.push(() => this.changed());
+  }
+
+  takeBack(t: Tx, folderId: string): boolean {
+    const row = t.prepare('SELECT revoked_at FROM folders WHERE id = ?').get([folderId]);
+    if (row === undefined) throw new XinuError('not_found', 'no such folder');
+    if (row['revoked_at'] !== null) return false;
+    this.revoke(t, folderId);
+    return true;
+  }
+
+  hold(space: string, folderIds: readonly string[]): FolderHold {
+    const end = new AbortController();
+    if (folderIds.length === 0) return { signal: end.signal, release: () => undefined };
+    const layers = this.layers(space);
+    const held: Held = { ...{ space, ids: folderIds, end }, closed: closedOf(layers) };
+    if (!hasAll(layers, held)) throw new XinuError('not_found', 'a folder is not open any more');
+    this.#held.add(held);
+    return { signal: end.signal, release: () => void this.#held.delete(held) };
+  }
+
+  changed(): void {
+    for (const held of [...this.#held]) {
+      if (hasAll(this.layers(held.space), held)) continue;
+      this.#held.delete(held);
+      held.end.abort();
+    }
   }
 
   /** Those that a device opened which was never the owner's. */
@@ -167,6 +217,15 @@ export class StoredFolders implements Folders {
 interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
   folderId: string;
   authority: { body: string; keyId: string; signature: string };
+}
+
+const closedOf = (layers: readonly Layer[]): Set<string> =>
+  new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : [])));
+/** Each of its folders is open, and nothing in one of them was closed since. */
+function hasAll(layers: readonly Layer[], { ids, closed }: Pick<Held, 'ids' | 'closed'>): boolean {
+  const open = layers.flatMap(({ folder }) => (folder !== null && ids.includes(folder.id) ? [folder] : []));
+  const isNew = (path: string): boolean => !closed.has(path) && open.some((f) => isIn(path, f.path));
+  return new Set(ids).size === open.length && ![...closedOf(layers)].some(isNew);
 }
 
 /** Where the folder is now; null when there is none. */

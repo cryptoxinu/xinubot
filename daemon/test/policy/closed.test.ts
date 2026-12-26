@@ -404,6 +404,12 @@ test('policy_closed.folder: a folder that was closed does not open again', async
   p.tx((tx) => folders.revoke(tx, id));
   await rest();
   assert.deepEqual(memory.known().closed, [{ kind: 'folder', key: id }]);
+  p.tx((tx) => tx.prepare('UPDATE folders SET revoked_at = NULL WHERE id = ?').run([id]));
+  assert.deepEqual(
+    folders.list().map((f) => f.id),
+    [other],
+    'without a restart too',
+  );
   await restart((db) => db.exec('UPDATE folders SET revoked_at = NULL'));
   assert.deepEqual(
     folders.list().map((f) => f.id),

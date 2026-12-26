@@ -122,6 +122,7 @@ function build(h: Host, dir: DataDir) {
   const hostRules: HostRules = new HostRules({
     ...{ store, clock, log, audit, changes: () => changes, grants: () => grants },
     ...{ host: () => h.optional('policyHost'), devices: () => h.optional('devices') },
+    foldersChanged: () => h.optional('folders')?.changed(),
     answered: () => h.port('signals').limitChanged(),
   });
   const answers = new CardAnswers({ ...checks, store, approvals, effects: () => h.port('effects'), states });

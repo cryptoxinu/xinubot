@@ -179,15 +179,14 @@ test('policy.started: with "approve on this Mac" switched off the key of that Ma
   mac.daemonPub = x.phone.daemonPub;
   await x.phone.enrol(mac.offer({ approve: true, hostInstalled: true }));
   await mac.wait();
-  const stateOf = (): unknown => {
-    const db = new DatabaseSync(dataDir(x.root).database, { readOnly: true, timeout: 5000 });
-    const row = db.prepare('SELECT state FROM approval_keys WHERE key_id = ?').get(mac.approve?.keyId ?? '');
-    db.close();
-    return row?.['state'];
+  // The daemon that runs keeps the database for itself.
+  const signs = async (): Promise<boolean> => {
+    const { devices } = (await x.phone.call('GET', '/devices')) as unknown as { devices: JsonObject[] };
+    return devices.find((d) => d['id'] === mac.id)?.['approvalKeyId'] !== undefined;
   };
-  assert.notEqual(stateOf(), 'retired');
+  assert.equal(await signs(), true);
   await sign(x.phone, host, null);
-  assert.equal(stateOf(), 'retired');
+  assert.equal(await signs(), false);
 
   await x.kill();
   await x.start();

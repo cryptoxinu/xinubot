@@ -15,7 +15,7 @@ import { ENDED_BEFORE } from '../gateway/devices.ts';
 import type { DeviceService } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import type { Row, Store, Tx } from '../store/index.ts';
+import { type Row, type Store, type Tx, openOf } from '../store/index.ts';
 import type { PolicyChanges } from './changes.ts';
 import { isTold, proposalIn } from './earlier.ts';
 import { heardFrom, hostRule, isSilent, missingRules } from './host-view.ts';
@@ -49,6 +49,8 @@ export interface HostRulesParts {
   grants: () => Pick<Grants, 'revoke'>;
   /** Ends in the database what Xinu Host knows to have ended. */
   devices: () => Pick<DeviceService, 'revoke' | 'dropApproval'> | null;
+  /** Whoever has a folder that Xinu Host knows to be closed loses it. */
+  foldersChanged: () => void;
   /** The limits count again, so what waited for one goes on. */
   answered: () => void;
 }
@@ -162,6 +164,7 @@ export class HostRules {
       if (untold(t).some(({ id }) => !answers.has(id))) return false;
       this.#take(t, known);
       this.#endFolders(t, known);
+      openOf(t).afterCommit.push(() => this.#o.foldersChanged());
       this.#putDenials(t, known);
       this.#endGrants(t, known);
       this.#tell(t);

@@ -2398,6 +2398,12 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "POST /folders/{id}/close": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
     "POST /limits/raise": {
       "auth": "device",
       "mutation": true,

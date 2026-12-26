@@ -5,6 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { JOB_LIMITS, type SandboxRunner, type ServerChild } from '../tools/shell/runner.ts';
+import type { FolderHold } from '../tools/paths/folders.ts';
 import type { EgressProxy } from '../web/egress/proxy.ts';
 import { McpClient, NotSent, STOPPED } from './client.ts';
 import type { LocalServer } from './config.ts';
@@ -26,6 +27,8 @@ export interface LocalSpec extends Pick<
 > {
   space: string;
   definition: LocalServer;
+  /** The folders of the owner that it gets, from now on. It ends when it loses one. */
+  hold: () => FolderHold;
 }
 export interface LocalParts {
   clock: Clock;
@@ -213,7 +216,9 @@ export class LocalServers {
     let folder = join(this.#p.jobs, `${server}-${randomUUID()}`);
     let credential: string | null = null;
     let child: ServerChild | null = null;
+    let folders: FolderHold | null = null;
     const clear = async (): Promise<void> => {
+      folders?.release();
       if (credential !== null) this.#p.proxy().revoke(credential);
       credential = null;
       if (this.#p.sandbox()?.isAlive(folder) !== true)
@@ -222,6 +227,8 @@ export class LocalServers {
     };
     try {
       const s = await spec();
+      folders = s.hold();
+      folders.signal.addEventListener('abort', () => void this.stop(server, 'folder_closed'), { once: true });
       await untilAborted(this.#p.ready(), end.signal);
       const sandbox = this.#p.sandbox();
       if (sandbox === null || !(await sandbox.available()))

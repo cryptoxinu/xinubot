@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Effect, Json, JsonObject, Labels, Subject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -107,10 +107,15 @@ export function shellTool(p: ShellParts): Tool {
 
     const root = await p.workspaces.open(ctx.runId);
     const folder = join(root, 'jobs', ctx.stepId);
+    const held = p.folders.hold(
+      ctx.space,
+      plan.mounts.map((f) => f.id),
+    );
     p.atWork.add(ctx.stepId);
     try {
-      return await inFolder({ plan, args, root, folder, reads }, ctx);
+      return await inFolder({ plan, args, root, folder, reads, closed: held.signal }, ctx);
     } finally {
+      held.release();
       p.atWork.delete(ctx.stepId);
       // The command and its output can hold secrets, so nothing of them stays, however it ended.
       if (p.sandbox.isAlive(folder)) p.onAlive(ctx.runId, folder);
@@ -119,10 +124,10 @@ export function shellTool(p: ShellParts): Tool {
   }
 
   async function inFolder(
-    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean },
+    o: { plan: JobPlan; args: RunArgs; root: string; folder: string; reads: boolean; closed: AbortSignal },
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const { plan, args, root, folder, reads } = o;
+    const { plan, args, root, folder, reads, closed } = o;
     // What only reads has a folder of its own for what programs drop, so that several can run at once.
     const own = join(folder, 'tmp');
     mkdirSync(own, { recursive: true, mode: 0o700 });
@@ -162,7 +167,7 @@ export function shellTool(p: ShellParts): Tool {
             ...(args.timeoutSeconds === undefined ? {} : { timeoutMs: args.timeoutSeconds * 1000 }),
           },
         },
-        ctx.signal,
+        AbortSignal.any([ctx.signal, closed]),
       );
     } finally {
       if (before !== null)
@@ -173,11 +178,14 @@ export function shellTool(p: ShellParts): Tool {
       rmSync(own, { recursive: true, force: true });
     }
     const labels = joined([p.workspaces.labelsIn(ctx.runId), read]);
+    const isClosed = closed.aborted && result.status === 'cancelled';
+    // The sandbox may not have been up yet, and then there is no output.
+    if (isClosed && !existsSync(result.output)) throw folderClosed();
     const output = await takeOutput(result.output, {
       ...{ redactor: p.redactor(), workspaces: p.workspaces, runId: ctx.runId },
       ...{ name: `output-${ctx.stepId.slice(-8)}.txt`, as: { origin: 'untrusted', labels } },
     });
-    return told({ plan, result, output, changed, labels }, ctx);
+    return told({ plan, result, output, changed, labels, isClosed }, ctx);
   }
 
   return {
@@ -258,6 +266,9 @@ const skillsOf = (plan: JobPlan): string[] => [
   ...new Set(plan.runs.flatMap(({ path }) => /^files\/skills\/([^/]+)\//.exec(path)?.[1] ?? [])),
 ];
 
+const folderClosed = (): XinuError =>
+  new XinuError('not_found', 'a folder that the command needs is not open to you any more. Nothing was run');
+
 /** What runs is what was allowed: the same text at the same place with the same files. */
 function requireAllowed(plan: JobPlan, ctx: ToolContext): void {
   if (ctx.approved === undefined) throw new XinuError('policy_blocked', 'this install was not allowed');
@@ -280,15 +291,18 @@ function told(
     output: Awaited<ReturnType<typeof takeOutput>>;
     changed: string[];
     labels: Labels;
+    /** The owner took a folder back while it ran. */
+    isClosed: boolean;
   },
   ctx: ToolContext,
 ): ToolResult {
-  const { result, output, changed, plan } = o;
+  const { result, output, changed, plan, isClosed } = o;
   const { status, exitCode, limit, durationMs } = result;
   const finished = status === 'exited';
   const refused = finished && exitCode !== 0 && /operation not permitted/i.test(output.text);
   const hints = [
     ...(limit === undefined ? [] : [`Stopped: ${LIMIT_WORDS[limit]}.`]),
+    ...(isClosed ? ['Stopped: a folder that it could read is not open to you any more.'] : []),
     ...(refused
       ? [
           'The sandbox lets a command write in the workspace only, and gives it no network and no other files.',

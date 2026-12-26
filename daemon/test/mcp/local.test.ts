@@ -74,7 +74,9 @@ function lab(
       )[0]?.definition as LocalServer;
       return Promise.resolve({
         ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },
-        ...{ owner: { layers: [], data: join(root, 'data') }, ...about },
+        ...{ owner: { layers: [], data: join(root, 'data') } },
+        hold: () => ({ signal: new AbortController().signal, release: () => undefined }),
+        ...about,
       });
     };
   /** Runs these lines inside the server. */
@@ -485,6 +487,22 @@ test('local.lifecycle: at a start of the daemon a server waits for the sandbox, 
   // It has looked for the sandbox only now, and this one has none.
   await assert.rejects(first, refusal('sandbox_unavailable'));
   assert.deepEqual(left(), []);
+});
+
+test('local.folders: a server that has a folder ends when the owner takes it back', ON_MAC, async (t) => {
+  const { servers, evaluate, spec, box, told, left } = lab(t);
+  const end = new AbortController();
+  let released = 0;
+  const hold = () => ({ signal: end.signal, release: () => void (released += 1) });
+  const s = spec({}, { readRoots: [box.mount], hold });
+  const pid = await evaluate('s', 'return process.pid', s);
+  const working = evaluate('s', 'return new Promise(() => undefined)', s);
+  await new Promise((r) => setTimeout(r, 200));
+  end.abort();
+  await assert.rejects(working);
+  await servers.stop('s', 'test');
+  assert.deepEqual([servers.running(), left(), isRunning(pid), released], [[], [], false, 1]);
+  assert.deepEqual(told, ['start s', 'stop s']);
 });
 
 test('local.sandbox: without a sandbox nothing starts', async (t) => {

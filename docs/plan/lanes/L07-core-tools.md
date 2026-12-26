@@ -82,7 +82,8 @@ type PathZone = 'workspace' | 'folder_read' | 'folder_write' | 'outside' | 'sens
 interface PathGuard { resolve(input: string, runId: string): { real: string; zone: PathZone; folderId?: string } }
 interface Folders { list(space: string): Folder[];                  // rows whose signature checks
   stage(t: Tx, f: { space: string; label: string; path: string; access: 'read' | 'write' }): { folderId: string };
-  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void }
+  confirm(t: Tx, folderId: string, s: OwnerSigned): void;  revoke(t: Tx, folderId: string): void;
+  takeBack(t: Tx, folderId: string): boolean;  hold(space: string, folderIds: string[]): { signal: AbortSignal; release(): void } }
 type CommandClass = 'read_only' | 'ask' | 'always_ask' | 'refuse';
 type PackageRef = { manager: string; name: string; version: string | null; source: string };
 interface CommandReport { class: CommandClass; reason: string; argv: string[] | null;   // argv: one simple command only
@@ -135,7 +136,9 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 4. A folder row counts only while its `OwnerBody` of kind `folder` checks against the approval key named in `key_id`,
    that key is `active`, and `revoked_at` is empty. When the key is retired the folder is off until the owner signs it
    again, as a grant is. The signed path is the real path. If it now resolves elsewhere the folder is off, with a
-   `notice` card.
+   `notice` card. One path has one row that counts in a space: a newer signature takes the place of the one before.
+   `POST /folders/{id}/close` takes a folder back without a signature. After the commit Xinu Host is told, and each
+   command and each local server that has the folder is ended (`folders_close.*`).
 5. macOS may refuse `xinud` a protected folder such as Documents. The tool answers `permission_missing`, names it and
    tries no other route.
 

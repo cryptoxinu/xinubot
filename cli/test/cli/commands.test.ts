@@ -8,6 +8,7 @@ import { PROTOCOL, helloText } from '@xinu/proto/wire';
 import { idMaker } from '../../../daemon/src/ids.ts';
 import { stop } from '../../src/commands/system.ts';
 import { Output, plain } from '../../src/io.ts';
+import { mount } from '../../../daemon/src/routes.ts';
 import { digest, putAction, putCard, question } from '../../../daemon/test/support/cards.ts';
 import {
   type FakeGateway,
@@ -484,6 +485,28 @@ test('cli.commands: threads are listed from a snapshot of many parts', async (t)
   const { exit, json } = await xinu.run(['threads', '--json']);
   assert.equal(exit, 0);
   assert.deepEqual(json.map((x) => x['id']).toSorted(), ids.toSorted());
+});
+
+test('cli.commands: a folder is listed and taken back', async (t) => {
+  const closed: unknown[] = [];
+  const open = { folderId: 'fld_1', space: 'work', path: '/Work/Plans', access: 'write' };
+  const wire = (): void => {
+    mount('GET /policy', { handle: () => ({ status: 200, response: { folders: [open] } }) });
+    mount('POST /folders/{id}/close', {
+      handle(_, { params }) {
+        closed.push(params['id']);
+        return { status: 200, response: { folderId: params['id'] ?? '' } };
+      },
+    });
+  };
+  const { g, xinu } = await started(t, { wire });
+  await xinu.pair(qr(g));
+  assert.equal((await xinu.run(['folders'])).out, 'fld_1  work  read and change  /Work/Plans\n');
+  const { exit, out } = await xinu.run(['folders', 'close', 'fld_1']);
+  assert.equal(exit, 0);
+  assert.match(out, /^closed fld_1\./);
+  assert.deepEqual(closed, ['fld_1']);
+  assert.equal((await xinu.run(['folders', 'close'])).exit, 2, 'which one');
 });
 
 test('cli.commands: a listing whose snapshot ends early is begun again and printed once', async (t) => {

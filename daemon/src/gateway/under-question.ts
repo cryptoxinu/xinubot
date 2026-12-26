@@ -41,6 +41,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
   'POST /grants/{id}/revoke': 'named',
+  // Nothing of it could be put back: to open a folder again takes the owner's signature.
+  'POST /folders/{id}/close': 'refused',
   'POST /limits/raise': 'refused',
   'POST /policy/pending': 'back',
   'POST /policy/pending/{id}/decline': 'named',
