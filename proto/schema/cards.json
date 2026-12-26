@@ -313,7 +313,12 @@
         "title": { "type": "string" },
         "columns": { "type": "array", "items": { "type": "string" } },
         "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
-        "tracker": { "$ref": "common.json#/$defs/Slug" }
+        "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "records": {
+          "description": "The row of the tracker behind each row here, so that what was changed in it can be opened.",
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/RecordId" }
+        }
       }
     },
     "TripSegment": {
@@ -448,11 +453,20 @@
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "contradicts": { "type": "string" },
         "oneLine": { "type": "string" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ProposalItem" }, "maxItems": 100 },
         "fullAccess": {
           "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
           "type": "boolean"
         }
       }
+    },
+    "ProposalItem": {
+      "description": "One line that the owner may leave out: its id goes into drop.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text"],
+      "properties": { "id": { "type": "string", "maxLength": 128 }, "text": { "type": "string" } }
     },
     "GrantRenewal": {
       "description": "replaces is the id of the grant that ends.",
@@ -536,7 +550,7 @@
         "label": { "type": "string" }
       }
     },
-    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone", "automatic"] },
     "ModelPickerChange": {
       "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
       "type": "object",

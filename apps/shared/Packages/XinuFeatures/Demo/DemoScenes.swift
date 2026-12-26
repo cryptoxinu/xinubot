@@ -47,7 +47,11 @@
         await quiet()
         await daemon.cameBack(Samples(now: now).restored())
       case "names": await names()
+      // The window of the Mac shows more bots at once.
+      case _ where scene.hasPrefix("mac."):
+        await morning(String(scene.dropFirst(4)), bots: Self.bots + Self.more)
       case "long": await long()
+      case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
       default: await morning(scene)
       }
@@ -63,6 +67,10 @@
     private func house(_ kind: String) async {
       await quiet()
       await addHouseTalk()
+      await furnish(kind)
+    }
+
+    private func furnish(_ kind: String) async {
       let now = now.millis
       var sample =
         switch kind {
@@ -118,8 +126,8 @@
 
     // MARK: The list
 
-    private func morning(_ scene: String) async {
-      await prepare(Self.bots, pinned: ["poppy", "mara", "post"])
+    private func morning(_ scene: String, bots: [BotRecord] = Self.bots) async {
+      await prepare(bots, pinned: ["poppy", "mara", "post"])
       await said("sprout", daysAgo: 11, "12:00", "Too cold to plant. I’ll look again in March.")
       await said("coach", daysAgo: 1, "19:20", "Nice run. 5.2 km, your fastest this month.")
       await said(
@@ -128,14 +136,86 @@
       let pumps = await talk("scout", "Heat pumps", "8:05")
       await pumps.say("8:05", .owner, "Which heat pump fits this house?")
       await pumps.work("8:05", "Comparing four heat pumps")
+      if bots.count > Self.bots.count {
+        await said("press", daysAgo: 3, "8:00", "Seven stories this morning, two about rent law.")
+        await said("fixit", daysAgo: 3, "9:00", "Plumber confirmed for Thursday at 9:00.")
+        await said("juno", daysAgo: 2, "10:00", "Permission slip sent. The bake sale is on Friday.")
+      }
       let samples = Samples(now: now)
-      let trains = await talk("atlas", "Sunday", "8:40")
-      await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
-      await trains.show("8:40", samples, Self.trains)
+      if scene == "trip" {
+        await trip(samples)
+      } else {
+        let trains = await talk("atlas", "Sunday", "8:40")
+        await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
+        await trains.show("8:40", samples, Self.trains)
+      }
       await post(scene, samples)
       await ledger(scene, samples)
       await mara(samples)
       await poppy(scene, samples)
+      if scene == "many" { await many(samples) }
+      if let update = update(scene) { await daemon.turn { $0.update = update } }
+    }
+
+    /// "update": a newer version is there. "unfinished": one did not come up, and an earlier way back put data aside.
+    private func update(_ scene: String) -> UpdateStatus? {
+      func hours(_ count: Double) -> Millis { (now + count * 60 * 60).millis }
+      let current = UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40))
+      switch scene {
+      case "update":
+        return UpdateStatus(
+          current: current,
+          available: UpdateOffer(
+            version: "1.1.0", commit: String(repeating: "b", count: 40),
+            digest: String(repeating: "c", count: 64),
+            notes:
+              "- Rooms open at once, also away from home.\n- A bot says sooner that a site has changed.\n- Long talks scroll without a pause."
+          ),
+          previous: UpdatePrevious(version: "0.9.4", until: hours(72)), checkedAt: hours(-2),
+          ways: .ready)
+      case "unfinished":
+        return UpdateStatus(
+          current: current,
+          previous: UpdatePrevious(
+            version: "1.0.0", until: hours(72), dataFrom: hours(-20),
+            added: UpdateAdded(messages: 48, files: 2)),
+          state: UpdateState(
+            state: .waitsForOwner, at: hours(-1), version: "1.1.0", reason: "not_good"),
+          checkedAt: hours(-2), ways: .ready, again: "1.1.0",
+          aside: [
+            UpdateAside(
+              id: "aside-1", at: hours(-216), from: "0.9.5", added: UpdateAdded(messages: 12),
+              size: 84_000_000)
+          ])
+      default: return nil
+      }
+    }
+
+    /// More waits than one digit counts, in the window that has every mark at the foot of its sidebar.
+    private func many(_ samples: Samples) async {
+      for number in 1...9 {
+        let talk = await talk("atlas", "Trip \(number)", "7:1\(number)")
+        await talk.show("7:1\(number)", samples, Self.trains)
+      }
+      await furnish("")
+    }
+
+    private func trip(_ samples: Samples) async {
+      let talk = await talk("atlas", "Trip search", "9:46")
+      await talk.say("9:46", .owner, "Lisbon, 12 to 19 March.")
+      await talk.say(
+        "9:53", .bot,
+        "**Fly Larkwing on points and take the Rondo car.** The points save 145 EUR against the cheapest fare, and Rondo is 40 EUR under Wayline with your code."
+      )
+      await talk.say("9:54", .owner, "Always skip basic economy.")
+      await talk.say("9:54", .bot, "Done. No basic economy from now on.")
+      await talk.show(
+        "9:55", samples,
+        .question(
+          QuestionCard(
+            prompt: "Shall I hold them until tonight?",
+            options: ["The flight and the car", "Only the flight", "Not yet"], allowFreeText: true))
+      )
     }
 
     private static let trains = CardRecord.Body.question(
@@ -175,6 +255,24 @@
     private func one() async {
       await prepare(Array(Self.bots.prefix(1)), pinned: [])
       await said("poppy", daysAgo: 0, "9:38", "Hi. Tell me what I can do for you.")
+    }
+
+    /// A mail that would go to an address with a letter of another alphabet in it.
+    private func strange() async {
+      await prepare(Array(Self.bots.prefix(1)), pinned: [])
+      let samples = Samples(now: now)
+      let content = samples.action(target: [
+        "account": .string("me@example.com"), "to": .array([.string("mara@p\u{0430}ypal.example")]),
+        "subject": .string("The room in May"),
+      ])
+      let talk = await talk("poppy", "The room", "9:38")
+      await talk.say("9:38", .owner, "Tell Mara that we take the room.")
+      await talk.show(
+        "9:38", samples,
+        samples.approval(
+          "act_01JZ0000000000000000000014", content, payload: Samples.draftText,
+          rule: "Ask before Poppy sends mail", floor: false, choices: [.once, .deny],
+          expiresIn: 55))
     }
 
     private func names() async {
@@ -383,8 +481,11 @@
       let site = "https://shop.example"
       let payload = "Oat milk × 2, coffee filters, dish soap refill, delivery"
       let pay = samples.action(
-        tool: "browser", operation: "act", target: ["origin": .string(site)], payload: payload,
-        bot: "mara")
+        tool: "buy", operation: "checkout",
+        target: [
+          "origin": .string(site), "total": .string("18.40 EUR"),
+          "card": .string("Visa ending 1111"),
+        ], payload: payload, bot: "mara")
       await talk.show(
         "9:38", samples,
         samples.approval(

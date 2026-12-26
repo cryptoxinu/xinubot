@@ -14,6 +14,7 @@ import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const send = calls({ name: 'chatter', args: { op: 'send', text: 'Friday works.' } });
 
 /** Both bots may write to Sam, and what is sent to them never comes back with an answer. */
@@ -197,6 +198,48 @@ test('stop.all_of_a_thread: a crash behind the word of the owner brings nothing 
   assert.equal(x.runs("link = 'result'").length, 0);
 });
 
+/** A chat that begins one long part after the other, under a clock that can be put back. */
+async function parts(t: TestContext) {
+  const x = await delegationLab(t);
+  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+  x.clock.set(3 * HOUR);
+  const thread = x.chat();
+  const begin = async (title: string): Promise<Run> => {
+    x.plays('primary', spawn(title, ['memory']), says('Started.'));
+    x.plays('primary/child', slowly(10 * HOUR, says('Late.')));
+    await x.talk(thread, `Do ${title}.`);
+    await soon(x, `${title} works`, () => x.runs("link = 'spawn'").at(-1)?.state === 'running');
+    const run = x.runs("link = 'spawn'").at(-1);
+    assert.ok(run);
+    return run;
+  };
+  return { x, thread, begin };
+}
+
+test('stop.all_of_a_thread: "stop" ends all that began before it, also when the clock was put back since', async (t) => {
+  const { x, thread, begin } = await parts(t);
+  const [a, b] = [await begin('A'), await begin('B')];
+  x.clock.set(-HOUR);
+  x.say(thread, 'stop');
+  await soon(x, 'the word is done', over(x, b.id), 20);
+  await x.wait(5000);
+  assert.deepEqual([x.run(a.id).state, x.run(b.id).state], ['cancelled', 'cancelled']);
+});
+
+test('stop.all_of_a_thread: a start does not end what began after the word, also when the clock was put back since', async (t) => {
+  const { x, thread, begin } = await parts(t);
+  const a = await begin('A');
+  x.say(thread, 'stop');
+  await soon(x, 'the word is done', over(x, a.id), 20);
+  x.clock.set(-HOUR);
+  const b = await begin('B');
+  assert.notEqual(b.id, a.id);
+  x.plays('primary/child', slowly(10 * HOUR, says('Late.')));
+  await x.crash();
+  await x.wait(5000);
+  assert.deepEqual([x.run(a.id).state, x.run(b.id).state], ['cancelled', 'running']);
+});
+
 test('spawn.same_thread: "stop that" later reaches what the same bot began in the same chat, and nothing else', async (t) => {
   const x = await delegationLab(t);
   const thread = x.chat();
@@ -257,6 +300,62 @@ for (const news of ['result', 'report'] as const)
     assert.equal(x.requests('primary').length, asked, 'no model is asked');
     assert.equal(botWords(x, thread), 1);
   });
+
+test('stop.waiting_news: "stop" ends the news that came before it, also when the clock was put back since', async (t) => {
+  const x = await delegationLab(t);
+  // The prices of the models hold from the start of the test, so the clock is never put back behind it.
+  x.clock.set(3 * HOUR);
+  const thread = x.chat();
+  x.plays('primary', spawn('A', ['memory']), says('Started.'));
+  x.plays('primary/child', slowly(MINUTE, says('A is ready.')));
+  await x.talk(thread, 'Do A.');
+  x.playsWhen('primary', 'think about B', slowly(10 * MINUTE, says('Never said.')));
+  const word = x.say(thread, 'And think about B.');
+  await soon(x, 'the news waits', () => x.runs("link = 'result' AND state = 'queued'").length === 1);
+  const asked = x.requests('primary').length;
+  x.clock.set(-HOUR);
+  x.say(thread, 'stop');
+  await soon(x, 'it has ended', over(x, word));
+  await x.wait(5000);
+  assert.deepEqual(
+    x.runs("link = 'result'").map((r) => r.state),
+    ['cancelled'],
+  );
+  assert.equal(x.requests('primary').length, asked, 'no model is asked');
+});
+
+test('stop.waiting_news: a start does not end the news that came after the word, also when the clock was put back since', async (t) => {
+  const x = await delegationLab(t);
+  x.clock.set(3 * HOUR);
+  const thread = x.chat();
+  x.plays('primary', handoff('research', { title: 'The market', body: 'Look.' }), says('Given.'));
+  // It ends while the page still hangs, which is given up after a minute.
+  x.plays('research/task', slowly(MINUTE / 2, says('Two makers.')));
+  await x.talk(thread, 'Give it to research.');
+  x.outside.page.run = () => new Promise(() => undefined);
+  x.plays('primary', calls({ name: 'page', args: { op: 'read' } }));
+  const id = x.say(thread, 'Read the page.');
+  await soon(
+    x,
+    'it reads',
+    () => x.count("SELECT count(*) FROM steps WHERE tool = 'page' AND status = 'started'") === 1,
+  );
+  // The word is stored, and the daemon dies before anything is stopped, but not before the task has ended.
+  const cancel = x.e.cancel.bind(x.e);
+  x.e.cancel = () => undefined;
+  x.say(thread, 'stop');
+  x.e.cancel = cancel;
+  x.clock.set(-HOUR);
+  await soon(x, 'the news waits', () => x.runs("link = 'report' AND state = 'queued'").length === 1);
+  x.plays('primary', says('There are two makers.'));
+  await x.crash();
+  await x.quiet();
+  assert.equal(x.run(id).state, 'cancelled');
+  assert.deepEqual(
+    x.runs("link = 'report'").map((r) => r.state),
+    ['succeeded'],
+  );
+});
 
 test('stop.told_once: a crash within the stop does not say a second time what goes on', async (t) => {
   const x = await delegationLab(t);

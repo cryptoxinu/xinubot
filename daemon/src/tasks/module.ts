@@ -37,6 +37,7 @@ import { type Doubted, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import type { WriterParts } from './teach/writer.ts';
 import { dayIn } from '../memory/dates.ts';
+import { ownText } from '../engine/stop-words.ts';
 import { ownerZone } from '../engine/zone.ts';
 
 /** The first answer of a teaching comes within five seconds (rule 11). */
@@ -414,8 +415,8 @@ export function tasksModule(): DaemonModule {
         h.store.tx((t) => {
           const run = readRun(t, runId);
           const blocks = t.prepare('SELECT blocks FROM messages WHERE id = ?').get([id])?.['blocks'];
-          const [first] = JSON.parse(String(blocks ?? '[]')) as MessageBlock[];
-          if (first?.type !== 'text' || !saysNotThis(first.text) || isInQuestion(t, id)) return;
+          const words = ownText(JSON.parse(String(blocks ?? '[]')) as MessageBlock[]);
+          if (words === null || !saysNotThis(words) || isInQuestion(t, id)) return;
           const last = lastTaskRun(t, run.threadId, run.bot, runId);
           if (last?.runId === runId) notThis(t, { id, runId, threadId: run.threadId, bot: run.bot }, last);
         });

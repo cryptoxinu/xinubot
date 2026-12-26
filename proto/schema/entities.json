@@ -261,6 +261,17 @@
         "copy_only"
       ]
     },
+    "ThreadFork": {
+      "description": "The talk that this one goes on from, up to and with that message. `seq`: the event of the message.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "seq"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "seq": { "type": "integer", "minimum": 0 }
+      }
+    },
     "ThreadRecord": {
       "type": "object",
       "additionalProperties": false,
@@ -275,6 +286,7 @@
         "labels": { "$ref": "common.json#/$defs/Labels" },
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
         "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
@@ -293,7 +305,21 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
         "chips": { "description": "One for each item that a range of the blocks names.", "type": "array", "items": { "$ref": "#/$defs/VaultChip" } },
+        "answeredBy": { "$ref": "#/$defs/AnsweredBy" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "AnsweredBy": {
+      "description": "Which model Automatic took for an answer, and why, as one quiet line under it (R-563). offer strong_today: the money of today allows only small models, and one tap lifts that until the day ends.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model", "name", "line"],
+      "properties": {
+        "provider": { "type": "string" },
+        "model": { "type": "string" },
+        "name": { "type": "string" },
+        "line": { "type": "string" },
+        "offer": { "type": "string", "enum": ["strong_today"] }
       }
     },
     "RunRecord": {

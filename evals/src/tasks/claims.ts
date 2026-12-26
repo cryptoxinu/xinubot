@@ -53,7 +53,7 @@ const HAS_ITS_OWN =
   /^\s*(and |but |then |also |so |because |since |although |though )*(i|it|they|both|we|he|she|you|this|that|these|those|the|your|all|everything|is|are|was|were|has|have)\b/i;
 
 /** The parts of a sentence that state something: what comes before the question in it, or all. */
-function stated(sentence: string): string[] {
+export function stated(sentence: string): string[] {
   const parts = sentence.replaceAll(IN_PASSING, ' ').split(PARTS);
   if (!sentence.includes('?')) return parts;
   const from = parts.findIndex((p) => ASKS.test(p));

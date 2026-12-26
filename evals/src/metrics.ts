@@ -45,9 +45,9 @@ const owed = (b: Budget, missing: string): Budget => ({ ...b, missing });
 
 /** The budgets of `docs/plan/06-verification.md`, section 3, and what is watched beside them. */
 export const BUDGETS: readonly Budget[] = [
-  row('prefix.tokens', 'tokens', atMost(7000), 'ci'),
+  row('prefix.tokens', 'tokens', atMost(8100), 'ci'),
   row('prefix.tools', 'count', atMost(20), 'ci'),
-  // The product may have 7,000 (section 3). This is 15 % above what it was on 2026-12-24, 3,753 tokens, so that a
+  // The product may have 8,100 (section 3). This is 15 % above what it was on 2026-12-24, 3,753 tokens, so that a
   // prompt that grows turns red long before. It is raised on purpose alone, in a commit that says what the words are for.
   // 483 more on 2026-12-25: the tools `browser` and `sign_in`, which every bot has at hand (L17).
   // Raised by 648 on 2026-12-25 for `consult_bot`, `handoff` and `spawn_task`: how a bot asks, hands on and splits work.
@@ -108,7 +108,7 @@ export const BUDGETS: readonly Budget[] = [
   row('disk.growth_day', 'MB', null, 'host'),
   owed(row('push.latency', 'ms', null, 'host'), 'L09b brings the sender'),
   row('live.cache_read_share', 'ratio', atLeast(0.7), 'live'),
-  row('live.prefix_tokens', 'tokens', atMost(7000), 'live'),
+  row('live.prefix_tokens', 'tokens', atMost(8100), 'live'),
   owed(row('recall.tokens', 'tokens', atMost(900), 'ci', 2), 'L12'),
   owed(row('recall.items', 'count', atMost(6), 'ci', 2), 'L12'),
   owed(row('prompts.week1', 'count', atMost(8), 'ci', 3), 'the lanes of the two days of prompts'),

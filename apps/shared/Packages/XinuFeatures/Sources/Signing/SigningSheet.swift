@@ -32,32 +32,54 @@ struct SigningSheet: View {
   }
 
   var body: some View {
-    let reading = model.reading
-    FittedSheet(
-      id: "signing.sheet", end: model.end, onEnd: { model.end(of: reading, isVisible: $0) }
-    ) {
-      HStack {
-        SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: workspace.now)
-        if !Compat.isPhone {
-          RoundButton("Close", "xmark", place: .flat, id: "signing.close") { model.dismiss() }
+    page
+      .id(model.choice)
+      .transition(
+        reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing)
+      )
+      .tint(Tint.ink)
+      .interactiveDismissDisabled(model.isSigning)
+      .task { await model.run() }
+      .task(id: workspace.link.isLive) { await model.linkChanged() }
+      .task(id: model.answered != nil) { await model.watchAnswer() }
+      #if DEBUG
+        .onChange(of: model.approval != nil, initial: true) { _, isThere in
+          guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
+          if model.choice == .once { turn(to: .always) }
         }
+      #endif
+  }
+
+  @ViewBuilder private var page: some View {
+    if model.isStopped {
+      let warning = LookAlikeSheet(model.strange) {
+        Task { await model.putAway() }
+      } insist: {
+        model.insist()
       }
+      if Compat.isPhone { warning } else { MacStopped(warning) { model.dismiss() } }
+    } else if Compat.isPhone {
+      phone
+    } else {
+      mac
+    }
+  }
+
+  private var phone: some View {
+    let reading = model.reading
+    let onEnd = { model.end(of: reading, isVisible: $0) }
+    return FittedSheet(id: "signing.sheet", end: model.end, onEnd: onEnd) {
+      SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: workspace.now)
       SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
     } foot: { toEnd in
       SigningFoot(model: model, isLive: workspace.link.isLive, turn: turn, toEnd: toEnd)
     }
-    .id(model.choice)
-    .transition(reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing))
-    .tint(Tint.ink)
-    .interactiveDismissDisabled(model.isSigning)
-    .task { await model.run() }
-    .task(id: workspace.link.isLive) { await model.linkChanged() }
-    #if DEBUG
-      .onChange(of: model.approval != nil, initial: true) { _, isThere in
-        guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
-        if model.choice == .once { turn(to: .always) }
-      }
-    #endif
+  }
+
+  private var mac: some View {
+    MacSigning(model: model, isLive: workspace.link.isLive, now: workspace.now, turn: turn) {
+      SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
+    }
   }
 
   /// Each page has to be read to its own end.
@@ -94,14 +116,24 @@ struct SigningPage: View {
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
           now: workspace.now)
       }
-    case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
+      if model.handsOver, let handOver = model.handOver {
+        ApproveOn(model: handOver, isLive: workspace.link.isLive)
+      }
+    case .renewal(let grants, let leftOut):
+      RenewalPage(grants: grants, leftOut: leftOut, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
     case .owner(let body, let change, let words, let connector):
-      OwnerPage(
-        request: body, change: change, words: words, connector: connector,
-        warning: OwnerWords.warning(body, now: workspace.now()))
-    case .mandate(let sheets):
-      MandatePage(model: model, sheets: sheets, bots: bots, now: workspace.now())
+      StrangeWarnings(strange: model.strange)
+      if let bot = model.newBot, let change {
+        NewBotToSign(bot: bot, change: change)
+      } else {
+        OwnerPage(
+          request: body, change: change, words: words, connector: connector,
+          warning: OwnerWords.warning(body, now: workspace.now()))
+      }
+    case .mandate(let sheets, let leftOut):
+      MandatePage(
+        model: model, sheets: sheets, leftOut: leftOut, bots: bots, now: workspace.now())
     }
   }
 }
@@ -123,11 +155,7 @@ private struct ActPage: View {
       SheetWarning(Self.words(difference))
     }
     if !approval.earlier.isEmpty { earlier }
-    ForEach(ActionWords.hosts(content.target).filter { !Domain.warnings($0).isEmpty }, id: \.self) {
-      ForEach(Array(Domain.warnings($0).enumerated()), id: \.offset) { _, warning in
-        SheetWarning(LinkSheet.words(warning))
-      }
-    }
+    StrangeWarnings(strange: model.strange)
     Facts {
       if let text = ShortText.of(approval.payloadText) {
         SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
@@ -136,7 +164,7 @@ private struct ActPage: View {
       if let account = ActionWords.account(content.target) {
         SignedFact(content.tool == "draft_message" ? "From" : "Account", account)
       }
-      ForEach(ActionWords.fields(content.target).filter { $0.id != place?.key }) { SignedFact($0) }
+      ForEach(ActionWords.fields(content).filter { $0.id != place?.key }) { SignedFact($0) }
       SignedFact(
         "Asked by",
         "\(bot?.name ?? content.bot), in \(Words.space(content.space)), on \(ActionWords.machine(content.machine))",
@@ -322,8 +350,18 @@ struct CoverSwitch: View {
   }
 }
 
+/// What the owner was stopped for stays on the sheet that they went on to.
+private struct StrangeWarnings: View {
+  let strange: [StrangeAddress]
+
+  var body: some View {
+    ForEach(strange) { SheetWarning("\($0.legible): \($0.why)") }
+  }
+}
+
 private struct RenewalPage: View {
   let grants: [GrantRenewal]
+  let leftOut: Int
   let bots: [BotFace]
   let now: Date
 
@@ -333,6 +371,13 @@ private struct RenewalPage: View {
         ? "Renew a permission?" : "Renew \(grants.count) permissions?")
     Text("One signature renews all of them. Anything not listed here ends on its date.")
       .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    if leftOut > 0 {
+      SheetWarning(
+        leftOut == 1
+          ? "1 permission is left out, because its address has letters that can pass for others."
+          : "\(leftOut) permissions are left out, because their addresses have letters that can pass for others."
+      )
+    }
     ForEach(Array(grants.enumerated()), id: \.offset) { index, grant in
       let bot = bots.first { $0.slug == grant.body.bot }
       if index > 0 { Hairline().padding(.vertical, Space.m) }
@@ -424,7 +469,7 @@ struct SigningFoot: View {
 
   var body: some View {
     VStack(spacing: Space.tight) {
-      notes
+      SigningNotes(model: model, toEnd: toEnd)
       if let note = model.note {
         Text(verbatim: note).font(Letters.message).foregroundStyle(Tint.ink)
           .multilineTextAlignment(.center).padding(.bottom, Space.s)
@@ -432,21 +477,9 @@ struct SigningFoot: View {
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
+        StopRun(model: model)
       } else {
-        if isTaskFirst {
-          // The whole act is read here, and what is allowed for the task on the page after it.
-          Pill("Allow for this task", size: .large, id: "signing.choice.task") { turn(.task) }
-            .disabled(!model.canSign)
-        } else {
-          Pill(size: .large, id: "signing.approve") {
-            Task { await model.sign() }
-          } words: {
-            PillWords(
-              title: Text(MarkedText.attributed(title)).exactly(),
-              symbol: Compat.isPhone ? "faceid" : "touchid")
-          }
-          .disabled(!model.canSign)
-        }
+        SignPill(model: model, turn: turn)
         VStack(spacing: 0) { words }.disabled(model.isSigning)
       }
     }
@@ -454,50 +487,12 @@ struct SigningFoot: View {
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
 
-  private var isTaskFirst: Bool { model.choice == .once && model.startsWithTask }
-
-  @ViewBuilder private var notes: some View {
-    if let problem = model.problem {
-      Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
-        .multilineTextAlignment(.center).accessibilityIdentifier("signing.problem")
-    }
-    if let hint = model.hint {
-      if model.wasReadToTheEnd {
-        Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
-          .multilineTextAlignment(.center)
-      } else {
-        QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
-      }
-    }
-  }
-
   @ViewBuilder private var words: some View {
     if let approval = model.approval {
-      if model.choice == .once {
-        if isTaskFirst {
-          QuietAction(to: Text("Only this once"), id: "signing.approve") {
-            Task { await model.sign() }
-          }
-          .frame(minHeight: Size.touch).disabled(!model.canSign)
-        }
-        // The whole act has to be read before anything is allowed on top of it.
-        ForEach(isTaskFirst ? [.always] : model.standingChoices, id: \.self) { choice in
-          if choice != .once, let grant = approval.grant(for: choice, covering: []) {
-            QuietAction(
-              to: Text(
-                MarkedText.attributed(
-                  choice == .task
-                    ? "For the rest of this task"
-                    : approval.selection?.offer.why == .number
-                      ? "Change the number"
-                      : GrantWords.always(grant, target: approval.content.target))
-              ).exactly(),
-              id: "signing.choice.\(choice.rawValue)"
-            ) { turn(choice) }
-            .frame(minHeight: Size.touch)
-          }
-        }
-        .disabled(!model.wasReadToTheEnd)
+      if model.handsOver {
+        SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
+      } else if model.choice == .once {
+        StandingChoices(model: model, approval: approval, height: Size.touch, turn: turn)
         pair {
           SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
           if approval.choices.contains(.never) {
@@ -514,7 +509,7 @@ struct SigningFoot: View {
     } else {
       pair {
         // Sheets of what a bot does alone go on waiting. Only on their card does "Not now" end them.
-        SheetWord(isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
+        SheetWord(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
           SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
@@ -530,8 +525,73 @@ struct SigningFoot: View {
       VStack(spacing: 0) { words }
     }
   }
+}
 
-  private var isMandate: Bool { if case .mandate = model.content { true } else { false } }
+/// Why the last try failed, or why the pill is grey. Without `toEnd` the way to the end stands elsewhere.
+struct SigningNotes: View {
+  let model: SigningModel
+  let toEnd: (() -> Void)?
+
+  var body: some View {
+    if let problem = model.problem {
+      Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
+        .multilineTextAlignment(.center).accessibilityIdentifier("signing.problem")
+    }
+    if let hint = model.hint {
+      if model.wasReadToTheEnd || model.handsOver {
+        Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center)
+      } else if let toEnd {
+        QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
+      }
+    }
+  }
+}
+
+/// Another device was first. The owner may have meant to say no.
+struct StopRun: View {
+  let model: SigningModel
+
+  var body: some View {
+    if model.canStop {
+      SheetWord("Stop the run", .danger, id: "signing.stop_run") {
+        Task { await model.stopRun() }
+      }
+      .disabled(model.isStopping)
+    }
+  }
+}
+
+/// The one black pill, with the act on it.
+struct SignPill: View {
+  let model: SigningModel
+  let turn: (ApprovalDecision) -> Void
+
+  var body: some View {
+    if model.handsOver, let handOver = model.handOver {
+      SendAgainPill(model: handOver)
+    } else {
+      toSign
+    }
+  }
+
+  private var toSign: some View {
+    Group {
+      if model.isTaskFirst {
+        // The whole act is read here, and what is allowed for the task on the page after it.
+        Pill("Allow for this task", size: .large, id: "signing.choice.task") { turn(.task) }
+      } else {
+        Pill(size: .large, id: "signing.approve") {
+          Task { await model.sign() }
+        } words: {
+          PillWords(
+            title: Text(MarkedText.attributed(title)).exactly(),
+            symbol: Compat.isPhone ? "faceid" : "touchid")
+        }
+      }
+    }
+    .disabled(!model.canSign)
+  }
 
   private var title: String {
     if model.isSigning { return "Signing" }
@@ -541,10 +601,46 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .mandate(let sheets): return MandateWords.act(sheets.map(\.offer))
+    case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .limits: return "Allow these amounts"
-    case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
+    case .owner(let body, let change, _, _):
+      return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button
     case .loading, .refused: return "One moment"
     }
+  }
+}
+
+/// What leads to a permission that outlasts this act, a line for each. The whole act has to be read before anything is
+/// allowed on top of it.
+struct StandingChoices: View {
+  let model: SigningModel
+  let approval: VerifiedApproval
+  let height: CGFloat
+  let turn: (ApprovalDecision) -> Void
+
+  var body: some View {
+    if model.isTaskFirst {
+      QuietAction(to: Text("Only this once"), id: "signing.approve") {
+        Task { await model.sign() }
+      }
+      .frame(minHeight: height).disabled(!model.canSign)
+    }
+    ForEach(model.isTaskFirst ? [.always] : model.standingChoices, id: \.self) { choice in
+      if choice != .once, let grant = approval.grant(for: choice, covering: []) {
+        QuietAction(
+          to: Text(
+            MarkedText.attributed(
+              choice == .task
+                ? "For the rest of this task"
+                : approval.selection?.offer.why == .number
+                  ? "Change the number"
+                  : GrantWords.always(grant, target: approval.content.target))
+          ).exactly(),
+          id: "signing.choice.\(choice.rawValue)"
+        ) { turn(choice) }
+        .frame(minHeight: height)
+      }
+    }
+    .disabled(!model.wasReadToTheEnd)
   }
 }

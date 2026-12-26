@@ -5,6 +5,7 @@ import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
+import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
@@ -51,6 +52,10 @@ export interface Others {
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
+/** The runs that worked on a message: the one that read it, and those that took its order up again. */
+const READ_BY = `(SELECT run_id FROM messages WHERE id IN ${REFS})`;
+const RUNS = `(SELECT run_id FROM messages WHERE id IN ${REFS}
+  UNION SELECT id FROM runs WHERE parent_id IS NULL AND root_id IN ${READ_BY})`;
 const ABOUT = `EXISTS (SELECT 1 FROM json_tree(a.after) j WHERE j.atom IN ${REFS})`;
 const own =
   (table: OwnTable) =>
@@ -73,13 +78,13 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ ids: 'chk_', key: 'x.id', at: 'x.created_at', says: 'x.text' },
     title: "iif(x.kind = 'round', 'Part of a chat', NULL)",
     goes: `SELECT id AS ref FROM chunks WHERE kind = 'round' AND (path IN ${REFS}
-             OR file_sha IN (SELECT run_id FROM messages WHERE id IN ${REFS}))`,
+             OR file_sha IN ${RUNS})`,
     remove: 'DELETE FROM chunks WHERE id = :key',
   },
   {
     ...{ name: 'recall_log.query recall_log.items', table: 'recall_log', kind: 'search' },
     ...{ ids: 'rcl_', key: 'x.id', at: 'x.created_at' },
-    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    goes: `SELECT id AS ref FROM recall_log WHERE run_id IN ${RUNS}`,
     remove: "UPDATE recall_log SET query = '', items = '[]' WHERE id = :key",
   },
   {
@@ -100,7 +105,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
              OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
-               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*'))`,
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*' OR p.kind = 'tracker_field'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -153,7 +158,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
     goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
-             OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             OR run_id IN ${RUNS}`,
     remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
@@ -263,19 +268,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     at: 'x.created_at',
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
-  {
-    ...{ name: 'records.data', table: 'records', kind: 'record', ids: 'rec_', key: 'x.id' },
-    ...{ at: 'x.created_at', remove: 'UPDATE records SET data = :marker WHERE id = :key' },
-  },
-  {
-    ...{
-      name: 'record_history.before record_history.after record_history.evidence',
-      table: 'record_history',
-    },
-    ...{ kind: 'record', ids: 'rch:', key: 'x.id', at: 'x.at' },
-    goes: `SELECT 'rch:' || id AS ref FROM record_history WHERE record_id IN ${REFS}`,
-    remove: 'UPDATE record_history SET before = :marker, after = :marker, evidence = :marker WHERE id = :key',
-  },
+  ...trackerRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
@@ -394,7 +387,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'occurrences.event_blob', table: 'occurrences', kind: 'event', ids: 'occ_', key: 'x.id' },
     ...{ at: 'x.created_at', blobs: ['event_blob'] },
     goes: `SELECT id AS ref FROM occurrences
-             WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+             WHERE run_id IN ${RUNS}`,
     remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
   },
   {
@@ -416,8 +409,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'folders.label folders.path folders.body', table: 'folders', kind: 'permission' },
     ...{ ids: 'fld_', key: 'x.id', at: 'x.created_at' },
-    remove: `UPDATE folders SET label = '', path = '', body = :marker, revoked_at = ifnull(revoked_at, :now)
-             WHERE id = :key`,
+    remove: `UPDATE folders SET label = '', path = '', body = :marker, file_no = NULL,
+               revoked_at = ifnull(revoked_at, :now) WHERE id = :key`,
   },
   {
     ...{ name: 'cursors.position', table: 'cursors', kind: 'log', ids: 'cur:' },

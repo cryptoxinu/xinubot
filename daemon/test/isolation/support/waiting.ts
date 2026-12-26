@@ -8,7 +8,7 @@ import type { Kind } from './places.ts';
 export interface Waiting {
   test: string;
   case: string;
-  lane: 'L20' | 'L70a' | 'L70b' | 'L70c' | 'host';
+  lane: 'L70a' | 'L70b' | 'L70c' | 'host';
   /** Empty for the host part, which a person runs with a second real account: no file can say that it was done. */
   until: readonly string[];
   /** The places that nothing of the suite reaches before then. */
@@ -31,13 +31,6 @@ export const WAITING: readonly Waiting[] = [
     until: [RELAY],
     kinds: ['relay'],
     case: 'the relay and a carried copy, opened with the key of each side',
-  },
-  {
-    test: 'ST-160',
-    lane: 'L20',
-    until: ['daemon/src/connectors'],
-    kinds: ['connector'],
-    case: 'requests of the connectors',
   },
   {
     test: 'ST-160',

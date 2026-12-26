@@ -2,6 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
+import { type Covering, type Uncovered, everyModelIn } from './every-model.ts';
 import { type Profile, type Profiles, onThisMachine } from './profiles.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
 
@@ -16,6 +17,8 @@ interface Entry {
   /** The socket of the installation's own model that the owner means by this entry (R-273). */
   socket: unknown;
   models: unknown;
+  /** By the id of the profile: that every model of it may be used, within what is said there (R-563). */
+  everyModel: unknown;
   signed: boolean;
   /** When the owner read the vendor's terms; for an entry that does not say it, when it was put in force. */
   at: number;
@@ -36,7 +39,7 @@ const readEntries = (r: Reader): Map<string, Entry> =>
         key,
         {
           ...{ dataClasses: v?.dataClasses, kind: v?.kind, trains: v?.trains, profiles: v?.profiles },
-          ...{ socket: v?.socket, models: v?.models },
+          ...{ socket: v?.socket, models: v?.models, everyModel: v?.everyModel },
           ...{ signed: trust === 'in_force', at: readOn(v?.checkedAt) ?? since },
         },
       ];
@@ -52,6 +55,18 @@ function mayUse(e: Entry, space: string, profile: string): boolean {
   return space === 'personal' ? said === undefined || said === true : said === true && e.signed;
 }
 
+/** Why the owner's yes for every model of a sign-in does not count for this one, as the end of a sentence. */
+const NOT_COVERED: Readonly<Record<Uncovered, string>> = {
+  no_yes: '',
+  odd_name: ', whose name has characters that no model needs',
+  other_place: ', as the sign-in leads to another place than the one that was allowed',
+  top: ', which is of the dearest class and has to be named',
+  price_unknown: ', whose price is not known',
+  dearer: ', which costs more than what was allowed for every model',
+  once_dearer: ', which has cost more than what was allowed for every model',
+  own_terms: ', whose conditions may differ, for anything but public data',
+};
+
 const isPublic = (p: ContextPolicy): boolean => p.dataClass === 'public' && !p.private;
 
 /**
@@ -66,6 +81,7 @@ function refusal(
   { provider, model, profile }: ModelRef,
   p: ContextPolicy,
   at: { socket: string | null } | null,
+  covering: Pick<Covering, 'why'>,
 ): string | null {
   if (p.dataClass === 'restricted') return 'restricted data goes to no provider';
   if (p.spaces.length === 0) return 'the spaces of the context are not known';
@@ -74,8 +90,12 @@ function refusal(
     if (e === undefined || e.kind !== 'model') return `${space} has no entry in force for ${provider}`;
     if (!Array.isArray(e.dataClasses) || !e.dataClasses.includes(p.dataClass))
       return `${space} does not allow ${p.dataClass} data at ${provider}`;
-    if (!Array.isArray(e.models) || !e.models.some((m: { model?: unknown } | null) => m?.model === model))
-      return `${space} has not allowed the model ${model} of ${provider}`;
+    if (!Array.isArray(e.models) || !e.models.some((m: { model?: unknown } | null) => m?.model === model)) {
+      const yes = e.signed && profile !== undefined ? everyModelIn(e, profile) : null;
+      const ref = { provider, model, ...(profile === undefined ? {} : { profile }) };
+      const no = covering.why(yes, ref, isPublic(p));
+      if (no !== null) return `${space} has not allowed the model ${model} of ${provider}${NOT_COVERED[no]}`;
+    }
     if (!isPublic(p) && !(e.trains === 'no' && e.signed))
       return `${space} has no signed statement that ${provider} does not train on its data`;
     // The consent is for the place that the owner read. Settings that name another one since are no part of it.
@@ -99,14 +119,18 @@ export class PolicyFilter {
 
   readonly #profiles: Pick<Profiles, 'find'>;
   readonly #vendorHere: (address: string) => boolean;
+  readonly #covering: Pick<Covering, 'why'>;
 
   constructor(
     store: () => Store,
     profiles: Pick<Profiles, 'find'>,
     vendorHere: (address: string) => boolean = () => false,
+    /** Without it a yes for every model of a sign-in covers none. */
+    covering: Pick<Covering, 'why'> = { why: () => 'no_yes' },
   ) {
     this.#store = store;
     this.#profiles = profiles;
+    this.#covering = covering;
     this.#vendorHere = vendorHere;
   }
 
@@ -132,7 +156,7 @@ export class PolicyFilter {
         const profile = ref.profile ?? found?.profile;
         const at = found === null ? null : { socket: (found.kind === 'endpoint' && found.socket) || null };
         const asked = { provider, model, ...(profile === undefined ? {} : { profile }) };
-        return refusal(r, entries, asked, p, at);
+        return refusal(r, entries, asked, p, at, this.#covering);
       });
     });
   }

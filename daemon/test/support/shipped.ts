@@ -19,6 +19,8 @@ interface Options {
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** The services that the build knows, in the place of its own list. */
+  connections?: { directory?: unknown };
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;

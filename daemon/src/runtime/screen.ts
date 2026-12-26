@@ -4,6 +4,7 @@ import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
 import type { Citations } from '../web/citations.ts';
 
 interface ScreenParts {
@@ -48,6 +49,8 @@ function pieces(text: string, most: number): string[] {
   return [...all, rest];
 }
 
+type Settled = { messageId: string; blockIndex: number; block: MessageBlock };
+
 /** What the owner sees of an attended run while it answers: pieces, then whole blocks, then the message (rule 8). */
 export class Screen {
   readonly #p: ScreenParts;
@@ -57,6 +60,10 @@ export class Screen {
   readonly #open = new Map<number, OpenBlock>();
   /** The messages of the present answer: more than one only when it is too long for one. */
   #parts: Part[] = [];
+  /** Finished blocks of it that no event has told, as it may still not count. */
+  #held: Settled[] = [];
+  /** Something of it stands on the devices as live text. */
+  #isLive = false;
 
   constructor(p: ScreenParts, ctx: RunContext) {
     this.#p = p;
@@ -71,7 +78,8 @@ export class Screen {
     const { run } = this.#ctx;
     let { written, open } = this.#p.store().readTx((r) => {
       const bots = r
-        .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot'")
+        // What code said for the bot in this run, such as the receipt of a teaching, is no answer.
+        .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot' AND origin = 'agent'")
         .get([run.id]);
       const told = r
         .prepare(
@@ -97,7 +105,8 @@ export class Screen {
     this.#ids = open;
   }
 
-  text(index: number, piece: string, done: boolean): void {
+  /** `held`: the block is finished, and nothing of it is stored before `end`. */
+  text(index: number, piece: string, done: boolean, held = false): void {
     let block = this.#open.get(index);
     if (block === undefined) this.#open.set(index, (block = { text: '', told: 0 }));
     block.text += piece;
@@ -105,34 +114,47 @@ export class Screen {
     if (block.text.trim() !== '') this.#tell(block);
     if (!done) return;
     this.#open.delete(index);
-    const { threadId } = this.#ctx.run;
     const settled = this.#settle(block.text);
-    if (settled.length === 0) return;
-    this.#write((t) => {
-      for (const payload of settled) t.append({ type: 'message.block', threadId, payload });
-    });
+    if (held) this.#held.push(...settled);
+    else if (settled.length > 0) this.#write((t) => this.#append(t, settled));
+  }
+  #append(t: Tx, settled: readonly Settled[]): void {
+    const { threadId } = this.#ctx.run;
+    for (const payload of settled) t.append({ type: 'message.block', threadId, payload });
   }
 
   /** What was shown of the present message does not count; the next one takes its place. */
   again(): void {
     this.#open.clear();
     this.#parts = [];
+    this.#held = [];
+    this.#isLive = false;
+  }
+  /** The same, and it goes from every device at once: a refusal, or an answer that broke off. */
+  restart(): void {
+    const { threadId } = this.#ctx.run;
+    if (this.#isLive) for (const messageId of this.#ids) this.#p.deltas()?.restart({ threadId, messageId });
+    this.again();
   }
 
   /** The present answer is whole. */
-  end(): void {
+  end(by?: AnsweredBy): void {
     for (const { text } of this.#open.values()) this.#settle(text);
-    this.#store();
+    this.#store(by);
   }
-  #store(): void {
-    const parts = this.#parts;
+  #store(by?: AnsweredBy): void {
+    const [parts, held] = [this.#parts, this.#held];
     this.again();
     if (parts.length === 0) return;
     this.#ids = [];
     const { id: runId, threadId } = this.#ctx.run;
     this.#write((t) => {
+      this.#append(t, held);
       for (const { id, blocks } of parts)
-        t.putMessage({ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks });
+        t.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks },
+          ...(by === undefined ? {} : { answeredBy: by }),
+        });
     });
   }
 
@@ -159,13 +181,14 @@ export class Screen {
     if (text === '') return;
     const at = Math.max(0, this.#parts.length - 1);
     const blockIndex = this.#parts[at]?.blocks.length ?? 0;
+    this.#isLive = true;
     this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text });
   }
   /**
    * Puts a finished text behind what is there, as blocks. Cleaning can make it longer, so it is cut afterwards, and
    * what is told now is the same as what the messages hold in the end. A new message begins before one is too large.
    */
-  #settle(text: string): { messageId: string; blockIndex: number; block: MessageBlock }[] {
+  #settle(text: string): Settled[] {
     if (text.trim() === '') return [];
     const cited = this.#p.citations?.()?.render(this.#ctx.run.id, text) ?? text;
     const clean = this.#p.redactor().redact(cited, 'store', { thread: this.#ctx.run.threadId }).text;

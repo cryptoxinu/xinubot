@@ -285,6 +285,7 @@ struct ActionBar: View {
         ) { tap(action) }
       }
     }
+    .pickedByLetters(actions.count) { tap(actions[$0]) }
   }
 
   private var row: some View {
@@ -402,7 +403,10 @@ public struct CardScreen: View {
       .onPreferenceChange(PageTitle.self) { title = $0 }
       .safeAreaBar(edge: .top, spacing: 0) {
         HeaderBar {
-          RoundButton("Back", "chevron.left", id: "card.back", action: close)
+          // The window of the Mac has its own way back.
+          if Compat.isPhone {
+            RoundButton("Back", "chevron.left", id: "card.back", action: close)
+          }
         } middle: {
           TitlePill(frame.bot, title: title?.title ?? kind, note: title?.note)
         }

@@ -5,11 +5,20 @@ import type { AddressInfo } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { git } from '../../src/git.ts';
 import { ROOT } from '../../src/lib.ts';
 import { selectTests } from '../../src/run-tests.ts';
 import { partOf } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
-import { NO_LANE_FILE, cleanEnv, isSmallTrial, runAsync, runTool, scratchDir } from '../helpers.ts';
+import {
+  NO_LANE_FILE,
+  cleanEnv,
+  isSmallTrial,
+  runAsync,
+  runTool,
+  scratchDir,
+  scratchRepo,
+} from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
 const CHECKOUT = `
@@ -376,7 +385,7 @@ const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
 test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
   assert.deepEqual(rulesOf('mac.yml', MAC), []);
   const condition = ' && github.event.pull_request.draft != true';
-  assert.equal(MAC.split(condition).length, 5, 'host, phone, shared and daemon');
+  assert.equal(MAC.split(condition).length, 6, 'host, phone, shared, the Mac app and daemon');
   const changes: [string, string][] = [
     [condition, ''],
     [condition, `${condition} || true`],
@@ -385,7 +394,7 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
     [', ready_for_review', ''],
     ['synchronize, ', ''],
     ['    if: always()\n', ''],
-    ['phone, shared, ', 'phone, '],
+    ['phone, shared, pictures, ', 'phone, pictures, '],
     ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
   ];
   for (const [from, to] of changes) {
@@ -395,6 +404,65 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
   for (const label of ['xcode-27', 'macos-26', '[macos-26]', '{ labels: xcode-27 }'])
     assert.ok(rulesOf('other.yml', flow({ runsOn: label })).includes('mac-for-a-draft'), label);
   assert.deepEqual(rulesOf('lane.yml', flow({ on: '\n  push:', runsOn: 'xcode-27' })), []);
+});
+
+test('workflows.draft: whatever a Mac job builds, runs or reads makes it run, in a pull request of that alone', (t) => {
+  const { changes } = (parsed(MAC) as { jobs: { changes: { steps: { id?: string; run?: string }[] } } }).jobs;
+  const run = changes.steps.find((s) => s.id === 'compare')?.run ?? '';
+  // Of everything here only this is left out: looks of code, what Linux alone runs, and words, which a test compares
+  // on Linux as well. A new folder has to be put into the list of the workflow, or here. A small trial brings its script.
+  const NOT_ON_A_MAC = [
+    ...[
+      '.lane-try.sh',
+      '.gitignore',
+      '.prettierignore',
+      '.prettierrc.json',
+      'eslint.config.js',
+      'tsconfig.base.json',
+    ],
+    ...[
+      'CONTRIBUTING.md',
+      'LICENSE',
+      'README.md',
+      'SECURITY.md',
+      'assets',
+      'docs',
+      'relay',
+      'shared',
+      'spikes',
+    ],
+  ];
+  const paths = (/paths=\((.+)\)/.exec(run)?.[1] ?? '').split(' ');
+  const here = new Set(
+    git(ROOT, ['ls-files'])
+      .trim()
+      .split('\n')
+      .map((f) => f.split('/')[0] ?? ''),
+  );
+  assert.deepEqual(
+    [...here].filter((f) => !paths.includes(f) && !NOT_ON_A_MAC.includes(f)),
+    [],
+  );
+
+  const repo = scratchRepo(t);
+  repo.write('README.md', 'one');
+  const BASE = repo.commit('feat: one');
+  const isChanged = (file: string): boolean => {
+    repo.git('checkout', '--quiet', '-B', 'change', BASE);
+    repo.write(file, 'two');
+    repo.commit('fix: two');
+    const env = cleanEnv({ BASE, GITHUB_OUTPUT: '/dev/null' });
+    const said = spawnSync('bash', ['-eo', 'pipefail', '-c', run], { cwd: repo.dir, env, encoding: 'utf8' });
+    assert.match(said.stdout, /^changed=(true|false)\n$/, said.stderr);
+    return said.stdout === 'changed=true\n';
+  };
+  for (const file of [
+    ...['scripts/install-mac.sh', 'cli/src/main.ts', 'recipes/bots/one.json', 'security/corpus/one.yaml'],
+    ...['fakes/house/index.ts', 'docs/operations/loss-export-retirement.md'],
+  ])
+    assert.equal(isChanged(file), true, file);
+  for (const file of ['README.md', 'docs/plan/CHANGES.md', 'relay/README.md'])
+    assert.equal(isChanged(file), false, file);
 });
 
 test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
@@ -652,7 +720,8 @@ test(
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
-      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures', 'mac.yml/daemon'],
+      ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
+      ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
   },
 );
@@ -679,6 +748,10 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.ok(step('host', 'pnpm --filter @xinu/cli test -- stop.elsewhere'));
   const source = readFileSync(join(ROOT, 'cli/test/cli/stop-program.test.ts'), 'utf8');
   assert.equal(source.match(/'stop\.elsewhere: [^']+',\s*\{ skip \}/g)?.length, 2);
+  // A Swift package that no project lists has its tests run by a step of its own, or by nobody.
+  assert.ok(
+    step('host', 'swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"'),
+  );
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');

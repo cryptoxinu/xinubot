@@ -116,6 +116,139 @@
       await workspace.close()
     }
 
+    /// The real daemon makes it, and a device that comes later reads there what was said before.
+    @Test func aNewThreadGoesOnFromAMessage() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let old = try await workspace.newThread(bot: "primary", space: "personal").id
+      func say(_ text: String, in thread: ThreadId) async throws {
+        try await workspace.send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+      }
+      try await say("post it", in: old)
+      // It asks, so the bot has read the message.
+      try await soon("it asks") { try await !workspace.store.thread(old).cards.isEmpty }
+      let message = try #require(
+        try await workspace.store.thread(old).messages.first { $0.role == .owner })
+      let new = try await workspace.newThread(bot: "primary", space: "personal", from: message.id)
+      #expect(new.forkedFrom?.threadId == old && new.forkedFrom?.messageId == message.id)
+      try await say("and this", in: new.id)
+      func shown(_ workspace: Workspace) async throws -> [MessageId] {
+        try await workspace.store.thread(new.id).all.filter { $0.role == .owner }.map(\.id)
+      }
+      try await soon("both are there") {
+        let waiting = try await workspace.store.outbox()
+        return try await shown(workspace).count == 2 && waiting.isEmpty
+      }
+      #expect(try await shown(workspace).first == message.id)
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      try await soon("live") { await second.engine.isLive }
+      for _ in 0..<20 {
+        guard let thread = try await second.store.thread(new.id).older else { break }
+        _ = try await second.older(thread, before: try await second.store.firstSeq(of: thread))
+      }
+      #expect(try await second.store.thread(new.id).older == nil)
+      #expect(try await shown(second) == shown(workspace))
+      await second.close()
+      await workspace.close()
+    }
+
+    /// Taken back in Rules, it holds for the very next message: the real policy asks again.
+    @Test func aPermissionThatIsTakenBackHoldsNoMore() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let talk = try await workspace.newThread(bot: "primary", space: "personal").id
+      func ask() async throws -> CardRecord {
+        try await workspace.send([.text(TextBlock(text: "post it", inputKind: .typed))], in: talk)
+        func open() async throws -> CardRecord? {
+          try await workspace.store.thread(talk).cards.first {
+            $0.kind == "approval" && $0.state == .open
+          }
+        }
+        try await soon("it asks") { try await open() != nil }
+        return try #require(try await open())
+      }
+      let card = try await ask()
+      try await workspace.decide(
+        verify(card), .always, reason: "Post it", thread: talk, card: card.id)
+      try await soon("it stands") {
+        try await workspace.readPermissions()
+        return workspace.permissions?.grants.count == 1
+      }
+      let grant = try #require(workspace.permissions?.grants.first)
+      try await workspace.takeBack(grant.id)
+      try await soon("the Mac has heard it") {
+        try await workspace.readPermissions()
+        return workspace.takenBack.isEmpty && workspace.permissions?.grants.isEmpty == true
+      }
+      #expect(try await ask().id != card.id)
+      await workspace.close()
+    }
+
+    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use.
+    @Test func aMessageIsForgottenAndComesBack() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let talk = try await workspace.newThread(bot: "primary", space: "work").id
+      try await workspace.send(
+        [.text(TextBlock(text: "The key is under the pot", inputKind: .typed))], in: talk)
+      try await soon("it is there") { try await workspace.texts(talk, of: .owner).count == 1 }
+      let message = try #require(
+        try await workspace.store.thread(talk).messages.first { $0.role == .owner })
+      func forget(_ body: JSONObject) async throws -> TombstoneAnswer {
+        try await workspace.now(
+          Mutation(kind: .other, route: "POST /memory/forget", body: body),
+          reading: TombstoneAnswer.self)
+      }
+      func found() async throws -> Int {
+        let answer: JSONValue = try await workspace.load("/memory/search?space=work&q=pot")
+        guard case .object(let fields) = answer, case .array(let said)? = fields["said"] else {
+          return 0
+        }
+        return said.count
+      }
+      try await soon("it is found") { try await found() == 1 }
+      let gone = try await forget(["refs": .array([.string(message.id)])])
+      try await soon("it is found no more") { try await found() == 0 }
+      _ = try await forget(["undo": .string(gone.tombstoneId)])
+      try await soon("it is found again") { try await found() == 1 }
+      await workspace.close()
+    }
+
+    /// The whole way of the page "New bot": a starter, the wish, the signature, a talk, and its first answer.
+    @Test func aNewBotIsSignedAndAnswers() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let offer: StartersAnswer = try await workspace.load("/starters")
+      let travel = try #require(offer.starters.first { $0.slug == "travel" })
+      let made = try await workspace.ask(
+        for: BotWish(
+          name: "Trips", job: "Find quiet hotels.", starter: travel.slug,
+          look: NewBotLook(shape: travel.look.shape, colour: travel.look.colour),
+          spaces: ["personal"]))
+      // The app reads the words of the sheet out of the text that this daemon wrote.
+      let read = try #require(NewBotText(made.proposal.diff))
+      #expect(read.slug == made.slug && read.name == "Trips" && read.spaces == ["personal"])
+      #expect(read.job.contains("Find quiet hotels.") && read.tools.contains("mail"))
+      #expect(read.shape == travel.look.shape && read.colour == travel.look.colour)
+      #expect(read.routines == 2 && !read.hasMore)
+      #expect(try await workspace.suggestion(made.proposal.id) == made.proposal)
+      let counts = try await workspace.submit(made.proposal.yes, reason: "Make this bot")
+      #expect(counts)
+      let talk = try await workspace.newThread(bot: made.slug, space: "personal").id
+      try await soon("it is in the list") {
+        var lists = workspace.store.observeRoster().makeAsyncIterator()
+        return await lists.next()?.bots.contains { $0.name == "Trips" } == true
+      }
+      try await workspace.send([.text(TextBlock(text: "Hello", inputKind: .typed))], in: talk)
+      try await soon("it answers") { try await !workspace.texts(talk, of: .bot).isEmpty }
+      await workspace.close()
+    }
+
     @Test func aNewFaceMeansNewKeysAndTheOldDeviceEnds() async throws {
       let server = try Server()
       defer { server.stop() }

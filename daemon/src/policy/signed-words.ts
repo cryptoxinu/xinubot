@@ -3,6 +3,8 @@ import { SEND_KEY, isAccessKey } from './access-items.ts';
 import { accessText } from './access.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
+import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
@@ -37,7 +39,7 @@ export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): 
       : kind === 'bot_permission'
         ? ofBot(key, value)
         : kind === 'provider_entry'
-          ? ofEntry(key, value)
+          ? ofEntry(key, value, calledIn(r, kind, key))
           : null;
   if (words === null) throw new XinuError('unsupported', 'nobody has put this item into words');
   return words;
@@ -58,6 +60,21 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
     return value === true
       ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
       : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
+  }
+  if (key === MAC_LICENCE) {
+    const { text } = fields(value);
+    return [
+      `You confirm this sentence of Apple's terms for macOS: ${quote(typeof text === 'string' ? text : '?')}.`,
+    ];
+  }
+  const macSpace = spaceOfMacKey(key);
+  if (macSpace !== null) {
+    const name = `The bot's own Mac for ${capital(macSpace)}`;
+    return value === true
+      ? [
+          `${name} is switched on. It starts when a task or you need it, and takes memory of this Mac while it runs.`,
+        ]
+      : [`${name} is switched off. One that runs is shut down, and what is on it stays.`];
   }
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
@@ -183,9 +200,10 @@ export function ofBot(key: string, value: Json): string[] | null {
   }
 }
 
-function ofEntry(key: string, value: Json): string[] | null {
-  const [, space, name] = ENTRY.exec(key) ?? [];
-  if (space === undefined || name === undefined) return null;
+function ofEntry(key: string, value: Json, called?: string): string[] | null {
+  const [, space, slug] = ENTRY.exec(key) ?? [];
+  if (space === undefined || slug === undefined) return null;
+  const name = called ?? slug;
   const where = `Bots in ${capital(space)}`;
   if (value === null) return [`${where} may no longer use ${name}.`];
   const { kind, local, trains, dataClasses, models, profiles } = fields(value);
@@ -195,11 +213,14 @@ function ofEntry(key: string, value: Json): string[] | null {
   const may = Array.isArray(models)
     ? models.map((m) => (typeof m === 'string' ? m : (fields(m)['model'] ?? null)))
     : [];
-  const signIns = Object.entries(fields(profiles ?? null)).flatMap(([id, on]) => (on === true ? [id] : []));
+  const said = Object.entries(fields(profiles ?? null));
+  const signIns = said.flatMap(([id, on]) => (on === true ? [id] : []));
+  const others =
+    said.length > 0 && signIns.length === 0 ? ' Not through the sign-ins that are turned off.' : '';
   return [
     local === true
       ? `${where} may use ${name}, which runs on your own Mac.`
-      : `${where} may send what they work on to ${name}.`,
+      : `${where} may send what they work on to ${name}.${others}`,
     ...(listed(dataClasses) === '' ? [] : [`It may get data of these kinds: ${listed(dataClasses)}.`]),
     ...(listed(may) === '' ? [] : [`Its models: ${listed(may)}.`]),
     ...(signIns.length === 0 ? [] : [`With these sign-ins: ${listed(signIns)}.`]),
