@@ -39,8 +39,8 @@ public final class HelperService: Sendable {
     /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
     public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
     public var signer: (any HostSigning)?
-    /// The network this Mac stands in. Nil when it is in none, or nobody can tell.
-    public var network: @Sendable () async -> NetworkMark?
+    /// The network this Mac stands in, none, or that nobody can tell yet.
+    public var network: @Sendable () async -> NetworkSeen
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -54,7 +54,7 @@ public final class HelperService: Sendable {
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
       dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
       signer: (any HostSigning)? = nil,
-      network: @escaping @Sendable () async -> NetworkMark? = { nil }
+      network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() }
     ) {
       self.state = state
       self.secrets = secrets
@@ -215,8 +215,9 @@ final class HelperSession: Sendable {
     // The vault takes in what the owner gives from the first start, and so does the stage of a sign-in; the media tool reads
     // nothing but files that the daemon has already, and the work on files only what the daemon has put into the folder of
     // a job, so there is no right that the owner could withhold. The house has its own yes: which home it is.
+    // So has a program for one device at home: the owner signs its connector.
     guard
-      ["cred", "docs", "house", "media", "vault"].contains(namespace)
+      ["cred", "docs", "house", "media", "near", "vault"].contains(namespace)
         || service.switches.isOn(namespace)
     else {
       throw switchedOff(namespace)
@@ -231,6 +232,8 @@ final class HelperSession: Sendable {
       try await service.needEpoch(peer)
     }
     guard let handler = service.parts.handlers[namespace] else {
+      // Nothing runs that would have to end, and the daemon asks for this without knowing which build this is.
+      if method == .nearStop { return .object(["ok": .bool(true)]) }
       throw HelperFailure(.unsupported, "\(name) is not in this build")
     }
     return try await handler.handle(method, params)
@@ -326,7 +329,7 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
-    case .systemNetworkMark: return try jsonValue(NetworkSeen(mark: await parts.network()))
+    case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices
       try parts.state.change { $0.alarmDevices = list }

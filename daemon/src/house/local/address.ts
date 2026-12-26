@@ -8,6 +8,8 @@ export interface Home {
   interface: string | null;
   /** What routers in it say lies behind them. */
   routes?: readonly Route[];
+  /** Every address of this Mac, on whatever interface. No device of the home is there. */
+  own?: readonly string[];
 }
 /** A network behind a router of the home, as a border router announces the one of its Thread devices (R-614). */
 export interface Route {
@@ -36,6 +38,21 @@ export function readAddress(text: string): { address: string; family: 4 | 6; zon
   if (mapped !== undefined) return zone === undefined ? { address: mapped, family: 4, zone: null } : null;
   if (family === 4 && zone !== undefined) return null;
   return { address, family: family === 4 ? 4 : 6, zone: zone ?? null };
+}
+
+/** However each is written: IPv6 has many spellings of one address. The interface behind it is not looked at. */
+export class Addresses {
+  readonly #list = new BlockList();
+  constructor(all: readonly string[]) {
+    for (const text of all) {
+      const read = readAddress(text);
+      if (read !== null) this.#list.addAddress(read.address, read.family === 4 ? 'ipv4' : 'ipv6');
+    }
+  }
+  has(text: string): boolean {
+    const read = readAddress(text);
+    return read !== null && this.#list.check(read.address, read.family === 4 ? 'ipv4' : 'ipv6');
+  }
 }
 
 const LINK_LOCAL = listOf(['fe80::/10']);

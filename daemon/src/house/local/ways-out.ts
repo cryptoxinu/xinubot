@@ -1,11 +1,11 @@
-import { BlockList } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { isLinkLocal, readAddress } from './address.ts';
+import { Addresses, isLinkLocal, readAddress } from './address.ts';
 import type { Ear } from './secrets.ts';
 
 /** More than any home has. A longer list is a mistake. */
 const MOST = 64;
-type Way = NonNullable<ReturnType<typeof readAddress>>;
+/** Read once for each word of Xinu Host: it is asked before each datagram. */
+type Way = { zone: string | null; at: Addresses };
 
 /**
  * The addresses of the routers of the network this Mac stands in, by which a datagram leaves the home. Xinu Host says them
@@ -30,7 +30,7 @@ export class WaysOut implements Ear {
     if (this.#all === null || asked === null) return null;
     // Without its interface a link-local address may be any of them.
     return this.#all.some(
-      (w) => isSame(w, asked) && (asked.zone === null || w.zone === null || w.zone === asked.zone),
+      (w) => w.at.has(asked.address) && (asked.zone === null || w.zone === null || w.zone === asked.zone),
     );
   }
 }
@@ -42,18 +42,9 @@ function waysOf(said: unknown): Way[] | null {
   for (const one of said as unknown[]) {
     const way = typeof one === 'string' ? readAddress(one) : null;
     if (way === null || (isLinkLocal(way) && way.zone === null)) return null;
-    ways.push(way);
+    ways.push({ zone: way.zone, at: new Addresses([way.address]) });
   }
   return ways;
-}
-
-/** However each is written: IPv6 has many spellings of one address. */
-function isSame(a: Way, b: Way): boolean {
-  if (a.family !== b.family) return false;
-  const type = a.family === 4 ? 'ipv4' : 'ipv6';
-  const one = new BlockList();
-  one.addAddress(a.address, type);
-  return one.check(b.address, type);
 }
 
 /** The other end, for whoever stands in the place of Xinu Host. */

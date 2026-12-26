@@ -92,15 +92,22 @@ struct Assembly {
     // not start.
     let housePlan: LaunchPlan? = nil
     let reader: any NetworkReading = housePlan == nil ? NoNetwork() : SystemNetwork()
+    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
     let house = HouseKeeper(
       .init(
         plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
-        clock: clock, home: { reader.facts()?.home }, log: { log.write($0) }))
-    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
+        clock: clock, network: { network.now() }, log: { log.write($0) }))
+    // Off until the sitting of E25 has said yes three times (`L92-near-seam.md`). It needs the network read as well. On the
+    // day it is turned on: a switch of its own, so that a release can take it back alone, and its file among those that
+    // `isOurs` checks.
+    let near = NearKeeper(
+      .init(
+        plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
+        network: { network.now() }, log: { log.write($0) }))
     let vault = VaultSealer(
       host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
     let handlers: [String: any NamespaceHandling] = [
-      "house": house,
+      "house": house, "near": near,
       "backup": BackupNamespace(memory: outside.place, data: data),
       "docs": DocsDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-docs")),
@@ -128,7 +135,7 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
         dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault), network: { await network.mark() }))
+        signer: EnclaveHostSigner(vault: outside.vault), network: { network.seen() }))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,
@@ -148,7 +155,7 @@ struct Assembly {
         restore: .init(
           isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
           staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
-        link: link, house: house, network: network))
+        link: link, house: house, near: near, network: network))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
       wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },

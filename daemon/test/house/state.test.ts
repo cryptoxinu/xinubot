@@ -284,7 +284,7 @@ test('house.model: a driver that offers an ability outside the list is refused a
   const driver = Object.assign(new FakeDriver(clock), { abilities: ['power', 'teleport'] });
   const [stream] = duplexPair();
   t.after(() => stream.destroy());
-  const signs = { open: () => () => undefined, ask: () => undefined, hear: () => () => undefined };
+  const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
   const make = (d: FakeDriver) => new HouseProgram({ stream, signs, drivers: [d], clock, log: lines() });
   assert.throws(() => make(driver), /not in the list/);
   assert.ok(make(new FakeDriver(clock)));

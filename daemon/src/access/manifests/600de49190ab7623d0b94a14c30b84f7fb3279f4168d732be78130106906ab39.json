@@ -1072,6 +1072,13 @@
       "rule": "R-462"
     },
     {
+<<<<<<<< HEAD:daemon/src/access/manifests/600de49190ab7623d0b94a14c30b84f7fb3279f4168d732be78130106906ab39.json
+========
+      "what": "near",
+      "rule": "R-631"
+    },
+    {
+>>>>>>>> t3/house-near-host:daemon/src/access/manifests/a83dbb033f3d9b04efadba33c57de47e47fbe1a52a6d87dcfdbdbe8da00ff2d7.json
       "what": "cred",
       "rule": "R-619"
     },

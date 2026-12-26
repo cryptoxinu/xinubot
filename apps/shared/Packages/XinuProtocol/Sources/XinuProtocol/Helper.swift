@@ -2325,21 +2325,25 @@ public struct NetworkMark: Codable, Sendable, Equatable {
   }
 }
 
-/// Without a mark this Mac is in no network, or Xinu Host cannot tell which.
+/// Without a mark this Mac is in no network. unknown: Xinu Host cannot tell yet which one it is, as while the Keychain is locked. It tries again by itself, and there is no mark then.
 public struct NetworkSeen: Codable, Sendable, Equatable {
   public var mark: NetworkMark?
+  public var unknown: Bool?
 
-  public init(mark: NetworkMark? = nil) {
+  public init(mark: NetworkMark? = nil, unknown: Bool? = nil) {
     self.mark = mark
+    self.unknown = unknown
   }
 }
 
-/// Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program.
+/// Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. mark: the home that the owner has confirmed. In any other network Xinu Host starts nothing and answers `conflict`, and it ends the program when the network becomes another one.
 public struct HouseStartParams: Codable, Sendable, Equatable {
   public var word: Base64Url32
+  public var mark: Base64Url32
 
-  public init(word: Base64Url32) {
+  public init(word: Base64Url32, mark: Base64Url32) {
     self.word = word
+    self.mark = mark
   }
 }
 

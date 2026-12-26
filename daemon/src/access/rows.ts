@@ -147,6 +147,8 @@ const NEVER: NeverRow[] = [
   { what: 'media', rule: 'R-319' },
   // The house has rows of its own above. This is the program behind them, which only the owner's house starts.
   { what: 'house', rule: 'R-462' },
+  // One program for one thing at home and its one port. Only a connector that the owner has signed has one started.
+  { what: 'near', rule: 'R-631' },
   // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
   { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },

@@ -61,9 +61,9 @@ export class Finder {
     this.#close = null;
     this.#timer?.cancel();
   }
-  search(): void {
+  search(): Promise<void> {
     this.start();
-    this.#source.ask();
+    return this.#source.ask();
   }
   candidate(key: string): Candidate | null {
     return this.#list().find((c) => c.key === key) ?? null;

@@ -8,6 +8,7 @@ const CODES: Readonly<Record<Why, HouseFault['code']>> = {
   not_known: 'not_found',
   not_allowed: 'house_refused',
   outside: 'house_refused',
+  not_permitted: 'permission_missing',
 };
 
 /** Why something at the house did not happen. It carries one of these words and nothing that a device said. */

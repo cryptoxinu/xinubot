@@ -55,7 +55,7 @@ private let environment = ProcessInfo.processInfo.environment
     let supervisor = Supervisor(
       .init(
         isOurs: { true }, launcher: launcher,
-        serve: { channel, _ in for await _ in channel.lines {} }, askToEnd: {},
+        serve: { daemon, _ in for await _ in daemon.channel.lines {} }, askToEnd: {},
         notify: { code, _ in notices.withLock { $0.append(code) } }, isRecorded: { true },
         run: run, table: table, clock: SystemClock()))
     await supervisor.start()

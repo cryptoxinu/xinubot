@@ -99,6 +99,8 @@ public final class HostCore: Sendable {
     public var link: LinkKeeper?
     /// The program that speaks with the devices at home, and the network this Mac stands in.
     public var house: HouseKeeper?
+    /// The programs that each speak with one device at home, for a connector.
+    public var near: NearKeeper?
     public var network: NetworkWatch?
 
     public init(
@@ -106,7 +108,8 @@ public final class HostCore: Sendable {
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
       notices: any Notifying, labels: [String], restore: Restoring = .init(),
-      link: LinkKeeper? = nil, house: HouseKeeper? = nil, network: NetworkWatch? = nil
+      link: LinkKeeper? = nil, house: HouseKeeper? = nil, near: NearKeeper? = nil,
+      network: NetworkWatch? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -122,6 +125,7 @@ public final class HostCore: Sendable {
       self.restore = restore
       self.link = link
       self.house = house
+      self.near = near
       self.network = network
     }
   }
@@ -154,21 +158,25 @@ public final class HostCore: Sendable {
   public init(_ parts: Parts) {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
-    let (house, network) = (parts.house, parts.network)
+    let (house, near, network) = (parts.house, parts.near, parts.network)
     let (mac, restore) = (service.mac, parts.restore)
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
-        serve: { channel, greeted in
-          _ = await service.serve(channel) { peer in
+        serve: { daemon, greeted in
+          await house?.serves(daemon.pid)
+          await near?.serves(daemon.pid)
+          _ = await service.serve(daemon.channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
             greeted()
             Self.tell(peer, line, service)
             Task { await network?.greeted() }
           }
           line.now.withLock { $0 = nil }
-          // It has nobody to speak to any more, whatever became of the daemon.
+          // They have nobody to speak to any more, whatever became of the daemon. Neither waits for the other.
+          async let nears: Void? = near?.stop()
           await house?.stop()
+          _ = await nears
         },
         askToEnd: {
           guard let peer = line.peer else { return }
@@ -205,8 +213,11 @@ public final class HostCore: Sendable {
       }
       return try await peer.call(.daemonLinkSeen, seen)
     }
-    let house = parts.house
-    await parts.network?.leaves { await house?.leaves(by: $0) }
+    let (house, near) = (parts.house, parts.near)
+    await parts.network?.leaves {
+      await house?.leaves(by: $0)
+      await near?.moved()
+    }
     await parts.network?.begin { seen in
       guard let peer = line.peer else { return false }
       let done: Done = try await peer.call(.daemonNetworkMoved, seen)
