@@ -11,7 +11,8 @@ export const n = (digits: string | number): CellValue => ({ n: String(digits) })
 export interface Added {
   bytes: Buffer;
   told: { takenOut?: string[]; notes: string[]; notUpdated: string[]; asText: string[]; sends: string[] };
-  seen: Verified;
+  /** `counts`: of an edit that brings cells. One that arranges rows counts these. */
+  seen: Omit<Verified, 'counts'> & { counts: { cells: number; derived: number } };
   /** The formula of a cell, or how it shows: `=B5*C5`, `12`, or nothing. */
   at: (sheet: string, ref: string) => Promise<string>;
   part: (name: string) => Promise<string>;
@@ -65,7 +66,7 @@ export async function changed(old: Buffer, changes: LocalChange[], o: How = {}):
   return {
     bytes,
     told: { notes: [], notUpdated: [], asText: [], sends: [], ...done.answer } as unknown as Added['told'],
-    seen: answer as unknown as Verified,
+    seen: answer as unknown as Added['seen'],
     at: async (sheet, ref) => {
       const { grid } = (await book.sheet(sheet)) ?? assert.fail(sheet);
       const [, letters = '', row = ''] = /^([A-Z]+)(\d+)$/.exec(ref) ?? [];

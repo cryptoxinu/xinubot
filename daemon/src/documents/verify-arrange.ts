@@ -42,8 +42,7 @@ function checkGrid(old: Grid, next: Grid, plan: ArrangePlan): void {
     if (!isSame)
       throw failed(`${old.name}!${refOf(now, column)} does not hold what stood at ${refOf(row, column)}`);
   }
-  for (const _ of cellsOf(next)) count--;
-  if (count !== 0) throw failed(`"${old.name}" has more cells than before`);
+  if ([...cellsOf(next)].length !== count) throw failed(`"${old.name}" has more cells than before`);
 }
 
 const ROW = /<((?:[\w.-]+:)?)row(?=[\s/>])[^>]*?(?:\/>|>[^]*?<\/\1row>)/g;
