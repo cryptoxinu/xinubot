@@ -77,6 +77,12 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
       threadId: row["thread_id"], cardId: row["card_id"])
   }
 
+  /// The outbox adds names of its own to the body.
+  func isOne(of other: Mutation) -> Bool {
+    mutation.kind == other.kind && mutation.route == other.route
+      && other.body.allSatisfy { mutation.body[$0.key] == $0.value }
+  }
+
   /// The blocks of a message that waits.
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.

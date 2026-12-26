@@ -74,6 +74,13 @@ extension Store {
 
   public func observeOutbox() -> AsyncStream<[OutboxItem]> { stream { try XinuStore.outbox($0) } }
 
+  /// The newest of these in the outbox, and nil when there is none, for then it has been taken.
+  public func observeWaiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+    stream {
+      try XinuStore.outbox($0, where: "route = ?", [mutation.route]).last { $0.isOne(of: mutation) }
+    }
+  }
+
   /// The devices that a card asks about, with what became of that card.
   public func observeAskedDevices() -> AsyncStream<[DeviceId: CardState]> {
     stream { db in

@@ -516,10 +516,12 @@ public final class Workspace {
     try await links.consent(url, callbackScheme: callbackScheme)
   }
 
-  /// The card was in front of the owner for a second.
-  public func seen(_ card: CardRecord) async {
-    _ = try? await engine.now(
+  /// The card was in front of the owner for a second. Returns whether the Mac knows it now.
+  @discardableResult
+  public func seen(_ card: CardRecord) async -> Bool {
+    let told = try? await engine.now(
       Mutation(kind: .seen, route: "POST /cards/\(card.id)/seen", cardId: card.id))
+    return told != nil
   }
 
   /// Older events of a thread. Returns whether there are more.

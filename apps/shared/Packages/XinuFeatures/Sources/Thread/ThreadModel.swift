@@ -327,11 +327,13 @@ public final class ThreadModel {
     return blocks
   }
 
-  func send(to thread: ThreadId? = nil) async {
+  /// Whether it is kept to be sent.
+  @discardableResult
+  func send(to thread: ThreadId? = nil) async -> Bool {
     let seen = text
     await hydrate()
     // Words from before came into the field just now. The owner has not seen them with these.
-    guard text == seen, let blocks = blocks() else { return }
+    guard text == seen, let blocks = blocks() else { return false }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
     let task = about
     about = nil
@@ -340,10 +342,12 @@ public final class ThreadModel {
       try await save { [id] in
         try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
       }.value
+      return true
     } catch {
       showFirst(kept)
       about = task
       problem = Words.problem(error)
+      return false
     }
   }
 
@@ -392,12 +396,22 @@ public final class ThreadModel {
     return now.timeIntervalSince1970 * 1000 - Double(run.startedAt) > Self.longRun * 1000
   }
 
-  /// A second thread with the same bot. What is typed goes there.
+  @ObservationIgnored private var isAsking = false
+
+  /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
+  /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
   func askInNewThread() async -> ThreadId? {
-    guard let thread = content.thread else { return nil }
+    guard !isAsking, let thread = content.thread else { return nil }
+    isAsking = true
+    defer { isAsking = false }
+    var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
+    let meant = canSend ? typed : nil
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if canSend { await send(to: new.id) }
+      if let meant, canSend, typed == meant {
+        // Where it could not be sent it is in the field again, and so is the reason.
+        guard await send(to: new.id) else { return nil }
+      }
       return new.id
     } catch {
       problem = Words.problem(error)
@@ -433,7 +447,8 @@ public final class ThreadModel {
 
   func saw(_ card: CardRecord) async {
     guard card.state == .open, workspace.link.isLive, seen.insert(card.id).inserted else { return }
-    await workspace.seen(card)
+    // One that did not arrive is told again when the card is looked at again.
+    if await !workspace.seen(card) { seen.remove(card.id) }
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {
