@@ -35,7 +35,7 @@ import XinuVerify
   @Test func oneFaceSignsEverySheetOfTheCard() async throws {
     let (demo, model) = try await sheet(two())
     #expect(!model.canSign)
-    guard case .mandate(let sheets) = model.content else { return #expect(Bool(false)) }
+    guard case .mandate(let sheets, _) = model.content else { return #expect(Bool(false)) }
     let term = sheets[0].fresh[0]
     #expect(!model.covers(term, .tainted))
     model.set(term, .disclosure, true)
@@ -69,7 +69,7 @@ import XinuVerify
     let other = samples.mandate([samples.sheet([samples.mailTerm], number: 4)])
     await demo.daemon.update(id) { $0.body = other }
     try await eventually("the new one is shown") {
-      if case .mandate(let sheets) = model.content { sheets.count == 1 } else { false }
+      if case .mandate(let sheets, _) = model.content { sheets.count == 1 } else { false }
     }
     #expect(!model.canSign)
     let forged = samples.mandates[5]
@@ -183,12 +183,12 @@ import XinuVerify
       SigningItem(request: .mandate([try verify(offer)]), card: nil), workspace: workspace
     ) {}
     await model.load()
-    guard case .mandate(let first) = model.content else { return #expect(Bool(false)) }
+    guard case .mandate(let first, _) = model.content else { return #expect(Bool(false)) }
     model.set(first[0].fresh[0], .tainted, true)
     model.end(of: model.reading, isVisible: true)
     await model.setMost(50, on: first[0].fresh[0])
     #expect(model.problem == nil && !model.canSign, "the new one was not read yet")
-    guard case .mandate(let sheets) = model.content else { return #expect(Bool(false)) }
+    guard case .mandate(let sheets, _) = model.content else { return #expect(Bool(false)) }
     #expect(sheets[0].fresh.map(\.grant.perDay) == [50])
     #expect(model.covers(sheets[0].fresh[0], .tainted), "what the owner turned on stays on")
     model.end(of: model.reading, isVisible: true)

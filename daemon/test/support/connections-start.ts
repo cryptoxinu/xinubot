@@ -137,6 +137,8 @@ export interface SignInOptions {
   untick?: string[];
   parts?: string[];
   by?: Signer;
+  /** Asked whether an account that looks private or like one of a firm belongs in this space, the owner says yes. */
+  keep?: true;
 }
 
 export async function connectionsStart(
@@ -153,6 +155,8 @@ export async function connectionsStart(
     without?: readonly string[];
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
+    /** `ships`: the module that reads mail is one of those beside it. */
+    mail?: 'made_up' | 'ships';
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -198,7 +202,10 @@ export async function connectionsStart(
         h.provide('guardedDialer', dialer);
         const ask: AskService = (q) => h.port('connections').ask(q);
         if (o.fakes !== false)
-          registerFakes(ask, { told, waits, ...(o.without === undefined ? {} : { without: o.without }) });
+          registerFakes(ask, {
+            ...{ told, waits, mail: o.mail ?? 'made_up' },
+            ...(o.without === undefined ? {} : { without: o.without }),
+          });
         if (beside === undefined) h.provide('toolRegistry', new Tools());
         if (o.isTest !== false) registerConnectGuard('test', (...a) => o.guard?.(...a) ?? guard.reason);
         o.more?.(h, ask);
@@ -289,7 +296,11 @@ export async function connectionsStart(
         const client = { client_id: guide, ...(service === 'google' ? { client_secret: secret } : {}) };
         await x.setUp(made.id, client);
       }
-      const answer = await x.signIn(made.id, at, as, w);
+      const said = await x.signIn(made.id, at, as, w);
+      const answer =
+        w.keep === true && said.status === 'pending_identity' && said.why === 'space'
+          ? await x.finish(made.id, { choiceId: said.choiceId, choice: 'keep' }, w.by)
+          : said;
       if (answer.status !== 'connected') throw new Error(`the sign-in asks for ${answer.why}`);
       return x.view(made.id);
     },

@@ -32,8 +32,34 @@ struct SigningSheet: View {
   }
 
   var body: some View {
+    page
+      .tint(Tint.ink)
+      .interactiveDismissDisabled(model.isSigning)
+      .task { await model.run() }
+      .task(id: workspace.link.isLive) { await model.linkChanged() }
+      #if DEBUG
+        .onChange(of: model.approval != nil, initial: true) { _, isThere in
+          guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
+          if model.choice == .once { turn(to: .always) }
+        }
+      #endif
+  }
+
+  @ViewBuilder private var page: some View {
+    if model.isStopped {
+      LookAlikeSheet(model.strange) {
+        Task { await model.putAway() }
+      } insist: {
+        model.insist()
+      }
+    } else {
+      asking
+    }
+  }
+
+  private var asking: some View {
     let reading = model.reading
-    FittedSheet(
+    return FittedSheet(
       id: "signing.sheet", end: model.end, onEnd: { model.end(of: reading, isVisible: $0) }
     ) {
       HStack {
@@ -48,16 +74,6 @@ struct SigningSheet: View {
     }
     .id(model.choice)
     .transition(reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing))
-    .tint(Tint.ink)
-    .interactiveDismissDisabled(model.isSigning)
-    .task { await model.run() }
-    .task(id: workspace.link.isLive) { await model.linkChanged() }
-    #if DEBUG
-      .onChange(of: model.approval != nil, initial: true) { _, isThere in
-        guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
-        if model.choice == .once { turn(to: .always) }
-      }
-    #endif
   }
 
   /// Each page has to be read to its own end.
@@ -94,14 +110,21 @@ struct SigningPage: View {
           model: model, approval: approval, differences: differences, stage: stage, bot: bot,
           now: workspace.now)
       }
-    case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
+    case .renewal(let grants, let leftOut):
+      RenewalPage(grants: grants, leftOut: leftOut, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
     case .owner(let body, let change, let words, let connector):
-      OwnerPage(
-        request: body, change: change, words: words, connector: connector,
-        warning: OwnerWords.warning(body, now: workspace.now()))
-    case .mandate(let sheets):
-      MandatePage(model: model, sheets: sheets, bots: bots, now: workspace.now())
+      StrangeWarnings(strange: model.strange)
+      if let bot = model.newBot, let change {
+        NewBotToSign(bot: bot, change: change)
+      } else {
+        OwnerPage(
+          request: body, change: change, words: words, connector: connector,
+          warning: OwnerWords.warning(body, now: workspace.now()))
+      }
+    case .mandate(let sheets, let leftOut):
+      MandatePage(
+        model: model, sheets: sheets, leftOut: leftOut, bots: bots, now: workspace.now())
     }
   }
 }
@@ -123,11 +146,7 @@ private struct ActPage: View {
       SheetWarning(Self.words(difference))
     }
     if !approval.earlier.isEmpty { earlier }
-    ForEach(ActionWords.hosts(content.target).filter { !Domain.warnings($0).isEmpty }, id: \.self) {
-      ForEach(Array(Domain.warnings($0).enumerated()), id: \.offset) { _, warning in
-        SheetWarning(LinkSheet.words(warning))
-      }
-    }
+    StrangeWarnings(strange: model.strange)
     Facts {
       if let text = ShortText.of(approval.payloadText) {
         SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
@@ -322,8 +341,18 @@ struct CoverSwitch: View {
   }
 }
 
+/// What the owner was stopped for stays on the sheet that they went on to.
+private struct StrangeWarnings: View {
+  let strange: [StrangeAddress]
+
+  var body: some View {
+    ForEach(strange) { SheetWarning("\($0.legible): \($0.why)") }
+  }
+}
+
 private struct RenewalPage: View {
   let grants: [GrantRenewal]
+  let leftOut: Int
   let bots: [BotFace]
   let now: Date
 
@@ -333,6 +362,13 @@ private struct RenewalPage: View {
         ? "Renew a permission?" : "Renew \(grants.count) permissions?")
     Text("One signature renews all of them. Anything not listed here ends on its date.")
       .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    if leftOut > 0 {
+      SheetWarning(
+        leftOut == 1
+          ? "1 permission is left out, because its address has letters that can pass for others."
+          : "\(leftOut) permissions are left out, because their addresses have letters that can pass for others."
+      )
+    }
     ForEach(Array(grants.enumerated()), id: \.offset) { index, grant in
       let bot = bots.first { $0.slug == grant.body.bot }
       if index > 0 { Hairline().padding(.vertical, Space.m) }
@@ -541,9 +577,10 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
-    case .mandate(let sheets): return MandateWords.act(sheets.map(\.offer))
+    case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))
     case .limits: return "Allow these amounts"
-    case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
+    case .owner(let body, let change, _, _):
+      return model.newBot == nil ? OwnerWords.act(body, change) : NewBotWords.button
     case .loading, .refused: return "One moment"
     }
   }

@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// What `GET /usage` answers: money in millionths, days in the zone of the owner.
 public struct Usage: Decodable, Sendable, Equatable {
@@ -172,6 +173,17 @@ extension Workspace {
     -> A
   {
     let data = try await engine.read(path)
+    guard let answer = try? JSONDecoder().decode(A.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    return answer
+  }
+
+  /// Something that the owner does now, whose answer the screen goes on with.
+  public func now<A: Decodable & Sendable>(_ mutation: Mutation, reading type: A.Type) async throws
+    -> A
+  {
+    let data = try await engine.now(mutation)
     guard let answer = try? JSONDecoder().decode(A.self, from: data) else {
       throw DaemonError.unreadable
     }

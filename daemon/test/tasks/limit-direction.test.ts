@@ -97,6 +97,15 @@ const TABLE: readonly [string, string | null][] = [
   // One check holds one limit.
   ['Hotels from 4 stars up to 5.', null],
   ['Only above 4 stars and under 200 dollars.', null],
+  ['Between 3 and 4 stars.', null],
+  ['From 100 to 200 dollars.', null],
+  // Hours of the day, an exact number and a number in words forbid no booking as a whole.
+  ['Never book before 8 am.', null],
+  ['Never book after 22:00.', null],
+  ['Never book above thirty dollars.', null],
+  ['Exactly 4 stars.', null],
+  ['No longer than 10 hours.', null],
+  ['Within 200 dollars.', 'price max 200 USD'],
 ];
 const shown = (c: RuleCheck | undefined): string | null =>
   c === undefined ? null : c.kind === 'limit' ? `${c.field} ${c.op} ${c.value}` : JSON.stringify(c);

@@ -62,9 +62,9 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, answers, {
+    // The made-up services bring both suites, and a mail of their own.
+    without: ['cloud-files', 'mail'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], web, ...o },
-    // The made-up services bring both suites themselves.
-    without: ['cloud-files'],
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
@@ -101,6 +101,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'views',
     'backup',
     'push',
+    'scheduler',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

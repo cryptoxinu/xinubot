@@ -254,6 +254,22 @@ private final class HeldClock: Clock {
     #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
   }
 
+  /// A page whose name can pass for another one is not opened before the owner looked at it.
+  @Test func aPageWithStrangeLettersIsLookedAtFirst() async throws {
+    let scene = try await ConnectionsScene()
+    scene.demo.connections.turn { $0.signInPage = "https://signin.ex\u{0430}mple.com/authorize" }
+    let flow = scene.flow(.service("google"))
+    await flow.connect(to: "personal")
+    guard case .strange(let site) = flow.page else {
+      Issue.record("the page was opened")
+      return
+    }
+    #expect(site.mark == .mixed && scene.model.connected.isEmpty)
+    #expect(await scene.asked("/oauth/finish").isEmpty)
+    await flow.insist(on: site)
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
+  }
+
   @Test func whoeverLeavesAnOpenSignInEndsIt() async throws {
     let scene = try await ConnectionsScene()
     scene.outcome(.closed)

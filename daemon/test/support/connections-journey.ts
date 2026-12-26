@@ -76,9 +76,9 @@ export async function journey(
   const port = (): Connections => made.port ?? assert.fail('the daemon is not wired yet');
   const d = await wholeDaemon(t, turns, {
     web,
+    // The made-up services bring both suites, and a mail of their own.
+    without: ['cloud-files', 'mail'],
     tools: o.tools?.(port) ?? [],
-    // The made-up services bring both suites themselves.
-    without: ['cloud-files'],
     ...(o.spaces === undefined ? {} : { spaces: o.spaces }),
     rules() {
       registerFakes((q) => port().ask(q), { told: [], waits: { stop: none, catchUp: none, proof: none } });

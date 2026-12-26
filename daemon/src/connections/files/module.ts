@@ -1,11 +1,8 @@
 import { join } from 'node:path';
 import type { DaemonModule } from '../../host.ts';
 import { Http } from '../../web/http.ts';
-import { googleGuide } from '../guides/google.ts';
-import { microsoftGuide } from '../guides/microsoft.ts';
-import { registerConnection, registerGuide, registerSuite } from '../registry.ts';
-import { googleSuite } from '../suites/google.ts';
-import { microsoftSuite } from '../suites/microsoft.ts';
+import { registerConnection } from '../registry.ts';
+import { bringSuites } from '../suites/bring.ts';
 import { Drives } from './drives.ts';
 import { googleDrive } from './google.ts';
 import { microsoftDrive } from './microsoft.ts';
@@ -18,8 +15,8 @@ declare module '../../host.ts' {
 }
 
 /**
- * The part "Files" of Google and of Microsoft. It is the first part of both, so it brings the suites and their guides;
- * mail and calendar (L20a, L21) register descriptors of their own and nothing else. It has no tool: that is `find_file`.
+ * The part "Files" of Google and of Microsoft. It brings the suites as mail does (`suites/bring.ts`). It has no tool: that
+ * is `find_file`.
  */
 export function cloudFilesModule(o: {
   /** The data folder. */
@@ -48,10 +45,7 @@ export function cloudFilesModule(o: {
       );
       made = drives;
       h.provide('cloudFiles', drives);
-      registerSuite(googleSuite(() => h.port('connections').ask));
-      registerSuite(microsoftSuite());
-      registerGuide(googleGuide);
-      registerGuide(microsoftGuide);
+      bringSuites(() => h.port('connections').ask);
       for (const drive of all) registerConnection(drives.descriptor(drive));
     },
     work() {

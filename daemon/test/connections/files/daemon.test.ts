@@ -53,7 +53,9 @@ async function connect(
   service: 'google' | 'microsoft',
   auth: ReturnType<typeof startAuth>,
 ): Promise<{ root: string; files: string }> {
-  const { accounts } = await d.phone.change('POST', '/accounts', { service, space: 'personal' });
+  const { accounts } = await d.phone.change('POST', '/accounts', {
+    ...{ service, space: 'personal', parts: [`${service}_files`] },
+  });
   const { id: root = '' } = (accounts as unknown as ConnectionView[])[0] ?? {};
   const view = async (): Promise<ConnectionView> => {
     const said = (await d.phone.call('GET', '/accounts')) as unknown as { accounts: ConnectionView[] };
@@ -123,7 +125,8 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     services: { id: string; parts?: { id: string }[] }[];
   };
   const parts = services.flatMap((s) => (s.parts ?? []).map((p) => p.id));
-  assert.deepEqual(parts.sort(), ['google_files', 'microsoft_files']);
+  // Mail is another module with a part of the same suites, and each of the two brings them.
+  assert.deepEqual(parts.sort(), ['google_files', 'google_mail', 'microsoft_files', 'microsoft_mail']);
   const g = await connect(d, 'google', google);
   const m = await connect(d, 'microsoft', microsoft);
   since();

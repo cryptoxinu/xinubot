@@ -16,6 +16,7 @@ import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { mailModule } from './connectors/mail/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
@@ -120,7 +121,7 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
-          // The files of an account at Google and at Microsoft (L36c). It brings both suites, to which other parts are added.
+          // The files of an account at Google and at Microsoft (L36c). Mail is another part of the same suites.
           {
             module: cloudFilesModule({
               ...{ folder: o.dir.root },
@@ -134,6 +135,8 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
+          // The owner's mail at Google and Microsoft 365 (L20a). It reads and has no way to send.
+          { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
