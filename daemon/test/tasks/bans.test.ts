@@ -83,6 +83,11 @@ const TABLE: readonly [string, string][] = [
   ['Never use Kestrel for hotels.', 'ask_site kestrel.example'],
   ['Never use Kestrel when you book.', 'ask_site kestrel.example'],
   ['Never look at Kestrel at weekends.', 'ask_site kestrel.example'],
+  // A site that is no place of the task, by its address.
+  ['Never open rondo.example.', 'never_site rondo.example'],
+  ['Never use rondo.example for hotels.', 'ask_site rondo.example'],
+  ['Never use Kestrel or rondo.example.', 'never_site kestrel.example'],
+  ['Compare it with rondo.example.', 'words'],
   // No ban on an act.
   ['Never forget to book the hotel.', 'words'],
   ['You don’t have to book anything.', 'words'],

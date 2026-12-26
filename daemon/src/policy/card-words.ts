@@ -10,7 +10,8 @@ import { floorSentence } from './floor.data.ts';
 import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import { OUTSIDE } from '../tools/labels.ts';
-import { serverToolsRule } from './registries.ts';
+import { WORK } from './asks.ts';
+import { serverToolsRule, workRules } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
 
@@ -57,6 +58,7 @@ export interface Said {
   disclosure?: string;
 }
 
+const whole = (words: string): string => `"${visible(words).replaceAll('"', "'")}"`;
 /** Somebody else's words in a sentence of ours: marked as such, on one line, and never long enough to push it away. */
 export function quoted(words: string): string {
   const one = visible(words).replaceAll('"', "'");
@@ -166,6 +168,16 @@ export function wordsFor(
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
+  // The owner's own words say which rule it is. One rule can ask for the act and for the place.
+  const ofWork = o.asked
+    .filter((id) => id.startsWith(WORK))
+    .map((id) => {
+      const said = workRules()?.wordsOf(r, id) ?? null;
+      // Never cut: what a rule makes an exception of can stand at its end.
+      return said === null
+        ? 'You gave a rule for this work that asks first.'
+        : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+    });
   return {
     summary: [
       // A tool of a server has the one operation `call`, which says nothing.
@@ -180,7 +192,8 @@ export function wordsFor(
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [
-      ...o.asked.map((id) => `${sentence(id)} (${id})`),
+      ...new Set(ofWork),
+      ...o.asked.filter((id) => !id.startsWith(WORK)).map((id) => `${sentence(id)} (${id})`),
       ...(o.text === null ? ['It cannot be shown whole, so it can only be refused.'] : []),
     ].join(' '),
     ...taintIn(r, a.labels, o.sources),

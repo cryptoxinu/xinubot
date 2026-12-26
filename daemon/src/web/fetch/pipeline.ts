@@ -68,6 +68,8 @@ export interface FetchOrder {
   maxAgeMs?: number;
   /** The one listed reader, when it may be asked for this space. */
   reader?: (url: string, signal: AbortSignal) => Promise<{ title: string; text: string } | null>;
+  /** Asked of each other address that a site sends on to, also of a page that is kept. It throws where nobody may go. */
+  mayGo?: (next: URL) => void;
 }
 
 export interface Follow {
@@ -114,21 +116,32 @@ export class PageFetcher {
       const url = openable(o.url);
       const { cache, clock } = this.#p;
       const key: CacheKey = { kind: 'fetch', space: o.space, url: url.href };
+      // Another run may have opened it, for which other rules hold.
+      const mayEnd = ({ finalUrl }: Page): void => {
+        if (finalUrl !== url.href) o.mayGo?.(new URL(finalUrl));
+      };
       const kept = await cache.get<Kept>(key, o.maxAgeMs);
       if (kept !== null) {
         if ('gone' in kept.value) throw gone(kept.value.gone);
+        mayEnd(kept.value.page);
         return { status: 'ok', page: kept.value.page, cached: true, retrievedAt: kept.fetchedAt };
       }
       const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
+      const before = async (next: URL): Promise<void> => {
+        o.mayGo?.(next);
+        await mayAsk(next);
+      };
       await mayAsk(url);
-      // Those who ask for the same address with and without a reader do not get the same answer.
-      const flight = { ...key, reader: o.reader !== undefined };
-      return await cache.shared(flight, o.signal, async (signal): Promise<Fetched> => {
+      // Those who ask for the same address with and without a reader do not get the same answer, nor do those whom a rule
+      // of the owner keeps from where it may lead.
+      const held = o.mayGo === undefined ? {} : { heldFor: o.runId ?? 'owner' };
+      const flight = { ...key, reader: o.reader !== undefined, ...held };
+      const read = await cache.shared(flight, o.signal, async (signal): Promise<Fetched> => {
         const keys = ['all:', `run:${o.runId ?? 'owner'}`, `host:${url.hostname}`];
         const got = await this.#gate.in(keys, signal, async () => {
           // While it waited for its turn, another page may have been told that the site wants rest.
           await mayAsk(url);
-          return this.#get(url, { ...o, signal, before: mayAsk });
+          return this.#get(url, { ...o, signal, before });
         });
         if (!('page' in got))
           return {
@@ -139,6 +152,8 @@ export class PageFetcher {
         if (got.ttl > 0) this.onRead?.(o, got.page);
         return { status: 'ok', page: got.page, cached: false, retrievedAt: clock.now() };
       });
+      if (read.status === 'ok') mayEnd(read.page);
+      return read;
     } catch (e) {
       if (o.signal.aborted) throw e;
       if (e instanceof AtRest) return resting(e.rest);

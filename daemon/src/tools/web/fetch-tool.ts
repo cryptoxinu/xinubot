@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { workRefusal } from '../../policy/asks.ts';
+import { workRules } from '../../policy/registries.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
 import type { Decision, LabelStore, Policy, ProposedAction } from '../../policy/types.ts';
 import type { Store } from '../../store/index.ts';
@@ -58,6 +60,32 @@ export function fetchTool(p: FetchParts): Tool {
       payload: new TextEncoder().encode(`Open ${url}`),
       address: await p.addresses.facts(ctx.threadId, url),
       ...(readerOf(ctx) === undefined ? {} : { sink: { kind: 'listed_reader', names: READER } }),
+    };
+  };
+
+  /** A site may send on to a place that a rule of the owner speaks of (R-606). Undefined where none of them holds. */
+  const mayGoFor = (ctx: ToolContext): FetchOrder['mayGo'] => {
+    const rules = workRules();
+    const { runId, stepId, clock } = ctx;
+    if (rules === null || !p.store().readTx((r) => rules.holds(r, runId, clock.now()))) return undefined;
+    return (next) => {
+      const action: ProposedAction = {
+        ...{ runId, stepId, tool: FETCH_TOOL, operation: 'fetch', effect: 'read', risks: [], account: null },
+        ...{ subject: { kind: 'site', origin: next.origin }, target: { url: next.href }, machine: 'host' },
+        payload: new TextEncoder().encode(`Open ${next.href}`),
+      };
+      p.store().readTx((r) => {
+        const says = rules.of(r, action, clock.now());
+        if (says === null) return;
+        const rule = says.ruleIds.map((id) => rules.wordsOf(r, id)?.rule).find((x) => x !== undefined);
+        const where = `the site sends on to ${next.origin}`;
+        if (says.answer === 'block')
+          throw new XinuError('policy_blocked', `${where}, and ${workRefusal(rule)}`);
+        throw new XinuError(
+          'needs_approval',
+          `${where}, for which the owner has to be asked: open ${next.href} in a call of its own`,
+        );
+      });
     };
   };
 
@@ -128,6 +156,7 @@ export function fetchTool(p: FetchParts): Tool {
       for (const url of urls) verdicts.push(urls.length === 1 ? null : await judge(url, ctx));
       const localOnly = isLocal(ctx);
       const reader = readerOf(ctx);
+      const mayGo = mayGoFor(ctx);
       const items = await Promise.all(
         urls.map(async (url, i): Promise<Item> => {
           const verdict = verdicts[i];
@@ -136,6 +165,7 @@ export function fetchTool(p: FetchParts): Tool {
             ...{ space: ctx.space, url, runId: ctx.runId, signal: ctx.signal },
             ...(maxAgeSeconds === undefined ? {} : { maxAgeMs: maxAgeSeconds * 1000 }),
             ...(reader === undefined ? {} : { reader }),
+            ...(mayGo === undefined ? {} : { mayGo }),
           });
         }),
       );

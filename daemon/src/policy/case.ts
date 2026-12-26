@@ -6,7 +6,7 @@ import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { audienceNow } from './audience.ts';
-import { type Where, subjectRule } from './registries.ts';
+import { type Where, type WorkSays, subjectRule, workRules } from './registries.ts';
 import { modeOf } from './settings.ts';
 import type { AccountKind, ProposedAction } from './types.ts';
 
@@ -47,6 +47,8 @@ export interface Case {
   sends: boolean;
   recipients: Person[];
   keys: SendKeys | null;
+  /** What the owner's rules for the work of this run say to it. */
+  work: WorkSays | null;
 }
 
 const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -183,18 +185,19 @@ export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, ke
   const audience = audienceNow(where, p.target);
   if (subjectRule(where) !== undefined && !sameJson(p.subject, first))
     throw new XinuError('invalid_argument', 'the action names another subject than its target has');
-  return {
-    ...{ t, now, run, account, where, subjects, send, sends, recipients, keys },
-    a: {
-      ...{ ...p, subject: first, labels },
-      // As it is now, and not as it was when the action was stored.
-      ...(audience === undefined ? {} : { audience }),
-      run: {
-        ...{ bot: run.bot, space: run.space, source: run.source },
-        ...{ attended: run.attended, mode: run.mode },
-      },
+  const a: Case['a'] = {
+    ...{ ...p, subject: first, labels },
+    // As it is now, and not as it was when the action was stored.
+    ...(audience === undefined ? {} : { audience }),
+    run: {
+      ...{ bot: run.bot, space: run.space, source: run.source },
+      ...{ attended: run.attended, mode: run.mode },
     },
+  };
+  return {
+    ...{ t, now, a, run, account, where, subjects, send, sends, recipients, keys },
     external: sends || (p.effect !== 'read' && p.effect !== 'internal_write'),
     isLeftBehind: isOfGone(t, given),
+    work: workRules()?.of(t, a, now) ?? null,
   };
 }

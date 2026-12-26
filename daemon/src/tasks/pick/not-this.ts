@@ -35,12 +35,17 @@ export function lastTaskRun(
   if (x === undefined) return null;
   const runId = String(x['run_id']);
   const run = taskRunsOf(r, runId).at(-1);
+  const words = wordsThatBegan(r, runId);
+  return run === undefined || words === null ? null : { runId, task: run.task, words };
+}
+/** What the owner said first in a run, as `notFor` keeps it; null for a run in which they said nothing. */
+export function wordsThatBegan(r: Reader, runId: string): string | null {
   const first = r
     .prepare("SELECT id, blocks FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n LIMIT 1")
     .get([runId]);
-  if (run === undefined || first === undefined) return null;
+  if (first === undefined) return null;
   const { words } = saidIn(String(first['id']), JSON.parse(String(first['blocks'])) as MessageBlock[]);
-  return { runId, task: run.task, words: words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text) };
+  return words.replace(/\s+/g, ' ').trim().slice(0, LIMITS.text);
 }
 
 /** Keeps the words with the task as a case that it is not for; the oldest of twenty goes. */

@@ -36,3 +36,14 @@ export function isSameTask(
   if (x === undefined || y === undefined || shared(x, y) < 0.5) return false;
   return shared([x, ...a.places].join(' '), [y, ...b.places].join(' ')) > 0.6;
 }
+
+const HOST =
+  /(?<![\p{L}\p{N}@.-])(?:https?:\/\/)?((?:[\p{L}\p{N}-]+\.)+[a-z]{2,24})(?![\p{L}\p{N}-]|\.[\p{L}\p{N}])/giu;
+/** The names of sites that stand in the words themselves, and where. A name of a file is none. */
+export const hostsIn = (words: string): { host: string; start: number }[] =>
+  [...words.matchAll(HOST)].flatMap((m) => {
+    const host = (m[1] ?? '').toLowerCase();
+    const isFile = /\.(?:pdf|docx?|xlsx?|csv|txt|png|jpe?g|md|json|zip|pptx?)$/.test(host);
+    if (isFile || /^\d/.test(host.split('.').at(-1) ?? '')) return [];
+    return [{ host, start: m.index + m[0].length - (m[1] ?? '').length }];
+  });

@@ -10,7 +10,7 @@ import {
   saysOnly,
   siteBansIn,
 } from './bans.ts';
-import { COMMA, meant } from './words.ts';
+import { COMMA, hostsIn, meant } from './words.ts';
 
 const NEVER =
   /(?<!\p{L})(?:never|do not|don't|don’t|no|nothing|without|nie|niemals|nicht|nichts|nunca)(?!\p{L})/iu;
@@ -553,7 +553,11 @@ export function bansIn(words: string, sources: readonly TaskSource[]): RuleCheck
   // "Never above 900 euros on Kestrel" does not forbid Kestrel, nor "never book flights over 10 hours" every booking.
   const isRefused = boundsIn(words).some((b) => b.isRefused && b.isClock !== true);
   const asks = inOrder([...asked, ...(isRefused ? [] : narrow)]).filter((act) => !never.includes(act));
-  const places = sources.filter((s) => s.origin !== undefined);
+  // A site that is banned by its address need be no place of the task.
+  const places: Pick<TaskSource, 'label' | 'origin'>[] = sources.filter((s) => s.origin !== undefined);
+  for (const { host } of hostsIn(words))
+    if (!places.some((s) => new URL(s.origin ?? '').host === host))
+      places.push({ label: host, origin: `https://${host}` });
   const sites = isRefused
     ? []
     : siteBansIn(words, places).flatMap(({ site, isWhole }): RuleCheck[] => {

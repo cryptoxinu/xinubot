@@ -12,7 +12,18 @@ export interface HeldRule {
 }
 export interface HeldTask {
   json: TaskJson;
-  progress: Progress;
+  /** Without it nobody knows how far the steps are, and their order holds up nothing. */
+  progress?: Progress;
+  /**
+   * The run goes on after the one that did this task: "book the second one". What the owner says there may be about
+   * something else, so a rule forbids nothing more. It asks, before an act and once for each place that it names.
+   */
+  isLater?: true;
+}
+/** `origins`: the places that want a yes once in a run. `each`: this very call wants one, whatever was said before. */
+export interface AskingRule extends HeldRule {
+  origins: string[];
+  each: boolean;
 }
 export type Verdict =
   | { is: 'ok' }
@@ -20,9 +31,9 @@ export type Verdict =
   /** The owner wants the steps in their order, and this one is not over. */
   | { is: 'too_early'; task: string; step: { n: number; text: string }; rule?: TaskRule }
   /** Each of these rules wants a yes of the owner for this very call. */
-  | { is: 'asks'; rules: HeldRule[] };
+  | { is: 'asks'; rules: AskingRule[] };
 
-type Says = 'forbids' | 'asks' | 'nothing';
+type Says = 'forbids' | 'asks' | 'asks_once' | 'nothing';
 function said(
   c: RuleCheck,
   p: Proposed,
@@ -41,7 +52,7 @@ function said(
     case 'never_site':
       return isHere(c.origin) ? 'forbids' : 'nothing';
     case 'ask_site':
-      return isHere(c.origin) && !isAsked(c.origin) ? 'asks' : 'nothing';
+      return isHere(c.origin) && !isAsked(c.origin) ? 'asks_once' : 'nothing';
     case 'only_sites':
       // A service that is connected is no site to look at, and a search opens none.
       return places.some((x) => x.by === 'page' && !c.origins.some((o) => isAt(x, o)))
@@ -60,6 +71,16 @@ function said(
   }
 }
 
+/** What a check still says once the run of its task is over. */
+const softened = (c: RuleCheck): RuleCheck | null =>
+  c.kind === 'never_act'
+    ? { kind: 'ask_before', act: c.act }
+    : c.kind === 'never_site'
+      ? { kind: 'ask_site', origin: c.origin }
+      : c.kind === 'only_sites'
+        ? null
+        : c;
+
 /**
  * What the rules of the tasks at work say to one call, whatever the policy says of it. `isAsked`: the owner has said yes
  * in this run to going to this place, where the rule wants to be asked.
@@ -70,20 +91,25 @@ export function verdictOf(
   isAsked: (rule: HeldRule, origin: string) => boolean,
 ): Verdict {
   const doing = doingOf(p);
-  const asks: HeldRule[] = [];
-  for (const { json } of tasks) {
+  const asks: AskingRule[] = [];
+  for (const { json, isLater } of tasks) {
     const places = placesOf(p, json.sources);
     for (const rule of json.rules) {
       const held = { task: json.id, rule };
-      const all = checksOf(rule, json.sources).map((c) =>
-        said(c, p, doing, places, (origin) => isAsked(held, origin)),
+      const checks = checksOf(rule, json.sources).flatMap((c) =>
+        isLater === true ? (softened(c) ?? []) : c,
       );
-      if (all.includes('forbids')) return { is: 'refused', ...held };
-      if (all.includes('asks')) asks.push(held);
+      const all = checks.map((c) => ({ c, says: said(c, p, doing, places, (at) => isAsked(held, at)) }));
+      if (isLater !== true && all.some((x) => x.says === 'forbids')) return { is: 'refused', ...held };
+      const origins = all.flatMap(({ c, says }) =>
+        says === 'asks_once' && c.kind === 'ask_site' ? [c.origin] : [],
+      );
+      const each = all.some((x) => x.says === 'asks' || x.says === 'forbids');
+      if (each || origins.length > 0) asks.push({ ...held, origins, each });
     }
   }
   for (const { json, progress } of tasks) {
-    const step = stepInFront(json, progress, p);
+    const step = progress === undefined ? null : stepInFront(json, progress, p);
     if (step === null) continue;
     const rule = json.rules.find((r) => r.check?.kind === 'in_order');
     const { n, text } = step;

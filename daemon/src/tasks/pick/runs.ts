@@ -33,6 +33,11 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
 export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolean })[] =>
   r.prepare('SELECT * FROM task_runs WHERE run_id = ? ORDER BY rowid').all([runId]).map(read);
 
+export function taskRunAt(r: Reader, id: string): (TaskRun & { asked: boolean }) | null {
+  const row = r.prepare('SELECT * FROM task_runs WHERE id = ?').get([id]);
+  return row === undefined ? null : read(row);
+}
+
 /** The task that the owner asks for by its name or with `/name`, which code loads before the first request (rule 19). */
 export function askedByName(
   view: HomeView | null,

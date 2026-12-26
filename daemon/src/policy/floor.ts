@@ -62,6 +62,7 @@ export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
     for (const copy of copies) reasons.add(copy.rule);
   }
 
+  if (c.work?.answer === 'ask') for (const id of c.work.ruleIds) reasons.add(id);
   for (const fn of floorRules(c.where)) {
     try {
       // A copy, so that one rule cannot change what the next one reads.
