@@ -87,22 +87,31 @@ private struct Spy: NamespaceHandling {
   @Test func theDaemonIsToldOfTheNetworkAndTheHouseNeedsNoSwitch() async throws {
     let mark = NetworkMark(mark: String(repeating: "m", count: 43), link: .wifi, since: 5)
     let calls = Mutex<[HelperMethod]>([])
-    let now = Mutex<NetworkMark?>(nil)
+    let now = Mutex(NetworkSeen())
     let host = try TestHost(
       handlers: ["house": Spy { method, _ in calls.withLock { $0.append(method) } }],
       network: { now.withLock { $0 } })
     let wire = Wire(host.service)
     try await wire.greet()
     #expect(try await wire.call("system.network_mark", .object([:]))["result"]?.fields == [:])
-    now.withLock { $0 = mark }
+    now.withLock { $0 = NetworkSeen(unknown: true) }
+    let locked = try await wire.call("system.network_mark", .object([:]))
+    #expect(locked["result"]?.fields == ["unknown": .bool(true)])
+    now.withLock { $0 = NetworkSeen(mark: mark) }
     let answer = try await wire.call("system.network_mark", .object([:]))
     #expect(answer["result"]?.fields == ["mark": try jsonValue(mark)])
-    let word = JSONValue.object(["word": .string(String(repeating: "w", count: 43))])
+    let words: JSONObject = [
+      "word": .string(String(repeating: "w", count: 43)), "mark": .string(mark.mark),
+    ]
+    let word = JSONValue.object(words)
     _ = try await wire.call("house.start", word)
     #expect(calls.withLock { $0 } == [.houseStart])
     // A word of another form never reaches it.
-    let wrong = JSONValue.object(["word": .string("w")])
-    #expect(errorCode(try await wire.call("house.start", wrong)) == "invalid_argument")
+    // Nor does one of an older daemon, which says no mark.
+    for wrong in [words.merging(["word": .string("w")]) { $1 }, words.filter { $0.key == "word" }] {
+      let answer = try await wire.call("house.start", .object(wrong))
+      #expect(errorCode(answer) == "invalid_argument")
+    }
     #expect(calls.withLock { $0.count } == 1)
     await wire.close()
   }
@@ -119,7 +128,10 @@ private struct Spy: NamespaceHandling {
       errorCode(
         try await wire.call(
           "near.start",
-          .object(["slot": .number(slot), "port": .number(port), "word": .string(word)])))
+          .object([
+            "slot": .number(slot), "port": .number(port), "word": .string(word),
+            "mark": .string(String(repeating: "m", count: 43)),
+          ])))
     }
     #expect(try await start(4, 65_535) == nil)
     #expect(errorCode(try await wire.call("near.stop", .object(["slot": .number(1)]))) == nil)
@@ -128,6 +140,11 @@ private struct Spy: NamespaceHandling {
       #expect(try await start(slot, port) == "invalid_argument", "\(slot) \(port)")
     }
     #expect(try await start(1, 80, word: "w") == "invalid_argument")
+    // One of an older daemon names no network.
+    let old: JSONObject = [
+      "slot": .number(1), "port": .number(80), "word": .string(String(repeating: "w", count: 43)),
+    ]
+    #expect(errorCode(try await wire.call("near.start", .object(old))) == "invalid_argument")
     #expect(
       errorCode(try await wire.call("near.stop", .object(["slot": .number(5)])))
         == "invalid_argument")

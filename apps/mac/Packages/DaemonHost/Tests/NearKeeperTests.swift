@@ -9,6 +9,8 @@ import XinuProtocol
 
 private struct Bench {
   static let word = String(repeating: "w", count: 43)
+  static let mark = String(repeating: "m", count: 43)
+  static let other = String(repeating: "o", count: 43)
   let clock = TestClock()
   let launcher: StubLauncher
   let scratch: Scratch
@@ -19,9 +21,10 @@ private struct Bench {
   final class Now: Sendable {
     let isOurs = Mutex(true)
     let isBuilt = Mutex(true)
+    let network = Mutex(NetworkNow(mark: Bench.mark))
   }
 
-  init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) throws {
+  init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) async throws {
     launcher = StubLauncher(obeys: obeys)
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
@@ -33,13 +36,15 @@ private struct Bench {
         now.isBuilt.withLock { $0 }
           ? LaunchPlan(near: ["/bin/x", String(port)], profile: "(version 1)", data: data) : nil
       }, isOurs: { now.isOurs.withLock { $0 } }, run: run, table: launcher.table, clock: clock,
-      log: { _ in })
+      network: { now.network.withLock { $0 } }, log: { _ in })
     parts.launcher = launcher
     keeper = NearKeeper(parts)
+    // The doors lie in this process, so this process is the daemon.
+    await keeper.serves(getpid())
   }
 
-  func start(_ slot: Int, _ port: Int = 80) async throws {
-    let asked = NearStartParams(slot: slot, port: port, word: Self.word)
+  func start(_ slot: Int, _ port: Int = 80, in mark: String = Self.mark) async throws {
+    let asked = NearStartParams(slot: slot, port: port, word: Self.word, mark: mark)
     let done = try await keeper.handle(.nearStart, jsonValue(asked))
     #expect(done == .object(["ok": .bool(true)]))
   }
@@ -61,7 +66,7 @@ private func value(_ line: Data?) throws -> JSONValue {
 
 @Suite("near.keeper") struct NearKeeperTests {
   @Test func eachDeviceHasAProgramOfItsOwnInASlotOfItsOwn() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start(1, 80)
     try await b.start(4, 8080)
     let given = b.launcher.houses.withLock { $0 }
@@ -98,7 +103,7 @@ private func value(_ line: Data?) throws -> JSONValue {
 
   @Test func whatRunsInASlotEndsBeforeTheNextOneBegins() async throws {
     // It hears a KILL alone.
-    let b = try Bench(obeys: [SIGKILL])
+    let b = try await Bench(obeys: [SIGKILL])
     try await b.start(1)
     try await b.start(2)
     let next = Task { try await b.start(1, 81) }
@@ -109,7 +114,7 @@ private func value(_ line: Data?) throws -> JSONValue {
     #expect(b.made.map(\.signals) == [[SIGTERM, SIGKILL], [], []])
 
     // One that nothing ends keeps its record, and the next start there is refused. The other slots go on.
-    let c = try Bench(obeys: [])
+    let c = try await Bench(obeys: [])
     try await c.start(1)
     let refused = Task { await c.fault { try await c.start(1) } }
     await until { c.clock.waits(NearKeeper.orderly) }
@@ -123,11 +128,11 @@ private func value(_ line: Data?) throws -> JSONValue {
   }
 
   @Test func allOfThemEndAtTheSameTime() async throws {
-    let b = try Bench(obeys: [SIGKILL])
+    let b = try await Bench(obeys: [SIGKILL])
     for slot in NearKeeper.slots { try await b.start(slot) }
     let ending = Task { await b.keeper.stop() }
     await until { b.made.allSatisfy { $0.signals == [SIGTERM] } }
-    await until { b.clock.sleepers == NearKeeper.slots.count }
+    await until { b.clock.sleepers == 2 * NearKeeper.slots.count }
     b.clock.advance(NearKeeper.orderly)
     await ending.value
     #expect(b.made.count == 4 && b.made.allSatisfy { $0.signals == [SIGTERM, SIGKILL] })
@@ -135,7 +140,7 @@ private func value(_ line: Data?) throws -> JSONValue {
   }
 
   @Test func whatMayNotStartDoesNotStart() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start(1)
     b.now.isBuilt.withLock { $0 = false }
     #expect(await b.fault { try await b.start(1) } == .unsupported)
@@ -162,17 +167,18 @@ private func value(_ line: Data?) throws -> JSONValue {
     var parts = NearKeeper.Parts(
       plan: { _ in LaunchPlan(near: ["/bin/x"], profile: "(version 1)", data: scratch.url) },
       isOurs: { true }, run: RunFolder(data: scratch.url), table: launcher.table,
-      clock: TestClock(), log: { _ in })
+      clock: TestClock(), network: { NetworkNow(mark: Bench.mark) }, log: { _ in })
     parts.launcher = launcher
     let keeper = NearKeeper(parts)
+    await keeper.serves(getpid())
     await #expect(throws: HelperFailure.self) {
-      try await keeper.start(1, word: Bench.word, port: 80)
+      try await keeper.start(1, word: Bench.word, port: 80, in: Bench.mark)
     }
     #expect(launcher.count == 0)
   }
 
   @Test func eachHearsTheWaysOutAndNothingElse() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start(1)
     var first = b.made[0].far.lines.makeAsyncIterator()
     // Before anybody has looked it is not known, and that is said as such.
@@ -193,12 +199,71 @@ private func value(_ line: Data?) throws -> JSONValue {
     await b.keeper.stop()
   }
 
+  @Test func eachLivesInTheNetworkForWhichItWasAsked() async throws {
+    let b = try await Bench()
+    #expect(await b.fault { try await b.start(1, in: Bench.other) } == .conflict)
+    #expect(b.launcher.count == 0)
+    await b.keeper.leaves(by: ["192.0.2.1"])
+    try await b.start(1)
+    var lines = b.made[0].far.lines.makeAsyncIterator()
+    #expect(try value(await lines.next()) == waysOut(["192.0.2.1"]))
+    // Nobody can say for a moment which network it is: it reaches nobody and stays. That this is over, nobody tells.
+    b.now.network.withLock { $0 = NetworkNow(isUnsure: true) }
+    await b.keeper.leaves(by: ["192.0.2.1"])
+    #expect(try value(await lines.next()) == waysOut(nil))
+    b.now.network.withLock { $0 = NetworkNow(mark: Bench.mark) }
+    await until { b.clock.waits(NearKeeper.looks) }
+    b.clock.advance(NearKeeper.looks)
+    #expect(try value(await lines.next()) == waysOut(["192.0.2.1"]))
+    #expect(b.made[0].signals.isEmpty)
+    // Another one, with routers of its own, of which this program hears nothing.
+    b.now.network.withLock { $0 = NetworkNow(mark: Bench.other) }
+    await b.keeper.leaves(by: ["198.51.100.1"])
+    #expect(try value(await lines.next()) == waysOut(nil))
+    await until { b.roles.isEmpty }
+    #expect(b.made[0].signals == [SIGTERM])
+  }
+
+  @Test func whatChangedWhileTheOneBeforeEndedCounts() async throws {
+    let b = try await Bench(obeys: [SIGKILL])
+    try await b.start(1)
+    let next = Task { await b.fault { try await b.start(1) } }
+    await until { b.clock.waits(NearKeeper.orderly) }
+    try b.run.markStopped()
+    b.clock.advance(NearKeeper.orderly)
+    #expect(await next.value == .conflict && b.launcher.count == 1)
+  }
+
+  @Test func onlyTheDaemonOfThisAppHearsTheWord() async throws {
+    let b = try await Bench()
+    await b.keeper.serves(getppid())
+    #expect(await b.fault { try await b.start(1) } == .toolFailed)
+    #expect(b.launcher.count == 0)
+    var lines = b.doors[0].next().lines.makeAsyncIterator()
+    #expect(await lines.next() == nil, "nothing was said")
+  }
+
+  @Test func whatAnEarlierHostLeftEndsOnceAndNothingOfThisOne() async throws {
+    let b = try await Bench()
+    b.launcher.table.rows.withLock { $0[900] = .init(start: 1, group: 900, obeys: [SIGTERM]) }
+    try b.run.add(
+      ProcessRecord(pid: 900, startedAt: 1, role: "near", group: true, boot: "boot 1"))
+    async let first: Void = b.start(1)
+    async let second: Void = b.start(2)
+    _ = try await (first, second)
+    try await b.start(3)
+    #expect(b.launcher.table.signals.withLock { $0.map(\.pid) } == [900])
+    #expect(b.launcher.count == 3 && b.roles == ["near", "near", "near"])
+    await b.keeper.stop()
+  }
+
   @Test func oneThatFellIsNotStartedAgainByItself() async throws {
-    let b = try Bench()
+    let b = try await Bench()
     try await b.start(1)
     b.made[0].end(DaemonExit(code: 0))
     await until { b.roles.isEmpty }
-    #expect(b.launcher.count == 1 && b.clock.sleepers == 0)
+    await until { b.clock.sleepers == 0 }
+    #expect(b.launcher.count == 1)
     try await b.start(1)
     #expect(b.launcher.count == 2)
     await b.keeper.stop()

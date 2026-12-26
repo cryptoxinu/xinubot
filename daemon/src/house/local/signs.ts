@@ -10,9 +10,17 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { readAddress } from './address.ts';
 import { MOST } from './finder.ts';
+import { HouseError } from './fault.ts';
 import type { DatagramSocket, LocalDialer, Sign, SignSource, SignType } from '../ports.ts';
 
 const LOCAL = '.local';
+
+/**
+ * How macOS refuses a program the home: the group has no way for it, or the sandbox says no. Without a network there is no
+ * home either, and then the dialer has refused it before.
+ */
+const FORBIDDEN: ReadonlySet<unknown> = new Set(['EHOSTUNREACH', 'EPERM', 'EACCES']);
+const isForbidden = (e: unknown): boolean => FORBIDDEN.has((e as NodeJS.ErrnoException | null)?.code);
 
 interface Service {
   type: SignType;
@@ -34,56 +42,80 @@ export function dialedSigns(o: { dialer: LocalDialer; clock: Clock; log: Logger 
     open(types, tell) {
       const l = new Listener(o, types, tell);
       listener = l;
-      void l.open().catch((e: unknown) => o.log.error('house.listen_failed', e));
+      l.open();
       return () => void l.close();
     },
-    ask: () => listener?.ask(),
+    ask: () => listener?.ask() ?? Promise.resolve(),
     hear: (type, tell) => listener?.hear(type, tell) ?? (() => undefined),
   };
 }
 
 class Listener {
-  readonly #o: { dialer: LocalDialer; clock: Clock };
+  readonly #o: { dialer: LocalDialer; clock: Clock; log: Logger };
   readonly #types: Map<string, SignType>;
   readonly #tell: (s: Sign) => void;
   readonly #services = new Map<string, Service>();
   readonly #ears = new Set<{ type: string; tell: (s: Sign) => void }>();
-  #group: DatagramSocket | null = null;
+  /** One for each kind of address that this Mac has at home: some things speak in one of them alone. */
+  readonly #groups = new Set<DatagramSocket>();
+  /** Why nothing is heard, by the kind of address. */
+  readonly #failed: unknown[] = [];
+  #opened: Promise<unknown> = Promise.resolve();
   #isClosed = false;
 
-  constructor(o: { dialer: LocalDialer; clock: Clock }, types: readonly SignType[], tell: (s: Sign) => void) {
+  constructor(
+    o: { dialer: LocalDialer; clock: Clock; log: Logger },
+    types: readonly SignType[],
+    tell: (s: Sign) => void,
+  ) {
     this.#o = o;
     this.#types = new Map(types.map((t) => [t.bonjour + LOCAL, t]));
     this.#tell = tell;
   }
 
-  async open(): Promise<void> {
-    const { dialer } = this.#o;
-    const family = dialer.own().some((a) => readAddress(a)?.family === 4) ? 4 : 6;
-    const group = await dialer.udp('mdns', { family });
-    this.#group = group;
-    if (this.#isClosed) return this.close();
-    group.onDatagram((d) => this.#heard(d.data, d.address));
-    this.ask();
+  open(): void {
+    const { dialer, log } = this.#o;
+    const families = new Set(dialer.own().flatMap((a) => readAddress(a)?.family ?? []));
+    this.#opened = Promise.all([...families].map((family) => this.#open(family)));
+    void this.#opened.then(() => this.ask()).catch((e: unknown) => log.error('house.ask_failed', e));
+  }
+  async #open(family: 4 | 6): Promise<void> {
+    try {
+      const group = await this.#o.dialer.udp('mdns', { family });
+      if (this.#isClosed) return void (await group.close());
+      this.#groups.add(group);
+      group.onDatagram((d) => this.#heard(d.data, d.address));
+    } catch (e) {
+      this.#o.log.error('house.listen_failed', e, { family });
+      this.#failed.push(e);
+    }
   }
   async close(): Promise<void> {
     this.#isClosed = true;
-    const group = this.#group;
-    this.#group = null;
-    await group?.close();
+    const groups = [...this.#groups];
+    this.#groups.clear();
+    await Promise.all(groups.map((g) => g.close()));
   }
 
-  /** A search that comes before the socket is there needs nothing: the first question goes out with it. */
-  ask(): void {
-    if (this.#group === null) return;
+  /** Asks all at once who is there. When it could be asked in no way, it says why: an empty list would be a lie. */
+  async ask(): Promise<void> {
+    await this.#opened;
+    if (this.#isClosed) return;
     this.#dropOld();
-    this.#query([...this.#types.keys()], DnsRecordType.PTR);
+    const asked = await this.#query([...this.#types.keys()], DnsRecordType.PTR);
+    if (asked.some((a) => a.status === 'fulfilled')) return;
+    const why = [
+      ...this.#failed,
+      ...asked.flatMap((a): unknown[] => (a.status === 'rejected' ? [a.reason] : [])),
+    ];
+    if (why.some(isForbidden)) throw new HouseError('not_permitted');
+    throw new Error('nobody in the home could be asked', { cause: why[0] });
   }
   hear(type: string, tell: (s: Sign) => void): () => void {
     const ear = { type, tell };
     this.#ears.add(ear);
     const names = [...this.#types].flatMap(([name, t]) => (t.name === type ? [name] : []));
-    this.#query(names, DnsRecordType.PTR);
+    void this.#opened.then(() => this.#query(names, DnsRecordType.PTR));
     return () => void this.#ears.delete(ear);
   }
   #dropOld(): void {
@@ -94,13 +126,12 @@ class Listener {
     if (this.#services.size >= MOST) this.#dropOld();
     return this.#services.size < MOST;
   }
-  #query(names: readonly string[], recordType: DnsRecordType): void {
-    if (names.length === 0) return;
+  #query(names: readonly string[], recordType: DnsRecordType): Promise<PromiseSettledResult<void>[]> {
     const query = DnsCodec.encode({
       ...{ messageType: DnsMessageType.Query },
       queries: names.map((name) => ({ name, recordType, recordClass: DnsRecordClass.IN })),
     }) as Uint8Array;
-    void this.#group?.send(query).catch(() => undefined);
+    return Promise.allSettled([...this.#groups].map((g) => g.send(query)));
   }
 
   #heard(data: Uint8Array, address: string): void {
@@ -123,6 +154,8 @@ class Listener {
       const name = r.value.slice(0, -r.name.length - 1);
       const s = known ?? { type, name, text: {}, address, until: 0, told: '' };
       s.until = this.#o.clock.now() + Number(r.ttl);
+      // It speaks in both kinds of address. One that went to and fro would be news each time.
+      if (readAddress(address)?.family === 4) s.address = address;
       this.#services.set(r.value, s);
       touched.add(r.value);
     }
@@ -147,7 +180,7 @@ class Listener {
       if (place !== undefined) for (const e of ears) e.tell({ ...signOf(s, place), address });
     }
     // It gave its name and not where it is. That is asked once, of the group.
-    for (const key of bare) this.#query([key], DnsRecordType.SRV);
+    for (const key of bare) void this.#query([key], DnsRecordType.SRV);
   }
 
   #say(s: Service, srv: SrvRecordValue): void {

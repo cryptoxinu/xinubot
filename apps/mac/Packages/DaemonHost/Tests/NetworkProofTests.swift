@@ -64,10 +64,17 @@ private let bare = changed {
     for (bytes, why) in [
       ([0, 0, 0, 0, 0, 0], "zeros"), ([2, 0, 0, 0, 0, 0], "macOS does not say it"),
       ([0, 0, 0x5e, 0, 1, 7], "VRRP"), ([0, 0, 0x5e, 0, 2, 7], "VRRP of IPv6"),
-      ([0, 0, 0x0c, 7, 0xac, 1], "HSRP"), ([1, 0, 0x5e, 0, 0, 1], "a group"),
+      ([0, 0, 0x0c, 7, 0xac, 1], "HSRP"), ([0, 0, 0x0c, 0x9f, 0xf0, 1], "HSRP 2"),
+      ([0, 0, 0x0c, 0x9f, 0xff, 0xff], "HSRP 2, the last"),
+      ([0, 5, 0x73, 0xa0, 0, 1], "HSRP of IPv6"), ([0, 5, 0x73, 0xa0, 0x0f, 0xff], "its last"),
+      ([0, 7, 0xb4, 0, 1, 1], "GLBP"), ([1, 0, 0x5e, 0, 0, 1], "a group"),
       ([255, 255, 255, 255, 255, 255], "everybody"), ([2, 0, 0, 1], "too short"),
     ] as [([UInt8], String)] { #expect(!NetworkWays.isOneOfAKind(hardware: bytes), "\(why)") }
-    #expect(NetworkWays.isOneOfAKind(hardware: [2, 0, 0, 0, 0, 0xa1]))
+    // The last three are devices of the makers whose range the shared ones lie in.
+    for bytes in [
+      [2, 0, 0, 0, 0, 0xa1], [0, 0, 0x0c, 0x9f, 0xef, 1], [0, 5, 0x73, 0xa0, 0x10, 1],
+      [0, 7, 0xb4, 1, 1, 1],
+    ] as [[UInt8]] { #expect(NetworkWays.isOneOfAKind(hardware: bytes)) }
 
     for text in [
       "fe80::1", "fe80::1:1", "fe80::1234", "fe80::1:0:0:1", "fe80::aaaa:aaaa:aaaa:aaaa",

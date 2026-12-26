@@ -163,8 +163,10 @@ public final class HostCore: Sendable {
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
-        serve: { channel, greeted in
-          _ = await service.serve(channel) { peer in
+        serve: { daemon, greeted in
+          await house?.serves(daemon.pid)
+          await near?.serves(daemon.pid)
+          _ = await service.serve(daemon.channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
             greeted()
             Self.tell(peer, line, service)

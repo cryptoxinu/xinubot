@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import HelperCore
 
 /// Where `xinu-house` runs (R-462, point 8). macOS lends it every permission of this app, and it reads what devices send: so
 /// it reads its own files and `house/`, writes `house/` alone, and sends and hears datagrams. There is no TCP in either
@@ -7,11 +9,26 @@ import Foundation
 /// A profile cannot name the networks of a home. Which address is reached is up to the dialer (R-628), but for this Mac's
 /// own: "localhost" stands for every address that it has, so no program here is reached by the one of the home either.
 enum HouseSandbox {
-  static func profile(program: String, script: String, house: String) -> String {
-    let given = ["@PROGRAM@": program, "@SCRIPT@": script, "@HOUSE@": house]
+  /// `data`: the data folder. Throws when `house/` in it is not what the profile would open.
+  static func profile(program: String, script: String, data: URL) throws -> String {
+    let given = [
+      "@PROGRAM@": LinkSandbox.real(program), "@SCRIPT@": LinkSandbox.real(script),
+      "@HOUSE@": try folder(in: data),
+    ]
     return given.reduce(rules) { text, one in
-      text.replacing(one.key, with: LinkSandbox.quoted(LinkSandbox.real(one.value)))
+      text.replacing(one.key, with: LinkSandbox.quoted(one.value))
     }
+  }
+
+  /// `house/` by its real path, made when it is not there. Only the data folder is followed through a link: one in the place
+  /// of `house` itself would open to the program whatever it points to.
+  static func folder(in data: URL) throws -> String {
+    let path = LinkSandbox.real(data.path(percentEncoded: false)) + "/house"
+    var info = stat()
+    guard mkdir(path, 0o700) == 0 || errno == EEXIST, lstat(path, &info) == 0,
+      info.st_mode & S_IFMT == S_IFDIR, info.st_uid == getuid()
+    else { throw HelperFailure(.toolFailed, "the folder of the house is not one of this account") }
+    return path
   }
 
   /// The last rule that fits wins. `spikes/E25/profile.ts` takes the text from here, so what E25 tries is what ships.
@@ -39,6 +56,8 @@ enum HouseSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow file-read* file-write* file-link (subpath @HOUSE@))
+    ; The folder itself stays where it is: a link in its place would open another one at the next start.
+    (deny file-write-unlink file-write-create (literal @HOUSE@))
     ; A file has the mode with which it was made. The rule for "runs as its owner" alone does not stop a change of it.
     (deny file-write-mode file-write-setugid file-write-flags file-write-acl file-mknod file-clone)
     ; Nothing that was written into the folder becomes code.

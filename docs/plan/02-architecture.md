@@ -1290,7 +1290,7 @@ isolation suite of `06-verification.md`, section 4.25.
 Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts.md`, section 13.22.
 
 - **One process meets the house.** `xinu-house` is a second child of Xinu Host's helper. It is the only program
-  that dials an address of the home network, it has no way to the internet, and it holds no content of the owner
+  that dials an address of the home network, its dialer has no way to the internet, and it holds no content of the owner
   but the state of his devices. `xinud` speaks to it over one channel and still dials no private address itself.
   macOS asks "Local Network" once, for Xinu Host (R-462). The program reaches the world only through three
   ports (the helper, what was heard, the one dialer), so the whole of it is built and tested against simulated

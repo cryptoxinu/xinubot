@@ -21,13 +21,23 @@ const isPlain = (context: string): boolean =>
 const WRITE_MS = 60_000;
 
 const FILE = 'matter.json';
+/** The keys for devices that nobody here knows any more, once there are others. They go with the house. */
+const LOST_SECRET = 'house.link.lost';
 
-/** matter.js's own storage, held in memory: the keys go to the helper by name, the rest to one file in `house/`. */
+/**
+ * matter.js's own storage, held in memory: the keys go to the helper by name, the rest to one file in `house/`. What is
+ * kept there goes only when the owner removes the last device (`forget`). What could not be read, or not be started with,
+ * is not nothing: it stays as it is. An adding that is under way in an empty house is in memory alone, until `keep`.
+ */
 export class MatterStorage {
   readonly #o: { dir: string; secrets: SecretSide; clock: Clock };
   readonly #file: KeptFile;
-  /** How the file was found at the start. `gone`: it knows no device, and the keys for them are not used again. */
+  /** How the file was found at the start. `gone`: it can say no device, and the keys for them are not used again. */
   #found: Found = 'whole';
+  /** There is something outside this memory that is ours, and it is what this memory holds. */
+  #isKept = false;
+  /** Keys whose devices cannot be read. They are kept, and nothing is started with them. */
+  #lost: Uint8Array | null = null;
   readonly #spaces = new Map<string, Space>();
   #written = { plain: '', secret: '' };
   #timer: { cancel(): void } | null = null;
@@ -40,6 +50,12 @@ export class MatterStorage {
   get found(): Found {
     return this.#found;
   }
+  get isKept(): boolean {
+    return this.#isKept;
+  }
+  get hasLost(): boolean {
+    return this.#lost !== null;
+  }
 
   static async open(o: { dir: string; secrets: SecretSide; clock: Clock }): Promise<MatterStorage> {
     const s = new MatterStorage(o);
@@ -48,12 +64,15 @@ export class MatterStorage {
     if (secret === null || secret.byteLength === 0) return s;
     const keys = Buffer.from(secret).toString('utf8');
     const { value, found } = s.#file.read((text) => ({ text, spaces: spacesIn(text) }));
-    s.#found = value === null ? 'gone' : found;
-    // A key for devices that nobody knows any more is of no use, and a device would refuse to be added with it again.
+    // A device would refuse to be added again with the key that it has, so what is added next gets another one.
     if (value === null) {
-      await s.forget();
+      s.#lost = secret;
+      s.#found = found === 'whole' && s.#file.hasLost ? 'whole' : 'gone';
+      if (s.#found === 'gone') s.#file.setAside();
       return s;
     }
+    s.#found = found;
+    s.#isKept = true;
     for (const spaces of [value.spaces, spacesIn(keys)])
       for (const [name, contexts] of Object.entries(spaces)) Object.assign(s.space(name).data, contexts);
     s.#written = { plain: found === 'whole' ? value.text : '', secret: keys };
@@ -71,10 +90,19 @@ export class MatterStorage {
     this.#timer ??= this.#o.clock.setTimer(WRITE_MS, () => void this.flush().catch(() => undefined));
   }
 
+  /** A device is ours from now on, so all of it is written. */
+  async keep(): Promise<void> {
+    if (this.#lost !== null) await this.#o.secrets.secretStore(LOST_SECRET, this.#lost);
+    this.#lost = null;
+    this.#isKept = true;
+    await this.flush();
+  }
+
   /** Writes now what has changed. After an adding and a removal nothing may be lost. */
   flush(): Promise<void> {
     this.#timer?.cancel();
     this.#timer = null;
+    if (!this.#isKept) return Promise.resolve();
     this.#writing = this.#writing.catch(() => undefined).then(() => this.#write());
     return this.#writing;
   }
@@ -102,16 +130,24 @@ export class MatterStorage {
     await this.flush();
   }
 
-  /** Our controller is with no device any more: its keys and all that it knew go. */
-  async forget(): Promise<void> {
+  /** Empties the memory alone. What is kept stays as it was written last. */
+  async drop(): Promise<void> {
     this.#timer?.cancel();
     this.#timer = null;
     await this.#writing.catch(() => undefined);
     this.#spaces.clear();
-    // What nothing is written as: else the end of the program would write it.
-    this.#written = { plain: '{}', secret: '{}' };
+    this.#written = { plain: '', secret: '' };
+    this.#isKept = false;
+  }
+
+  /** The owner has removed the last device: our keys and all that we knew go. */
+  async forget(): Promise<void> {
+    await this.drop();
+    this.#lost = null;
+    const hadLost = this.#file.hasLost;
     this.#file.remove();
     await this.#o.secrets.secretStore(FABRIC_SECRET, new Uint8Array());
+    if (hadLost) await this.#o.secrets.secretStore(LOST_SECRET, new Uint8Array());
   }
 }
 

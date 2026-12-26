@@ -9,6 +9,8 @@ export const HOLDS_MS = 45_000;
 const SLIP_MS = 1_000;
 /** More than any home has. */
 const MOST = 16;
+/** A Mac with many virtual machines has dozens. */
+const MOST_OWN = 256;
 
 /** Where this Mac stands in the home. */
 export interface Place {
@@ -22,6 +24,8 @@ export interface Place {
 export interface SaidHome extends Place {
   prefixes: readonly string[];
   routes: readonly { prefix: string; router: string }[];
+  /** Every address of this Mac but the loopback ones, on whatever interface. */
+  own: readonly string[];
   /** The time of day in milliseconds after which none of it holds any more. */
   until: number;
 }
@@ -30,6 +34,7 @@ interface Known {
   place: Place;
   prefixes: readonly string[];
   routes: SaidHome['routes'];
+  own: readonly string[];
   until: number;
   /** The same end by the clock that nobody can set. */
   end: number;
@@ -72,8 +77,8 @@ export class HomeNews implements Ear {
   home = (): Home => {
     const known = this.#now();
     if (known === null) return NOWHERE;
-    const { place, prefixes, routes, end } = known;
-    return { prefixes, interface: place.interface, routes: routes.map((r) => ({ ...r, until: end })) };
+    const { place, prefixes, routes, own, end } = known;
+    return { prefixes, own, interface: place.interface, routes: routes.map((r) => ({ ...r, until: end })) };
   };
 
   #now(): Known | null {
@@ -87,11 +92,12 @@ export class HomeNews implements Ear {
     const left = said.until - this.#clock.now();
     // A word that lay in the channel for long is an old one, and none can speak for a later day.
     if (!(left > 0 && left <= HOLDS_MS + SLIP_MS)) return null;
-    const { interface: on, v4, v6, prefixes, routes, until } = said;
+    const { interface: on, v4, v6, prefixes, routes, own, until } = said;
     return {
       place: { interface: on, v4, v6 },
       prefixes,
       routes,
+      own,
       until,
       end: this.#clock.elapsed() + Math.min(left, HOLDS_MS),
     };
@@ -118,11 +124,14 @@ const isInterface = (v: unknown): v is string =>
 
 function isSaid(v: unknown): v is SaidHome {
   if (typeof v !== 'object' || v === null) return false;
-  const { interface: on, v4, v6, prefixes, routes, until } = v as Partial<Record<keyof SaidHome, unknown>>;
+  const said = v as Partial<Record<keyof SaidHome, unknown>>;
+  const { interface: on, v4, v6, prefixes, routes, own, until } = said;
   if (!isInterface(on) || typeof until !== 'number') return false;
   if (v4 === null ? v6 === null : !(typeof v4 === 'string' && isOwnV4(v4))) return false;
   if (v6 !== null && !(typeof v6 === 'string' && isNeighbour(v6, on))) return false;
   if (!isShortList(prefixes) || !isShortList(routes)) return false;
+  if (!Array.isArray(own) || own.length > MOST_OWN) return false;
+  if (!own.every((a) => typeof a === 'string' && readAddress(a) !== null)) return false;
   return (
     prefixes.every((p) => typeof p === 'string' && isPrivateNetwork(p)) && routes.every((r) => isRoute(r, on))
   );

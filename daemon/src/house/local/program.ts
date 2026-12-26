@@ -112,9 +112,9 @@ export class HouseProgram {
   }
 
   readonly #ops: { [O in HouseOp]: (m: Requests[O]['params']) => Promise<Requests[O]['result']> } = {
-    find: ({ seconds }) => {
-      this.#finder.search();
-      return Promise.resolve({ until: this.#o.clock.now() + seconds * 1000 });
+    find: async ({ seconds }) => {
+      await this.#finder.search();
+      return { until: this.#o.clock.now() + seconds * 1000 };
     },
     pair: ({ candidate, proof }) =>
       this.#within(PAIR_MS, async (signal) => {
@@ -127,10 +127,13 @@ export class HouseProgram {
         needTellers(driver, [paired]);
         return paired;
       }),
-    unpair: ({ ref }) =>
+    unpair: ({ ref, last = false }) =>
       this.#within(UNPAIR_MS, async (signal) => {
-        const driver = this.#owner((d) => d.holds(ref));
-        const answered = await driver.unpair(ref, signal);
+        const held = this.#o.drivers.filter((d) => d.holds(ref));
+        const drivers = held.length === 0 && last ? this.#o.drivers : held;
+        if (drivers.length === 0) throw new HouseError('not_known');
+        let answered = true;
+        for (const d of drivers) answered = (await d.unpair(ref, signal, last)) && answered;
         this.#finder.again();
         return { answered };
       }),

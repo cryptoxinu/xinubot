@@ -132,6 +132,25 @@ test('house.pair: a thing behind a bridge goes with the bridge or in its app, an
   assert.equal(h.store.tx((x) => h.house.forget(x, HUB.id)).length, 2);
 });
 
+test('house.pair: the program is told which removal is the last one, for with it the key goes', async (t) => {
+  const has = (d: FakeDriver): unknown =>
+    d
+      .has(1, { name: 'One', kind: 'light', told: { power: 'on' } })
+      .has(2, { name: 'Two', kind: 'light', told: { power: 'on' } }, HUB);
+  await t.test('one after the other', async (own) => {
+    const h = await fakeHouse(own, { has });
+    await h.house.leave(dev(1));
+    h.store.tx((x) => h.house.forget(x, dev(1)));
+    await h.house.leave(HUB.id);
+    assert.deepEqual(h.driver.lasts, [false, true]);
+  });
+  await t.test('all at once', async (own) => {
+    const h = await fakeHouse(own, { has });
+    await h.house.removeAll();
+    assert.deepEqual(h.driver.lasts, [false, true]);
+  });
+});
+
 test('house.pair: "Remove the house" leaves no row and no process (rule 34)', async (t) => {
   const h = await fakeHouse(t, {
     has: (d) =>

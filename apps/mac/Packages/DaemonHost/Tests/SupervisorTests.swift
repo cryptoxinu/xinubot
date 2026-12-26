@@ -36,9 +36,9 @@ private final class Bench: Sendable {
     supervisor = Supervisor(
       .init(
         isOurs: { box.ours.withLock { $0 } }, launcher: launcher,
-        serve: { channel, greeted in
+        serve: { daemon, greeted in
           if greets { greeted() }
-          for await _ in channel.lines {}
+          for await _ in daemon.channel.lines {}
         },
         askToEnd: { askToEnd(launcher) },
         notify: { code, _ in box.notices.withLock { $0.append(code) } },

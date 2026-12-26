@@ -162,6 +162,9 @@ const NEVER: Readonly<Record<string, string>> = {
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   media: 'Showing a model a picture in which a password, a card number, a key or a code stands',
+  house:
+    'Starting the program that speaks with the things at home. It runs only where you said that you are at home',
+  near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':

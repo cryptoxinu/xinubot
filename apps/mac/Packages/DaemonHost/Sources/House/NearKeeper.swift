@@ -10,6 +10,8 @@ public actor NearKeeper: NamespaceHandling {
   /// It has nothing to write down, so it goes at once.
   static let orderly: Double = 2
   static let afterKill: Double = 2
+  /// How often the network is looked at while nobody says that it has changed.
+  static let looks: Double = 30
 
   public struct Parts: Sendable {
     /// How it is started for a port. Nil in a build that may not start it.
@@ -19,6 +21,8 @@ public actor NearKeeper: NamespaceHandling {
     var run: RunFolder
     var table: any ProcessTable
     var clock: any HostClock
+    /// The network as it is now.
+    var network: @Sendable () -> NetworkNow
     /// Another one in tests only.
     var launcher: any HouseLaunching
 
@@ -26,13 +30,14 @@ public actor NearKeeper: NamespaceHandling {
       plan: @escaping @Sendable (_ port: Int) -> LaunchPlan?,
       isOurs: @escaping @Sendable () -> Bool,
       run: RunFolder, table: any ProcessTable, clock: any HostClock,
-      log: @escaping @Sendable (Data) -> Void
+      network: @escaping @Sendable () -> NetworkNow, log: @escaping @Sendable (Data) -> Void
     ) {
       self.plan = plan
       self.isOurs = isOurs
       self.run = run
       self.table = table
       self.clock = clock
+      self.network = network
       launcher = HouseLauncher(log: log)
     }
 
@@ -42,8 +47,22 @@ public actor NearKeeper: NamespaceHandling {
     }
   }
 
+  private struct Here {
+    let process: any RunningDaemon
+    /// The network for which it was started.
+    let mark: String
+    /// What it heard last of the ways out.
+    var told: [String]?
+    /// It is on its way out, because the network is another one.
+    var isLeaving = false
+  }
+
   private let parts: Parts
-  private var running: [Int: any RunningDaemon] = [:]
+  private var running: [Int: Here] = [:]
+  /// The daemon that this app runs now. No other program is given a way in.
+  private var daemon: Int32?
+  /// The end of what an earlier Xinu Host left behind. Nothing starts before it.
+  private var earlier: Task<Bool, Never>?
   /// The start or the end that was asked for last in a slot. The next one there waits for it.
   private var last: [Int: Task<Void, Never>] = [:]
   /// The routers of this network, or nil when they are not known. A program hears of them before anything else.
@@ -55,34 +74,76 @@ public actor NearKeeper: NamespaceHandling {
     switch method {
     case .nearStart:
       let asked = try fromJSON(NearStartParams.self, params)
-      try await start(asked.slot, word: asked.word, port: asked.port)
+      try await start(asked.slot, word: asked.word, port: asked.port, in: asked.mark)
     case .nearStop: try await stop(fromJSON(NearStopParams.self, params).slot)
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
     return .object(["ok": .bool(true)])
   }
 
+  /// This is the daemon that runs from now on.
+  func serves(_ daemon: Int32) { self.daemon = daemon }
+
   /// From now on these are the ways out of this network. Only the programs hear of it: no log and no daemon.
   func leaves(by waysOut: [String]?) {
-    guard waysOut != self.waysOut else { return }
     self.waysOut = waysOut
-    for process in running.values { sayWaysOut(process) }
+    for slot in running.keys { look(slot) }
   }
-  private func sayWaysOut(_ process: any RunningDaemon) {
+  /// A program reaches nobody while the ways out are not known. So in any other network than its own that is what it hears,
+  /// and it ends. While nobody can tell which one it is, it stays.
+  private func look(_ slot: Int) {
+    guard let here = running[slot] else { return }
+    let mark = parts.network().mark
+    let all = mark == here.mark ? waysOut : nil
+    if all != here.told {
+      say(all, to: here.process)
+      running[slot]?.told = all
+    }
+    guard let mark, mark != here.mark, !here.isLeaving else { return }
+    running[slot]?.isLeaving = true
+    Task { try? await self.inTurn(slot) { try await self.end(slot, here.process.pid) } }
+  }
+  private func say(_ waysOut: [String]?, to process: any RunningDaemon) {
     let all = waysOut.map { JSONValue.array($0.map { .string($0) }) } ?? .null
     guard let line = try? JSONEncoder().encode(JSONValue.object(["waysOut": all])) else { return }
     process.channel.send(line)
   }
+  private func keepsLooking(_ slot: Int) async {
+    while (try? await parts.clock.sleep(seconds: Self.looks)) != nil { look(slot) }
+  }
 
   /// Ends what runs in this slot and starts one for this port, which finds the connection to the daemon open.
-  func start(_ slot: Int, word: String, port: Int) async throws {
+  func start(_ slot: Int, word: String, port: Int, in mark: String) async throws {
     guard Self.slots.contains(slot), 1...65_535 ~= port else {
       throw HelperFailure(.invalidArgument, "there is no such slot or port")
     }
+    _ = try mayStart(port, in: mark)
+    try await inTurn(slot) { try await self.begin(slot, port, word, mark) }
+  }
+
+  /// What has to be so when it starts, the network last. All of it can change while the one before ends.
+  private func mayStart(_ port: Int, in mark: String) throws -> (plan: LaunchPlan, daemon: Int32) {
     guard let plan = parts.plan(port) else {
       throw HelperFailure(.unsupported, "this build cannot reach a device at home for a connector")
     }
-    try await inTurn(slot) { try await self.begin(slot, plan, word) }
+    guard parts.isOurs() else {
+      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
+    }
+    guard !parts.run.isStopped else { throw HelperFailure(.conflict, "Xinu Bot was stopped") }
+    guard let daemon else { throw HelperFailure(.conflict, "Xinu Bot is about to end") }
+    guard parts.network().mark == mark else {
+      throw HelperFailure(.conflict, "this is not the network that was asked for")
+    }
+    return (plan, daemon)
+  }
+  /// Once for all slots: what this Xinu Host has started itself is none of it.
+  private func earlierHaveEnded() async -> Bool {
+    let ending =
+      earlier ?? Task { [parts] in await parts.run.endsEarlier(.near, parts.table, parts.clock) }
+    earlier = ending
+    let isOver = await ending.value
+    if !isOver, earlier == ending { earlier = nil }
+    return isOver
   }
 
   /// Fine too when nothing runs there.
@@ -95,6 +156,7 @@ public actor NearKeeper: NamespaceHandling {
 
   /// All of them, with the daemon or because there is none any more. None waits for another one.
   public func stop() async {
+    daemon = nil
     await withTaskGroup { group in
       for slot in Self.slots { group.addTask { try? await self.stop(slot) } }
     }
@@ -111,14 +173,13 @@ public actor NearKeeper: NamespaceHandling {
     try await task.value
   }
 
-  private func begin(_ slot: Int, _ plan: LaunchPlan, _ word: String) async throws {
+  private func begin(_ slot: Int, _ port: Int, _ word: String, _ mark: String) async throws {
     try await end(slot)
-    // Looked at after the wait: a Stop of the owner may have come meanwhile.
-    guard !parts.run.isStopped else { throw HelperFailure(.conflict, "Xinu Bot was stopped") }
-    guard parts.isOurs() else {
-      throw HelperFailure(.toolFailed, "a part of Xinu Bot does not match its signature")
+    guard await earlierHaveEnded() else {
+      throw HelperFailure(.conflict, "a program that ran before does not end")
     }
-    let daemon = try HouseDoor.open(parts.door(slot), word: word)
+    let (plan, by) = try mayStart(port, in: mark)
+    let daemon = try HouseDoor.open(parts.door(slot), word: word, of: by)
     // The program has a copy of its own then.
     defer { close(daemon) }
     guard let process = try? parts.launcher.launch(plan, daemon: daemon) else {
@@ -127,8 +188,9 @@ public actor NearKeeper: NamespaceHandling {
     let record = parts.run.add(.near, process, parts.table)
     // Without its record Stop would not find it.
     if record == nil { process.signal(SIGKILL) }
-    running[slot] = process
-    sayWaysOut(process)
+    // The first line comes at once, also when it says that nothing is known: the program waits for it.
+    running[slot] = Here(process: process, mark: mark, told: waysOut)
+    say(waysOut, to: process)
     Task { await self.attend(process, slot, record) }
     if record == nil {
       throw HelperFailure(.toolFailed, "Xinu Host could not write down what it runs")
@@ -138,19 +200,21 @@ public actor NearKeeper: NamespaceHandling {
   /// Until it has ended. Whatever it writes to this app is thrown away: it has nothing to ask here, and no key of the house
   /// is given out on this way.
   private func attend(_ process: any RunningDaemon, _ slot: Int, _ record: ProcessRecord?) async {
+    let looking = Task { await self.keepsLooking(slot) }
     for await _ in process.channel.lines {}
     _ = await process.ended()
+    looking.cancel()
     if let record { parts.run.settle(record, parts.table) }
-    if running[slot]?.pid == process.pid { running[slot] = nil }
+    if running[slot]?.process.pid == process.pid { running[slot] = nil }
   }
 
-  /// Throws when it lives on. Nothing is started beside it then.
-  private func end(_ slot: Int) async throws {
-    guard let process = running[slot] else { return }
+  /// Throws when it lives on. Nothing is started beside it then. `pid`: this one alone, and no later one.
+  private func end(_ slot: Int, _ pid: Int32? = nil) async throws {
+    guard let process = running[slot]?.process, pid == nil || pid == process.pid else { return }
     process.signal(SIGTERM)
     guard await process.ends([(Self.orderly, SIGKILL), (Self.afterKill, nil)], parts.clock) else {
       throw HelperFailure(.conflict, "the program that ran in this slot does not end")
     }
-    if running[slot]?.pid == process.pid { running[slot] = nil }
+    if running[slot]?.process.pid == process.pid { running[slot] = nil }
   }
 }

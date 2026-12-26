@@ -7,6 +7,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { wayOf, whyStopped } from './accounts.ts';
 import { noteTried, setReach } from './adopting.ts';
 import { classOf, isSafer } from './classes.ts';
+import type { Keeper } from './keeper.ts';
 import {
   type Ability,
   LIGHT,
@@ -24,6 +25,7 @@ import { Turns } from './turns.ts';
 import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
 import {
   NOT_HOME,
+  NOT_KNOWN_YET,
   RECONNECTING,
   TOO_MANY,
   type Wish,
@@ -102,6 +104,7 @@ interface Pending extends Target, Wish {
 type Answer = Requests['act']['result'];
 
 /** What the house says when it cannot do a thing now. It is no fault of ours, so no log speaks of it. */
+const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as const;
 const EXPECTED: ReadonlySet<string> = new Set(['house_no_answer', 'house_away', 'house_refused']);
 
 const key = (part: string, ability: string): string => `${part}|${ability}`;
@@ -158,7 +161,7 @@ export class Acts {
   start(
     t: Tx,
     targets: readonly Target[],
-    o: { cause: Cause; reach: 'here' | 'away' | 'lost'; tTap?: number },
+    o: { cause: Cause; reach: Keeper['reach']; tTap?: number },
   ): Started {
     const now = this.#o.clock.now();
     const started: Started = { outcomes: [], rows: [], steps: [], before: [] };
@@ -223,7 +226,7 @@ export class Acts {
   #whyNot(
     part: PartRow,
     { ability, value }: Target,
-    o: { cause: Cause; reach: 'here' | 'away' | 'lost' },
+    o: { cause: Cause; reach: Keeper['reach'] },
   ): { result: 'refused' | 'away'; words: string } | null {
     if (classOf(part.kind, ability, value, part.limits) === 'guarded')
       return { result: 'refused', words: refusal(part.kind) };
@@ -233,8 +236,7 @@ export class Acts {
     if (stopped !== null) return { result: 'refused', words: stopped };
     if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
     // The account of a maker is reached from anywhere.
-    if (o.reach !== 'here' && part.via === undefined)
-      return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
+    if (o.reach !== 'here' && part.via === undefined) return { result: 'away', words: AWAY[o.reach] };
     return this.#mayDo(o.cause, part.id) ? null : { result: 'refused', words: TOO_MANY };
   }
 

@@ -1,4 +1,5 @@
-import type { HostSide, Mark } from '../house/ports.ts';
+import type { NetworkSeen } from '@xinu/proto';
+import type { HostSide, Seen } from '../house/ports.ts';
 import type { Logger } from '../log.ts';
 import type { HelperClient } from './client.ts';
 import { Handed } from './handed.ts';
@@ -14,30 +15,32 @@ export function houseHost(o: {
   log: () => Logger;
 }): HostSide {
   const { client, log } = o;
-  let tell: (m: Mark | null) => void = () => undefined;
+  let tell: (m: Seen) => void = () => undefined;
   const program = new Handed({ run: o.run, door: HOUSE, what: 'the program of the house' });
-  client.handle('daemon.network_moved', ({ mark }) => {
-    tell(mark ?? null);
+  client.handle('daemon.network_moved', (seen) => {
+    tell(seenIn(seen));
     return { ok: true };
   });
 
   return {
     async mark() {
       try {
-        return (await client.call('system.network_mark', {})).mark ?? null;
+        return seenIn(await client.call('system.network_mark', {}));
       } catch (e) {
         // Xinu Host tells of the network by itself as well, so nothing waits for the next question.
         log().error('house.mark', e);
-        return null;
+        return 'unknown';
       }
     },
     onMark(fn) {
       tell = fn;
     },
-    start: () => program.start((word) => client.call('house.start', { word })),
+    start: (mark) => program.start((word) => client.call('house.start', { word, mark })),
     async stop() {
       program.leave();
       await client.call('house.stop', {});
     },
   };
 }
+
+const seenIn = ({ mark, unknown }: NetworkSeen): Seen => (unknown === true ? 'unknown' : (mark ?? null));
