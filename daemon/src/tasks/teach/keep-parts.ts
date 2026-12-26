@@ -1,3 +1,4 @@
+import { sha256Hex } from '@xinu/proto/signing';
 import type { CommitInfo } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { spokenPlainly } from '../route/spoken.ts';
@@ -16,6 +17,19 @@ export interface Found {
 export const same = (a: TaskJson, b: TaskJson): boolean => JSON.stringify(a) === JSON.stringify(b);
 export const numbered = (steps: TaskJson['steps']): TaskJson['steps'] =>
   steps.map((s, i) => ({ ...s, n: i + 1 }));
+/**
+ * What each step is called in a list on a screen: by its words, since its number becomes that of the next one when it
+ * goes. The second of two that say the same has a number behind it.
+ */
+export function stepIds(steps: TaskJson['steps']): string[] {
+  const seen = new Map<string, number>();
+  return steps.map(({ text }) => {
+    const id = sha256Hex(text).slice(0, 16);
+    const n = (seen.get(id) ?? 0) + 1;
+    seen.set(id, n);
+    return n === 1 ? id : `${id}-${n}`;
+  });
+}
 export const titlesIn = (tasks: readonly TaskJson[]): string[] =>
   tasks.flatMap((x) => [x.title, x.name.replaceAll('-', ' ')]);
 export const withoutTitles = (words: string, tasks: readonly TaskJson[]): string =>
