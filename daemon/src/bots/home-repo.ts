@@ -280,10 +280,11 @@ export class Home implements HomeRepo {
     const { objects } = this.#git;
     const head = headOf(t);
     const base = head === null ? null : readCommit(objects, head).tree;
+    // A file is of no conversation: a word of one that goes out of it was cleaned with the call that brings it.
     // As it was given: what the redactor would take out is refused, and not lost without a word.
     const view = head === null ? null : this.#viewAt(head);
     for (const { path, text } of c.files) if (text !== null) this.check(path, text, view?.read(path) ?? null);
-    const files = c.files.map((f) => ({ ...f, text: f.text === null ? null : t.clean(f.text) }));
+    const files = c.files.map((f) => ({ ...f, text: f.text === null ? null : t.clean(f.text, null) }));
     if (files.length === 0 || new Set(files.map((f) => f.path)).size < files.length)
       throw new XinuError('invalid_argument', 'a change names each of its files once');
     const blobs = new Map<string, string | null>();

@@ -32,7 +32,7 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
-import { MAX_FILE, isInTry, noTry } from '../try/way.ts';
+import { MAX_FILE, isInTry, noTry, refuseSigned } from '../try/way.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
   CutOff,
@@ -494,6 +494,8 @@ export class GatewayServer {
     const limits = { maxBytes, digest: claims.body, quietMs: QUIET_MS, wholeMs: JSON_MS };
     const body = await wholeBody(req, this.#h.clock, limits);
     this.#mayStill(caller);
+    // Read from a copy, as reading wipes it.
+    if (match.route.approvalKey !== null) refuseSigned(readJson(Buffer.from(body)));
     const answer = await way.ask({
       ...{ deviceId: device.id, method: match.route.method, path, epoch: claims.epoch, body },
       type: isFile ? req.headers['content-type'] : 'application/json',

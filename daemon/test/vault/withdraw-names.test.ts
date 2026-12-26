@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
+import { idMaker } from '../../src/ids.ts';
+import { openOf } from '../../src/store/index.ts';
+import { finds } from '../support/spellings.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { everywhere, items, says } from './catch-lab.ts';
+
+/*
+ * R-545 for what things are called: accounts, the house, chats of Telegram and tabs lose a value that is noticed late, and
+ * the owner is told when a connection is made with it.
+ */
+
+const VALUE = 'Heron#Lamp';
+type Values = Record<string, string | number | null>;
+const puts = (d: WholeDaemon, all: readonly (readonly [string, Values])[]): void =>
+  d.store.tx((t) => {
+    // Most of these have doors of their own, which ask for a device, a service or a house that is there.
+    const { db } = openOf(t);
+    for (const [table, values] of all)
+      db.prepare(
+        `INSERT INTO ${table} (${Object.keys(values).join(', ')}) VALUES (${Object.keys(values)
+          .map(() => '?')
+          .join(', ')})`,
+      ).run(Object.values(values));
+  });
+const taken = async (d: WholeDaemon): Promise<void> => {
+  await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+};
+const account = (id: string, space: string, label: string, config: object): [string, Values] => [
+  'accounts',
+  {
+    ...{ id, space, kind: 'telegram', label, state: 'needs_sign_in', paused: 0, binding: 1, generation: 1 },
+    ...{ rev: 1, config: JSON.stringify(config), created_at: 1 },
+  },
+];
+const chat = (seq: number, account_id: string, text: string): [string, Values] => [
+  'telegram_messages',
+  {
+    ...{ seq, account_id, chat_id: 'c', message_id: String(seq), at: 1, sender: `Orla ${VALUE}` },
+    ...{ chat_title: `Club ${VALUE}`, text, attachment: JSON.stringify({ name: `${VALUE}.pdf` }) },
+    ...{ labels: '{}', withheld: 0, created_at: 1 },
+  },
+];
+
+test('the house is called by nothing that is in the vault, and no name of an item stands there (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
+  await d.thread();
+  const at = { created_at: 1 };
+  const newId = idMaker(systemClock);
+  const [room, study, group] = [newId('rm'), newId('rm'), newId('grp')];
+  d.store.tx((x) => openOf(x).db.prepare('DELETE FROM house').run([]));
+  puts(d, [
+    ['house', { id: 1, name: `Home ${VALUE}`, place_label: `By ${VALUE}`, marks: '{}', ...at }],
+    ['house_rooms', { id: room, name: `Room ${VALUE}`, ord: 1, ...at }],
+    ['house_rooms', { id: study, name: 'Study', ord: 2, ...at }],
+    ['house_groups', { id: group, name: `Evening ${VALUE}`, kind: 'group', members: '[]', ...at }],
+    ['house_names', { alias: 'heron lamp', group_id: group, uses: 1, ...at }],
+    ['house_names', { alias: 'tall one', group_id: group, uses: 1, ...at }],
+  ]);
+  await taken(d);
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  const [house] = d.rows('SELECT name, place_label FROM house');
+  assert.deepEqual({ ...house }, { name: 'Home [removed: password]', place_label: 'By [removed: password]' });
+  assert.deepEqual(
+    d.rows('SELECT name FROM house_rooms ORDER BY ord').map((x) => x['name']),
+    ['Room [removed: password]', 'Study'],
+  );
+  assert.deepEqual(
+    d.rows('SELECT alias FROM house_names').map((x) => x['alias']),
+    ['tall one'],
+  );
+});
+
+test('an account and the chats that were read with it lose it, and the search finds them by the rest (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
+  await d.thread();
+  const newId = idMaker(systemClock);
+  const [mine, theirs] = [newId('acc'), newId('acc')];
+  const shown = { connection: { shown: `orla ${VALUE}`, service: 'telegram' } };
+  puts(d, [
+    account(mine, 'personal', `Chats ${VALUE}`, shown),
+    account(theirs, 'work', `Chats ${VALUE}`, shown),
+    chat(1, mine, `the club knows me as ${VALUE}`),
+    chat(2, theirs, `the club knows me as ${VALUE}`),
+    ...[1, 2].map((rowid): [string, Values] => [
+      'telegram_messages_fts',
+      { rowid, sender: 'Orla', chat_title: 'Club', text: `the club knows me as ${VALUE}` },
+    ]),
+  ]);
+  await taken(d);
+  const [a, b] = [mine, theirs].map((id) => d.rows('SELECT * FROM accounts WHERE id = ?', id)[0] ?? {});
+  assert.match(String(a?.['label']), /^Chats \[vault: /);
+  assert.match(String(a?.['config']), /"shown":"orla \[vault: /);
+  assert.equal(a?.['rev'], 2);
+  assert.match(String(b?.['label']), /Heron#Lamp/);
+  const [first, second] = d.rows('SELECT * FROM telegram_messages ORDER BY seq');
+  assert.doesNotMatch(JSON.stringify(first), /Heron/);
+  assert.match(String(first?.['text']), /^the club knows me as \[vault: /);
+  assert.match(String(second?.['text']), /Heron#Lamp/);
+  const found = (word: string): unknown[] =>
+    d
+      .rows(
+        'SELECT rowid AS n FROM telegram_messages_fts WHERE telegram_messages_fts MATCH ? ORDER BY 1',
+        word,
+      )
+      .map((x) => x['n']);
+  assert.deepEqual([found('heron'), found('knows')], [[2], [1, 2]]);
+  assert.deepEqual(
+    d.rows("SELECT id FROM cards WHERE kind = 'notice' AND body LIKE '%connection needs it%'"),
+    [],
+  );
+});
+
+test('what a connection is made with stays, and the owner is told (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')]);
+  const id = idMaker(systemClock)('acc');
+  const config = {
+    connection: { service: 'telegram', entries: { server: `https://club.example/${VALUE}` } },
+  };
+  puts(d, [account(id, 'personal', 'Chats', config)]);
+  await taken(d);
+  const [row] = d.rows('SELECT label, config, rev FROM accounts WHERE id = ?', id);
+  assert.deepEqual({ ...row }, { label: 'Chats', config: JSON.stringify(config), rev: 1 });
+  const told = d.rows("SELECT body FROM cards WHERE kind = 'notice' AND body LIKE '%connection needs it%'");
+  assert.equal(told.length, 1);
+  assert.match(String(told[0]?.['body']), /under Connections, on the page You/);
+  assert.doesNotMatch(JSON.stringify(told), /Heron/);
+});

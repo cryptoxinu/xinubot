@@ -34,7 +34,10 @@ export type SpanKind =
   | 'row'
   | 'place'
   | 'range'
-  | 'formula';
+  | 'formula'
+  /** Of a chart that reads other cells now: the points that it kept. Of a pivot table: that it is worked out anew. */
+  | 'points'
+  | 'refresh';
 export type Put = (part: string, span: Span<SpanKind>) => void;
 
 export interface Patched {

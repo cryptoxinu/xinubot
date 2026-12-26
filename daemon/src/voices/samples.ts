@@ -127,7 +127,7 @@ export function importSamples(t: Tx, o: SampleParts, b: SampleBatch): ImportRepo
     if (AUTOMATIC.test(i.text)) left.automatic++;
     else if (isHeldOut(i.conversation)) heldOut.add(i.conversation);
     else {
-      const text = cutTo(t.clean(ownWords(i.text)), MOST_WORDS);
+      const text = cutTo(t.clean(ownWords(i.text), null), MOST_WORDS);
       if (wordsOf(text).length < LEAST_WORDS) left.short++;
       else if (forgotten(text)) left.forgotten++;
       // A text of a model that the owner once let go out unchanged comes back here as theirs.

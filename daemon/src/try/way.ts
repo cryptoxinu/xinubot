@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { type IncomingMessage, request } from 'node:http';
 import { type Socket, connect } from 'node:net';
-import { type ProtocolRange, ROUTES, type RouteId } from '@xinu/proto';
+import { type JsonObject, type ProtocolRange, ROUTES, type RouteId } from '@xinu/proto';
 import type { SigningKey } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
 import { BASE, HEADERS, requestText, streamText } from '@xinu/proto/wire';
@@ -46,6 +46,17 @@ export interface TryHello {
   epoch: number;
   after: number;
   protocol: ProtocolRange;
+}
+
+/**
+ * Nobody approves anything in a try-out: a signature of the owner is for the real bots, and what they signed before is in
+ * the copy. So none goes in, whatever the app does.
+ */
+export function refuseSigned(body: JsonObject): void {
+  const isSigned = (v: unknown): boolean =>
+    typeof v === 'object' && v !== null && ('signature' in v || Object.values(v).some(isSigned));
+  if (isSigned(body))
+    throw new XinuError('policy_blocked', 'nothing is approved in a try-out', { reason: 'in_try' });
 }
 
 export const noTry = (): XinuError => new XinuError('not_found', 'there is no try-out', { reason: 'no_try' });

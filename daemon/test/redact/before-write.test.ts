@@ -36,7 +36,7 @@ test('redact.before_write: thirty canaries, written through each function, are n
       tx.updateCard(id, { body: { prompt: `${said}!`, allowFreeText: true } });
       tx.putState({ key: `unsent:${threadId}`, value: { text: said }, deviceId });
       tx.append({ type: 'system.paused', payload: { by: said } });
-      tx.prepare('UPDATE threads SET title = ? WHERE id = ?').run([tx.clean(said), threadId]);
+      tx.prepare('UPDATE threads SET title = ? WHERE id = ?').run([tx.clean(said, null), threadId]);
       return { status: 200, response: { echo: said } };
     });
     assert.ok(!JSON.stringify(answer).includes(text), name);

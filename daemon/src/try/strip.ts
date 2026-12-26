@@ -8,7 +8,6 @@ import type { SqlDriver } from '../store/driver.ts';
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
-  approval_keys: { why: 'nobody signs in a try-out, so nothing can be approved there' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   vault_files: { why: 'what is in the vault' },
@@ -37,7 +36,7 @@ export function strip(db: SqlDriver): void {
   db.exec('PRAGMA secure_delete = ON');
   db.exec('PRAGMA foreign_keys = OFF');
   db.transaction(() => {
-    // Here an approval key may go too. What forbids it stands there again afterwards, as in every database of ours.
+    // Here a row may go that is never deleted elsewhere. What forbids it stands there again afterwards.
     const guards = db
       .prepare(
         "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name IN (SELECT value FROM json_each(?))",
@@ -59,6 +58,9 @@ export function strip(db: SqlDriver): void {
     db.prepare('UPDATE devices SET sign_pub = ?1, sign_key_id = ?1, link_pub = NULL, host_tag = NULL').run([
       nobody,
     ]);
+    // The public half stays: by it the try-out knows what the owner has signed already, such as which model may be asked. It
+    // signs nothing. How each key came in was for Xinu Host.
+    db.prepare('UPDATE approval_keys SET owner = NULL, offer = NULL').run();
     // The one of a model holds no key and says only which one a bot uses. It is asked through the door.
     db.prepare(
       `UPDATE accounts SET generation = generation + 1, identity_key = NULL,

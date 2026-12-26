@@ -211,11 +211,20 @@ test('a task that a bot has noted loses it in its title, its text, its notes and
   const note = { at: Date.now(), bot: 'primary', origin: 'agent' as const, text: `${VALUE} is in stock` };
   const report = { state: 'succeeded', runId: 'run_1', text: `Ordered for ${VALUE}.` };
   d.store.tx((tx) =>
-    writeTask(tx, {
-      ...{ id: idMaker(systemClock)('tsk'), space: 'personal', threadId: club, title: `Badge for ${VALUE}` },
-      ...{ state: 'open', origin: 'agent', labels: NO_LABELS, mode: 'ask', createdAt: Date.now() },
-      body: { v: 1, text: `Order the badge of ${VALUE}.`, attempts: 0, notes: [note], report },
-    }),
+    writeTask(
+      tx,
+      {
+        ...{
+          id: idMaker(systemClock)('tsk'),
+          space: 'personal',
+          threadId: club,
+          title: `Badge for ${VALUE}`,
+        },
+        ...{ state: 'open', origin: 'agent', labels: NO_LABELS, mode: 'ask', createdAt: Date.now() },
+        body: { v: 1, text: `Order the badge of ${VALUE}.`, attempts: 0, notes: [note], report },
+      },
+      null,
+    ),
   );
   assert.ok(finds(VALUE, await everywhere(d)).length > 0, 'the task has it');
   await d.ask(talk, `my netflix password is ${VALUE}`);

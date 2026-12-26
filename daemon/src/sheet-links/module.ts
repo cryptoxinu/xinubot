@@ -46,8 +46,8 @@ export function sheetLinksModule(): DaemonModule {
         h.port('trackers').undoChange(t, card.id, c.deviceId);
         return 'final';
       });
-      onNoticeAction(HELD, (t, card, action) => {
-        follower.answered(t, card.id, action);
+      onNoticeAction(HELD, (t, card, action, c) => {
+        follower.answered(t, card.id, action, c.deviceId);
         return 'final';
       });
       whenASheetChanges(() => {

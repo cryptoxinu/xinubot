@@ -147,6 +147,11 @@ export class ScriptedProvider {
     this.script.turns.push(...turns);
   }
 
+  /** What was prepared and not asked for: code has ended the run by itself. */
+  drop(): void {
+    this.script.turns.splice(this.#played);
+  }
+
   get left(): number {
     return this.script.turns.length - this.#played;
   }

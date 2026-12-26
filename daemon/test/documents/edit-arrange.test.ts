@@ -271,8 +271,6 @@ const drawn = (from: number, to: number): Buffer =>
       content: ANCHOR.replace('FROM', String(from)).replace('TO', String(to)),
     },
   ]);
-const CHART =
-  '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:ser><c:val><c:numRef><c:f>Data!$D$2:$D$7</c:f></c:numRef></c:val></c:ser></c:chartSpace>';
 
 test('arrange.refused: what names some of the rows, or would be torn from them, stops it with one sentence', async (t) => {
   const more = (...rows: Content[][]): Content[][] => [...ORDERS, ...rows];
@@ -361,13 +359,6 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
       /F4/,
     ],
     ['a picture over it', drawn(2, 5), BY_DATE, /a picture stands over/],
-    [
-      'a chart of it',
-      withParts(drawn(20, 30), 'xl/drawings/drawing1.xml', [
-        { id: 'c1', type: 'chart', part: 'xl/charts/chart1.xml', content: CHART },
-      ]),
-      ...([BY_DATE, /the chart on "Data" shows the rows/] as const),
-    ],
     [
       'names written once',
       oneSheet([
