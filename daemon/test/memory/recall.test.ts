@@ -163,9 +163,16 @@ test('recall.same: what many people have in common takes one place of the neares
   s.embedder.answer = () => Promise.resolve([mixed(1)]);
   const found = values(await s.find('Send this to the accountant', { limit: 6 }));
   assert.ok(found.includes('signs the papers'), found.join());
-  // Near enough only for a row that stands out.
-  const else_ = s.embedder.of('gravel plum anchor');
-  s.embedder.answer = () => Promise.resolve([many.map((x, i) => Math.round(x * 0.4 + (else_[i] ?? 0)))]);
+  // At 0.35 only a row that stands out counts, and the others that say the same lie just behind it.
+  const row = [...s.embedder.of('Helper 7 role: sorts letters at the depot')];
+  const apart = [...s.embedder.of('gravel plum anchor')];
+  const dot = (a: readonly number[], b: readonly number[]): number =>
+    a.reduce((sum, x, i) => sum + x * (b[i] ?? 0), 0);
+  const share = dot(apart, row) / dot(row, row);
+  const across = apart.map((x, i) => x - share * (row[i] ?? 0));
+  const long = Math.sqrt(dot(row, row) / dot(across, across));
+  const near = Int8Array.from(row, (x, i) => Math.round(0.35 * x + 0.937 * long * (across[i] ?? 0)));
+  s.embedder.answer = () => Promise.resolve([near]);
   assert.deepEqual(values(await s.find('Where is the ship moored?')), []);
 });
 
