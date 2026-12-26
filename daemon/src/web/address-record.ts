@@ -20,6 +20,8 @@ export interface ReadStep {
   operation: string;
   args: Json;
   result: StoredResult;
+  /** The whole of a long result was purged, so this has its two ends alone. */
+  isCut?: boolean;
 }
 export type LinksOf = (s: ReadStep) => Link[];
 
@@ -212,8 +214,11 @@ export class StoredAddresses implements AddressRecord {
       // What was purged is gone for the model too, and nobody can answer to it any more.
       if (this.#isPurged(s.blob)) return [];
       const said = await this.#stepOf(s);
-      if (said?.result.full !== undefined && this.#isPurged(said.result.full)) return [];
-      const found = said === null ? [] : (readerOf(s.tool)?.answersOf?.(await this.#whole(said)) ?? []);
+      const full = said?.result.full;
+      // The step itself has the two ends of what was purged, and the model reads them still.
+      const isCut = full !== undefined && this.#isPurged(full);
+      const read = said === null ? null : isCut ? { ...said, isCut } : await this.#whole(said);
+      const found = read === null ? [] : (readerOf(s.tool)?.answersOf?.(read) ?? []);
       keep(this.#answers, key, found);
       return found;
     } catch (e) {

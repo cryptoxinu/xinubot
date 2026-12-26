@@ -161,7 +161,9 @@ import XinuProtocol
       return words
     }
     #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
-    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff] {
+    for why in [
+      CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff, .tooLarge,
+    ] {
       #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
       #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
     }

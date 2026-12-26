@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardRecord } from '@xinu/proto';
+import { meta } from '../../src/engine/rows.ts';
+import { placesUnder } from '../../src/engine/send-keys.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { cardAnswers } from '../../src/gateway/ports.ts';
 import { type Call, mail, post, reply, send } from '../fakes/fixture-tools.ts';
@@ -145,6 +147,7 @@ test('duplicate.table', async (t) => {
 function putHandoff(
   t: Parameters<Parameters<PolicyTest['tx']>[0]>[0],
   a: ReturnType<PolicyTest['action']>,
+  more: { id?: string; at?: number } = {},
 ): void {
   const columns = t
     .prepare('SELECT name, type, "notnull" AS must FROM pragma_table_info(\'handoffs\')')
@@ -156,7 +159,7 @@ function putHandoff(
       text_digest: a.textDigest ?? '',
       intent_id: a.intentId ?? '',
     },
-    ...{ state: 'open', at: 0, created_at: 0 },
+    ...{ state: 'open', at: 0, created_at: 0, ...more },
   };
   const row = Object.fromEntries(
     columns
@@ -241,6 +244,96 @@ const tapAgain = (p: PolicyTest, cardId: string): void =>
     const card = { id: cardId, kind: 'approval', state: 'open' } as unknown as CardRecord;
     assert.equal(cardAnswers.get('approval')?.(t, card, { action: 'check_again' }, p.context()), 'stays');
   });
+
+test('duplicate.address_forms: one person is one, however their address is written and wherever they stand', async (t) => {
+  const forms: [first: string, next: string][] = [
+    ['Sam@Known.example', 'sam@KNOWN.example'],
+    ['x@b\u00fccher.example', 'X@xn--bcher-kva.example'],
+  ];
+  for (const [one, other] of forms)
+    for (const role of ['to', 'cc', 'bcc'] as const)
+      await t.test(`${other} in ${role}`, async (t) => {
+        const p = await start(t);
+        p.known(p.mail, 'ann@known.example');
+        const { ctx } = await p.atWork();
+        const to = (person: string) =>
+          mail(p.mail, role === 'to' ? { to: [person] } : { to: ['ann@known.example'], [role]: [person] });
+        const id = (await p.propose(ctx, send(to(one), TEXT, { intentId: 'i1' }))).action?.id ?? '';
+        const again = async (text = TEXT): Promise<[string[], string[]]> => {
+          const w = await p.atWork();
+          const d = await p.judge(w.ctx, send(to(other), text, { intentId: 'i2' }));
+          await w.end();
+          return [d.earlier, ruleIds(d).filter((r) => r.startsWith('dup.'))];
+        };
+        const change = (sql: string, ...with_: string[]): void =>
+          p.tx((t) => t.prepare(`UPDATE actions SET ${sql} WHERE id = ?`).run([...with_, id]));
+        // As it stood before a restore, with its yes, and as one of which nobody knows.
+        const states = [
+          "state = 'expired', state_reason = 'restore', authorised_by = 'approval:one'",
+          "state = 'unconfirmed'",
+        ];
+        for (const state of states) {
+          change(state);
+          assert.deepEqual(await again(), [[id], ['dup.unresolved']], state);
+        }
+        assert.deepEqual(await again('Something else'), [[id], ['dup.other_text']]);
+        // One that a version stored which took each way to write an address for another place.
+        const [today, old] = p.read((r) => placesUnder(meta(r, 'digest_key') ?? '', to(one)));
+        assert.equal(p.action(id).targetKey, today);
+        assert.ok(old !== undefined && old !== today);
+        change('target_key = ?', old);
+        assert.deepEqual(await again(), [[id], ['dup.unresolved']], 'the key of an older version');
+      });
+});
+
+test('duplicate.many: however many earlier copies there are, the owner can say yes to all of them, and none is left out', async (t) => {
+  for (const count of [100, 101, 250])
+    await t.test(String(count), async (t) => {
+      const p = await start(t);
+      const w = await p.atWork();
+      const { action } = await p.propose(w.ctx, first(p));
+      const a = p.action(action?.id ?? '');
+      p.tx((t) => {
+        t.prepare("UPDATE actions SET state = 'superseded' WHERE id = ?").run([a.id]);
+        for (let n = 1; n <= count; n += 1) putHandoff(t, a, { id: `hnd_${n}`, at: n * 1000 });
+      });
+      const next = await p.propose(w.ctx, first(p, { intentId: 'i2' }));
+      const id = next.action?.id ?? '';
+      const { earlier } = p.card(id).body;
+      const many = earlier.filter((e) => e.count !== undefined);
+      assert.equal(earlier.length, 100, 'as many as one yes can name');
+      assert.equal(
+        earlier.reduce((n, e) => n + (e.count ?? 1), 0),
+        count,
+        'each of them counts',
+      );
+      assert.deepEqual(
+        many.map((e) => [e.count, e.at, e.state]),
+        count === 100 ? [] : [[count - 99, (count - 99) * 1000, 'open']],
+      );
+      // The newest stand there by themselves.
+      assert.ok(earlier.some((e) => e.id === `hnd_${count}` && e.at === count * 1000));
+      const names = earlier.map((e) => e.id);
+      assert.throws(() => p.decide(id, 'once', { body: { despite: names.slice(1) } }), {
+        code: 'approval_mismatch',
+      });
+      p.decide(id, 'once');
+      if (count === 101) {
+        // One more, and older than all: the yes was for others.
+        p.tx((t) => {
+          putHandoff(t, a, { id: 'hnd_0', at: 1 });
+        });
+        assert.equal(reasonOf(await settled(() => p.send(w.ctx, id))), 'duplicate_unresolved');
+        assert.deepEqual(p.service.done, []);
+        const now = p.card(p.cards('approval').at(-1)?.body['actionId'] as string).body.earlier;
+        const more = now.find((e) => e.count !== undefined);
+        assert.deepEqual([now.length, more?.count], [100, 3]);
+        assert.notEqual(more?.id, many[0]?.id);
+        return;
+      }
+      assert.equal((await p.send(w.ctx, id)).state, 'confirmed');
+    });
+});
 
 test('race.despite', async (t) => {
   await t.test('only with every earlier id', async (t) => {

@@ -1,7 +1,7 @@
 import type { MailFrom } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { ConnectionError } from '../../connections/oauth.ts';
-import { findRow, rootOf, stateOf } from '../../connections/rows.ts';
+import { findRow, rootOf, signInOf, stateOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import { type Account, type ConnectionReason, type Credentials, mayPass } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -68,9 +68,9 @@ export function ownIn({ address, own, name = '' }: Profile): {
  * From whom a mail of this account goes, as its row says it. What the row holds was read under one sign-in, and beside it.
  * When there has been another one since, or nobody wrote down under which, it may be the address of somebody else: null.
  */
-export function notedFrom(a: Pick<Account, 'config' | 'binding'>): MailFrom | null {
+export function notedFrom(r: Reader, a: Account): MailFrom | null {
   const { address = '', name = '', readUnder } = configOf(a);
-  return address === '' || readUnder !== a.binding ? null : named(address, name);
+  return address === '' || readUnder !== signInOf(r, a) ? null : named(address, name);
 }
 /** The same as the service says it now. */
 export function fromIn(profile: Profile): MailFrom {
@@ -137,7 +137,7 @@ export class MailConnector {
 
   /** From whom a mail of this account goes. */
   async from(a: Account): Promise<MailFrom> {
-    return notedFrom(a) ?? fromIn(await this.at(a, (b, c) => b.profile(c)));
+    return this.#p.store().readTx((r) => notedFrom(r, a)) ?? fromIn(await this.at(a, (b, c) => b.profile(c)));
   }
 
   /**

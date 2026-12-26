@@ -104,33 +104,45 @@ for (const p of ['google', 'microsoft'] as const)
     const x = await desk(t, p);
     const { d, mails } = x;
     await allowMail(x, p, samAtWork, x.account);
+    await switchMail(d, x.account, 'starts_work');
     const box = mails.box(samAtWork);
     const s = await x.draft();
     const from = (): unknown => (x.now(s).target as unknown as JsonObject)['from'];
     assert.deepEqual(from(), { address: samAtWork.email });
 
-    // The same sign-in, and the owner has chosen another address for it at the service, and then another name alone.
-    const other = 'office@firm.example';
-    const changes: [change: () => void, now: object][] = [
-      [() => void (box.address = other), { address: other }],
-      [() => void (box.name = 'The Office'), { address: other, name: 'The Office' }],
-    ];
-    for (const [change, now] of changes) {
+    const noted = (): unknown =>
+      d.rows("SELECT json_extract(config, '$.address') AS a FROM accounts WHERE id = ?", x.account)[0]?.['a'];
+    /** The owner has said yes, and then something is not as it was. */
+    const stopped = async (change: () => void): Promise<void> => {
       const { actionId } = await x.send(x.now(s));
       change();
       await d.waited(UNDO_MS + 500);
       await until('it is the draft again', () => x.now(s).state === 'open');
       assert.equal(x.action(actionId)['state'], 'superseded');
-      assert.match(x.now(s).notSent ?? '', /from whom it goes has changed/);
-      await assert.rejects(x.send(x.now(s)), /conflict/);
-      assert.deepEqual([from(), mails.taken], [now, []]);
-    }
-    // Nothing here was told of it.
-    const [row] = d.rows(
-      "SELECT json_extract(config, '$.address') AS address FROM accounts WHERE id = ?",
-      x.account,
-    );
-    assert.equal(row?.['address'], samAtWork.email);
+      assert.match(x.now(s).notSent ?? '', /^It was not sent\./);
+      assert.deepEqual(mails.taken, []);
+    };
+
+    // The same sign-in, and the owner has chosen another address for it at the service. What they have switched on was for the
+    // one of before, whoever finds it out.
+    const other = 'office@firm.example';
+    await stopped(() => void (box.address = other));
+    assert.deepEqual([noted(), signedFor(d, x.account)], [other, []]);
+    assert.deepEqual(told(d), [bothOff('has another address now')]);
+    await assert.rejects(x.send(x.now(s)), /policy_blocked/);
+    assert.deepEqual([x.now(s).canSend, mails.taken], ['switched_off', []]);
+
+    // Switched on for this one, and the card shows it before it can have a yes.
+    await switchMail(d, x.account, 'sends');
+    await assert.rejects(x.send(x.now(s)), /conflict/);
+    assert.deepEqual([from(), mails.taken], [{ address: other }, []]);
+
+    // Another name alone is still the same address: it is shown, and what is switched on stays.
+    await stopped(() => void (box.name = 'The Office'));
+    assert.match(x.now(s).notSent ?? '', /from whom it goes has changed/);
+    await assert.rejects(x.send(x.now(s)), /conflict/);
+    assert.deepEqual(from(), { address: other, name: 'The Office' });
+    assert.deepEqual([signedFor(d, x.account), told(d).length], [[`mail:${x.account}:sends`], 1]);
 
     await x.send(x.now(s));
     await d.waited(UNDO_MS + 500);
@@ -212,6 +224,40 @@ for (const p of ['google', 'microsoft'] as const)
     await d.waited(1000);
     assert.deepEqual([signedFor(d, x.account), told(d).length], [both.slice(0, 1), 1]);
   });
+
+test('mail.whose_answer: what the service said to the sign-in before this one counts for nothing, however late it comes', async (t) => {
+  const x = await desk(t, 'google');
+  const { d, mails } = x;
+  await allowMail(x, 'google', samAtWork, x.account);
+  await d.thread();
+  const box = mails.box(samAtWork);
+  const noted = (): unknown =>
+    d.rows("SELECT json_extract(config, '$.address') AS a FROM accounts WHERE id = ?", x.account)[0]?.['a'];
+  // The same person signs in twice, so nobody else is behind it. The first question waits for its answer, and that says the
+  // address from which the owner has since gone.
+  const [old, other] = [samAtWork.email, 'office@firm.example'];
+  const [asked, held] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let n = 0;
+  mails.before = async (one) => {
+    if (one.path !== '/profile') return;
+    n += 1;
+    if (n > 1) return void (box.address = other);
+    asked.resolve();
+    await held.promise;
+    box.address = old;
+  };
+  const again = () => signIn(d, x.auth.google, samAtWork, x.account, { use: 'read_write' });
+  await again();
+  await asked.promise;
+  await again();
+  await until('the address was read', () => noted() === other);
+  const questions = n;
+  held.resolve();
+  await until('it was asked anew', () => n > questions);
+  await d.waited(1000);
+  assert.equal(noted(), other);
+  assert.deepEqual([signedFor(d, x.account), told(d).length], [[], 1]);
+});
 
 test('mail.other_account: somebody else signs in after the yes, and nothing goes for them without a yes of its own', async (t) => {
   const x = await mailDaemon(t, writesToDana);

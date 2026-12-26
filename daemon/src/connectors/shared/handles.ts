@@ -1,4 +1,4 @@
-import { domainToASCII, domainToUnicode } from 'node:url';
+import { domainToUnicode } from 'node:url';
 import type { JsonObject, Labels, Origin } from '@xinu/proto';
 import type { NewId } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
@@ -6,6 +6,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import { isKnown as isKnownAt } from '../../policy/correspondents.ts';
 import type { Tx } from '../../store/index.ts';
+import { mailAddress } from './mail-address.ts';
 
 export { sourceRef } from '../../connections/registry.ts';
 
@@ -16,11 +17,8 @@ export interface Handle {
   accountId?: string;
 }
 
-const MOST_LOCAL = 64;
-const MOST_DOMAIN = 253;
 /** E.164: a plus and at most 15 digits, the first of them no zero. */
 const PHONE = /^\+[1-9]\d{6,14}$/;
-const BLANK = /[\s\p{Cc}\p{Cf}\p{Zs}]/u;
 /** What a mail program writes between two numbers, a chat or a name never holds. */
 const PLAIN_ID = /^[^\s\p{Cc}\p{Cf}]{1,300}$/u;
 
@@ -39,19 +37,6 @@ export function parseHandle(kind: Handle['kind'], raw: string): Handle | null {
     return PHONE.test(digits) ? { kind, value: digits } : null;
   }
   return PLAIN_ID.test(given) ? { kind, value: given } : null;
-}
-function mailAddress(given: string): string | null {
-  const at = given.lastIndexOf('@');
-  const [local, domain] = [given.slice(0, at), given.slice(at + 1)];
-  if (at < 1 || local.length > MOST_LOCAL || domain === '') return null;
-  // A blank or a bracket belongs to a list or to a name, and whoever reads one of these by itself has cut it wrongly.
-  if (/[<>,;:\\"()[\]]/.test(local) || local.includes('@') || BLANK.test(given)) return null;
-  // Empty for what is no name of a host.
-  const ascii = domainToASCII(domain).toLowerCase();
-  if (ascii === '' || ascii.length > MOST_DOMAIN || !/^[a-z0-9.-]+$/.test(ascii)) return null;
-  // Between two dots of a name there is always something.
-  if (!ascii.includes('.') || ascii.split('.').includes('')) return null;
-  return handleOf(`${local}@${ascii}`);
 }
 
 /** What people read: a domain with other letters stands there in both of its forms, so that none passes for another. */
