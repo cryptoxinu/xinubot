@@ -378,6 +378,8 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     await b.core.begin()
     await b.running()
     await until { log.text.contains("daemon.network_moved") }
+    // The network was looked at and the daemon told, and still nothing runs that macOS would ask the owner about.
+    #expect(houses.count == 0)
     let door = try Door(b.run)
     let word = JSONValue.object(["word": .string(String(repeating: "w", count: 43))])
     _ = try await #require(keeper.withLock { $0 }).handle(.houseStart, word)

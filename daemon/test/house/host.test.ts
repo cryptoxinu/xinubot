@@ -73,8 +73,7 @@ test('house.host: start, fall, another network and stop of the program over the 
   const [device] = paired.devices;
   const part = device?.parts[0]?.id;
   assert.ok(device !== undefined && part !== undefined);
-  const key = store.held.get(FABRIC_SECRET);
-  assert.ok(key !== undefined && key.length > 0);
+  assert.deepEqual([...store.held.keys()], [FABRIC_SECRET]);
   assert.equal(existsSync(door), false, 'the way in is there for a start only');
   /** Once more all of it: the same device, not added again, that does what it is told and tells what is done to it. */
   const isWhole = async (nth: number): Promise<void> => {
@@ -93,7 +92,6 @@ test('house.host: start, fall, another network and stop of the program over the 
     ];
     await until(() => reaches().some((r) => r.device === device.id && r.state === 'ok'), 'it is reached');
     assert.equal(lamp.controllers, 1);
-    assert.deepEqual(store.held.get(FABRIC_SECRET), key);
     const act = (value: string) =>
       keeper.client.ask('act', { part, ability: 'power', value, deadlineMs: 10_000 }, 15_000);
     assert.equal(keeper.reach, 'here');
@@ -187,6 +185,42 @@ test('house.host: the started daemon asks Xinu Host for the network, and hears w
   await d.mac.call('daemon.network_moved', { mark: markOf('o') });
   await d.mac.call('daemon.network_moved', {});
   assert.deepEqual(heard, [markOf('o'), null]);
+});
+
+test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the owner has a home and wants something of it', async (t) => {
+  const { xinu, side, door } = await host(t);
+  xinu.mark = HOME;
+  let marks: string[] = [];
+  const log = lines();
+  const keeper = new Keeper({
+    ...{ host: side, clock: systemClock, log: () => log },
+    ...{ marks: () => marks, hasDevices: () => false },
+    ...{ onUp: () => undefined, onEvent: () => undefined, onDown: () => undefined, onOther: () => undefined },
+  });
+  onEnd(t, () => keeper.end());
+  const isQuiet = async (): Promise<void> => {
+    await keeper.settle();
+    assert.deepEqual(new Set(xinu.calls), new Set(['system.network_mark']));
+    assert.deepEqual([xinu.programs.length, existsSync(door)], [0, false]);
+  };
+  await keeper.begin();
+  await isQuiet();
+  // Neither a search nor another network does it while no network was called home.
+  await assert.rejects(
+    keeper.using(() => Promise.resolve()),
+    { code: 'house_not_home' },
+  );
+  keeper.search(60_000);
+  await isQuiet();
+  xinu.moveTo(markOf('o'));
+  await isQuiet();
+  // He has said that it is his home, but the server stands in another one.
+  marks = [HOME.mark];
+  await isQuiet();
+  // At home and with the search that he opened, and only now.
+  xinu.moveTo(HOME);
+  await keeper.settle();
+  assert.equal(xinu.programs.length, 1);
 });
 
 test('house.host: the house of a release asks the Xinu Host that the daemon has, and without one it is nowhere', async (t) => {

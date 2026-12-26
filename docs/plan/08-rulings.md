@@ -4078,7 +4078,8 @@ way; a device that finds it nowhere tries the maker's other public relays side b
    dials afresh and reads on from its cursor, and until then push brings the news as before (R-122). The notification extension
    does not use the link.
 2. A direct connection inside the home network needs the system's permission "Local Network" on both systems. The purpose
-   text says "To reach your Mac directly when you are at home. Without this it works through a relay." Saying no costs speed
+   text says "To reach your Mac directly when you are at home. Without this it works through a relay." At the Mac it is the
+   text of R-626 (5). Saying no costs speed
    and nothing else. When the question appears is measured on a real phone in E7.
 3. The privacy manifest of our app speaks for the library, which brings none. The export question is answered "uses standard
    encryption outside the system's own"; the owner files what App Store Connect asks for (E7, E6).
@@ -5627,8 +5628,7 @@ maker (upkeep for one person, and Matter covers most of them now); Bluetooth at 
 the same signed bundle and sealed manifest as the daemon.
 
 1. The helper starts it with its own privacy responsibility kept, not disclaimed. macOS then asks its question
-   "Local Network" once, for Xinu Host, with the purpose "To find and control the devices in your home. Nothing on
-   this network is touched before you say it is your home." A launch agent is not exempt from that question, and
+   "Local Network" once, for Xinu Host, with the purpose text of R-626 (5). A launch agent is not exempt from that question, and
    a tool an app starts counts as the app (Apple's note TN3179). Spike E25 proves this on the host, also behind
    the lock and after a restart.
 2. It runs only while the installation has a local device or a search is open. With no house there is no process
@@ -5648,7 +5648,7 @@ the same signed bundle and sealed manifest as the daemon.
 6. Budget, measured by E25 on the host and a gate of L92a against the simulated house: at most 150 MB resident with 40 devices of which 25 are
    Matter nodes; at most 0.5 percent of one core over an hour in which nothing changes; ready 3 seconds after its
    start. A figure that is not met is reported with the number of devices at which it breaks.
-7. If it ends, the helper starts it again after 1, 2, 4 and up to 60 seconds. After 5 seconds without it the
+7. If it ends, `xinud` asks for it again after 1, 2, 4 and up to 60 seconds (R-626, point 2). After 5 seconds without it the
    tiles say "Reconnecting to the house". What a rule should have done in the gap follows R-482.
 8. Kept responsibility has a price: macOS counts this child as Xinu Host for every privacy grant the helper
    holds, the Messages folder among them, and the child reads what devices send and runs a library of another
@@ -5694,8 +5694,8 @@ when it is used, and the bot reads the maker's page again before it relies on it
 
 1. Nothing of the house reaches a network before a home is confirmed: no browse, no listening, no request.
 2. The helper works out a **mark** of the network the host stands in (`system.network_mark`): a keyed hash over the
-   hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface,
-   with the kind of link and the time since it is up. The network's name is not read: that would need the
+   hardware address of the default router, the subnet and the on-link IPv6 prefixes of the physical interface that the
+   home gave itself (R-626, point 4), with the kind of link and the time since it is up. The network's name is not read: that would need the
    permission for location. A VPN on the host does not change the mark.
 3. The first time anything of the house is wanted, the app asks on a sheet of its own (`DESIGN.md`, section 11):
    "Is the server Mac at your home right now?" It shows what code knows: "On Wi-Fi since Tuesday 18:04", and
@@ -8642,3 +8642,32 @@ keeps on a web server of its own.
 
 *Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
+
+**R-626. How Xinu Host serves the house.** Changes R-462 (1), (5) and (7) and R-464 (2), and for the Mac the text of R-359 (2).
+
+1. **The connection goes round.** A program in Node cannot be handed an open socket by another one. So for one start
+   `xinud` listens at `run/house.sock`, which only this account can open, and gives `house.start` a word of 32 random
+   bytes. Xinu Host connects there, says the word, and starts `xinu-house` with that connection as its descriptor 3. Who
+   does not say the word is cut off, and the socket is gone when the start is over.
+2. **`xinud` asks for each start.** Xinu Host never starts the program by itself, also not after a fall: only `xinud`
+   knows whether anybody still needs it. There is one at a time, and it ends with the daemon that asked for it. There is
+   no `house.state`: `xinud` sees the end of the program at its own connection.
+3. **`waysOut`.** Xinu Host tells `xinu-house`, and nobody else, the address of every router of the network that the Mac
+   stands in, beside the keys on descriptor 4: first of all after each start, and at once when it changes. It is there to
+   refuse these addresses. Not known is said as `null`. One address that cannot be read makes the whole list `null` and
+   never a shorter one, and whoever asks refuses then too. It goes into no log, no prompt and no app.
+4. **The mark** counts of the IPv6 prefixes only those that the home gave itself (`fc00::/7`). The one of a provider can be
+   another one tomorrow, and the home would be a strange network then.
+5. **One text for "Local Network" at the Mac,** since an app has one, and the link with the owner's devices needs it too:
+   "Your devices reach this Mac directly, and Xinu Bot finds and controls the things in your home. It touches none of them
+   before you have said that this is your home. Without this, your devices go through a relay, and nothing at home can be
+   controlled." It ships before the house works at the server. Nothing of the house asks macOS for it before the owner has
+   turned the house on: a network that he called home, the server standing in it, and a device of his or a search that he
+   opened. Reading the mark and the routers must not raise the question either. What `xinu-link` does for his devices is
+   not changed by this.
+6. **What waits.** The sandbox profile and the reading of the real network come after the sitting at the server. Until
+   then Xinu Host knows no network and refuses to start the program, so the house of a release stays off.
+
+*Tests:* `house.host` (start, fall, another network and stop with nothing lost; the word; a start that is given up; nothing
+started before the house is on; the text and the Bonjour types), `house.ways_out`, and in `DaemonHost` `house.keeper` and
+`house.mark`.

@@ -39,9 +39,40 @@ test('house.ways_out: Xinu Host says every router beside the keys, again when it
   await until(() => ways.isOne('192.0.2.1') === null, 'Xinu Host has gone');
 });
 
-test('house.ways_out: a list of which one cannot be read is not known, and is never the rest of it', () => {
+test('house.ways_out: one router whose address cannot be read makes the whole list unknown, wherever it stands', async () => {
+  const good = ['192.0.2.1', '2001:db8::1', 'fe80::1%en0'];
+  for (const bad of [
+    '',
+    '192.0.2',
+    '192.0.2.1/24',
+    '0300.0.2.1',
+    'fe80::9',
+    'fe80::9%',
+    '2001:db8::zz',
+    null,
+  ])
+    for (const at of [0, 1, 3]) {
+      const ways = new WaysOut();
+      const [mine, theirs] = duplexPair();
+      secretsOver(mine, ways);
+      sayWaysOut(theirs, good);
+      await until(() => ways.isOne('192.0.2.1') === true, 'a list that can be read');
+      sayWaysOut(theirs, good.toSpliced(at, 0, bad as string));
+      await until(
+        () => ways.isOne('192.0.2.1') === null,
+        `the whole list is unknown with ${JSON.stringify(bad)} at ${at}`,
+      );
+      // Neither one of the good ones, nor one that would be let through as "no router".
+      for (const one of [...good, '192.0.2.77'])
+        assert.equal(ways.isOne(one), null, `${one} beside ${JSON.stringify(bad)}`);
+      mine.destroy();
+      theirs.destroy();
+    }
+});
+
+test('house.ways_out: what is no list, or too long a one, is not known', () => {
   const long = Array.from({ length: 65 }, (_, i) => `192.0.2.${i}`);
-  for (const bad of [['192.0.2.1', 'fe80::1'], ['192.0.2.1', 'router'], ['192.0.2.1', 7], long, {}, 'x']) {
+  for (const bad of [['192.0.2.1', 7], long, {}, 'x']) {
     const ways = new WaysOut();
     ways.hear({ waysOut: ['192.0.2.1'] });
     ways.hear({ waysOut: bad });
