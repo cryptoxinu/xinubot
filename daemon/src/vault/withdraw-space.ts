@@ -225,10 +225,10 @@ export const OF_SPACE = {
     ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
   entities: {
-    columns: ['name', 'handles'],
+    columns: ['name', 'handles', 'card_names'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t }, x, swaps) => {
-      rewrite(t, 'entities', x, ['name'], swaps);
+      rewrite(t, 'entities', x, ['name', 'card_names'], swaps);
       // Nobody is reached at a stand-in.
       const handles = (parsed(x['handles']) as Json[]).filter((h) =>
         isSame(swapped(h, swaps, { whole: 'all' }), h),

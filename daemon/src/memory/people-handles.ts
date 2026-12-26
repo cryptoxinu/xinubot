@@ -17,7 +17,7 @@ export interface Entry extends Handle {
   /** It was known before any card named it, or the owner has said it. */
   said?: true;
 }
-/** A card whose account was forgotten. That it has let go of the address holds on. */
+/** A card whose account was forgotten. That it had let go of the address holds on, and nobody has the address for that. */
 const NOBODYS = '-';
 
 /** One card of one address book. Its own name can hold an address, so only the account can be read here. */
@@ -72,8 +72,11 @@ const detailsOf = (e: Entry): { from: string[]; had: string[]; isSaid: boolean }
   isSaid: e.said === true || (e.from ?? e.had) === undefined,
 });
 
-export const entriesIn = (json: unknown): Entry[] =>
-  (JSON.parse(String(json)) as Json[]).flatMap((x) => entryIn(x) ?? []);
+/** A row in another form names nobody, and a purge takes it whole. */
+export function entriesIn(json: unknown): Entry[] {
+  const all = JSON.parse(String(json)) as Json;
+  return Array.isArray(all) ? all.flatMap((x) => entryIn(x) ?? []) : [];
+}
 export const textOfEntries = (all: readonly Entry[]): string =>
   JSON.stringify(
     all.map((e) => {
@@ -133,12 +136,13 @@ export function forgotten(all: readonly Entry[], accounts: readonly string[]): E
     const d = detailsOf(e);
     if (![...d.from, ...d.had].some(isTheirs)) return [e];
     const from = d.from.filter((x) => !isTheirs(x));
-    const others = d.had.filter((x) => !isTheirs(x));
+    const others = d.had.filter((x) => !isTheirs(x) && x !== NOBODYS);
     if (!d.isSaid && from.length + others.length === 0) return [];
-    const had = d.had.some(isTheirs) ? [...others, NOBODYS] : others;
-    return [withFrom(e, { ...d, from, had })];
+    return [withFrom(e, { ...d, from, had: others.length < d.had.length ? [...others, NOBODYS] : others })];
   });
 }
+/** Whether a card has it or had it. Without one it is the word of whoever made the row. */
+export const isOfCard = (e: Entry): boolean => (e.from ?? e.had) !== undefined;
 /** The cards of an account that some of these came from. */
 export const cardsOf = (all: readonly Entry[], account: string): string[] =>
   all.flatMap((e) => (e.from ?? []).filter((ref) => ref.startsWith(`${account}/`)));
