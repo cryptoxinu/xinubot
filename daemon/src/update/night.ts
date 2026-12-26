@@ -26,11 +26,12 @@ export function nightAfter(r: Reader, at: number): Pick<Night, 'from' | 'until'>
   return { from: from > until ? at : from, until: Math.min(until, at + LAST_MS) };
 }
 
-/** No bot works, nothing is on its way out, and nobody has written for a while. */
+/** No bot works, no owner sits at the computer of one, nothing is on its way out, and nobody has written for a while. */
 export function isQuiet(r: Reader, now: number): boolean {
   const busy = r
     .prepare(
-      `SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM runs WHERE state = 'running')
+      `SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM runs WHERE state = 'running'
+           OR state = 'needs_owner' AND needs = 'owner_takeover')
          OR EXISTS (SELECT 1 FROM actions WHERE state = 'dispatched')`,
     )
     .get([]);

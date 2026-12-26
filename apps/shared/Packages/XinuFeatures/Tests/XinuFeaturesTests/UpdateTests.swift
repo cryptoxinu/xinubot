@@ -99,7 +99,13 @@ import XinuSync
     status.state = UpdateState(state: .refused, at: 1, version: "1.1.0", reason: "no_quiet")
     #expect(UpdateLook.waits(status) == "Version 1.1.0 is there")
     let look = UpdateLook.now(status, .live, releases: nil, isPhone: true)
-    #expect(look.text?.contains("Your bots were at work all night.") == true)
+    #expect(look.text?.contains("There was no quiet hour in the night.") == true)
+    // A trial counts the work of the bots, and there is none in a pause.
+    status.state = UpdateState(state: .trial, at: 1, version: "1.1.0")
+    let paused = UpdateLook.now(status, .paused, releases: nil, isPhone: true).text ?? ""
+    #expect(paused.contains("paused") && !paused.contains("at work"))
+    let works = UpdateLook.now(status, .live, releases: nil, isPhone: true).text
+    #expect(works?.contains("at work on it") == true)
     status.ways = .noUpdater
     #expect(UpdateLook.waits(status) == nil)
   }

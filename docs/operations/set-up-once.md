@@ -115,6 +115,9 @@ for this.
 If you pick Xinu Bot's user at the first screen already, one sign-in should be enough for both. Nobody has tried that on
 a real Mac yet, so plan for two.
 
+If a window asks for the password of a volume whose name begins with `XinuBot-`, press Cancel. Nobody has that password, and you
+need none: a small job of macOS opens the volume by itself.
+
 ## What this does not do
 
 It does not protect Xinu Bot from an administrator of this Mac. Someone with administrator rights can read everything
