@@ -1,4 +1,5 @@
 import { realpathSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
 import { putNotice } from '../../engine/health.ts';
@@ -247,15 +248,20 @@ function leadsTo(path: string): string | null {
   }
 }
 
-/** Every place that was open once and that nobody has signed again. */
+/**
+ * Every place that was open once and was taken back, also one that only Xinu Host still knows of, as after an old copy of
+ * the database was put back. `layered` leaves out what was signed again.
+ */
 const takenBack = (r: Reader): Pick<Layer, 'path' | 'label'>[] =>
   r
     .prepare(
-      `SELECT path, max(label) AS label FROM folders WHERE opened_by = 'daemon' GROUP BY path
-       HAVING count(*) = count(revoked_at) ORDER BY path`,
+      `SELECT path, max(label) AS label FROM (
+         SELECT path, label FROM folders WHERE opened_by = 'daemon' AND revoked_at IS NOT NULL
+         UNION ALL SELECT value ->> '$.path', NULL FROM host_closed WHERE kind = 'folder' AND value IS NOT NULL)
+       GROUP BY path ORDER BY path`,
     )
     .all()
-    .map((row) => ({ path: String(row['path']), label: String(row['label']) }));
+    .map(({ path, label }) => ({ path: String(path), label: String(label ?? basename(String(path))) }));
 
 /** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
 function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {

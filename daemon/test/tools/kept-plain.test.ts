@@ -188,7 +188,8 @@ test('plain.loads: a picture above the note is found in its settings, however it
   for (const head of [
     ...[`banner: "${url}"`, `cover: # a word\n\n  ${url}`, `cover-url: !!str\n\n  '${url}'`],
     ...[`"\\x62anner": ${url}`, `? cover\n: ${url}`, `{ a: 1, Image: "${url}" }`],
-    `a: &x ${url}\n\nbanner: *x`,
+    ...[`a: &x ${url}\n\nbanner: *x`, `!!str cover: ${url}`, `&a cover: ${url}`, `x: &k cover\n*k : ${url}`],
+    `shown:\n  - cover: ${url}`,
   ]) {
     const next = note(head);
     assert.equal(isKept('/p/a.md', next, { was }), false, head);
@@ -210,6 +211,8 @@ test('plain.loads: a block ends where a viewer ends it', () => {
     ['```plantuml', '    ```'],
     ['```plantuml', '- ```'],
     ['  ```plantuml', '> ```'],
+    // What looks like the beginning of one stands in a block that only a viewer sees.
+    ['~~~js\n```plantuml\n~~~\n\n````plantuml', '```'],
   ] as const) {
     assert.equal(isKept('/p/a.md', `${begins}\n${inside}${far}`), false, `${begins} ${inside}`);
     const was = `${begins}\n${inside}\n\nA -> B\n`;

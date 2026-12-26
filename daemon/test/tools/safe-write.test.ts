@@ -291,6 +291,19 @@ for (const [name, move] of [
     }
   });
 
+test('move.stopped: a copy to another disk that is stopped while it is read back takes no name', async (t) => {
+  t.after(() => watchFaults(null));
+  const root = ownerRoot(t);
+  writeFileSync(join(root, 'a.txt'), 'one');
+  const end = new AbortController();
+  watchFaults((point) => {
+    if (point === 'move_before_name') end.abort();
+  });
+  const moved = acrossVolumes(join(root, 'a.txt'), join(root, 'b.txt'), end.signal);
+  await assert.rejects(moved, codeIs('conflict'));
+  assert.deepEqual(readdirSync(root), ['a.txt']);
+});
+
 test('trash.missing_program', async (t) => {
   const root = ownerRoot(t);
   writeFileSync(join(root, 'a'), 'x');

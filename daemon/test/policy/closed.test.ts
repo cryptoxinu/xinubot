@@ -409,6 +409,27 @@ test('policy_closed.access: full access that ended by one tap, or with its bot, 
   assert.equal(b.port('access').on('ada'), true, 'until the owner says that it does as every bot does');
 });
 
+test('policy_closed.folder: one in an open folder stays closed when an old copy has never heard of it', async (t) => {
+  const { wire, meets } = hostBeside();
+  const { p, folders, make, add } = await foldersStart(t, wire);
+  const { restart } = await meets(p);
+  const inner = make('papers/private');
+  await add(make('papers'), 'write');
+  const old = rowsOf(p, 'folders');
+  const id = await add(inner, 'write');
+  const isClosed = (): boolean =>
+    folders.layers('work').some(({ path, folder }) => path === inner && folder === null);
+  assert.equal(isClosed(), false);
+  p.tx((tx) => folders.revoke(tx, id));
+  await rest();
+  assert.equal(isClosed(), true);
+  await restart(putBack(old, 'folders'));
+  assert.equal(folders.list().length, 1, 'the one around it is open');
+  assert.equal(isClosed(), true);
+  await add(inner, 'read');
+  assert.equal(isClosed(), false, 'until the owner signs it again');
+});
+
 test('policy_closed.folder: a folder that was closed does not open again', async (t) => {
   const { wire, meets, memory } = hostBeside();
   const { p, folders, make, add } = await foldersStart(t, wire);
@@ -416,7 +437,7 @@ test('policy_closed.folder: a folder that was closed does not open again', async
   const [id, other] = [await add(make('papers'), 'write'), await add(make('more'))];
   p.tx((tx) => folders.revoke(tx, id));
   await rest();
-  assert.deepEqual(memory.known().closed, [{ kind: 'folder', key: id }]);
+  assert.deepEqual(memory.known().closed, [{ kind: 'folder', key: id, path: make('papers') }]);
   p.tx((tx) => tx.prepare('UPDATE folders SET revoked_at = NULL WHERE id = ?').run([id]));
   assert.deepEqual(
     folders.list().map((f) => f.id),

@@ -98,11 +98,18 @@ function proposalOf(body: string): string {
 }
 
 const NOT_TOLD = 'NOT IN (SELECT key FROM host_closed WHERE taken = 1 AND kind =';
+/** So long is a path that macOS opens. */
+const MOST_PATH = 1024;
 const folders = (r: Reader): Untold[] =>
   r
-    .prepare(`SELECT id FROM folders WHERE revoked_at IS NOT NULL AND id ${NOT_TOLD} 'folder') ORDER BY id`)
+    .prepare(
+      `SELECT id, path FROM folders WHERE revoked_at IS NOT NULL AND id ${NOT_TOLD} 'folder') ORDER BY id`,
+    )
     .all()
-    .map((x) => ({ id: text(x, 'id'), say: { closed: { kind: 'folder', key: text(x, 'id') } } }));
+    .map((x) => {
+      const [id, path] = [text(x, 'id'), text(x, 'path')];
+      return { id, say: { closed: { kind: 'folder', key: id, ...(path.length <= MOST_PATH && { path }) } } };
+    });
 
 const NEVER = 'never';
 

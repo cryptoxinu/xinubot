@@ -381,7 +381,7 @@
       "properties": { "verdict": { "type": "string", "enum": ["current", "old", "refused"] } }
     },
     "PolicyClosed": {
-      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a \"Never\", with what it refuses in value.",
+      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a \"Never\", with what it refuses in value.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "key"],
@@ -392,6 +392,7 @@
         },
         "key": { "type": "string", "maxLength": 1024 },
         "value": { "$ref": "#/$defs/RefusedForGood" },
+        "path": { "type": "string", "maxLength": 1024 },
         "earlier": { "$ref": "#/$defs/SignedEarlier" }
       }
     },
@@ -450,7 +451,8 @@
       "properties": {
         "kind": { "type": "string", "enum": ["folder", "denial"] },
         "key": { "type": "string" },
-        "value": { "$ref": "#/$defs/RefusedForGood" }
+        "value": { "$ref": "#/$defs/RefusedForGood" },
+        "path": { "type": "string" }
       }
     },
     "KnownRule": {

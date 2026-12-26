@@ -73079,7 +73079,7 @@ return errors === 0;
 }
 
 const checkPolicyClosed = validate1889;
-const schema636 = {"type":"object","additionalProperties":false,"required":["kind","key"],"properties":{"kind":{"type":"string","enum":["thing_setting","text_rule","limit","provider_entry","bot_permission","folder","denial"]},"key":{"type":"string","maxLength":1024},"value":{"$ref":"#/$defs/RefusedForGood"},"earlier":{"$ref":"#/$defs/SignedEarlier"}}};
+const schema636 = {"type":"object","additionalProperties":false,"required":["kind","key"],"properties":{"kind":{"type":"string","enum":["thing_setting","text_rule","limit","provider_entry","bot_permission","folder","denial"]},"key":{"type":"string","maxLength":1024},"value":{"$ref":"#/$defs/RefusedForGood"},"path":{"type":"string","maxLength":1024},"earlier":{"$ref":"#/$defs/SignedEarlier"}}};
 const schema637 = {"type":"object","additionalProperties":false,"required":["tool","operation","subjectSha256"],"properties":{"tool":{"type":"string","maxLength":256},"operation":{"type":"string","maxLength":128},"subjectSha256":{"$ref":"#/$defs/Sha256"},"bot":{"type":"string","maxLength":64}}};
 
 function validate1890(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -73205,7 +73205,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "kind") || (key0 === "key")) || (key0 === "value")) || (key0 === "earlier"))){
+if(!(((((key0 === "kind") || (key0 === "key")) || (key0 === "value")) || (key0 === "path")) || (key0 === "earlier"))){
 validate1889.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -73262,16 +73262,38 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.earlier !== undefined){
+if(data.path !== undefined){
+let data3 = data.path;
 const _errs7 = errors;
-if(!(validate1885(data.earlier, {instancePath:instancePath+"/earlier",parentData:data,parentDataProperty:"earlier",rootData}))){
-vErrors = vErrors === null ? validate1885.errors : vErrors.concat(validate1885.errors);
-errors = vErrors.length;
+if(errors === _errs7){
+if(typeof data3 === "string"){
+if(data3.length > 1024){
+validate1889.errors = [{instancePath:instancePath+"/path",schemaPath:"#/properties/path/maxLength",keyword:"maxLength",params:{limit: 1024},message:"must NOT have more than 1024 characters"}];
+return false;
+}
+}
+else {
+validate1889.errors = [{instancePath:instancePath+"/path",schemaPath:"#/properties/path/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
 }
 var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.earlier !== undefined){
+const _errs9 = errors;
+if(!(validate1885(data.earlier, {instancePath:instancePath+"/earlier",parentData:data,parentDataProperty:"earlier",rootData}))){
+vErrors = vErrors === null ? validate1885.errors : vErrors.concat(validate1885.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -73709,7 +73731,7 @@ return errors === 0;
 }
 
 const checkClosedThing = validate1905;
-const schema643 = {"type":"object","additionalProperties":false,"required":["kind","key"],"properties":{"kind":{"type":"string","enum":["folder","denial"]},"key":{"type":"string"},"value":{"$ref":"#/$defs/RefusedForGood"}}};
+const schema643 = {"type":"object","additionalProperties":false,"required":["kind","key"],"properties":{"kind":{"type":"string","enum":["folder","denial"]},"key":{"type":"string"},"value":{"$ref":"#/$defs/RefusedForGood"},"path":{"type":"string"}}};
 
 function validate1905(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -73724,7 +73746,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "kind") || (key0 === "key")) || (key0 === "value"))){
+if(!((((key0 === "kind") || (key0 === "key")) || (key0 === "value")) || (key0 === "path"))){
 validate1905.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -73770,6 +73792,19 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.path !== undefined){
+const _errs7 = errors;
+if(typeof data.path !== "string"){
+validate1905.errors = [{instancePath:instancePath+"/path",schemaPath:"#/properties/path/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

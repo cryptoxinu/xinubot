@@ -6,11 +6,11 @@ import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded, isSensitive } from '../paths/sensitive.ts';
-import { copyTree, removeTree } from './copy-tree.ts';
+import { copyTree, removeTree, requireNoStop } from './copy-tree.ts';
 import { nameBeside, syncFolder } from './safe-write.ts';
 import { digestOf } from './tree.ts';
 
-FAULT: defineFaultPoints('move', ['move_after_name']);
+FAULT: defineFaultPoints('move', ['move_before_name', 'move_after_name']);
 
 const codeOf = (e: unknown): unknown => (e as { code?: unknown }).code;
 const MOST_ENTRIES = 100_000;
@@ -164,6 +164,9 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     read = await lstat(from, { bigint: true });
     if ((await digestOf(temporary)) !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
+    FAULT: await faultAt('move_before_name');
+    // To read both can take long.
+    requireNoStop(stop);
     hasBoth = await nameFile(temporary, to);
   } catch (e) {
     await removeTree(temporary);

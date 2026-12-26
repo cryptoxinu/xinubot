@@ -73,19 +73,25 @@ const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly st
 /** A rule without a filter would hold for everything, so one without paths is left out. */
 const rule = (says: string, filters: string): string => (filters === '' ? '' : `(${says} ${filters})`);
 
+const rootsOf = ({ readRoots, writeRoots }: Reach): string[] => [...new Set([...readRoots, ...writeRoots])];
+/** What is closed inside the roots of a job. */
+function closedIn(r: Reach): string[] {
+  const shut = (r.owner?.layers ?? []).flatMap((l) => (l.folder === null ? [l.path] : []));
+  return [...shut, ...(r.owner === undefined ? [] : [r.owner.data])].filter((path) =>
+    rootsOf(r).some((root) => isIn(path, root)),
+  );
+}
+
 /**
  * What the roots of a job must not open: a closed folder inside one of them, and the data folder of the daemon. A root
  * that lies inside of such a folder is open again. `says`: the rule for a closed folder, and the ones for such a root.
  */
 function closedWithin(
-  { readRoots, writeRoots, owner }: Reach,
+  r: Reach,
   says: { closed: string; open: (root: string) => readonly string[] },
 ): string[] {
-  const roots = [...new Set([...readRoots, ...writeRoots])];
-  const shut = (owner?.layers ?? []).flatMap((l) => (l.folder === null ? [l.path] : []));
-  const closed = [...shut, ...(owner === undefined ? [] : [owner.data])].filter((path) =>
-    roots.some((root) => isIn(path, root)),
-  );
+  const roots = rootsOf(r);
+  const closed = closedIn(r);
   const again = roots.filter((root) => closed.some((path) => root !== path && isIn(root, path)));
   return [
     ...closed.map((path) => ({ path, rules: [says.closed] })),
@@ -165,6 +171,8 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
       closed: 'deny file-read* file-write* file-link',
       open: (root) => ['allow file-read*', ...(r.writeRoots.includes(root) ? ['allow file-write*'] : [])],
     }),
+    // With a folder around it under another name, it would lie where nothing closes it.
+    rule('deny file-write-unlink', each('path-ancestors', closedIn(r))),
     // What we give a job lies in the data folder. A closed folder of the owner is none of these places.
     rule('allow file-read-metadata', each('path-ancestors', ours)),
     rule(

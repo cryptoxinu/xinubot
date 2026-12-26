@@ -7307,7 +7307,7 @@ phone had begun went on under "run everything".
    it began". That is chosen beforehand when the owner says that the device is lost.
 3. "This was not me" stops them always (R-541).
 
-Test: `policy.device_gone`.
+Tests: `policy.device_gone`, `device_work.*`, `removal.app`.
 
 **R-580. A file that something starts by itself asks every time, with full access or without.** The audit of L42b saw
 that a permission for a folder let a bot write a git hook or a `.command` there, and nobody was asked.

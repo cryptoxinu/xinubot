@@ -315,6 +315,16 @@ private struct PolicyCase {
     #expect(c.rules.known.rules.map(\.closed) == [.bot, nil, nil])
   }
 
+  @Test func aClosedFolderKeepsItsPlace() throws {
+    let c = try PolicyCase()
+    let folder = PolicyClosed(kind: .folder, key: "fld_1", path: "/Work/Papers")
+    #expect(try c.rules.closed(folder, now: c.now) == .current)
+    let value = RefusedForGood(tool: "mail", operation: "send", subjectSha256: sha256Hex("x"))
+    let never = PolicyClosed(kind: .denial, key: "act_1", value: value, path: "/Work")
+    #expect(try c.rules.closed(never, now: c.now) == .current)
+    #expect(c.rules.known.closed.map(\.path) == [nil, "/Work/Papers"])
+  }
+
   @Test func aRefusalForGoodStandsUntilTheOwnerTakesItBack() throws {
     let c = try PolicyCase()
     func value(_ id: String) -> RefusedForGood {

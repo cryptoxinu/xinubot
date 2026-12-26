@@ -11,9 +11,9 @@ export function hostBeside() {
   const memory = new HostMemory();
   /**
    * `down`: nothing is answered. `once`: only this many of the next calls are not. `late`: what is answered arrives after
-   * this. `spoilt`: a message of many has something in it that nobody can read, so nothing of it is taken.
+   * this. `lost`: this many are heard, and their answers never come. `spoilt`: a message of many has something in it that nobody can read, so nothing of it is taken.
    */
-  const mac = { down: false, once: 0, asked: 0, late: null as Promise<void> | null, spoilt: false };
+  const mac = { down: false, once: 0, lost: 0, asked: 0, late: null as Promise<void> | null, spoilt: false };
   const answer = <T>(give: () => T): Promise<T> => {
     mac.asked += 1;
     if (mac.down || mac.once-- > 0) return Promise.reject(new Error('no answer'));
@@ -23,6 +23,10 @@ export function hostBeside() {
       said = give();
     } catch (e) {
       return Promise.reject(e as Error);
+    }
+    if (mac.lost > 0) {
+      mac.lost -= 1;
+      return Promise.reject(new Error('the answer is lost'));
     }
     return mac.late === null ? Promise.resolve(said) : mac.late.then(() => said);
   };

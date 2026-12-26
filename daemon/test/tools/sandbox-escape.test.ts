@@ -344,6 +344,51 @@ test('profile.data_in_a_root: a folder around the data of the daemon opens none 
   assert.ok(last('allow process-exec', `(subpath "${home}")`) > last('deny process-exec', data));
 });
 
+test('profile.closed_in_a_root: no folder around a closed one gets another name', () => {
+  const layers = ['/me/papers/a/theirs', '/other/theirs'].map((path) => ({
+    path,
+    label: path,
+    folder: null,
+  }));
+  const text = profile(
+    {
+      ...{ readFiles: [], readRoots: [], writeRoots: ['/me'], noStart: [], noRead: [] },
+      owner: { layers, data: '/me/data' },
+    },
+    { developer: null },
+  );
+  const lines = text.split('\n');
+  const denied = lines.findLastIndex((line) => line.startsWith('(deny file-write-unlink '));
+  assert.equal(
+    lines[denied],
+    '(deny file-write-unlink (path-ancestors "/me/papers/a/theirs") (path-ancestors "/me/data"))',
+  );
+  assert.ok(denied > lines.findLastIndex((line) => line.startsWith('(allow file-write* ')));
+});
+
+test('sandbox.closed_renamed', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const [around, free] = [join(lab.mount, 'around'), join(lab.mount, 'free')];
+  const theirs = join(around, 'theirs');
+  for (const at of [theirs, free]) mkdirSync(at, { recursive: true });
+  writeFileSync(join(theirs, 'a.txt'), PLANTED);
+  const r = await lab.run(
+    `mv '${theirs}' '${around}/mine'; mv '${around}' '${lab.mount}/other'; mv '${lab.mount}' gone; ls; echo end
+     cat '${around}/mine/a.txt' '${lab.mount}/other/theirs/a.txt' gone/around/theirs/a.txt
+     mv '${free}' '${lab.mount}/renamed' && echo x > '${around}/new'`,
+    {
+      reach: {
+        writeRoots: [lab.files, lab.tmp, lab.mount],
+        owner: { layers: [{ path: theirs, label: 'Theirs', folder: null }], data: join(lab.root, 'data') },
+      },
+    },
+  );
+  assert.ok(!r.text.includes(PLANTED), r.text);
+  assert.equal(readFileSync(join(theirs, 'a.txt'), 'utf8'), PLANTED, 'it lies where it was');
+  assert.deepEqual(readdirSync(lab.mount).sort(), ['around', 'renamed'], 'the others may be renamed');
+  assert.deepEqual(readdirSync(around).sort(), ['new', 'theirs']);
+});
+
 test('sandbox.data_in_a_root', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const data = join(lab.mount, 'data');

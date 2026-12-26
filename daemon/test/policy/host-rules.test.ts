@@ -74,6 +74,27 @@ for (const spoilt of [false, true])
     assert.ok(x.mac.asked - told <= 2, 'none of them is told again');
   });
 
+test('host_rules.many: when the answer to many is lost, all are told again and mean the same', async (t) => {
+  const x = await withHost(t);
+  const keys = [KEY, 'primary/work/fixture_send.send'];
+  for (const key of keys) await x.sign('thing_setting', key, 'allow');
+  const old = rowsOf(x.p);
+  x.mac.down = true;
+  for (const key of keys) await x.sign('thing_setting', key, null);
+  [x.mac.down, x.mac.lost] = [false, 1];
+  await x.ask();
+  assert.equal(rowsOf(x.p).length, 2, 'they wait until somebody says that they were heard');
+  const heard = x.memory.known().rules;
+  assert.deepEqual(
+    heard.map((r) => r.removed),
+    [true, true],
+  );
+  await x.ask();
+  assert.deepEqual([rowsOf(x.p), x.memory.known().rules], [[], heard]);
+  await x.restart(putBack(old));
+  for (const key of keys) assert.equal(x.counts('thing_setting', key), 'block');
+});
+
 test('host_rules.removed: a permission that was signed away stays away', async (t) => {
   const x = await withHost(t);
   await x.sign('thing_setting', KEY, 'allow');

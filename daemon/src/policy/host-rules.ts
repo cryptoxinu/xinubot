@@ -210,8 +210,10 @@ export class HostRules {
       put.run([kind, key, epoch, revision, digest, removed ? 1 : 0, closed]);
     t.prepare('DELETE FROM host_closed').run();
     const close = t.prepare('INSERT INTO host_closed (kind, key, taken, value) VALUES (?, ?, ?, ?)');
-    for (const { kind, key, value } of closed)
-      close.run([kind, key, 1, value === undefined ? null : canonicalJson({ ...value })]);
+    for (const { kind, key, value, path } of closed) {
+      const said = value ?? (path === undefined ? null : { path });
+      close.run([kind, key, 1, said === null ? null : canonicalJson({ ...said })]);
+    }
     // What it would not keep, and what nobody can read, is not said again before something else has changed.
     const others = (kind: string, rows: string): string =>
       `INSERT INTO host_closed (kind, key, taken) SELECT '${kind}', id, 0 FROM ${rows}

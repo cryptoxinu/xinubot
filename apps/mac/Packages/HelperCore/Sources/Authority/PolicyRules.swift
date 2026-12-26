@@ -35,7 +35,8 @@ public struct PolicyRules: Sendable {
       closed: ones.sorted { $0.key < $1.key }.map { name, one in
         let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
         return ClosedThing(
-          kind: .init(rawValue: String(parts[0])), key: String(parts[1]), value: one.value)
+          kind: .init(rawValue: String(parts[0])), key: String(parts[1]), value: one.value,
+          path: one.path)
       },
       grants: state.revokedGrants.sorted(),
       keys: state.keys.filter { $0.value.state == .retired }.keys.sorted(),
@@ -118,7 +119,9 @@ public struct PolicyRules: Sendable {
       if ones[name] != nil { return .current }
       guard ones.count < Self.mostClosed, p.kind == .folder || p.value != nil
       else { return .refused }
-      ones[name] = .init(at: now.millis, value: p.kind == .denial ? p.value : nil)
+      let isFolder = p.kind == .folder
+      ones[name] = .init(
+        at: now.millis, value: isFolder ? nil : p.value, path: isFolder ? p.path : nil)
       state.closedOnes = ones
       state.policyRules = state.policyRules ?? [:]
       return .current

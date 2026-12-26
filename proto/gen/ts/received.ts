@@ -3472,11 +3472,12 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused" | "unknown";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial" | "unknown";
   key: string;
   value?: RefusedForGood;
+  path?: string;
   earlier?: SignedEarlier;
 }
 
@@ -3515,6 +3516,7 @@ export interface ClosedThing {
   kind: "folder" | "denial" | "unknown";
   key: string;
   value?: RefusedForGood;
+  path?: string;
 }
 
 /** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */

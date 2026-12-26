@@ -36,11 +36,11 @@ const NAMED =
 /** The settings of a note, which stand before its text. */
 const HEAD = /^---[ \t]*\n[^]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
 /**
- * Names there of a picture that a plug-in shows above the note, and names that are written as codes or on a line of their
- * own. One setting can point to another, so the address may stand anywhere in there.
+ * Names there of a picture that a plug-in shows above the note, and names that are written as codes, on a line of their
+ * own, or after a sign of YAML. One setting can point to another, so the address may stand anywhere in there.
  */
 const ABOVE =
-  /(?:^|[{,])[ \t]*(?:["']?(?=[\w-]*(?:banner|cover|thumb|image|img|header|icon|avatar|poster|background))[\w-]*["']?\s*:|"(?=[^"\n]*\\)[^"\n]*"\s*:|\?[ \t])/im;
+  /(?:^|[{,])(?:[ \t]|-[ \t])*(?:["']?(?=[\w-]*(?:banner|cover|thumb|image|img|header|icon|avatar|poster|background))[\w-]*["']?\s*:|"(?=[^"\n]*\\)[^"\n]*"\s*:|\?[ \t]|[!&*])/im;
 /** Loads what its address names. */
 const LOADS = new RegExp(
   `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${DRAWN})\\b|!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
@@ -97,12 +97,13 @@ const isEndOf = (open: Fence, { before, sign, rest }: Fence): boolean =>
 function paragraphs(text: string): string[] {
   const parts: string[] = [];
   const open = new Set<string>();
-  let code: Fence | null = null;
+  // Each drawn block that a viewer may still be in: which of the signs before it counted, nobody here can say.
+  let code: Fence[] = [];
   let from = 0;
   for (const m of text.matchAll(TOKENS)) {
     const [, closes, tag, begins, ends, before = '', sign, rest = '', gap] = m;
     if (gap !== undefined) {
-      if (open.size > 0 || code !== null) continue;
+      if (open.size > 0 || code.length > 0) continue;
       parts.push(text.slice(from, m.index));
       from = m.index + gap.length;
     } else if (tag !== undefined) {
@@ -113,8 +114,8 @@ function paragraphs(text: string): string[] {
     else if (ends !== undefined) open.delete('<%');
     else if (sign !== undefined) {
       const fence: Fence = { before, sign, rest };
-      if (code === null) code = DRAWS.test(rest) ? fence : null;
-      else if (isEndOf(code, fence)) code = null;
+      if (DRAWS.test(rest)) code.push(fence);
+      else code = code.filter((begun) => !isEndOf(begun, fence));
     }
   }
   parts.push(text.slice(from));
