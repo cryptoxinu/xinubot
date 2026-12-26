@@ -49,6 +49,12 @@ Three things in rules 28 to 31 are read as the rulings have them, where the text
   changes what a file or a bot wrote, and what the owner wrote themselves waits on the card.
 - **Only a file the owner gave.** One attached or pasted by the owner, or one in a folder they opened, in a run that
   answers their message. A file that a mail or a page brought fills no money tracker.
+- **The rounding of a value.** Rule 29 wants a total to equal the sum. For the value of holdings, half of the smallest unit
+  for each line is allowed (R-593), because a price times a quantity was rounded by the bank in each line.
+
+What stays open after parts 1 and 2: a payment that the owner says and the same one in a file of the bank are two rows; a
+broker that lists one instrument in several lots is refused, because the rows have one line for each; a file whose dates
+with slashes can be read in two ways is refused, and there is no way yet to say which one is meant.
 
 ## What is there already
 

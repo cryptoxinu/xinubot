@@ -1442,7 +1442,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
 | L41a | manifest, result | `Step.tells`; `StepInput.event.files`; `StepResult.because`, `StepResult.actions`; `book.against` | The sentence of when a step reports, proved by two recorded inputs; the files of the message or file that started a step, as `untrusted` data; what met the sentence; splits and dividends for the paper book; the instrument a book is measured with (R-504, R-505) |
 | L41a | tracker | `sys-<slug>` | The rows a pull keeps, written by the system under full access so that any bot of the space can query them (R-505, point 7) |
-| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507) |
+| L43a | tracker templates | `money-accounts`, `holdings`, `money-transactions` | Private. `source`: `owner`, `file`, `connection`. A model's `upsert` passes only when every number stands in the owner's own message of the run; a system never writes them (R-507, R-592) |
 | L43a, L24 | evidence | `Evidence.kind` gains `file`, `connection` | The export file a row came from; the connection and its read operation |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}`. The page is a `View` (section 13.20) |
 
@@ -2058,6 +2058,12 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | Port `trackers` | L24 | `writeRecord(t, w)`, `undoChange(t, changeId, deviceId)` and `rows(r, {space, collection, bot, view?, where?, sort?, limit, after?})`, which gives the rows as they are now with their count and labels. For the trigger of L19b, the views of L90b and the rows of L41a |
 | Port `answers` | L24 | `Answers` of the L24 brief, for L46a. `value` reads the row again at each call |
 | Notice `tracker_filled` | L24 | What one `fill` did, with Undo for all of it |
+| `about`, `kept_by` | L43a | Keys of a template: what `list` tells a bot of how to write into it; the part of the daemon that answers for what may stand in its rows. While that part is switched off, only a hand writes there |
+| `trackers.keep(name, keeper)` | L43a | The port through which a part answers for its templates. `Keeper`: `row` (the write as it is made, or `policy_blocked`), `isOlder`, `age`, `names` (headers of an export), `list` (its rows, or the check it fails) |
+| `tracker.fill`, `every` | L43a | For a tracker that is kept: what the owner said of every line, as `account`, `as_of`, `currency`. A file that fails answers `invalid_argument` with `{reason: 'check', check}` (R-593) |
+| `older`; `old` | L43a | The answer of a write that is older than what stands; beside a row of `query`, what has to be said with it because of its age |
+| `WholeArgs.names`; `WholeTable.around` | L43a | The parser of tables looks for the header by names that are known, and hands on the facts above and below the table |
+| Module `money` | L43a | Not core; requires `trackers` |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
 | Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527). Two at one number are refused at the start |
 | Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |
