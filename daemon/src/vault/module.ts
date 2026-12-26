@@ -128,6 +128,23 @@ export function vaultModule(): DaemonModule {
         settle,
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
+      // The vault of that time lacks the value, and the message of that time has it in clear: so the message goes (R-545).
+      h.extend('updates', (u) =>
+        u.onAgain('vault', async (sources, ours) => {
+          // It looks through `home/` too.
+          await h.need('bots');
+          const purger = h.port('purger');
+          const gathered = await purger.gather(sources);
+          if (gathered.named.length === 0) return;
+          await purger.written(
+            h.store.tx((t) => {
+              const id = purger.begin(t, gathered, true);
+              ours(id);
+              return id;
+            }),
+          );
+        }),
+      );
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,

@@ -9,7 +9,7 @@ import XinuSigning
 
 @testable import DaemonHost
 
-private final class Memory: SecretVault, StateStorage {
+final class HostMemory: SecretVault, StateStorage {
   private let items = Mutex<[String: Data]>([:])
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
@@ -19,7 +19,7 @@ private final class Memory: SecretVault, StateStorage {
   func save(_ data: Data) throws { try write("state", data) }
 }
 
-private struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
+struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
   var yes = true
   func session() -> SessionState {
     SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)
@@ -46,6 +46,28 @@ private func daemon(_ answers: [String]) throws -> Launcher {
     read line <&3
     \(all)
     while read line <&3; do :; done
+    """)
+}
+
+/// A daemon in shell that serves: each question for its status gets the next answer, and the last one again and again.
+func serving(_ all: [String]) throws -> Launcher {
+  let steps = all.enumerated().map { "\($0.offset)) result='\($0.element)';;" }.joined(
+    separator: "\n")
+  return try shell(
+    """
+    echo '{"jsonrpc":"2.0","id":1,"method":"system.health","params":{"schemaVersion":1}}' >&3
+    n=0
+    while read line <&3; do
+      case "$line" in *'"method"'*) ;; *) continue;; esac
+      id=${line#*\\"id\\":}; id=${id%%[,\\}]*}
+      case "$line" in *daemon.shutdown*) exit 0;; *daemon.status*)
+        case "$n" in
+        \(steps)
+        esac
+        n=$((n + 1));;
+      esac
+      echo "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":$id,\\"result\\":$result}" >&3
+    done
     """)
 }
 
@@ -83,13 +105,14 @@ private struct WithLibrary: CommandRunner {
   }
 }
 
-private struct Bench {
+struct HostBench {
   let core: HostCore
+  let launcher: any DaemonLaunching
   let clock = TestClock()
   let launchd = StubLaunchd()
   let scratch: Scratch
   let run: RunFolder
-  let memory = Memory()
+  let memory = HostMemory()
   let keeper: LinkKeeper?
 
   init(
@@ -97,6 +120,7 @@ private struct Bench {
     table: any ProcessTable = SystemProcesses(),
     restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
   ) throws {
+    self.launcher = launcher
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
@@ -147,7 +171,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
 @Suite("host-core") struct HostCoreTests {
   @Test func theStartedDaemonIsGreetedAndAsked() async throws {
-    let b = try Bench(daemon([answer(1, status(paused: true))]))
+    let b = try HostBench(daemon([answer(1, status(paused: true))]))
     await b.core.begin()
     await b.running()
     let records = b.run.records().all
@@ -161,7 +185,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func aGreetingAloneIsNotWorking() async throws {
-    let b = try Bench(daemon([answer(1, status(serving: false)), "nothing"]))
+    let b = try HostBench(daemon([answer(1, status(serving: false)), "nothing"]))
     await b.core.begin()
     #expect(await b.core.look().state == .starting)
     await b.running()
@@ -173,7 +197,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func aGreetingWithoutAnAnswerIsStartingAndThenSilent() async throws {
-    let b = try Bench(daemon([]))
+    let b = try HostBench(daemon([]))
     let (core, clock) = (b.core, b.clock)
     await core.begin()
     await b.running()
@@ -192,7 +216,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   /// R-352: the restored host has a new key, and no code for a phone names the one before.
   @Test func aRestoreEndsTheLinkThatRunsWithTheOldKey() async throws {
     let link = StubLauncher()
-    let b = try Bench(daemon([]), link: link)
+    let b = try HostBench(daemon([]), link: link)
     let (core, memory, clock) = (b.core, b.memory, b.clock)
     let keeper = try #require(b.keeper)
     await core.begin()
@@ -229,7 +253,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   /// A restore takes its time, so a daemon without an answer is not called hung meanwhile.
   @Test func aRestoreIsNoSilence() async throws {
     let isUnderWay = Mutex(true)
-    let b = try Bench(
+    let b = try HostBench(
       daemon([]), restore: .init(isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { nil }))
     let (core, clock) = (b.core, b.clock)
     await core.begin()
@@ -254,7 +278,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   @Test func aStoppedRestoreIsNoBadBuild() async throws {
     let why = Mutex<String?>("The disk is not connected.")
     let isUnderWay = Mutex(true)
-    let b = try Bench(
+    let b = try HostBench(
       shell("exit 1"),
       restore: .init(
         isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { why.withLock { $0 } }))
@@ -280,7 +304,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func aMissedAnswerAfterAGoodOneIsSilentAndKeepsNothingOld() async throws {
-    let b = try Bench(daemon([answer(1, status()), "nothing"]))
+    let b = try HostBench(daemon([answer(1, status()), "nothing"]))
     let (core, clock) = (b.core, b.clock)
     await core.begin()
     await b.running()
@@ -300,7 +324,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func aPauseIsSaidOnlyOnTheDaemonsWord() async throws {
-    let b = try Bench(daemon([answer(1, #"{"ok":true}"#), "nothing"]))
+    let b = try HostBench(daemon([answer(1, #"{"ok":true}"#), "nothing"]))
     let (core, clock) = (b.core, b.clock)
     #expect(await core.pause() == .noAnswer)
     await core.begin()
@@ -315,7 +339,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
 
   @Test func aPauseBeforeAPlannedStopSaysWhenTheMacIsBack() async throws {
     let log = Lines()
-    let b = try Bench(daemon(missing: "nothing", ["daemon.pause": #"{"ok":true}"#], log))
+    let b = try HostBench(daemon(missing: "nothing", ["daemon.pause": #"{"ok":true}"#], log))
     await b.core.begin()
     await b.running()
     #expect(await b.core.pause() == .paused)
@@ -334,7 +358,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       "daemon.status": status(), "device_revoke": #"{"ok":true}"#,
       "device_list": #"{"devices":[]}"#,
     ]
-    let b = try Bench(daemon(missing: "device_revoke", results, log))
+    let b = try HostBench(daemon(missing: "device_revoke", results, log))
     let (core, clock) = (b.core, b.clock)
     try await core.revoke("dev_01JZ0000000000000000000000")
     #expect(core.service.enrolment.isRevoked("dev_01JZ0000000000000000000000"))
@@ -358,7 +382,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   /// The daemon answers for its status and then not for the revocation.
   @Test func aRevocationHoldsUpNoLookAndKeepsNoOldAnswer() async throws {
     let log = Lines()
-    let b = try Bench(daemon(missing: "device_revoke", ["daemon.status": status()], log))
+    let b = try HostBench(daemon(missing: "device_revoke", ["daemon.status": status()], log))
     let (core, clock) = (b.core, b.clock)
     await core.begin()
     await b.running()
@@ -386,7 +410,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       #"{"id":"\#(id(n))","name":"D\#(n)","kind":"phone","state":"\#(state)","canApprove":true,"hostInstalled":false,"presence":"idle"}"#
     }
     let rows = [row(1, "enrolled"), row(2, "revoked"), row(3, "enrolled")].joined(separator: ",")
-    let b = try Bench(daemon([answer(1, #"{"devices":[\#(rows)]}"#)]))
+    let b = try HostBench(daemon([answer(1, #"{"devices":[\#(rows)]}"#)]))
     // The daemon itself had this one revoked here, and its list is behind.
     try b.core.service.enrolment.deviceRevoked(id(3), keyIds: [])
     await b.core.begin()
@@ -412,7 +436,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     for paused in [false, true] {
       let log = Lines()
       let results = ["daemon.status": status(paused: paused)]
-      let b = try Bench(daemon(missing: "daemon.resume", results, log))
+      let b = try HostBench(daemon(missing: "daemon.resume", results, log))
       let (core, clock) = (b.core, b.clock)
       await core.begin()
       await b.running()
@@ -429,7 +453,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func afterAStopItStartsOnlyWithTheOwnersWordAndPaused() async throws {
-    let refused = try Bench(StubLauncher(), says: false)
+    let refused = try HostBench(StubLauncher(), says: false)
     try refused.run.markStopped()
     await refused.core.begin()
     #expect(refused.core.isStopped)
@@ -437,7 +461,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(refused.core.isStopped)
 
     let launcher = StubLauncher()
-    let b = try Bench(launcher)
+    let b = try HostBench(launcher)
     try b.run.markStopped()
     await b.core.begin()
     #expect(launcher.count == 0)
@@ -451,7 +475,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   }
 
   @Test func aStartAtLoginThatStaysOffIsSaid() async throws {
-    let b = try Bench(StubLauncher())
+    let b = try HostBench(StubLauncher())
     try b.run.markStopped()
     b.launchd.job.withLock { $0.obeys = false }
     await #expect(throws: HelperFailure.self) { try await b.core.startAgain() }
@@ -483,10 +507,10 @@ private final class ToolInside: StopTool {
 }
 
 @Suite("menu-stop") struct MenuStopTests {
-  private func stop(_ child: Set<Int32>) async throws -> (Bench, StubTable, StubDaemon) {
+  private func stop(_ child: Set<Int32>) async throws -> (HostBench, StubTable, StubDaemon) {
     let launcher = StubLauncher()
     let table = launcher.table
-    let b = try Bench(launcher, table: table)
+    let b = try HostBench(launcher, table: table)
     await b.core.begin()
     await until { launcher.count == 1 }
     // The clock below runs ahead of the disk, so the record has to be there first.
@@ -528,7 +552,7 @@ private final class ToolInside: StopTool {
 
   @Test func aToolThatCannotStartIsIncomplete() async throws {
     let launcher = StubLauncher()
-    let b = try Bench(launcher, table: launcher.table)
+    let b = try HostBench(launcher, table: launcher.table)
     await b.core.begin()
     await until { launcher.count == 1 }
     let host = b.core

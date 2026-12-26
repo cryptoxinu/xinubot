@@ -38,6 +38,8 @@ export interface FakeHelperOptions {
   permissions?: PermissionMap;
   session?: Partial<SessionState>;
   secrets?: Record<string, string>;
+  /** The version of Xinu Host, and so of the daemon that it starts. */
+  appVersion?: string;
   /** What this Mac remembers from an earlier daemon. */
   memory?: HostMemory;
   /** The folder that the owner chose for backups, and the data folder. */
@@ -76,6 +78,13 @@ class Refusal extends Error {
     super(message);
     this.code = code;
     this.details = details;
+  }
+}
+
+/** What waited for an answer when the daemon ended. */
+export class Gone extends Error {
+  constructor() {
+    super('the daemon is gone');
   }
 }
 
@@ -118,6 +127,10 @@ export class FakeHelper {
     this.secrets = new Map(Object.entries({ 'daemon.identity': identity, ...o.secrets }));
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
+    ours.on('close', () => {
+      for (const asked of this.#answers.values()) asked.reject(new Gone());
+      this.#answers.clear();
+    });
     ours.on('data', (chunk: string) => {
       this.#text += chunk;
       for (let end = this.#text.indexOf('\n'); end >= 0; end = this.#text.indexOf('\n')) {
@@ -149,6 +162,7 @@ export class FakeHelper {
   call<M extends HelperMethod>(method: M, params: HelperParams[M]): Promise<HelperResults[M]> {
     const id = this.#next++;
     return new Promise((resolve, reject) => {
+      if (this.#stream.destroyed) return reject(new Gone());
       this.#answers.set(id, { resolve: resolve as (v: Json) => void, reject });
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
     });
@@ -206,7 +220,7 @@ export class FakeHelper {
     this.#greeted = true;
     const namespace = name.slice(0, name.lastIndexOf('.'));
     if (
-      !['system', 'vault'].includes(namespace) &&
+      !['system', 'system.update', 'vault'].includes(namespace) &&
       !(namespace === 'backup' && this.#o.backup) &&
       this.#o.switches?.[namespace] !== true
     )
@@ -218,6 +232,7 @@ export class FakeHelper {
       throw new Refusal(error, 'as the fixture says', details);
     }
     if (fixture !== undefined) return fixture;
+    if (method === 'system.update.state') return { state: 'none', updater: false, repository: '' };
     if (namespace === 'system') return this.#system(method, params);
     if (namespace === 'backup' && this.#o.backup !== undefined)
       return this.#backup(this.#o.backup, method, str((params as JsonObject)['name'] ?? params['prefix']));
@@ -378,8 +393,13 @@ export class FakeHelper {
   #health(): Json {
     const { switches = {}, permissions = {} } = this.#o;
     return {
-      ...{ schemaVersion: PROTOCOL_VERSION, appVersion: '0.0.0', macosBuild: 'fake', bootTime: 0 },
-      epoch: this.memory.epoch ?? 0,
+      ...{
+        schemaVersion: PROTOCOL_VERSION,
+        appVersion: this.#o.appVersion ?? '0.0.0',
+        macosBuild: 'fake',
+        bootTime: 0,
+        epoch: this.memory.epoch ?? 0,
+      },
       namespaces: NAMESPACES.map((name) => ({
         ...{ name, switchOn: switches[name] === true },
         permission: permissions[name] ?? 'not_asked',
