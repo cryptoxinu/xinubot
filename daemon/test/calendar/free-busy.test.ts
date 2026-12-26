@@ -130,8 +130,10 @@ for (const p of ['google', 'microsoft'] as const)
     assert.deepEqual(whens((await ask())['free']), [`Mon ${day} 09:00–12:00`, `Mon ${day} 13:00–18:00`]);
     // One of the calendars that they show cannot be read, whatever the service says of the others.
     const events = p === 'google' ? /cal1.*events$/ : /cal1.*calendarView$/;
-    x.calendars.refuse({ status: 403, body: '{}' }, { when: events });
+    x.calendars.spoils = (one, body) =>
+      events.test(one.path) ? { ...body, items: null, value: null } : body;
     const part = await ask();
+    x.calendars.spoils = null;
     assert.deepEqual([part['free'], part['freeIsCertain']], [undefined, false]);
     assert.ok(whens(part['busy']).includes(`Mon ${day} 12:00–13:00`), 'and what is known still counts');
     assert.equal((await ask())['freeIsCertain'], undefined, 'and once it is read again it is certain');

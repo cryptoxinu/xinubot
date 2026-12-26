@@ -19,6 +19,9 @@ const addresses = (p: JsonObject | undefined): Record<string, boolean> =>
   Object.fromEntries(
     ((p?.['handles'] ?? []) as JsonObject[]).map((h) => [h['value'] as string, h['note'] !== undefined]),
   );
+/** The same of all who were found together: an address that was replaced can stay with somebody of its own. */
+const noted = (c: Called): Record<string, boolean> =>
+  Object.assign({}, ...peopleIn(c).map(addresses)) as Record<string, boolean>;
 const incomplete = (c: Called): string => JSON.stringify(factsOf(c)['incomplete'] ?? null);
 const both = (name: string, fn: (x: CalendarTest, p: CalendarProvider) => Promise<void>): void => {
   for (const p of ['google', 'microsoft'] as const)
@@ -122,11 +125,11 @@ test('contacts.order: a search that waited long brings no old address back', asy
   card.mails.splice(0, 1, 'nora@post.example');
   x.tx((tx) => tx.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([slow]));
   await x.clock.advance(10_000);
-  assert.ok('nora@post.example' in addresses(peopleIn(await search(x, 'nora'))[0]));
+  assert.equal(noted(await search(x, 'nora'))['nora@post.example'], false);
   release();
   const late = await inTime(x, early);
   for (const c of [late, await search(x, 'nora')]) {
-    const said = addresses(peopleIn(c)[0]);
+    const said = noted(c);
     assert.equal(said['nora@post.example'], false, textOf(c));
     assert.notEqual(said['nora.old@post.example'], false, textOf(c));
   }
