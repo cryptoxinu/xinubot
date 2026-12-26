@@ -47,7 +47,8 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "epoch": { "type": "integer", "minimum": 0 },
         "daemonPub": { "type": "string" },
-        "hostTag": { "type": "string" }
+        "hostTag": { "type": "string" },
+        "link": { "$ref": "helper.json#/$defs/LinkPlace" }
       }
     },
     "HelloRequest": {
@@ -202,6 +203,7 @@
       }
     },
     "Snapshot": {
+      "description": "paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -227,6 +229,7 @@
         "ledgerN": { "type": "integer", "minimum": 0 },
         "missed": { "type": "array", "items": { "$ref": "#/$defs/MissedEntry" } },
         "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true },
+        "paused": { "type": "boolean" },
         "threads": { "type": "array", "items": { "$ref": "entities.json#/$defs/ThreadRecord" } },
         "messages": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageRecord" } },
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
@@ -370,7 +373,12 @@
       "required": ["presence", "timeZone"],
       "properties": {
         "presence": { "type": "string", "enum": ["active", "idle"] },
-        "timeZone": { "type": "string", "maxLength": 64 }
+        "timeZone": { "type": "string", "maxLength": 64 },
+        "kit": {
+          "description": "The number of the kit with which this app draws the views of bots. Without it, 1.",
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "StreamPing": {
@@ -1996,6 +2004,29 @@
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
       }
     },
+    "DeviceWorkAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work"],
+      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+    },
+    "DeviceWork": {
+      "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "title": { "type": "string" }
+      }
+    },
+    "DeviceStopAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stopped"],
+      "properties": { "stopped": { "type": "integer", "minimum": 0 } }
+    },
     "WhoseDevice": {
       "type": "object",
       "additionalProperties": false,
@@ -2370,6 +2401,12 @@
       "response": { "x-json": true }
     },
     "POST /grants/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /folders/{id}/close": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
@@ -2869,6 +2906,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
+    },
+    "GET /devices/{id}/work": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/DeviceWorkAnswer" }
+    },
+    "POST /devices/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/DeviceStopAnswer" }
     },
     "POST /devices/{id}/drop-approval": {
       "auth": "device",

@@ -279,9 +279,14 @@ export class Worker implements RunWorker {
           // the true cause and carries the limit and its reset in the owner's zone; show it, not the generic native
           // "this build cannot run it" (LN-6). But when the next model itself has a lost sign-in (a revoked key,
           // `provider_auth`), show THAT instead: hiding it behind the plan's "limit reached" would leave the owner with
-          // a dead second model and no sign-in card for days (LN-36).
+          // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
+          // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
+          // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
           if (o.fellBackFrom !== undefined && !activity.any)
-            return this.#ended(screen, err.code === 'provider_auth' ? err : o.fellBackFrom);
+            return this.#ended(
+              screen,
+              err.code === 'provider_auth' || err.code === 'out_of_budget' ? err : o.fellBackFrom,
+            );
           return this.#ended(screen, err);
         }
         begun = true;
@@ -500,7 +505,7 @@ export class Worker implements RunWorker {
     const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
     return volatileTexts({ now, ...given }).map(({ kind, text }) =>
-      textPart(kind, redactor().redact(text, 'store').text, labels),
+      textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
     );
   }
 }

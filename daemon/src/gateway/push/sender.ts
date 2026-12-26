@@ -24,6 +24,8 @@ const WORTH_MS = 24 * 60 * 60 * 1000;
 const KEEP_MS = 30 * WORTH_MS;
 /** What is taken back is gathered for so long, as Apple allows few pushes without a sound. */
 const GATHER_MS = 1000;
+/** So many ids fit into one of them. */
+const IDS_AT_ONCE = 40;
 /** Without a push key, or when nothing can be written: when it is tried again. */
 const NO_KEY_MS = 60_000;
 /** A stream that is dead still counts for so long. An answer waits until that is known. */
@@ -75,6 +77,8 @@ export class Sender implements PushSender, NotifyPort {
   /** Why there is no key to go out with, and what Apple minds in the key or the build of the app. */
   #noKey: string | null = null;
   #minds: string | null = null;
+  /** The `trouble` that the screens were told of. */
+  #told: string | null = null;
 
   constructor(o: { host: () => Host; gate: Gate; apns: Apns }) {
     this.#h = o.host;
@@ -128,8 +132,10 @@ export class Sender implements PushSender, NotifyPort {
 
   async #look(): Promise<void> {
     // Without a phone that wants notices nothing is missing.
-    if (this.#h().store.readTx((r) => this.#phones(r)).length === 0) this.#noKey = null;
-    else if (!(await this.#hasKey()) && this.#open)
+    if (this.#h().store.readTx((r) => this.#phones(r)).length === 0) {
+      this.#noKey = null;
+      this.#tell();
+    } else if (!(await this.#hasKey()) && this.#open)
       this.#lookTimer = this.#h().clock.setTimer(NO_KEY_MS, () => this.look());
   }
 
@@ -140,7 +146,17 @@ export class Sender implements PushSender, NotifyPort {
     } catch (e) {
       this.#noKey = e instanceof XinuError ? e.message : 'the push key cannot be read';
     }
+    this.#tell();
     return this.#noKey === null;
+  }
+
+  /** A page that is open reads the health again when what is in the way of a notice comes, changes or goes. */
+  #tell(): void {
+    const { trouble } = this;
+    if (!this.#open || trouble === this.#told) return;
+    this.#told = trouble;
+    const how = trouble === null ? { state: 'ok' } : { state: 'degraded', detail: trouble };
+    this.#note((t) => t.append({ type: 'health.changed', payload: { component: 'push.key', ...how } }));
   }
 
   /** Lets go of Apple and waits for what was on its way. */
@@ -184,12 +200,24 @@ export class Sender implements PushSender, NotifyPort {
     this.#restUntil = this.#h().clock.now() + NO_KEY_MS;
   }
 
-  /** A read mark on any device takes the notice of an answer away on all of them. */
+  /** A read mark on any device takes the notices of the answers that it covers away on all of them. */
   sawState(rows: readonly OwnerStateRow[]): void {
-    const read = rows.flatMap(({ key }) => (key.startsWith('read:') ? [key.slice('read:'.length)] : []));
+    const read = rows.filter(({ key }) => key.startsWith('read:'));
     if (!this.#open || read.length === 0) return;
     this.#h().store.tx((t) => {
-      for (const thread of read) this.#end(t, "subject LIKE 'run:%' AND thread_id = ?", thread, 'read');
+      for (const { key, value } of read) {
+        const thread = key.slice('read:'.length);
+        const mark = (value as { seq?: number } | null)?.seq ?? 0;
+        const told = t
+          .prepare(
+            `SELECT DISTINCT subject FROM pushes
+             WHERE thread_id = ? AND subject LIKE 'run:%' AND state IN ('waiting', 'sending', 'sent')`,
+          )
+          .all([thread])
+          .map((r) => String(r['subject']))
+          .filter((subject) => !isAfter(t, subject.slice('run:'.length), thread, mark));
+        this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(told), 'read');
+      }
     });
   }
 
@@ -204,7 +232,10 @@ export class Sender implements PushSender, NotifyPort {
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
-    else if (type === 'purge.applied') this.#forgotten(t, p['refs'] as string[]);
+    else if (type === 'purge.applied') {
+      this.#forgotten(t, p['refs'] as string[]);
+      this.#reworded(t, p['seqs'] as number[]);
+    }
   }
 
   /** What the owner had forgotten stands on no lock screen: the card, or the answer of the run it was said in. */
@@ -217,6 +248,27 @@ export class Sender implements PushSender, NotifyPort {
       .map((r) => `run:${String(r['run_id'])}`);
     const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
     this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+  }
+
+  /**
+   * Words went out of a card or an answer that itself stays, as those of a password that is in the vault now (R-545). What
+   * is on a screen has them still, so it goes. What waits is read anew when it goes out, unless it was read just now.
+   */
+  #reworded(t: Tx, seqs: number[]): void {
+    const about = t
+      .prepare(
+        `SELECT DISTINCT iif(card IS NULL, 'run:' || m.run_id, 'card:' || card) AS subject
+         FROM (SELECT json_extract(payload, '$.card.id') AS card,
+             ifnull(json_extract(payload, '$.message.id'), json_extract(payload, '$.messageId')) AS message
+           FROM events WHERE seq IN (SELECT value FROM json_each(?)))
+         LEFT JOIN messages m ON m.id = message AND m.role = 'bot'
+         WHERE card IS NOT NULL OR m.run_id IS NOT NULL`,
+      )
+      .all([JSON.stringify(seqs)])
+      .map((r) => String(r['subject']));
+    const where = `subject IN (SELECT value FROM json_each(?1, '$.about'))
+      AND (state <> 'waiting' OR id IN (SELECT value FROM json_each(?1, '$.going')))`;
+    this.#end(t, where, JSON.stringify({ about, going: [...this.#going] }), 'reworded');
   }
 
   #run(t: Tx, p: RunStateChanged): void {
@@ -319,24 +371,46 @@ export class Sender implements PushSender, NotifyPort {
       t.prepare('UPDATE pushes SET state = ?, reason = ? WHERE id = ?').run([
         ...[isShown ? 'taken_back' : 'ended', reason, id],
       ]);
-      if (isShown) this.#takeBack(String(row['device_id']), String(row['notice_id']));
+      const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
+      // Words that have to go may still be there when nobody knows that the newer one arrived.
+      const isSure = reason === 'forgotten' || reason === 'reworded';
+      if (isShown && !isReplaced(t, id, !isSure)) this.#takeBack(deviceId, noticeId, isSure);
     }
   }
 
-  #takeBack(deviceId: string, noticeId: string): void {
-    // Its stream tells an open app the same, at once.
-    if (this.#h().port('presence').connected(deviceId)) return;
+  /**
+   * `isSure`: also from an app that seems to be open. Else its stream tells it the same, at once. Of words that went out
+   * of a card or an answer the stream names the events, and not the notice.
+   */
+  #takeBack(deviceId: string, noticeId: string, isSure: boolean): void {
+    if (!isSure && this.#h().port('presence').connected(deviceId)) return;
     const ids = this.#back.get(deviceId) ?? new Set<string>();
     this.#back.set(deviceId, ids.add(noticeId));
-    this.#backTimer ??= this.#h().clock.setTimer(GATHER_MS, () => {
-      this.#backTimer = null;
-      const all = [...this.#back];
-      this.#back.clear();
-      for (const [id, notices] of all)
-        void this.#track(this.#quietly(id, [...notices])).catch((e: unknown) =>
+    this.#backTimer ??= this.#h().clock.setTimer(GATHER_MS, () => this.#sendBack());
+  }
+
+  /** One under whose id another goes out right now waits: when that one arrives there is nothing to take away. */
+  #sendBack(): void {
+    this.#backTimer = null;
+    const all = [...this.#back];
+    this.#back.clear();
+    for (const [deviceId, notices] of all) {
+      const going = new Set(
+        this.#h()
+          .store.readTx((r) =>
+            r
+              .prepare("SELECT notice_id FROM pushes WHERE device_id = ? AND state = 'sending'")
+              .all([deviceId]),
+          )
+          .map((r) => String(r['notice_id'])),
+      );
+      for (const id of notices) if (going.has(id)) this.#takeBack(deviceId, id, true);
+      const now = [...notices].filter((id) => !going.has(id));
+      for (let i = 0; i < now.length; i += IDS_AT_ONCE)
+        void this.#track(this.#quietly(deviceId, now.slice(i, i + IDS_AT_ONCE))).catch((e: unknown) =>
           this.#h().log.error('push.take_back', e),
         );
-    });
+    }
   }
 
   /** Once and without a retry: the app takes them away itself when it is opened. */
@@ -345,7 +419,7 @@ export class Sender implements PushSender, NotifyPort {
     if (to === null) return;
     const id = randomUUID();
     const badge = this.#h().store.inbox(deviceId).badge;
-    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids: ids.slice(0, 40) };
+    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids };
     const payload = { aps: { 'content-available': 1 }, x: seal(to, id, body) } as unknown as JsonObject;
     const expiresAt = this.#h().clock.now() + WORTH_MS;
     await this.#apns.send({ ...to, id, type: 'background', expiresAt, payload });
@@ -454,7 +528,7 @@ export class Sender implements PushSender, NotifyPort {
     );
   }
 
-  /** Whether the card was answered or seen while it went out is settled in the same transaction. */
+  /** Whether it was answered, seen or forgotten while it went out is settled in the same transaction. */
   #settle(id: string, state: 'sent' | 'ended' | 'refused', reason: string | null): void {
     this.#h().store.tx((t) => {
       const now = this.#h().clock.now();
@@ -463,11 +537,19 @@ export class Sender implements PushSender, NotifyPort {
           "UPDATE pushes SET state = ?, reason = ?, sent_at = ? WHERE id = ? AND state IN ('waiting', 'sending')",
         )
         .run([state, reason, state === 'sent' ? now : null, id]);
-      if (changes > 0 || state !== 'sent') return;
-      const row = t.prepare('SELECT device_id, notice_id FROM pushes WHERE id = ?').get([id]);
-      if (row === undefined) return;
+      if (state !== 'sent') return;
+      const row = t.prepare('SELECT device_id, notice_id, state FROM pushes WHERE id = ?').get([id]);
+      // One that went out twice at once was noted by the other.
+      if (row === undefined || (changes === 0 && row['state'] === 'sent')) return;
+      const [deviceId, noticeId] = [String(row['device_id']), String(row['notice_id'])];
+      // It has taken the place of an older one that was to go.
+      if (changes > 0) {
+        if (reason === null) this.#back.get(deviceId)?.delete(noticeId);
+        return;
+      }
       t.prepare("UPDATE pushes SET state = 'taken_back', sent_at = ? WHERE id = ?").run([now, id]);
-      this.#takeBack(String(row['device_id']), String(row['notice_id']));
+      // Its stream told the app of the end before the notice was there.
+      this.#takeBack(deviceId, noticeId, true);
     });
   }
 
@@ -514,6 +596,7 @@ export class Sender implements PushSender, NotifyPort {
         answer.about === 'key'
           ? 'Apple does not accept the push key'
           : 'Apple takes no notices for this build of the app';
+    this.#tell();
     // Nothing of the words, and not the address, which names the phone at Apple.
     log.info('push.sent', { id, deviceId: to.deviceId, was: answer.was });
     if (answer.was === 'gone') this.#forget(to, answer.since);
@@ -595,33 +678,64 @@ export class Sender implements PushSender, NotifyPort {
     return sent;
   }
 
+  /** It has a row like any other, so that whatever ends the card meanwhile or later takes it away again. */
   async #again(cardId: string, deviceId: string): Promise<{ deviceId: string; at: number } | null> {
     const { store, clock } = this.#h();
+    const subject = `card:${cardId}`;
     const found = store.readTx((r) => ({
       to: addressOf(r, deviceId),
-      m: this.#message(r, `card:${cardId}`),
+      m: this.#message(r, subject),
       card: r.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]),
     }));
     if (found.to === null || found.m === null || found.card === undefined) return null;
     const card = cardRecord(found.card);
-    const id = randomUUID();
     const at = clock.now();
     const expiresAt = endOf(card) ?? at + WORTH_MS;
     const how = { level: 'time_sensitive' as const, expiresAt, replaces: cardId };
-    // Its claim is written already.
-    const answer = await this.#out(found.to, id, found.m, how, () => true);
-    if (answer?.was !== 'taken' && answer?.was !== 'unknown') return null;
-    // It has a row like any other, so that an answer takes it away again.
-    this.#note((t) =>
-      t
-        .prepare(
-          `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, sent_at, created_at)
-           VALUES (?, ?, ?, ?, ?, 'time_sensitive', 'sent', ?, ?, ?, ?)
-           ON CONFLICT (device_id, subject) DO UPDATE SET state = 'sent', reason = NULL, sent_at = excluded.sent_at`,
-        )
-        .run([...[id, deviceId, `card:${cardId}`, cardId, card.threadId], ...[at, expiresAt, at, at]]),
+    const words = JSON.stringify(found.m);
+    const id = randomUUID();
+    const claim: { row: string | null; before: Row | undefined } = { row: null, before: undefined };
+    const answer = await this.#out(found.to, id, found.m, how, () =>
+      store.tx((t) => {
+        // Answered or forgotten since its words were read.
+        if (JSON.stringify(this.#message(t, subject)) !== words) return false;
+        claim.before = t
+          .prepare('SELECT * FROM pushes WHERE device_id = ? AND subject = ?')
+          .get([deviceId, subject]);
+        const row = t
+          .prepare(
+            `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, sent_at, created_at)
+             VALUES (?, ?, ?, ?, ?, 'time_sensitive', 'sending', ?, ?, ?, ?)
+             ON CONFLICT (device_id, subject) DO UPDATE SET state = 'sending', reason = NULL, sent_at = excluded.sent_at
+             RETURNING id`,
+          )
+          .get([...[id, deviceId, subject, cardId, card.threadId], ...[at, expiresAt, at, at]]);
+        claim.row = String(row?.['id']);
+        return true;
+      }),
     );
-    return { deviceId, at };
+    if (answer === null || claim.row === null) return null;
+    const isOut = answer.was === 'taken' || answer.was === 'unknown';
+    try {
+      if (isOut) this.#settle(claim.row, 'sent', answer.was === 'taken' ? null : 'unclear');
+      else this.#undo(claim.row, claim.before);
+    } catch (e) {
+      // Its row says that it was going out, which counts as sent.
+      this.#h().log.error('push.store', e);
+    }
+    return isOut ? { deviceId, at } : null;
+  }
+
+  /** Apple has surely not taken it, so the row is again what it was; one that ended meanwhile stays ended. */
+  #undo(id: string, before: Row | undefined): void {
+    this.#h().store.tx((t) => {
+      if (before === undefined) t.prepare("DELETE FROM pushes WHERE id = ? AND state = 'sending'").run([id]);
+      else
+        t.prepare(
+          "UPDATE pushes SET state = ?, reason = ?, sent_at = ? WHERE id = ? AND state = 'sending'",
+        ).run([before['state'] ?? null, before['reason'] ?? null, before['sent_at'] ?? null, id]);
+    });
+    this.#pump();
   }
 }
 
@@ -651,6 +765,35 @@ function heardAs(r: Reader, run: Row): 'answer' | 'result' | null {
       : null;
   if (at['source'] === 'owner') return at === run ? 'answer' : 'result';
   return at['source'] === 'automation' ? 'result' : null;
+}
+
+/** Whether the answer of this run came after the mark. One without words came when the run ended. */
+function isAfter(r: Reader, runId: string, threadId: string, mark: number): boolean {
+  const type =
+    r.prepare("SELECT 1 FROM messages WHERE run_id = ? AND role = 'bot' LIMIT 1").get([runId]) === undefined
+      ? 'run.state'
+      : 'message.created';
+  const path = type === 'run.state' ? '$.runId' : '$.message.runId';
+  return (
+    r
+      .prepare(
+        'SELECT 1 FROM events WHERE thread_id = ? AND seq > ? AND type = ? AND payload ->> ? = ? LIMIT 1',
+      )
+      .get([threadId, mark, type, path, runId]) !== undefined
+  );
+}
+
+/** Whether a newer one stands in its place on that phone. `isLikely`: also one that nobody knows the end of yet. */
+function isReplaced(r: Reader, id: string, isLikely: boolean): boolean {
+  const newer = r
+    .prepare(
+      `SELECT n.state, n.reason FROM pushes o JOIN pushes n
+         ON n.device_id = o.device_id AND n.notice_id = o.notice_id AND n.id <> o.id
+         AND (n.sent_at, n.rowid) > (o.sent_at, o.rowid)
+       WHERE o.id = ? AND n.state IN ('sending', 'sent')`,
+    )
+    .all([id]);
+  return newer.some((n) => isLikely || (n['state'] === 'sent' && n['reason'] === null));
 }
 
 /** The newest address of the app on this phone. */

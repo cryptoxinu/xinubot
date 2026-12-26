@@ -180,6 +180,36 @@ test('profiles.retired: a model that the vendor no longer lists is reported and 
   lab.script.check();
 });
 
+test('profiles.retired: an answer that holds no list retires nothing, an empty list does, and a bare list is one', async (t) => {
+  const lab = await twoProviders(t, [says('one'), says('two', 'main'), says('one'), says('two', 'main')]);
+  await lab.ready();
+  const MINUTE = 60_000;
+  /** Both lists are asked for again after this long, and get this answer. */
+  const answers = async (list: Lab['server']['catalogue'], ms: number, state: string | undefined) => {
+    lab.server.catalogue = list;
+    const gets = (): number => lab.server.requests.filter((r) => r.method === 'GET').length;
+    const before = gets();
+    await lab.clock.advance(ms);
+    const states = (): string[] => healthOf(lab).map((h) => h.state);
+    await until('both lists', () => gets() === before + 2);
+    await until(`the health ${state}`, () =>
+      state === undefined ? states().length === 0 : states().filter((s) => s === state).length === 2,
+    );
+  };
+  await answers({ says: {} }, 24 * 60 * MINUTE, 'unverified');
+  assert.equal(textOf(await lab.ask({ chain: [ONE] })), 'one');
+  await answers('ok', MINUTE, undefined);
+  await answers({ says: { data: null } }, 24 * 60 * MINUTE, 'unverified');
+  assert.equal(textOf(await lab.ask({ chain: [TWO] })), 'two');
+
+  await answers({ says: { data: [] } }, MINUTE, 'retired');
+  for (const chain of [[ONE], [TWO]]) assert.equal(errorOf(await lab.ask({ chain }))?.code, 'provider_error');
+  await answers({ says: [{ id: 'strong' }, { id: 'main' }] }, 24 * 60 * MINUTE, undefined);
+  assert.equal(textOf(await lab.ask({ chain: [ONE] })), 'one');
+  assert.equal(textOf(await lab.ask({ chain: [TWO] })), 'two');
+  lab.script.check();
+});
+
 const PLAN = { slug: 'claude', kind: 'plan_login', runtime: 'claude' };
 function planned(lab: Lab, provider: object): string {
   const id = `acc_${String(lab.clock.now()).padStart(26, '0')}`;

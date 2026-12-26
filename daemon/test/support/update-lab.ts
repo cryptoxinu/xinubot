@@ -61,6 +61,8 @@ export interface Build {
   /** The runtime that lies beside `main` in a built app. */
   program?: string;
   args?: string[];
+  /** `main` is `update-child.ts`, so it knows the internet of the test and can be updated too. */
+  updates?: boolean;
   /** What macOS allows this build. */
   permissions?: PermissionMap;
 }
@@ -134,16 +136,19 @@ export class Shelf {
   }
 }
 
+/** The programs of a build, with `update-child.ts` for the daemon. */
+const CHILD_PROGRAMS = [
+  { entry: 'daemon/test/support/update-child.ts', out: 'xinud.mjs' },
+  ...PROGRAMS.filter((p) => p.out !== 'xinud.mjs'),
+];
 let built: Promise<string> | null = null;
 /** `update-child.ts` bundled as the daemon of a release, once for a file of tests. */
 function releaseChild(): Promise<string> {
   built ??= (async () => {
     const outDir = mkdtempSync(join(tmpdir(), 'xinu-release-'));
     process.once('exit', () => rmSync(outDir, GONE));
-    const daemon = { entry: 'daemon/test/support/update-child.ts', out: 'xinud.mjs' };
-    const others = PROGRAMS.filter((p) => p.out !== daemon.out);
-    await buildBundles({ kind: 'release', outDir, programs: [daemon, ...others] });
-    return join(outDir, daemon.out);
+    await buildBundles({ kind: 'release', outDir, programs: CHILD_PROGRAMS });
+    return join(outDir, 'xinud.mjs');
   })();
   return built;
 }
@@ -255,7 +260,7 @@ export class UpdateMac {
       // A build that is the shipped program does not know the internet of the test, and is told of no place for releases.
       'system.update.state': () => ({
         ...this.seen,
-        ...(this.placed.main === undefined ? {} : { repository: '' }),
+        ...(this.placed.main === undefined || this.placed.updates === true ? {} : { repository: '' }),
       }),
       'system.update.order': on('order', ({ authority, release }) =>
         this.desk.order(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
@@ -618,18 +623,20 @@ export class UpdateMac {
 export async function newerSchema(
   t: TestContext,
   version: string,
-  o: { sick?: boolean; release?: boolean } = {},
+  o: { sick?: boolean; release?: boolean; updates?: boolean } = {},
 ): Promise<Build> {
-  const { sick = false, release = ALL_AS_RELEASE } = o;
+  const { sick = false, release = ALL_AS_RELEASE, updates = false } = o;
   const outDir = join(dirname(tempRoot(t)), 'newer');
   mkdirSync(outDir);
-  await buildBundles({ kind: release ? 'release' : 'development', outDir });
+  const programs = updates ? CHILD_PROGRAMS : PROGRAMS;
+  await buildBundles({ kind: release ? 'release' : 'development', outDir, programs });
   const migrations = join(outDir, 'migrations');
   const next = String(newestSchema() + 1).padStart(4, '0');
   writeFileSync(
     join(migrations, `${next}_planted.sql`),
     'CREATE TABLE planted (id TEXT PRIMARY KEY) STRICT;\n',
   );
+  if (updates) return { version, main: join(outDir, 'xinud.mjs'), updates };
   if (!sick) {
     // The program as it is shipped, with a trial that a test can wait for.
     const main = join(outDir, 'xinud.mjs');

@@ -2,7 +2,7 @@ import { googleGuide } from '../../src/connections/guides/google.ts';
 import { microsoftGuide } from '../../src/connections/guides/microsoft.ts';
 import { SLACK_LASTS_DAYS, slackGuide, slackRequest } from '../../src/connections/guides/slack.ts';
 import { ConnectionError } from '../../src/connections/oauth.ts';
-import { registerConnection, registerGuide, registerSuite } from '../../src/connections/registry.ts';
+import * as registry from '../../src/connections/registry.ts';
 import { googleSuite } from '../../src/connections/suites/google.ts';
 import { microsoftSuite } from '../../src/connections/suites/microsoft.ts';
 import type {
@@ -10,6 +10,7 @@ import type {
   AskService,
   ConnectionDescriptor,
   Credentials,
+  Suite,
   Use,
 } from '../../src/connections/types.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -62,9 +63,20 @@ const slackScopes = (use: Use): string[] => [
 
 /**
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
- * a directory, and three that take a key. Each brings one descriptor and nothing else.
+ * a directory, and three that take a key. Each brings one descriptor and nothing else. `without`: those that this build
+ * does not have.
  */
-export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; waits: Waits }): void {
+export function registerFakes(
+  ask: AskService,
+  { told, waits, without = [] }: { told: Told[]; waits: Waits; without?: readonly string[] },
+): void {
+  const { registerGuide } = registry;
+  const registerConnection = (d: ConnectionDescriptor): void => {
+    if (!without.includes(d.suite ?? d.id)) registry.registerConnection(d);
+  };
+  const registerSuite = (s: Suite): void => {
+    if (!without.includes(s.id)) registry.registerSuite(s);
+  };
   /** The parts that every descriptor of this test shares. */
   const common = (id: string, service: string, ask: AskService, scope?: string) =>
     ({

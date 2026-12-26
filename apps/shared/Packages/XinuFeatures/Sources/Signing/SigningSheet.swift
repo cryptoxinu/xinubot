@@ -93,6 +93,7 @@ struct SigningPage: View {
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
     case .limits(let limits): LimitsToSign(limits: limits)
+    case .grant(let grant, _): AllowPage(grant: grant, bots: bots, now: workspace.now())
     case .owner(let body, let change, let words, let connector):
       OwnerPage(
         request: body, change: change, words: words, connector: connector,
@@ -266,6 +267,26 @@ private struct GrantPage: View {
       }
     }
     .font(Letters.second).padding(.vertical, Space.ten)
+  }
+}
+
+/// A permission that the owner asked for or changed on a page, whole.
+struct AllowPage: View {
+  let grant: GrantBody
+  let bots: [BotFace]
+  let now: Date
+
+  var body: some View {
+    let bot = bots.first { $0.slug == grant.bot }
+    SheetQuestion(question: "Allow this without asking?")
+    Text("It takes the place of what you signed for the same thing before.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: true)) {
+        SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
+      }
+    }
+    .padding(.top, Space.s)
   }
 }
 
@@ -484,6 +505,7 @@ struct SigningFoot: View {
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .limits: return "Allow these amounts"
+    case .grant: return "Allow it"
     case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
     case .loading, .refused: return "One moment"
     }

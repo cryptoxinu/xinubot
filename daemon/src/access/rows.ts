@@ -58,6 +58,7 @@ const ON: OnRow[] = [
   op('memory.forget', 'memory.forget_request', 'internal_write', 'L12'),
   op('memory.chats', 'session_search.search', 'read', 'L12'),
   op('memory.chat', 'session_search.around', 'read', 'L12'),
+  op('vault.catch', 'vault_catch.catch', 'internal_write', 'L80b'),
   op('bots.ask', 'consult_bot.consult', 'read', 'L14'),
   op('work.spawn', 'spawn_task.spawn', 'internal_write', 'L14'),
   op('work.check', 'spawn_task.check', 'read', 'L14'),

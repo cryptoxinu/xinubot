@@ -100,6 +100,18 @@ export function bindingOf(r: Reader, s: Subject): number {
   return Number(row['binding']);
 }
 
+/** The standing grants for the same thing: who may do what, where and to whom. */
+export const standingLike = (r: Reader, b: GrantBody): string[] =>
+  b.scope !== 'standing'
+    ? []
+    : r
+        .prepare(
+          `SELECT id FROM grants WHERE state <> 'revoked' AND scope = 'standing' AND tool = ? AND operation = ?
+             AND bot = ? AND space = ? AND subject = ? ORDER BY id`,
+        )
+        .all([b.tool, b.operation, b.bot, b.space, String(grantColumns(b)['subject'])])
+        .map(({ id }) => String(id));
+
 /** `only`: the grant that authorised the action, at dispatch; null: none; undefined: any. */
 export type Which = string | null | undefined;
 

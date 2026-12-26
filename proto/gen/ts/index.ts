@@ -120,7 +120,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "invalid_file" | "too_large" | "needs_app" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "unreachable" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -446,11 +446,23 @@ export interface OwnerDevice {
   deviceKind: "mac" | "phone";
   signPub: string;
   approvePub?: string;
-  linkPub?: string;
+  link?: OfferedLink;
   hostInstalled: boolean;
 }
 
 export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
+
+/** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
+export interface OfferedRelay {
+  kind: "own" | "free";
+  url: string;
+}
+
+/** The link key of a new device that shows its offer, and the relays on which it can be dialled (R-519). */
+export interface OfferedLink {
+  id: string;
+  relays: OfferedRelay[];
+}
 
 export interface PairingOffer {
   v: 1;
@@ -459,7 +471,7 @@ export interface PairingOffer {
   kind: "phone" | "mac";
   signPub: string;
   approvePub?: string;
-  linkPub?: string;
+  link?: OfferedLink;
   hostInstalled: boolean;
   issuedAt: number;
   expiresAt: number;
@@ -1161,6 +1173,7 @@ export interface VaultHint {
   user?: string;
   brand?: string;
   ending?: string;
+  doubtful?: boolean;
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */
@@ -2111,7 +2124,15 @@ export interface NoticeCard {
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+export interface NoticePlace {
+  place: "connection_sheet";
+  id?: string;
+  values?: JsonObject;
 }
 
 /** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
@@ -2239,6 +2260,7 @@ export interface PairStatus {
   epoch: number;
   daemonPub: string;
   hostTag?: string;
+  link?: LinkPlace;
 }
 
 /** Its form never changes, so that sides of any age can read it (R-334). */
@@ -2345,6 +2367,7 @@ export interface SnapshotRun {
   run: RunStateChanged;
 }
 
+/** paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew. */
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -2352,6 +2375,7 @@ export interface Snapshot {
   ledgerN: number;
   missed: MissedEntry[];
   nextExpectedAt: Millis | null;
+  paused?: boolean;
   threads: ThreadRecord[];
   messages: MessageRecord[];
   bots: BotRecord[];
@@ -2450,6 +2474,7 @@ export interface StreamHello {
 export interface StreamPresence {
   presence: "active" | "idle";
   timeZone: string;
+  kit?: number;
 }
 
 export interface StreamPing {
@@ -3477,6 +3502,21 @@ export interface RevokeRequest {
   about?: WhoseDevice[];
 }
 
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
+}
+
 export interface WhoseDevice {
   deviceId: DeviceId;
   is: "mine" | "not_me" | "later";
@@ -3833,12 +3873,29 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed, with its path. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
   earlier?: SignedEarlier;
+}
+
+/** One of the two: a rule with its signature, or what was taken away without one. */
+export interface ToldRule {
+  seen?: PolicyRule;
+  closed?: PolicyClosed;
+}
+
+/** Many at once, in the order in which it happened. Xinu Host keeps all of it in one step or nothing. */
+export interface PolicyTold {
+  told: ToldRule[];
+}
+
+/** One for each that was told, in the same order. */
+export interface PolicyVerdicts {
+  verdicts: PolicyVerdict[];
 }
 
 /** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
@@ -3860,6 +3917,7 @@ export interface ClosedThing {
   kind: "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  path?: string;
 }
 
 /** The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more. */
@@ -4290,8 +4348,14 @@ export interface LinkPlace {
 export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
+  offered?: LinkKey[];
   gone?: LinkGone[];
   off?: string;
+}
+
+/** `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it. */
+export interface LinkDialed {
+  link?: LinkPlace;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
@@ -4341,6 +4405,7 @@ export interface VaultEnvelope {
   kind: VaultKind;
   fields: VaultFieldName[];
   sealed: string;
+  held?: boolean;
   owner?: VaultWrap;
 }
 
@@ -4352,12 +4417,14 @@ export interface VaultKnown {
   named: boolean;
 }
 
-/** `said`: the owner's own words that the item stands for, to put back to the character. */
+/** `said`: the owner's own words that the item stands for, to put back to the character. `elsewhere`: the same for each other message that says the value. `held`: words that nobody has read yet, which are an item of their own. */
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
   fields: VaultField[];
   said: string[];
+  elsewhere?: string[][];
+  held?: boolean;
   known: VaultKnown[];
 }
 
@@ -4376,16 +4443,29 @@ export interface VaultSealed {
   envelope?: VaultEnvelope;
   hostWrap?: VaultWrap;
   said: string;
+  elsewhere?: string[];
 }
 
 export interface VaultSealResult {
   items: VaultSealed[];
 }
 
-/** Works for 10 minutes after the seal, once, from a key the helper holds in memory. */
+/** The owner's words in further messages, for a version that was sealed just now: under the key that the helper still holds for it, so nothing is compared. */
+export interface VaultSealMoreParams {
+  item: ItemId;
+  version: number;
+  elsewhere: string[][];
+}
+
+export interface VaultSealMoreResult {
+  elsewhere: string[];
+}
+
+/** Works for 10 minutes after the seal, once, from a key the helper holds in memory; for `held` words at any time, with the wrap for this Mac. */
 export interface VaultPutBackParams {
   op: ClientOpId;
   envelope: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said: string;
 }
 
@@ -4702,7 +4782,7 @@ export interface LiveEventPayloads {
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -4752,6 +4832,7 @@ export const ROUTES = {
   "POST /actions/{id}/decision": {"method":"POST","path":"/actions/{id}/decision","auth":"device","approvalKey":["approval","grant"],"approvalKeyWhen":"any decision but deny","mutation":true,"transient":false},
   "POST /actions/{id}/resolve": {"method":"POST","path":"/actions/{id}/resolve","auth":"device","approvalKey":["resolve"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /grants/{id}/revoke": {"method":"POST","path":"/grants/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /folders/{id}/close": {"method":"POST","path":"/folders/{id}/close","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /limits/raise": {"method":"POST","path":"/limits/raise","auth":"device","approvalKey":["limit"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /audit": {"method":"GET","path":"/audit","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4851,6 +4932,8 @@ export const ROUTES = {
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /devices/{id}/work": {"method":"GET","path":"/devices/{id}/work","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/{id}/stop": {"method":"POST","path":"/devices/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4895,7 +4978,9 @@ export interface HelperParams {
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
+  "system.policy_told": PolicyTold;
   "vault.seal": VaultSealParams;
+  "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
   "vault.settle": VaultSettleParams;
@@ -4945,6 +5030,7 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.link_dial": DeviceEnrolParams;
   "daemon.status": Nothing;
   "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
@@ -4995,7 +5081,9 @@ export interface HelperResults {
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;
+  "system.policy_told": PolicyVerdicts;
   "vault.seal": VaultSealResult;
+  "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
   "vault.settle": VaultSettleResult;
@@ -5045,6 +5133,7 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.link_dial": LinkDialed;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

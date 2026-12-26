@@ -6,7 +6,14 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { LETTERS, SECRETS } from '../support/secrets.ts';
 import { NO_LABELS, codeIs, tempStore, typed } from '../support/temp-store.ts';
 
-test('redact.before_write: thirty canaries, written through each function, are on the disk nowhere', (t) => {
+/** A secret as it is, as JSON writes it, and the inside of a key that is written in lines. */
+const formsOf = (secret: string): string[] => [
+  secret,
+  JSON.stringify(secret).slice(1, -1),
+  secret.split('\n')[1] ?? secret,
+];
+
+test('redact.before_write: thirty canaries, written through each function, are nowhere on the disk or in the log', (t) => {
   assert.equal(SECRETS.length, 30);
   const s = tempStore(t);
   const threadId = s.thread();
@@ -37,7 +44,17 @@ test('redact.before_write: thirty canaries, written through each function, are o
   }
   // A field of the log says what it holds, as one of a request does.
   s.log.info('test', { authorization: LETTERS, botToken: LETTERS });
-  s.lines.length = 0;
+  // The log is read before it is emptied: a line for each secret, with a stand-in in its place. Only names are told.
+  const logged = s.lines.splice(0);
+  const lines = logged.map((l) => JSON.parse(l) as Record<string, string>);
+  const kept = lines.flatMap((l) => l['said'] ?? []);
+  assert.equal(kept.length, all.length);
+  for (const [i, { secret, name }] of all.entries()) {
+    assert.match(kept[i]?.replaceAll('\n', ' ') ?? '', /^Please keep this: .*\[removed: \w+\]/, name);
+    for (const form of formsOf(secret)) assert.ok(!logged.join('').includes(form), `${name}, in the log`);
+  }
+  const named = lines.at(-1);
+  assert.deepEqual([named?.['authorization'], named?.['botToken']], ['[removed: token]', '[removed: token]']);
   s.log.info('test', { otp: 493027, password: 12345678, verificationCode: 4821, size: 493027, count: 4821 });
   const { otp, password, verificationCode, size, count } = JSON.parse(s.lines[0] ?? '') as Record<
     string,
@@ -54,9 +71,7 @@ test('redact.before_write: thirty canaries, written through each function, are o
     const written = s.everything();
     assert.ok(written.includes('Please keep this'));
     for (const { secret, name } of all) {
-      for (const form of [secret, JSON.stringify(secret).slice(1, -1), secret.split('\n')[1] ?? secret]) {
-        assert.ok(!written.includes(form), name);
-      }
+      for (const form of formsOf(secret)) assert.ok(!written.includes(form), name);
     }
   }
   s.raw((db) => {

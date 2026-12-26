@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalBody, ApprovalCard, Labels } from '@xinu/proto';
 import { parse } from 'yaml';
+import { epochOf } from '../../src/engine/rows.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
@@ -19,7 +20,7 @@ import {
   says,
   textOf,
 } from '../support/loop-lab.ts';
-import { type Signer, enrol, newNonce, newSigner } from '../support/signer.ts';
+import { type Signer, enrol, newNonce, newSigner, putItem, signItem } from '../support/signer.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
 import { type FakeTool, factsOf, fakeTool, words } from '../support/tool-start.ts';
 
@@ -95,7 +96,15 @@ async function lab(t: TestContext, text: string): Promise<Lab> {
   });
   got.lab = real;
   const phone = newSigner(DEVICE);
-  real.tx((tx) => enrol(tx, phone, { at: real.clock.now(), kind: 'phone' }));
+  const [at, item] = [
+    real.clock.now(),
+    { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' },
+  ];
+  real.tx((tx) => {
+    enrol(tx, phone, { at, kind: 'phone' });
+    const signature = signItem(phone, { ...item, epoch: epochOf(tx), at });
+    putItem(tx, { ...item, at, by: phone.deviceId, signature });
+  });
   return { x: real, thread: real.thread(), post, phone, recalled };
 }
 

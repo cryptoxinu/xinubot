@@ -41,6 +41,8 @@ export interface PurgeLine {
   n: number;
   id: string;
   at: number;
+  /** The owner keeps the sets from before it (`keepOldSets`), and they do not have their marks yet. */
+  keep?: true;
 }
 /** What is known of a set at the destination. `kept`: the purges in spite of which the owner keeps it; null: not kept. */
 export interface KnownSet extends SetName {
@@ -53,7 +55,7 @@ export interface KnownSet extends SetName {
 
 /** The purges that a set does not know, less those that the owner has accepted for it. */
 export const missedBy = (s: KnownSet, purges: readonly PurgeLine[]): PurgeLine[] =>
-  purges.filter((p) => !s.purges.includes(p.id) && s.kept?.includes(p.id) !== true);
+  purges.filter((p) => p.keep !== true && !s.purges.includes(p.id) && s.kept?.includes(p.id) !== true);
 export const isStale = (s: KnownSet, purges: readonly PurgeLine[]): boolean => missedBy(s, purges).length > 0;
 
 /**

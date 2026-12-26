@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { withKeys } from '../../live/models/keys.ts';
 import { PROVIDERS } from '../../live/models/providers.ts';
@@ -27,4 +29,12 @@ test('live.keys: only providers with a key are asked, the others are named, and 
   const google = PROVIDERS.filter((p) => p.slug === 'google');
   assert.throws(() => withKeys(one, () => undefined, google), /no key of google/);
   assert.deepEqual(one, {});
+});
+
+test('live.keys: no live suite reads the keys in a way of its own, which stops it where one company has none', () => {
+  const live = join(import.meta.dirname, '../../live');
+  const own = globSync('**/*.ts', { cwd: live }).filter((file) =>
+    readFileSync(join(live, file), 'utf8').includes('XINU_LIVE_${'),
+  );
+  assert.deepEqual(own, [join('models', 'keys.ts')]);
 });
