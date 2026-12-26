@@ -46,12 +46,13 @@ struct Bench {
   let program: LinkProgram
   let relay = LinkRelay(kind: .free, url: "one")
   let ours = OurRelay()
+  let time = Told(Date(timeIntervalSince1970: 1_798_000_000))
 
   init(freeRelays: [String] = [], clock: any Clock<Duration> = ContinuousClock()) {
     noted = Noted(net)
     program = LinkProgram(
       carrier: noted, freeRelays: freeRelays, teller: ours, clock: clock,
-      now: { Date(timeIntervalSince1970: 1_798_000_000) }, report: { [reports] in reports.add($0) })
+      now: { [time] in time.value }, report: { [reports] in reports.add($0) })
   }
   var id: LinkKey { LinkKeys.publicKey(of: secret)! }
   var start: LinkOrder.Start {

@@ -4,6 +4,16 @@
     {
       "wire": "anthropic",
       "hosts": ["api.anthropic.com"],
+      "id": "claude",
+      "name": "Claude",
+      "plans": ["claude"],
+      "extraUseAsk": "Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see that setting.",
+      "families": [
+        {"word":"haiku","strength":"small","goodFor":"Quick questions"},
+        {"word":"sonnet","strength":"middle","goodFor":"Everyday work"},
+        {"word":"opus","strength":"strong","goodFor":"Hard work"},
+        {"word":"fable","strength":"top","goodFor":"The hardest work"}
+      ],
       "unbilled": {
         "source": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
         "early": ["cyber", "cryptanalysis", "general_harms", null]
@@ -31,6 +41,17 @@
     {
       "wire": "openai",
       "hosts": ["api.openai.com"],
+      "id": "openai",
+      "name": "OpenAI",
+      "plans": ["codex"],
+      "planSharedWith": "ChatGPT",
+      "extraUseAsk": "Is the automatic reload of credits switched off in that account (Settings, then Usage), and is no balance of bought credits left in it? Then this plan never costs more than its price. Only you can see that.",
+      "families": [
+        {"word":"luna","strength":"small","goodFor":"Quick questions"},
+        {"word":"terra","strength":"middle","goodFor":"Everyday work"},
+        {"word":"sol","strength":"middle","goodFor":"Everyday work"},
+        {"word":"astra","strength":"strong","goodFor":"Hard work"}
+      ],
       "limitsFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/models/<id>"]},
       "pricesFrom": {"on":"2026-12-23","sources":["https://developers.openai.com/api/docs/pricing","https://developers.openai.com/api/docs/guides/prompt-caching"]},
       "models": [
@@ -50,6 +71,16 @@
     {
       "wire": "google",
       "hosts": ["generativelanguage.googleapis.com"],
+      "id": "google",
+      "name": "Google",
+      "families": [
+        {"word":"flash","strength":"small","goodFor":"Quick questions"},
+        {"word":"hydrogen","strength":"middle","goodFor":"Everyday work"},
+        {"word":"helium","strength":"middle","goodFor":"Everyday work"},
+        {"word":"neon","strength":"strong","goodFor":"Hard work"},
+        {"word":"carbon","strength":"strong","goodFor":"Hard work"},
+        {"word":"pro","strength":"strong","goodFor":"Hard work"}
+      ],
       "unbilled": {
         "source": "https://aistudio.google.com/docs/billing",
         "statuses": [400, 599],
@@ -69,6 +100,17 @@
         {"id":"gemini-3.1-flash-lite","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.25,"cachedRead":0.025,"output":1.5}]},
         {"id":"gemini-3-flash-preview","capabilities":["images","cache","native_search","reasoning"],"cacheMinTokens":4096,"efforts":["minimal","low","medium","high"],"contextTokens":1048576,"maxOutputTokens":65536,"prices":[{"input":0.5,"cachedRead":0.05,"output":3}]}
       ]
+    },
+    {
+      "wire": "openai_compatible",
+      "hosts": ["api.ambient.xyz"],
+      "id": "ambient",
+      "name": "Ambient",
+      "address": "https://api.ambient.xyz/v1",
+      "families": [],
+      "limitsFrom": {"on":"2026-12-25","sources":["https://docs.ambient.xyz/api"]},
+      "pricesFrom": {"on":"2026-12-25","sources":["https://docs.ambient.xyz/api"]},
+      "models": []
     }
   ]
 }

@@ -21,3 +21,41 @@ enum MessageAct {
 
   static let purgeSheet = "purge"
 }
+
+/// What the menu of a message can have, from top to bottom.
+enum MessageOffer: Equatable {
+  case copy, quote, goOn, save, forget
+
+  /// `isEarlier`: it was said in the thread that this one goes on from. What changes it is done there, where its undo
+  /// stands.
+  static func on(_ message: MessageRecord, isEarlier: Bool) -> [MessageOffer] {
+    let isSaid = [.owner, .bot].contains(message.role)
+    let canChange = isSaid && !isEarlier && message.tap == nil && !message.words.isEmpty
+    var offers: [MessageOffer] = [.copy]
+    if message.role == .bot { offers.append(.quote) }
+    if isSaid { offers.append(.goOn) }
+    if canChange, message.role == .owner, !message.holdsSaved { offers.append(.save) }
+    if canChange { offers.append(.forget) }
+    return offers
+  }
+}
+
+extension MessageRecord {
+  var words: String { MarkedText.words(of: blocks) }
+
+  /// The label of the button, where this message is a tap on a view.
+  var tap: String? {
+    for case .viewAction(let block) in blocks { return block.label }
+    return nil
+  }
+
+  var holdsSaved: Bool {
+    blocks.contains {
+      if case .text(let text) = $0 {
+        text.ranges?.contains { $0.kind == .vault } == true
+      } else {
+        false
+      }
+    }
+  }
+}

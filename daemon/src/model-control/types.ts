@@ -1,4 +1,5 @@
 import type { ModelRef, Skipped } from '../models/types.ts';
+import type { Strength } from '../models/vendor-list.ts';
 
 /** What a model is chosen for. */
 export const ROLES = ['talk', 'write_out', 'background', 'vision'] as const;
@@ -11,8 +12,11 @@ export type Scope = (typeof SCOPES)[number];
 /** Models in the order in which they are asked, or by turns. */
 export interface Selection {
   refs: ModelRef[];
-  /** `balanced`: the one with the most room first, and one that has less than `headroomPct` left goes last. */
-  mode: 'fixed' | 'balanced';
+  /**
+   * `balanced`: the one with the most room first, and one that has less than `headroomPct` left goes last. `automatic`:
+   * the daemon chooses by the task (R-563), and `refs` is empty.
+   */
+  mode: 'fixed' | 'balanced' | 'automatic';
   headroomPct?: number;
 }
 /** Where a choice stands. `id`: a thread, a bot, a space, or a message as `<device>:<operation>`; '' for everyone. */
@@ -54,7 +58,19 @@ export interface Resolved {
   why: string;
   /** Those of the chain that would be passed over now. */
   skipped: Skipped[];
+  /** Of a choice of Automatic's: what the talk keeps with the answer. */
+  automatic?: ByAutomatic;
 }
-/** Whichever of these answers, nothing has to be said: the first, or each of those that take turns. */
+/** How hard the work was, and the line under the answer, as it follows the name of the model. */
+export interface ByAutomatic {
+  work: Strength;
+  because: string;
+  offer?: 'strong_today';
+}
+export const AUTOMATIC: Selection = { refs: [], mode: 'automatic' };
+/**
+ * Whichever of these answers, nothing has to be said: the first, or each of those that take turns. None with Automatic,
+ * whose line under each answer says who gave it.
+ */
 export const meant = ({ mode, chosen }: Pick<Resolved, 'mode' | 'chosen'>): ModelRef[] =>
-  mode === 'fixed' ? chosen.slice(0, 1) : chosen;
+  mode === 'automatic' ? [] : mode === 'fixed' ? chosen.slice(0, 1) : chosen;

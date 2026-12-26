@@ -1,13 +1,7 @@
-import type { Act, RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
+import type { RuleCheck, TaskRule, TaskSource } from '../schema/types.ts';
+import { ACTS, SENTENCE, actBanIn, nameless, saysNo, saysOnly, siteBanIn } from './bans.ts';
 import { COMMA, meant } from './words.ts';
 
-const ACTS: readonly [RegExp, Act][] = [
-  [/(?<!\p{L})(?:book|reserve|buche|buchen|reservar?)(?:ing|s)?(?!\p{L})/iu, 'book'],
-  [/(?<!\p{L})(?:buy|purchase|order|pay|kaufen?|bestellen?|comprar?)(?:ing|s)?(?!\p{L})/iu, 'buy'],
-  [/(?<!\p{L})(?:send|mail|message|write to|schicken?|senden?|enviar?)(?:ing|s)?(?!\p{L})/iu, 'send'],
-  [/(?<!\p{L})(?:submit|absenden)(?:ting|s)?(?!\p{L})/iu, 'submit'],
-  [/(?<!\p{L})(?:delete|remove files|löschen?|borrar?)(?:ing|s)?(?!\p{L})/iu, 'delete'],
-];
 const NEVER =
   /(?<!\p{L})(?:never|do not|don't|don’t|no|nothing|without|nie|niemals|nicht|nichts|nunca)(?!\p{L})/iu;
 const ASK =
@@ -136,7 +130,6 @@ const CLAUSE = new RegExp(
 /** The clause that a bound stands in: what is said before it, and after it. */
 const clauseOf = (before: string, tail: string): string =>
   `${before.split(CLAUSE).at(-1) ?? ''} … ${tail.split(CLAUSE)[0] ?? ''}`;
-const SENTENCE = /[;!?\n]|\.(?!\d)/u;
 
 /** Which way a bound goes. `either`: it can be read both ways. `none`: it is clear, and no limit can say it. */
 type Way = 'min' | 'max' | 'either' | 'none';
@@ -387,55 +380,15 @@ const holdsAlways = (words: string, sources: readonly TaskSource[]): boolean =>
 export const mayBeLimit = (words: string, sources: readonly TaskSource[]): boolean =>
   holdsAlways(words, sources) && isSure(words);
 
-const PART = new RegExp(
-  String.raw`${COMMA}|:\s|(?<!\p{L})(?:and|und)(?!\p{L})|(?<!\p{L})(?=(?:but|aber|unless|except|außer)(?!\p{L}))`,
-  'iu',
-);
-/** "In July, never book", "never book, unless it is Kestrel": parts of a sentence that say when its ban holds. */
-const LEADS =
-  /^\s*(?:in|on|at|near|during|until|till|before|after|while|since|for|from|if|when|whenever|im|am|bis|vor|nach|während|seit|wenn|falls|bei)(?!\p{L})/iu;
-const EXCEPTS =
-  /^\s*(?:unless|except|außer|es sei denn|other than|apart from|(?:(?:but|aber|only|nur|not|nicht|you may|you can)\s+)*(?:in|on|at|during|until|till|before|after|while|since|if|when|im|am|bis|während|wenn|falls)(?!\p{L}))/iu;
-/** "If it is not refundable". "When I ask for travel" only says when the task is meant. */
-const IN_CASE =
-  /(?<!\p{L})(?:if|when|whenever|wenn|falls)(?!\p{L})(?! (?:I|we|you|ich|wir|du) (?:ask|say|want|need|look|search|compare|plan|frage|sage|suche)(?!\p{L}))/iu;
-/** Words that make a Spanish ban no narrower. */
-const BARE = /(?<!\p{L})(?:nada|algo|un|una|el|la|los|las)(?!\p{L})/giu;
-/** Whether a ban is only for some time or place, or has an exception. One that is refused for good would say more. */
-function isPartly(words: string, isBan: (part: string) => boolean): boolean {
-  return words.split(SENTENCE).some((sentence) => {
-    const parts = sentence.split(PART).filter((p) => /[\p{L}\d]/u.test(p));
-    return parts.some((part, i) => {
-      if (!isBan(part)) return false;
-      // "Compare them in Paris without booking" bans every booking.
-      const own = part.slice(Math.max(0, part.search(/(?<!\p{L})(?:without|ohne)(?!\p{L})/iu)));
-      const before = parts.slice(0, i);
-      const after = parts.slice(i + 1);
-      const from = before.findLastIndex((p) => !LEADS.test(p) || isBan(p)) + 1;
-      const to = after.findIndex((p) => !EXCEPTS.test(p));
-      const all = [...before.slice(from), own, ...(to < 0 ? after : after.slice(0, to))].join(' , ');
-      if (isNarrow(all) || IN_CASE.test(all)) return true;
-      const more = ACTS.reduce((w, [form]) => w.replace(form, ' '), all.replace(NEVER, ' '));
-      return FOREIGN.test(all) && /\p{L}/u.test(more.replace(BARE, ' '));
-    });
-  });
-}
-/** Whether a ban on an act, wherever it is done, is only for some time or place, or has an exception. */
-export const isPartlyActBan = (words: string): boolean => {
-  const isActBan = (part: string): boolean => NEVER.test(part) && ACTS.some(([form]) => form.test(part));
-  return isPartly(
-    words,
-    words.split(SENTENCE).some((s) => s.split(PART).some(isActBan)) ? isActBan : () => true,
-  );
-};
-/** The same for a ban on a place of the task. Its own name makes that ban no narrower. */
-export const isPartlySiteBan = (words: string, site: Pick<TaskSource, 'label'>): boolean => {
-  const plain = words.replaceAll(new RegExp(site.label.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&'), 'giu'), '0');
-  return isPartly(plain, (part) => part.includes('0') && NEVER.test(part));
-};
+/** "Only use Kestrel in July", "only direct flights at weekends": what is said to be all holds at some time or place alone. */
+export const isPartlyOnly = (words: string, sources: readonly TaskSource[]): boolean =>
+  saysOnly(words) && isNarrow(nameless(words, sources));
+/** "Leave out red-eyes in July". The value itself may be a place: "leave out stops in Paris". */
+export const isPartlyWithout = (words: string, value: string): boolean =>
+  isNarrow(nameless(words, [{ label: value }]));
 /** Whether the owner is asked by a rule that bans something, since it does not hold always and everywhere. */
 export const asksForBan = ({ words, check }: Pick<TaskRule, 'words' | 'check'>): boolean =>
-  check?.kind === 'ask_site' || (check?.kind === 'ask_before' && REFUSED.test(words) && !ASK.test(words));
+  check?.kind === 'ask_site' || (check?.kind === 'ask_before' && saysNo(words) && !ASK.test(words));
 
 /** A bound that can be read two ways, with the words that say each. `isAll`: the rule says nothing else. */
 export interface Unclear {
@@ -540,9 +493,11 @@ export function openLimits(
     return !CONDITION.test(b.clause);
   });
   const limits = [...open.map((b) => b.said), ...unreadIn(words, bounds, check)];
+  // "Only use Kestrel" and "only direct flights in July" are looked at by no check either.
+  const isOnly = saysOnly(words) && (isOfPlace(words, sources) || isNarrow(words));
   // In no language that code is sure of, any number may be a limit.
-  if (check === undefined && limits.length === 0 && !isSure(words) && isNumberLeft(words, bounds))
-    return { limits: [words], isOfPlace: false };
+  const isUnread = isOnly || (!isSure(words) && isNumberLeft(words, bounds));
+  if (check === undefined && limits.length === 0 && isUnread) return { limits: [words], isOfPlace: false };
   return { limits, isOfPlace: isOfPlace(words, sources) };
 }
 
@@ -550,27 +505,26 @@ export function openLimits(
 export function checkFor(words: string, sources: readonly TaskSource[]): RuleCheck | undefined {
   const act = ACTS.find(([form]) => form.test(words))?.[1];
   if (act !== undefined && ASK.test(words)) return { kind: 'ask_before', act };
-  const site = sources.find(
-    (s) => s.origin !== undefined && words.toLowerCase().includes(s.label.toLowerCase()),
-  );
   const bounds = boundsIn(words);
   const isRefused = bounds.some((b) => b.isRefused && b.isClock !== true);
-  const isBan = NEVER.test(words) && !isRefused;
-  // "Never book in July" bans no booking in May, and "never book on Kestrel" no look at Kestrel. They are asked first.
-  if (act !== undefined && isBan && (bounds.some((b) => b.isRefused) || isPartlyActBan(words)))
-    return { kind: 'ask_before', act };
-  // "Never above 900 euros on Kestrel" does not forbid Kestrel.
-  if (site?.origin !== undefined && isBan)
-    return { kind: isPartlySiteBan(words, site) ? 'ask_site' : 'never_site', origin: site.origin };
+  // "Never above 900 euros on Kestrel" does not forbid Kestrel, nor "never book flights over 10 hours" every booking.
+  if (!isRefused) {
+    // Only what is read to mean everything is forbidden for good. "Never book in July" and "never book red-eyes" ask.
+    const ban = actBanIn(words);
+    if (ban !== null) return { kind: ban.isWhole ? 'never_act' : 'ask_before', act: ban.act };
+    const [site] = sources.flatMap(({ origin, label }) => {
+      const found = origin === undefined ? null : siteBanIn(words, { label });
+      return origin === undefined || found === null ? [] : [{ origin, isWhole: found.isWhole }];
+    });
+    if (site !== undefined) return { kind: site.isWhole ? 'never_site' : 'ask_site', origin: site.origin };
+  }
   const [bound, ...others] = bounds.filter((b) => b.field !== undefined);
   // One check holds one limit, always and for every place: of two, neither stands for the rule.
   if (bound?.field !== undefined && others.length === 0 && holdsAlways(words, sources)) {
     const { field, way, value } = bound;
     if (way === 'min' || way === 'max') return { kind: 'limit', field, op: way, value };
   }
-  // "Never book flights over 10 hours" does not forbid every booking.
-  if (act !== undefined && isBan) return { kind: 'never_act', act };
-  if (bound !== undefined) return undefined;
+  if (bound !== undefined || isPartlyOnly(words, sources)) return undefined;
   const field = fieldIn(words);
   if (
     field !== undefined &&

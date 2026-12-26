@@ -1,0 +1,374 @@
+[
+  {
+    "say": "hook you up with my todoist",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "give you access to my outlook calendar",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "I want you to read my work mail too",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "notion stopped syncing with you",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "add my second google account",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "where do I plug in spotify",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "you lost the link to my drive again",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "can you work with my bank app",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "the github thing says it has expired",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "let you see my fitness data",
+    "find": "adding-a-connector"
+  },
+  {
+    "say": "I want somebody who only looks after my invoices",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "create a helper for the allotment club",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "can we build one that watches the news for me",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "give me a separate bot for my mum",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "make an agent for customer questions",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "new assistant that plans my training",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "split the travel stuff off into its own bot",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "I need a bot that talks to suppliers",
+    "find": "designing-a-bot"
+  },
+  {
+    "say": "my email is a mess, tidy it",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "unsubscribe me from everything I never open",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "too many unread mails, sort them out",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "archive whatever is older than a year",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "help me get to inbox zero",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "drowning in promotions, clear them",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "put my mail into folders by sender",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "go through the old mails and throw the junk into the archive",
+    "find": "inbox-clean-up"
+  },
+  {
+    "say": "this is going to be a long one, work through the whole archive",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "keep at it all week and report back every evening",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "take as many hours as you need for the comparison",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "do it over the weekend, I dont need it before monday",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "go through all 300 papers, however long it takes",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "start now and carry on while I am asleep",
+    "find": "long-running-tasks"
+  },
+  {
+    "say": "the login for the library is on this card",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "they want a user name and password there, go ahead",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "my pin is on the photo, get into the account",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "you have to be logged in for that page",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "the code from the text message goes in there",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "use my account to get past the paywall",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "heres the api key for the weather thing",
+    "find": "sign-in-and-secrets"
+  },
+  {
+    "say": "write that down as the way we always do it",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "next time do it exactly like this without asking",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "learn how I like my reports",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "I will show you once and then you can do it alone",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "save these steps so I can call them again",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "the way you do the minutes needs to change for good",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "turn what we just did into something you can repeat",
+    "find": "skill-authoring"
+  },
+  {
+    "say": "connect the two sentences with a comma",
+    "find": null
+  },
+  {
+    "say": "is my mother in law connected to the wifi",
+    "find": null
+  },
+  {
+    "say": "what is the balance of my savings account",
+    "find": null
+  },
+  {
+    "say": "link me the article from this morning",
+    "find": null
+  },
+  {
+    "say": "who is my contact at the insurance",
+    "find": null
+  },
+  {
+    "say": "does the train connect in basel",
+    "find": null
+  },
+  {
+    "say": "which accounts did we follow back",
+    "find": null
+  },
+  {
+    "say": "put me through to Ben",
+    "find": null
+  },
+  {
+    "say": "which bot wrote this",
+    "find": null
+  },
+  {
+    "say": "is that new bot any good",
+    "find": null
+  },
+  {
+    "say": "delete the travel bot",
+    "find": null
+  },
+  {
+    "say": "what does the news bot know about me",
+    "find": null
+  },
+  {
+    "say": "my robot vacuum is stuck",
+    "find": null
+  },
+  {
+    "say": "is there a bot for that already",
+    "find": null
+  },
+  {
+    "say": "who designed this building",
+    "find": null
+  },
+  {
+    "say": "did anything come in from Tom",
+    "find": null
+  },
+  {
+    "say": "clean up this paragraph",
+    "find": null
+  },
+  {
+    "say": "the kitchen needs a clean up",
+    "find": null
+  },
+  {
+    "say": "how many mails did I get yesterday",
+    "find": null
+  },
+  {
+    "say": "archive this one mail",
+    "find": null
+  },
+  {
+    "say": "write an email to the landlord",
+    "find": null
+  },
+  {
+    "say": "sort these names by age",
+    "find": null
+  },
+  {
+    "say": "search my mail for the ticket",
+    "find": null
+  },
+  {
+    "say": "how long is the film",
+    "find": null
+  },
+  {
+    "say": "is the big job at the harbour done",
+    "find": null
+  },
+  {
+    "say": "keep the change",
+    "find": null
+  },
+  {
+    "say": "I was on my feet all day",
+    "find": null
+  },
+  {
+    "say": "how many days until the trip",
+    "find": null
+  },
+  {
+    "say": "remind me every evening to lock the shed",
+    "find": null
+  },
+  {
+    "say": "the meeting went on for hours",
+    "find": null
+  },
+  {
+    "say": "how is the research going",
+    "find": null
+  },
+  {
+    "say": "sign Ann up for the course",
+    "find": null
+  },
+  {
+    "say": "what was the code for the bike lock",
+    "find": null
+  },
+  {
+    "say": "is a six digit pin safe",
+    "find": null
+  },
+  {
+    "say": "who signed the letter",
+    "find": null
+  },
+  {
+    "say": "the shop has a discount code",
+    "find": null
+  },
+  {
+    "say": "I forgot my umbrella at the shop",
+    "find": null
+  },
+  {
+    "say": "key to the shed is under the pot",
+    "find": null
+  },
+  {
+    "say": "is my passport still valid",
+    "find": null
+  },
+  {
+    "say": "how do I learn to juggle",
+    "find": null
+  },
+  {
+    "say": "what did I teach last term",
+    "find": null
+  },
+  {
+    "say": "remember that Eva is allergic to nuts",
+    "find": null
+  },
+  {
+    "say": "which steps are left",
+    "find": null
+  },
+  {
+    "say": "remember the milk",
+    "find": null
+  },
+  {
+    "say": "is that a useful skill for a cook",
+    "find": null
+  },
+  {
+    "say": "what have you learned about my family",
+    "find": null
+  },
+  {
+    "say": "read me the steps of the recipe again",
+    "find": null
+  }
+]

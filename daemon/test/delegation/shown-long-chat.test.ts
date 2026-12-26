@@ -215,3 +215,28 @@ test('shown_long_chat.looks: what a summary has replaced needs no look through t
     /^SEARCH events USING INDEX events_messages \(thread_id=\? AND (?:seq|rowid)>\?\)$/,
   );
 });
+
+test('shown_long_chat.forked: what was said in the talk that this one goes on from stands as its session has it', () => {
+  const x = tables();
+  const [old = '', now = '', other = ''] = THREADS;
+  for (let n = 1; n <= 6; n++)
+    x.says(n, n === 6 ? other : old, { text: `said ${n}.`, run: id('run', n), at: n });
+  x.db
+    .prepare(
+      `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, forked_from, forked_message,
+         forked_seq, created_at) VALUES (?, 'main', 'work', '', 1, '{}', '[]', ?, ?, 4, 7)`,
+    )
+    .run(id('thr', 'fork'), old, id('msg', 4));
+  const fork = id('thr', 'fork');
+  const opening = openingOf(
+    [2, 3, 5, 6].map((n) => id('run', n)),
+    ['said 1.'],
+  );
+  x.begins(fork, { at: 8, fromSeq: 0, opening: 'opening' });
+  const is = stands(x, fork, opening);
+  // The fourth is not in its session, the fifth came after it had left, and the sixth is of another talk.
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(is), [true, true, true, false, false, false]);
+  x.db.prepare('UPDATE sessions SET from_seq = 6 WHERE thread_id = ?').run(fork);
+  assert.equal(stands(x, fork, opening)(2), false, 'not after a reset');
+  assert.equal(stands(x, now, opening)(2), false, 'nor in a talk that began by itself');
+});

@@ -262,5 +262,6 @@ public struct Maker: View {
   private static let lines = 1...6
   private static let longestName = 40
   private static let longestJob = 900
-  private static let places: [[Slug]] = KeyModel.spaces.map { [$0] } + [KeyModel.spaces]
+  private static let places: [[Slug]] =
+    SignInFlow.usualSpaces.map { [$0] } + [SignInFlow.usualSpaces]
 }

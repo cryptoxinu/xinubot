@@ -1,6 +1,6 @@
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
-import type { Chain } from './chain.ts';
+import { type Chain, isSignedOut } from './chain.ts';
 import type { FallbackClient } from './client.ts';
 import type { Clock } from '../ports.ts';
 import type { Health } from './health.ts';
@@ -32,7 +32,7 @@ export function control(o: {
   const { breakers, client } = o;
   const stateOf = (p: Profile): Pick<ProfileState, 'state' | 'until' | 'usable'> => {
     if (p.paused) return { state: 'paused', usable: false };
-    if (p.signInLost) return { state: 'sign_in_lost', usable: false };
+    if (isSignedOut(p)) return { state: 'sign_in_lost', usable: false };
     const hold = breakers.hold(p);
     const usable = hold === null;
     const until = hold === null ? {} : { until: hold.until };

@@ -28,7 +28,7 @@ import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import { accountOf, checkGrant, closedFolderOf, readGrant, renewedSince } from './grants.ts';
-import { folderPlace } from './registries.ts';
+import { calledIn, folderPlace } from './registries.ts';
 import { hostRule, isWidening } from './host-view.ts';
 import { itemWords } from './item-words.ts';
 import { requireHost } from './keys.ts';
@@ -289,7 +289,7 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
       id,
       kind,
       key,
-      ...{ value, words: itemWords(kind, key, value) },
+      ...{ value, words: itemWords(kind, key, value, calledIn(r, kind, key)) },
       ...{ since, revision },
       ...(isBroken(r, i) ? { counts: false, why } : { counts: true }),
     };

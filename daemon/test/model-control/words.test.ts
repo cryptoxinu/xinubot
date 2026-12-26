@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Said, isAboutModels, matches, names, read, readWish } from '../../src/model-control/words.ts';
+import {
+  type Said,
+  closest,
+  isAboutModels,
+  matches,
+  names,
+  read,
+  readWish,
+} from '../../src/model-control/words.ts';
 
 const change = (o: Partial<Extract<Said, { kind: 'change' }>> = {}): Said => ({
   ...{ kind: 'change', scope: 'thread', role: 'talk', target: 'other', by: 'word', isCommand: false },
@@ -26,11 +34,20 @@ test('words: what the owner says about models in a talk, in the words they have 
       change({ role: 'write_out', target: { name: 'large' } }),
     ],
     ['Use large for pictures', change({ role: 'vision', target: { name: 'large' }, by: 'name' })],
+    ['Always use second.', change({ scope: 'bot', target: { name: 'second' }, by: 'name' })],
+    ['Always use second for this chat', change({ target: { name: 'second' }, by: 'form' })],
+    ['Always use second here', change({ target: { name: 'second' }, by: 'form' })],
+    ['Use large here', change({ target: { name: 'large' }, by: 'form' })],
+    ['Always use second for everyone', change({ scope: 'everyone', target: { name: 'second' }, by: 'form' })],
     ['Change the model', change({ target: 'any' })],
     ['/model', change({ target: 'any', isCommand: true })],
     ['/model large for everyone', change({ scope: 'everyone', target: { name: 'large' }, isCommand: true })],
     ['Change the model to large', change({ target: { name: 'large' } })],
     ['Which model are you using?', { kind: 'which' }],
+    ['Let the bot choose the model', change({ target: 'automatic' })],
+    ['Use automatic', change({ target: 'automatic', by: 'form' })],
+    ['Set the model to automatic for everyone', change({ scope: 'everyone', target: 'automatic' })],
+    ['/model auto', change({ target: 'automatic', isCommand: true })],
     ['Yes, please', { kind: 'yes' }],
     ['no', { kind: 'no' }],
     ['Take it back.', { kind: 'undo', named: false }],
@@ -45,6 +62,8 @@ test('words: what is about something else goes to the model', () => {
     'Tell everyone to use the other door',
     'Which model of phone should I buy?',
     'Which model is this?',
+    'Let the bot decide',
+    'You choose',
     'Yes and also send the letter',
     'Use the other model\nand then write a poem',
     'x'.repeat(300),
@@ -81,6 +100,33 @@ test('words: a name fits when each part of it is a part of the model', () => {
   assert.equal(matches('some large 5.6', 'some-large-5-6'), 'whole');
   assert.equal(matches('larg', 'some-large-5-6'), null);
   assert.equal(matches('', 'some-large-5-6'), null);
+  // Numbers are the version, in their order.
+  assert.equal(matches('large 5', 'some-large-5-6'), 'part');
+  assert.equal(matches('atlas-5.6', 'atlas-5-6'), 'whole');
+  for (const [said, name] of [
+    ...[['atlas-5.5', 'atlas-5-6'] as const, ['atlas-6.5', 'atlas-5-6'] as const],
+    ...[['gpt-6.6', 'gpt-6.3'] as const, ['large 6', 'some-large-5-6'] as const],
+  ])
+    assert.equal(matches(said, name), null, said);
+});
+
+test('words: the closest is the whole name, then the very version, and without one all of a family', () => {
+  const ALL = ['some-large-5', 'some-large-5-6', 'some-large-5-6-20260901', 'large-mini-4'];
+  const of = (said: string): string[] =>
+    closest(
+      said,
+      ALL.filter((m) => matches(said, m) !== null),
+      (m) => m,
+    );
+  assert.deepEqual(of('large 5'), ['some-large-5']);
+  assert.deepEqual(of('some-large-5-6'), ['some-large-5-6']);
+  assert.deepEqual(of('large 5.6'), ['some-large-5-6', 'some-large-5-6-20260901']);
+  assert.deepEqual(of('large'), ALL);
+  assert.deepEqual(
+    closest('large 5', ['some-large-5-6'], (m) => m),
+    ['some-large-5-6'],
+    'the only one',
+  );
 });
 
 test('words: what a bot passes on is about a model for sure, however it is put', () => {

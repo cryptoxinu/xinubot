@@ -1,7 +1,7 @@
 import { automationWork } from '../engine/module.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ModelChoice } from '../model-control/module.ts';
-import { meant } from '../model-control/types.ts';
+import { type ByAutomatic, meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
@@ -25,6 +25,8 @@ export interface Picked {
   chain: ModelRef[];
   /** Those of the chain that were meant to answer. None: whichever does is as good. */
   wanted: ModelRef[];
+  /** Of a choice of Automatic's. */
+  automatic?: ByAutomatic;
 }
 const NOBODY: Picked = { chain: [], wanted: [] };
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
@@ -79,7 +81,11 @@ export function modelPicker(p: {
     // Nothing chosen for pictures: the talk goes on with those of its models that can see them.
     if (role === 'vision')
       return found?.role === role ? { chain: found.chosen, wanted: meant(found) } : NOBODY;
-    if (found !== undefined && found.outcome !== 'none') return { chain: found.chain, wanted: meant(found) };
+    if (found !== undefined && found.outcome !== 'none')
+      return {
+        ...{ chain: found.chain, wanted: meant(found) },
+        ...(found.automatic === undefined ? {} : { automatic: found.automatic }),
+      };
     const first = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
     const chain = [...(first === undefined ? [] : [first]), primary, ...fallback];
     return { chain: unique(named(chain, space)), wanted: [] };
@@ -100,7 +106,9 @@ export function modelPicker(p: {
     const found = await pick(inBackground ? 'background' : role, scope);
     const own = role === 'talk' ? named(work?.models ?? [], space) : [];
     const chain = withoutPlans(unique([...own, ...found.chain]));
-    return { chain, wanted: withoutPlans(own.length > 0 ? own.slice(0, 1) : found.wanted) };
+    if (own.length > 0) return { chain, wanted: withoutPlans(own.slice(0, 1)) };
+    // The line under its answer says why Automatic chose so, also when nobody waited for it.
+    return { ...found, chain, wanted: withoutPlans(found.wanted) };
   };
 }
 export const modelResolver =

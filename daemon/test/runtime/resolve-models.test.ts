@@ -87,28 +87,31 @@ test('resolve-models: without that part the switch of a talk to the model for wr
   assert.deepEqual(found.chain, [ref('opus'), ref('sonnet'), ref('haiku')]);
 });
 
+const control = {
+  profiles: () => [
+    { provider: 'anthropic', profile: 'plan', kind: 'plan_login' },
+    { provider: 'anthropic', profile: 'key', kind: 'endpoint' },
+  ],
+  choices: (chain: ModelRef[]) => chain.map((r) => ({ ref: r })),
+} as unknown as ModelControl;
+/** What a run of this kind is given for its talk. */
+const forRun = (
+  run: { attended: 0 | 1; parent_id?: string; automation?: string },
+  found: Partial<Resolved> = { chain: [plan, key], chosen: [plan] },
+) => {
+  const row = { id: 'run_1', root_id: 'run_1', needs: null, link_tools: null, ...run };
+  return modelPicker({
+    sources,
+    control: () => control,
+    choice: () => ({ resolve: () => ({ ...base, ...found }) }) as unknown as ModelChoice,
+    store: () =>
+      ({
+        readTx: (fn: (r: unknown) => unknown) => fn({ prepare: () => ({ get: () => row }) }),
+      }) as unknown as Store,
+  })('talk', { ...scope, id: 'run_1' });
+};
+
 test('plan.unattended: what nobody waits for is never asked of the plan of the owner', async () => {
-  const control = {
-    profiles: () => [
-      { provider: 'anthropic', profile: 'plan', kind: 'plan_login' },
-      { provider: 'anthropic', profile: 'key', kind: 'endpoint' },
-    ],
-    choices: (chain: ModelRef[]) => chain.map((r) => ({ ref: r })),
-  } as unknown as ModelControl;
-  const found = { chain: [plan, key], chosen: [plan] };
-  const row = { id: 'run_1', root_id: 'run_1', needs: null, link_tools: null };
-  /** What a run of this kind is given for its talk. */
-  const forRun = (run: { attended: 0 | 1; parent_id?: string; automation?: string }) =>
-    modelPicker({
-      sources,
-      control: () => control,
-      choice: () => ({ resolve: () => ({ ...base, ...found }) }) as unknown as ModelChoice,
-      store: () =>
-        ({
-          readTx: (fn: (r: unknown) => unknown) =>
-            fn({ prepare: () => ({ get: () => ({ ...row, ...run }) }) }),
-        }) as unknown as Store,
-    })('talk', { ...scope, id: 'run_1' });
   assert.deepEqual((await forRun({ attended: 1 })).chain, [plan, key]);
   for (const run of [
     { attended: 0 },
@@ -116,4 +119,11 @@ test('plan.unattended: what nobody waits for is never asked of the plan of the o
     { attended: 1, parent_id: 'run_0' },
   ] as const)
     assert.deepEqual(await forRun(run), { chain: [key], wanted: [] });
+});
+
+test('automatic.unattended: what nobody waits for says too why Automatic chose its model', async () => {
+  const automatic = { work: 'middle', because: 'this runs by itself' } as const;
+  const found: Partial<Resolved> = { mode: 'automatic', chain: [plan, key], chosen: [plan], automatic };
+  for (const run of [{ attended: 0 }, { attended: 1, parent_id: 'run_0' }] as const)
+    assert.deepEqual(await forRun(run, found), { chain: [key], wanted: [], automatic });
 });

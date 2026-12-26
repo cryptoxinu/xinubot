@@ -48,9 +48,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without it what a bot saved out of the web would pass for the owner's own after a restore.
   'outside_files',
-  ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
-  // The entries of the search that belong to them are in `chunks`.
-  'doc_files',
+  ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.

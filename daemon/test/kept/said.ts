@@ -52,6 +52,7 @@ async function pathsOf(w: World): Promise<Record<string, string[]>> {
     ),
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
+    'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };
 }
 

@@ -29,7 +29,6 @@ public enum Place: Hashable, Sendable {
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
-  case key
   case limits
   case models
   /// Standing permissions, changes of the rules that wait for a signature, and a folder to share.
@@ -91,6 +90,11 @@ struct PhoneShell: View {
           }
           .withoutBars()
         }
+    }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      if path.last != .thread(talk) { go(.thread(talk)) }
     }
     .onChange(of: stage.page) { _, card in
       guard let card else { return }
@@ -177,7 +181,6 @@ struct PhoneShell: View {
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
       case "setup": return .setUp
-      case "key": return .key
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
@@ -199,9 +202,9 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
     /// "connection", "relay", "device", "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on",
-    /// "vault.copy", "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>",
-    /// "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the
-    /// signing sheet. "sign.rules" is that of a change of the rules.
+    /// "vault.copy", "setup", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>", "new_bot",
+    /// "access", "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
+    /// sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -261,7 +264,6 @@ struct PlaceView: View {
       }
     case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)
     case .models: ModelsPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .waiting:

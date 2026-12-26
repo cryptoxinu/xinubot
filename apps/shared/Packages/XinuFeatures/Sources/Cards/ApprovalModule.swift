@@ -14,6 +14,7 @@ public enum ApprovalModule: CardModule {
     let body: ApprovalCard
     let thread: ThreadId
     let card: CardId
+    let run: RunId?
     let check: Result<VerifiedApproval, VerifyError>
   }
 
@@ -24,7 +25,7 @@ public enum ApprovalModule: CardModule {
         throw .unreadableContent
       }
     }
-    return Model(body: body, thread: card.threadId, card: card.id, check: check)
+    return Model(body: body, thread: card.threadId, card: card.id, run: card.runId, check: check)
   }
 
   public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] {
@@ -39,15 +40,34 @@ public enum ApprovalModule: CardModule {
     let again = CardAction(
       id: "ask_again", title: "Ask again", style: .main,
       effect: .answer(CardAnswerBody(action: "ask_again")), afterExpiry: true)
-    let late = status.now.timeIntervalSince(expired) < askAgainFor ? [again] : []
+    let late =
+      (status.now.timeIntervalSince(expired) < askAgainFor ? [again] : [])
+      + stop(model, status)
     guard case .success(let approval) = model.check, approval.payloadText != nil,
       approval.choices.contains(where: { $0 != .deny && $0 != .never })
     else { return [deny] + late }
     let review = CardAction(
       id: "review",
-      title: approval.earlier.isEmpty ? "\(ActionWords.act(approval.content))" : "Send anyway",
+      title: !status.canApprove
+        ? "Review"
+        : approval.earlier.isEmpty ? "\(ActionWords.act(approval.content))" : "Send anyway",
       style: .main, effect: .sign(.decision(approval, .once)))
     return [review, deny] + late
+  }
+
+  /// The owner said no here when another device had said yes already. What that let begin can be stopped until it is done
+  /// (L35, rule 24).
+  private static func stop(_ model: Model, _ status: CardStatus) -> [CardAction] {
+    guard status.saidNo, let run = model.run,
+      [nil, .proposed, .approved].contains(status.action)
+    else { return [] }
+    return [
+      CardAction(
+        id: "stop_run", title: "Stop the run", style: .destructive,
+        effect: .queue(
+          Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: model.thread)),
+        afterAnswer: true)
+    ]
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {

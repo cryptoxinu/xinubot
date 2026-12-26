@@ -47,7 +47,7 @@ extension Store {
 
   func put(_ entry: OwnerStateEntry, _ db: Database) throws {
     try db.execute(
-      sql: "INSERT OR REPLACE INTO owner_state (key, rev, json) VALUES (?, ?, ?)",
+      sql: "INSERT OR REPLACE INTO owner_state (key, rev, json) VALUES (?, ?, sealed(?))",
       arguments: [entry.key, entry.rev, try encoded(entry)])
     guard entry.key.hasPrefix("unsent:") else { return }
     try takeOver(entry, thread: String(entry.key.dropFirst("unsent:".count)), db)
@@ -181,7 +181,7 @@ extension Store {
     try db.execute(
       sql: """
         INSERT OR REPLACE INTO composer (thread_id, base_rev, dirty, json, other, other_rev)
-        VALUES (?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, sealed(?), sealed(?), ?)
         """,
       arguments: [
         thread, value.baseRev, value.dirty, try encoded(value.text), try value.other.map(encoded),
@@ -193,7 +193,11 @@ extension Store {
 func composer(_ thread: ThreadId, _ db: Database) throws -> ComposerText {
   guard
     let row = try Row.fetchOne(
-      db, sql: "SELECT * FROM composer WHERE thread_id = ?", arguments: [thread])
+      db,
+      sql: """
+        SELECT base_rev, dirty, opened(json) AS json, opened(other) AS other, other_rev FROM composer
+        WHERE thread_id = ?
+        """, arguments: [thread])
   else { return .empty }
   return ComposerText(
     text: try decoded(UnsentText.self, row["json"]), baseRev: row["base_rev"],
@@ -203,6 +207,8 @@ func composer(_ thread: ThreadId, _ db: Database) throws -> ComposerText {
 }
 
 func state(_ db: Database, _ key: String) throws -> OwnerStateEntry? {
-  try String.fetchOne(db, sql: "SELECT json FROM owner_state WHERE key = ?", arguments: [key])
-    .map { try decoded(OwnerStateEntry.self, $0) }
+  try String.fetchOne(
+    db, sql: "SELECT opened(json) FROM owner_state WHERE key = ?", arguments: [key]
+  )
+  .map { try decoded(OwnerStateEntry.self, $0) }
 }

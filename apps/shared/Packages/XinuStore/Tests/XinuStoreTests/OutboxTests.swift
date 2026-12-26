@@ -113,6 +113,37 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().map(\.state) == [.accepted])
   }
 
+  /// Another device was first. What was signed here goes nowhere any more; a no still goes, and hears who was first.
+  @Test func aSignedAnswerThatWaitsGoesWithItsCard() async throws {
+    let open = CardRecord(
+      id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+      body: .text(TextCard(markdown: "Hi")))
+    try await store.replace(with: snapshot(cards: [open]))
+    for kind in [Mutation.Kind.decision, .denial] {
+      try await store.enqueue(
+        Mutation(kind: kind, route: "POST /actions/act_1/\(kind)", cardId: "crd_1"), id: UUID(),
+        at: 0)
+    }
+    var closed = open
+    (closed.state, closed.resolvedBy) = (.resolved, "dev_2")
+    _ = try await store.apply([event(1, .cardUpdated(CardChanged(card: closed)))])
+    #expect(try await store.outbox().map(\.mutation.kind) == [.denial])
+  }
+
+  /// A run can be stopped before its act has left, and not after.
+  @Test func anActCanBeStoppedUntilItLeaves() async throws {
+    var can = store.observeStop(of: "act_1", run: "run_1").makeAsyncIterator()
+    #expect(await can.next() == false)
+    _ = try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .needsOwner)))
+    ])
+    #expect(await can.next() == true)
+    _ = try await store.apply([
+      event(2, .actionState(ActionStateChanged(actionId: "act_1", state: .dispatched)))
+    ])
+    #expect(await can.next() == false)
+  }
+
   /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
   @Test(arguments: [true, false]) func aHeldAnswerEndsWithItsCard(live: Bool) async throws {
     func card(_ state: CardState) -> CardRecord {

@@ -4,6 +4,7 @@ import type { DeltaSink } from '../gateway/ports.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
 import type { Citations } from '../web/citations.ts';
 
 interface ScreenParts {
@@ -137,11 +138,11 @@ export class Screen {
   }
 
   /** The present answer is whole. */
-  end(): void {
+  end(by?: AnsweredBy): void {
     for (const { text } of this.#open.values()) this.#settle(text);
-    this.#store();
+    this.#store(by);
   }
-  #store(): void {
+  #store(by?: AnsweredBy): void {
     const [parts, held] = [this.#parts, this.#held];
     this.again();
     if (parts.length === 0) return;
@@ -150,7 +151,10 @@ export class Screen {
     this.#write((t) => {
       this.#append(t, held);
       for (const { id, blocks } of parts)
-        t.putMessage({ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks });
+        t.putMessage({
+          ...{ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks },
+          ...(by === undefined ? {} : { answeredBy: by }),
+        });
     });
   }
 

@@ -24,12 +24,8 @@ public struct RoomsPage: View {
     ScrollView { RoomsList(model: model).padding(.bottom, foot) }
       .accessibilityIdentifier("rooms")
       .overlay(alignment: .bottom) { if bot != nil { field } }
-      .opensUnderTile(model)
-      .onAppear {
-        model.opensOnPage = !Compat.isPhone
-        model.opens()
-      }
-      .onDisappear { if model.opensOnPage { (model.opensOnPage, model.opened) = (false, nil) } }
+      .onAppear { model.opens() }
+      .onDisappear { if !Compat.isPhone { model.opened = nil } }
       .safeAreaBar(edge: .top, spacing: 0) { header.padding(.bottom, Space.tight) }
       .background(Tint.canvas)
   }
@@ -163,11 +159,9 @@ struct RoomsList: View {
       RoomsTile(model.look(of: part)) {
         model.tap(part.id)
       } open: {
-        model.opened = part.id
+        model.open(part.id)
       }
-      .anchorPreference(key: OpenedTile.self, value: .bounds) {
-        model.opened == part.id ? $0 : nil
-      }
+      .standsUnder(model, part.id)
     }
   }
 }
@@ -181,23 +175,31 @@ private struct OpenedTile: PreferenceKey {
 }
 
 extension View {
-  /// In the window of the Mac a held thing opens under its tile. On the phone it has a sheet.
-  @ViewBuilder func opensUnderTile(_ model: RoomsModel) -> some View {
-    if Compat.isPhone {
-      self
-    } else {
+  /// Where an opened thing stands: under this tile. `card` names the card that the tile is on.
+  func standsUnder(_ model: RoomsModel?, _ id: PartId, on card: String? = nil) -> some View {
+    anchorPreference(key: OpenedTile.self, value: .bounds) {
+      model?.opened == id && model?.openedOn == card ? $0 : nil
+    }
+  }
+
+  /// In the window of the Mac a held thing opens under its tile, wherever in this view that is. On the phone it has a
+  /// sheet.
+  @ViewBuilder public func opensUnderTile(_ model: RoomsModel?) -> some View {
+    if let model, !Compat.isPhone {
       overlayPreferenceValue(OpenedTile.self) { tile in
-        if let tile, let part = model.opened.flatMap(model.part) {
+        if let tile, let id = model.opened {
           GeometryReader { page in
             UnderTile(page[tile]) {
               model.opened = nil
             } content: {
-              PartView(model: model, part: part)
+              HeldPart(model: model, id: id)
             }
           }
           .accessibilityIdentifier("part")
         }
       }
+    } else {
+      self
     }
   }
 }

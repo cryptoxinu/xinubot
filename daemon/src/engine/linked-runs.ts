@@ -25,7 +25,12 @@ export class LinkedRuns implements LinkedRunsPort {
       ...{ state: 'queued', model: '', lane: 'native', budget_micro: n.budgetMicro, spent_micro: 0 },
       ...{ generation: 0, deadline_at: n.deadlineAt ?? null, link: n.link, link_step: n.stepId },
       ...{ link_tools: n.tools === undefined ? null : JSON.stringify(n.tools), tier: n.tier ?? null },
-      ...{ request_ref: n.requestRef ?? null, answers: n.answers ?? null, created_at: this.#e.clock.now() },
+      ...{
+        strength: n.strength ?? null,
+        request_ref: n.requestRef ?? null,
+        answers: n.answers ?? null,
+        created_at: this.#e.clock.now(),
+      },
     };
     const columns = Object.keys(row);
     t.prepare(`INSERT INTO runs (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(

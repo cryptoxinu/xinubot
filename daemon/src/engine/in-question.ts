@@ -1,3 +1,4 @@
+import { forkOf } from '../store/forks.ts';
 import type { Reader } from './rows.ts';
 
 /** A word of a device that is not the owner's: a message, or its answer on a card. */
@@ -102,6 +103,9 @@ export class Strangers {
       (w) =>
         w.at <= until && ((w.thread === thread && w.at >= since) || (w.root !== null && roots.has(w.root))),
     );
+    // What was said in the talk that this one goes on from stands here too, up to a reset.
+    const fork = since === 0 ? forkOf(this.#r, thread) : null;
+    if (fork !== null) said.push(...this.#in(fork.threadId, Math.min(until, fork.at), seen));
     for (const c of this.#r.prepare(GIVEN).all([thread, since, until])) {
       const id = String(c['id']);
       if (seen.has(id)) continue;

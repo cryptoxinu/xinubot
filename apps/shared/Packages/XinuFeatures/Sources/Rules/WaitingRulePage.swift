@@ -158,7 +158,7 @@ struct FolderPage: View {
           }
           Text("it, for")
           InlinePill(Words.space(space), id: "folder.space") {
-            ForEach(KeyModel.spaces, id: \.self) { slug in
+            ForEach(SignInFlow.usualSpaces, id: \.self) { slug in
               Button(Words.space(slug)) { space = slug }
             }
           }

@@ -117,13 +117,22 @@ const healthWord = (a: Account): string =>
 export function insertRow(
   t: Tx,
   clock: Clock,
-  a: Pick<Account, 'id' | 'space' | 'kind' | 'label'> & { config: JsonObject; connection: ConnectionState },
+  a: Pick<Account, 'id' | 'space' | 'kind' | 'label'> & {
+    config: JsonObject;
+    /** Null: another part looks after this row, as after a sign-in at a provider of models. */
+    connection: ConnectionState | null;
+    state?: 'ok';
+  },
 ): Account {
-  const config = { ...a.config, connection: a.connection as unknown as JsonObject };
+  const { connection, state = 'needs_sign_in' } = a;
+  const config = {
+    ...a.config,
+    ...(connection === null ? {} : { connection: connection as unknown as JsonObject }),
+  };
   t.prepare(
     `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-     VALUES (?, ?, ?, ?, 'needs_sign_in', 0, 1, 1, 1, ?, ?)`,
-  ).run([a.id, a.space, a.kind, t.clean(a.label), JSON.stringify(config), clock.now()]);
+     VALUES (?, ?, ?, ?, ?, 0, 1, 1, 1, ?, ?)`,
+  ).run([a.id, a.space, a.kind, t.clean(a.label), state, JSON.stringify(config), clock.now()]);
   t.append({ type: 'connection.changed', payload: { accountId: a.id, rev: 1 } });
   return rowOf(t, a.id);
 }

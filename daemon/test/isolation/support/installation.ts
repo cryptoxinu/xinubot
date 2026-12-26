@@ -29,13 +29,12 @@ import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-cli
 import { ScriptedProvider, nothingToKeep, type Turn } from '../../support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../support/scripted-provider/wire-server.ts';
 import { type Mark, formOf, newMark } from './marks.ts';
-import type { Place } from './places.ts';
+import { ACCOUNT, type Place } from './places.ts';
 import type { PlantName } from './plants.ts';
 import { seedRows } from './seed.ts';
 
 const ROOT = realpathSync(join(import.meta.dirname, '../../../..'));
 const MAIN = join(ROOT, 'daemon/src/main.ts');
-export const ACCOUNT = `acc_${'0'.repeat(26)}`;
 const KEY = 'provider.fake';
 /** Only for something that never comes: the answers themselves are not timed. */
 const LONGEST_MS = 60_000;

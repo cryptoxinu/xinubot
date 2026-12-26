@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { ROOT, isMain, report, type Finding } from './src/lib.ts';
+import { STORE, sealedSql } from './src/sealed-sql.ts';
 
 /** The one folder that may tell the platforms apart. */
 const COMPAT = 'apps/shared/Packages/XinuPlatform/Sources/Compat/';
@@ -34,7 +35,7 @@ const RULES: readonly {
   },
 ];
 
-/** Every line of a shared package that names a platform outside the seam, or opens a port. */
+/** What a shared package may not do: name a platform outside the seam, open a port, or leave a text of the store open. */
 export function checkSeams(root: string): Finding[] {
   const packages = join(root, 'apps', 'shared', 'Packages');
   if (!existsSync(packages)) return [];
@@ -51,6 +52,7 @@ export function checkSeams(root: string): Finding[] {
           findings.push({ rule, file, line: index + 1 });
       }
     });
+    if (STORE.test(file)) findings.push(...sealedSql(file, whole));
   }
   return findings;
 }

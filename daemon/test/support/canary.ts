@@ -66,6 +66,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   task_runs: { rev: 1, end: null },
   occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok', tier: 0 },
+  collections: { space: 'work', slug: 'planted' },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
   model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },

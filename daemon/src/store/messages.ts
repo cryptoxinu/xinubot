@@ -9,6 +9,17 @@ import { type Open, cleaned, fail, maybe, requireOrigin, text } from './tx.ts';
 
 const SPOKEN_KINDS = ['typed', 'spoken', 'pasted', 'quoted'];
 
+/** Which model gave an answer. `line`: only when Automatic chose it (R-563). */
+export interface AnsweredBy {
+  provider: string;
+  model: string;
+  profile?: string;
+  name: string;
+  /** How hard the work was that it was asked. */
+  work?: string;
+  line?: string;
+  offer?: 'strong_today';
+}
 export interface NewMessage {
   id?: string;
   threadId: string;
@@ -17,6 +28,7 @@ export interface NewMessage {
   origin: Origin;
   blocks: MessageBlock[];
   runId?: string;
+  answeredBy?: AnsweredBy;
 }
 /** What the owner sent, after `Intake` has taken out what goes into the vault (L80). */
 export interface OwnerMessage {
@@ -106,6 +118,13 @@ interface Row {
   clientOpId?: string;
   runId?: string;
   chips?: VaultChip[];
+  answeredBy?: AnsweredBy;
+}
+/** What the apps are told of it: nothing, unless there is a line to show. */
+export function shownAnsweredBy(a: AnsweredBy | undefined): Pick<MessageRecord, 'answeredBy'> {
+  if (a?.line === undefined) return {};
+  const { provider, model, name, line, offer } = a;
+  return { answeredBy: { provider, model, name, line, ...(offer === undefined ? {} : { offer }) } };
 }
 
 /** Writes the row, its mirror, its hold on attached files and its event. */
@@ -116,12 +135,13 @@ function insert(o: Open, m: Row): number {
   const at = o.clock.now();
   o.db
     .prepare(
-      `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, thread_id, role, source, blocks, device_id, client_op_id, run_id, origin, created_at,
+         answered_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run([
       ...[m.id, m.threadId, m.role, m.source, JSON.stringify(blocks)],
       ...[m.deviceId ?? null, m.clientOpId ?? null, m.runId ?? null, m.origin, at],
+      m.answeredBy === undefined ? null : JSON.stringify(m.answeredBy),
     ]);
   mirrorMessage(o.db, m.id, blocks);
   for (const b of blocks) if (b.type === 'attachment') addRef(o.db, b.blob);
@@ -132,6 +152,7 @@ function insert(o: Open, m: Row): number {
     ...maybe('clientOpId', m.clientOpId),
     ...maybe('runId', m.runId),
     ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
+    ...shownAnsweredBy(m.answeredBy),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;

@@ -56,7 +56,18 @@ export function mandateFor(c: Case): Mandate | null {
 const timeOf = (c: Case): number => timeFor(c.t, c.now, c.run.attended);
 
 /** The terms of that mandate for this operation that count at this moment. */
-export function termsFor(c: Case, tool: string, operation: string): GrantRow[] {
+export const termsFor = (c: Case, tool: string, operation: string): GrantRow[] =>
+  termsWhere(c, 'tool = ? AND operation = ?', [tool, operation]);
+
+/** Whether a term of that mandate, for whatever tool, names one of these sites. */
+export const hasSite = (c: Case, origins: readonly [string, string]): boolean =>
+  termsWhere(
+    c,
+    "json_extract(subject, '$.kind') = 'site' AND json_extract(subject, '$.origin') IN (?, ?)",
+    origins,
+  ).length > 0;
+
+function termsWhere(c: Case, where: string, values: readonly string[]): GrantRow[] {
   let m: Mandate | null;
   let named: ReadonlySet<string>;
   const at = timeOf(c);
@@ -71,10 +82,8 @@ export function termsFor(c: Case, tool: string, operation: string): GrantRow[] {
   const isTerm = (row: Row, g: GrantRow): boolean =>
     named.has(digestOf(row)) && g.body.mandateId === id && g.body.bot === bot && g.body.space === space;
   return c.t
-    .prepare(
-      "SELECT * FROM grants WHERE mandate_id = ? AND state = 'in_force' AND tool = ? AND operation = ? ORDER BY rowid",
-    )
-    .all([id, tool, operation])
+    .prepare(`SELECT * FROM grants WHERE mandate_id = ? AND state = 'in_force' AND ${where} ORDER BY rowid`)
+    .all([id, ...values])
     .flatMap((row) => {
       try {
         const g = readGrant(row);

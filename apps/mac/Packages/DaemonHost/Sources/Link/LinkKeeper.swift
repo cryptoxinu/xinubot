@@ -73,7 +73,7 @@ public actor LinkKeeper {
     var health = LinkHealth.waiting
     var id: LinkKey?
     /// Our relay, as the daemon names it.
-    var own: String?
+    var own: LinkOwn?
     /// What the daemon said last of the relays.
     var view: LinkView?
   }
@@ -94,7 +94,7 @@ public actor LinkKeeper {
   private var dialled = 0
   /// Asks again later: for the library, or for a relay that could be written down.
   private var later: [Later: Task<Void, Never>] = [:]
-  private enum Later { case look, choice }
+  private enum Later { case look, choice, word }
   /// How the program that runs stands with the relays, and what ours has sent this month.
   private var standing = LinkReport.State()
   private var month: LinkMonth?
@@ -181,7 +181,14 @@ public actor LinkKeeper {
   private nonisolated var known: LinkPlace? {
     let relays = relays
     guard let id = seen.withLock({ $0.id }), !relays.isEmpty else { return nil }
-    return LinkPlace(id: id, relays: relays)
+    return LinkPlace(id: id, relays: relays, choice: choice)
+  }
+
+  /// Whoever reads it here dials by it from the first call on, before the daemon could say it.
+  private nonisolated var choice: LinkChoice? {
+    let (view, own) = seen.withLock { ($0.view, $0.own) }
+    let choice = own?.only == true ? .own : view?.choice
+    return choice == .auto ? nil : choice
   }
 
   /// On, and yet without its key or its relay: that lasts for a moment.
@@ -191,7 +198,7 @@ public actor LinkKeeper {
 
   /// The free one, and ours when there is one.
   private nonisolated var relays: [LinkRelay] {
-    let own = seen.withLock { $0.own }
+    let own = seen.withLock { $0.own?.url }
     return [
       parts.state.now.freeRelay.map { LinkRelay(kind: .free, url: $0) },
       own.map { LinkRelay(kind: .own, url: $0) },
@@ -230,6 +237,8 @@ public actor LinkKeeper {
   /// to it, and nothing to what it knows. One that ended is told after its next list.
   private func tell() {
     guard let teller else { return }
+    later[.word]?.cancel()
+    later[.word] = nil
     isDue = true
     guard telling == nil else { return }
     telling = Task {
@@ -238,10 +247,25 @@ public actor LinkKeeper {
         let now = LinkSeen(
           free: self.parts.state.now.freeRelay, freeOn: self.standing.free == true,
           ownOn: self.standing.own == true, ownRefused: self.standing.refused,
-          month: self.month)
-        if let view = try? await teller(now) { self.took(view) }
+          clockOff: self.standing.clockOff, own: self.list?.own?.url, month: self.month)
+        if let view = try? await teller(now) {
+          self.took(view)
+        } else if !self.isDue {
+          self.tellLater()
+        }
       }
       self.telling = nil
+    }
+  }
+
+  /// The daemon did not take it: it may be about to start, or be busy. Nothing else would tell it before the next change.
+  private func tellLater() {
+    later[.word]?.cancel()
+    later[.word] = Task {
+      guard (try? await parts.clock.sleep(seconds: Self.rest)) != nil, self.list != nil else {
+        return
+      }
+      self.tell()
     }
   }
 
@@ -257,7 +281,7 @@ public actor LinkKeeper {
     }
     if list.own?.url != self.list?.own?.url { month = nil }
     self.list = list
-    seen.withLock { $0.own = list.own?.url }
+    seen.withLock { $0.own = list.own }
     send(LinkOrder(allow: list))
     start()
     tell()
@@ -405,12 +429,12 @@ public actor LinkKeeper {
     if let state = report.state {
       show(state.free == true || state.own == true ? .on : .noRelay)
       let isNews =
-        (state.free, state.own, state.refused)
-        != (standing.free, standing.own, standing.refused)
+        (state.free, state.own, state.refused, state.clockOff)
+        != (standing.free, standing.own, standing.refused, standing.clockOff)
       standing = state
       if isNews { tell() }
     }
-    if let month = report.month {
+    if let month = report.month, report.monthOf == nil || report.monthOf == list?.own?.url {
       self.month = month
       tell()
     }

@@ -19,7 +19,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
   return {
     name: 'spawn_task',
     description:
-      'Work on the side, for more than a few steps (or task.handoff to the right bot). It sees only instructions; sensitive things for another bot need a yes. tools: "<tool>" or "<tool>.<operation>". Say in one sentence what started and end; the result comes by itself.',
+      'Work on the side, beyond a few steps (or task.handoff to the right bot). It sees only instructions; sensitive things for another bot need a yes. tools: "<tool>" or "<tool>.<operation>". Say in a sentence what started and end; the result comes by itself.',
     load: 'always',
     operations: {
       spawn: {
@@ -29,7 +29,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
             instructions: { ...TEXT, maxLength: 4_000 },
             tools: { type: 'array', minItems: 1, maxItems: 40, items: { ...TEXT, maxLength: 120 } },
             bot: TEXT,
-            tier: { type: 'string', enum: ['background', 'primary'] },
+            tier: { type: 'string', enum: ['background', 'primary', 'strong'] },
             deadlineSeconds: { type: 'integer', minimum: 30, maximum: 3_600 },
           },
           ['title', 'instructions', 'tools'],

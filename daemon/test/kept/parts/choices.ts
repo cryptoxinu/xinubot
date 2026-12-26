@@ -9,6 +9,8 @@ const HELD = "Don't tell Ada about the surprise party.";
 const UNSENT = 'Ask about the ferry';
 const TYPED = { text: UNSENT, ranges: [], attachments: [] };
 const CHOICE = { refs: [{ provider: 'fake', model: 'main' }], mode: 'fixed' };
+/** What Automatic is told: whom it asks first, and from which spending of a day on it is careful. */
+const BOUNDS = { askFirst: 'fake', carefulFromMicro: 2_000_000 };
 const FORGOTTEN = 'The piano teacher comes on Fridays.';
 
 /** What the owner has decided with a tap or in passing, and would have to say again if an update lost it. */
@@ -27,6 +29,7 @@ export const choices: Part = {
       id: chosen,
       choice: CHOICE,
     });
+    await phone.change('POST', '/models/automatic', BOUNDS);
     await phone.call('PUT', `/state/unsent:${chosen}`, { baseRev: 0, value: TYPED });
     await phone.change('POST', '/push/register', {
       ...{
@@ -53,6 +56,9 @@ export const choices: Part = {
     assert.match(JSON.stringify(entries), new RegExp(UNSENT), 'what was not sent yet is gone');
     const { current } = await d.phone.call('GET', `/models/choice?role=talk&scope=thread&id=${chosen}`);
     assert.deepEqual(current, CHOICE, 'the model that was chosen for a talk is another one');
+    const { automatic } = await d.phone.call('GET', '/models/picker?scope=everyone');
+    const { askFirst, carefulFromMicro } = automatic as Partial<typeof BOUNDS>;
+    assert.deepEqual({ askFirst, carefulFromMicro }, BOUNDS, 'Automatic goes by other bounds');
     assert.deepEqual(
       d.rows("SELECT bot FROM kept_back WHERE bot <> ''").map((r) => r['bot']),
       ['ada'],

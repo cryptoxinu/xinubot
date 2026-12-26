@@ -96,6 +96,21 @@ import XinuSync
     #expect(desk.panel == nil)
   }
 
+  /// Behind the lock the menus name no bot and lead nowhere. The way back leads to the same place, and another pairing
+  /// begins at its own.
+  @Test func theDeskKeepsItsPlaceBehindTheLock() async throws {
+    let desk = try await desk()
+    desk.open("mara")
+    let talk = desk.spot
+    desk.togglePanel(Desk.computer)
+    #expect(desk.isReady && !desk.stops.isEmpty)
+    desk.rest()
+    #expect(!desk.isReady && desk.stops.isEmpty && desk.bot == nil && desk.needsCount == 0)
+    #expect(desk.spot == talk && desk.panel?.surface == Desk.computer)
+    desk.forget()
+    #expect(desk.spot == nil && desk.isPlain && desk.isAsOpened)
+  }
+
   @Test func aScreenSaysItselfWhereItLies() async throws {
     let desk = try await desk()
     #expect(desk.take(SurfaceRoute(surface: "beside", parameters: [:])))
@@ -207,8 +222,17 @@ import XinuSync
     desk.rooms = rooms
     held.append(demo)
     let watching = Task { await rooms.follow() }
+    desk.addDevice()
+    #expect(!rooms.isAdding, "nothing is known of a house yet")
     try await eventually("the house has answered") { desk.hasRooms }
     watching.cancel()
+    desk.go(.inbox)
+    desk.isSigning = true
+    desk.addDevice()
+    #expect(!rooms.isAdding && desk.spot == .inbox)
+    desk.isSigning = false
+    desk.addDevice()
+    #expect(rooms.isAdding && desk.spot == .page(.rooms))
   }
 
   @Test func nothingMovesWhileADecisionIsOpen() async throws {

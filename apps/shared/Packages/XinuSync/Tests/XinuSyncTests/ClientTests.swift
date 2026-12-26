@@ -162,6 +162,169 @@ private func newClient(
     try await eventually("nobody waits any more") { waiting() == 0 }
   }
 
+  /// A Mac stands open on a desk. Without a touch the app closes there by itself, and with it the store and its key.
+  @Test func aMacThatNobodyTouchesCloses() async throws {
+    let clock = HoldingClock()
+    clock.holdsNext(.seconds(5 * 60))
+    let device = try await Device(FakeDaemon(), id: "dev_1", clock: clock, locks: .mac)
+    let workspace = try await device.open()
+    try await eventually("the time runs") { clock.isHolding }
+    #expect(!device.client.isLocked)
+    clock.letGo()
+    try await eventually("locked") { device.client.isLocked }
+    try await eventually("the store is closed") {
+      (try? await workspace.store.link()) == nil
+    }
+    // It asks when the owner comes, and not before.
+    #expect(!device.client.isCovered)
+    clock.holdsNext(.seconds(5 * 60))
+    await device.client.take(.active)
+    #expect(!device.client.isLocked)
+    await device.client.take(.locked)
+  }
+
+  /// There is one such time at once, however often the owner types, and none on an iPhone or behind the lock.
+  @Test(arguments: [true, false]) func eachTouchBeginsTheTimeAnew(isMac: Bool) async throws {
+    let clock = StoppedClock()
+    let device = try await Device(
+      FakeDaemon(), id: "dev_1", clock: clock, locks: isMac ? .mac : .phone)
+    await device.client.start()
+    _ = try opened(device.client)
+    let limits = { clock.timers.count { $0 == .seconds(5 * 60) } }
+    for _ in 0..<5 { await device.client.take(.input) }
+    try await eventually("one waits") { limits() == (isMac ? 1 : 0) }
+    #expect(!device.client.isLocked)
+    await device.client.take(.locked)
+    try await eventually("none waits") { limits() == 0 }
+  }
+
+  /// An iPhone that goes behind another app asks again after some minutes. A Mac that sleeps has closed already.
+  @Test(arguments: [true, false]) func aMacClosesBeforeItSleeps(isMac: Bool) async throws {
+    let device = try await Device(
+      FakeDaemon(), id: "dev_1", clock: StoppedClock(), locks: isMac ? .mac : .phone)
+    await device.client.start()
+    await device.client.take(.sleep)
+    #expect(device.client.isLocked == isMac && device.client.isCovered)
+    await device.client.take(.wake)
+    #expect(device.client.isLocked == isMac)
+    await device.client.take(.locked)
+  }
+
+  /// On an unlocked Mac the first touch opens the app again, with what was half written. An iPhone asks each time.
+  @Test(arguments: [true, false]) func comingBackToAMacAsksForNothing(isMac: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(
+      daemon, id: "dev_1",
+      mirror: FolderVault(folder: folder, key: isMac ? Data(repeating: 7, count: 32) : nil),
+      locks: isMac ? LockRules(idle: nil, onSleep: true, trustsDevice: true) : .phone)
+    device.session.set(opens: false)
+    await device.client.start()
+    await device.client.take(.input)
+    #expect(device.client.isLocked, "no touch opens it before the owner was asked once")
+    device.session.set(opens: true)
+    await device.client.unlock()
+    let asked = device.session.questions.withLock { $0 }
+    let first = try opened(device.client)
+    try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
+    await first.ownerState.type(unsent("Half a tho"), in: thread)
+    for back in [[SessionEvent.unlocked, .input], [.unlocked, .active]] {
+      await device.client.take(.locked)
+      #expect(device.client.isLocked)
+      for event in back { await device.client.take(event) }
+      if !isMac, device.client.isLocked { await device.client.take(.active) }
+      let store = try opened(device.client).store
+      #expect(try await store.composer(thread).text.text == "Half a tho")
+    }
+    #expect(device.session.questions.withLock { $0 } == (isMac ? asked : asked + 2))
+    await device.client.take(.locked)
+  }
+
+  /// A bot that answers, a live picture and a talk by voice need no hands. The time stands still for as long as one of
+  /// them can be seen, and begins anew after it. The lock of the Mac itself closes the app all the same.
+  @Test func aMacStaysOpenUnderTheEyesOfTheOwner() async throws {
+    let clock = StoppedClock()
+    let device = try await Device(FakeDaemon(), id: "dev_1", clock: clock, locks: .mac)
+    await device.client.start()
+    let workspace = try opened(device.client)
+    let limits = { clock.timers.count { $0 == .seconds(5 * 60) } }
+    let (answer, picture) = (UUID(), UUID())
+    try await eventually("the time runs") { limits() == 1 }
+    workspace.keepOpen(answer, while: true)
+    workspace.keepOpen(picture, while: true)
+    workspace.keepOpen(answer, while: false)
+    await device.client.take(.input)
+    try await eventually("it stands still") { limits() == 0 }
+    await device.client.take(.hidden)
+    try await eventually("nobody can see it") { limits() == 1 }
+    await device.client.take(.seen)
+    try await eventually("the owner looks again") { limits() == 0 }
+    workspace.keepOpen(picture, while: false)
+    try await eventually("it is over") { limits() == 1 }
+    workspace.keepOpen(picture, while: true)
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+  }
+
+  /// What the owner sent without a way to the daemon arrives once, also where the store is in memory only.
+  @Test(arguments: [true, false]) func theLockLosesNothingThatWasSent(isOnDisk: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let mirror: any MirrorVault =
+      isOnDisk ? FolderVault(folder: folder, key: Data(repeating: 7, count: 32)) : MemoryVault()
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: mirror,
+      locks: LockRules(idle: nil, onSleep: true, trustsDevice: true))
+    let first = try await device.open()
+    try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
+    await daemon.turn { $0.unreachable = .hostSilent }
+    try await first.say("Hi")
+    await first.ownerState.type(unsent("And th"), in: thread)
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+    await daemon.turn { $0.unreachable = nil }
+    await device.client.take(.unlocked)
+    await device.client.take(.input)
+    let second = try opened(device.client)
+    #expect((second === first) == !isOnDisk)
+    try await eventually("it arrives") { try await second.texts(of: .owner) == ["Hi"] }
+    #expect(try await second.store.composer(thread).text.text == "And th")
+    let sent = await daemon.seen.filter { $0.method == "POST" && $0.path.hasSuffix("/messages") }
+    #expect(sent.count == 1)
+    // Where nothing waits any more, nothing stays in memory either.
+    try await eventually("all is there") { await !second.hasUnsent }
+    await device.client.take(.locked)
+    try await eventually("closed") { (try? await second.store.link()) == nil }
+  }
+
+  /// A large file that is on its way when the time is over gets as much time again, and no more than that.
+  @Test func theTimeWaitsOnceForWhatIsOnItsWay() async throws {
+    let clock = HoldingClock()
+    clock.holdsNext(.seconds(5 * 60))
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1", clock: clock, locks: .mac)
+    let workspace = try await device.open()
+    try await eventually("the talk is there") {
+      try await workspace.store.thread(thread).thread != nil
+    }
+    try await eventually("the time runs") { clock.isHolding }
+    await daemon.turn { $0.holds = "/threads" }
+    try await workspace.say("Hi")
+    try await eventually("on its way") { workspace.isSending }
+    clock.holdsNext(.seconds(5 * 60))
+    clock.letGo()
+    try await eventually("once more") { clock.isHolding }
+    #expect(!device.client.isLocked)
+    clock.letGo()
+    try await eventually("locked") { device.client.isLocked }
+    await daemon.letGo()
+  }
+
   @Test func aFewMinutesAwayAskForFaceID() async throws {
     let time = Mutex(Date(millis: 1_800_000_000_000))
     let clock: @Sendable () -> Date = { time.withLock { $0 } }

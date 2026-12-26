@@ -21,13 +21,16 @@ public struct RelayList: Encodable, Sendable {
   }
   public enum Answer: Sendable, Equatable {
     case taken(LinkMonth)
-    /// It does not know this host, or the clocks are apart.
+    /// It does not know this host.
     case refused
+    /// The clocks are apart.
+    case untimely
   }
 
   static let prefix = Data("XINU1RELAYKEYS\n".utf8)
   /// The relay takes no more.
   static let most = 64
+  static let mostRemoved = 32
 
   let v = 1
   let kind = "relay_keys"
@@ -35,8 +38,11 @@ public struct RelayList: Encodable, Sendable {
   let relay: String
   let at: Int
   let keys: [LinkKey]
+  /// Devices that were removed and may still come to hear of it, for a few KB a day (R-585). A relay from before that
+  /// passes over this.
+  var removed: [LinkKey]?
   /// What it said last. One that was restarted has forgotten it.
-  let used: Used
+  let used: Used?
 
   func signed(by secret: Data) -> Request? {
     let coder = JSONEncoder()
@@ -80,6 +86,7 @@ public final class HttpsTeller: NSObject, RelayTeller, URLSessionTaskDelegate, S
       let status = (response as? HTTPURLResponse)?.statusCode
     else { return nil }
     if status == 403 { return .refused }
+    if status == 409 { return .untimely }
     guard status == 200 else { return nil }
     var body = Data()
     do {

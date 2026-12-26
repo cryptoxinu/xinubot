@@ -1,0 +1,254 @@
+[
+  {
+    "name": "parcel-returns",
+    "title": "Parcel returns",
+    "description": "Prints the return label for something I ordered and says until when it has to go back.",
+    "when": "when I want to send something back to a shop",
+    "notFor": ["where a parcel is that I wait for"],
+    "body": "Prints the return label for something I ordered and says until when it has to go back.",
+    "says": [
+      "these boots dont fit, get rid of them",
+      "the kettle arrived broken I want my money back",
+      "send the jacket back to the shop",
+      "how long have i got to return the lamp",
+      "wrong size again, do the usual with the label"
+    ],
+    "near": [
+      "when do we return from the lake",
+      "the parcel is still not here",
+      "return the call from the garage",
+      "did I get a new label maker"
+    ]
+  },
+  {
+    "name": "homework-help",
+    "title": "Homework help",
+    "description": "Goes through the homework of my daughter with her and never gives the answer away.",
+    "when": "when Lina sits at her homework",
+    "notFor": ["my own courses"],
+    "body": "Goes through the homework of my daughter with her and never gives the answer away.",
+    "says": [
+      "lina is stuck on fractions",
+      "help her with the essay but dont write it",
+      "sit with my daughter over the maths sheet",
+      "check what lina did for school today",
+      "she has to learn the rivers for thursday"
+    ],
+    "near": [
+      "is lina home yet",
+      "how much homework is normal at nine",
+      "I have to hand in my own essay",
+      "what does a maths teacher earn"
+    ]
+  },
+  {
+    "name": "shift-rota",
+    "title": "Shift rota",
+    "description": "Fills the rota of the cafe for two weeks and tells everybody their shifts.",
+    "when": "when the shifts have to be planned",
+    "notFor": ["my own calendar"],
+    "body": "Fills the rota of the cafe for two weeks and tells everybody their shifts.",
+    "says": [
+      "who works on saturday, sort it out",
+      "plan the next fortnight for the crew",
+      "Pia is on holiday, find someone for her days",
+      "put the staff plan together",
+      "everyone wants to know when they are on"
+    ],
+    "near": [
+      "shift my dentist appointment by an hour",
+      "is the cafe open tomorrow",
+      "what does pia earn",
+      "the night shift nurse was kind"
+    ]
+  },
+  {
+    "name": "sourdough",
+    "title": "Sourdough",
+    "description": "Works out when to feed the starter and when to bake, back from the time I want the bread.",
+    "when": "when I want to bake bread",
+    "notFor": ["buying bread"],
+    "body": "Works out when to feed the starter and when to bake, back from the time I want the bread.",
+    "says": [
+      "fresh loaf for sunday breakfast please",
+      "when do i have to feed the starter",
+      "I want to bake on saturday, make the timetable",
+      "the dough is in the fridge what now",
+      "work back from eight oclock for two loaves"
+    ],
+    "near": [
+      "is there any bread left",
+      "which bakery is open on sunday",
+      "how many calories does a slice of toast have",
+      "how do I start the dishwasher"
+    ]
+  },
+  {
+    "name": "band-gigs",
+    "title": "Band gigs",
+    "description": "Asks venues for a date for my band and keeps the list of who answered.",
+    "when": "when we look for places to play",
+    "notFor": ["tickets for concerts of others"],
+    "body": "Asks venues for a date for my band and keeps the list of who answered.",
+    "says": [
+      "we want to play in the north in may",
+      "has any club written back about our dates",
+      "ask the old mill if they take us in spring",
+      "find us three more stages for the tour",
+      "chase the bars that havent replied to us"
+    ],
+    "near": [
+      "who plays at the old mill tonight",
+      "play the new album",
+      "what time does the club close",
+      "put a band aid on the list"
+    ]
+  },
+  {
+    "name": "dog-walks",
+    "title": "Dog walks",
+    "description": "Finds somebody to walk the dog when I am away and tells them about her food and keys.",
+    "when": "when nobody is home for the dog",
+    "notFor": ["the vet"],
+    "body": "Finds somebody to walk the dog when I am away and tells them about her food and keys.",
+    "says": [
+      "Im in meetings all day and nala needs to go out",
+      "get someone for nala next week",
+      "who can take the dog on thursday",
+      "tell the walker where the key is",
+      "we are away until sunday sort out the hound"
+    ],
+    "near": [
+      "nala ate chocolate is that bad",
+      "how long do dogs live",
+      "go for a walk with me in your words",
+      "the dog next door barks all night"
+    ]
+  },
+  {
+    "name": "stock-count",
+    "title": "Stock count",
+    "description": "Counts what is left in the shop from my photos of the shelves and orders what runs low.",
+    "when": "when I send photos of the shelves",
+    "notFor": ["shares and funds"],
+    "body": "Counts what is left in the shop from my photos of the shelves and orders what runs low.",
+    "says": [
+      "heres the back shelf, what do we need",
+      "are we low on anything",
+      "top up the candles before the weekend",
+      "do the inventory",
+      "I took pictures of the storeroom"
+    ],
+    "near": [
+      "how are my stocks doing",
+      "what is a good shelf for the hallway",
+      "count to ten in french",
+      "is the shop open"
+    ]
+  },
+  {
+    "name": "sermon-notes",
+    "title": "Sermon notes",
+    "description": "Turns what I dictate on the way into an outline for sunday with a passage for each part.",
+    "when": "when I prepare the sermon",
+    "notFor": ["minutes of the church council"],
+    "body": "Turns what I dictate on the way into an outline for sunday with a passage for each part.",
+    "says": [
+      "ive got an idea for sunday, take it down",
+      "make an outline out of what I just said",
+      "I need a text about patience to preach on",
+      "three points and an ending like always",
+      "work my thoughts from the drive into something for the service"
+    ],
+    "near": [
+      "when does the service begin",
+      "the car needs a service",
+      "who was at the council meeting",
+      "what is on tv on sunday"
+    ]
+  },
+  {
+    "name": "used-books",
+    "title": "Used books",
+    "description": "Prices the books I scan and writes the listing for each.",
+    "when": "when I want to sell books",
+    "notFor": ["reading tips"],
+    "body": "Prices the books I scan and writes the listing for each.",
+    "says": [
+      "how much could i ask for this atlas",
+      "put these five up for sale",
+      "list the old cookery ones online",
+      "what would someone pay for a first edition of this",
+      "another box from the attic, do your thing with the novels"
+    ],
+    "near": [
+      "what should I read next",
+      "sell me on the idea",
+      "book a room in lyon",
+      "how much did the atlas cost me"
+    ]
+  },
+  {
+    "name": "sleep-log",
+    "title": "Sleep log",
+    "description": "Writes down when I went to bed and got up and tells me on monday how the week was.",
+    "when": "when I tell you how I slept",
+    "notFor": ["alarms"],
+    "body": "Writes down when I went to bed and got up and tells me on monday how the week was.",
+    "says": [
+      "went to bed at 11 up at 6",
+      "terrible night, awake from three",
+      "lights out half past ten, woke up at seven",
+      "how were my nights this week",
+      "slept like a stone, nine hours"
+    ],
+    "near": [
+      "wake me at six",
+      "how much sleep does a baby need",
+      "the cat sleeps all day",
+      "what time is it in sydney"
+    ]
+  },
+  {
+    "name": "grant-forms",
+    "title": "Grant forms",
+    "description": "Fills in the application for a grant from the papers of our club and lists what is missing.",
+    "when": "when our club applies for money",
+    "notFor": ["my tax return"],
+    "body": "Fills in the application for a grant from the papers of our club and lists what is missing.",
+    "says": [
+      "the city gives money for youth sports, lets go for it",
+      "what do they still need from us for the funding",
+      "get the application ready before the 15th",
+      "fill in the thing for the foundation",
+      "we want support for the new boats, do the paperwork"
+    ],
+    "near": [
+      "when does the club meet",
+      "did the tax office answer",
+      "grant Ben access to the folder",
+      "how much money is in the club account"
+    ]
+  },
+  {
+    "name": "photo-frames",
+    "title": "Photo frames",
+    "description": "Picks twenty pictures of the month and sends them to the frame at my mothers place.",
+    "when": "at the end of the month, for the frame",
+    "notFor": ["taking a picture of a document"],
+    "body": "Picks twenty pictures of the month and sends them to the frame at my mothers place.",
+    "says": [
+      "mum would love some new pictures",
+      "choose the best ones of october for grandma",
+      "fill the frame again",
+      "send my mother what we did this month",
+      "swap the old snaps on her screen for fresh ones"
+    ],
+    "near": [
+      "how do I frame this poster",
+      "call my mother",
+      "take a picture of the receipt",
+      "what time frame are we talking about"
+    ]
+  }
+]

@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCompat
 import XinuProtocol
 import XinuSync
 
@@ -8,15 +9,36 @@ public struct RoomsConnected: View {
   private let model: RoomsModel
   @State private var asks: Connected?
   @State private var words: String?
+  @Environment(\.dismiss) private var dismiss
 
   public init(model: RoomsModel) { self.model = model }
 
   public var body: some View {
+    Group {
+      if Compat.isPhone {
+        list
+      } else {
+        list.safeAreaBar(edge: .top, spacing: 0) { header }.frame(width: 520, height: 440)
+      }
+    }
+    .confirmationDialog(
+      "Remove \(asks?.name ?? "")?", isPresented: isAsking, titleVisibility: .visible,
+      presenting: asks
+    ) { thing in
+      Button("Remove", role: .destructive) { remove(thing) }
+    } message: { thing in
+      Text(verbatim: thing.warning)
+    }
+  }
+
+  private var list: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        Text("What is connected").titleLetters().foregroundStyle(Tint.ink)
-          .padding(.horizontal, Space.page).padding(.top, Space.xxl).padding(.bottom, Space.m)
-          .accessibilityAddTraits(.isHeader)
+        if Compat.isPhone {
+          Text("What is connected").titleLetters().foregroundStyle(Tint.ink)
+            .padding(.horizontal, Space.page).padding(.top, Space.xxl).padding(.bottom, Space.m)
+            .accessibilityAddTraits(.isHeader)
+        }
         if let words {
           Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
             .padding(.horizontal, Space.page).padding(.bottom, Space.m)
@@ -33,14 +55,16 @@ public struct RoomsConnected: View {
       .padding(.bottom, Space.xl)
     }
     .accessibilityIdentifier("connected")
-    .confirmationDialog(
-      "Remove \(asks?.name ?? "")?", isPresented: isAsking, titleVisibility: .visible,
-      presenting: asks
-    ) { thing in
-      Button("Remove", role: .destructive) { remove(thing) }
-    } message: { thing in
-      Text(verbatim: thing.warning)
+  }
+
+  /// A sheet of the Mac cannot be pulled down.
+  private var header: some View {
+    HeaderBar {
+      RoundButton("Close", "xmark", id: "connected.close") { dismiss() }
+        .keyboardShortcut(.cancelAction)
+      TitlePill("What is connected")
     }
+    .padding(.bottom, Space.tight)
   }
 
   private var isAsking: Binding<Bool> {

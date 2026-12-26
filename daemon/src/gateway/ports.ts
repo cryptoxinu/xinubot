@@ -98,7 +98,7 @@ export interface LinkList {
   code?: string;
   /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
   offered?: string[];
-  gone?: { key: string; word: string }[];
+  gone?: { key: string; word: string; until?: number }[];
   off?: string;
   own?: LinkOwn;
 }

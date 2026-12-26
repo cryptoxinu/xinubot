@@ -1,7 +1,8 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import { type ModelRole, type OwnChoice, ownModels } from '../bots/bot-file.ts';
 import type { HomeRepo } from '../bots/home-repo.ts';
-import { type PartChange, modelPart, withModels, withPartBack } from '../bots/model-part.ts';
+import { type PartChange, modelPart, sameOf, withModels, withPartBack } from '../bots/model-part.ts';
 import type { Roster } from '../bots/roster.ts';
 import { providersOf } from '../bots/space-files.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -13,7 +14,7 @@ import { threadUpdated } from '../runtime/session.ts';
 import type { Tx } from '../store/index.ts';
 import { HEADROOM_PCT } from './balanced.ts';
 import { sameModel } from './labels.ts';
-import type { Place, Role, Selection } from './types.ts';
+import { AUTOMATIC, type Place, type Role, type Selection } from './types.ts';
 
 /** What stands at a place. `writing`: the switch of a talk to the model for writing (`PUT /threads/{id}/model`). */
 export type Stored = Selection | 'writing' | null;
@@ -28,7 +29,8 @@ export interface Step extends Place {
 /** A choice to write. `back`: it is taken back, and the file of the bot gets what stood there. */
 export type Written = Place & { choice: Stored; back?: PartChange };
 
-const DAY_MS = 24 * 60 * 60_000;
+/** So long a choice waits for its message. A device keeps one for two days that it could not send. */
+const MESSAGE_WAITS_MS = 3 * 24 * 60 * 60_000;
 const IN_BOT: Readonly<Record<Role, ModelRole>> = {
   ...{ talk: 'primary', write_out: 'writing', background: 'background', vision: 'vision' },
 };
@@ -37,9 +39,14 @@ const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
 const ownOf = (s: Selection | null): OwnChoice | null =>
   s === null
     ? null
-    : { refs: s.refs, balanced: s.mode === 'balanced' ? (s.headroomPct ?? HEADROOM_PCT) : null };
-const selectionOf = ({ refs, balanced }: OwnChoice): Selection =>
-  balanced === null ? { refs, mode: 'fixed' } : { refs, mode: 'balanced', headroomPct: balanced };
+    : {
+        ...{ refs: s.refs, balanced: s.mode === 'balanced' ? (s.headroomPct ?? HEADROOM_PCT) : null },
+        ...(s.mode === 'automatic' ? { automatic: true as const } : {}),
+      };
+function selectionOf({ refs, balanced, automatic }: OwnChoice): Selection {
+  if (automatic === true) return AUTOMATIC;
+  return balanced === null ? { refs, mode: 'fixed' } : { refs, mode: 'balanced', headroomPct: balanced };
+}
 
 /** One model of a choice for a space, in the entry of its provider. */
 interface InEntry {
@@ -51,6 +58,10 @@ interface InEntry {
   balanced?: number;
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** In the place of its models, for a role that is left to Automatic. */
+const LEFT = 'automatic';
+const isLeft = (value: JsonObject, role: Role): boolean =>
+  isObject(value['chosen']) && value['chosen'][role] === LEFT;
 /** `chosen` of an entry. The owner signs it, and what does not have this form names nothing. */
 const chosenIn = (value: Json, role: Role): InEntry[] => {
   const all = isObject(value) && isObject(value['chosen']) ? value['chosen'][role] : undefined;
@@ -103,6 +114,17 @@ export class Places {
     return isWriting ? 'writing' : null;
   }
 
+  /**
+   * Whether what a change made of this place is still there. In the file of a bot its spare models count too, although
+   * without a first one they are no choice.
+   */
+  stands(t: Tx, { after, part, ...place }: Step): boolean {
+    if (canonicalJson(this.read(t, place) as Json) !== canonicalJson(after as Json)) return false;
+    if (place.scope !== 'bot' || part === undefined) return true;
+    const text = this.#o.home()?.view(t)?.read(fileOf(place.id)) ?? null;
+    return text !== null && sameOf(IN_BOT[place.role], modelPart(text), part.after);
+  }
+
   /** What was chosen for the newest message of a run that has a choice. */
   ofRun(r: Reader, runId: string, threadId: string, role: Role): Selection | null {
     const row = r
@@ -145,7 +167,7 @@ export class Places {
     }
     // One for a message that was never sent, or whose run is long over.
     t.prepare("DELETE FROM model_choices WHERE scope_kind = 'message' AND updated_at < ?").run([
-      now - DAY_MS,
+      now - MESSAGE_WAITS_MS,
     ]);
     return this.#writeBots(
       t,
@@ -178,7 +200,13 @@ export class Places {
   /** What the owner signs so that a space has this choice: its entries, each with its part of it. */
   ofSpaceItems(r: Reader, space: string, role: Role, choice: Selection | null): Json[] {
     const entries = signedEntries(r, space);
-    const parts = new Map<string, InEntry[]>();
+    const parts = new Map<string, InEntry[] | typeof LEFT>();
+    if (choice?.mode === 'automatic') {
+      const [first] = entries;
+      if (first === undefined)
+        throw new XinuError('provider_not_allowed', `${space} has allowed no model yet`, { space });
+      parts.set(first.slug, LEFT);
+    }
     for (const [place, ref] of (choice?.refs ?? []).entries()) {
       const own = entries.find(({ slug, value }) => slug === ref.provider && names(value, ref));
       if (own === undefined)
@@ -190,12 +218,13 @@ export class Places {
         ...(profile === undefined ? {} : { profile }),
         ...(balanced === null ? {} : { balanced }),
       };
-      parts.set(own.slug, [...(parts.get(own.slug) ?? []), part]);
+      const there = parts.get(own.slug);
+      parts.set(own.slug, [...(Array.isArray(there) ? there : []), part]);
     }
     return entries.flatMap(({ slug, value }): Json[] => {
       const before = isObject(value['chosen']) ? value['chosen'] : {};
       const { [role]: had, ...others } = before;
-      const part = parts.get(slug) as Json[] | undefined;
+      const part = parts.get(slug) as Json | undefined;
       if (JSON.stringify(had) === JSON.stringify(part)) return [];
       const chosen = { ...others, ...(part === undefined ? {} : { [role]: part }) };
       return [{ kind: 'provider_entry', key: `${space}/${slug}`, value: { ...value, chosen } }];
@@ -212,17 +241,21 @@ function signedEntries(r: Reader, space: string): { slug: string; value: JsonObj
     signed.has(`${space}/${slug}`) && isObject(value) && value['kind'] === 'model' ? [{ slug, value }] : [],
   );
 }
+/** By its name, or as one of all that a sign-in offers. Whether that covers it was asked before (`checkChoice`). */
 const names = (value: JsonObject, ref: ModelRef): boolean =>
-  Array.isArray(value['models']) &&
-  value['models'].some(
-    (m) =>
-      isObject(m) &&
-      typeof m['model'] === 'string' &&
-      sameModel({ provider: ref.provider, model: m['model'] }, ref),
-  );
+  isObject(value['everyModel']) ||
+  (Array.isArray(value['models']) &&
+    value['models'].some(
+      (m) =>
+        isObject(m) &&
+        typeof m['model'] === 'string' &&
+        sameModel({ provider: ref.provider, model: m['model'] }, ref),
+    ));
 
 function ofSpace(r: Reader, space: string, role: Role): Selection | null {
-  const all = signedEntries(r, space)
+  const entries = signedEntries(r, space);
+  if (entries.some(({ value }) => isLeft(value, role))) return AUTOMATIC;
+  const all = entries
     .flatMap(({ slug, value }) => chosenIn(value, role).map((m) => ({ slug, ...m })))
     .sort((a, b) => a.place - b.place);
   if (all.length === 0) return null;

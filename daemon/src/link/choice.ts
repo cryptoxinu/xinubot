@@ -3,7 +3,7 @@ import { putNotice } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Host } from '../host.ts';
-import type { SqlDriver, Tx } from '../store/index.ts';
+import { type SqlDriver, type Tx, openOf } from '../store/index.ts';
 import {
   GRACE,
   type Month,
@@ -58,7 +58,7 @@ export function relayUrl(text: string): string {
  */
 export class LinkSetting {
   readonly #h: () => Host;
-  #on = { free: false, own: false, refused: false };
+  #on = { free: false, own: false, refused: false, clockOff: false };
   /** Xinu Host has said how it stands since the start. */
   #heard = false;
   /** What the devices were told last, without the figures that move all the time. */
@@ -91,6 +91,7 @@ export class LinkSetting {
         : {
             ownOn: this.#on.own,
             ...(this.#on.refused ? { ownRefused: true } : {}),
+            ...(this.#on.clockOff ? { clockOff: true } : {}),
             spend: spendOf(month, this.#h().clock.now()),
           }),
       ...(kept.billDay === undefined ? {} : { billDay: kept.billDay }),
@@ -126,33 +127,49 @@ export class LinkSetting {
     const now = this.#month(kept);
     if (kept.url === undefined || now.month !== month) throw new XinuError('conflict', 'that month is over');
     if (limitOf(now) >= now.most) throw new XinuError('conflict', 'the relay itself ends at this limit');
-    return this.#save(t, { ...kept, rev: kept.rev + 1, month: { ...now, more: now.more + STEP } });
+    // No more than there is, or a tap would also count for a limit that the relay gets later.
+    const more = now.more + Math.min(STEP, now.most - limitOf(now));
+    return this.#save(t, { ...kept, rev: kept.rev + 1, month: { ...now, more } });
   }
 
   /** The signed address of a new relay, or none. What was counted at the one before says nothing of this one. */
   relay(t: Tx, next: { url?: string; billDay?: number }): LinkView {
-    const { choice, rev, free, month, url: before } = readKept(t);
+    const { choice, rev, free, month, told, url: before } = readKept(t);
     const url = next.url === undefined ? undefined : relayUrl(next.url);
     const isSame = url !== undefined && url === before;
-    if (!isSame) this.#on = { ...this.#on, own: false, refused: false };
+    // "Our relay only" would leave everybody without a way until the new one has shown that it works. A first one is
+    // offered as the one that takes over, so what was chosen before there was a choice does not hold it back.
+    const staysFree = choice === 'free' && before !== undefined && url !== undefined;
+    if (!isSame) {
+      const on = this.#on;
+      openOf(t).afterRollback.push(() => {
+        this.#on = on;
+      });
+      this.#on = { ...on, own: false, refused: false, clockOff: false };
+    }
     return this.#save(t, {
-      // "Our relay only" would leave everybody without a way until the new one has shown that it works.
-      ...{ choice: choice === 'own' && !isSame ? 'auto' : choice, rev: rev + 1 },
+      ...{ choice: isSame || staysFree ? choice : 'auto', rev: rev + 1 },
       ...(free === undefined ? {} : { free }),
       ...(url === undefined ? {} : { url }),
       ...(url === undefined || next.billDay === undefined ? {} : { billDay: next.billDay }),
       ...(isSame && month !== undefined ? { month } : {}),
+      ...(isSame && told !== undefined ? { told } : {}),
     });
   }
 
   /** How it stands at Xinu Host. The larger figure of a month counts, for a relay that was restarted begins at nothing. */
   seen(s: LinkSeen): LinkView {
-    this.#on = { free: s.freeOn, own: s.ownOn, refused: s.ownRefused === true };
-    this.#heard = true;
     const { store } = this.#h();
     const before = store.readTx((r) => readKept(r));
+    // A word that was on its way while the owner entered another address says nothing of that one.
+    const isOfOurs = before.url !== undefined && (s.own === undefined || s.own === before.url);
+    this.#on = {
+      ...{ free: s.freeOn, own: isOfOurs && s.ownOn, refused: isOfOurs && s.ownRefused === true },
+      clockOff: isOfOurs && s.clockOff === true,
+    };
+    this.#heard = true;
     const month = this.#month(before);
-    const counted = before.url !== undefined && s.month?.month === month.month ? s.month : null;
+    const counted = isOfOurs && s.month?.month === month.month ? s.month : null;
     const next: Month = {
       ...month,
       bytes: Math.max(month.bytes, counted?.bytes ?? 0),
@@ -175,13 +192,16 @@ export class LinkSetting {
 
   /** The bill of our relay, for "Dates". */
   dates(): DateRow[] {
-    const { url, billDay } = this.#h().store.readTx((r) => readKept(r));
+    const { url, billDay, choice } = this.#h().store.readTx((r) => readKept(r));
     if (url === undefined || billDay === undefined) return [];
     const at = nextBill(billDay, this.#h().clock.now());
     return [
       {
         ...{ kind: 'relay_bill', name: 'The bill for our relay', at },
-        action: "Nothing to do while the payment works. Without it your devices use iroh's free relay.",
+        action:
+          choice === 'own'
+            ? 'Nothing to do while the payment works. Without it your devices connect only where a direct way exists.'
+            : "Nothing to do while the payment works. Without it your devices use iroh's free relay.",
       },
     ];
   }
@@ -196,13 +216,19 @@ export class LinkSetting {
         {
           ...row,
           state: 'failed',
-          detail: 'It does not know this Mac: its setting HOST_KEYS names another.',
+          detail: this.#on.clockOff
+            ? 'It refuses this Mac, because the clock of this Mac is wrong. Set the time to automatic in System Settings.'
+            : 'It does not know this Mac: its setting HOST_KEYS names another.',
         },
       ];
     if (isSpent(this.#month(kept)))
       return [{ ...row, state: 'off', detail: 'It has used its share for this month.' }];
     if (this.#on.own) return [{ ...row, state: 'ok' }];
-    return [{ ...row, state: 'off', detail: 'It does not answer. Your devices use the other ways.' }];
+    const rest =
+      kept.choice === 'own'
+        ? 'Without a direct way your devices are not connected.'
+        : 'Your devices use the other ways.';
+    return [{ ...row, state: 'off', detail: `It does not answer. ${rest}` }];
   }
 
   /** The kept month while it runs, else a new one with what the relay said of its own limit. */
@@ -240,8 +266,12 @@ export class LinkSetting {
     const link = this.view(t);
     const { spend, ...rest } = link;
     const shown = JSON.stringify([rest, spend?.month, spend?.limit, spend?.most]);
-    if (shown !== this.#shown) t.append({ type: 'link.changed', payload: { link } });
-    this.#shown = shown;
+    if (shown === this.#shown) return link;
+    t.append({ type: 'link.changed', payload: { link } });
+    // Rolled back, nobody was told.
+    openOf(t).afterCommit.push(() => {
+      this.#shown = shown;
+    });
     return link;
   }
 }

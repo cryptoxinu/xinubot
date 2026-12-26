@@ -15,6 +15,10 @@
       public var deadRelays: Set<String> = []
       /// These let nothing through any more, and nobody says so.
       public var silentRelays: Set<String> = []
+      /// These take a connection and pass nothing on.
+      public var takesOnly: Set<String> = []
+      /// These lose every piece of more than 1,000 bytes, and nobody says so.
+      public var losesLarge: Set<String> = []
       /// A direct way exists, so no relay carries anything.
       public var isDirect = false
       /// A caller that never ends its handshake.
@@ -114,10 +118,14 @@
       }
     }
     /// For ever, when nothing arrives.
-    fileprivate func travel(_ line: MemoryLine) async throws {
-      while faults.stalls || line.isDead.withLock({ $0 })
-        || line.relay.map(faults.silentRelays.contains) == true && !faults.isDirect
-      {
+    fileprivate func travel(_ line: MemoryLine, _ count: Int) async throws {
+      func isLost(_ relay: String) -> Bool {
+        let faults = faults
+        return !faults.isDirect
+          && (faults.silentRelays.contains(relay) || faults.takesOnly.contains(relay)
+            || count > 1000 && faults.losesLarge.contains(relay))
+      }
+      while faults.stalls || line.isDead.withLock({ $0 }) || line.relay.map(isLost) == true {
         try await Task.sleep(for: .milliseconds(20))
       }
       if faults.delay > .zero { try await Task.sleep(for: faults.delay) }
@@ -355,7 +363,7 @@
       }
 
       func write(_ piece: Data) async throws {
-        try await net.travel(line)
+        try await net.travel(line, piece.count)
         while true {
           let step: Step = state.withLock { state in
             if let end = state.end { return .failed(end == .noDaemon ? .noDaemon : .cut) }

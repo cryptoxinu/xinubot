@@ -15,6 +15,7 @@ struct MacCommands: Commands {
       // It is there without any bot too.
       Button("New Bot…") { desk.go(to: .newBot) }
         .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!desk.isReady)
+      if desk.hasRooms { Button("Add a Device…") { desk.addDevice() }.disabled(isBusy) }
       Button("Find a Bot") { desk.search() }.keyboardShortcut("k").disabled(isBusy)
     }
     CommandGroup(replacing: .sidebar) {
@@ -35,7 +36,9 @@ struct MacCommands: Commands {
     }
     CommandMenu("Go") {
       Button("Needs You") { desk.go(.inbox) }.keyboardShortcut("j").disabled(isBusy)
-      if desk.hasRooms { Button("Rooms") { desk.go(to: .rooms) }.disabled(isBusy) }
+      if desk.hasRooms {
+        Button("Rooms") { desk.go(to: .rooms) }.keyboardShortcut("r").disabled(isBusy)
+      }
       Button("Write") { desk.write() }.keyboardShortcut("l").disabled(!isInTalk)
       Divider()
       Button("Next Bot") { desk.step(1) }
@@ -51,10 +54,10 @@ struct MacCommands: Commands {
   }
 
   /// Nothing goes on behind a decision to sign.
-  private var isBusy: Bool { desk.isSigning || desk.spot == nil }
+  private var isBusy: Bool { !desk.isReady || desk.spot == nil }
 
   private var isInTalk: Bool {
-    guard !desk.isSigning, case .thread? = desk.spot else { return false }
+    guard desk.isReady, case .thread? = desk.spot else { return false }
     return true
   }
 }

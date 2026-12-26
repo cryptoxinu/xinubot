@@ -33,7 +33,8 @@ export const uncheckedIn = (was: TaskJson | null, is: TaskJson): Unchecked[] =>
       if (asksForBan(r)) {
         const first = r.check?.kind === 'ask_before' ? `before I ${r.check.act}` : 'before I go there';
         const what = `"${rule}" does not hold always and everywhere, so I ask you each time ${first}.`;
-        return [{ rule, what, isAsked: true }];
+        const beside = `In "${rule}" the limit of ${listed(limits)} is not checked automatically.`;
+        return [{ rule, what, isAsked: true }, ...(limits.length === 0 ? [] : [{ rule, what: beside }])];
       }
       if (limits.length === 0) return [];
       const readings = unclearIn(r.words, is.sources)?.readings;

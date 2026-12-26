@@ -14,16 +14,15 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
 
   override init() {
     let keys = MacKeys.standard
-    // Until the store of the Mac is sealed (L35, rule 8) nothing of it is written to the disk, and each start reads
-    // everything from the host again.
     client = Client(
-      platform: .mac(keys: keys.vault, mirror: MemoryVault()), identities: keys.identities,
+      platform: .mac(keys: keys.vault, mirror: keys.mirror), identities: keys.identities,
       transport: AppWays.standard,
       offers: OfferWays(
         place: AppWays.offered, hasHost: { HostApp.isHere() },
         // Without the link this app could be let in and then never reach the host.
         hand: AppWays.hasLink
-          ? HostDesk(Bundle.main.infoDictionary, beside: Bundle.main.bundlePath)?.hand : nil))
+          ? HostDesk(Bundle.main.infoDictionary, beside: Bundle.main.bundlePath)?.hand : nil),
+      locks: .mac)
     desk = NoticeDesk(client: client, catalog: Catalog(registrations))
     super.init()
   }
@@ -79,6 +78,8 @@ struct WindowSetup: NSViewRepresentable {
       guard let window else { return }
       let toolbar = NSToolbar(identifier: "main")
       window.toolbar = toolbar
+      // The system would keep a picture of what it shows, and the words in its fields.
+      window.isRestorable = false
       window.toolbarStyle = .unified
       window.titlebarSeparatorStyle = .none
       window.titlebarAppearsTransparent = true

@@ -33,11 +33,11 @@ public struct RoomsStrip: View {
               KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .strip)
             }
           }
-          .buttonStyle(HoldStyle { model.opened = look.id })
+          .buttonStyle(HoldStyle { model.open(look.id) })
           .houseSpeech(look) {
             model.tap(look.id)
           } open: {
-            model.opened = look.id
+            model.open(look.id)
           }
           .accessibilityIdentifier("strip.\(look.name)")
         }

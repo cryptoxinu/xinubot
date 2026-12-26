@@ -55,6 +55,20 @@ final class LinkUITests: DemoCase {
     isGone("link.sheet")
   }
 
+  /// Whoever chose one relay alone reads that it is this one, and can let the other take over (R-355).
+  func testTheChosenRelayIsNamedWhenItIsSilent() {
+    start("talks", trouble: "no-way,own-only")
+    banner("Not connected")
+    tap("link.banner")
+    seeText("Our relay does not answer")
+    seeText("You chose it alone")
+    picture("light-only-ours")
+    tap("link.automatic")
+    // Here nothing leads to the Mac, and the page says so.
+    see("link.problem")
+    see("link.action")
+  }
+
   /// Without a live link nothing can be signed, and the card says why.
   func testNothingIsSignedWithoutInternet() {
     start("talks")

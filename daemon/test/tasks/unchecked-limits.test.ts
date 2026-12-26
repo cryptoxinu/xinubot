@@ -82,7 +82,11 @@ test('unchecked: what holds in part, by the piece or in another language says so
     // A ban for a time asks first, and one for good says nothing more.
     ['never book before 8 am', ASKED, 'ask_before'],
     ['never book in July', ASKED, 'ask_before'],
+    ['never book red-eye flights', ASKED, 'ask_before'],
     ['never book anything', null, 'never_act'],
+    // "Only" at some time or place alone.
+    ['only use Hertz in July', BY_WORDS, null],
+    ['only direct flights at weekends', BY_WORDS, null],
     // In words or a language that code does not read.
     ['nie ponad 3 przesiadki', BY_WORDS, null],
     ['no pase de 3 escalas', BY_WORDS, null],

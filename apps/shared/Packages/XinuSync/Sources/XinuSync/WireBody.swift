@@ -1,11 +1,12 @@
-import CryptoKit
 import Foundation
-import Synchronization
+import XinuStore
 
 /// What a request carries. A file stays on the disk until the way takes its next piece, so its size costs no memory.
 public enum WireBody: Sendable, Equatable {
   case data(Data)
   case file(URL, size: Int)
+  /// A file of the store that is opened piece by piece as it leaves.
+  case sealed(StoredFile)
   /// Some of the bytes of a file, as a large one goes in parts.
   case slice(URL, Range<Int>)
 
@@ -13,6 +14,7 @@ public enum WireBody: Sendable, Equatable {
     switch self {
     case .data(let data): data.count
     case .file(_, let size): size
+    case .sealed(let file): file.size
     case .slice(_, let range): range.count
     }
   }
@@ -29,6 +31,7 @@ public enum WireBody: Sendable, Equatable {
         rest = rest.dropFirst(most)
       }
     case .file(let url, let size): try await Self.read(url, 0..<size, most, take)
+    case .sealed(let file): try await file.pieces(of: most, take)
     case .slice(let url, let range): try await Self.read(url, range, most, take)
     }
   }
@@ -55,6 +58,7 @@ public enum WireBody: Sendable, Equatable {
     switch self {
     case .data(let data): return data
     case .file(let url, _): return try Data(contentsOf: url, options: .alwaysMapped)
+    case .sealed(let file): return try file.bytes()
     case .slice(let url, let range):
       let all = try Data(contentsOf: url, options: .alwaysMapped)
       guard range.upperBound <= all.count else { throw CocoaError(.fileReadCorruptFile) }
@@ -65,36 +69,19 @@ public enum WireBody: Sendable, Equatable {
 
 /// Takes the body of an answer to the disk piece by piece, and its digest with it.
 public final class BodyFile: Sendable {
-  public let url: URL
-  private struct State {
-    var file: FileHandle?
-    var hash = SHA256()
-  }
-  private let state: Mutex<State>
+  private let writer: FileWriter
 
-  public init(_ url: URL) throws {
-    self.url = url
-    try Data().write(to: url)
-    state = Mutex(State(file: try FileHandle(forWritingTo: url)))
-  }
+  public convenience init(_ url: URL) throws { self.init(try FileWriter(url)) }
+  init(_ writer: FileWriter) { self.writer = writer }
 
-  public func write(_ piece: Data) throws {
-    try state.withLock { state in
-      try state.file?.write(contentsOf: piece)
-      state.hash.update(data: piece)
-    }
-  }
+  public var url: URL { writer.url }
+  /// Its bytes may lie nowhere else on the disk, not even on their way.
+  var isSealed: Bool { writer.isSealed }
+
+  public func write(_ piece: Data) throws { try writer.write(piece) }
 
   /// The digest of all that was written. Nothing can be written after it.
-  public func finish() throws -> String {
-    try state.withLock { state in
-      try state.file?.close()
-      state.file = nil
-      return state.hash.finalize().map { String(format: "%02x", $0) }.joined()
-    }
-  }
-
-  deinit { state.withLock { try? $0.file?.close() } }
+  public func finish() throws -> String { try writer.finish().sha }
 }
 
 #if DEBUG

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   MAKES_ADA,
+  SECOND,
   cards,
   lines,
   madeAda,
@@ -26,6 +27,28 @@ test('talk: a model for this talk alone, by its name, with a button that takes i
   await d.phone.answer(told.id, { action: 'undo' });
   assert.equal(lines(d, here).at(-1), `Taken back. This talk uses main, ${SET_UP}`);
   await d.ask(here, 'Hello again');
+  d.script.check();
+});
+
+test('talk: a version that is said is that one, and one that nobody offers is none', async (t) => {
+  const [older, newer] = ['claude-opus-5-5', 'claude-opus-5-6'];
+  const d = await twoModels(
+    t,
+    [says('fake')],
+    [
+      { ...SECOND, model: newer },
+      { id: 'C', label: 'Key three', slug: 'third', wire: 'openai', model: older },
+    ],
+  );
+  const id = await d.thread();
+  await d.ask(id, 'Switch to opus 6.5');
+  assert.deepEqual(lines(d, id), [], 'there is none of that version');
+  await d.ask(id, 'Switch to opus 5.5');
+  await d.ask(id, 'Switch to opus 5.6');
+  assert.deepEqual(lines(d, id), [
+    `This talk uses ${older} from now on.`,
+    `This talk uses ${newer} from now on.`,
+  ]);
   d.script.check();
 });
 
@@ -75,6 +98,31 @@ test('talk: from the card a change for everyone is shown on the same card before
   d.script.check();
 });
 
+test('talk: a place that is said makes a setting of it, for this chat and not for the one beside it', async (t) => {
+  const model = 'some-grande-5-6';
+  const d = await twoModels(t, [says('other'), says('fake')], [{ ...SECOND, model }]);
+  const [here, beside] = [await d.thread(), await d.thread()];
+  await d.ask(here, 'Use grande here');
+  assert.deepEqual(lines(d, here), [`This talk uses ${model} from now on.`]);
+  await d.ask(here, 'Hello');
+  await d.ask(beside, 'Hello');
+  d.script.check();
+});
+
+test('talk: to choose for everyone the card offers the models, and shows the change before it holds', async (t) => {
+  const d = await twoModels(t, []);
+  const id = await d.thread();
+  await d.ask(id, 'Change the model for everyone');
+  const [card] = cards(d, 'model_picker', id);
+  assert.deepEqual([card?.body['scope'], card?.body['actions']], ['everyone', ['automatic', 'set']]);
+  await d.phone.answer(card?.id ?? '', { action: 'set', ref: second });
+  const shown = cards(d, 'model_picker', id)[0];
+  assert.deepEqual([shown?.state, shown?.body['title']], ['open', 'Use second for everyone?']);
+  assert.deepEqual(d.rows('SELECT 1 FROM model_choices'), [], 'nothing holds yet');
+  await d.phone.answer(card?.id ?? '', { action: 'change_for_everyone' });
+  assert.equal(d.rows("SELECT 1 FROM model_choices WHERE scope_kind = 'everyone'").length, 1);
+});
+
 test('talk: for this bot, for everyone after it, and back: each has what it had', async (t) => {
   const d = await twoModels(t, [...MAKES_ADA, says('other'), says('fake')]);
   await madeAda(d);
@@ -95,6 +143,19 @@ test('talk: for this bot, for everyone after it, and back: each has what it had'
   await d.ask(here, 'Undo that');
   assert.equal(await file(), own);
   d.script.check();
+});
+
+test('talk: a choice for the bot is told as it is, and what this talk keeps beside it', async (t) => {
+  const d = await twoModels(t, []);
+  const id = await d.thread();
+  await d.ask(id, 'Switch to main for this chat');
+  await d.ask(id, 'Always use second');
+  await d.ask(id, 'Always use second');
+  assert.deepEqual(lines(d, id), [
+    'This talk uses main from now on.',
+    'This bot uses second from now on. This talk keeps main.',
+    'This bot uses second already. This talk keeps main.',
+  ]);
 });
 
 test('talk: a yes to what has changed since shows how it would be now, and changes nothing', async (t) => {

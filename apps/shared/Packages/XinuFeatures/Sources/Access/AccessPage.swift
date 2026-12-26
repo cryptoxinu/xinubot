@@ -124,7 +124,7 @@ struct AccessContent: View {
 
   private var line: Text? {
     guard access.rules != nil else {
-      return access.isOutOfReach ? LinkWords(roster.workspace.link).map { Text($0.title) } : nil
+      return access.isOutOfReach ? LinkWords(roster.workspace).map { Text($0.title) } : nil
     }
     if isFull {
       return access.hasNews(bot)

@@ -40,21 +40,22 @@ final class SetupUITests: DemoCase {
 
     see("setup.model_key")
     touch("setup.next")
-    touch("key.field")
-    element("key.field").typeText("not-a-real-key")
-    if app.keyboards.buttons["Return"].exists {
-      app.keyboards.buttons["Return"].tap()
-      taps += 1
-    }
+    see("sign_ins")
+    picture("sign-ins")
+    touch("door.claude-key")
+    touch("sign_in.secret")
     picture("key")
-    touch("key.add")
-    see("key.use")
-    touch("key.trains")
-    picture("key-who-does-what")
-    touch("key.use")
+    // The key of the keyboard that ends the line hands it over.
+    element("sign_in.secret").typeText("good-key\n")
+    taps += 1
+    see("sign_in.allow")
+    touch("sign_in.trains")
+    picture("key-who-may-use-it")
+    touch("sign_in.allow")
     see("signing.sheet")
     picture("key-signing")
     sign()
+    touch("header.back")
 
     see("setup.next")
     picture("setup-ask")

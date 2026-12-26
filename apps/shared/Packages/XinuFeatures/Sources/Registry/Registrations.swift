@@ -18,6 +18,7 @@ public let registrations: [Registration] = [
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
   .card(SecretFormModule.self),
+  .card(PickerModule.self),
   .surface(PurgeSurface.self),
   .card(HouseModule.self),
   .surface(VaultOpeners.self),
@@ -33,5 +34,8 @@ public let registrations: [Registration] = [
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
   .surface(CanDoSurface.self),
+  .surface(PickerSurface.self),
+  .surface(SignInsSurface.self),
+  .surface(RecordChangesSurface.self),
   .surface(PutBackSurface.self),
 ]

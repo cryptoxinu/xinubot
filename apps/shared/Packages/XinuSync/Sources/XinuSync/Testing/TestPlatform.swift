@@ -87,13 +87,18 @@
     public let events: AsyncStream<SessionEvent>
     private let continuation: AsyncStream<SessionEvent>.Continuation
     private let answer: Mutex<Bool>
+    /// So many times the owner was asked.
+    public let questions = Mutex(0)
     public init(opens: Bool = true) {
       (events, continuation) = AsyncStream.makeStream()
       answer = Mutex(opens)
     }
     public func send(_ event: SessionEvent) { continuation.yield(event) }
     public func set(opens: Bool) { answer.withLock { $0 = opens } }
-    public func authenticateOwner(reason: String) -> Bool { answer.withLock { $0 } }
+    public func authenticateOwner(reason: String) -> Bool {
+      questions.withLock { $0 += 1 }
+      return answer.withLock { $0 }
+    }
   }
 
   public final class TestLinks: LinkOpener {
@@ -115,10 +120,12 @@
   /// Keeps the store in a folder of its own, so that a test can open it again.
   public struct FolderVault: MirrorVault {
     public let folder: URL
-    public init(folder: URL) { self.folder = folder }
+    /// With one the store is sealed, as on a Mac.
+    private let key: Data?
+    public init(folder: URL, key: Data? = nil) { (self.folder, self.key) = (folder, key) }
     public var persistent: Bool { true }
     public func open(_ pairing: PairingId) -> StoreLocation {
-      StoreLocation(folder: folder.appending(path: pairing))
+      StoreLocation(folder: folder.appending(path: pairing), key: key)
     }
     public func move(_ pairing: PairingId, to other: PairingId) throws {
       try FileManager.default.give(

@@ -3,6 +3,7 @@
  *   HOST_SEED=<64 digits> node relay/test/support/try.ts <address> [name in public] [megabytes]
  * `--key` prints the public key of the seed, for `HOST_KEYS`. It names no address, so its output can be shown.
  */
+import { FAREWELL_BYTES } from '../../src/farewells.ts';
 import { Key, Place, list } from './client.ts';
 
 const MB = 1_000_000;
@@ -48,6 +49,28 @@ if (home !== null && away !== null) {
   const bytes = told.status === 200 ? (JSON.parse(told.answer) as { bytes: number }).bytes : 0;
   say('the relay counted them', bytes >= home.received && bytes < home.received * 1.1, `${bytes} bytes`);
 }
+// A device that is removed while it is connected, and one that comes to hear of it.
+say('it is removed', (await list(url, called, host, [], { removed: [phone] })).status === 200);
+if (home !== null && away !== null) {
+  const before = home.received;
+  await away.send(host, MB, 3.5 * MB);
+  const until = performance.now() + 15_000;
+  while (away.isOpen && performance.now() < until) await new Promise((r) => setTimeout(r, 50));
+  const passed = home.received - before;
+  say(
+    'then it moves next to nothing and is ended',
+    !away.isOpen && passed <= FAREWELL_BYTES,
+    `${passed} bytes`,
+  );
+  say('and has used its share of the day', (await Place.take(url, called, phone)) === null);
+}
+const other = new Key();
+say('another is removed', (await list(url, called, host, [], { removed: [other] })).status === 200);
+const heard = await Place.take(url, called, other);
+say('it may come to hear of it', heard !== null);
+say('nobody is removed any more', (await list(url, called, host, [])).status === 200);
+await new Promise((r) => setTimeout(r, 500));
+say('and whoever is on no list is ended at once', heard?.isOpen === false && home?.isOpen === true);
 home?.close();
 away?.close();
 process.exit(failed === 0 ? 0 : 1);

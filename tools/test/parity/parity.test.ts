@@ -46,6 +46,44 @@ test('parity.seams: a platform is named only in Compat and in tests', (t) => {
   }
 });
 
+const ROWS = 'apps/shared/Packages/XinuStore/Sources/XinuStore/Rows.swift';
+
+test('parity.seams: no text of the store of the apps is read or written as it lies there', (t) => {
+  const open = [
+    'db.execute(sql: "SELECT json FROM threads WHERE id = ?")',
+    'db.execute(sql: "SELECT id, cards.json AS json FROM cards")',
+    'db.execute(sql: "SELECT * FROM composer")',
+    'db.execute(sql: "UPDATE outbox SET body = ? WHERE client_op_id = ?")',
+    'db.execute(sql: "INSERT INTO drafts (id, card_id, json) VALUES (?, sealed(?), ?)")',
+    'db.execute(sql: "DELETE FROM outbox WHERE instr(route, ?)")',
+    'db.execute(sql: "UPDATE views SET state = ? WHERE id = ?")',
+    'db.execute(sql: "UPDATE link SET paused = 0; UPDATE link SET inbox = ?")',
+    'let part = "opened(route) AS route, body"',
+    'db.execute(sql: "UPDATE messages SET json = sealed(?) WHERE id = ? RETURNING json")',
+    // One that nobody has decided about.
+    'db.execute(sql: "CREATE TABLE notes (id INTEGER PRIMARY KEY, words TEXT NOT NULL)")',
+    'db.execute(sql: "ALTER TABLE messages ADD COLUMN title TEXT")',
+  ];
+  for (const line of open) {
+    const run = runTool('check-seams.ts', [tree(t, { [ROWS]: `import GRDB\n${line}\n` })]);
+    assert.equal(run.status, 1, line);
+    assert.match(run.output, /seal .*Rows\.swift:2/, line);
+  }
+  const later = `let one = """\n  SELECT id\n  , json FROM threads\n  """\n`;
+  assert.match(runTool('check-seams.ts', [tree(t, { [ROWS]: later })]).output, /Rows\.swift:3/);
+
+  const fine = [
+    `"SELECT id, opened(json) AS json FROM messages WHERE run_id = ? AND opened(json) ->> '$.body' = ?"`,
+    '"INSERT INTO cards (id, state, json) VALUES (?, ?, sealed(?)) ON CONFLICT (id) DO UPDATE SET json = excluded.json"',
+    '"UPDATE events SET type = \'purged\', json = NULL WHERE json IS NOT NULL AND instr(opened(json), ?)"',
+    '"UPDATE cards SET state = \'json\' WHERE id = ? AND \\(json)"',
+    '"SELECT value FROM json_each(opened(cards.json), \'$.items\')"',
+    'row["json"] // "SELECT json FROM threads"',
+  ];
+  const run = runTool('check-seams.ts', [tree(t, { [ROWS]: `${fine.join('\n')}\n` })]);
+  assert.equal(run.status, 0, run.output);
+});
+
 test('parity.seams: no shared package waits for a connection, Compat neither', (t) => {
   for (const file of [VIEW, COMPAT]) {
     const run = runTool('check-seams.ts', [tree(t, { [file]: 'let door = try NWListener(using: .tcp)\n' })]);

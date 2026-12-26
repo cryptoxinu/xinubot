@@ -62,6 +62,9 @@ targets:
         # By these the app knows Xinu Host on the same Mac.
         XinuTeam: $(XINU_TEAM)
         XinuOfferService: $(XINU_OFFER_SERVICE)
+        # Else every program of the same team, Xinu Host too, could read the container of this app without a question.
+        NSDataAccessSecurityPolicy:
+          AllowProcesses: {}
     # These and no others (L35, "Interfaces"): no camera, no microphone, no files that the owner did not choose.
     entitlements:
       path: Config/XinuMac.entitlements

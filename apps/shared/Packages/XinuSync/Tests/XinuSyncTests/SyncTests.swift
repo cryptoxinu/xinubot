@@ -176,6 +176,21 @@ import XinuVerify
     #expect(await daemon.threads.map(\.id) == [made.id])
   }
 
+  @Test func aThreadGoesOnFromAMessage() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread(thread))
+    let said = await botMessage("here", daemon)
+    await daemon.add(message: said)
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    let old = try #require(await daemon.threads.first)
+    let made = try await workspace.newThread(bot: old.bot, space: old.space, from: said.id)
+    #expect(made.forkedFrom?.messageId == said.id && made.forkedFrom?.threadId == old.id)
+    let plain = try await workspace.newThread(bot: old.bot, space: old.space)
+    #expect(plain.forkedFrom == nil)
+    await workspace.close()
+  }
+
   @Test func aBusyMacIsNoNews() async throws {
     let daemon = FakeDaemon()
     let device = try await Device(daemon, id: "dev_1")

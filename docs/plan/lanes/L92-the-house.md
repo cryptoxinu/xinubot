@@ -343,6 +343,11 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     When the request has left and no word comes back, the page says "Not known yet" and asks again with the same
     id as soon as there is a way to the server; "Not added" is said only when the server has said so, or when
     nothing left the device. Where an app shows the code, the words name that app.
+98a. **The page of the Mac.** `RoomsModel.open(_:on:)` keeps which card's tile opened a thing, or that it was the
+    page, and `opensUnderTile` draws it under that tile in the middle of the window; only the phone has a sheet. An
+    opened thing goes with its tile. Escape closes it before anything behind it. Every sheet of Rooms has a way out
+    on the Mac and fits into a window 600 high. "Add a Device…" (`Desk.addDevice`) does nothing while the owner
+    signs or before a house is known.
 99. **Touch.** Every word or pill that acts ("Undo", "Not mine", "No", "Make it", a pill inside a sentence) has
     a touch area of at least 44 by 44 points and stands at least 12 points from the next thing that acts. The
     snapshot test measures both.

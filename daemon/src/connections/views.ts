@@ -217,6 +217,10 @@ export class Views {
     ];
   }
   #serviceOf(d: ConnectionDescriptor, rows: readonly Account[]): ServiceView {
+    // The first sign-in of the owner is the one that tries it.
+    const isUntried =
+      d.isUntried === true && !rows.some((a) => isConnected(a) && stateOf(a).service === d.id);
+    const notes = [...(d.note === undefined ? [] : [d.note]), ...(isUntried ? [UNTRIED] : [])];
     return {
       ...{
         id: d.id,
@@ -231,7 +235,7 @@ export class Views {
       ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
       ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
       ...(d.entries === undefined ? {} : { entries: d.entries }),
-      ...(d.note === undefined ? {} : { note: d.note }),
+      ...(notes.length === 0 ? {} : { note: notes.join(' ') }),
     };
   }
 
@@ -268,6 +272,7 @@ function setupOf(
   return { setup: isDone ? 'done' : 'once', minutes: g.minutes, place: g.place, guide: viewOfGuide(g) };
 }
 
+const UNTRIED = 'Not tried by us yet, so you sign twice.';
 const isConnected = (a: Account): boolean => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0;
 
 const lastSync = (rows: readonly Account[]): number =>

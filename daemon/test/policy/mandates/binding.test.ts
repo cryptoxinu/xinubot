@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TermDraft } from '@xinu/proto';
 import { LEE, SAM, mandateLab, reserve, spend, inQuestion } from '../../support/mandate-lab.ts';
+import { open } from '../../fakes/fixture-tools.ts';
 import { rest } from '../../support/engine-start.ts';
+import { TAINTED } from '../../support/policy-start.ts';
 
 const DOLLAR = 1_000_000;
 
@@ -62,6 +64,40 @@ test('mandate.binding: work stands under its own sheet alone', async (t) => {
     const free = await lab.bound(id, { mode: 'run_everything', thread: p.thread() });
     const d = await p.judge(free.ctx, lab.replyIn('th-9'));
     assert.deepEqual([d.answer, d.rules.some((r) => r.ruleId === 'mandate.sheet')], ['ask', true]);
+  });
+
+  await t.test('a site is named only by the sheet under which the work stands', async (t) => {
+    const lab = await mandateLab(t);
+    const { p } = lab;
+    const [first, second, everyday] = ['https://one.example', 'https://two.example', 'https://day.example'];
+    const site = (origin: string): TermDraft => ({
+      ...{ tool: 'fixture_open', operation: 'open', subject: { kind: 'site', origin } },
+    });
+    const one = await lab.made({ purpose: 'One.', add: [site(first)] });
+    const two = await lab.made({ purpose: 'Two.', add: [site(second)] });
+    await lab.made({ everyday: true, add: [site(everyday)] });
+    const [a, b] = [await lab.bound(one), await lab.bound(two, { thread: p.thread() })];
+    const talk = await p.atWork({ thread: p.thread() });
+    /** The sites that count as the owner's choice, where a run with outside words writes an address itself. */
+    const namedFor = async (w: typeof a): Promise<string[]> => {
+      const named: string[] = [];
+      for (const origin of [first, second, everyday]) {
+        await p.judge(w.ctx, open(`${origin}/a`), { labels: TAINTED });
+        const told = (p.auditRows('decision').at(-1)?.body['outward'] ?? []) as { how: string }[];
+        if (told.some((o) => o.how === 'named')) named.push(origin);
+      }
+      return named;
+    };
+    assert.deepEqual(
+      [await namedFor(a), await namedFor(b), await namedFor(talk)],
+      [[first], [second], [everyday]],
+    );
+    await lab.stop(one);
+    assert.deepEqual(
+      [await namedFor(a), await namedFor(talk)],
+      [[], [everyday]],
+      'a stopped sheet names nothing',
+    );
   });
 
   await t.test('a child of another bot may do what both allow', async (t) => {

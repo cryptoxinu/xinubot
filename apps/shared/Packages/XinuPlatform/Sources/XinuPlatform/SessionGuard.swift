@@ -6,6 +6,8 @@ public enum SessionEvent: Sendable, Equatable {
   case input
   /// Another app is in front, and the window can still be seen. Only a Mac says this.
   case behind
+  /// Nothing of the windows can be seen any more, or something can again. Only a Mac says these.
+  case hidden, seen
 }
 
 public protocol SessionGuard: Sendable {

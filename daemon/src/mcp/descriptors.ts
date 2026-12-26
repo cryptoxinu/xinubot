@@ -139,6 +139,7 @@ export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor 
   ...(l.guide === undefined ? {} : { registration: l.guide }),
   ...(l.aliases === undefined ? {} : { aliases: l.aliases }),
   ...(l.note === undefined ? {} : { note: l.note }),
+  ...(l.entry.recorded === undefined ? { isUntried: true as const } : {}),
   ...knownOf(l).words,
 });
 
