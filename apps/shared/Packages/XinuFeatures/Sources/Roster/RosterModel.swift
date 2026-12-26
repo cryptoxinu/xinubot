@@ -122,8 +122,6 @@ public final class RosterModel {
 
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
-  /// Every bot that is not put away.
-  var faces: [BotFace] { (pinned + others + hidden).map(\.face) }
   /// The one card that offers to sign those permissions again that end soon.
   var renewal: CardRecord? {
     content.waiting.first { if case .grantRenewal = $0.body { true } else { false } }
