@@ -14,6 +14,7 @@ import type { News } from './follow.ts';
 import { fileOf } from './link.ts';
 import { FOLLOW, SOURCE, linkNamed, linkIn } from './starts.ts';
 
+type At = { space: string; collection: string };
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
 /** What a look leaves for the next one. */
 interface Was {
@@ -37,13 +38,13 @@ const again = ({ at = 0, times = 1 }: Was): number => at + Math.min(AGAIN_MS * 2
  * its own last look, so whatever came in between is found: a stop of the daemon, a restore, a disk that was away.
  */
 export class SheetSource implements TriggerSource<ByEvent> {
-  readonly #p: { clock: Clock; news: (w: { space: string; collection: string }) => Promise<News | null> };
+  readonly #p: { clock: Clock; news: (w: At, signal: AbortSignal) => Promise<News | null> };
   readonly #ears: FolderEars;
 
   constructor(p: {
     store: () => Pick<Store, 'readTx'>;
     clock: Clock;
-    news: (w: { space: string; collection: string }) => Promise<News | null>;
+    news: (w: At, signal: AbortSignal) => Promise<News | null>;
     tell: () => void;
     watch?: WatchFolder;
   }) {
@@ -80,16 +81,16 @@ export class SheetSource implements TriggerSource<ByEvent> {
     return was.until ?? (was.facts === undefined ? null : again(was));
   }
 
-  async poll(w: Watch<ByEvent>, state: Json | null): Promise<Look> {
+  async poll(w: Watch<ByEvent>, state: Json | null, signal: AbortSignal): Promise<Look> {
     const answer = (firings: Look['firings'], next: Was): Look => ({
       ...{ firings, state: next as unknown as Json },
     });
     const at = w.trigger.source.type === 'registered' ? linkIn(w.trigger.source.params) : null;
     if (at === null) return answer([], {});
-    let news = await this.#p.news(at);
+    let news = await this.#p.news(at, signal);
     // Looked at once more when somebody listens there, so that nothing falls between the two.
     if (typeof news?.real === 'string' && this.#ears.follow(placeOf(w), dirname(news.real)))
-      news = await this.#p.news(at);
+      news = await this.#p.news(at, signal);
     if (news === null) return answer([], {});
     const { facts, until } = news;
     if (facts === undefined) return answer([], until === undefined ? {} : { until });

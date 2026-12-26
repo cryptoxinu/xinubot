@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { ARecord, AAAARecord, DnsCodec, DnsMessageType, SrvRecord } from '@matter/general';
-import { olderAlone } from '../../src/house/local/matter/network.ts';
+import { nearAlone } from '../../src/house/local/matter/network.ts';
 import { type Running, runningHouse } from './support/program.ts';
 
 /** Longer than the library waits before it gives up the one address and takes the next. */
@@ -45,23 +45,44 @@ test('house.network: a home where IPv6 is turned off does not wait at the addres
   assert.ok(tookMs < SOON_MS, `${tookMs} ms`);
 });
 
-test('house.network: of an announcement the newer address goes where the same name has an older one, and nothing else', () => {
+test('house.network: a device that gives a global address first is added without waiting at it', async (t) => {
+  const r = await runningHouse(t);
+  const lamp = await r.house.lamp('Lamp', { beside: '2001:db8::5' });
+  const began = performance.now();
+  await r.ask('pair', { proof: { code: lamp.code } });
+  const tookMs = Math.round(performance.now() - began);
+  t.diagnostic(`${tookMs} ms`);
+  assert.equal(lamp.controllers, 1);
+  assert.ok(tookMs < SOON_MS, `${tookMs} ms`);
+  assert.ok(!r.log.said.some((l) => l.includes('house.dial_refused')));
+});
+
+test('house.network: of an announcement an address that is not near goes where the same name has one that is, and nothing else', () => {
   const srv = SrvRecord('one', { priority: 0, weight: 0, port: 5540, target: 'LAMP' });
   const said = DnsCodec.encode({
     messageType: DnsMessageType.Response,
     answers: [srv],
     additionalRecords: [
+      AAAARecord('LAMP', '2001:db8::5'),
       AAAARecord('LAMP', 'fe80::5'),
       ARecord('lamp', '127.0.0.1'),
       AAAARecord('thread', 'fe80::6'),
     ],
   }) as Uint8Array;
-  const heard = DnsCodec.decode(olderAlone(said));
+  const heard = DnsCodec.decode(nearAlone(said, (a) => a === '127.0.0.1'));
   assert.deepEqual(heard?.answers[0]?.value, srv.value);
   assert.deepEqual(
     heard?.additionalRecords.map((r) => r.value as string),
     ['127.0.0.1', 'fe80::6'],
   );
   const junk = new Uint8Array([1, 2, 3]);
-  assert.equal(olderAlone(junk), junk);
+  assert.equal(
+    nearAlone(junk, () => false),
+    junk,
+  );
+  assert.equal(
+    nearAlone(said, () => true),
+    said,
+    'with every address near it stays as it came',
+  );
 });

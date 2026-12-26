@@ -84,7 +84,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
-        ...{ told: [], mail: 'ships', files: 'ships' },
+        ...{ told: [], mail: 'ships', files: 'ships', calendar: 'ships' },
         waits: { stop: nothing, catchUp: nothing, proof: nothing },
       });
       registerConnectGuard('test', () => null);

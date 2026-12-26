@@ -109,6 +109,7 @@ test('codex.process: it reaches two hosts, its own two folders and one port, and
   assert.deepEqual(job.reach.startRoots, [dirname(x.program)]);
   assert.equal(job.reach.owner?.data, x.root, 'the data of the daemon is closed to it');
   assert.deepEqual(job.ports, [81]);
+  assert.equal(job.asksPreferences, true, 'it ends as it starts when it cannot ask');
   assert.equal(up.cwd, join(made, 'work'));
   assert.equal(readFileSync(join(login, 'config.toml'), 'utf8'), settingsFile());
   assert.equal(statSync(login).mode & 0o777, 0o700);

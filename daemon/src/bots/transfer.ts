@@ -45,14 +45,18 @@ const HEAD = '# v2 git bundle\n';
  * The history of `home/` up to a commit, and what the owner made by hand beside it under its names, as a bundle that git
  * reads too. What git itself cannot read any more of the owner's is left out, so that it ends no backup.
  */
-export async function bundleOf(home: Repository, commit: string): Promise<Uint8Array> {
+export async function bundleOf(
+  home: Repository,
+  commit: string,
+  byHand: ReadonlyMap<string, string> = home.byHand(),
+): Promise<Uint8Array> {
   const { objects } = home;
   if (!objects.has(commit)) throw new XinuError('not_found', 'there is no such commit');
   const names = new Map([[BRANCH, commit]]);
   async function* all(): AsyncGenerator<GitObject> {
     const told = new Set<string>();
     yield* reachable(objects, commit, told);
-    for (const [ref, at] of home.byHand()) {
+    for (const [ref, at] of byHand) {
       try {
         yield* reachable(objects, at, told);
         names.set(ref, at);

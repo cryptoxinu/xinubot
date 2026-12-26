@@ -227,6 +227,15 @@ test('step.keys: a name that is edited is a line gone and a new one, and two lin
   );
 });
 
+test('step.shape: the owner’s yes to a sheet that is another one now is followed by the step right away', async (t) => {
+  const x = await sheetLab(t);
+  await x.followed(list());
+  await x.steps(list().slice(0, 6));
+  await x.taps(x.notices('sheet_held')[0]?.id ?? '', 'use_now');
+  await x.look(1_000);
+  assert.deepEqual([Object.keys(x.now()).length, state(x)], [5, ['on', null]]);
+});
+
 test('step.shape: a sheet that is another one now changes no row, and is asked about once', async (t) => {
   const x = await sheetLab(t);
   await x.followed(list());

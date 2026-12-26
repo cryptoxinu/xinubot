@@ -249,6 +249,16 @@ export interface ErrandSubject {
   digest: string;
 }
 
+/** One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name. */
+export interface CalendarSubject {
+  kind: "calendar";
+  account: string;
+  calendar: string;
+  name: string;
+  audience: "only_owner" | "shared" | "unknown";
+  readers: string[];
+}
+
 /** Any one of these people. */
 export interface PeopleClass {
   kind: "people";
@@ -275,10 +285,10 @@ export interface WroteFirstClass {
 }
 
 /** The last four are classes: only a grant names one, never an action. */
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | CalendarSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
 
 /** A reason to ask that a term of a mandate may cover (R-154). */
-export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot" | "shared_calendar";
 
 export interface GrantErrand {
   digest: string;
@@ -2597,6 +2607,12 @@ export interface MandateChange {
   to: Json;
 }
 
+/** Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone. */
+export interface GroupCount {
+  people: number;
+  unreached?: number;
+}
+
 /** digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed. */
 export interface MandateTerm {
   grant: GrantBody;
@@ -2605,6 +2621,7 @@ export interface MandateTerm {
   replaces?: string;
   usedToday?: number;
   helperChecks?: boolean;
+  group?: GroupCount;
 }
 
 /** What counts when another limit is tighter than a number on the sheet. */
@@ -5693,44 +5710,6 @@ export interface AllDayEvent {
 
 export type EventTime = TimedEvent | AllDayEvent;
 
-export interface CalendarListParams {
-  start: Millis;
-  end: Millis;
-  calendarIds?: string[];
-}
-
-export interface CalendarGetParams {
-  id: string;
-  occurrenceStart?: Millis;
-}
-
-export interface CalendarCreateParams {
-  calendarId: string;
-  title: string;
-  start: EventTime;
-  end: EventTime;
-  location?: string;
-  notes?: string;
-  recurrence?: string;
-}
-
-export interface CalendarUpdateParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-  changes: JsonObject;
-}
-
-export interface CalendarDeleteParams {
-  id: string;
-  version: string;
-  scope: "this" | "all";
-}
-
-export interface EventsResult {
-  events: Json[];
-}
-
 export interface ChangesResult {
   changed: Json[];
   removedIds: string[];
@@ -5763,23 +5742,6 @@ export interface ReminderUpdateParams {
 
 export interface RemindersResult {
   reminders: Json[];
-}
-
-export interface ContactSearchParams {
-  query: string;
-  limit: number;
-}
-
-export interface ContactCard {
-  id: string;
-  name: string;
-  organisation?: string;
-  emails: string[];
-  phones: string[];
-}
-
-export interface ContactsResult {
-  contacts: ContactCard[];
 }
 
 export interface NoteListParams {
@@ -5990,6 +5952,23 @@ export interface AlarmDevice {
   token: string;
   environment: string;
   topic: string;
+}
+
+/** The network this Mac stands in, as a hash with a key of its own. It names no network. since: when the connection came up. */
+export interface NetworkMark {
+  mark: Base64Url32;
+  link: "wifi" | "ethernet";
+  since: number;
+}
+
+/** Without a mark this Mac is in no network, or Xinu Host cannot tell which. */
+export interface NetworkSeen {
+  mark?: NetworkMark;
+}
+
+/** Xinu Host says this word at the socket house.sock of the daemon and gives that connection to the program. */
+export interface HouseStartParams {
+  word: Base64Url32;
 }
 
 /** The whole list of the phones that Xinu Host itself tells when the daemon stays down. */
@@ -6841,19 +6820,11 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.calendar.list": CalendarListParams;
-  "apple.calendar.get": CalendarGetParams;
-  "apple.calendar.create": CalendarCreateParams;
-  "apple.calendar.update": CalendarUpdateParams;
-  "apple.calendar.delete": CalendarDeleteParams;
-  "apple.calendar.changes_since": CursorParams;
   "apple.reminders.list": ReminderListParams;
   "apple.reminders.get": IdParams;
   "apple.reminders.create": ReminderCreateParams;
   "apple.reminders.update": ReminderUpdateParams;
   "apple.reminders.changes_since": CursorParams;
-  "apple.contacts.search": ContactSearchParams;
-  "apple.contacts.get": IdParams;
   "apple.notes.list": NoteListParams;
   "apple.notes.get": IdParams;
   "apple.notes.create": NoteCreateParams;
@@ -6879,6 +6850,9 @@ export interface HelperParams {
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
   "system.link_admit": LinkAdmitParams;
+  "system.network_mark": Nothing;
+  "house.start": HouseStartParams;
+  "house.stop": Nothing;
   "system.alarm_devices": AlarmDevicesParams;
   "system.link_dial": DeviceEnrolParams;
   "vm.precheck": VmSpaceParams;
@@ -6896,6 +6870,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
@@ -6970,19 +6945,11 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.calendar.list": EventsResult;
-  "apple.calendar.get": Json;
-  "apple.calendar.create": Json;
-  "apple.calendar.update": Json;
-  "apple.calendar.delete": Done;
-  "apple.calendar.changes_since": ChangesResult;
   "apple.reminders.list": RemindersResult;
   "apple.reminders.get": Json;
   "apple.reminders.create": Json;
   "apple.reminders.update": Json;
   "apple.reminders.changes_since": ChangesResult;
-  "apple.contacts.search": ContactsResult;
-  "apple.contacts.get": ContactCard;
   "apple.notes.list": NotesResult;
   "apple.notes.get": Json;
   "apple.notes.create": Json;
@@ -7008,6 +6975,9 @@ export interface HelperResults {
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
   "system.link_admit": Done;
+  "system.network_mark": NetworkSeen;
+  "house.start": Done;
+  "house.stop": Done;
   "system.alarm_devices": Done;
   "system.link_dial": LinkDialed;
   "vm.precheck": VmHost;
@@ -7025,6 +6995,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;
