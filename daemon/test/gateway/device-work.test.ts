@@ -87,10 +87,11 @@ test('device_work.unread: a word that no run has read yet counts too, at work or
   assert.ok(talks.includes(threadId), JSON.stringify(talks));
 
   await stop(d.phone, mac);
-  await until('it has ended', () => stateOf(d, run) === 'cancelled');
+  const active = () => d.rows("SELECT id FROM runs WHERE state IN ('queued', 'running')");
+  await until('both have ended', () => active().length === 0);
+  assert.equal(stateOf(d, run), 'cancelled');
   assert.deepEqual(await workOf(d.phone, mac), []);
   assert.deepEqual(d.rows("SELECT id FROM messages WHERE role = 'owner' AND run_id IS NULL"), []);
-  assert.deepEqual(d.rows("SELECT id FROM runs WHERE state IN ('queued', 'running')"), []);
 });
 
 test('device_work.in_question: a device that the owner is still asked about stops nothing of another one', async (t) => {

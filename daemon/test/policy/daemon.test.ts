@@ -179,6 +179,8 @@ test('policy.started: with "approve on this Mac" switched off the key of that Ma
   mac.daemonPub = x.phone.daemonPub;
   await x.phone.enrol(mac.offer({ approve: true, hostInstalled: true }));
   await mac.wait();
+  // Its key counts from its first call.
+  await mac.call('GET', '/devices');
   // The daemon that runs keeps the database for itself.
   const signs = async (): Promise<boolean> => {
     const { devices } = (await x.phone.call('GET', '/devices')) as unknown as { devices: JsonObject[] };

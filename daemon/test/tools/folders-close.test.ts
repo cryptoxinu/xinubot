@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { textAt } from '../../src/tools/files/parts.ts';
 import { type CoreTools, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import { stage } from '../support/policy-changes.ts';
@@ -117,6 +118,6 @@ test('folders.taken_back: a command that reads there is stopped at once', ON_MAC
   const stopped = await reads;
   assert.ok(Date.now() - began < 40_000);
   assert.equal(said(stopped)['status'], 'cancelled');
-  assert.match(String(said(stopped)['hint']), /not open to you any more/);
+  assert.match(textAt(said(stopped), 'hint'), /not open to you any more/);
   assert.equal(x.p.run(w.run.id).state, 'running');
 });
