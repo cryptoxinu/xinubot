@@ -6,6 +6,7 @@ import type { NewId } from '../ids.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { threadOfMessage, threadOfRun } from '../store/talks.ts';
 import {
   type Revision,
   deciders,
@@ -16,6 +17,7 @@ import {
   revisionsOf,
   standing,
 } from './rows.ts';
+import { bringBack } from './at-rest.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -44,6 +46,8 @@ export interface StoreParts {
   ask(t: Tx, c: Collection, asks: readonly Ask[], from: { runId?: string }): string | null;
   /** The device on which the owner typed or spoke this message in this space, with nothing of another hand in it. */
   saidOn(r: Reader, messageId: string, space: string): string | null;
+  /** The same for a message with a picture, of which all else is their own word. */
+  givenOn(r: Reader, messageId: string, space: string): string | null;
   /** The part that checks the rows of this tracker. Null: none does. */
   keeperOf(slug: string, by: WrittenBy): Keeper | null;
 }
@@ -125,7 +129,7 @@ interface Way {
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
 function writtenBy(w: WriteRequest, way: Way): WrittenBy {
   if (way.isList === true) return 'list';
-  if (w.said !== undefined) return 'said';
+  if (w.said !== undefined) return w.photo === true ? 'photo' : 'said';
   // The device itself is the place that a value typed by hand is from. One that was proposed has another.
   if (w.deviceId !== undefined) return w.evidence.every((e) => e.ref === w.deviceId) ? 'hand' : 'taken';
   return w.runId === undefined ? 'system' : 'run';
@@ -177,7 +181,8 @@ export class RecordStore {
   /** Whose write it is. The owner's word needs a message of theirs or a device in their hand. */
   #by(t: Tx, w: WriteRequest, way: Way): By {
     if (w.said !== undefined) {
-      const deviceId = this.#p.saidOn(t, w.said, w.space);
+      const deviceId =
+        w.photo === true ? this.#p.givenOn(t, w.said, w.space) : this.#p.saidOn(t, w.said, w.space);
       if (deviceId === null || w.origin !== 'owner' || w.deviceId !== undefined)
         throw new XinuError('policy_blocked', 'these are not the words of the owner', { reason: 'not_said' });
       return { deviceId };
@@ -210,7 +215,8 @@ export class RecordStore {
         ...(w.runId === undefined ? {} : { runId: w.runId }),
         ...(w.said === undefined ? {} : { said: w.said }),
       }) ?? checked;
-    const values = cleaned(t, given);
+    const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
+    const values = cleaned(t, given, thread);
     this.#requirePeople(t, c, { ...key, ...values });
 
     const row = named ?? this.#byKey(t, c, key, way);
@@ -225,7 +231,7 @@ export class RecordStore {
         record: { id: row.id, rev: row.rev, change: 'unchanged' },
         ...{ proposals: [], empty: [], older: true },
       };
-    const wanted = row === null ? { ...cleaned(t, key), ...values } : values;
+    const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
     if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
@@ -300,6 +306,8 @@ export class RecordStore {
          VALUES (?, ?, ?, '{}', 0, ?, '{}', ?, ?)`,
       ).run([id, c.space, c.slug, w.origin, this.#p.clock.now(), this.#p.clock.now()]);
       way.keys?.add(id, data);
+      // Whoever goes on with it keeps it.
+      bringBack(t, c, this.#p.clock.now());
     } else way.keys?.move(id, row.data, data);
     const before =
       row === null ? null : Object.fromEntries(Object.keys(take).map((f) => [f, row.data[f] ?? null]));
@@ -423,11 +431,11 @@ export const withValues = (data: Values, values: Values): Values =>
   Object.fromEntries(Object.entries({ ...data, ...values }).filter(([, v]) => !isEmpty(v)));
 
 /** No secret is kept in a row. An amount or a day holds none. */
-const cleaned = (t: Tx, values: Values): Values =>
+const cleaned = (t: Tx, values: Values, thread: string | null): Values =>
   Object.fromEntries(
     Object.entries(values).map(([k, v]): [string, Json] => [
       k,
-      typeof v === 'string' ? t.clean(v) : (v ?? null),
+      typeof v === 'string' ? t.clean(v, thread) : (v ?? null),
     ]),
   );
 

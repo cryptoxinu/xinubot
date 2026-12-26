@@ -51,6 +51,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['taught', 'task_runs'],
   // Without them a form that was sent would be a new one after a restore, and could go twice.
   ...['errands', 'errand_lines', 'errand_releases'],
+  ...['learn_findings', 'skill_loads'],
   // How far long work has come, and what was asked for that is not built.
   ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],

@@ -1,8 +1,7 @@
 ---
 name: learn-loop
 description: Judging what went wrong in past weeks and proposing one small change to a skill for each finding.
-metadata:
-  xinu-enabled: 'false'
+disable-model-invocation: true
 ---
 
 # Learning from what happened
@@ -12,7 +11,7 @@ another way, the same series of steps again and again, skills that were loaded a
 uses. Your part is judgement. The result is a few proposals, or none. None is a good result.
 
 You change nothing yourself. What you find becomes a proposal with `skill_admin.propose`, and the owner decides on each.
-If that answers `unsupported`, write the findings in one short message and stop.
+A second opinion looks at each one; when that answers `dropped`, leave it and do not send it again in other words.
 
 ## 1. Is it real?
 
