@@ -537,8 +537,7 @@ private final class HeldClock: Clock {
     let scene = try await ConnectionsScene()
     let flow = ConnectionFlow(
       .service("google"), for: "work", model: scene.model, stage: scene.stage, ports: [0])
-    flow.missed()
-    #expect(flow.page == .service("google"))
+    #expect(flow.missing == nil)
     #expect(flow.spaces == ["work", "personal"])
     #expect(await scene.asked("/accounts").isEmpty)
     await flow.connect(to: flow.spaces[0])
@@ -557,8 +556,29 @@ private final class HeldClock: Clock {
   @Test func anOfferOfAServiceThatIsGoneSaysSo() async throws {
     let scene = try await ConnectionsScene()
     let flow = scene.flow(.service("not_there"))
-    flow.missed()
-    #expect(flow.page == .said(Words.notOffered))
+    #expect(flow.missing == Words.notOffered)
+  }
+
+  /// A phone that a notice has woken may have no way to the Mac yet. Its first reading fails, and the next one does not.
+  @Test func anOfferWhoseListCameLateHasItsChoices() async throws {
+    let scene = try await ConnectionsScene()
+    let model = ConnectionsModel(host: scene.workspace)
+    let flow = ConnectionFlow(
+      .service("google"), for: "work", model: model, stage: scene.stage, ports: [0])
+    #expect(flow.missing == nil)
+    await scene.demo.daemon.turn {
+      $0.refusals["/accounts"] = ErrorBody(code: .conflict, message: "", retryable: false)
+    }
+    await model.load()
+    #expect(flow.missing != nil)
+    #expect(flow.missing == model.problem)
+
+    await scene.demo.daemon.turn { $0.refusals["/accounts"] = nil }
+    await model.load()
+    #expect(flow.missing == nil)
+    #expect(flow.page == .service("google"))
+    #expect(flow.service?.available == true)
+    #expect(flow.spaces == ["work", "personal"])
   }
 
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {

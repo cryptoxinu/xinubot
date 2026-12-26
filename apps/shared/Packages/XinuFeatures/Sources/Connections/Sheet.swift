@@ -27,6 +27,8 @@ struct ConnectionSheet: View {
         } else {
           ClosedPage(flow: flow, service: service)
         }
+      } else if let missing = flow.missing {
+        SaidPage(flow: flow, words: missing)
       }
     case .work: if let service = flow.service { WorkPage(flow: flow, service: service) }
     case .detail: DetailPage(flow: flow)
@@ -41,13 +43,22 @@ struct ConnectionSheet: View {
     case .trouble(let trouble): TroublePage(flow: flow, trouble: trouble)
     case .confirmRemoval(let part): RemovalPage(flow: flow, part: part)
     case .removed(let removed): RemovedPage(flow: flow, removed: removed)
-    case .said(let words):
-      AskSheet {
-        VaultFace(service: flow.name)
-        Say(words, colour: Tint.ink)
-      } buttons: {
-        BigPill("OK", id: "connection.ok") { flow.close() }
-      }
+    case .said(let words): SaidPage(flow: flow, words: words)
+    }
+  }
+}
+
+/// One sentence, and nothing to choose.
+private struct SaidPage: View {
+  let flow: ConnectionFlow
+  let words: String
+
+  var body: some View {
+    AskSheet {
+      VaultFace(service: flow.name)
+      Say(words, colour: Tint.ink)
+    } buttons: {
+      BigPill("OK", id: "connection.ok") { flow.close() }
     }
   }
 }
