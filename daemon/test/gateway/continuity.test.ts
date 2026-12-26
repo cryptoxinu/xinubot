@@ -112,6 +112,9 @@ test('successor.again: one that has paired again and called needs no proof, and 
   assert.deepEqual(await succeeds(p, nonce), [proofOf(p, ofMac, nonce)]);
 });
 
+/** The device id that the daemon gave to a claim. */
+const claimedId = (claimed: Answer): string => claimed.body['deviceId'] as string;
+
 /** A phone whose Mac was restored, with its secret, and what it scans with. */
 async function cutOff(t: TestContext) {
   const p = await paired(t, { ledger: true });
@@ -176,20 +179,20 @@ test('successor.called_meanwhile: a device that calls while the digits are compa
   const claimed = await claim();
   assert.equal(claimed.status, 200);
   await p.phone.call('GET', '/devices');
-  const yes = p.phone.answerPairing(String(claimed.body['deviceId']), true);
+  const yes = p.phone.answerPairing(claimedId(claimed), true);
   await p.phone.raw('POST', '/pair/complete', yes, { unsigned: true });
   await until(
     () => p.g.rows("SELECT 1 FROM audit_log WHERE kind = 'pairing' AND body LIKE '%not_saved%'").length > 0,
   );
   assert.equal(stateOf(first), 'enrolled');
-  assert.equal(stateOf(String(claimed.body['deviceId'])), undefined);
+  assert.equal(stateOf(claimedId(claimed)), undefined);
 });
 
 test('successor.declined: a second scan that comes to nothing is not answered with the first device', async (t) => {
   const { p, claim, scan, stateOf } = await cutOff(t);
   const first = await scan();
   const claimed = await claim();
-  const no = p.phone.answerPairing(String(claimed.body['deviceId']), false);
+  const no = p.phone.answerPairing(claimedId(claimed), false);
   await p.phone.raw('POST', '/pair/complete', no, { unsigned: true });
   assert.equal((await p.phone.status()).body['code'], 'not_found');
   assert.equal(stateOf(first), 'enrolled');
@@ -208,7 +211,7 @@ test('successor.limited: the place is for the same key alone, and not for a devi
   const stranger = p.clients.device('phone');
   stranger.sign = newKey();
   const claimed = await claim(stranger);
-  const yes = stranger.answerPairing(String(claimed.body['deviceId']), true);
+  const yes = stranger.answerPairing(claimedId(claimed), true);
   await stranger.raw('POST', '/pair/complete', yes, { unsigned: true });
   await stranger.wait();
   await stranger.call('GET', '/devices');
@@ -220,7 +223,7 @@ test('successor.limited: the place is for the same key alone, and not for a devi
 });
 
 test('successor.ended_by_owner: a device that never called and was removed may still be scanned again', async (t) => {
-  const { p, scan, proves, stateOf } = await cutOff(t);
+  const { p, scan, proves } = await cutOff(t);
   const first = await scan();
   p.g.host.port('devices').revoke(first, 'cli');
   assert.equal(await proves(), true);
