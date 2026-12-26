@@ -80,7 +80,8 @@ export interface DrawnTask {
   /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
   taught?: Lesson;
   /**
-   * `waits`: the card that is due is open. The run itself waits only for an answer: one that made a draft has ended.
+   * `waits`: the card that is due is open. The run itself waits only for an answer: one that made a draft has ended, and one
+   * that found files may have.
    * `stops`: the card is a question that says what is missing.
    */
   ending: 'done' | 'waits' | 'stops';
@@ -123,6 +124,9 @@ export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
 const ends = ({ ending, cards }: DrawnTask, o: Outcome): string[] => {
+  // A tap on a found file is the owner's own, whether the run waits for it or has ended.
+  if (ending === 'waits' && cards.every((kind) => kind === 'files'))
+    return ['succeeded', 'needs_owner'].includes(o.state) ? [] : ['ending'];
   const isOver = ending === 'done' || (ending === 'waits' && cards.every((kind) => kind === 'draft'));
   return o.state === (isOver ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
 };
