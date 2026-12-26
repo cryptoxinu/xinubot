@@ -89,15 +89,18 @@ both(
   'calendar.unclear_answer, one that the look after it cannot read either is not said to be undone',
   async (x) => {
     const book = x.book(sam);
-    const w = await x.atWork();
+    const before = await x.atWork();
     book.put({ title: 'Dentist', start: at('08:00') });
-    const target = await named(x, w, 'Dentist');
+    const target = await named(x, before, 'Dentist');
+    await before.end();
     for (const [n, [title, op, args]] of (
       [
         ['Gym', 'create', gym],
         ['Doctor', 'update', { ...target, changes: { title: 'Doctor' } }],
       ] as const
     ).entries()) {
+      // A run ends when nobody knows what became of its work, so each has its own.
+      const w = await x.atWork();
       let isWritten = false;
       x.calendars.garblesNext = true;
       // From the change on the service leaves out when this event ends.
@@ -115,8 +118,8 @@ both(
       assert.match(textOf(c), /nobody knows whether it was done/);
       assert.doesNotMatch(textOf(c), /Nothing was changed/);
       assert.deepEqual([live(x, title).length, open(x)], [1, n + 1]);
+      await w.end();
     }
-    await w.end();
   },
 );
 
