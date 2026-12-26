@@ -227,11 +227,19 @@ export function withoutLines(text: string, values: readonly string[]): string {
 }
 
 /** The files that bots and the owner's sheets begin with, without the lines that hold what these rows say. */
-export function linesGone(
+export const linesGone = (
   r: Reader,
   view: HomeView,
   refs: readonly string[],
-): { path: string; text: string }[] {
+): { path: string; text: string }[] =>
+  repeatsOf(r, view, refs).map(({ path, left }) => ({ path, text: left }));
+
+/** Those files, each with what the rows say that is read there, and with what is `left` of it without those lines. */
+export function repeatsOf(
+  r: Reader,
+  view: HomeView,
+  refs: readonly string[],
+): { path: string; values: string[]; left: string }[] {
   const said = textsOf(r, refs);
   if (said.length === 0) return [];
   return view.list('').flatMap((path) => {
@@ -239,7 +247,7 @@ export function linesGone(
     const text = values.length === 0 ? null : view.read(path);
     if (text === null) return [];
     const left = withoutLines(text, values);
-    return left === text ? [] : [{ path, text: left }];
+    return left === text ? [] : [{ path, values, left }];
   });
 }
 
