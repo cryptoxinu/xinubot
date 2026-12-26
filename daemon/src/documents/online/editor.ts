@@ -7,7 +7,7 @@ import { type CloudAccount, type CloudFiles, type WhoCanOpen, wider } from '../.
 import type { NamedFile } from '../../connections/files/which.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import type { LookedUp } from '../../engine/types.ts';
-import { XinuError } from '../../errors.ts';
+import { XinuError, withMore } from '../../errors.ts';
 import type { StoreAccess } from '../../policy/facts.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
@@ -620,5 +620,5 @@ function told(e: unknown): never {
   if (!(e instanceof XinuError) || e.code !== 'unsupported' || e.details?.['notYet'] !== undefined)
     return toldOf(e);
   // A row of the tool, so that the owner hears why (L87).
-  throw new XinuError(e.code, e.message, { ...e.details, notYet: 'change' });
+  throw withMore(e, { notYet: 'change' });
 }
