@@ -64,12 +64,20 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /models/everyone/preview': 'own',
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',
+  // What a bot was taught. The way back of a task waits like that of a file.
+  'DELETE /tasks/{bot}/{name}': 'refused',
+  'DELETE /tasks/{bot}/{name}/lines/{id}': 'refused',
+  'POST /tasks/{bot}/{name}/undo': 'refused',
+  'POST /tasks/{bot}/{name}/bring-back': 'refused',
+  'POST /rules/{bot}/undo': 'refused',
+  'POST /rules/{bot}/apply': 'kept',
   // What is known.
   'POST /memory/facts': 'kept',
   'POST /memory/audience': 'back',
   'POST /memory/forget': 'named',
   'POST /memory/purge': 'refused',
   'POST /vault/items/{id}/put-back': 'refused',
+  'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
   // Devices, and what they hold.
@@ -81,11 +89,22 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /push/register': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
-  // One that is there it replaces not, and a new one waits aside at Xinu Host.
+  // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
+  // Connections: whose account it is, only the owner can say.
+  'POST /accounts': 'refused',
+  'DELETE /accounts/{id}': 'refused',
+  'POST /accounts/{id}/oauth/start': 'refused',
+  'POST /accounts/{id}/oauth/finish': 'refused',
+  'POST /accounts/{id}/reauth': 'refused',
+  'POST /accounts/{id}/pause': 'refused',
+  // The plan runtime: installing the vendor program and signing a plan in are owner-only setup, so a device in
+  // question waits for the owner's word, as the account routes above do (L39). `GET /runtime/status` only reads.
+  'POST /runtime/install': 'refused',
+  'POST /runtime/login/{account}': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -102,6 +121,11 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
+  // Which build runs, and with which data. What a way back has put aside is there once.
+  'POST /update/start': 'refused',
+  'POST /update/back': 'refused',
+  'POST /update/again': 'refused',
+  'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',
@@ -115,12 +139,6 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/{bot}/{slug}/state': 'refused',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
-  'POST /accounts': 'refused',
-  'DELETE /accounts/{id}': 'refused',
-  'POST /accounts/{id}/oauth/start': 'refused',
-  'POST /accounts/{id}/oauth/finish': 'refused',
-  'POST /accounts/{id}/reauth': 'refused',
-  'POST /accounts/{id}/pause': 'refused',
 };
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
@@ -157,3 +175,6 @@ export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | nu
 export const ASIDE = 'aside:';
 /** Stands before the id of a forget that was taken back. */
 export const UNDONE = 'undone:';
+const OF_CONNECTION = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+/** The account whose secrets have this name, or null for any other name. */
+export const connectionOf = (name: string): string | null => OF_CONNECTION.exec(name)?.[1] ?? null;

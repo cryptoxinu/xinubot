@@ -40,6 +40,17 @@ public enum Compat {
     #endif
   }
 
+  /// Runs `work` each time that the app comes back from behind another one, until its task is cancelled. A Mac lets an
+  /// app go on behind the others, so nothing has to be done there.
+  @MainActor public static func eachReturn(_ work: () async -> Void) async {
+    #if canImport(UIKit)
+      let returns = NotificationCenter.default.notifications(
+        named: UIApplication.willEnterForegroundNotification
+      ).map { _ in }
+      for await _ in returns { await work() }
+    #endif
+  }
+
   /// "This phone" and "This Mac": each app names itself.
   public static let deviceWord: String = {
     #if canImport(UIKit)
@@ -161,6 +172,15 @@ extension View {
       autocorrectionDisabled().textInputAutocapitalization(.never)
     #else
       autocorrectionDisabled()
+    #endif
+  }
+
+  /// The keys for digits, where the keys are on the screen.
+  @ViewBuilder public func numberEntry() -> some View {
+    #if os(iOS)
+      keyboardType(.numbersAndPunctuation)
+    #else
+      self
     #endif
   }
 

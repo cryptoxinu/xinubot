@@ -1,0 +1,529 @@
+import Foundation
+import Observation
+import XinuProtocol
+import XinuSync
+
+/// The house as the server tells it, for the page, the strip on Home and whatever else draws a tile.
+///
+/// What a part *is* comes from the device alone. What was asked of it stands beside that until the device has said so,
+/// and never in its place: a tile says "Turning on", not "On", and no count takes it in.
+@MainActor @Observable
+public final class RoomsModel {
+  /// Something that is on its way to a part.
+  struct Asked: Equatable {
+    let id: Int
+    let setting: HouseSetting
+    /// The server has given it on and waits for the thing, as for a lock.
+    var isSent = false
+  }
+
+  /// What a tile says for a moment after an act that did not happen.
+  enum Note: Equatable {
+    /// Nothing left this device.
+    case notSent
+    /// It left, and nobody knows what became of it.
+    case noWord
+    /// With the words of the server for it, when it has any.
+    case didNotAnswer(String?)
+    /// It was asked, and has ended without a word on whether it was done.
+    case didNotConfirm
+    /// Somebody touched the tile of a thing that has been silent for a while.
+    case isSilent
+    case refused(String?)
+  }
+
+  public struct Room: Identifiable, Equatable, Sendable {
+    public let id: RoomId
+    public let name: String
+    public let parts: [HousePart]
+  }
+
+  let host: any HouseHost
+  private let clock: any Clock<Duration>
+  private let calendar: Calendar
+  private let now: () -> Date
+  /// What the house has said. Nothing is drawn from it but through `view`.
+  @ObservationIgnored private var told = HouseTold()
+  /// The house as it may be shown: each part with its last word, and in its reach how sure that is.
+  private(set) var view: HouseView?
+  private(set) var asked: [PartId: Asked] = [:]
+  /// What another device, a routine or a bot asked for.
+  private(set) var assumed: [PartId: HouseSetting] = [:]
+  private(set) var notes: [PartId: Note] = [:]
+  /// The house has not said since the link was made that things are still so. A lock is not called locked then.
+  public private(set) var isOld = true
+  /// It has not said so for longer than a moment. All things are shown as they were, with the time.
+  private(set) var isStale = true
+  /// When the server last said how things are.
+  public private(set) var asOf: Millis = 0
+
+  /// The thing whose sheet is open.
+  public var opened: PartId?
+  /// The page of the Mac shows the opened thing itself, under its tile. Otherwise it has a sheet.
+  public internal(set) var opensOnPage = false
+  public var isAdding = false
+  public var showsConnected = false
+  /// An adding whose page was closed. It goes on, and its end is kept for the page.
+  var left: AddingModel?
+
+  @ObservationIgnored private var isLinked = false
+  @ObservationIgnored private var count = 0
+  @ObservationIgnored private var reading: Task<Void, Never>?
+  /// Counts the wishes for a reading. One reading answers all that came before it.
+  @ObservationIgnored private var wanted = 0
+  @ObservationIgnored private var done = 0
+  @ObservationIgnored private var readers: [(wish: Int, go: CheckedContinuation<Bool, Never>)] = []
+  @ObservationIgnored private var lastRead = Date.distantPast
+  @ObservationIgnored private var aging: Task<Void, Never>?
+  @ObservationIgnored private var ends: [PartId: Task<Void, Never>] = [:]
+  @ObservationIgnored private var fading: [PartId: Task<Void, Never>] = [:]
+
+  /// A short break of the link is not worth a word.
+  static let grace: Duration = .seconds(2)
+  /// The server answers an act after 3 seconds at the latest, and the way takes a moment.
+  static let answerEnd: Duration = .seconds(8)
+  /// A lock or a blind may take 30 seconds.
+  static let moveEnd: Duration = .seconds(35)
+  /// So long a tile says that something did not happen. Then it says again how the thing is.
+  static let noteEnd: Duration = .seconds(10)
+  /// What was read so long ago is read again for a page that opens: a line can be dead without having said so.
+  static let readEnd: TimeInterval = 15
+
+  public init(
+    host: any HouseHost, clock: any Clock<Duration> = ContinuousClock(),
+    calendar: Calendar = .autoupdatingCurrent, now: @escaping () -> Date = { .now }
+  ) {
+    self.host = host
+    self.clock = clock
+    self.calendar = calendar
+    self.now = now
+  }
+
+  // MARK: What is shown
+
+  /// What time words are told in.
+  var time: HouseTime { HouseTime(now: now(), calendar: calendar) }
+
+  /// Somebody has said what there is, now or before.
+  var isKnown: Bool { view != nil }
+  public var hasDevices: Bool { view?.parts.isEmpty == false }
+
+  /// Every room in the owner's order, also an empty one. What has no room yet stands at the end.
+  public var rooms: [Room] {
+    guard let view else { return [] }
+    let parts = Dictionary(grouping: view.parts, by: \.room)
+      .mapValues { $0.sorted { ($0.order, $0.name, $0.id) < ($1.order, $1.name, $1.id) } }
+    let known = Set(view.rooms.map(\.id))
+    let loose = parts.filter { $0.key.map { !known.contains($0) } ?? true }.values.flatMap(\.self)
+    return view.rooms.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
+      .map { Room(id: $0.id, name: $0.name, parts: parts[$0.id] ?? []) }
+      + (loose.isEmpty ? [] : [Room(id: "", name: "No room yet", parts: loose)])
+  }
+
+  var sum: HouseSum? {
+    view.map { HouseSum(parts: $0.parts, place: $0.place, line: $0.line) }
+  }
+
+  /// The door that nobody knows about.
+  var unconfirmed: HousePart? { isStale ? nil : sum?.unknown.first }
+
+  func part(_ id: PartId) -> HousePart? { view?.parts.first { $0.id == id } }
+
+  func roomName(of part: HousePart) -> String? {
+    view?.rooms.first { $0.id == part.room }?.name
+  }
+
+  /// What is on its way to a part: the owner's own act first.
+  func doing(_ id: PartId) -> HouseSetting? { asked[id]?.setting ?? assumed[id] }
+
+  /// What stands beside the rooms: devices that have not said yet what they are.
+  var bare: [HouseDevice] { view?.bare ?? [] }
+
+  /// The things for the strip on Home: what a tap can switch, first those that the owner uses most and then in the order
+  /// of the rooms. What is to be left alone is never one tap away.
+  public var often: [HousePart] {
+    let all = rooms.flatMap(\.parts)
+    let switches = all.filter {
+      !$0.isGuarded && !$0.leaveAlone && ($0.moves(.power) || $0.moves(.cover))
+    }
+    let used = (view?.often ?? []).compactMap { id in switches.first { $0.id == id } }
+    return Array((used + switches.filter { !used.contains($0) }).prefix(4))
+  }
+
+  // MARK: Following
+
+  /// Runs as long as the app is open. It asks for the house when the link is made and when the server says that
+  /// something is another, and never because time went by.
+  public func follow() async {
+    if view == nil, let kept = await host.keptHouse(), view == nil {
+      // From before this start, so it is no word of now.
+      told.take(kept, age: told.age - 1)
+      show()
+    }
+    async let heard: Void = listen(to: host.houseNews)
+    async let linked: Void = watchLink()
+    _ = await (heard, linked)
+  }
+
+  private func listen(to news: AsyncStream<HouseNews>) async {
+    for await item in news { hear(item) }
+  }
+
+  private func watchLink() async {
+    let host = host
+    for await isLive in Observations({ host.link.isLive }) { link(isLive: isLive) }
+  }
+
+  private func hear(_ news: HouseNews) {
+    switch news {
+    case .linked: link(isLive: true, anew: true)
+    case .changed: read()
+    case .doubtful: opens()
+    case .now(let now, let at):
+      for part in now.parts { take(part, at: at) }
+      if now.again == true { read() }
+    }
+  }
+
+  private func link(isLive: Bool, anew: Bool = false) {
+    let was = isLinked
+    isLinked = isLive
+    guard was != isLive || (isLive && anew) else { return }
+    told.breaks()
+    age()
+    show()
+    if isLive {
+      for (id, note) in notes where note == .notSent || note == .noWord { say(nil, of: id) }
+      read()
+    }
+  }
+
+  /// For a page that opens, an app that comes to the front and a line that may be dead: what is shown is of now, or says
+  /// that it is not.
+  func opens() {
+    guard isLinked, now().timeIntervalSince(lastRead) > Self.readEnd else { return }
+    age()
+    if reading == nil { read() }
+  }
+
+  /// Without a word of the whole house within a moment, all of it is shown as it was.
+  private func age() {
+    guard aging == nil, !isStale else { return }
+    aging = Task { [clock] in
+      guard (try? await clock.sleep(for: Self.grace)) != nil else { return }
+      aging = nil
+      isStale = true
+      told.doubts()
+      show()
+    }
+  }
+
+  /// One at a time. A change while one is on its way asks for one more after it.
+  private func read() {
+    wanted += 1
+    guard reading == nil else { return }
+    told.asks()
+    reading = Task { [wanted] in await readAll(for: wanted) }
+  }
+
+  /// Until every wish is answered. What fails is tried again as long as there is a link.
+  private func readAll(for first: Int) async {
+    var (wish, tries) = (first, 0)
+    while true {
+      let age = told.age
+      do {
+        let new = try await host.readHouse()
+        take(new, age: age)
+        (done, tries) = (wish, 0)
+        answer(upTo: wish, isRead: true)
+        await host.keep(new)
+      } catch {
+        told.gaveUp()
+        answer(upTo: wish, isRead: false)
+        tries += 1
+        guard isLinked, (try? await clock.sleep(for: .seconds(tries < 3 ? 1 : 5))) != nil,
+          isLinked
+        else { break }
+      }
+      guard done < wanted else { break }
+      wish = wanted
+      told.asks()
+    }
+    answer(upTo: .max, isRead: false)
+    reading = nil
+  }
+
+  /// Reads the house after something was changed in it. False when that failed; then it is tried again by itself.
+  @discardableResult
+  func readAgain() async -> Bool {
+    read()
+    let wish = wanted
+    return await withCheckedContinuation { readers.append((wish, $0)) }
+  }
+
+  private func answer(upTo wish: Int, isRead: Bool) {
+    let ended = readers.filter { $0.wish <= wish }
+    readers.removeAll { $0.wish <= wish }
+    for reader in ended { reader.go.resume(returning: isRead) }
+  }
+
+  /// The whole house, in the place of what was known.
+  private func take(_ new: HouseView, age: Int) {
+    told.take(new, age: age)
+    if told.isWhole {
+      aging?.cancel()
+      (aging, isStale, lastRead) = (nil, false, now())
+    }
+    show()
+    let ids = Set(new.parts.map(\.id))
+    asked = asked.filter { ids.contains($0.key) }
+    notes = notes.filter { ids.contains($0.key) }
+    if let opened, !ids.contains(opened) { self.opened = nil }
+    told.view?.parts.forEach(settle)
+  }
+
+  /// What one part is now.
+  private func take(_ new: HousePartNow, at: Millis?, age: Int? = nil) {
+    switch told.take(new, at: at, age: age) {
+    // It is not here yet: it came with this word, or more than values is another.
+    case .unknownPart: read()
+    // Words that contradict each other, out of their order: the house is asked which one holds.
+    case .older(let isOther): if isOther { read() }
+    case .taken(let before):
+      show()
+      guard let part = told.part(new.id) else { return }
+      if part.state.map(\.value) != before.state.map(\.value) || part.reach != before.reach {
+        say(nil, of: new.id)
+      }
+      if let was = before.asked, part.asked == nil, asked[new.id]?.isSent != false {
+        ended(part, was)
+      }
+      settle(part)
+    }
+  }
+
+  /// Draws what is known now, as sure as it is.
+  private func show() {
+    let shown = told.shown(isLong: isStale)
+    if shown != view { view = shown }
+    if told.assumed != assumed { assumed = told.assumed }
+    if told.asOf != asOf { asOf = told.asOf }
+    if told.isWhole == isOld { isOld = !told.isWhole }
+  }
+
+  /// The device has said what was asked of it.
+  private func settle(_ part: HousePart) {
+    guard let setting = asked[part.id]?.setting, part.answers, part.has(setting) else { return }
+    end(part.id)
+  }
+
+  /// The server asks it nothing any more: it is there, it is stuck, or it ended without a word, and that is said.
+  private func ended(_ part: HousePart, _ setting: HouseSetting) {
+    end(part.id)
+    guard part.answers, !part.has(setting), part.told(.lock)?.word != "jammed" else { return }
+    say(.didNotConfirm, of: part.id)
+  }
+
+  // MARK: Acting
+
+  /// There is a way to the server, or one that broke a moment ago and is being made again.
+  private var canAct: Bool { host.link.isLive || (host.link == .connecting && !isStale) }
+
+  /// A tap on a tile. It switches what can be switched, and opens the thing where a tap must not act or nobody knows
+  /// how it is.
+  public func tap(_ id: PartId) {
+    // Its last word, also when that is not of now: what is asked for is always a value.
+    guard let part = told.part(id) else { return }
+    if part.isGuarded {
+      opened = id
+      return
+    }
+    guard canAct else { return say(.notSent, of: id) }
+    guard part.answers else { return say(.isSilent, of: id) }
+    // The other way round while something is on its way: a second tap takes the first one back.
+    var wanted = part
+    if let doing = doing(id) {
+      wanted.state.removeAll { $0.ability == doing.ability }
+      wanted.state.append(
+        HouseState(
+          ability: doing.ability, value: doing.asTold(before: part.told(doing.ability)), at: 0,
+          source: .assumed))
+    }
+    if let setting = wanted.flip { act(id, setting) } else { opened = id }
+  }
+
+  /// Asks for one value. The tile shows at once that it is on its way.
+  public func act(_ id: PartId, _ setting: HouseSetting) {
+    guard canAct else { return say(.notSent, of: id) }
+    count += 1
+    let ask = Asked(id: count, setting: setting)
+    say(nil, of: id)
+    asked[id] = ask
+    end(id, ask, after: Self.answerEnd, note: .noWord)
+    Task {
+      do {
+        let answer = try await host.act(id, setting)
+        finish(id, ask, answer.outcomes.first { $0.part == id }, words: answer.words)
+      } catch HouseError.notSent {
+        stop(id, ask, .notSent)
+      } catch HouseError.refused(let code) {
+        switch code {
+        case .houseNoAnswer: stop(id, ask, .didNotAnswer(nil))
+        case .houseTooLate: stop(id, ask, .refused(HouseWords.tooLate))
+        default: stop(id, ask, .refused(nil))
+        }
+      } catch {
+        stop(id, ask, .noWord)
+      }
+    }
+  }
+
+  private func finish(
+    _ id: PartId, _ ask: Asked, _ outcome: HouseActOutcome?, words: String?
+  ) {
+    guard asked[id] == ask else { return }
+    let words = outcome?.words ?? words
+    switch outcome?.result.rawValue {
+    case "confirmed":
+      end(id)
+      told.confirm(ask.setting, of: id, at: outcome?.at ?? asOf)
+      show()
+    case "sent":
+      // It moves, and the stream tells when it is there. That word can be here already, before this answer.
+      if let at = outcome?.at, told.isOver(id, after: at), let part = told.part(id) {
+        return ended(part, ask.setting)
+      }
+      var ask = ask
+      ask.isSent = true
+      asked[id] = ask
+      end(id, ask, after: Self.moveEnd, note: .didNotConfirm)
+    // Of a thing that is stuck its own word says so.
+    case "failed": stop(id, ask, nil)
+    // Another wish counts, or the order of the taps was lost: either way this one is not dropped without a word.
+    case "refused", "replaced": stop(id, ask, .refused(words))
+    default: stop(id, ask, .didNotAnswer(words))
+    }
+  }
+
+  private func stop(_ id: PartId, _ ask: Asked, _ note: Note?) {
+    guard asked[id] == ask else { return }
+    end(id)
+    say(note, of: id)
+  }
+
+  private func say(_ note: Note?, of id: PartId) {
+    fading.removeValue(forKey: id)?.cancel()
+    notes[id] = note
+    guard note != nil else { return }
+    fading[id] = Task { [clock] in
+      guard (try? await clock.sleep(for: Self.noteEnd)) != nil else { return }
+      say(nil, of: id)
+    }
+  }
+
+  private func end(_ id: PartId) {
+    asked[id] = nil
+    ends.removeValue(forKey: id)?.cancel()
+  }
+
+  /// No ring turns for ever: after this time it is not on its way any more, and the house is read again.
+  private func end(_ id: PartId, _ ask: Asked, after time: Duration, note: Note) {
+    ends[id]?.cancel()
+    ends[id] = Task { [clock] in
+      guard (try? await clock.sleep(for: time)) != nil, asked[id] == ask else { return }
+      asked[id] = nil
+      ends[id] = nil
+      say(note, of: id)
+      read()
+    }
+  }
+
+  /// "Check again": one question to the device, for what is not known of it.
+  public func check(_ id: PartId) async {
+    let age = told.age
+    if isOld, isLinked { read() }
+    do {
+      let answer = try await host.check(id)
+      let new = answer.part
+      say(nil, of: id)
+      take(
+        HousePartNow(
+          id: id, reach: new.reach, since: new.since, state: new.state, asked: new.asked),
+        at: answer.asOf, age: age)
+    } catch HouseError.notSent {
+      say(.notSent, of: id)
+    } catch HouseError.noWord {
+      say(.noWord, of: id)
+    } catch {
+      say(.didNotAnswer(nil), of: id)
+    }
+  }
+}
+
+// MARK: Words
+
+extension RoomsModel {
+  /// The one sentence above the rooms.
+  var sentence: String {
+    let canCome = host.link.isLive || host.link == .connecting
+    guard let sum else { return canCome ? HouseWords.reconnecting : HouseWords.noWay }
+    guard isStale, hasDevices else { return sum.sentence }
+    return canCome
+      ? HouseWords.reconnecting : "\(HouseWords.noWay) This is how it was \(time.at(asOf))."
+  }
+
+  /// The line of the strip on Home.
+  var shortLine: String {
+    guard isStale else { return sum?.short ?? "" }
+    return host.link.isLive || host.link == .connecting ? "Reconnecting" : "No way to the server"
+  }
+
+  /// "2 on", or how many things there are where nobody can say what is on. Nil where nothing is on.
+  func count(of room: Room) -> String? {
+    if room.parts.isEmpty { return "Nothing here yet" }
+    if !room.parts.contains(where: \.answers) { return Self.things(room.parts.count) }
+    let on = HouseSum.on(room.parts)
+    return on == 0 ? nil : "\(on) on"
+  }
+
+  static func things(_ count: Int) -> String {
+    count == 1 ? "1 thing" : "\(count) things"
+  }
+
+  /// At the end of the page: "13 things in 6 rooms".
+  var countLine: String {
+    let count = view?.parts.count ?? 0
+    let rooms = rooms.count { !$0.id.isEmpty && !$0.parts.isEmpty }
+    let things = Self.things(count)
+    return rooms == 0 ? things : "\(things) in \(rooms == 1 ? "1 room" : "\(rooms) rooms")"
+  }
+
+  func look(of part: HousePart) -> TileLook {
+    TileLook(
+      part, room: roomName(of: part), doing: doing(part.id), note: notes[part.id], time: time)
+  }
+
+  /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.
+  func line(of part: HousePart) -> String {
+    let look = look(of: part)
+    if look.isWaiting || look.isNote || !part.answers { return look.line }
+    return HouseWords.since(part, time) ?? look.line
+  }
+
+  /// A thing that a card names, as it is now. When it is gone from the house, as the card has it.
+  public func look(of named: HouseCardPart) -> TileLook {
+    part(named.id).map(look) ?? TileLook(named, time: time)
+  }
+}
+
+#if DEBUG
+  extension RoomsModel {
+    /// For pictures: a house that was read a moment ago, or that nobody has heard of for a while.
+    func show(_ house: HouseView) { take(house, age: told.age) }
+    func grewOld() {
+      told.breaks()
+      isStale = true
+      show()
+    }
+  }
+#endif

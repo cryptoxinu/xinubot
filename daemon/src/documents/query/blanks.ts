@@ -10,6 +10,12 @@ export interface Blanks {
   isMerged: boolean;
 }
 
+/**
+ * What a question does with a column. As a `name` it says which rows are meant, by equal values. As a `size` it is put
+ * together or compared by size.
+ */
+export type Use = 'name' | 'size';
+
 /** The first and the last cell of a merged range in one column, by the number of the row. */
 function mergedOver(t: Table, column: number): Map<number, number> {
   const over = new Map<number, number>();
@@ -23,8 +29,31 @@ function mergedOver(t: Table, column: number): Map<number, number> {
   return over;
 }
 
-/** Null when no cell of the column can say what one above it says. */
-export function blanksOf(t: Table, index: number): Blanks | null {
+/** What one cell holds. A whole number can be a year, the number of an order or a code, and then it names its row. */
+function heldBy(t: Table, index: number, cell: number): 'amount' | 'whole' | 'year' | 'word' {
+  const text = t.grid.textOf(cell)?.trim();
+  if (text !== undefined) {
+    if (/^\d+$/.test(text)) return /^(?:19|20)\d\d$/.test(text) ? 'year' : 'whole';
+    // `1,250.00 EUR` is an amount, `4711-B` a word, and `03.2024` a month.
+    return numberText(text) === null || /^(?:0[1-9]|1[0-2])\.(?:19|20)\d\d$/.test(text) ? 'word' : 'amount';
+  }
+  const column = t.column(index);
+  const v = column.value(cell);
+  if (v.kind === 'date' || v.kind === 'datetime') return 'word';
+  if (v.kind !== 'number' || v.percent === true || column.unitOf(v) !== '' || !/^\d+$/.test(v.text))
+    return 'amount';
+  return /^(?:19|20)\d\d$/.test(v.text) ? 'year' : 'whole';
+}
+
+/**
+ * Null when no cell of the column can say what one above it says. `known`: what was found for the columns before it.
+ */
+export function blanksOf(
+  t: Table,
+  index: number,
+  use: Use = 'name',
+  known: Map<number, Blanks | null> = new Map<number, Blanks | null>(),
+): Blanks | null {
   const { grid } = t;
   const column = t.range.left + index;
   const isBlank = (cell: number): boolean =>
@@ -34,7 +63,8 @@ export function blanksOf(t: Table, index: number): Blanks | null {
   const cells = new Map<number, number>();
   // A total says a name too, as the region over its products in an outline.
   const rows = t.totalRows.length === 0 ? t.rows : [...t.rows, ...t.totalRows].sort((a, b) => a - b);
-  let [name, last, isTwice, isFirst, blanks, isWord] = [-1, '', false, true, 0, true];
+  let [name, last, isTwice, isFirst, blanks] = [-1, '', false, true, 0];
+  const held = { amount: 0, whole: 0, year: 0, word: 0 };
   let isAfterBlank = false;
   const seen = new Set<string>();
   let isAgain = false;
@@ -50,8 +80,7 @@ export function blanksOf(t: Table, index: number): Blanks | null {
       continue;
     }
     const text = grid.shown(cell).trim();
-    // An amount names no rows, and a text can hold one: `1,250.00 EUR`.
-    if (grid.textOf(cell) === null || numberText(text) !== null) isWord = false;
+    held[heldBy(t, index, cell)]++;
     if (!isAfterBlank && text === last) isTwice = true;
     if (seen.has(text)) isAgain = true;
     seen.add(text);
@@ -63,9 +92,18 @@ export function blanksOf(t: Table, index: number): Blanks | null {
     if (own.size > 0) return { cells: own, isLikely: true, isMerged: true };
   }
   // A name that stands in two rows one below the other is written each time, so a blank says nothing.
-  if (!isWord || isTwice || cells.size === 0 || seen.size < 2) return null;
+  if (isTwice || cells.size === 0 || seen.size < 2) return null;
+  const filled = held.amount + held.whole + held.year + held.word;
+  // Years stay names when a question asks for those from one on. Other numbers are amounts there.
+  if (use === 'size' && (held.amount + held.whole) * 2 >= filled) return null;
   const isOften = blanks * 4 >= rows.length;
-  const isFront = Array.from({ length: index }, (_, i) => i).every((i) => blanksOf(t, i)?.isLikely ?? false);
+  let isFront = true;
+  for (let i = 0; i < index && isFront; i++) {
+    if (!known.has(i)) known.set(i, blanksOf(t, i, 'name', known));
+    isFront = known.get(i)?.isLikely ?? false;
+  }
+  // An amount names no rows. In front of the others `1.2` is rather the number of a section.
+  if (held.amount * 2 >= filled && !(isFront && isOften)) return null;
   if (isFront && isOften) return { cells, isLikely: true, isMerged: false };
   return isAgain ? null : { cells, isLikely: false, isMerged: false };
 }

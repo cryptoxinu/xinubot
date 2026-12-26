@@ -1,0 +1,356 @@
+import Look
+import SwiftUI
+import XinuCompat
+import XinuProtocol
+
+/// Adds a device: what is heard at home, the code it wants, and the new thing with its name and its room.
+public struct RoomsAdd: View {
+  public typealias Camera = @MainActor (@escaping (String) -> Void) -> AnyView
+
+  private let rooms: RoomsModel
+  private let camera: Camera?
+  private let close: () -> Void
+  @State private var model: AddingModel
+  @State private var isTyping = false
+  /// The camera may not look. Then the code is typed, and nothing points at one.
+  @State private var isRefused = false
+
+  /// `camera` hands over what it reads. The Mac has none, and the code is typed there.
+  public init(rooms: RoomsModel, camera: Camera?, close: @escaping () -> Void) {
+    self.init(
+      rooms: rooms, model: rooms.left ?? AddingModel(rooms: rooms), camera: camera, close: close)
+  }
+
+  init(rooms: RoomsModel, model: AddingModel, camera: Camera?, close: @escaping () -> Void) {
+    self.rooms = rooms
+    self.camera = camera
+    self.close = close
+    _model = State(initialValue: model)
+  }
+
+  public var body: some View {
+    ScrollView {
+      AddingStep(
+        rooms: rooms, model: model, camera: isRefused ? nil : camera, isTyping: $isTyping,
+        close: close
+      )
+      .padding(.bottom, Space.xxl)
+      .onPreferenceChange(CameraRefused.self) { if $0 { isRefused = true } }
+    }
+    .scrollBounceBehavior(.basedOnSize)
+    .scrollDismissesKeyboard(.interactively)
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        if canGoBack {
+          RoundButton("Back", "chevron.left", id: "add.back") {
+            isTyping = false
+            model.backToList()
+          }
+        } else {
+          RoundButton("Close", "xmark", id: "add.close", action: close)
+        }
+        TitlePill(title)
+      }
+      .padding(.bottom, Space.tight)
+    }
+    .background(Tint.canvas)
+    .task { if model.step == .list { await model.listen() } }
+    .onAppear { rooms.left = nil }
+    .onDisappear { model.close() }
+    .accessibilityIdentifier("add")
+  }
+
+  private var canGoBack: Bool {
+    switch model.step {
+    case .steps, .code, .failed: true
+    default: false
+    }
+  }
+
+  private var title: LocalizedStringKey {
+    if case .code(let thing?) = model.step, let kind = thing.kind {
+      return "Add the \(HouseWords.kind(kind))"
+    }
+    return "Add a device"
+  }
+}
+
+/// The page of the step at which the adding stands.
+struct AddingStep: View {
+  let rooms: RoomsModel
+  let model: AddingModel
+  let camera: RoomsAdd.Camera?
+  @Binding var isTyping: Bool
+  let close: () -> Void
+
+  var body: some View {
+    switch model.step {
+    case .list: HeardList(rooms: rooms, model: model, button: button)
+    case .steps(let app): steps(app)
+    case .code(let thing): code(thing)
+    case .adding:
+      Hero(
+        .app, state: .working, title: Text("Adding it"),
+        line: Text("This can take a minute. It goes on when you close this page.")
+      )
+      .padding(.top, Space.xxl).accessibilityElement(children: .combine)
+      .accessibilityIdentifier("add.adding")
+    case .added: AddedThings(rooms: rooms, model: model, close: close)
+    case .failed(let words, let thing):
+      VStack(spacing: Space.xl) {
+        Hero(.app, state: .asleep, title: Text("Not added"), line: Text(verbatim: words))
+          .accessibilityElement(children: .combine).accessibilityIdentifier("add.failed")
+        Pill("Try again", size: .large, id: "add.again") {
+          isTyping = false
+          if let thing { model.choose(thing) } else { model.askForCode() }
+        }
+      }
+      .padding(.horizontal, Space.page).padding(.top, Space.xxl)
+    }
+  }
+
+  /// The words of the button that the last step names.
+  private var button: String { camera == nil ? "Type the code" : "Scan the code" }
+
+  private func steps(_ app: HomeApp) -> some View {
+    VStack(alignment: .leading, spacing: Space.xl) {
+      Text(verbatim: "Share it from \(app == .other ? "the app it lives in" : app.mid)")
+        .font(Letters.heading).foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
+      NumberedSteps(app.steps(button: button))
+      Text("It stays in that app as well.").font(Letters.second).foregroundStyle(Tint.text2)
+      Pill(
+        LocalizedStringKey(button), symbol: camera == nil ? nil : "qrcode", size: .large,
+        id: "add.code", action: model.askForCode)
+    }
+    .padding(.horizontal, Space.page).padding(.top, Space.l)
+  }
+
+  // MARK: The code
+
+  @ViewBuilder private func code(_ thing: HouseCandidate?) -> some View {
+    if let camera, !isTyping {
+      VStack(spacing: Space.page) {
+        CodeWindow {
+          camera { text in
+            if case .code = model.step, let code = AddingModel.code(in: text) {
+              model.add(thing, code: code)
+            }
+          }
+          .accessibilityLabel("Camera, looking for the code")
+        }
+        codeWords("Point at the code", thing)
+        WordButton("Type the eleven digits", .ink, id: "add.type") { isTyping = true }
+      }
+      .padding(.horizontal, Space.page).padding(.top, Space.s)
+    } else {
+      TypedCode(words: codeWords("Type the eleven digits", thing)) { model.add(thing, code: $0) }
+        .padding(.horizontal, Space.page).padding(.top, Space.xl)
+    }
+  }
+
+  private func codeWords(_ title: LocalizedStringKey, _ thing: HouseCandidate?) -> some View {
+    let name = thing?.kind.map { "the \(HouseWords.kind($0))" } ?? "the thing"
+    return VStack(spacing: Space.xs) {
+      Text(title).font(Letters.heading).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader)
+      Text(
+        verbatim: thing.map(AddingModel.isShared) == true
+          ? "The app it lives in shows it: a small square, or eleven digits."
+          : "It is on \(name) or on its box: a small square with eleven digits beside it."
+      )
+      .font(Letters.message).foregroundStyle(Tint.text2)
+    }
+    .multilineTextAlignment(.center)
+  }
+}
+
+/// The field for a code. What is in it is gone as soon as it is on its way.
+private struct TypedCode<Words: View>: View {
+  let words: Words
+  let add: (String) -> Void
+  @State private var text = ""
+
+  var body: some View {
+    let code = AddingModel.code(in: text)
+    VStack(spacing: Space.page) {
+      words
+      CodeField("Eleven digits", text: $text, id: "add.digits") { send(code) }
+      Pill("Add", size: .large, id: "add.send") { send(code) }.disabled(code == nil)
+    }
+  }
+
+  private func send(_ code: String?) {
+    guard let code else { return }
+    text = ""
+    add(code)
+  }
+}
+
+// MARK: What is heard
+
+private struct HeardList: View {
+  let rooms: RoomsModel
+  let model: AddingModel
+  let button: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(verbatim: model.sentence).font(Letters.heading).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("add.sentence")
+        .padding(.horizontal, Space.page).padding(.top, Space.l).padding(.bottom, Space.m)
+      ForEach(model.new, id: \.key) { new($0).padding(.horizontal, Space.l).padding(.top, Space.s) }
+      if !model.shared.isEmpty {
+        ListRow(
+          Text(verbatim: Self.shared(model.shared.count)),
+          line: Text("In another home app. Share each from there.")
+        ) {
+          Tile("square.split.2x2")
+        }
+      }
+      ForEach(model.others, id: \.key) { thing in
+        ListRow(Text(verbatim: HouseWords.title(thing)), line: Text(verbatim: thing.says)) {
+          Tile(HouseIcon.symbol(heard: thing))
+        }
+      }
+      if rooms.view?.place != .away { share }
+      if let problem = model.problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+          .padding(.horizontal, Space.page).padding(.top, Space.l)
+          .accessibilityIdentifier("add.problem")
+      }
+    }
+  }
+
+  /// "5 things that speak Matter"
+  private static func shared(_ count: Int) -> String {
+    count == 1 ? "1 thing that speaks Matter" : "\(count) things that speak Matter"
+  }
+
+  private func new(_ thing: HouseCandidate) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      TileRow(
+        HouseIcon.symbol(heard: thing),
+        title: Text(
+          verbatim: thing.kind.map { "A new \(HouseWords.kind($0)) is here. Add it?" }
+            ?? "Something new is here. Add it?"),
+        line: Text(verbatim: HouseWords.ownWords(thing)))
+      Acts {
+        // A plain word and what acts beside or below it stand 20 apart.
+        WordButton("Not mine", id: "add.not_mine") { model.putAway(thing) }
+          .padding(.trailing, Space.xs).padding(.vertical, Space.s)
+      } main: {
+        Pill("Add", id: "add.yes") { model.choose(thing) }
+      }
+    }
+    .padding(Space.l).ground(.card)
+  }
+
+  @ViewBuilder private var share: some View {
+    GroupLabel("Share each from the app it lives in")
+    ForEach(HomeApp.allCases, id: \.self) { app in
+      Button {
+        model.show(app)
+      } label: {
+        ListRow(Text(verbatim: app.name)) {
+          Tile(app.symbol)
+        } end: {
+          Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
+            .accessibilityHidden(true)
+        }
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityIdentifier("add.app.\(app)")
+    }
+    Pill(LocalizedStringKey(button), size: .large, id: "add.code", action: model.askForCode)
+      .padding(.horizontal, Space.page).padding(.top, Space.l)
+  }
+}
+
+// MARK: The new thing
+
+private struct AddedThings: View {
+  let rooms: RoomsModel
+  let model: AddingModel
+  let close: () -> Void
+  @State private var asks: Ask?
+  @State private var text = ""
+
+  private struct Ask: Identifiable {
+    enum What { case name, room }
+    let part: PartId
+    let what: What
+    var id: String { "\(part) \(what)" }
+  }
+
+  var body: some View {
+    let parts = model.added
+    VStack(alignment: .leading, spacing: Space.l) {
+      if parts.isEmpty {
+        Text("Added. It has not said yet what it is, and stands in Rooms as soon as it does.")
+          .font(Letters.heading).foregroundStyle(Tint.ink)
+      }
+      ForEach(parts, id: \.id) { part in
+        VStack(alignment: .leading, spacing: Space.m) {
+          sentence(part)
+          TileFace(look: rooms.look(of: part), ground: .card)
+          if let room = rooms.roomName(of: part) {
+            Text(verbatim: "It is in Rooms, under \(room).").font(Letters.second)
+              .foregroundStyle(Tint.text2).accessibilityIdentifier("add.where")
+          }
+        }
+        .padding(Space.l).ground(.card)
+      }
+      if let words = model.alsoChanged {
+        Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
+          .accessibilityIdentifier("add.also")
+      }
+      if let problem = model.problem {
+        Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+      }
+      Pill("Done", size: .large, id: "add.done", action: close)
+    }
+    .padding(.horizontal, Space.l).padding(.top, Space.l)
+    .accessibilityElement(children: .contain).accessibilityIdentifier("add.added")
+    .alert(asks?.what == .room ? "New room" : "What is it called?", isPresented: isAsking) {
+      TextField("Name", text: $text)
+      Button("Cancel", role: .cancel) {}
+      Button("OK") { [asks, text] in
+        guard let asks else { return }
+        if asks.what == .room {
+          model.move(asks.part, toNew: text)
+        } else {
+          model.rename(asks.part, text)
+        }
+      }
+    }
+  }
+
+  private var isAsking: Binding<Bool> {
+    Binding(get: { asks != nil }, set: { if !$0 { asks = nil } })
+  }
+
+  private func sentence(_ part: HousePart) -> some View {
+    // The two pills stand 20 apart, for the word between them is no space for a finger.
+    Sentence(gap: Space.tight, line: Size.touch + Space.m) {
+      Text("Added:").font(Letters.note).foregroundStyle(Tint.ink)
+      InlinePill(part.name, id: "add.name") {
+        ForEach(HouseWords.names(part.kind).filter { $0 != part.name }, id: \.self) { name in
+          Button(name) { model.rename(part.id, name) }
+        }
+        Button("Another name…") { ask(.name, part, part.name) }
+      }
+      Text(", in").font(Letters.note).foregroundStyle(Tint.ink)
+      InlinePill(rooms.roomName(of: part) ?? "No room yet", id: "add.room") {
+        ForEach(rooms.view?.rooms ?? [], id: \.id) { room in
+          Button(room.name) { model.move(part.id, to: room.id) }
+        }
+        Button("New room…") { ask(.room, part, "") }
+      }
+    }
+  }
+
+  private func ask(_ what: Ask.What, _ part: HousePart, _ before: String) {
+    text = before
+    asks = Ask(part: part.id, what: what)
+  }
+}

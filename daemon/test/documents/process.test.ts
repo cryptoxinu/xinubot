@@ -111,6 +111,7 @@ test('process: a fault keeps its code and the digest, and what a parser cannot h
   });
   const saying = (line: string, code = 0): SandboxRunner => ({
     ...{ available: () => Promise.resolve(true), isAlive: () => false, leave: () => undefined },
+    serve: (job) => runner.serve(job),
     run(job) {
       const output = join(job.folder, 'output');
       writeFileSync(output, line);
@@ -152,6 +153,7 @@ test('process: one file at a time, and whoever waits for an answer goes before w
   const runner = new PlainRunner();
   const slow: SandboxRunner = {
     ...{ available: () => runner.available(), isAlive: () => false, leave: () => undefined },
+    serve: (job) => runner.serve(job),
     async run(job, signal) {
       assert.equal(++atWork, 1);
       if (order.length === 0) await first.promise;
@@ -218,6 +220,7 @@ test('open.hostile: each hostile file ends its own call with a reason, and the n
       available: () => inner.available(),
       isAlive: (folder) => inner.isAlive(folder),
       leave: (folder) => inner.leave(folder),
+      serve: (job, signal) => inner.serve(job, signal),
       run: async (job, signal) => {
         const result = await inner.run(job, signal);
         ({ used } = result);

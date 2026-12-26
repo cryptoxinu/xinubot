@@ -68,7 +68,12 @@ export function read(message: string): Said | null {
   if (UNDO_NAMED.test(said)) return { kind: 'undo', named: true };
   if (UNDO.test(said)) return { kind: 'undo', named: false };
   if (WHICH.test(said)) return { kind: 'which' };
-  return change(said, false);
+  // "Always use X" is said of the bot, and not of this talk alone.
+  const always = /^always (.+)$/.exec(said)?.[1];
+  const found = change(always ?? said, false);
+  return always !== undefined && found?.kind === 'change' && found.scope === 'thread'
+    ? { ...found, scope: 'bot' }
+    : found;
 }
 
 /** The wish of the owner as a bot passes it on. That it is about a model is certain then, as behind the command. */

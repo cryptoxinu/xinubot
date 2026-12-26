@@ -1,0 +1,76 @@
+import Foundation
+
+extension HelperService {
+  /// Asks before a restore, and before anything on this Mac is changed for it.
+  public func confirmRestore(of set: Date) async throws -> Bool { try await confirm(.restore(set)) }
+
+  /// The same as for the restore itself, as what is left out is gone.
+  public func confirmRestore(of set: Date, without files: Int) async throws -> Bool {
+    try await confirm(.restoreWithout(files: files, set))
+  }
+
+  /// Everything of an earlier host ends here, and the key of the backups takes its place. It gives the least epoch that
+  /// the restored one may have. What was here before lies aside until the owner has read what the restore changed.
+  public func prepareRestore(_ bundle: KeyBundle) throws -> Int {
+    // Of a restore before this one, whose report nobody read.
+    try parts.state.change { $0.aside = nil }
+    try secrets.copyAside()
+    try parts.state.change { state in
+      state.aside = .init(
+        devices: state.devices, keys: state.keys, switches: state.switches,
+        pendingRevocations: state.pendingRevocations, returnsUntil: state.returnsUntil)
+    }
+    try secrets.forgetHost()
+    try secrets.keepBackupKey(bundle)
+    return try parts.state.change { state in
+      for id in state.devices.keys { state.devices[id]?.revoked = true }
+      for id in state.keys.keys { state.keys[id]?.state = .retired }
+      state.pendingRevocations = nil
+      // The epoch of a restore counts by the word on its report alone, and not by a way back that was signed before.
+      state.returnsUntil = nil
+      state.switches.insert("backup")
+      return (state.epoch ?? 0) + 1
+    }
+  }
+  /// What was here before still lies aside, and the owner has not read what the restore changed.
+  public var mayUndoRestore: Bool { parts.state.now.aside != nil }
+  /// The restore was given up before the restored one ever served: this Mac is what it was.
+  public func undoRestore() throws {
+    guard let aside = parts.state.now.aside else { return }
+    try secrets.bringBack()
+    try parts.state.change { state in
+      (state.devices, state.keys) = (aside.devices, aside.keys)
+      (state.switches, state.pendingRevocations) = (aside.switches, aside.pendingRevocations)
+      state.returnsUntil = aside.returnsUntil
+      state.aside = nil
+    }
+    try secrets.forgetAside()
+  }
+  /// What a crash may have left of a restore that has ended, and of a change of the key. Once at each start.
+  public func tidyKeys() throws {
+    if parts.state.now.aside == nil { try secrets.forgetAside() }
+    if let bundle = try secrets.backupKey() { try secrets.writePoint(of: bundle) }
+  }
+
+  /// The owner has read what the restore changed. From now on this Mac counts with the epoch of the restore.
+  public func acceptRestore(epoch: Int) async throws -> Bool {
+    guard epoch >= (parts.state.now.epoch ?? 0) else {
+      throw HelperFailure(.staleEpoch, "the report is of an earlier restore")
+    }
+    guard try await confirm(.acceptRestore) else { return false }
+    try parts.state.change { state in
+      state.epoch = epoch
+      state.acceptedRestore = epoch
+      state.aside = nil
+    }
+    try secrets.forgetAside()
+    return true
+  }
+  /// One that this Mac is past needs no word any more.
+  public func hasAccepted(epoch: Int) -> Bool {
+    parts.state.now.acceptedRestore == epoch || epoch < parts.state.now.epoch ?? 0
+  }
+
+  /// Whether a device was ever paired here.
+  public var knowsDevices: Bool { !parts.state.now.devices.isEmpty }
+}

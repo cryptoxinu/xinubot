@@ -57,6 +57,10 @@ const GOES: Record<string, Record<string, string>> = {
   'the pictures that were read (L48b, its own rows in the list of L12)': {
     ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
   },
+  'what a sentence that teaches was about, and what a run made of a task (L89a, in the list of rows of L12)':
+    {
+      ...{ taught: 'wish', task_runs: 'plan' },
+    },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',

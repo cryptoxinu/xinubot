@@ -7,7 +7,7 @@ import { crashAt } from '../support/race.ts';
 
 const POINTS = [
   ...['purge_after_record', 'purge_after_ledger', 'purge_after_places', 'purge_before_rows_commit'],
-  ...['purge_after_rows', 'purge_after_history', 'purge_after_compact'],
+  ...['purge_after_rows', 'purge_after_undo', 'purge_after_history', 'purge_after_compact'],
 ];
 /** The owner names the fact, and ticks every other place that the card shows. */
 async function purge(x: MemoryTest, fact: string): Promise<string> {

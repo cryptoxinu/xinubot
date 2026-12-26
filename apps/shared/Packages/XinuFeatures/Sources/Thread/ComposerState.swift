@@ -21,6 +21,8 @@ final class ComposerState {
   private(set) var attachments: [AttachmentBlock] = []
   private(set) var other: UnsentText?
   var problem: String?
+  /// The task that is being changed. Its name goes in front of what is sent.
+  private(set) var about: String?
   /// Files that are being read and copied, in the order they were picked.
   var readings: [Reading] = []
   /// By the digest of either of the two.
@@ -187,6 +189,16 @@ final class ComposerState {
     text += lead + quoted + "\n"
   }
 
+  /// What a screen left for the field. What is written there already stays.
+  func take(_ wish: Wish) {
+    about = wish.about
+    if !wish.words.isEmpty, !text.hasPrefix(wish.words) {
+      ranges = Composition.moved(ranges, by: wish.words)
+      text = wish.words + text
+    }
+  }
+  func dropAbout() { about = nil }
+
   func replaceFiles(_ files: [AttachmentBlock]) {
     attachments = files
     changed()
@@ -224,7 +236,8 @@ final class ComposerState {
   /// The blocks of what is typed, or nil when there is nothing.
   private func blocks() -> [MessageBlock]? {
     guard canSend else { return nil }
-    let (words, spans) = Composition.trimmed(text, ranges)
+    let (typed, typedSpans) = Composition.trimmed(text, ranges)
+    let (words, spans) = Composition.addressed(typed, typedSpans, to: about)
     var blocks: [MessageBlock] = attachments.map(MessageBlock.attachment)
     if !words.isEmpty {
       blocks.append(
@@ -239,7 +252,8 @@ final class ComposerState {
     // Words from before came into the field just now. The owner has not seen them with these.
     guard text == seen, let blocks = blocks() else { return }
     let kept = UnsentText(text: text, ranges: ranges, attachments: attachments)
-    let note = leftOut
+    let (note, task) = (leftOut, about)
+    about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
     leftOut = nil
     do {
@@ -249,7 +263,7 @@ final class ComposerState {
       forgetFiles(kept.attachments)
       forgetLost()
     } catch {
-      leftOut = note
+      (leftOut, about) = (note, task)
       showFirst(kept)
       problem = Words.problem(error)
     }

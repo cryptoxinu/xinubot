@@ -94,6 +94,18 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
+  // What is taught lives in `home/`; here are what a question is about and the inputs of a run.
+  {
+    ...{ name: 'taught.wish', table: 'taught', kind: 'log', ids: 'tgt:', at: 'x.created_at' },
+    key: "x.message_id || ':' || x.from_at",
+    goes: `SELECT 'tgt:' || message_id || ':' || from_at AS ref FROM taught WHERE message_id IN ${REFS}`,
+    remove: "UPDATE taught SET wish = NULL WHERE message_id || ':' || from_at = :key",
+  },
+  {
+    ...{ name: 'task_runs.plan', table: 'task_runs', kind: 'run', ids: 'trn_', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: "UPDATE task_runs SET plan = '{}' WHERE id = :key" },
+    goes: `SELECT id AS ref FROM task_runs WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+  },
   // Conversations.
   {
     ...{ name: 'messages.blocks', table: 'messages', kind: 'message', ids: 'msg_', key: 'x.id' },
@@ -341,7 +353,10 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },
     ...{ key: 'x.id', at: 'x.created_at' },
-    remove: "UPDATE accounts SET label = '', config = '{}' WHERE id = :key",
+    // What a removal needs stays: which service it is, and which of its keys count.
+    remove: `UPDATE accounts SET label = '', config = iif(json_type(config, '$.connection') = 'object',
+               json_object('connection', json_remove(config -> '$.connection',
+                 '$.shown', '$.entries', '$.told', '$.use', '$.guide', '$.setupStep')), '{}') WHERE id = :key`,
   },
   {
     name: `telegram_messages.sender telegram_messages.chat_title telegram_messages.text
@@ -385,6 +400,14 @@ const columnsOf = (p: RowPlace): string[] =>
     .map((c) => c.slice(c.indexOf('.') + 1))
     .filter((c) => p.blobs?.includes(c) !== true);
 
+/**
+ * What is looked for in few rows and nowhere else: a title like "Travel" stands in every second talk, and only a receipt or
+ * a question of that task speaks of it there.
+ */
+export interface Narrow {
+  find: Finder;
+  isOf: (table: string, row: Row) => boolean;
+}
 /** Every row whose words hold what is looked for, a few hundred at a time. */
 export async function searchRows(
   read: <T>(fn: (r: Reader) => T) => T,
@@ -392,6 +415,7 @@ export async function searchRows(
   find: Finder,
   digest: Digest,
   breath: () => Promise<unknown>,
+  narrow?: Narrow,
 ): Promise<PlaceItem[]> {
   const columns = columnsOf(p);
   const found: PlaceItem[] = [];
@@ -402,7 +426,8 @@ export async function searchRows(
         .all([after]),
     );
     for (const row of rows) {
-      const hit = columns.map((c) => find(row[c] ?? null)).find((x) => x !== null);
+      const finders = narrow?.isOf(p.table, row) === true ? [find, narrow.find] : [find];
+      const hit = finders.flatMap((f) => columns.map((c) => f(row[c] ?? null))).find((x) => x !== null);
       if (hit != null) found.push(itemOf(p, row, hit, digest));
     }
     const last = rows.at(-1);
@@ -421,6 +446,13 @@ const refOf = (p: RowPlace, row: Row, digest: Digest): string =>
 const itemOf = (p: RowPlace, row: Row, text: string, digest: Digest): PlaceItem => ({
   ...{ ref: refOf(p, row, digest), kind: p.kind, at: Number(row['at_ms']), preview: preview(text) },
 });
+
+/** The refs of the rows for which a condition holds. It is given `ids` as `?1` and knows a row as `x`. */
+export const refsWhere = (r: Reader, p: RowPlace, where: string, ids: string, digest: Digest): string[] =>
+  r
+    .prepare(`SELECT ${selectOf(p)} FROM ${p.table} x WHERE ${where}`)
+    .all([ids])
+    .map((row) => refOf(p, row, digest));
 
 /** The rows that these refs name, with what is said in them. */
 export function rowsOf(

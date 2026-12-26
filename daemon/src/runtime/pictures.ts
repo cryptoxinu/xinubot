@@ -9,6 +9,8 @@ import { type Entry, type Part, type PartKind, part, withoutState } from './hist
 
 /** The note of a picture in a conversation; undefined where nothing reads pictures. */
 export type NoteOf = (blob: string, threadId: string) => string | undefined;
+/** The same for one conversation. */
+export type NoteHere = (blob: string) => string | undefined;
 
 export function noteReader(p: {
   log: () => Logger;

@@ -14,8 +14,10 @@
  *  - A private result never reaches a provider that may train (R-114); every outbound text is redacted at the provider
  *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
-import type { ErrorBody, JsonObject, Labels } from '@xinu/proto';
+import { mkdir, rm } from 'node:fs/promises';
+import type { ErrorBody, Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
+import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { ContextPolicy, ModelRef, TokenUsage } from '../../models/types.ts';
@@ -29,36 +31,48 @@ import {
   type Entry,
   type Part,
   bare,
-  inWords,
   joined,
   labelsOf,
+  part,
+  resultPart,
   textPart,
   withVolatile,
 } from '../history.ts';
+import { NONE } from '../../tools/labels.ts';
+import { refOf } from '../../tools/outcome.ts';
+import type { Resumed } from '../../tools/types.ts';
 import { readTo } from '../input.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
-import { buildHandover, systemPromptOf } from './handover.ts';
+import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
+import type { Ready } from './install.ts';
 import { lockdown } from './lockdown.ts';
+import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
+import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
+import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
 import { type PlanPicture, picturesFor } from './pictures.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
-  SdkInitMessage,
+  SdkAccount,
+  SdkAssistantMessage,
   SdkMessage,
-  SdkRateLimitEvent,
   SdkResultMessage,
-  SdkUserMessage,
   SubscriptionSession,
   SubscriptionTransport,
 } from './transport.ts';
 
-type LimitInfo = SdkRateLimitEvent['rate_limit_info'];
-type Terminal = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
+/** The assistant-frame errors that mean the plan sign-in itself is bad or gone (LN-7). */
+const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
+  'authentication_failed',
+  'oauth_org_not_allowed',
+  'account_on_hold',
+  'verification_required',
+]);
 
 /**
  * The slice of `Contexts` (context.ts) the runtime writes a model step through: the one blob store the native lane uses,
@@ -90,75 +104,75 @@ export interface RuntimeDeps {
   workDir: (threadId: string) => string;
   /** Whether this profile's provider may train on what it is sent (R-114); `unknown` is treated as yes. */
   trains: (profile: string) => 'no' | 'yes' | 'unknown';
-  /** L48. Without it a picture is a file that nobody reads. */
+  /** L48: the copies that this model may see, and the note of every other picture. Without it nobody reads pictures. */
   pictures: () => Pictures | null;
+  /** Reports a reached plan limit to the L04 breaker, so the next message is held back, not sent to a fresh child (N9). */
+  reportLimit: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
+  /** Reports a bad or missing login to the L04 breaker's sign-in cause, so the owner is shown a sign-in card (N17). */
+  reportSignInLost: (p: { provider: string; profile: string }, why: string) => void;
+  /** Clears the sign-in mark on the next good answer (LN-7), the counterpart to {@link reportSignInLost}. */
+  reportSignInOk?: ((p: { provider: string; profile: string }) => void) | undefined;
+  /**
+   * Reports that the login's billing is no longer the plan alone — a frame showed paid overage on, bought credits are
+   * required, or the account changed — so the signed "plan-only" statement lapses and the next turn uses the owner's
+   * next model instead (LN-4). Default: a breaker trip, the same lever as a limit.
+   */
+  reportBillingLapsed?: ((p: { provider: string; profile: string }, why: string) => void) | undefined;
+  /**
+   * Remembers, across runs, the signed-in identity the lane last saw for a sign-in, and reads it back. A new run uses a
+   * fresh runtime object, so comparing only the in-memory account catches a login swap within one run but not between
+   * runs; persisting it lets a run compare against what the run before saw, so a swap over several runs still lapses the
+   * plan-only billing (LN-4). Absent in builds (and tests) that do not wire a store.
+   */
+  rememberAccount?: ((profile: string, account: SdkAccount) => void) | undefined;
+  lastAccount?: ((profile: string) => SdkAccount | null) | undefined;
+  /** Until when a reached plan limit of this sign-in holds it back, read before a child starts so a held plan is not
+   * asked again on a continued run but handed to the owner's next model at once (LN-31). Absent: no pre-start check. */
+  planLimited?: ((profile: string) => number | null) | undefined;
+  /** The pinned Claude Code version the init frame must report; when set, a different version breaks the session (LN-12). */
+  programVersion?: string | undefined;
+  /** The owner's time zone, for the plan-limit reset time shown to them (LN-6). Absent: the host zone. */
+  zone?: (() => string) | undefined;
+  /**
+   * A cheap re-check of the installed runtime tree, run before each child start (LN-14): a vendor file changed or added
+   * since the daemon's full check is caught here, so the child is never started against a tampered program. When it is
+   * omitted the check is skipped (tests inject their own transport and have no installed tree).
+   */
+  checkInstalled?: (() => Promise<Ready>) | undefined;
+  /** How long after an owner stop to wait before force-closing a child that has not stopped on its own. Default 5s. */
+  interruptGraceMs?: number | undefined;
+  /** How long with no frame from the child before the turn is failed as stalled. Default 90s. */
+  idleMs?: number | undefined;
   /** Char budget for the handover record. Default 120k. */
   handoverMaxChars?: number | undefined;
-  /** Persists the session identity (session.json) for observability; optional. */
-  onSession?: ((s: SessionState) => void) | undefined;
 }
 
-const DEFAULT_HANDOVER_CHARS = 120_000;
+/** After an owner stop, how long to let the child stop on its own before closing it from here (N8, ruling 7). */
+const INTERRUPT_GRACE_MS = 5_000;
+/** How long with no frame from the child before the turn is failed as stalled (N8, ruling 7). */
+const IDLE_MS = 90_000;
+/** After a "rejected" limit frame, how long to wait for the result frame before ending the turn as a limit (LN-33). */
+const REJECTED_WAIT_MS = 5_000;
+/** How long a start that never becomes ready (a hung child) holds the sign-in before the next model is tried (LN-33). */
+const START_HANG_HOLD_MS = 60_000;
+/** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
+const RESET_MS_FLOOR = 1_000_000_000_000;
+
+/** A reset time from the SDK read as milliseconds; a value that looks like seconds (below the floor) is scaled up (LN-6). */
+function normalizeReset(resetsAt: number | undefined): number | undefined {
+  if (resetsAt === undefined || resetsAt <= 0) return undefined;
+  return resetsAt < RESET_MS_FLOOR ? Math.round(resetsAt * 1000) : resetsAt;
+}
 
 /**
- * The events of ONE turn. A fresh queue is made for each `send`, so an event is never routed to a past or future turn.
- * `finish()` ends the consumer's loop even when no terminal event arrived (EOF or stop), so a reader is never stranded.
+ * Two account blocks name different logins when a field present on BOTH differs (LN-4). Identity is the owner's email
+ * and organization together, since the published account carries no stable id. A field blank on either side is not read
+ * as a change, so the vendor omitting one does not look like a swap.
  */
-class EventQueue {
-  readonly #items: RuntimeEvent[] = [];
-  #wake: (() => void) | null = null;
-  #ended = false;
-  push(e: RuntimeEvent): void {
-    if (this.#ended) return;
-    this.#items.push(e);
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
-  }
-  finish(): void {
-    this.#ended = true;
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
-  }
-  async *drain(): AsyncIterable<RuntimeEvent> {
-    for (;;) {
-      const next = this.#items.shift();
-      if (next !== undefined) {
-        yield next;
-        if (next.type === 'done' || next.type === 'waiting') return;
-        continue;
-      }
-      if (this.#ended) return;
-      await new Promise<void>((resolve) => (this.#wake = resolve));
-    }
-  }
-}
-
-function mapUsage(r: SdkResultMessage): TokenUsage {
-  const u = r.usage;
-  return {
-    input: u?.input_tokens ?? 0,
-    cachedRead: u?.cache_read_input_tokens ?? 0,
-    cacheWrite: u?.cache_creation_input_tokens ?? 0,
-    output: u?.output_tokens ?? 0,
-    units: {},
-  };
-}
-
-/** HTTP status of a failed API request to an error code: sign-in (401/403), quota (429), capacity (503/529). */
-function errorCode(status: number | null): ErrorBody['code'] {
-  if (status === 401 || status === 403) return 'provider_auth';
-  if (status === 429) return 'provider_quota';
-  if (status === 503 || status === 529) return 'provider_capacity';
-  return 'provider_error';
-}
-
-const RETRYABLE = new Set<ErrorBody['code']>(['provider_capacity', 'provider_error']);
-function bodyOf(code: ErrorBody['code'], message: string, details?: JsonObject): ErrorBody {
-  const b: ErrorBody = { code, message, retryable: RETRYABLE.has(code) };
-  if (details !== undefined) b.details = details;
-  return b;
+function accountDiffers(a: SdkAccount, b: SdkAccount): boolean {
+  const differs = (x: string | undefined, y: string | undefined): boolean =>
+    x !== undefined && y !== undefined && x !== y;
+  return differs(a.email, b.email) || differs(a.organization, b.organization);
 }
 
 /** What one turn carries while it runs. */
@@ -190,17 +204,43 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #identity: SessionState | null = null;
   #reader: Promise<void> | null = null;
   #alive = false;
+  /** True once this session's first `init` frame passed the full check; held-back text is released then (LN-2). */
+  #verified = false;
+  /** The live session's shared message iterator, created at open and continued by the read loop after readInit (LN-2). */
+  #iterator: AsyncIterator<SdkMessage> | null = null;
+  /** The account the session reported at open (`initializationResult`); a change between sessions lapses billing (LN-4). */
+  #account: SdkAccount | null = null;
   #queue = new EventQueue();
   #callNo = 0;
   // Per-turn flags, reset at the start of each send().
   #textIndex = 0;
+  /** The tool calls and their results made in this turn, recorded in the step's history so a later session is told (N3). */
+  #toolParts: Part[] = [];
+  /** The turn in flight, so each tool call can be written into its open step as it finishes (LN-8), not only at close. */
+  #current: Turn | null = null;
+  /** The idle deadline: it fires if the child sends no frame for `idleMs`, failing the turn as stalled (N8). */
+  #idle: { cancel(): void } | null = null;
+  /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
+  #grace: { cancel(): void } | null = null;
   #pendingWait: NonNullable<ToolReport['wait']> | null = null;
   #privateWithheld = false;
+  /** Why a result was withheld this turn: a training provider (`train`) or a space that forbids this provider (`space`). */
+  #withheld: 'train' | 'space' | null = null;
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
   #broken = false;
   #limit: LimitInfo | null = null;
+  /** True once an assistant frame or a 429 result reported a rate limit this turn: treated as a reached limit (LN-33). */
+  #rateLimited = false;
+  /** After a "rejected" frame, the timer that ends the turn as a limit if the result frame never follows (LN-33). */
+  #rejectedTimer: { cancel(): void } | null = null;
+  /** Number of tool calls in flight, so the idle deadline is paused while a long tool runs (LN-11). */
+  #openTools = 0;
+  /** A sign-in error seen on an assistant frame this turn; the terminal is `provider_auth` even with no HTTP status (LN-7). */
+  #signInError: string | null = null;
+  /** True once the plan limit seen this turn is a bought-credits requirement, told as a limit not a credit error (LN-20). */
+  #creditsRequired = false;
   /** The SDK's running total cost at this turn's result, for the vendor estimate (A7); null until the result arrives. */
   #turnTotalCostUsd: number | null = null;
 
@@ -217,7 +257,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#plan = {
       model: first.model,
       profile,
-      systemPrompt: systemPromptOf(spec.prefix),
+      // The system prompt leaves for the provider, so it passes the same outbound filter as native (N6, rule 11).
+      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider').text,
       loginDir: this.#deps.loginDir(profile),
       workDir: this.#deps.workDir(spec.threadId),
     };
@@ -234,12 +275,21 @@ export class ClaudePlanRuntime implements AgentRuntime {
     void this.#session?.interrupt().catch(() => undefined);
   }
   async stop(): Promise<void> {
+    this.#grace?.cancel();
+    this.#grace = null;
+    this.#clearIdle();
     const session = this.#session;
     this.#session = null;
     this.#alive = false;
     this.#queue.finish();
     await session?.close().catch(() => undefined);
     await this.#reader?.catch(() => undefined);
+    this.#reader = null;
+    // The normal end of a run comes through here (the worker's `finally`), so the child's working folder must be
+    // removed here too, not only on a mid-run close — otherwise every finished turn leaves its scratch on disk
+    // (LN-10, LN-16). Best-effort: a failure to remove must not break the stop.
+    if (this.#plan !== null)
+      await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   async *send(input: TurnInput): AsyncGenerator<RuntimeEvent> {
@@ -301,11 +351,62 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
+    // A reached plan limit already holds this sign-in back at the breaker — from a turn before, perhaps a run before. A
+    // continued run keeps its lane, so without this check the held plan would be opened and asked again; instead the
+    // turn ends as the plan limit before any child is opened, which the worker hands to the owner's next model (LN-31).
+    // The owner's message is left unconsumed, exactly as a failed open leaves it (LN-24), so the native lane picks it up
+    // and shows it once; nothing is pushed to the held plan, and `reportLimit` is not called again — the hold stands.
+    const heldUntil = this.#deps.planLimited?.(this.#here().plan.profile) ?? null;
+    if (heldUntil !== null) {
+      const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      yield {
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_quota', `the plan limit is reached; resets ${localWhen(heldUntil, zone)}`, {
+          ownText: true,
+          resetsAt: heldUntil,
+        }),
+      };
+      return;
+    }
+
     this.#resetTurn();
-    const handover = await this.#ensureSession(ctx);
+
+    // What the owner has since approved (or that ended while the model was told it still waited) runs now, before this
+    // turn's own prompt, at the same place the native lane resumes (ruling 3, parity with native.ts:216). An action the
+    // owner approved runs here exactly once; a call that still waits re-waits the turn without a new prompt.
+    const { spec } = this.#here();
+    const resumed = await spec.tools.resume(ctx);
+    const stillWaiting = resumed.map((r) => r.result).find((r) => r.wait !== undefined);
+    if (stillWaiting?.wait !== undefined) {
+      ctx.commit((t) => {
+        input.take(t);
+        for (const r of resumed) r.told(t);
+      });
+      const { needs, expiresAt } = stillWaiting.wait;
+      yield {
+        type: 'waiting',
+        needs,
+        stepId: stillWaiting.stepId,
+        ref: refOf(stillWaiting.stepId, stillWaiting.wait),
+        expiresAt,
+      };
+      return;
+    }
+
+    const { handover, fresh } = await this.#ensureSession(ctx, signal);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
-    const turn = this.#begin(input, ctx);
+    const turn = this.#begin(input, ctx, resumed);
+    this.#current = turn;
+    // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
+    // more now that those labels are known, before any prompt leaves (audit N6).
+    const after = admit(this.#factsFor(ctx), this.#deps.admit);
+    if (!after.ok) {
+      this.#close(turn, 'failed', null);
+      yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', after.reason) };
+      return;
+    }
     const reserved = this.#reserve(turn);
     if (reserved !== null) {
       this.#close(turn, 'failed', null);
@@ -315,19 +416,89 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
     const session = this.#session;
     if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-    const message = await this.#userMessage(handover, turn, signal);
-    const held = this.#heldBack(ctx, signal);
-    if (held !== null) {
-      this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
-      // It does not know what was not sent, so the next turn hands the conversation over anew.
-      await this.#closeSession();
-      yield held;
-      return;
-    }
-    session.push(message);
-    this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
 
-    yield* this.#drain(turn);
+    // The owner stop reaches the turn through the run's abort signal, and must reach the *opening* too: a stop while the
+    // init frame is still awaited ends at once, not after the start-up deadline (N8, LN-18, ruling 7).
+    const onAbort = (): void => this.#abortTurn();
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      // The real program emits nothing until this first message, so push, then read and check the init frame it then
+      // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
+      const seen = await this.#picturesOf(turn, signal);
+      const message = await buildUserMessage(
+        {
+          ...{ redactor: this.#deps.redactor, log: this.#deps.log },
+          image: (blob) => Promise.resolve(seen.get(blob) ?? null),
+        },
+        {
+          ...{ handover, resumed, runId: ctx.run.id },
+          input: this.#noted(turn.step.input, (blob) => seen.has(blob)),
+        },
+      );
+      const held = this.#heldBack(ctx, signal);
+      if (held !== null) {
+        this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
+        // It does not know what was not sent, so the next turn hands the conversation over anew.
+        await this.#closeSession();
+        yield held;
+        return;
+      }
+      session.push(message);
+      turn.shown = [...seen.keys()];
+      this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
+      if (fresh) {
+        const failed = await this.#becomeReady(signal);
+        if (failed !== null) {
+          const stopped = failed.type === 'done' && failed.reason === 'interrupted';
+          this.#close(turn, stopped ? 'done' : 'failed', null);
+          yield failed;
+          return;
+        }
+      }
+      this.#armIdle();
+      yield* this.#drain(turn);
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      this.#clearIdle();
+    }
+  }
+
+  /**
+   * (Re)arm the idle deadline: a child that goes quiet for `idleMs` has stalled, so the turn is failed (N8, ruling 7).
+   * While a tool call is in flight the child is legitimately quiet — a build can take minutes — so the deadline is
+   * paused until every open call has finished (LN-11); it is re-armed by `#onToolFinished` when the last one returns.
+   */
+  #armIdle(): void {
+    this.#clearIdle();
+    if (this.#openTools > 0) return;
+    const ms = this.#deps.idleMs ?? IDLE_MS;
+    this.#idle = this.#deps.clock.setTimer(ms, () => {
+      this.#idle = null;
+      if (!this.#alive && this.#session === null) return;
+      this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
+      void this.#session?.interrupt().catch(() => undefined);
+      this.#queue.push({
+        type: 'done',
+        reason: 'error',
+        error: bodyOf('provider_error', 'the runtime went idle', { reason: 'idle' }),
+      });
+      this.#queue.finish();
+    });
+  }
+
+  #clearIdle(): void {
+    this.#idle?.cancel();
+    this.#idle = null;
+  }
+
+  /** Abort the turn in flight: mark it cancelled, interrupt the child (force-closing it if it lingers), wake the drain. */
+  #abortTurn(): void {
+    this.#cancelled = true;
+    void this.#session?.interrupt().catch(() => undefined);
+    // The child is asked to stop; if it has not closed within the grace window, close it from here (N8, ruling 7).
+    this.#armGrace();
+    this.#queue.finish();
   }
 
   /** Pictures take a while to read, in which the owner may have said stop or changed what this provider may get. */
@@ -341,19 +512,50 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #resetTurn(): void {
     this.#queue = new EventQueue();
     this.#textIndex = 0;
+    this.#toolParts = [];
     this.#pendingWait = null;
     this.#privateWithheld = false;
     this.#bypass = null;
     this.#toollistBroken = false;
     this.#cancelled = false;
     this.#limit = null;
+    this.#rateLimited = false;
+    this.#clearRejected();
     this.#turnTotalCostUsd = null;
+    this.#openTools = 0;
+    this.#signInError = null;
+    this.#creditsRequired = false;
+    this.#withheld = null;
+  }
+
+  /** After a "rejected" limit frame, wait briefly for the result frame; if it never comes, end the turn as a limit so
+   * the next model answers promptly rather than after the long idle deadline (LN-33). */
+  #armRejected(): void {
+    this.#clearRejected();
+    const queue = this.#queue;
+    this.#rejectedTimer = this.#deps.clock.setTimer(REJECTED_WAIT_MS, () => {
+      this.#rejectedTimer = null;
+      if (this.#queue !== queue) return; // a new turn has started; this timer is stale
+      queue.push(this.#terminal(null));
+      queue.finish();
+    });
+  }
+
+  #clearRejected(): void {
+    this.#rejectedTimer?.cancel();
+    this.#rejectedTimer = null;
   }
 
   // -- The session (ruling 1)
 
-  /** Reuse the live session when its identity still matches; otherwise open a fresh one and return the handover text. */
-  async #ensureSession(ctx: RunContext): Promise<string | null> {
+  /**
+   * Reuse the live session when its identity still matches; otherwise open a fresh one (not yet verified) and return the
+   * handover text. `fresh` says a new session was opened, so the turn must push the message and then become ready (LN-2).
+   */
+  async #ensureSession(
+    ctx: RunContext,
+    signal: AbortSignal,
+  ): Promise<{ handover: string | null; fresh: boolean }> {
     const { spec, plan } = this.#here();
     const want: SessionState = {
       threadId: spec.threadId,
@@ -366,47 +568,97 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (
       this.#session !== null &&
       this.#alive &&
+      this.#verified &&
       this.#identity !== null &&
       sameSession(this.#identity, want)
     ) {
-      return null; // the live session already holds this history; send only the new input
+      return { handover: null, fresh: false }; // the live session already holds this history; send only the new input
     }
     await this.#closeSession();
-    await this.#open(ctx);
+    await this.#openSession(ctx, signal);
     this.#identity = want;
-    this.#deps.onSession?.(want);
-    return buildHandover(this.#noted(spec.history), {
-      now: this.#deps.clock.now(),
-      maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
-    });
+    return {
+      handover: buildHandover(spec.history, {
+        now: this.#deps.clock.now(),
+        maxChars: this.#deps.handoverMaxChars ?? HANDOVER_MAX_CHARS,
+        noteOf: this.#noteOf,
+      }),
+      fresh: true,
+    };
   }
 
   async #closeSession(): Promise<void> {
+    this.#grace?.cancel();
+    this.#grace = null;
     const session = this.#session;
     this.#session = null;
+    this.#iterator = null;
     this.#alive = false;
+    this.#verified = false;
     if (session !== null) {
       await session.close().catch(() => undefined);
       await this.#reader?.catch(() => undefined);
     }
     this.#reader = null;
+    // Remove the child's working folder so no conversation scratch is left on disk outside a purge (LN-10, LN-16). The
+    // login folder is kept — it holds the sign-in. Best-effort: a failure to remove must not break the close.
+    if (this.#plan !== null)
+      await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
-  async #open(ctx: RunContext): Promise<void> {
+  /** The full check the init frame is held to (LN-12): the tool list, the model and the pinned program version. */
+  #initExpectation(): InitExpectation {
+    const { plan } = this.#here();
+    return {
+      expected: this.#expected,
+      model: plan.model,
+      ...(this.#deps.programVersion === undefined ? {} : { programVersion: this.#deps.programVersion }),
+    };
+  }
+
+  /**
+   * Opens the child session and does the early part of the readiness check (`initializationResult`: the account), but
+   * does NOT read the `init` frame — the real program emits it only after the first message, so `#becomeReady` reads it
+   * once the turn has pushed (LN-2). On a login that will not even initialise, this throws before any prompt leaves.
+   */
+  async #openSession(ctx: RunContext, signal: AbortSignal): Promise<void> {
     const { spec, plan } = this.#here();
+    // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
+    // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
+    const check = this.#deps.checkInstalled;
+    if (check !== undefined) {
+      const ready = await check();
+      if (!ready.ready) throw new XinuError('unsupported', ready.reason);
+    }
+    // Make both folders with mode 0700 before opening: the child's cwd must exist or the process will not start, and
+    // the login folder holds the sign-in. The work folder is removed again on close (LN-3, LN-10, LN-16).
+    await mkdir(plan.loginDir, { recursive: true, mode: 0o700 });
+    await mkdir(plan.workDir, { recursive: true, mode: 0o700 });
     const host = {
       run: () => ctx,
       executor: spec.tools,
       redactor: this.#deps.redactor,
       mayTrain: this.#deps.trains(plan.profile) !== 'no',
-      nextCallId: () => `${ctx.run.id}:plan:${(this.#callNo += 1)}`,
+      // A result's own labels decide whether this provider may see it, under the same filter admission uses (N6).
+      maySee: (labels: Labels | undefined): boolean => {
+        if (labels === undefined) return true;
+        const policy = contextPolicy(labels, ctx.run.space);
+        return this.#deps.admit
+          .allowed(spec.chain, policy)
+          .some((r) => r.provider === this.#deps.admit.subscriptionProvider);
+      },
+      // The id is built from the STEP, not the run: one send is one step, so two sends in a run (e.g. before and after an
+      // approval, each a fresh runtime whose counter restarts at 1) get distinct ids and never two results of one id —
+      // which a vendor refuses, and which could cross a send's result with a look-up's (LN-29).
+      nextCallId: () => `${this.#current?.stepId ?? ctx.run.id}:plan:${(this.#callNo += 1)}`,
       onStarted: (callId: string, name: string, summary: string) =>
-        this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary }),
+        this.#onToolStarted(callId, name, summary),
       onFinished: (report: ToolReport) => this.#onToolFinished(report),
+      fatal: () => this.#abortTurn(),
     };
     const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);
-    const gate = toolGate({ expected: this.#expected, onBypass: (name) => (this.#bypass = name) });
+    const gate = toolGate({ expected: this.#expected, onBypass: (name) => this.#onBypass(name) });
     const options = lockdown(plan, {
       server,
       canUseTool: gate,
@@ -416,20 +668,148 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
     const session = this.#deps.transport.open(options);
     this.#session = session;
+    this.#iterator = session.messages()[Symbol.asyncIterator]();
+    this.#verified = false;
+    // The early check: confirm the child initialised, and note the account so a swap to another login lapses billing
+    // (LN-4). The authoritative apiKeySource/tools/model are checked on the init frame, after the first message.
+    // `initializationResult()` can hang on a login that neither answers nor errors, so it is raced against the start-up
+    // deadline and an owner stop: a hang ends the turn `unsupported`, a stop ends it at once (LN-24).
+    const { promise: deadline, cancel: cancelDeadline } = startupDeadline(
+      this.#deps.clock,
+      this.#deps.startupMs,
+    );
+    let onAbort: (() => void) | null = null;
+    const onStop = new Promise<never>((_, reject) => {
+      onAbort = (): void => reject(new LeaseLost());
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    });
+    let result;
     try {
-      const iterator = session.messages()[Symbol.asyncIterator]();
-      const init = await this.#readInit(iterator);
-      this.#verifyInit(init, plan.model);
-      this.#alive = true;
-      this.#reader = this.#readLoop(iterator);
+      result = await Promise.race([session.initializationResult(), deadline, onStop]);
     } catch (e) {
-      this.#session = null;
-      await session.close().catch(() => undefined);
-      throw e;
+      await this.#closeSession();
+      if (e instanceof LeaseLost || signal.aborted) throw e;
+      // A hung start holds the sign-in briefly and hands on to the next model, rather than retrying the same silent
+      // child every start (LN-33); other `unsupported` reasons (wrong model, tool list) are kept.
+      const limit = this.#startLimitBody(e);
+      if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
+      if (e instanceof XinuError) throw e;
+      throw new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`);
+    } finally {
+      cancelDeadline();
+      if (onAbort !== null) signal.removeEventListener('abort', onAbort);
+    }
+    // A swap to another login lapses the signed billing, so the next turn re-checks it (LN-4). The published account
+    // block carries no stable id, so identity is the owner's email and organization together; a change in either, once
+    // both sessions reported them, is a different login. A blank field on one side is not read as a change. The identity
+    // to compare against is the one this runtime already saw, or — on a run's first open, when a fresh runtime has none
+    // yet — the one a previous run persisted, so a swap between runs lapses too, not only one within a single run.
+    const account = result.account;
+    const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
+    const swapped = account !== null && prior !== null && accountDiffers(prior, account);
+    // Remember the new identity even on a swap, so a later swap back is seen as a change too.
+    if (account !== null) {
+      this.#account = account;
+      this.#deps.rememberAccount?.(plan.profile, account);
+    }
+    if (swapped) {
+      // A different login answered than the one the owner signed as plan-only. Lapse the billing, close the child
+      // (nothing is pushed to the unexpected login), and END this turn as a held plan so the worker hands it to the
+      // owner's next model — rather than failing the turn, which left the owner's message answered by nobody until the
+      // message after it (LN-4). The owner message is not consumed, so the next model picks it up here.
+      this.#lapseBilling(plan.profile, 'the signed-in account changed');
+      await this.#closeSession();
+      throw new XinuError(
+        'provider_quota',
+        'the signed-in account changed, so the plan is held; your next model will answer',
+        { ownText: true },
+      );
     }
   }
 
+  /**
+   * Read and check the first `init` frame, which the real program emits only after the first message. Returns a terminal
+   * to end the turn on failure (the child is closed and nothing is shown), or null once the session is verified and the
+   * read loop has taken over. A stop during the wait ends it at once rather than after the start-up deadline (LN-18).
+   */
+  async #becomeReady(signal: AbortSignal): Promise<Terminal | null> {
+    const iterator = this.#iterator;
+    const session = this.#session;
+    if (iterator === null || session === null)
+      return { type: 'done', reason: 'error', error: bodyOf('provider_error', 'claude-plan has no session') };
+    let aborted: (() => void) | null = null;
+    const onStop = new Promise<never>((_, reject) => {
+      aborted = (): void => reject(new LeaseLost());
+      if (signal.aborted) aborted();
+      else signal.addEventListener('abort', aborted, { once: true });
+    });
+    try {
+      const init = await Promise.race([readInit(iterator, this.#deps.clock, this.#deps.startupMs), onStop]);
+      verifyInit(init, this.#initExpectation(), this.#deps.log);
+      this.#alive = true;
+      this.#verified = true;
+      this.#reader = this.#readLoop(iterator);
+      return null;
+    } catch (e) {
+      await this.#closeSession();
+      if (e instanceof LeaseLost || signal.aborted) return { type: 'done', reason: 'interrupted' };
+      // A hung start, or a reached-limit frame before `init`, ends as a held limit and hands on to the next model (LN-33).
+      const limit = this.#startLimitBody(e);
+      if (limit !== null) return { type: 'done', reason: 'error', error: limit };
+      const body =
+        e instanceof XinuError
+          ? bodyOf(e.code, e.message, e.details)
+          : bodyOf('provider_error', errorFields(e).error);
+      return { type: 'done', reason: 'error', error: body };
+    } finally {
+      if (aborted !== null) signal.removeEventListener('abort', aborted);
+    }
+  }
+
+  /**
+   * A start that hung (no `init` within the deadline, `startTimeout`) or a reached-limit frame before `init`
+   * (`planLimitFrame`): both end the turn as a held plan limit, not a bare `unsupported`, so the sign-in is held briefly
+   * (or until the frame's reset) and the owner's next model answers (LN-33). Returns the owner-facing limit body and
+   * reports the hold, or null when `e` is neither.
+   */
+  #startLimitBody(e: unknown): ErrorBody | null {
+    const details =
+      e instanceof XinuError
+        ? (e.details as { startTimeout?: boolean; planLimitFrame?: boolean; resetsAt?: number } | undefined)
+        : undefined;
+    if (details?.startTimeout !== true && details?.planLimitFrame !== true) return null;
+    const { plan } = this.#here();
+    const resets = normalizeReset(details.resetsAt) ?? this.#deps.clock.now() + START_HANG_HOLD_MS;
+    this.#deps.reportLimit(
+      { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+      resets,
+    );
+    const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const what =
+      details.planLimitFrame === true
+        ? `the plan limit is reached; resets ${localWhen(resets, zone)}`
+        : `the plan did not start in time; it is held briefly, resets ${localWhen(resets, zone)}`;
+    return bodyOf('provider_quota', what, { ownText: true, resetsAt: resets });
+  }
+
+  /** A tool call has started: pause the idle deadline (the child is legitimately quiet while it runs, LN-11). */
+  #onToolStarted(callId: string, name: string, summary: string): void {
+    this.#openTools += 1;
+    this.#clearIdle();
+    this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary });
+  }
+
+  /** Lapse the signed plan-only billing for this sign-in, so the next turn uses the owner's next model (LN-4). */
+  #lapseBilling(profile: string, why: string): void {
+    const lapse = this.#deps.reportBillingLapsed;
+    if (lapse !== undefined) lapse({ provider: this.#deps.admit.subscriptionProvider, profile }, why);
+  }
+
   #onToolFinished(report: ToolReport): void {
+    this.#openTools = Math.max(0, this.#openTools - 1);
+    // The last open call returned: let the idle deadline run again while the model thinks (LN-11).
+    if (this.#openTools === 0 && this.#alive) this.#armIdle();
     this.#queue.push({
       type: 'tool',
       callId: report.callId,
@@ -437,59 +817,71 @@ export class ClaudePlanRuntime implements AgentRuntime {
       phase: 'finished',
       summary: report.summary,
     });
-    if (report.privateWithheld === true) this.#privateWithheld = true;
+    // Record the call, and its result when there is one, in this turn's history so a later session's handover is told
+    // the tool ran (N3). A call that only waits for the owner carries no result yet; its record is the call alone.
+    const labels = report.result?.labels ?? NONE;
+    this.#toolParts.push(
+      part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels),
+    );
+    if (report.result !== null) this.#toolParts.push(resultPart(report.callId, report.result));
+    // Write the call (and its result) into the open step now, not only when the whole turn closes (LN-8): if the daemon
+    // dies between a tool's send and the turn's end, the step already records it, so a resumed turn hands the next child
+    // the finished call rather than issuing it a second time (N3). Best-effort — a lost lease ends the turn anyway.
+    if (this.#current !== null) this.#persistProgress(this.#current);
+    if (report.privateWithheld === true) {
+      this.#privateWithheld = true;
+      if (report.withheld !== undefined) this.#withheld = report.withheld;
+    }
     if (report.wait !== undefined) {
       this.#pendingWait = report.wait;
-      // The run waits for the owner; end the child's turn now rather than let it answer past the wait (rule 9).
+      // The run waits for the owner; end the child's turn now rather than let it answer past the wait (rule 9). As with
+      // an owner stop, a child that does not stop on its own within the grace window is force-closed, so a lingering
+      // child cannot keep working while its approval card stands open (LN-18, ruling 7).
       void this.#session?.interrupt().catch(() => undefined);
+      this.#armGrace();
     }
   }
 
-  async #readInit(iterator: AsyncIterator<SdkMessage>): Promise<SdkInitMessage> {
-    const ms = this.#deps.startupMs ?? 10_000;
-    let cancelTimer: () => void = () => undefined;
-    const deadline = new Promise<never>((_, reject) => {
-      const timer = this.#deps.clock.setTimer(ms, () =>
-        reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
-      );
-      cancelTimer = (): void => timer.cancel();
+  /**
+   * Show or clear the owner's sign-in card for this sign-in (LN-7). On a lost sign-in a single `sign_in` card goes up
+   * for the account — the same error on every message does not pile up a second, and a second talk on the same sign-in
+   * does not either, since a sign-in is lost for the account, not for one thread: the dedup is by the account's open
+   * card across every thread. On the next good answer every open card for the account is superseded, wherever it sits,
+   * and the breaker mark cleared, so no talk is left with a dead card once the login works again. Nothing in the daemon
+   * made this card for a model before (audit N17, "on any lane"); the card is created in the thread that first met the
+   * lost sign-in.
+   */
+  #settleSignIn(turn: Turn, lost: boolean): void {
+    const { spec, plan } = this.#here();
+    const accountId = plan.profile;
+    turn.ctx.commit((t) => {
+      const open = t
+        .prepare("SELECT id, body FROM cards WHERE kind = 'sign_in' AND state = 'open'")
+        .all([])
+        .filter((r) => (JSON.parse(String(r['body'])) as { accountId?: string }).accountId === accountId);
+      if (lost) {
+        if (open.length === 0)
+          t.putCard({
+            ...{ kind: 'sign_in', threadId: spec.threadId, runId: turn.ctx.run.id, createdBy: 'engine' },
+            ...{
+              labels: NONE,
+              body: { accountId, reason: this.#signInError ?? 'the sign-in is no longer good' },
+            },
+          });
+      } else for (const r of open) t.updateCard(String(r['id']), { state: 'superseded' });
     });
-    try {
-      for (;;) {
-        const step = await Promise.race([iterator.next(), deadline]);
-        if (step.done === true)
-          throw new XinuError('provider_error', 'the runtime ended before it was ready');
-        const msg = step.value;
-        if (msg.type === 'result')
-          throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
-        if (msg.type === 'system' && msg.subtype === 'init') return msg;
-      }
-    } finally {
-      cancelTimer();
-    }
+    if (!lost)
+      this.#deps.reportSignInOk?.({ provider: this.#deps.admit.subscriptionProvider, profile: accountId });
   }
 
-  #verifyInit(init: SdkInitMessage, requestedModel: string): void {
-    if (init.apiKeySource !== 'none')
-      throw new XinuError('unsupported', 'claude-plan requires a subscription login, not an API key');
-    const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
-    if (xinu?.status !== 'connected')
-      throw new XinuError('unsupported', 'the Xinu tool server did not connect');
-    if (init.model !== requestedModel)
-      throw new XinuError(
-        'unsupported',
-        `the runtime chose ${init.model}, not the requested ${requestedModel}`,
-      );
-    const got = new Set(init.tools);
-    const extra = init.tools.filter((t) => !this.#expected.has(t));
-    const missing = [...this.#expected].filter((t) => !got.has(t));
-    if (extra.length > 0 || missing.length > 0) {
-      this.#deps.log.error('claude_plan.toollist', new XinuError('tool_failed', 'tool list mismatch'), {
-        extra: extra.join(','),
-        missing: missing.join(','),
-      });
-      throw new XinuError('tool_failed', 'the runtime exposed a tool list other than Xinu’s');
-    }
+  /** Force-close the child if it has not stopped on its own within the grace window (after a stop or a wait, LN-18). */
+  #armGrace(): void {
+    const grace = this.#deps.interruptGraceMs ?? INTERRUPT_GRACE_MS;
+    this.#grace?.cancel();
+    this.#grace = this.#deps.clock.setTimer(grace, () => {
+      this.#grace = null;
+      if (this.#session !== null) void this.#closeSession();
+    });
   }
 
   async #readLoop(iterator: AsyncIterator<SdkMessage>): Promise<void> {
@@ -524,18 +916,54 @@ export class ClaudePlanRuntime implements AgentRuntime {
   }
 
   #onMessage(msg: SdkMessage): void {
+    // Any frame proves the child is still working, so the idle deadline starts over — unless a tool is in flight, when
+    // `#armIdle` keeps it paused (N8, LN-11).
+    if (this.#idle !== null) this.#armIdle();
     switch (msg.type) {
       case 'system':
-        if (msg.subtype !== 'init') return; // a status/compaction frame is not an authoritative tool list (A6)
-        if (!this.#toollistMatches(msg.tools)) {
-          this.#toollistBroken = true;
-          this.#broken = true;
-          this.#queue.push(this.#terminal(null));
+        // A non-init system frame (compaction boundary, status, mcp update) is not an authoritative tool list (A6).
+        if (msg.subtype !== 'init') return;
+        // A later `init` frame is re-checked in full — login, Xinu server, model, pinned version and tool list — so a
+        // mid-session change of any of them breaks the session, not only a changed tool list (LN-12).
+        {
+          const reason = checkInit(msg, this.#initExpectation());
+          if (reason !== null) {
+            this.#toollistBroken = true;
+            this.#breakNow(bodyOf('provider_error', 'the runtime broke its lockdown', { reason }));
+          }
         }
         return;
-      case 'rate_limit_event':
-        if (msg.rate_limit_info.status === 'rejected') this.#limit = msg.rate_limit_info;
+      case 'rate_limit_event': {
+        const info = msg.rate_limit_info;
+        const { plan } = this.#here();
+        // Paid overage is already being spent — at any status, under either published name (LN-23). The plan could
+        // now spend real dollars, so end the turn and lapse the signed plan-only billing (next turn falls to L40).
+        if (info.isUsingOverage === true || info.overageInUse === true) {
+          this.#lapseBilling(plan.profile, 'paid overage is already in use');
+          this.#breakNow(
+            bodyOf('provider_not_allowed', 'paid overage is in use, so the plan could spend real dollars'),
+          );
+          return;
+        }
+        if (info.errorCode === 'credits_required') {
+          this.#creditsRequired = true;
+          this.#limit = info;
+          this.#lapseBilling(plan.profile, 'the plan needs bought credits to continue');
+        } else if (info.status === 'rejected') {
+          this.#limit = info;
+          // The result frame usually follows at once; if it does not, end the turn as a limit after a short wait rather
+          // than hang until the idle deadline (LN-33). The timer is cleared the moment a result arrives.
+          this.#armRejected();
+        } else if (info.status === 'allowed_warning' && info.overageEnabled === true) {
+          // Paid overage was turned on mid-turn: the plan could now spend real dollars. End the turn and lapse the
+          // signed plan-only billing so the next turn uses the owner's next model (LN-4, LN-12).
+          this.#lapseBilling(plan.profile, 'paid overage was turned on');
+          this.#breakNow(
+            bodyOf('provider_not_allowed', 'paid overage is on, so the plan could spend real dollars'),
+          );
+        }
         return;
+      }
       case 'stream_event': {
         const delta = msg.event.delta;
         if (
@@ -547,25 +975,59 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       }
       case 'assistant':
-        return; // text arrives via stream_event; tool_use is handled by the gate/handler
+        this.#onAssistant(msg);
+        return;
       case 'result':
+        this.#clearRejected(); // the result arrived, so the "rejected" wait is moot (LN-33)
         this.#turnTotalCostUsd = msg.total_cost_usd ?? null;
         this.#queue.push({ type: 'usage', ref: this.#here2ref(), usage: mapUsage(msg), costMicro: 0 });
         this.#queue.push(this.#terminal(msg));
         return;
+      default:
+        // An unknown frame type (the SDK adds new ones often) is logged and ignored, never treated as a breach (LN-12).
+        this.#deps.log.info('claude_plan.frame', { type: (msg as { type?: string }).type ?? 'unknown' });
+        return;
     }
+  }
+
+  /** Read an assistant frame: a sign-in/billing error on it (LN-7, LN-4), and a tool_use for a name we did not offer (LN-12). */
+  #onAssistant(msg: SdkAssistantMessage): void {
+    const { plan } = this.#here();
+    const err = msg.error;
+    if (err !== undefined && SIGN_IN_ERRORS.has(err)) {
+      this.#signInError ??= err;
+      this.#deps.reportSignInLost(
+        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+        `the model reported ${err}`,
+      );
+    } else if (err === 'billing_error') {
+      this.#lapseBilling(plan.profile, 'the model reported a billing error');
+    } else if (err === 'rate_limit') {
+      // A rate-limit error carried on the frame is a reached limit, like a 429 or a "rejected" frame: the turn ends as a
+      // limit, the sign-in is held and the next model answers (LN-33).
+      this.#rateLimited = true;
+    }
+    // A tool_use block for a name outside Xinu's set is a bypass attempt even though the gate denies it; close now
+    // rather than let the session keep working and a later send go through (LN-12).
+    for (const block of msg.message.content)
+      if (block.type === 'tool_use' && !this.#expected.has(block.name)) this.#onBypass(block.name);
+  }
+
+  /** A tool outside Xinu's set was requested (by the gate or seen on a frame): break the lockdown and close at once. */
+  #onBypass(name: string): void {
+    this.#bypass ??= name;
+    this.#breakNow(bodyOf('provider_error', 'the runtime broke its lockdown'));
+  }
+
+  /** End the turn with this error and mark the session broken, so the read loop closes the child at once. */
+  #breakNow(error: ErrorBody): void {
+    this.#broken = true;
+    this.#queue.push({ type: 'done', reason: 'error', error });
   }
 
   #here2ref(): ModelRef {
     const { plan } = this.#here();
     return { provider: this.#deps.admit.subscriptionProvider, model: plan.model, profile: plan.profile };
-  }
-
-  #toollistMatches(tools: string[]): boolean {
-    const got = new Set(tools);
-    if (got.size !== this.#expected.size) return false;
-    for (const t of this.#expected) if (!got.has(t)) return false;
-    return true;
   }
 
   /** The turn's terminal event. `null` result: a mid-session failure (tool-list change) with no result frame. */
@@ -585,28 +1047,60 @@ export class ClaudePlanRuntime implements AgentRuntime {
         reason: 'error',
         error: bodyOf('provider_error', 'the runtime broke its lockdown'),
       };
-    if (this.#privateWithheld)
-      return {
-        type: 'done',
-        reason: 'error',
-        error: bodyOf('provider_not_allowed', 'a private result may not go to a provider that may train'),
-      };
+    if (this.#privateWithheld) {
+      // Name the real reason (LN-20): a private result held from a training provider, or a result a contributing
+      // space does not allow this provider to see at all.
+      const why =
+        this.#withheld === 'space'
+          ? 'a result was withheld because a contributing space does not allow this provider to see it'
+          : 'a private result may not go to a provider that may train';
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', why) };
+    }
     if (this.#cancelled) return { type: 'done', reason: 'interrupted' };
-    if (this.#limit?.status === 'rejected') {
-      const resets = this.#limit.resetsAt;
-      const when = resets === undefined ? '' : `; resets ${new Date(resets).toISOString()}`;
+    // Every shape of a reached limit ends the same way (LN-33): a "rejected" frame, a bought-credits requirement, a
+    // `rate_limit` error on an assistant frame, or an HTTP 429 on the result. All hold the sign-in and hand on to the
+    // next model; only a bought-credits requirement is worded as such, the rest as a reached plan limit.
+    const limited429 = r?.is_error === true && r.api_error_status === 429;
+    if (this.#creditsRequired || this.#limit?.status === 'rejected' || this.#rateLimited || limited429) {
+      const resets = normalizeReset(this.#limit?.resetsAt);
+      // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
+      // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
+      const { plan } = this.#here();
+      this.#deps.reportLimit(
+        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+        resets,
+      );
+      // The reset time is shown to the owner, so it reads as a clock in their zone, not a UTC ISO stamp (LN-6).
+      const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const when = resets === undefined ? '' : `; resets ${localWhen(resets, zone)}`;
+      // Name it honestly: an included-plan limit is reached, or the plan now needs bought credits to go on (LN-20).
+      const what = this.#creditsRequired
+        ? `the plan needs bought credits to continue${when}`
+        : `the plan limit is reached${when}`;
       return {
         type: 'done',
         reason: 'error',
-        error: bodyOf(
-          'provider_quota',
-          `the plan limit is reached${when}`,
-          resets === undefined ? undefined : { resetsAt: resets },
-        ),
+        // `ownText` so the worker shows this plan-specific sentence, not the native "credit used up" (LN-20).
+        error: bodyOf('provider_quota', what, {
+          ownText: true,
+          ...(resets === undefined ? {} : { resetsAt: resets }),
+        }),
       };
     }
-    if (r?.is_error === true) {
-      const code = errorCode(r.api_error_status ?? null);
+    // A sign-in error carried on an assistant frame ends the turn as a lost sign-in even when the result has no HTTP
+    // status (LN-7); otherwise the HTTP status of the failed request decides the code.
+    if (r?.is_error === true || this.#signInError !== null) {
+      const code = this.#signInError !== null ? 'provider_auth' : errorCode(r?.api_error_status ?? null);
+      // 401/403, or an authentication_failed frame, means the plan sign-in is bad or gone: tell the L04 breaker so the
+      // owner gets a sign-in card, rather than a bare error with no way forward (N17, LN-7). `#onAssistant` already
+      // reported a frame-borne sign-in error, so only report here for the HTTP-status path, to report exactly once.
+      if (code === 'provider_auth' && this.#signInError === null) {
+        const { plan } = this.#here();
+        this.#deps.reportSignInLost(
+          { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+          `the request failed with HTTP ${r?.api_error_status ?? '401/403'}`,
+        );
+      }
       return { type: 'done', reason: 'error', error: bodyOf(code, `the request failed (${code})`) };
     }
     if (r?.subtype === 'success') return { type: 'done', reason: 'end' };
@@ -619,13 +1113,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   // -- The model step (ruling 2)
 
-  #begin(input: TurnInput, ctx: RunContext): Turn {
+  #begin(input: TurnInput, ctx: RunContext, resumed: readonly Resumed[]): Turn {
     const { spec } = this.#here();
     const { id: stepId } = ctx.beginStep({ kind: 'model' });
     const ref = this.#here2ref();
+    // A call the owner has approved has now run; record its result in this turn's history, beside the call the earlier
+    // turn already recorded (N3), so a later session's handover is told what became of it.
+    for (const r of resumed)
+      if (r.result.wait === undefined) this.#toolParts.push(resultPart(r.callId, r.result));
     let kept: { step: StoredStep; blob: string; labels: Labels } | null = null;
     ctx.commit((t) => {
       input.take(t);
+      for (const r of resumed) r.told(t);
       input.look();
       const now = { at: this.#deps.clock.now(), run: ctx.run.id };
       const news = joined(input.input, this.#steered.splice(0));
@@ -692,19 +1191,46 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   async *#drain(turn: Turn): AsyncGenerator<RuntimeEvent> {
     const queue = this.#queue;
+    let toolRan = false;
     for await (const e of queue.drain()) {
       if (e.type === 'text' && !e.done) turn.said += e.text;
+      if (e.type === 'tool') toolRan = true;
       if (e.type === 'usage') {
         turn.usage = e.usage;
         turn.cost = e.costMicro;
       }
       if (e.type === 'done' || e.type === 'waiting') {
+        // Before a clean finish, ask the executor whether a call still waits for the owner, as the native lane does at
+        // the end of a turn (LN-13): if the owner wrote while a yes was still awaited, the action stays open and the
+        // run waits for the yes again rather than ending and withdrawing it.
+        if (e.type === 'done' && e.reason === 'end') {
+          const waiting = await this.#endingWaits(turn);
+          if (waiting !== null) {
+            this.#close(turn, 'done', 'tool_calls');
+            // The model answered, so any lost-sign-in card is cleared even though the turn now waits for the owner.
+            this.#settleSignIn(turn, false);
+            if (turn.said.trim() !== '') yield { type: 'answer' };
+            yield waiting;
+            return;
+          }
+        }
+        // A clean finish with neither words nor a tool call is an empty answer, not a success: fail it as native
+        // does (N7). A turn that used a tool did work, so it is not empty even when it added no closing words.
+        if (e.type === 'done' && e.reason === 'end' && turn.said.trim() === '' && !toolRan) {
+          this.#close(turn, 'failed', null);
+          yield this.#emptyAnswer();
+          return;
+        }
         const errored = e.type === 'done' && e.reason === 'error';
         const status: 'done' | 'failed' = errored ? 'failed' : 'done';
         // The reason follows the native lane: end on a clean finish, tool_calls when the owner is awaited, none on a stop.
         const reason: EndReason | null =
           e.type === 'waiting' ? 'tool_calls' : e.type === 'done' && e.reason === 'end' ? 'end' : null;
         this.#close(turn, status, reason);
+        // Put up or clear the owner's sign-in card (LN-7): a lost sign-in raises one, any other good answer clears it.
+        if (e.type === 'done' && e.reason === 'error' && e.error?.code === 'provider_auth')
+          this.#settleSignIn(turn, true);
+        else if (!errored) this.#settleSignIn(turn, false);
         // The present answer is complete and kept (rule from native #answered): announce it when it held text.
         if (!errored && turn.said.trim() !== '') yield { type: 'answer' };
         yield e;
@@ -712,14 +1238,94 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       yield e;
     }
-    // The stream ended with no terminal frame (EOF or stop): keep what was said, then end the turn.
-    this.#close(turn, 'done', null);
-    if (turn.said.trim() !== '') yield { type: 'answer' };
-    yield { type: 'done', reason: this.#cancelled ? 'interrupted' : 'end' };
+    // The stream ended with no terminal frame while a tool waited for the owner: the child was force-closed after the
+    // grace window (LN-18, ruling 7). End as waiting, not failed, so the approval card stands and the run waits for the
+    // owner — rather than failing the turn and withdrawing the card.
+    if (this.#pendingWait !== null) {
+      this.#close(turn, 'done', 'tool_calls');
+      this.#settleSignIn(turn, false);
+      if (turn.said.trim() !== '') yield { type: 'answer' };
+      yield this.#terminal(null);
+      return;
+    }
+    // A stop is an interruption; anything else is a broken turn, never a success — no result frame means the answer
+    // did not complete (N7).
+    if (this.#cancelled) {
+      this.#close(turn, 'done', null);
+      if (turn.said.trim() !== '') yield { type: 'answer' };
+      yield { type: 'done', reason: 'interrupted' };
+      return;
+    }
+    this.#close(turn, 'failed', null);
+    yield {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_error', 'the answer did not complete', { reason: 'no_result' }),
+    };
+  }
+
+  /**
+   * At the end of a turn, ask the executor for calls that still wait for the owner (`resume({ ending: true })`, as
+   * `native.ts` does), record what became of resolved ones, and return a waiting terminal when one still waits — so an
+   * approval the model left open is not withdrawn by the turn ending (LN-13). Null when nothing still waits.
+   */
+  async #endingWaits(turn: Turn): Promise<Terminal | null> {
+    const { spec } = this.#here();
+    const resumed = await spec.tools.resume(turn.ctx, { ending: true });
+    if (resumed.length === 0) return null;
+    turn.ctx.commit((t) => {
+      for (const r of resumed) r.told(t);
+    });
+    for (const r of resumed)
+      if (r.result.wait === undefined) this.#toolParts.push(resultPart(r.callId, r.result));
+    const still = resumed.map((r) => r.result).find((r) => r.wait !== undefined);
+    if (still?.wait === undefined) return null;
+    return {
+      type: 'waiting',
+      needs: still.wait.needs,
+      stepId: still.stepId,
+      ref: refOf(still.stepId, still.wait),
+      expiresAt: still.wait.expiresAt,
+    };
+  }
+
+  /** The terminal for a turn that ended cleanly but said nothing (parity with native's empty-answer failure). */
+  #emptyAnswer(): Terminal {
+    return {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_error', 'the answer was empty', { reason: 'empty_answer' }),
+    };
   }
 
   /** Settle the budget and store the step's answer, so a crash changes nothing of what follows from it. */
+  /**
+   * Rewrite the open step's output to the tool calls recorded so far (LN-8), so a crash mid-turn leaves them on disk.
+   * No words and no `ref` yet: the turn has not answered. Best-effort; a lost lease is swallowed, as the turn then ends.
+   */
+  #persistProgress(turn: Turn): void {
+    if (this.#toolParts.length === 0) return;
+    const labels = this.#deps.labels.read(turn.ctx.run.threadId).labels;
+    const output: Entry = {
+      role: 'assistant',
+      parts: this.#toolParts,
+      at: this.#deps.clock.now(),
+      run: turn.ctx.run.id,
+    };
+    const next: StoredStep = { ...turn.step, input: turn.step.input.map(bare), output };
+    const blob = this.#deps.contexts.blob(next, labels);
+    const before = turn.blob;
+    try {
+      turn.ctx.commit((t) => this.#deps.contexts.swap(t, turn.stepId, before, blob));
+    } catch (e) {
+      if (!(e instanceof LeaseLost)) throw e;
+      return;
+    }
+    turn.blob = blob.sha256;
+  }
+
   #close(turn: Turn, status: 'done' | 'failed', reason: EndReason | null): void {
+    this.#current = null;
     const { ctx, stepId } = turn;
     if (turn.ticket !== null) {
       const usage: NewUsage | null =
@@ -742,15 +1348,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
     // Read labels afresh: a tool step inside this turn may have widened them (parity with answer.ts close).
     const labels = this.#deps.labels.read(ctx.run.threadId).labels;
+    // The turn's record is its tool calls and results (N3) followed by the assistant's words. A failed turn keeps its
+    // tool parts too: a tool that already ran this turn (an approved send before a limit) is finished work, and the
+    // next model must read it as done, not run it again (LN-29). Only the assistant's words are dropped on failure,
+    // since there was no answer. A turn that only waited keeps its calls, so a later session is told the tool ran.
+    const toolParts = this.#toolParts;
+    const words = status === 'done' && turn.said.trim() !== '' ? [textPart('bot', turn.said, labels)] : [];
+    const parts = [...toolParts, ...words];
     const output: Entry | null =
-      status === 'done' && turn.said.trim() !== ''
-        ? {
-            role: 'assistant',
-            parts: [textPart('bot', turn.said, labels)],
-            at: this.#deps.clock.now(),
-            run: ctx.run.id,
-          }
-        : null;
+      parts.length > 0 ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id } : null;
     // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
     const answered = status === 'done' && reason !== null;
     const next: StoredStep = {
@@ -776,10 +1382,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         this.#deps
           .pictures()
           ?.described(shown, placeOf(ctx), { state: 'shown', text: turn.said, by: turn.ref });
-    if (this.#identity !== null) {
-      this.#identity = { ...this.#identity, lastStepTold: stepId };
-      this.#deps.onSession?.(this.#identity);
-    }
+    if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
     this.#deps.log.info('claude_plan.answer', {
       run: ctx.run.id,
@@ -791,27 +1394,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
     });
   }
 
-  async #userMessage(handover: string | null, turn: Turn, signal: AbortSignal): Promise<SdkUserMessage> {
-    const content: SdkUserMessage['message']['content'] = [];
-    const redact = (s: string): string => this.#deps.redactor.redact(s, 'provider').text;
-    if (handover !== null) content.push({ type: 'text', text: redact(handover) });
-    const seen = await this.#picturesOf(turn, signal);
-    turn.shown = [...seen.keys()];
-    for (const e of this.#noted(turn.step.input, (blob) => seen.has(blob)))
-      for (const p of e.parts) {
-        const b = inWords(p);
-        const picture = b.type === 'image' ? seen.get(b.blob) : undefined;
-        if (b.type === 'text' && b.text.trim() !== '') content.push({ type: 'text', text: redact(b.text) });
-        else if (picture !== undefined)
-          content.push({
-            type: 'image',
-            source: { type: 'base64', media_type: picture.mediaType, data: picture.base64 },
-          });
-      }
-    if (content.length === 0) content.push({ type: 'text', text: '(no message)' });
-    return { type: 'user', message: { role: 'user', content } };
-  }
-
   /** What the owner attached may be nothing for this provider, which was admitted before it was known. */
   async #picturesOf(turn: Turn, signal: AbortSignal): Promise<Map<string, PlanPicture>> {
     const { log } = this.#deps;
@@ -820,13 +1402,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (pictures === null || !admit(this.#factsFor(ctx), this.#deps.admit).ok) return new Map();
     return picturesFor({ pictures, log }, picturesIn(turn.step.input), placeOf(ctx), signal);
   }
+
+  /** What is known of a picture in this conversation, which stands for it wherever it is not shown. */
+  readonly #noteOf = (blob: string): string | undefined => {
+    const { log, redactor, pictures } = this.#deps;
+    return noteReader({ log: () => log, redactor: () => redactor, pictures })(
+      blob,
+      this.#here().spec.threadId,
+    );
+  };
+
   /** Entries with the note of each picture that is not shown. */
-  #noted(entries: readonly Entry[], isShown: (blob: string) => boolean = () => false): Entry[] {
-    const { log, redactor } = this.#deps;
-    const pictures = this.#deps.pictures();
-    const noteOf = noteReader({ log: () => log, redactor: () => redactor, pictures: () => pictures });
-    const { threadId } = this.#here().spec;
-    return readAs(entries, isShown, pictures === null ? null : (blob) => noteOf(blob, threadId));
+  #noted(entries: readonly Entry[], isShown: (blob: string) => boolean): Entry[] {
+    return readAs(entries, isShown, this.#deps.pictures() === null ? null : this.#noteOf);
   }
 }
 const placeOf = ({ run }: RunContext): PicturePlace => ({

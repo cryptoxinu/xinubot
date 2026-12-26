@@ -299,7 +299,7 @@ test('doubts.rows: what goes on below a table counts with it, and an empty cell 
     ['b', null, 2],
     ['c', '980.50 EUR', 4],
     ['d', 'open', 8],
-    ['e', null, 16],
+    ['e', null, 64],
   ]);
   const paid = await answer(texts, { of: 'Qty', by: 'Paid' });
   assert.deepEqual([paid.rows.length, paid.exact], [4, true], paid.notes);

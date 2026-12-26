@@ -8,7 +8,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { Replayed } from '../ledger/port.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type Journal, RestoreFiles, isPast } from './journal.ts';
-import { type RestoreReport, reportOf } from './report.ts';
+import { type RestoreReport, noteReport, reportIn, reportOf } from './report.ts';
 import { heldSets } from './restored.ts';
 import { type RestoreService, RestoreTests } from './test.ts';
 import { commitRestore } from './transaction.ts';
@@ -19,7 +19,7 @@ export interface RestoreSteps {
   replayed(done: Replayed, purges: readonly { n: number; id: string }[]): Promise<void>;
   /** The ledger could not be gone through. */
   failed(e: unknown): void;
-  /** The backup, after a run that worked or failed: with one that worked the claim is written, and the restore ends. */
+  /** The backup, after a run that worked or failed: with one that worked the claim is written, and a restore ends. */
   ran(done: RunResult | null, why?: string): Promise<void>;
   /** A first set under the new epoch is still to be made. */
   owesSet(): boolean;
@@ -34,13 +34,26 @@ declare module '../host.ts' {
   }
 }
 
-/** Right after the store: the transaction of a restore comes before any other part reads a row (R-101, step 6). */
-export function restoreModule(o: { dir: DataDir }): DaemonModule {
+/**
+ * Right after the store: the transaction of a restore comes before any other part reads a row (R-101, step 6).
+ * `isCopy`: of a daemon that waits for the owner's word, which has no part that makes a backup (R-542).
+ */
+export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModule {
   const files = new RestoreFiles(o.dir.root);
   let host: Host;
   let said: Said;
   let follows = false;
   let last = 'none';
+
+  /**
+   * Until the owner has accepted it in Xinu Host, that Mac signs nothing. So when the file is gone or damaged, the
+   * database says the same.
+   */
+  const readReport = (): RestoreReport | null => files.report<RestoreReport>() ?? host.store.readTx(reportIn);
+  function writeReport(report: RestoreReport): void {
+    host.store.tx((t) => noteReport(t, report, host.clock.now()));
+    files.writeReport(report);
+  }
 
   const steps: RestoreSteps = {
     async replayed(done, purges) {
@@ -48,21 +61,26 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       if (journal === null || isPast(journal, 'replayed')) return;
       FAULT: await faultAt('before_restore_replayed');
       const found = files.found();
-      files.writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
+      writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
       FAULT: await faultAt('after_restore_replayed');
       files.moved('replayed');
+      endRollback();
     },
     failed(e) {
       if (files.journal() !== null) files.failed(e);
     },
     async ran(done, why) {
-      const j = files.journal();
-      const report = files.report<RestoreReport>();
-      if (j === null || report === null || !isPast(j, 'replayed')) return;
-      const checks = report.checks.filter((c) => c.name !== 'first_set');
-      const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
-      files.writeReport({ ...report, checks: [...checks, first] });
+      if (!steps.owesSet()) return;
+      const report = readReport();
+      // Without a report that can be read the restore ends all the same.
+      if (report !== null) {
+        const checks = report.checks.filter((c) => c.name !== 'first_set');
+        const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
+        writeReport({ ...report, checks: [...checks, first] });
+      }
       if (done === null) return;
+      if (files.owesSet()) files.oweSet(false);
+      if (files.journal() === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');
       FAULT: await faultAt('after_restore_claimed');
@@ -73,24 +91,39 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     },
     owesSet: () => {
       const j = files.journal();
-      return j !== null && isPast(j, 'replayed');
+      if (j !== null) return isPast(j, 'replayed');
+      if (files.owesSet()) return true;
+      // Xinu Host has dropped a damaged journal (rule 22). The report still says whether there was a first set.
+      const checks = readReport()?.checks;
+      return checks !== undefined && !checks.some((c) => c.name === 'first_set' && c.ok);
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
+
+  /**
+   * The data is back and the ledger has been gone through, so a rollback is over, and the next update or way back is free
+   * (R-542). A restore on a new Mac goes on until its first set is made.
+   */
+  function endRollback(): void {
+    const j = files.journal();
+    if (j?.kind !== 'rollback' || !isPast(j, 'replayed')) return;
+    files.oweSet(true);
+    files.done();
+  }
 
   /** Until the owner lets the system go on, there is a report to read. */
   function state(): string {
     const j = files.journal();
     if (j?.error !== undefined) return 'failed';
     if (j !== null) return j.step;
-    const report = files.report<RestoreReport>();
+    const report = readReport();
     if (report === null || report.resumedAt !== undefined) return 'none';
     return host.store.readTx((r) => isPaused(r) && epochOf(r) === report.epoch) ? 'awaiting_owner' : 'none';
   }
   function resumed(): void {
-    const report = files.report<RestoreReport>();
+    const report = readReport();
     if (report !== null && report.resumedAt === undefined)
-      files.writeReport({ ...report, resumedAt: host.clock.now() });
+      writeReport({ ...report, resumedAt: host.clock.now() });
   }
   /** That there is nothing to say is no news. */
   function say(): void {
@@ -115,10 +148,11 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       h.provide('lightTest', tests.light);
       h.extend('healthParts', (health) => health.also(() => [{ component: 'restore', state: state() }]));
       h.extend('hostAnswers', (x) =>
-        x.handle('daemon.restore_status', () => statusOf(files, state()) as unknown as Json),
+        x.handle('daemon.restore_status', () => statusOf(files, state(), readReport()) as unknown as Json),
       );
     },
     async reconcile() {
+      endRollback();
       const j = files.journal();
       if (j === null || isPast(j, 'committed')) return;
       try {
@@ -143,7 +177,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       if (j !== null && isPast(j, 'claimed')) files.done();
       say();
       // Its turn could be a minute away, and until then there is no set of what was restored.
-      if (steps.owesSet()) void host.need('backup');
+      if (o.isCopy !== true && steps.owesSet()) void host.need('backup');
       if (follows) return Promise.resolve();
       follows = true;
       host.store.onCommit((events) => {
@@ -160,6 +194,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
 export function statusOf(
   files: RestoreFiles,
   state: string,
+  report: RestoreReport | null,
 ): {
   state: string;
   journal: Pick<Journal, 'kind' | 'set' | 'step' | 'error'> | null;
@@ -170,5 +205,5 @@ export function statusOf(
     j === null
       ? null
       : { kind: j.kind, set: j.set, step: j.step, ...(j.error === undefined ? {} : { error: j.error }) };
-  return { state, journal, report: files.report<RestoreReport>() };
+  return { state, journal, report };
 }

@@ -7,7 +7,7 @@ import { NO_LABELS } from '../support/temp-store.ts';
 
 const linksIn = (said: JsonObject, text?: string, origin: Origin = 'untrusted'): string[] =>
   documentLinks({
-    ...{ operation: 'read', args: {} },
+    ...{ tool: 'doc', operation: 'read', args: {} },
     result: {
       ...{ isError: false, origin, labels: NO_LABELS },
       content: [JSON.stringify(said), ...(text === undefined ? [] : [text])].map((t) => ({
@@ -42,7 +42,8 @@ test('links.words: only what stood in the file counts, and no word that the mode
   assert.match(stood, /https:\/\/two\.e\S*… \(\d+ more characters\)$/);
   assert.deepEqual(linksIn({ path, rows: [[stood]] }), [ONE]);
   // So is one that the writer of the file has shortened, wherever the dots stand.
-  const shortened = `${TWO}/a…/z ${TWO}/ab… (${TWO}/abc...), https://…/abc and ${ONE}.`;
+  const shortened = `${TWO}/a…/z ${TWO}/ab… (${TWO}/abc...), https://…/abc and ${ONE}, ${TWO}/a⋯, ${TWO}/ab [...], ${TWO}/abc […].`;
   assert.deepEqual(linksIn({ path }, shortened), [ONE]);
+  assert.deepEqual(linksIn({ path }, `${TWO} ... and ${ONE} (1)`), [TWO, ONE]);
   assert.deepEqual(linksIn({ path }, `${TWO}/compare/one...two`), [`${TWO}/compare/one...two`]);
 });

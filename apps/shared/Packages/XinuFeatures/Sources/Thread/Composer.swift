@@ -27,6 +27,7 @@ struct Composer: View {
         if model.offersNewThread(at: context.date) { newThread }
       }
       .fixedSize(horizontal: false, vertical: true)
+      if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
@@ -95,7 +96,8 @@ struct Composer: View {
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
           text: $composer.text, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, onChange: composer.edited, onSubmit: send, onFiles: take
+          maxLines: Size.fieldLines, calls: model.calls, onChange: composer.edited,
+          onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
@@ -156,6 +158,21 @@ struct Composer: View {
     .buttonStyle(RowStyle())
     .frame(maxWidth: .infinity)
     .accessibilityIdentifier("composer.new_thread")
+  }
+
+  /// The task that the next words change, with a way out.
+  private func subject(_ title: String) -> some View {
+    HStack(spacing: Space.xs) {
+      Text(TaskWords.changes(title)).font(Letters.second.medium).foregroundStyle(Tint.ink)
+        .lineLimit(1)
+        .accessibilityIdentifier("composer.about")
+      Button("Leave it as it is", systemImage: "xmark.circle.fill") { composer.dropAbout() }
+        .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
+        .frame(minWidth: Size.target, minHeight: Size.target)
+        .accessibilityIdentifier("composer.about.drop")
+    }
+    .padding(.leading, Space.m).padding(.trailing, Space.xs)
+    .floating(.pill)
   }
 
   private func offer(_ other: UnsentText) -> some View {

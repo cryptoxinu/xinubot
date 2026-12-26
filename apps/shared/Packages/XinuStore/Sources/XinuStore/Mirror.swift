@@ -101,7 +101,7 @@ extension Store {
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
         "actions", "history", "outbox", "ledger", "composer", "uploads",
-        "originals",
+        "originals", "house",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """

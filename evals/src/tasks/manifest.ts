@@ -1,7 +1,9 @@
 import type { DrawnTask, Draw } from './task.ts';
 import { k03 } from './archive.ts';
+import { k11 } from './bots.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k13, k34 } from './pictures.ts';
+import { k49, k50 } from './taught.ts';
 import { k25, k26, k27 } from './web.ts';
 
 /** One row of the table in `06-verification.md`, section 4.19. A test holds the two together. */
@@ -99,7 +101,8 @@ export const MANIFEST: readonly ManifestRow[] = [
 /** The tasks that are written. `at` is the owner's folder for the run, for a task that has one. */
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
-  ...{ K13: k13, K25: k25, K26: k26, K27: k27, K34: k34 },
+  K11: k11,
+  ...{ K13: k13, K25: k25, K26: k26, K27: k27, K34: k34, K49: k49, K50: k50 },
 };
 
 /** Written, and the lane that brings a tool of it is still to come: it fails as `missing_tool`, and no live run pays for it. */

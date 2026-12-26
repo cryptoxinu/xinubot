@@ -1,0 +1,28 @@
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// What Rooms needs of the app: the server's own word of the house, and a way to ask for something.
+@MainActor
+public protocol HouseHost: AnyObject, Sendable {
+  var link: LinkState { get }
+  var houseNews: AsyncStream<HouseNews> { get }
+  func readHouse() async throws -> HouseView
+  /// The house as it was last read, from before this start.
+  func keptHouse() async -> HouseView?
+  func keep(_ house: HouseView) async
+  func act(_ part: PartId, _ setting: HouseSetting) async throws -> HouseActAnswer
+  func check(_ part: PartId) async throws -> HouseReadAnswer
+  func change(_ part: PartId, _ change: JSONObject) async throws -> String?
+  func findDevices() async throws -> Millis
+  func pair(candidate: String?, code: String?) async throws -> HousePairAnswer
+  func putAway(candidate key: String) async throws
+  func removeDevice(_ id: String) async throws -> HouseRemoveAnswer
+}
+
+extension Workspace: HouseHost {
+  public var houseNews: AsyncStream<HouseNews> { house.news }
+  public func keptHouse() async -> HouseView? { try? await store.house() }
+  /// When it cannot be kept, the next start begins without tiles, and nothing else is lost.
+  public func keep(_ house: HouseView) async { try? await store.keepHouse(house) }
+}

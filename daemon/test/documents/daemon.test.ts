@@ -178,12 +178,56 @@ test('daemon.purge: what goes in one space stays in the other, and stays while a
 
   // The same while the module is off: the reference goes, and the words of the file with it.
   await d.stop();
-  const off = await started(t, () => fine, undefined, { root: d.root, without: 'documents' });
+  const off = await started(t, () => fine, undefined, { root: d.root, without: ['documents'] });
   const left = (): number =>
     off.rows("SELECT id FROM doc_files UNION ALL SELECT id FROM chunks WHERE kind = 'document'").length;
   assert.ok(left() > 1);
   assert.equal(await purges(off, work.message), 1);
   assert.equal(left(), 0);
+});
+
+test('daemon.purge: what an account brought goes with it, and what the owner sent stays, with the module on and off', async (t) => {
+  const fine: Turn = { events: [{ text: 'Fine.' }, { stop: 'end' }] };
+  const on = await started(t, () => fine);
+  assert.equal(await on.host.need('documents'), 'ready');
+  const names = (d: WholeDaemon): string[] =>
+    d.rows('SELECT name FROM doc_files ORDER BY name').map((r) => String(r['name']));
+  const pdf = makePdf([[[50, 800, 'The ferry is at nine']]]);
+  const run = await sends(on.phone, await on.thread(), 'Keep this, please.', 'trip.pdf', pdf);
+  assert.equal(await on.settled(run), 'succeeded', on.lines.slice(-8).join(''));
+  await until('its row', () => names(on).length === 1);
+
+  /** A row as a file has it that came with a mail of this account. */
+  const cameWith = (d: WholeDaemon, account: string, n: number): void => {
+    const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${account}/t7`] };
+    const row = [`dfl_${String(n).padStart(26, '0')}`, `blob:${String(n).repeat(64)}`, `mail-${n}.csv`];
+    d.store.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO doc_files (id, space, kind, place, name, tag, labels, created_at)
+           VALUES (?, 'personal', 'csv', ?, ?, 'x', ?, 0)`,
+        )
+        .run([...row, JSON.stringify(labels)]),
+    );
+  };
+  const [account, another] = [`acc_${'1'.repeat(26)}`, `acc_${'2'.repeat(26)}`];
+  const forgets = async (d: WholeDaemon): Promise<void> => {
+    const purger = d.host.port('purger');
+    const all = await purger.gather([`from:${account}`]);
+    d.store.tx((tx) => purger.begin(tx, all, false));
+    await purger.resume();
+  };
+  cameWith(on, account, 1);
+  cameWith(on, another, 2);
+  assert.deepEqual(names(on), ['mail-1.csv', 'mail-2.csv', 'trip.pdf']);
+  await forgets(on);
+  assert.deepEqual(names(on), ['mail-2.csv', 'trip.pdf']);
+
+  await on.stop();
+  const off = await started(t, () => fine, undefined, { root: on.root, without: ['documents'] });
+  cameWith(off, account, 3);
+  await forgets(off);
+  assert.deepEqual(names(off), ['mail-2.csv', 'trip.pdf']);
 });
 
 test('the daemon asks before it opens a file in no folder, and reads it after the signed yes', async (t) => {
@@ -318,7 +362,9 @@ test(
     writeFileSync(join(jobs, 'left', 'input'), ORDERS);
 
     const port = await freePort();
-    const p = program(t, root, port, { main: join(built, 'xinud.mjs') });
+    // A model server on a port of this Mac gets public data only, and the file of an owner is none.
+    const flags = ['--import', new URL('../support/vendor-here.ts', import.meta.url).href];
+    const p = program(t, root, port, { main: join(built, 'xinud.mjs'), flags });
     p.helper.secrets.set(KEY, 'a-key-of-the-test');
     p.helper.memory.trust(owner);
     await p.says('"step":"work"');
@@ -342,7 +388,8 @@ test(
       for (;;) {
         const now = (await all()).filter((x) => x !== '');
         if (now.length >= n) return now.join('|');
-        if (performance.now() > end) assert.fail(p.lines.slice(-10).join('\n'));
+        if (performance.now() > end)
+          assert.fail(p.lines.filter((l) => !l.includes('gateway.request')).join('\n'));
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
     };

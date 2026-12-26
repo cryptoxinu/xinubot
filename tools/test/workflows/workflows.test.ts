@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
-import { checkAll, checkWorkflow } from '../../src/workflows.ts';
+import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
 import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
@@ -357,6 +358,103 @@ test('workflows.table: a workflow says what starts it', () => {
     assert.deepEqual(rulesOf('other.yml', flow().replace(/on: \n {2}push:\n {2}pull_request:/, on)), [
       'forbidden-trigger',
     ]);
+});
+
+const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
+
+test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
+  assert.deepEqual(rulesOf('mac.yml', MAC), []);
+  const condition = ' && github.event.pull_request.draft != true';
+  assert.equal(MAC.split(condition).length, 5, 'host, phone, shared and daemon');
+  const changes: [string, string][] = [
+    [condition, ''],
+    [condition, `${condition} || true`],
+    [condition, ' && github.event.pull_request.draft'],
+    [`needs.changes.outputs.changed == 'true'${condition}`, `always()${condition}`],
+    [', ready_for_review', ''],
+    ['synchronize, ', ''],
+    ['    if: always()\n', ''],
+    ['phone, shared, ', 'phone, '],
+    ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
+  ];
+  for (const [from, to] of changes) {
+    assert.ok(MAC.includes(from), from);
+    assert.deepEqual(rulesOf('mac.yml', MAC.replace(from, to)), ['mac-for-a-draft'], `${from} -> ${to}`);
+  }
+  for (const label of ['xcode-27', 'macos-26', '[macos-26]', '{ labels: xcode-27 }'])
+    assert.ok(rulesOf('other.yml', flow({ runsOn: label })).includes('mac-for-a-draft'), label);
+  assert.deepEqual(rulesOf('lane.yml', flow({ on: '\n  push:', runsOn: 'xcode-27' })), []);
+});
+
+test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
+  const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
+  const run = mac.jobs.mac.steps[0]?.run ?? '';
+  const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
+    const PHONE = CHANGED === 'true' && DRAFT === 'false' ? '1/3 2/3 3/3' : '  ';
+    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
+  };
+  const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
+  assert.equal(green('true', 'false', all('success')), true, 'tried');
+  assert.equal(green('false', 'false', all('skipped')), true, 'nothing that a Mac could tell');
+  assert.equal(green('false', 'true', all('skipped')), true, 'the same in a draft');
+  assert.equal(green('true', 'true', all('skipped')), false, 'a draft that was not tried');
+  assert.equal(green('true', 'true', all('success')), false, 'a draft is never the proof');
+  assert.equal(green('', 'true', 'failure skipped'), false, 'nobody knows what changed');
+  for (const end of ['skipped', 'failure', 'cancelled'])
+    assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
+});
+
+test('workflows.draft: every part of the phone is counted, also when the job looks green without it', () => {
+  interface Step {
+    id?: string;
+    run?: string;
+    env?: Record<string, string>;
+  }
+  const { phone, mac } = (
+    parsed(MAC) as {
+      jobs: {
+        phone: { strategy: { matrix: { part: string[] } }; outputs: Record<string, string>; steps: Step[] };
+        mac: { steps: Step[] };
+      };
+    }
+  ).jobs;
+  const parts = phone.strategy.matrix.part;
+  const names = parts.map((_, i) => `part_${String(i + 1)}`);
+  assert.deepEqual(
+    phone.outputs,
+    Object.fromEntries(names.map((n) => [n, `\${{ steps.tests.outputs.${n} }}`])),
+  );
+  assert.equal(mac.steps[0]?.env?.['PHONE'], names.map((n) => `\${{ needs.phone.outputs.${n} }}`).join(' '));
+
+  // What a part says at its end, with an `xcodebuild` that passes and one that fails. Node gives it a socket as stdout,
+  // which cannot be opened by its name; the pipe to `cat` can.
+  const tests = phone.steps.find((s) => s.id === 'tests')?.run ?? '';
+  const said = (PART: string, status: number): string =>
+    spawnSync(
+      'bash',
+      ['-e', '-c', `node() { :; }\nxcodebuild() { return ${String(status)}; }\n(\n${tests}) | cat`],
+      {
+        env: cleanEnv({ PART, GITHUB_OUTPUT: '/dev/stdout' }),
+        encoding: 'utf8',
+      },
+    ).stdout;
+  parts.forEach((part, i) => {
+    assert.equal(said(part, 0), `part_${String(i + 1)}=${part}\n`);
+    assert.equal(said(part, 65), '', 'tests that failed');
+  });
+
+  const green = (PHONE: string): boolean => {
+    const RESULTS = Array(6).fill('success').join(' ');
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
+  };
+  assert.equal(green(parts.join(' ')), true, 'all of them');
+  parts.forEach((part, i) =>
+    assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
+  );
+  assert.equal(green('1/4 2/4 3/4'), false, 'a fourth part that nobody counts');
+  assert.equal(green('  '), false, 'none');
 });
 
 test('workflows.table: the real workflows pass', () => {

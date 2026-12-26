@@ -34,7 +34,8 @@ private let environment = ProcessInfo.processInfo.environment
     #expect(launchd.calls.withLock { $0 } == ["disable our.job", "unload our.job"])
   }
 
-  /// A daemon that cannot start. `XINU_LIMIT_START`: its program and arguments, one on each line.
+  /// A daemon that cannot start. After the fifth time it is only started to say what is wrong, and that one falls here
+  /// too. `XINU_LIMIT_START`: its program and arguments, one on each line.
   @Test(.enabled(if: environment["XINU_LIMIT_START"] != nil)) func theFifthFailedStartIsTheLast()
     async throws
   {
@@ -42,14 +43,14 @@ private let environment = ProcessInfo.processInfo.environment
       String.init)
     let scratch = try Scratch()
     let run = RunFolder(data: scratch.url)
-    let pids = Mutex<[Int32]>([])
+    let pids = Mutex<[(pid: Int32, rescues: Bool)]>([])
     let notices = Mutex<[String]>([])
     let launcher = Counted(
       launcher: Launcher(
-        plan: {
+        plan: { _ in
           LaunchPlan(
             program: command[0], arguments: Array(command.dropFirst()), data: scratch.url)
-        }, log: { _ in }), note: { pid in pids.withLock { $0.append(pid) } })
+        }, log: { _ in }), note: { one in pids.withLock { $0.append(one) } })
     let table = SystemProcesses()
     let supervisor = Supervisor(
       .init(
@@ -61,20 +62,23 @@ private let environment = ProcessInfo.processInfo.environment
     for await now in await supervisor.conditions() { if case .down = now { break } }
     // The notice goes out just after.
     await until { !notices.withLock { $0.isEmpty } }
+    await until { pids.withLock { $0.count > 5 } }
+    await supervisor.stop()
     let started = pids.withLock { $0 }
-    #expect(started.count == 5)
+    #expect(started.prefix(6).map(\.rescues) == [false, false, false, false, false, true])
+    #expect(started.filter { !$0.rescues }.count == 5)
     #expect(notices.withLock { $0 } == ["daemon_down"])
-    #expect(started.allSatisfy { table.look($0) == .gone })
+    #expect(started.allSatisfy { table.look($0.pid) == .gone })
     #expect(run.records() == .init())
   }
 }
 
 private struct Counted: DaemonLaunching {
   let launcher: Launcher
-  let note: @Sendable (Int32) -> Void
-  func launch() throws -> any RunningDaemon {
-    let daemon = try launcher.launch()
-    note(daemon.pid)
+  let note: @Sendable ((pid: Int32, rescues: Bool)) -> Void
+  func launch(rescues: Bool) throws -> any RunningDaemon {
+    let daemon = try launcher.launch(rescues: rescues)
+    note((daemon.pid, rescues))
     return daemon
   }
 }

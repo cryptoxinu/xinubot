@@ -581,11 +581,12 @@ public struct GrantBody: Codable, Sendable, Equatable {
   public var issuedAt: Int
   public var notAfter: Int
   public var epoch: Int
+  public var toolDigest: String?
   public var codeSource: String?
   public var deviceId: String
   public var nonce: String
 
-  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, codeSource: String? = nil, deviceId: String, nonce: String) {
+  public init(grantId: String, tool: String, operation: String, subject: Subject, binding: Int, bot: String, space: String, coversTainted: Bool, coversDisclosure: Bool, scope: Scope, runId: String? = nil, maxUses: Int? = nil, issuedAt: Int, notAfter: Int, epoch: Int, toolDigest: String? = nil, codeSource: String? = nil, deviceId: String, nonce: String) {
     self.v = 1
     self.kind = "grant"
     self.grantId = grantId
@@ -603,17 +604,18 @@ public struct GrantBody: Codable, Sendable, Equatable {
     self.issuedAt = issuedAt
     self.notAfter = notAfter
     self.epoch = epoch
+    self.toolDigest = toolDigest
     self.codeSource = codeSource
     self.deviceId = deviceId
     self.nonce = nonce
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, codeSource, deviceId, nonce
+    case v, kind, grantId, tool, operation, subject, binding, bot, space, coversTainted, coversDisclosure, scope, runId, maxUses, issuedAt, notAfter, epoch, toolDigest, codeSource, deviceId, nonce
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "codeSource", "deviceId", "nonce"])
+    try decoder.allowOnly(["v", "kind", "grantId", "tool", "operation", "subject", "binding", "bot", "space", "coversTainted", "coversDisclosure", "scope", "runId", "maxUses", "issuedAt", "notAfter", "epoch", "toolDigest", "codeSource", "deviceId", "nonce"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -645,6 +647,8 @@ public struct GrantBody: Codable, Sendable, Equatable {
     try decoder.require((0...9007199254740991).contains(self.notAfter), "notAfter")
     self.epoch = try values.decode(Int.self, forKey: .epoch)
     try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.toolDigest = try values.decodeIfPresent(String.self, forKey: .toolDigest)
+    try decoder.require(self.toolDigest == nil || (self.toolDigest!.utf16.count <= 64), "toolDigest")
     self.codeSource = try values.decodeIfPresent(String.self, forKey: .codeSource)
     try decoder.require(self.codeSource == nil || (self.codeSource!.utf16.count <= 128), "codeSource")
     self.deviceId = try values.decode(String.self, forKey: .deviceId)
@@ -1269,6 +1273,54 @@ public struct OwnerRelease: Codable, Sendable, Equatable {
   }
 }
 
+/// Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown.
+public struct OwnerRollback: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var version: String
+  public var dataFrom: Int?
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, version: String, dataFrom: Int? = nil) {
+    self.v = 1
+    self.kind = "rollback"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.version = version
+    self.dataFrom = dataFrom
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, version, dataFrom
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "version", "dataFrom"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "rollback", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.version = try values.decode(String.self, forKey: .version)
+    try decoder.require(self.version.utf16.count <= 64, "version")
+    self.dataFrom = try values.decodeIfPresent(Int.self, forKey: .dataFrom)
+    try decoder.require(self.dataFrom == nil || ((0...9007199254740991).contains(self.dataFrom!)), "dataFrom")
+  }
+}
+
 public struct OwnerDevice: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1357,6 +1409,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case folder(OwnerFolder)
   case resolve(OwnerResolve)
   case release(OwnerRelease)
+  case rollback(OwnerRollback)
   case device(OwnerDevice)
   case houseRemove(OwnerHouseRemove)
   case houseNoHeat(OwnerHouseNoHeat)
@@ -1373,6 +1426,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "folder": self = .folder(try OwnerFolder(from: decoder))
     case "resolve": self = .resolve(try OwnerResolve(from: decoder))
     case "release": self = .release(try OwnerRelease(from: decoder))
+    case "rollback": self = .rollback(try OwnerRollback(from: decoder))
     case "device": self = .device(try OwnerDevice(from: decoder))
     case "house_remove": self = .houseRemove(try OwnerHouseRemove(from: decoder))
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
@@ -1391,6 +1445,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .folder(let value): try value.encode(to: encoder)
     case .resolve(let value): try value.encode(to: encoder)
     case .release(let value): try value.encode(to: encoder)
+    case .rollback(let value): try value.encode(to: encoder)
     case .device(let value): try value.encode(to: encoder)
     case .houseRemove(let value): try value.encode(to: encoder)
     case .houseNoHeat(let value): try value.encode(to: encoder)

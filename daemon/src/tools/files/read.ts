@@ -24,7 +24,7 @@ export const isDigest = (path: string): boolean => /^[0-9a-f]{64}$/.test(path);
 
 /** Reads some lines of a text, or shows a picture. */
 export async function readFileTool(p: FileParts, args: ReadArgs, ctx: ToolContext): Promise<ToolResult> {
-  const { name, data, known } = isDigest(args.path)
+  const { name, data, known, modifiedAt } = isDigest(args.path)
     ? await kept(p, args.path, ctx)
     : await onDisk(p, args.path, ctx);
   const mediaType = pictureType(data);
@@ -33,19 +33,21 @@ export async function readFileTool(p: FileParts, args: ReadArgs, ctx: ToolContex
   const by = readerOf(extname(name));
   if (by !== undefined) throw new XinuError('unsupported', `${name} is read with the tool ${by}`);
   if (unread !== null) return { ...known, content: [], isError: true, notYet: unread };
-  return { ...known, content: page(name, data, args) };
+  return { ...known, content: page({ name, data, modifiedAt }, args) };
 }
 
 interface Bytes {
   name: string;
   data: Uint8Array;
   known: Known;
+  /** Of a file on the disk. A blob has only the day on which it came here. */
+  modifiedAt?: number | undefined;
 }
 
 async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Bytes> {
   const at = readable(p, path, ctx.runId);
-  const { data } = await readWhole(at.real);
-  return { name: nameOf(at), data, known: knownOf(p, at, sha256(data), ctx.runId) };
+  const { data, modifiedAt } = await readWhole(at.real);
+  return { name: nameOf(at), data, modifiedAt, known: knownOf(p, at, sha256(data), ctx.runId) };
 }
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {
@@ -81,7 +83,10 @@ async function picture(f: Bytes & { mediaType: string }, ctx: ToolContext): Prom
   };
 }
 
-function page(name: string, data: Uint8Array, { offset = 1, limit = DEFAULT_LINES }: ReadArgs) {
+function page(
+  { name, data, modifiedAt }: Omit<Bytes, 'known'>,
+  { offset = 1, limit = DEFAULT_LINES }: ReadArgs,
+) {
   const text = textOf(data);
   if (text === null)
     throw new XinuError(
@@ -107,6 +112,7 @@ function page(name: string, data: Uint8Array, { offset = 1, limit = DEFAULT_LINE
     {
       ...{ path: name, startLine: shown.length === 0 ? 0 : offset, endLine, totalLines: lines.length },
       ...{ truncated: endLine < lines.length || cutLine, sha256: sha256(data) },
+      ...(modifiedAt === undefined ? {} : { modifiedAt }),
       ...(cutLine ? { note: `line ${endLine} is longer than what can be shown; it is cut` } : {}),
     },
     shown.join('\n'),

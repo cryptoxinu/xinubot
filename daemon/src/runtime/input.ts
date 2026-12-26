@@ -1,5 +1,8 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
+import { Strangers } from '../engine/in-question.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
+import { hearsOwner, wasStopped } from '../engine/links.ts';
+import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -18,6 +21,7 @@ import {
   saidIn,
   textPart,
 } from './history.ts';
+import { linkedInput } from './linked-input.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
 
@@ -36,7 +40,7 @@ export function messageParts(
   about: Labels = NONE,
 ): Part[] {
   return blocks.flatMap((b): Part[] => {
-    if (b.type === 'card') return [];
+    if (b.type === 'card' || b.type === 'receipt') return [];
     if (b.type === 'text') {
       const strange = strangeIn(b);
       const labels = strange.length === 0 ? about : unionLabels(about, { ...NONE, untrusted: true });
@@ -94,7 +98,7 @@ const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]
 };
 
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
-  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true) return null;
+  if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true && !isGivenAway(r, i)) return null;
   if (i.kind === 'child') return `: a helper has ended its task (${i.runId}): ${i.state}.`;
   if (i.kind === 'action_result') {
     const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
@@ -103,20 +107,36 @@ function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | 
   return null;
 }
 
+/** One that the waiting call tells of sends no input, so the input of another one is news whatever ended the wait. */
+const isGivenAway = (r: Reader, i: StoredInput): boolean =>
+  i.kind === 'child' && findRun(r, i.runId)?.link !== undefined;
+
 const blocksOf = (row: Record<string, unknown>): MessageBlock[] =>
   JSON.parse(String(row['blocks'])) as MessageBlock[];
 /** The parts of a row that waits as the owner's: their words, or a tap on a view that may come from outside text. */
 const ownersParts = (row: Record<string, unknown>): Part[] =>
   messageParts(blocksOf(row), 'owner', madeOutside(row['origin']));
 
-/** Whether a session of this time has words of a device that the owner has since said was never theirs. */
-export const heardStranger = (r: Reader, threadId: string, startedAt: number): boolean =>
-  r
+/**
+ * Whether what this run would go on from holds what a device wrote that the owner has since said was never theirs, or what
+ * was answered to it: `startedAt` is the time of its session. For a run that had begun before, one new session is enough,
+ * and it stays under question all the same. The first that begins after it takes nothing over from such a run, whose
+ * compaction may have made a session since.
+ */
+export function heardStranger(r: Reader, run: Run, startedAt: number): boolean {
+  const out = new Strangers(r).lastOut(run.threadId);
+  if (out === null) return false;
+  if (startedAt <= out) return true;
+  if (run.createdAt <= out) return false;
+  const last = r
     .prepare(
-      `SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id
-       WHERE m.thread_id = ? AND d.disowned_at >= ? LIMIT 1`,
+      `SELECT created_at AS at FROM runs WHERE thread_id = ? AND EXISTS (
+         SELECT 1 FROM steps s WHERE s.run_id = runs.id AND s.session_id IS NOT NULL)
+       ORDER BY created_at DESC LIMIT 1`,
     )
-    .get([threadId, startedAt]) !== undefined;
+    .get([run.threadId])?.['at'];
+  return typeof last === 'number' && last <= out;
+}
 
 /** The last event that a run has read. */
 export const readTo = (r: Reader, runId: string): number =>
@@ -125,13 +145,16 @@ export const readTo = (r: Reader, runId: string): number =>
 /** What waits to be read by this run, oldest first. Nothing is marked. */
 export function unread(
   r: Reader,
-  run: { id: string; threadId: string },
+  run: Pick<Run, 'id' | 'threadId' | 'link'>,
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
+    const given = linkedInput()?.news(r, i) ?? null;
+    if (given !== null) return [{ id: JSON.stringify(i), parts: given }];
     const text = newsOf(r, i, by);
     return text === null ? [] : [{ id: JSON.stringify(i), parts: [noted('told', text, NONE)] }];
   });
+  if (!hearsOwner(run)) return news;
   const messages = r
     .prepare(
       `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
@@ -140,12 +163,6 @@ export function unread(
     .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
   return [...news, ...messages];
 }
-
-/** Why a run ended whose owner said that it should: one of these, or the device on which they said it. */
-const STOPS = /^(owner|pause|parent|held|dev_.*)$/;
-/** The owner has stopped it, also when an effect of it is still in doubt. */
-export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
-  r.state === 'cancelled' || (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
 
 const OVER =
   ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';
@@ -182,6 +199,21 @@ function answeredPart(r: Reader, runId: string): Part {
     const words = kind === 'text' && markdown !== undefined ? markdown : String(fallback ?? body);
     return `card (${String(kind)}, ${String(state)}): ${words}`;
   });
+  // What code said itself, for an answer that needs no card.
+  const said = r
+    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot' ORDER BY id")
+    .all([runId]);
+  lines.push(
+    ...said.flatMap((m) =>
+      blocksOf(m).flatMap((b) =>
+        b.type === 'text'
+          ? [b.text]
+          : b.type === 'receipt'
+            ? [[b.title ?? '', ...b.lines.map((l) => l.text)].join('\n')]
+            : [],
+      ),
+    ),
+  );
   const labels = cards.map((c) => JSON.parse(String(c['labels'])) as Labels).reduce(unionLabels, NONE);
   return noted('answered', `${ANSWERED}\n${shorter(lines.join('\n'), ANSWERED_TOKENS)}`, labels);
 }
@@ -198,8 +230,9 @@ export const answeredWords = (e: Entry): string[] =>
  */
 export function ownMessage(
   r: Reader,
-  run: Pick<Run, 'id' | 'threadId'>,
+  run: Pick<Run, 'id' | 'threadId' | 'link'>,
 ): { id: string; seq: number; words: string } | null {
+  if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
     .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL")
@@ -282,8 +315,9 @@ export const refusedRuns = (r: Reader, ids: readonly string[]): Set<string> =>
   );
 
 /** What the run above has read, also before a reset of its thread: a child was told what to do by it. */
-export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Labels {
-  if (parentId === undefined) return NONE;
+export function labelsAbove(r: Reader, { parentId, link }: Pick<Run, 'parentId' | 'link'>): Labels {
+  // What was handed on has a thread of its own, which had its labels from the start.
+  if (parentId === undefined || link === 'handoff') return NONE;
   return r
     .prepare(
       `SELECT labels FROM steps WHERE run_id = ?1
@@ -295,14 +329,17 @@ export function labelsAbove(r: Reader, { parentId }: Pick<Run, 'parentId'>): Lab
 }
 
 /** What a run of an automation or of another bot is asked to do: the messages that were written for it. */
-export function taskOf(r: Reader, run: Pick<Run, 'id' | 'parentId'>): Part[] {
+export function taskOf(r: Reader, run: Run): Part[] {
   const about = labelsAbove(r, run);
+  const linked = run.link === undefined ? undefined : linkedInput()?.opening(r, run, about);
+  if (linked !== undefined) return linked;
   return r
     .prepare(
       `SELECT blocks, origin FROM messages
-       WHERE run_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot') ORDER BY id`,
+       WHERE run_id = ? AND thread_id = ? AND role IN ('system', 'peer') AND source IN ('automation', 'bot')
+       ORDER BY id`,
     )
-    .all([run.id])
+    .all([run.id, run.threadId])
     .flatMap((m) => {
       const untrusted = m['origin'] === 'untrusted' || m['origin'] === 'imported';
       return messageParts(blocksOf(m), 'task', unionLabels(about, { ...NONE, untrusted }));
@@ -318,12 +355,14 @@ interface Since {
 const ROWS = 200;
 /**
  * What was said in a thread, from its rows: after a purge has taken the steps, or once they have expired. `about`: the labels that the bot's words
- * may have. It leaves out what `leftOver` leaves out, and what no model has read.
+ * may have. It leaves out what `leftOver` leaves out, what no model has read, and what a bot said after a word of a device
+ * that was never the owner's.
  */
 export function entriesFromRows(
   r: Reader,
   o: { threadId: string; after: number; upTo: number; about: Labels; since?: Since },
 ): Entry[] {
+  const strangers = new Strangers(r);
   return r
     .prepare(
       `SELECT m.role, m.blocks, m.origin, m.run_id, m.created_at, r.state, r.state_reason, r.handled_by
@@ -341,6 +380,7 @@ export function entriesFromRows(
     .reverse()
     .flatMap((m): Entry[] => {
       const isBot = m['role'] === 'bot';
+      if (isBot && strangers.heardBy(String(m['run_id']), Number(m['created_at']), 'out')) return [];
       const parts = isBot
         ? blocksOf(m).flatMap((b) =>
             b.type === 'text' && b.text !== '' ? [textPart('bot', b.text, o.about)] : [],

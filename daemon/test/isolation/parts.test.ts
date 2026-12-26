@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { Worker } from 'node:worker_threads';
 import { ROUTES } from '@xinu/proto';
+import { copyDatabase } from '../support/database-copy.ts';
+import { tempRoot } from '../support/temp-store.ts';
 import { judged } from './support/cases.ts';
 import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
-import { fill, filesIn, heldIn } from './support/seed.ts';
+import { fill, heldIn, ifThere } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
-import { tempRoot } from '../support/temp-store.ts';
 
 const A = newMark('A');
 const B = newMark('B');
@@ -37,6 +40,38 @@ test('isolation.marks: every form of a mark is found, in every coat it may wear,
       assert.equal(count(wear(make(A)), B), 0, `${form}, ${coat}: taken for the other`);
     }
   assert.ok(count(halves(A)[0], A) > 0, 'one half alone counts');
+});
+
+/** Gives one file another name, and its old one back, as fast as it can. */
+const RENAMES = `
+const { renameSync } = require('node:fs');
+const [one, two] = require('node:worker_threads').workerData;
+for (let i = 0; i < 20_000; i++) {
+  renameSync(one, two);
+  renameSync(two, one);
+}`;
+test('isolation.marks: a file that gets another name between the list and the look is still read', async (t) => {
+  const root = tempRoot(t);
+  mkdirSync(root);
+  const names = [join(root, 'one'), join(root, 'two')];
+  writeFileSync(names[0] ?? '', FORMS.whole(A));
+  const renames = new Worker(RENAMES, { eval: true, workerData: names });
+  t.after(() => renames.terminate());
+  let isOver = false;
+  const over = new Promise((resolve, reject) => renames.once('exit', resolve).once('error', reject)).finally(
+    () => (isOver = true),
+  );
+  let looks = 0;
+  for (; !isOver; looks++) {
+    const held = [...heldIn(root).values()];
+    assert.ok(
+      held.some((bytes) => count(bytes, A) > 0),
+      `look ${looks}`,
+    );
+    await setImmediate();
+  }
+  await over;
+  assert.ok(looks > 100, `${looks} looks`);
 });
 
 test('isolation.fixed_query: one row changed, added or taken away changes the digest, and nothing else does', () => {
@@ -109,19 +144,43 @@ test('isolation.seeder: a new table with a key of two columns, a key to a number
   }
 });
 
-test('isolation.gone: a file that is gone between the list and the look holds nothing, and any other fault is told', (t) => {
+test('isolation.gone: what went between the list and the look is told as gone, and any other fault as one', (t) => {
   const folder = tempRoot(t);
   mkdirSync(folder, { recursive: true });
   const [stays, goes] = [join(folder, 'stays.json'), join(folder, 'goes.json')];
   for (const path of [stays, goes]) writeFileSync(path, 'held');
-  const listed = filesIn(folder);
   rmSync(goes);
-  assert.deepEqual(listed.map((path) => [path, String(heldIn(path))]).sort(), [
-    [goes, ''],
-    [stays, 'held'],
-  ]);
+  assert.deepEqual(
+    [stays, goes].map((path) => ifThere(() => String(readFileSync(path)))),
+    ['held', null],
+  );
   // A file where the list had a folder is no file that is gone.
-  assert.throws(() => heldIn(join(stays, 'below')), { code: 'ENOTDIR' });
+  assert.throws(() => ifThere(() => readFileSync(join(stays, 'below'))), { code: 'ENOTDIR' });
+});
+
+test('isolation.copy: a copy has every row, also when the log goes into the database while it is taken', (t) => {
+  const root = tempRoot(t);
+  mkdirSync(root, { recursive: true });
+  const [there, copied] = [join(root, 'there.db'), join(root, 'copied.db')];
+  const db = new DatabaseSync(there);
+  t.after(() => db.close());
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE said (text TEXT); PRAGMA wal_checkpoint (TRUNCATE)');
+  for (const how of ['TRUNCATE', 'RESTART']) {
+    db.prepare('INSERT INTO said VALUES (?)').run(how);
+    const was = db.prepare('SELECT text FROM said').all();
+    let copies = 0;
+    copyDatabase(there, copied, (from, to) => {
+      copyFileSync(from, to);
+      if (++copies > 1) return;
+      db.exec(`PRAGMA wal_checkpoint (${how})`);
+      // The next change begins the log anew.
+      if (how === 'RESTART') db.exec('CREATE TABLE other (n INTEGER)');
+    });
+    assert.ok(copies > 2, 'it was taken again');
+    const copy = new DatabaseSync(copied);
+    assert.deepEqual(copy.prepare('SELECT text FROM said').all(), was);
+    copy.close();
+  }
 });
 
 test('isolation.coverage: a place that was left out of the seeder or the sweeper is named', () => {

@@ -1,5 +1,5 @@
 import type { Column } from './columns.ts';
-import { Fits, type Names, halfOf, isSum } from './fits.ts';
+import { type Beside, Fits, type Names, halfOf, isSum } from './fits.ts';
 import { monthOf } from './dates.ts';
 import type { Grid } from './grid.ts';
 import type { Range } from './refs.ts';
@@ -106,10 +106,17 @@ export interface Totals {
    * `columns`: whose numbers are asked for, from 0; without them those of all.
    */
   among: (groups: readonly (readonly number[])[], columns?: readonly number[]) => Map<number, boolean>;
+  /** The rows of these groups that equal some rows right above or below them there, whatever they are called. */
+  beside: (groups: readonly (readonly number[])[], columns?: readonly number[]) => Map<number, Beside>;
+  /** The rows that are called as a whole is: `World`, `All regions`. */
+  wide: () => readonly number[];
+  /** What tells a row from the others, null when it has no name. */
+  nameOf: (at: number) => string | null;
 }
 const NONE: Totals = {
   ...{ proven: [], likely: [], maybe: [], named: [], kinds: [], signs: new Map() },
-  ...{ isSaid: () => false, among: () => new Map() },
+  ...{ isSaid: () => false, among: () => new Map(), beside: () => new Map() },
+  ...{ wide: () => [], nameOf: () => null },
 };
 
 export interface TotalsOf {
@@ -144,15 +151,24 @@ export function totalsOf(t: TotalsOf): Totals {
   sameName(t, signs, where, found.rows, kinds);
   const isSigned = new Set(where.keys());
   if (found.rows.every((r) => r === 'data')) sameKind(t, figures, found.rows, where, kinds);
-  let known: { fits: Fits; names: readonly NamesOf[] } | null = null;
-  const search = (): { fits: Fits; names: readonly NamesOf[] } => {
+  type Search = ReturnType<typeof namesIn> & { fits: Fits };
+  let known: Search | null = null;
+  const search = (): Search => {
     if (known !== null) return known;
-    const { names, isWide } = namesIn(t, figures, numbers);
-    return (known = { fits: new Fits({ columns: figures, names, isWide, parts: found.parts }), names });
+    const own = namesIn(t, figures, numbers);
+    return (known = { ...own, fits: new Fits({ ...own, columns: figures, parts: found.parts }) });
   };
   if (t.isKept !== true) strict(search().fits, found.rows, search().names, where);
   let places: Map<number, number> | null = null;
   const placeOf = (at: number): number => (places ??= new Map(rows.map((r, i) => [r, i]))).get(at) ?? -1;
+  const inPlaces = (groups: readonly (readonly number[])[]): Int32Array[] =>
+    groups.map((g) => Int32Array.from(new Set(g.map(placeOf).filter((i) => i >= 0))).sort());
+  /** The columns of an answer among those of numbers. */
+  const asked = (columns?: readonly number[]): number[] | undefined =>
+    columns?.flatMap((c) => {
+      const k = numbers.findIndex((n) => n.column === t.range.left + c);
+      return k < 0 ? [] : [k];
+    });
   const of = (...all: Row[]): number[] =>
     found.rows.flatMap((r, i) => (all.includes(r) ? [rows[i] ?? 0] : []));
   return {
@@ -163,13 +179,29 @@ export function totalsOf(t: TotalsOf): Totals {
     kinds: [...kinds].map((i) => rows[i] ?? 0),
     signs: new Map([...where].map(([i, columns]) => [rows[i] ?? 0, columns])),
     isSaid: (at) => isSigned.has(placeOf(at)) || search().fits.isSaid(placeOf(at)),
-    among: (groups, columns) => {
-      const own = groups.map((g) => Int32Array.from(new Set(g.map(placeOf).filter((i) => i >= 0))).sort());
-      const of = columns?.flatMap((c) => {
-        const k = numbers.findIndex((n) => n.column === t.range.left + c);
-        return k < 0 ? [] : [k];
-      });
-      return new Map([...search().fits.in(own, of)].map(([i, hit]) => [rows[i] ?? 0, hit.isLikely]));
+    among: (groups, columns) =>
+      new Map(
+        [...search().fits.in(inPlaces(groups), asked(columns))].map(([i, hit]) => [
+          rows[i] ?? 0,
+          hit.isLikely,
+        ]),
+      ),
+    beside: (groups, columns) =>
+      new Map(
+        [...search().fits.beside(inPlaces(groups), asked(columns))].map(([i, b]) => [
+          rows[i] ?? 0,
+          { ...b, parts: b.parts.map((p) => rows[p] ?? 0) },
+        ]),
+      ),
+    wide: () => rows.filter((_, i) => search().isWide(i)),
+    nameOf: (at) => {
+      const i = placeOf(at);
+      const { names, isWide } = search();
+      const own = names.filter((n) => n.isName && (n.ids[i] ?? -1) >= 0);
+      const texts = own.map((n) => ({ text: n.texts[n.ids[i] ?? -1] ?? '', count: n.texts.length }));
+      const wide = isWide(i) ? texts.find(({ text }) => WIDE.test(text.trim())) : undefined;
+      // The column with the most different names tells the rows apart.
+      return (wide ?? texts.sort((a, b) => b.count - a.count)[0])?.text.trim() ?? null;
     },
   };
 }
@@ -178,9 +210,14 @@ export function totalsOf(t: TotalsOf): Totals {
 const WIDE =
   /^(?:(?:over)?all|alle[sr]?|world(?:wide)?|welt(?:weit)?|global|company|firma|everything|everyone|altogether|combined|together|whole|entire|zusammen|ensemble|tous|toutes|tout|todos?|todas?|tutti|tutte|tutto)(?:\s.*)?$|^in all$/iu;
 
+/** `Company` alone, and not `Company A`. */
+const isBareWide = (text: string): boolean => WIDE.test(text) && !/\s/.test(text);
+
 interface NamesOf extends Names {
   /** From 0. */
   column: number;
+  /** By their numbers. */
+  texts: readonly string[];
 }
 /** What stands in the columns that name the rows, as numbers. */
 function namesIn(
@@ -198,7 +235,7 @@ function namesIn(
     if (type === 'empty' || type === 'percent' || (type === 'number' && !isYears(of))) continue;
     const isDay = type === 'date' || type === 'datetime';
     const known = new Map<string, number>();
-    const [ids, isWide]: [Int32Array, boolean[]] = [new Int32Array(rows.length).fill(-1), []];
+    const [ids, texts]: [Int32Array, string[]] = [new Int32Array(rows.length).fill(-1), []];
     let filled = 0;
     rows.forEach((at, k) => {
       const cell = grid.findIn(at, range.left + i);
@@ -208,16 +245,23 @@ function namesIn(
       let id = known.get(text);
       if (id === undefined) {
         known.set(text, (id = known.size));
-        isWide.push(WIDE.test(text.trim()));
+        texts.push(text);
       }
       ids[k] = id;
       filled++;
-      if (isWide[id] === true) wide.add(k);
     });
     if (filled === 0) continue;
+    const isWide = texts.map((text) => WIDE.test(text.trim()));
+    const longer = isWide.filter((is, id) => is && !isBareWide(texts[id]?.trim() ?? '')).length;
+    // Where half of the names begin so, as `Company A` and `Company B`, that says nothing of one of them.
+    const isCommon = longer > 1 && longer * 2 >= texts.length;
+    if (isWide.includes(true))
+      ids.forEach((id, k) => {
+        if (isWide[id] === true && (!isCommon || isBareWide(texts[id]?.trim() ?? ''))) wide.add(k);
+      });
     all.push({
       column: i,
-      ids,
+      ...{ ids, texts },
       isMost: filled * 2 >= rows.length,
       isName: type === 'text' || type === 'mixed',
     });

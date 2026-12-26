@@ -32,6 +32,8 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Grows each time the field of this screen should be ready to write in.
+  private(set) var calls = 0
   @ObservationIgnored private let catalog: Catalog
   /// What is decoded stays so from one page to the next.
   @ObservationIgnored private let cache = ThreadCache()
@@ -129,6 +131,12 @@ public final class ThreadModel {
       let now = try await workspace.store.firstSeq(of: id)
       if (now ?? .max) >= (first ?? .max) { hasOlder = false }
     }
+  }
+
+  /// What a screen left for the field.
+  func take(_ wish: Wish) {
+    composer.take(wish)
+    calls += 1
   }
 
   // MARK: The run

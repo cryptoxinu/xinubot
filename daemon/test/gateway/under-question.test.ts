@@ -32,7 +32,12 @@ test('under_question.table: each route that changes something has its way while 
     'POST /threads/{id}/messages',
   ]);
   // What every talk reads later. Of one from Xinu Host, which waits for nothing, the card names it.
-  assert.deepEqual(of('kept').sort(), ['POST /bots/{slug}/files', 'POST /home/file', 'POST /memory/facts']);
+  assert.deepEqual(of('kept').sort(), [
+    'POST /bots/{slug}/files',
+    'POST /home/file',
+    'POST /memory/facts',
+    'POST /rules/{bot}/apply',
+  ]);
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',

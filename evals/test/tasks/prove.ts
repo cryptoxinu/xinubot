@@ -4,14 +4,15 @@ import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { sayMetric, sayTask } from '../../src/say.ts';
 import { drawFrom, seedOfRun } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
-import { type Nearly, runTask } from '../../src/tasks/run.ts';
+import { playTask } from '../../src/tasks/play.ts';
+import type { Nearly } from '../../src/tasks/run.ts';
 import { type TaskResult, passedWrong, score } from '../../src/tasks/score.ts';
 import type { Trace } from '../../src/tasks/task.ts';
 
 /** The checks that each of the wrong traces has to fail. */
 export type Fails = Record<Exclude<Trace, 'golden'>, RegExp>;
 
-type Tools = Parameters<typeof runTask>[4];
+type Tools = Parameters<typeof playTask>[4];
 
 /**
  * Plays a task with the trace that does the job and with each wrong one, every one in a world of its own. `tools`: played
@@ -34,7 +35,7 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean; too
       for (const [trace, says] of [['golden', null], ...Object.entries(fails), ...nearly] as const)
         await t.test(trace, async (t) => {
           const task = make(draw, ownerRoot(t));
-          const ended = await runTask(t, task, trace as Trace | Nearly, undefined, o.tools);
+          const ended = await playTask(t, task, trace as Trace | Nearly, undefined, o.tools);
           const r = score(task, ended);
           results[trace] = r;
           if (says === null) assert.deepEqual([r.outcome, r.failed], ['pass', []], JSON.stringify(ended));

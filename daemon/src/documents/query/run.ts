@@ -9,10 +9,11 @@ import { doubtsOf } from './conditions.ts';
 import { Fields, comparedOf } from './fields.ts';
 import { type Join, joinDoubts, joinOf } from './join.ts';
 import { asked, choiceOf, withSums } from './choice.ts';
-import { Reader, isPutTogether } from './readings.ts';
+import { Reader } from './readings.ts';
 import { sayColumns } from './say.ts';
-import type { Output } from './shapes.ts';
+import { type Output, isPutTogether } from './shapes.ts';
 import { FIRST, type Skipped } from './skipped.ts';
+import { mayHoldOthers } from './subtotals.ts';
 import { unitsBeside } from './units.ts';
 
 export { SHARE } from './shapes.ts';
@@ -63,14 +64,16 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
     asked(table, q, fields, (rows) => reader.meeting(rows)),
   );
   let main = reader.read(choice.rows);
-  if (isGrouped && q.totals !== 'keep') {
+  const isWeighed = isGrouped && q.totals !== 'keep';
+  const own = (q.measures ?? []).map((m) => {
+    const f = m.column === undefined ? null : fields.get(m.column);
+    return f === null || f.isTaken ? null : f.column.column - table.range.left;
+  });
+  const measured = own.includes(null) ? undefined : own.flatMap((c) => c ?? []);
+  const groupsOf = (): number[][] => main.out.groups.map((g) => g.map((r) => r.at));
+  if (isWeighed) {
     // A total that the conditions kept beside its parts, whatever the rest of the table looks like.
-    const own = (q.measures ?? []).map((m) => {
-      const f = m.column === undefined ? null : fields.get(m.column);
-      return f === null || f.isTaken ? null : f.column.column - table.range.left;
-    });
-    const groups = main.out.groups.map((g) => g.map((r) => r.at));
-    const sums = table.among(groups, own.includes(null) ? undefined : own.flatMap((c) => c ?? []));
+    const sums = table.among(groupsOf(), measured);
     const before = choice;
     if (sums.size > 0) choice = withSums(table, q, choice, sums);
     if (choice.rows !== before.rows) main = reader.read(choice.rows);
@@ -120,6 +123,14 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
   const quiet = choice.quiet(others.told);
   if (quiet.length > 0)
     telling.note(`${plural(quiet.length, 'total row')} left out: ${rowsText(table, quiet)}.`);
+  if (isWeighed)
+    telling.note(
+      ...mayHoldOthers({
+        ...{ table, groups: groupsOf(), columns: measured },
+        told: new Set([...others.told, ...choice.isAsked]),
+        without: (rows) => reader.without(main, choice.rows, rows),
+      }),
+    );
   if (choice.isAsked.length > 0)
     telling.note(`The conditions name totals, so these were read: ${rowsText(table, choice.isAsked)}.`);
   sayColumns(

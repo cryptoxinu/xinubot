@@ -85,6 +85,7 @@ struct LiveWords: View {
 
 struct MessageView: View {
   let message: MessageRecord
+  let bot: BotFace
   let stage: Stage
   let quote: (String) -> Void
 
@@ -119,7 +120,14 @@ struct MessageView: View {
         case .file(let file): TalkSide(isOwner: false) { FileView(file: file, stage: stage) }
         }
       }
+      ForEach(Array(receipts.enumerated()), id: \.offset) { _, receipt in
+        ReceiptView(receipt: receipt, bot: bot, stage: stage)
+      }
     }
+  }
+
+  private var receipts: [ReceiptBlock] {
+    message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
   }
 }
 

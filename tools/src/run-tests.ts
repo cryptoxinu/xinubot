@@ -5,6 +5,7 @@ import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
+import { ALONE, partOf } from './test-parts.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
 
@@ -28,12 +29,6 @@ export function selectTests(root: string, o: { area?: string; package?: string }
   return [...new Set(files)].sort();
 }
 
-/**
- * These open hundreds of connections or measure a time, so they run after all others and one after another. Side by side
- * they take the ports and the processor from each other, and then a slow computer looks like a fault.
- */
-const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
-
 const MINUTE = 60_000;
 /**
  * How long one file may take, and a whole run. GitHub cuts a job off after 20 minutes on Linux and 40 on a Mac, and then
@@ -48,15 +43,6 @@ export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: numbe
 const TEST_SHARE = 0.8;
 /** What is left at least for the files that run last, so that their names are in the log. */
 const LAST_MS = 1_000;
-
-/** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
-export function partOf(files: readonly string[], part: string): string[] {
-  const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(part) ?? []).map(Number);
-  if (at < 1 || at > of) throw new Error('not a valid part, such as 2/4');
-  const some = files.filter((_, i) => i % of === at - 1);
-  if (some.length === 0) throw new Error(`part ${part} has no test`);
-  return some;
-}
 
 /** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
 export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
@@ -80,10 +66,15 @@ export function runTests(
   try {
     const done: string[] = [];
     const only = name === undefined ? [] : [`--test-name-pattern=^${name.replaceAll('.', '\\.')}`];
+    // Each file is a process of its own and loads much of the same code, so they share what Node compiled from it. Every
+    // run begins with an empty one, outside of the folder in which nothing may be left.
     const env: NodeJS.ProcessEnv = {
-      ...{ ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' },
+      ...{ ...process.env, TMPDIR: scratch, NODE_COMPILE_CACHE: join(list, 'compiled') },
+      // An empty database with every migration, which the first test that needs one makes and the others copy.
+      XINU_TEST_DATABASE: join(list, 'ready.db'),
       [FILE_MS]: String(fileMs),
     };
+    delete env['NODE_DISABLE_COMPILE_CACHE'];
     // Set while a test of this runner runs inside another run, and it would silence the inner one.
     delete env['NODE_TEST_CONTEXT'];
     /** All of them run, whatever became of the ones before. */

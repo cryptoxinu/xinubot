@@ -32,6 +32,7 @@ const good: Outcome = {
     steps: 4,
     costMicro: 1000,
   },
+  ...{ notes: [], peers: [], prompts: '' },
 };
 const scored = (over: Partial<Outcome>, of: DrawnTask = task): TaskResult => score(of, { ...good, ...over });
 

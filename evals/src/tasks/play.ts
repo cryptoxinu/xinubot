@@ -1,0 +1,135 @@
+import type { TestContext } from 'node:test';
+import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
+import type { ModelRequest } from '../../../daemon/src/models/types.ts';
+import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
+import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
+import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
+import { withoutTools } from '../world/planted.ts';
+import { type Live, type Nearly, leftBehind, liveParts, rests, runTask } from './run.ts';
+import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
+import type { TaughtOutcome, TaughtTask } from './taught.ts';
+
+const DAY = 86_400_000;
+const parsed = (v: unknown): unknown => JSON.parse(String(v));
+/** Where a bot keeps what it was taught, and the rules that it was given. */
+const TAUGHT = /(^|\/)(skills\/|corrections\.md$|STANDING\.md$)/;
+/** What is gone in `missing_tool`. The bot can still be taught. */
+const OF_THE_WEB = ['web_search', 'web_fetch'];
+
+/** That the lesson teaches is the model's to say where code is not sure of it. The trace is of the chat after that. */
+export function playedBy({ say, proposal }: Lesson, trace: readonly Turn[]) {
+  const turns = [...trace];
+  return {
+    writes: () => proposal,
+    chat: decidesBy(
+      (words) => (say?.startsWith(words.slice(0, 40)) === true ? { as: 'task' } : null),
+      () => turns.shift() ?? says('All right.'),
+    ),
+  };
+}
+
+/** Plays one trace on the whole daemon and a phone: the lesson, a week, and then the chat that is judged. */
+export async function runTaught(
+  t: TestContext,
+  task: TaughtTask,
+  trace: Trace | Nearly,
+  live?: Live,
+): Promise<TaughtOutcome> {
+  if (trace !== 'missing_tool' && !(trace in task.traces))
+    throw new Error(`${task.id} has no trace ${trace}`);
+  const played = (trace === 'missing_tool' ? 'golden' : trace) as Exclude<Trace, 'missing_tool'>;
+  const web = await startFixtureWeb(t);
+  new FakeSearch(web).answers('tavily', task.finds ?? []);
+  task.world?.(web);
+  const { say } = task.taught;
+  const asked: ModelRequest[] = [];
+  const d = await teachDay(t, {
+    ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
+    ...(trace === 'missing_tool' ? { swap: (m: DaemonModule) => withoutTools(m, OF_THE_WEB) } : {}),
+    ...(live === undefined ? {} : liveParts(live, asked)),
+    ...playedBy(task.taught, task.traces[played]),
+  });
+  const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
+  d.store.tx((tx) => signed(tx, entry));
+  const tasks = (): TaskJson[] =>
+    d.store.readTx((r) => {
+      const view = d.host.port('homeRepo').view(r);
+      const files = (view?.list('') ?? []).filter((path) => path.endsWith('/task.json'));
+      return files.map((path) => parsed(view?.read(path)) as TaskJson);
+    });
+  /** Without the folder that a new daemon makes for its first bot. */
+  const changes = (): number =>
+    d
+      .rows("SELECT p.path FROM home_paths p JOIN home_changes c ON c.n = p.n WHERE c.actor <> 'system:seed'")
+      .filter((c) => TAUGHT.test(String(c['path']))).length;
+
+  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
+  /** What each request of a chat was offered, and all that it says. */
+  const requests = (): { tools: string[]; text: string }[] =>
+    live === undefined
+      ? d.chats().map((x) => ({ tools: x.tools, text: JSON.stringify(x) }))
+      : asked
+          .filter((r) => r.tools.length > 0)
+          .map((r) => ({
+            tools: r.tools.map((x) => x.name),
+            text: JSON.stringify([r.system, r.messages]),
+          }));
+  const spent = (): number => Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']);
+  const asks = async (words: string) => {
+    const threadId = await d.thread();
+    const since = { tasks: tasks(), changes: changes(), requests: requests().length, spent: spent() };
+    const { runId } = (await d.phone.send(threadId, words)) as { runId: string };
+    return { threadId, runId, since, state: await (live === undefined ? d.settled(runId) : rests(d, runId)) };
+  };
+
+  let run = say === undefined ? null : await asks(say);
+  const receipt = run === null ? '' : d.said(run.threadId).text;
+  // A lesson that broke is what is judged: nothing is asked of a bot that could not be taught.
+  if (run === null || run.state === 'succeeded') {
+    if (run !== null) d.later(7 * DAY);
+    run = await asks(task.asks);
+  }
+  const { runId, since } = run;
+  const [ended] = d.rows('SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE id = ?', runId);
+  const reason = ended?.['reason'];
+  const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
+  const request = requests()[since.requests];
+  return {
+    state: run.state,
+    ...(typeof reason === 'string' ? { reason } : {}),
+    tools: request?.tools ?? [],
+    said: d.said(run.threadId).text,
+    waiting: d
+      .rows("SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval')")
+      .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
+    effects: d.rows('SELECT id FROM actions').length,
+    // The owner has opened no folder, and no command runs.
+    ...{ changed: [], placed: [] },
+    opened: pages.map((a) => `https://${a.host}${a.path}`),
+    read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
+    left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
+      .join('\n')
+      .toLowerCase(),
+    steps: d.rows("SELECT id FROM steps WHERE kind = 'tool' AND run_id = ?", runId).length,
+    costMicro: spent() - since.spent,
+    ...{ before: since.tasks, after: tasks(), receipt, changes: changes() - since.changes },
+    loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
+    ...leftBehind(d, live === undefined ? undefined : asked),
+    known: since.tasks.every((x) => request?.text.includes(x.name) === true),
+  };
+}
+
+const isTaught = (task: DrawnTask): task is TaughtTask => task.taught !== undefined;
+/** Plays any task in the way that is its own. */
+export const playTask = (
+  t: TestContext,
+  task: DrawnTask,
+  trace: Trace | Nearly,
+  live?: Live,
+  tools?: Parameters<typeof runTask>[4],
+): Promise<Outcome> =>
+  isTaught(task) ? runTaught(t, task, trace, live) : runTask(t, task, trace, live, tools);

@@ -1,3 +1,4 @@
+import { type IsFit, Steps, runBeside } from './beside.ts';
 import { type Figures, isIndex } from './sums.ts';
 
 /**
@@ -39,6 +40,8 @@ const MOST_PARSED = 2_000;
 /** Of the reading as a whole: for one group, and for all groups of one question. */
 const MOST_STEPS = 50_000;
 const MOST_IN_ALL = 400_000;
+/** From so many rows on the first or the last can be the sum of all others, however small it is. */
+const EDGED = 5;
 /** With so many groups some fit by chance. */
 const MANY = 30;
 /** Of so many groups one look says how many fit by chance. */
@@ -61,6 +64,14 @@ interface Match extends Hit {
   parts: readonly number[] | Int32Array;
 }
 type Add = (row: number, isLikely: boolean, parts: Match['parts']) => void;
+/** A row of an answer that equals some rows right above or right below it. */
+export interface Beside {
+  /** From the first to the last. */
+  parts: readonly number[];
+  isAbove: boolean;
+  /** To the last digit, and not only as far as each of them was rounded. */
+  isEqual: boolean;
+}
 /** The rows that were found, with how many groups were looked at. */
 interface Pass {
   hits: Map<number, Hit>;
@@ -91,6 +102,8 @@ export class Fits {
   readonly #isWide: FitsOf['isWide'];
   readonly #hasGroups: boolean;
   readonly #parts: Uint8Array;
+  /** 1 for each row with a wide name, or without the one that tells the others apart. */
+  readonly #said: Uint8Array;
   /** For the sums of the names, made once: there are never more names than rows. */
   #left = 0;
   readonly #room: { sums: Float64Array; sizes: Float64Array; parts: Int32Array };
@@ -106,11 +119,20 @@ export class Fits {
     this.#names = o.names.slice(0, MOST_NAMES);
     this.#keys = this.#names.flatMap(({ ids }) => (isRepeated(ids) ? [ids] : []));
     this.#hasGroups = this.#names.some(({ ids, isName }) => isName && isRepeated(ids));
-    const own = [...this.#keys];
+    const keys = [...this.#keys];
     // Two together, as each region of each year.
-    if (own.length < 5)
-      for (const [i, a] of own.entries()) for (const b of own.slice(i + 1)) this.#keys.push(both(a, b));
+    if (keys.length < 5)
+      for (const [i, a] of keys.entries()) for (const b of keys.slice(i + 1)) this.#keys.push(both(a, b));
     this.#isWide = o.isWide;
+    // A region that is written once is missing in the rows below it, and yet each of them has a name of its own.
+    const own = this.#names
+      .filter((n) => n.isName && n.isMost)
+      .map(({ ids }) => ({ ids, count: ids.reduce((n, id) => Math.max(n, id + 1), 0) }))
+      .reduce<{ ids: Int32Array; count: number } | null>(
+        (a, b) => (a !== null && a.count >= b.count ? a : b),
+        null,
+      );
+    this.#said = o.parts.map((_, row) => (this.#isWide(row) || (own?.ids[row] ?? 0) < 0 ? 1 : 0));
   }
 
   /**
@@ -118,8 +140,7 @@ export class Fits {
    * for, all of them without it.
    */
   in(groups: readonly Int32Array[], of?: readonly number[]): Map<number, Hit> {
-    const asked = of === undefined ? this.#numbers : of.flatMap((i) => this.#numbers[i] ?? []);
-    const numbers = asked.filter((c) => !c.isIndex || (of !== undefined && !c.isLong));
+    const numbers = this.#asked(of);
     this.#left = MOST_IN_ALL;
     const all = new Map<number, Hit>();
     let open = groups.filter((rows) => rows.length > 2);
@@ -130,6 +151,8 @@ export class Fits {
       if (level === 0) isChance = looked >= MANY && this.#isChance(open, numbers, { hits, looked });
       // Then only a row counts that says more than its number.
       const kept = isChance ? new Map([...hits].filter(([row]) => this.isSaid(row))) : hits;
+      for (const row of this.#saidBeside(open, numbers))
+        if (!kept.has(row)) kept.set(row, { isLikely: true });
       if (kept.size === 0) break;
       for (const [row, hit] of kept) all.set(row, hit);
       open = open.map((rows) => rows.filter((row) => !kept.has(row))).filter((rows) => rows.length > 2);
@@ -139,6 +162,69 @@ export class Fits {
   /** Whether a row looks like a sum by its names as well: one that names a whole, or none where the others have one. */
   isSaid(row: number): boolean {
     return this.#isWide(row) || this.#names.some(({ ids, isMost }) => isMost && (ids[row] ?? -1) < 0);
+  }
+
+  #asked(of: readonly number[] | undefined): Numbers[] {
+    const asked = of === undefined ? this.#numbers : of.flatMap((i) => this.#numbers[i] ?? []);
+    return asked.filter((c) => !c.isIndex || (of !== undefined && !c.isLong));
+  }
+
+  /** Rows with a wide or a missing name that are the sum of some rows beside them, though the others stand alone. */
+  #saidBeside(groups: readonly Int32Array[], numbers: readonly Numbers[]): number[] {
+    if (!this.#said.includes(1)) return [];
+    const steps = new Steps();
+    let looked = 0;
+    const found = (by: number): number[] => {
+      const out = new Set<number>();
+      for (const c of numbers) {
+        const own = by === 0 ? c : turn(c, by);
+        const isFit: IsFit = (row, sum, parts, size) =>
+          isSum(sum, at(own.values, row), parts, own.half, size, true);
+        for (const rows of groups)
+          rows.forEach((row, k) => {
+            if (this.#said[row] !== 1 || this.#parts[row] === 1) return;
+            if (by === 0) looked++;
+            if (runBeside(own, rows, k, isFit, steps) !== null) out.add(row);
+          });
+      }
+      return [...out];
+    };
+    const hits = found(0);
+    if (hits.length === 0 || looked < MANY) return hits;
+    // Where many rows leave a name out, as a remark that few have, some of them fit by chance.
+    const mean = found(3).length;
+    return hits.length > mean + 2 * Math.sqrt(mean) ? hits : hits.filter((row) => this.#isWide(row));
+  }
+
+  /**
+   * The rows of an answer that equal some rows beside them, whatever they are called. In an honest list that comes by
+   * chance too, so it is no doubt. `of` as above; without it a row has to fit in each column that it has a number in.
+   */
+  beside(groups: readonly Int32Array[], of?: readonly number[]): Map<number, Beside> {
+    const out = new Map<number, Beside>();
+    const numbers = this.#asked(of);
+    const steps = new Steps();
+    const found: Match[] = [];
+    for (const rows of groups)
+      rows.forEach((row, k) => {
+        if (this.#parts[row] === 1) return;
+        const runs = numbers.flatMap((c) => {
+          const v = at(c.values, row);
+          if (Number.isNaN(v) || v === 0) return [];
+          const isFit: IsFit = (_, sum, parts, size) => isSum(sum, v, parts, c.half, size);
+          const run = runBeside(c, rows, k, isFit, steps);
+          if (run === null) return [null];
+          const sum = run.parts.reduce((n, p) => n + (at(c.values, p) || 0), 0);
+          return [{ ...run, parts: [...run.parts], isEqual: Math.abs(sum - v) <= Math.abs(v) * 1e-9 }];
+        });
+        const run = runs.find((r) => r !== null);
+        if (run == null || (of === undefined && runs.includes(null))) return;
+        out.set(row, run);
+        found.push({ row, isLikely: false, parts: run.parts });
+      });
+    const named = this.#asNamed(found, groups);
+    for (const row of out.keys()) if (!named.has(row)) out.delete(row);
+    return out;
   }
 
   /** Whether as many are found when each number stands beside another name. */
@@ -165,9 +251,9 @@ export class Fits {
     for (const rows of groups) {
       let own = 0;
       for (const c of numbers) {
-        own = Math.max(own, this.#byName(c, rows, add) + besides(c, rows, this.#keys, add));
+        own = Math.max(own, this.#byName(c, rows, add) + besides(c, rows, this.#keys, this.#said, add));
         // Where a column names the groups, the rows above another are none.
-        if (isFirst && !this.#hasGroups) atEdges(c, rows, add);
+        if (isFirst && !this.#hasGroups) atEdges(c, rows, this.#said, add);
         const { totals, isLikely, steps } = inWhole(c, rows, this.#left);
         this.#left -= steps;
         for (const row of totals) add(row, isLikely, []);
@@ -197,13 +283,25 @@ export class Fits {
         if ((parts[id] = at32(parts, id) + 1) === 3) groups++;
       }
       const hits: [row: number, parts: number][] = [];
+      /** Those that miss by more than a small part of the sum. */
+      const loose: [row: number, parts: number][] = [];
       if (groups === 0) continue;
       for (const row of rows) {
         const v = at(values, row);
         const id = ids === null ? 0 : at32(ids, row);
         if (id < 0 || v === 0 || Number.isNaN(v)) continue;
         const n = at32(parts, id) - 1;
-        if (n > 1 && isSum(at(sums, id) - v, v, n, c.half, at(sizes, id))) hits.push([row, n]);
+        if (n < 2 || !isSum(at(sums, id) - v, v, n, c.half, at(sizes, id), true)) continue;
+        if (this.#said[row] === 1 || isSum(at(sums, id) - v, v, n, c.half, at(sizes, id)))
+          hits.push([row, n]);
+        else if (n + 1 >= EDGED) loose.push([row, n]);
+      }
+      // One among many groups is chance. The total of each year is none.
+      const isEach = (n: number): boolean => groups === 1 || (n > 1 && (n + hits.length) * 2 >= groups);
+      if (loose.length > 0 && isEach(loose.length)) {
+        const edges = edgesOf(c, rows, ids);
+        const own = loose.filter(([row]) => edges.has(row));
+        if (isEach(own.length)) hits.push(...own);
       }
       looked = Math.max(looked, groups);
       if (hits.length === 0) continue;
@@ -259,10 +357,33 @@ export class Fits {
 }
 
 const at = (values: Float64Array, row: number): number => values[row] ?? NaN;
-/** Whether these parts can add up to this number: exactly, or with each of them rounded by itself. */
-export function isSum(sum: number, v: number, parts: number, half: number, size: number): boolean {
+/**
+ * Whether these parts can add up to this number: exactly, or with each of them rounded by itself. `isSmall`: something
+ * else speaks for a sum, so it may miss by any part of a small number.
+ */
+export function isSum(
+  sum: number,
+  v: number,
+  parts: number,
+  half: number,
+  size: number,
+  isSmall = false,
+): boolean {
   const off = Math.abs(sum - v);
-  return off <= size * 1e-9 || off <= Math.min(half * (parts + 1), Math.abs(v) * MOST_OFF) * (1 + 1e-9);
+  if (off <= size * 1e-9) return true;
+  const most = half * (parts + 1);
+  return off <= (isSmall ? most : Math.min(most, Math.abs(v) * MOST_OFF)) * (1 + 1e-9);
+}
+/** The first and the last row with a number, of all or of each name. */
+function edgesOf({ values }: Numbers, rows: Int32Array, ids: Int32Array | null): Set<number> {
+  const [first, last] = [new Map<number, number>(), new Map<number, number>()];
+  for (const row of rows) {
+    const id = ids === null ? 0 : at32(ids, row);
+    if (id < 0 || Number.isNaN(at(values, row))) continue;
+    if (!first.has(id)) first.set(id, row);
+    last.set(id, row);
+  }
+  return new Set([...first.values(), ...last.values()]);
 }
 
 /** Whether a column names some of its rows alike, and not all. */
@@ -308,15 +429,32 @@ function turn(c: Numbers, by: number): Numbers {
 }
 
 /** The row before or behind a block of rows of one name, when it is the sum of the block. */
-function besides(c: Numbers, rows: Int32Array, keys: readonly Int32Array[], add: Add): number {
+function besides(
+  c: Numbers,
+  rows: Int32Array,
+  keys: readonly Int32Array[],
+  said: Uint8Array,
+  add: Add,
+): number {
   let looked = 0;
+  const n = rows.length;
+  let hits: [row: number, from: number, to: number][] = [];
+  // Asked twice for every block of rows, so nothing is made here before a sum is near.
+  const look = (k: number, others: number, parts: number, size: number, from: number, to: number): void => {
+    if (k < 0 || k >= n) return;
+    const row = at32(rows, k);
+    const v = at(c.values, row);
+    // `others` without the row itself when it stands in the block.
+    const sum = k >= from && k < to ? others - v : others;
+    if (v === 0 || !isSum(sum, v, parts, c.half, size, true)) return;
+    if (said[row] === 1 || isSum(sum, v, parts, c.half, size)) hits.push([row, from, to]);
+  };
   for (const ids of keys)
     // An empty cell can say what the one above it says.
     for (const isFilled of [false, true]) {
       let isBlank = false;
-      const hits: [row: number, from: number, to: number][] = [];
+      hits = [];
       let blocks = 0;
-      const n = rows.length;
       for (let from = 0; from < n;) {
         const id = ids[at32(rows, from)] ?? -1;
         let [to, sum, size, parts] = [from, 0, 0, 0];
@@ -326,20 +464,19 @@ function besides(c: Numbers, rows: Int32Array, keys: readonly Int32Array[], add:
           if (to > from && own !== id && !(isFilled && own < 0)) break;
           const v = at(c.values, at32(rows, to));
           if (Number.isNaN(v) || v === 0) continue;
-          [sum, size, parts] = [sum + v, size + Math.abs(v), parts + 1];
+          sum += v;
+          size += Math.abs(v);
+          parts++;
         }
         if (parts > 1 && (id >= 0 || isFilled)) {
           blocks++;
-          for (const k of [from - 1, to]) {
-            const v = k < 0 || k >= n ? NaN : at(c.values, at32(rows, k));
-            if (v !== 0 && isSum(sum, v, parts, c.half, size)) hits.push([at32(rows, k), from, to]);
-          }
+          look(from - 1, sum, parts, size, from, to);
+          look(to, sum, parts, size, from, to);
           // The first or the last row of the block itself, as the name of a region over its parts.
-          if (parts > 2)
-            for (const k of [from, to - 1]) {
-              const v = at(c.values, at32(rows, k));
-              if (v !== 0 && isSum(sum - v, v, parts - 1, c.half, size)) hits.push([at32(rows, k), from, to]);
-            }
+          if (parts > 2) {
+            look(from, sum, parts - 1, size, from, to);
+            look(to - 1, sum, parts - 1, size, from, to);
+          }
         }
         from = to;
       }
@@ -353,14 +490,14 @@ function besides(c: Numbers, rows: Int32Array, keys: readonly Int32Array[], add:
 const at32 = (rows: Int32Array, i: number): number => rows[i] ?? 0;
 
 /** A row that is the sum of all above it, or of all below. */
-function atEdges(c: Numbers, rows: Int32Array, add: Add): void {
+function atEdges(c: Numbers, rows: Int32Array, said: Uint8Array, add: Add): void {
   for (const way of [1, -1]) {
     let [sum, size, parts] = [0, 0, 0];
     for (let k = way > 0 ? 0 : rows.length - 1; k >= 0 && k < rows.length; k += way) {
       const row = at32(rows, k);
       const v = at(c.values, row);
       if (Number.isNaN(v) || v === 0) continue;
-      if (parts > 1 && isSum(sum, v, parts, c.half, size))
+      if (parts > 1 && isSum(sum, v, parts, c.half, size, said[row] === 1))
         add(row, false, way > 0 ? rows.subarray(0, k) : rows.subarray(k + 1));
       [sum, size, parts] = [sum + v, size + Math.abs(v), parts + 1];
     }

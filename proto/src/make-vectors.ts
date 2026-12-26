@@ -240,6 +240,16 @@ good(
     codeSource: id('acc', 1),
   }),
 );
+good(
+  'grant, for a tool of a server as it is now',
+  'GrantBody',
+  grant({
+    tool: 'mcp:tasks:make_task',
+    operation: 'call',
+    subject: { kind: 'account', account: id('acc') },
+    toolDigest: 'ab'.repeat(32),
+  }),
+);
 
 const owner = (kind: string, fields: JsonObject = {}): JsonObject => ({
   v: 1,
@@ -313,6 +323,12 @@ good(
   'owner, release',
   'OwnerBody',
   owner('release', { version: '1.4.0', commit: 'c'.repeat(40), digest: digest('release') }),
+);
+good('owner, rollback', 'OwnerBody', owner('rollback', { version: '1.3.0' }));
+good(
+  'owner, rollback that loses data',
+  'OwnerBody',
+  owner('rollback', { version: '1.3.0', dataFrom: 1_766_000_000_000 }),
 );
 good(
   'owner, device with an approval key',

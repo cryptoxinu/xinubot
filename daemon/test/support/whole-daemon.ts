@@ -13,6 +13,7 @@ import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
@@ -90,10 +91,12 @@ export interface WholeDaemon {
   waited(ms: number): Promise<void>;
   /** The owner, or a time server, sets the time of day. No time passes. */
   setClock(by: number): void;
-  /** Waits until a run has ended or waits for the owner, and gives its state. */
+  /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
   /**
    * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
    * the run of the first.
@@ -103,13 +106,11 @@ export interface WholeDaemon {
   device(kind: DeviceKind): ScriptedDevice;
   stop(): Promise<void>;
   /**
-   * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
-   * that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and
-   * the program keeps its database to itself, so `rows` reads only when it has ended too.
+   * Ends what runs here, and starts the real program, or `main`, as a process of its own on the same folder, port, keys and
+   * model, so that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have
+   * ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
-  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
-  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
-  signIn(): void;
+  asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
@@ -166,12 +167,20 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
+    update?: {
+      version: string;
+      fixtures: FixtureMap;
+      proves: ProvenanceCheck;
+      free?: () => Promise<number>;
+      trialMs?: number;
+    };
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
-    /** The module of this name is not there. */
-    without?: string;
+    /** The modules of these names are not there. */
+    without?: string[];
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -226,7 +235,8 @@ export async function wholeDaemon(
   });
   const before = macs.get(root);
   const mac = new FakeHelper({
-    fixtures: o.fixtures ?? {},
+    fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
@@ -237,6 +247,7 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  let { secrets } = mac;
   mac.memory.now = () => clock.now();
   macs.set(root, mac.memory);
   let link!: HelperLink;
@@ -248,7 +259,11 @@ export async function wholeDaemon(
   const setUp = (tx: Tx, by?: Signer): void => {
     const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
-      ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
+      ...{
+        model: 'main',
+        role: 'primary',
+        ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
+      },
       ...(o.sees === true ? { capabilities: ['cache', 'images'] } : {}),
     }));
     for (const s of [...first, ...more]) {
@@ -285,8 +300,16 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
-        .filter((e) => e.module.name !== o.without)
+      ...shipped(
+        {
+          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...(o.update === undefined ? {} : { proves: o.update.proves }),
+          ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
+        },
+        () => link,
+      )
+        .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
@@ -394,11 +417,16 @@ export async function wholeDaemon(
     },
     async settled(runId, but = 'queued') {
       const moves = ['queued', 'running', but];
-      const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+      // What waits for another run goes on by itself.
+      const state = (): string => {
+        const [run] = rows('SELECT state, needs FROM runs WHERE id = ?', runId);
+        return run?.['needs'] === 'child' ? 'running' : String(run?.['state']);
+      };
       /** As the phone hears of it. */
       const heard = (): string => {
         const told = phone.applied().flatMap((e) => (e.type === 'run.state' ? [e.payload] : []));
-        return told.findLast((p) => p.runId === runId)?.state ?? 'queued';
+        const last = told.findLast((p) => p.runId === runId);
+        return last?.needs === 'child' ? 'running' : (last?.state ?? 'queued');
       };
       const look = process === null ? state : heard;
       const end = clock.elapsed() + 30_000;
@@ -423,12 +451,14 @@ export async function wholeDaemon(
       await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by);
       return String(card['run_id']);
     },
-    async asProcess(env = {}) {
+    async asProcess(env = {}, main) {
       await stop();
       const child = await startDaemon(t, {
-        ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets), memory: mac.memory },
+        ...{ data: root, port, env, ...(main === undefined ? {} : { main }) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(secrets), memory: mac.memory },
       });
+      // The Keychain outlives each of them.
+      ({ secrets } = child.helper);
       // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
       process = child;

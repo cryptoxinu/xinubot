@@ -30,6 +30,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
@@ -66,6 +67,30 @@ import XinuSync
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
 
+  /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
+  @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
+    let now = Date.now.millis
+    #expect(ids(Samples.house(until: now + 60_000)) == ["undo"])
+    #expect(ids(Samples.house(until: now - 1)) == [])
+    #expect(ids(Samples.house(until: 0, ask: Samples.askDo)) == ["no", "do"])
+    let which = [Samples.housePart(1), Samples.housePart(2)].map { "pick.\($0)" }
+    #expect(ids(Samples.house(until: 0, ask: Samples.askWhich)) == which)
+    for ask in [nil, Samples.askDo, Samples.askWhich] {
+      let card = samples.card(Samples.house(until: now + 60_000, ask: ask))
+      for action in catalog.actions(card, CardStatus()) {
+        guard case .atHome = action.effect else {
+          Issue.record("\(action.id) may be done later")
+          continue
+        }
+      }
+    }
+    #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
+    #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
+    let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
+    #expect(line.lead == "Turned off 3 things.")
+    #expect(line.rest == "Left on: Hall light.")
+  }
+
   @Test func anExpiredApprovalCanBeAskedAgainForADay() {
     let status = CardStatus(state: .expired)
     #expect(ids(samples.approval(expiresIn: -60), status) == ["ask_again"])
@@ -87,6 +112,31 @@ import XinuSync
     #expect(ids(changed, CardStatus(state: .expired)) == [])
     let other = Samples.notice("A plan was changed.", code: "x", [.undo, .ack])
     #expect(ids(other, CardStatus(state: .resolved)) == [])
+  }
+
+  /// "3 connections need you." leads to them, and is not only answered.
+  @Test func aNoticeOfConnectionsOpensThePage() async {
+    for code in ["connections_need_you", "connection_moved"] {
+      let card = samples.card(Samples.notice("3 connections need you.", code: code, [.open, .ack]))
+      let actions = catalog.actions(card, CardStatus())
+      #expect(actions.map(\.id) == ["open", "ack"])
+      #expect(actions.map(\.style) == [.main, .plain])
+      let stage = Stage(host: HarnessHost(), catalog: catalog)
+      await stage.perform(actions[0].effect, card: card)
+      #expect(stage.surface?.surface == "connections")
+    }
+    let other = Samples.notice("Look at this.", code: "x", [.open])
+    let action = catalog.actions(samples.card(other), CardStatus()).first
+    guard case .answer? = action?.effect else {
+      Issue.record("another notice leads to Connections")
+      return
+    }
+  }
+
+  @Test func aWordThatWaitsCanBeAnsweredNow() {
+    let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
+    #expect(ids(waits) == ["answer_now"])
+    #expect(ids(waits, CardStatus(state: .resolved)) == [])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {

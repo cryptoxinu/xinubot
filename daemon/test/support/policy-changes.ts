@@ -1,5 +1,5 @@
 import type { TestContext } from 'node:test';
-import type { Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
+import type { GrantBody, Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
 import { FakeDevices } from './devices.ts';
 import { type PolicyTest, policyStart } from './policy-start.ts';
@@ -56,3 +56,10 @@ export const waiting = (p: PolicyTest): { diff: string; tainted: number; origin:
       tainted: Number(x['tainted']),
       origin: String(x['origin']),
     }));
+/** The grant that waits for a signature, as the daemon has minted it. */
+export function waitingGrant(p: PolicyTest): GrantBody {
+  const row = p.read((r) =>
+    r.prepare("SELECT source FROM proposals WHERE state = 'open' AND target LIKE 'grant:%'").get(),
+  );
+  return (JSON.parse(String(row?.['source'])) as { body: GrantBody }).body;
+}
