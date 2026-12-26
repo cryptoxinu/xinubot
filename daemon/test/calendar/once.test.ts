@@ -105,7 +105,15 @@ for (const [name, act] of OWN_ACTS)
 test('calendar.write_once, the daemon is stopped at a hundred moments that nobody chose', async (t) => {
   const x = await calendarStart(t);
   mayMake(x, await x.link('google', sam));
-  const turn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  const isWritten = (runId: string): boolean =>
+    x.read((r) =>
+      r.prepare("SELECT 1 FROM actions WHERE run_id = ? AND state = 'confirmed'").get([runId]),
+    ) !== undefined;
+  /** One turn of the daemon. It is looked at in each, so that a turn takes as long where it is stopped as where it is measured. */
+  const turn = async (runId: string): Promise<boolean> => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return isWritten(runId);
+  };
   // How long one takes that nothing stops, until its receipt is written down. A daemon that has just started reads more, so it
   // is one of those.
   let whole = 0;
@@ -114,11 +122,8 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
     x.book(sam).entries.length = 0;
     const w = await x.atWork();
     const made = x.begin(w, 'create', gym);
-    const isWritten = (): boolean =>
-      x.read((r) =>
-        r.prepare("SELECT 1 FROM actions WHERE run_id = ? AND state = 'confirmed'").get([w.run.id]),
-      ) !== undefined;
-    for (whole = 0; !isWritten() && whole < 100_000; whole += 1) await turn();
+    whole = 1;
+    while (!(await turn(w.run.id)) && whole < 100_000) whole += 1;
     assert.equal(count(x), 1, 'one that nothing stops is made');
     await inTime(x, made);
   }
@@ -130,10 +135,11 @@ test('calendar.write_once, the daemon is stopped at a hundred moments that nobod
   const made: number[] = [];
   for (let n = 0; n < 100; n += 1) {
     x.book(sam).entries.length = 0;
-    const turns = upTo(whole + 1);
+    // Twice as far as one took: the machine is not equally fast at all times, and some are to be stopped afterwards.
+    const turns = upTo(2 * whole + 1);
     const w = await x.atWork();
     void x.begin(w, 'create', gym).catch(() => undefined);
-    for (let m = 0; m < turns; m += 1) await turn();
+    for (let m = 0; m < turns; m += 1) await turn(w.run.id);
     await x.restart();
     await settled(x, `a stop after ${turns} turns (${n})`);
     const name = `after ${turns} turns (${n})`;
