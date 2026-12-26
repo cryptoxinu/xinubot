@@ -17,6 +17,7 @@ import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
+import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { mailModule } from './connectors/mail/module.ts';

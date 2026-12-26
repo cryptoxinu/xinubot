@@ -138,9 +138,9 @@ test('origin.kept: a message of the owner begins a run of theirs, and so does al
 
 test('origin.fixed: it is written once, before the run begins, and never wider than what stands above', (t) => {
   const s = tempStore(t);
-  const thread = s.thread();
+  // A talk has one run at a time.
   const put = (o: { parent?: string; root?: string; state?: string } = {}): string => {
-    const id = s.newId('run');
+    const [id, thread] = [s.newId('run'), s.thread()];
     s.store.tx((tx) =>
       tx
         .prepare(
