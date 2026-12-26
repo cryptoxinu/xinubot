@@ -80,9 +80,9 @@ export const heldIn = (asked: Seen | undefined, name: string): string =>
 /** What a judge has left in the rows of the runs, by its kind. */
 export const marks = (d: WholeDaemon): string[][] =>
   d
-    .rows('SELECT stand_ins FROM runs ORDER BY id')
+    .rows("SELECT ifnull(stand_ins, '[]') AS kept FROM runs ORDER BY id")
     .map((r) =>
-      (JSON.parse(String(r['stand_ins'] ?? '[]')) as object[]).flatMap((x) =>
+      (JSON.parse(String(r['kept'])) as object[]).flatMap((x) =>
         ['harm', 'judging', 'unjudged', 'declined'].filter((k) => k in x),
       ),
     );
