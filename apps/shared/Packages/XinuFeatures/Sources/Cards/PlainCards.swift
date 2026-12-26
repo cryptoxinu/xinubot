@@ -62,6 +62,25 @@ public enum TableModule: CardModule {
             to: Text("All \(model.rows.count) rows"), id: "table.all", action: context.open)
         }
       }
+      changes(model, context)
+    }
+  }
+}
+
+extension TableModule {
+  /// The rows behind it, each by its first cell. A list that does not fit the rows leads nowhere.
+  static func records(_ model: TableCard) -> [(id: RecordId, name: String)] {
+    guard let records = model.records, records.count == model.rows.count else { return [] }
+    return zip(records, model.rows).map { ($0, $1.first ?? "") }
+  }
+
+  @MainActor @ViewBuilder
+  fileprivate static func changes(_ model: TableCard, _ context: CardContext) -> some View {
+    let rows = records(model)
+    if !rows.isEmpty, context.stage.catalog.hasSurface(RecordChangesSurface.id) {
+      QuietAction(to: Text(RecordWords.title), id: "table.changes") {
+        context.perform(RecordChangesSurface.open(rows))
+      }
     }
   }
 }

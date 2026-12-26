@@ -25,6 +25,8 @@ public protocol StageHost: AnyObject {
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote
+  /// What was changed in a row of a tracker, the newest first. `after` gives what is older than that revision.
+  func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer
 }
 
 extension Workspace: StageHost {
@@ -89,6 +91,8 @@ public final class Stage {
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
+  /// A talk that a screen leads to. The frame of the app goes there and takes it.
+  public var talk: ThreadId?
   /// One sentence about an action that failed.
   public var problem: String?
   /// Cards whose action is on its way right now.

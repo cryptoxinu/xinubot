@@ -182,6 +182,7 @@
 
     public var tasks: TaskList?
     public var notes: [Slug: TaskNote] = [:]
+    public var histories: [RecordId: RecordHistoryAnswer] = [:]
 
     public init() {}
 
@@ -193,6 +194,11 @@
     public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
       guard let note = notes[name], note.bot == bot else { throw TransportError.hostSilent }
       return note
+    }
+
+    public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+      guard let history = histories[record] else { throw TransportError.hostSilent }
+      return history
     }
 
     public func queue(_ mutation: Mutation) async throws {

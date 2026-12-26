@@ -154,6 +154,11 @@ struct WorkspaceView: View {
         ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
     }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      opened = .thread(talk)
+    }
   }
 }
 

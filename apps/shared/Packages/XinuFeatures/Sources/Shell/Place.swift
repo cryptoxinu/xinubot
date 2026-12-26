@@ -50,6 +50,11 @@ struct PhoneShell: View {
           .withoutBars()
         }
     }
+    .onChange(of: stage.talk) { _, talk in
+      guard let talk else { return }
+      stage.talk = nil
+      if path.last != .thread(talk) { go(.thread(talk)) }
+    }
     .sheet(isPresented: $showsYou) {
       YouPage(workspace: workspace, roster: roster) {
         showsYou = false
