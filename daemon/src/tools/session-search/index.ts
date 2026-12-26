@@ -1,8 +1,9 @@
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
-import { runsOfOrder } from '../../engine/again.ts';
+import { orderRun, runsOfOrder } from '../../engine/again.ts';
 import { Strangers } from '../../engine/in-question.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
+import { endOf, startOf } from '../../memory/dates.ts';
 import { textOf } from '../../memory/pass/turns.ts';
 import type { HybridRetriever } from '../../memory/retrieve/retriever.ts';
 import { quoted } from '../../memory/retrieve/question.ts';
@@ -57,8 +58,13 @@ function threadsOf(r: Reader, c: SpaceContext): Map<string, Labels> {
   const rows = r.prepare(THREADS).all([c.bot, c.space]);
   return new Map(rows.map((t) => [String(t['id']), JSON.parse(String(t['labels'])) as Labels]));
 }
-/** Nor is there anything that a device wrote which the owner has not called theirs (R-541). */
+/**
+ * Nor is there anything that a device wrote which the owner has not called theirs (R-541), and no answer to words that
+ * were forgotten: it may say them again.
+ */
 const SEEN = `m.role IN ('owner', 'bot') AND m.id NOT IN (${HIDDEN})
+  AND NOT (m.role = 'bot' AND EXISTS (SELECT 1 FROM messages said WHERE said.role = 'owner'
+    AND said.run_id IN (m.run_id, ${orderRun('m.run_id')}) AND said.id IN (${HIDDEN})))
   AND NOT EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)`;
 /** A bot said it where such a device had a word before, so it can hold that word. */
 const isTheirs = (s: Strangers, m: Row): boolean =>
@@ -81,8 +87,8 @@ export function sessionSearch(o: SessionSearchParts): Tool {
       zone: ownerZone(r),
     }));
     const [after, before] = [
-      a.after === undefined ? 0 : dayFrom('after', a.after, zone),
-      a.before === undefined ? o.clock.now() + 1 : dayFrom('before', a.before, zone) + 86_400_000,
+      a.after === undefined ? 0 : startOf(dayFrom('after', a.after), zone),
+      a.before === undefined ? o.clock.now() + 1 : endOf(dayFrom('before', a.before), zone),
     ];
     const rounds = await o.retriever.find(
       {
@@ -95,9 +101,10 @@ export function sessionSearch(o: SessionSearchParts): Tool {
       // Asked again: a chat can become private while the vector of the question is made.
       const labels = threadsOf(r, from);
       const list = JSON.stringify([...labels.keys()]);
+      const strangers = new Strangers(r);
       const lists = [
         byWords(r, { ...a, list, after, before, runId: ctx.runId }),
-        rounds.items.flatMap((i) => ofRound(r, { id: i.ref, text: i.value, role: a.role, list, after })),
+        rounds.items.flatMap((i) => ofRound(r, { id: i.ref, role: a.role, list, after, strangers })),
       ];
       const best = new Map<string, Hit & { score: number }>();
       for (const hits of lists)
@@ -107,7 +114,6 @@ export function sessionSearch(o: SessionSearchParts): Tool {
           const score = (there?.score ?? 0) + 1 / (RANK + n + 1);
           best.set(hit.runId, { ...(there ?? hit), score });
         }
-      const strangers = new Strangers(r);
       const hits = [...best.values()]
         .sort((x, y) => y.score - x.score)
         .flatMap((h) => {
@@ -254,10 +260,15 @@ function byWords(
   return [...found.values()];
 }
 
-/** The message of a round: the owner's, or with a role that one's last. */
+/** The names of both who speak, in a snippet of two messages. */
+const NAMES = 'owner: \nbot: '.length;
+/**
+ * The message of a round: the owner's, or with a role that one's last. A role asks for the words of one of the two, so
+ * the snippet is of that message alone. Without one it holds both, and says who said which.
+ */
 function ofRound(
   r: Reader,
-  q: { id: string; text: string; role: Role | undefined; list: string; after: number },
+  q: { id: string; role: Role | undefined; list: string; after: number; strangers: Strangers },
 ): Hit[] {
   const m = r
     .prepare(
@@ -268,10 +279,25 @@ function ofRound(
     )
     .get({ id: q.id, role: q.role ?? null, list: q.list, after: q.after });
   if (m === undefined) return [];
-  return [
-    { id: String(m['id']), runId: String(m['run']), snippet: cutTo(q.role === 'bot' ? saidIn(m) : q.text) },
-  ];
+  const hit = { id: String(m['id']), runId: String(m['run']) };
+  const answer = q.role === undefined ? lastAnswer(r, hit.runId, q.strangers) : '';
+  if (answer === '') return [{ ...hit, snippet: cutTo(saidIn(m)) }];
+  const asked = cutTo(saidIn(m), (SNIPPET - NAMES) / 2);
+  const rest = SNIPPET - NAMES - Buffer.byteLength(asked);
+  return [{ ...hit, snippet: `owner: ${asked}\nbot: ${cutTo(answer, rest)}` }];
 }
+
+/** The last words of the bot in a round. */
+const lastAnswer = (r: Reader, run: string, strangers: Strangers): string =>
+  r
+    .prepare(
+      `SELECT m.* FROM messages m WHERE m.run_id IN ${runsOfOrder('$run')} AND m.role = 'bot' AND ${SEEN}
+       ORDER BY m.n DESC`,
+    )
+    .all({ run })
+    .filter((m) => !isTheirs(strangers, m))
+    .map(saidIn)
+    .find((words) => words !== '') ?? '';
 
 /** At most so many bytes, cut between characters. */
 function cutTo(text: string, most = SNIPPET): string {

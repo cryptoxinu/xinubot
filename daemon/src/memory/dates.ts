@@ -22,6 +22,8 @@ export const dayIn = (at: number, zone: string): Day =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDate().toString();
 export const startOf = (day: Day, zone: string): number =>
   Temporal.PlainDate.from(day).toZonedDateTime(zone).epochMilliseconds;
+/** The first moment after a day. On two days of a year that is not 24 hours after its first. */
+export const endOf = (day: Day, zone: string): number => startOf(plus(day, 1), zone);
 const plus = (day: Day, days: number): Day => Temporal.PlainDate.from(day).add({ days }).toString();
 
 const monthNo = (name: string): number => SHORT.indexOf(name.toLowerCase().slice(0, 3)) + 1;
