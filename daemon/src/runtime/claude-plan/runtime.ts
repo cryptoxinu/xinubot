@@ -454,10 +454,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const resumed = await spec.tools.resume(ctx);
     const stillWaiting = resumed.map((r) => r.result).find((r) => r.wait !== undefined);
     if (stillWaiting?.wait !== undefined) {
-      ctx.commit((t) => {
-        input.take(t);
-        for (const r of resumed) r.told(t);
-      });
+      // The call still waits, so the model has learned nothing this turn and no step holds the owner's follow-up.
+      // Consume neither the input nor the resumed results here (EN-31): `input.take` would mark the owner's message
+      // read and clear stored inputs though nothing reached the model, and `told` would mark a still-waiting call as
+      // delivered. Taken together they lost the follow-up silently. Leaving both, the engine sees the unread message
+      // and goes on at once — parity with the native lane, which returns the wait and takes nothing (native.ts:235).
       const { needs, expiresAt } = stillWaiting.wait;
       yield {
         type: 'waiting',
@@ -1304,7 +1305,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
             this.#close(turn, 'done', 'tool_calls');
             // The model answered, so any lost-sign-in card is cleared even though the turn now waits for the owner.
             this.#settleSignIn(turn, false);
-            if (turn.said.trim() !== '') yield { type: 'answer' };
+            if (turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
             yield waiting;
             return;
           }
@@ -1327,7 +1328,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
           this.#settleSignIn(turn, true);
         else if (!errored) this.#settleSignIn(turn, false);
         // The present answer is complete and kept (rule from native #answered): announce it when it held text.
-        if (!errored && turn.said.trim() !== '') yield { type: 'answer' };
+        if (!errored && turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
         yield e;
         return;
       }
@@ -1339,7 +1340,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (this.#pendingWait !== null) {
       this.#close(turn, 'done', 'tool_calls');
       this.#settleSignIn(turn, false);
-      if (turn.said.trim() !== '') yield { type: 'answer' };
+      if (turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
       yield this.#terminal(null);
       return;
     }
@@ -1347,7 +1348,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // did not complete (N7).
     if (this.#cancelled) {
       this.#close(turn, 'done', null);
-      if (turn.said.trim() !== '') yield { type: 'answer' };
+      if (turn.said.trim() !== '') yield { type: 'answer', ref: turn.ref };
       yield { type: 'done', reason: 'interrupted' };
       return;
     }

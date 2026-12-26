@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import type { ModelSignIn, SetupAnswer } from '@xinu/proto';
+import type { AnsweredBy, ModelSignIn, SetupAnswer } from '@xinu/proto';
 import {
   type PlanDoor,
   type PlanModel,
@@ -571,6 +571,9 @@ test('doors.whole: a plan beside a key of its company, from its first tap to its
   await d.phone.change('POST', '/models/choice', { role: 'talk', scope: 'thread', id: talk, choice });
   assert.equal(await d.ask(talk, 'Hello'), 'succeeded', d.lines.slice(-10).join(''));
   assert.match(last(), /From the plan\./);
+  const [who] = d.rows("SELECT answered_by FROM messages WHERE role = 'bot' ORDER BY n DESC LIMIT 1");
+  const by = JSON.parse(String(who?.['answered_by'])) as AnsweredBy;
+  assert.deepEqual([by.profile, by.model], [id, model], 'the message says who gave it');
   assert.deepEqual(lanes(), ['runtime']);
   assert.equal(existsSync(loginDir(id)), true);
 
