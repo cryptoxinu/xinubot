@@ -28,6 +28,21 @@ test('attention: what waits for the owner is urgent, news is not, and the rest i
   );
 });
 
+test('attention: what the owner said is asked first, and can only take the sound away', () => {
+  const gate = new Gate(() => 5);
+  const heard: string[] = [];
+  gate.lower((i, asked) => {
+    heard.push(`${i.kind} ${asked}`);
+    return i.id === 'less';
+  });
+  gate.install((i, level) => (i.id === 'held' ? { as: 'card' } : { as: 'send', level }));
+  const of = (id: string, kind = 'result'): string => gate.offer(item(kind, { id })).channel;
+  assert.deepEqual([of('less'), of('other'), of('held')], ['card', 'notify', 'card']);
+  assert.equal(of('any', 'digest'), 'card', 'a card stays one, and nobody is asked');
+  assert.deepEqual(heard, ['result notify', 'result notify', 'result notify']);
+  assert.throws(() => gate.lower(() => false), { code: 'conflict' });
+});
+
 test('attention: one gate of a later part decides over every card, those of a tool too', async (t) => {
   const asked: string[] = [];
   const x = await pushLab(t, {

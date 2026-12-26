@@ -1450,6 +1450,16 @@
       },
       "primaryKey": ["id"]
     },
+    "attention_rates": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "mark": "metadata" },
+        "class": { "type": "text", "mark": "metadata" },
+        "word": { "type": "text", "values": ["less", "never"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "kind", "class"]
+    },
     "held_firings": {
       "columns": {
         "device_id": { "type": "text", "mark": "metadata" },

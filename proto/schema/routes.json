@@ -378,8 +378,16 @@
           "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one."
         },
         "destination": { "type": "string" },
-        "reason": { "type": "string", "maxLength": 400, "description": "Why the last backup did not work and what to do, for the owner." },
-        "testReason": { "type": "string", "maxLength": 400, "description": "Why the last test of a backup did not pass, for the owner." },
+        "reason": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Why the last backup did not work and what to do, for the owner."
+        },
+        "testReason": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Why the last test of a backup did not pass, for the owner."
+        },
         "ledger": { "type": "string" }
       }
     },
@@ -1137,7 +1145,18 @@
     "TaskNote": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bot", "name", "title", "when", "version", "lines", "earlier", "madeBy", "learntAt", "used"],
+      "required": [
+        "bot",
+        "name",
+        "title",
+        "when",
+        "version",
+        "lines",
+        "earlier",
+        "madeBy",
+        "learntAt",
+        "used"
+      ],
       "properties": {
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "name": { "$ref": "common.json#/$defs/Slug" },
@@ -1452,12 +1471,19 @@
       "required": ["ref", "automation", "cost", "when", "next", "addresses", "text"],
       "properties": {
         "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
-        "automation": { "description": "The automation.json.", "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 },
+        "automation": {
+          "description": "The automation.json.",
+          "$ref": "common.json#/$defs/JsonObject",
+          "x-maxSize": 200000
+        },
         "cost": { "$ref": "#/$defs/CostLine" },
         "when": { "description": "When it runs, in words.", "type": "string" },
         "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
         "addresses": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
-        "text": { "description": "All of it in words, as the owner reads it before signing.", "type": "string" }
+        "text": {
+          "description": "All of it in words, as the owner reads it before signing.",
+          "type": "string"
+        }
       }
     },
     "AutomationLast": {
@@ -1505,7 +1531,11 @@
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
-        "holdWords": { "description": "Why it stands still, one line for each hold.", "type": "array", "items": { "type": "string" } },
+        "holdWords": {
+          "description": "Why it stands still, one line for each hold.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "provenance": { "type": "string" },
         "priority": { "type": "string" },
         "notify": { "type": "string" },
@@ -1521,8 +1551,14 @@
         "waitsFor": { "description": "The limit that a firing waits for, in words.", "type": "string" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
-        "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
-        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" }
+        "waiting": {
+          "description": "A version that waits for a signature.",
+          "$ref": "#/$defs/AutomationSheet"
+        },
+        "again": {
+          "description": "What to sign so that the approved version goes on.",
+          "$ref": "#/$defs/AutomationSheet"
+        }
       }
     },
     "AutomationsAnswer": {
@@ -1616,8 +1652,16 @@
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "local": { "description": "What a clock shows then, as 2027-03-14T09:00.", "type": "string", "maxLength": 16 },
-        "zone": { "description": "The rule: owner, or the name of a zone.", "type": "string", "maxLength": 64 },
+        "local": {
+          "description": "What a clock shows then, as 2027-03-14T09:00.",
+          "type": "string",
+          "maxLength": 16
+        },
+        "zone": {
+          "description": "The rule: owner, or the name of a zone.",
+          "type": "string",
+          "maxLength": 64
+        },
         "text": { "type": "string", "maxLength": 500 },
         "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 }
       }
@@ -1626,7 +1670,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["firings"],
-      "properties": { "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 } }
+      "properties": {
+        "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 }
+      }
     },
     "HeldFiring": {
       "type": "object",
@@ -1650,6 +1696,55 @@
           "items": { "$ref": "#/$defs/HeldFiring" }
         }
       }
+    },
+    "HeldBackQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 30 } }
+    },
+    "HeldBackRow": {
+      "description": "Something that did not get the notification it asked for: ids and a reason, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "kind", "at", "threadId", "bot", "space", "reason"],
+      "properties": {
+        "itemId": { "description": "A card, or the run that answered.", "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less"] }
+      }
+    },
+    "HeldBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
+      }
+    },
+    "AttentionLessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "itemId", "word"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "itemId": { "type": "string", "maxLength": 40 },
+        "word": { "$ref": "#/$defs/AttentionWord" }
+      }
+    },
+    "AttentionLessAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word"],
+      "properties": { "word": { "$ref": "#/$defs/AttentionWord" } }
+    },
+    "AttentionWord": {
+      "description": "What the owner says about things alike that nobody asked for. more: as it was at the start.",
+      "type": "string",
+      "enum": ["less", "never", "more"]
     },
     "AccountsQuery": {
       "type": "object",
@@ -3250,6 +3345,18 @@
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
     },
+    "GET /attention/held": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HeldBackQuery" },
+      "response": { "$ref": "#/$defs/HeldBackAnswer" }
+    },
+    "POST /attention/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AttentionLessRequest" },
+      "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
     "GET /accounts": {
       "auth": "device",
       "mutation": false,
@@ -3295,7 +3402,12 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
-    "GET /usage": { "auth": "device", "mutation": false, "query": { "$ref": "#/$defs/UsageQuery" }, "response": { "x-json": true } },
+    "GET /usage": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/UsageQuery" },
+      "response": { "x-json": true }
+    },
     "GET /models": {
       "auth": "device",
       "mutation": false,

@@ -3523,6 +3523,38 @@ export interface HeldRequest {
   held: HeldFiring[];
 }
 
+export interface HeldBackQuery {
+  days?: number;
+}
+
+/** Something that did not get the notification it asked for: ids and a reason, and no text. */
+export interface HeldBackRow {
+  itemId: string;
+  kind: string;
+  at: Millis;
+  threadId: ThreadId;
+  bot: Slug;
+  space: Slug;
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less";
+}
+
+export interface HeldBackAnswer {
+  rows: HeldBackRow[];
+}
+
+export interface AttentionLessRequest {
+  clientOpId: ClientOpId;
+  itemId: string;
+  word: AttentionWord;
+}
+
+export interface AttentionLessAnswer {
+  word: AttentionWord;
+}
+
+/** What the owner says about things alike that nobody asked for. more: as it was at the start. */
+export type AttentionWord = "less" | "never" | "more";
+
 export interface AccountsQuery {
   choices?: AccountId;
 }
@@ -5461,6 +5493,8 @@ export const ROUTES = {
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /accounts": {"method":"POST","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /accounts/{id}": {"method":"DELETE","path":"/accounts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

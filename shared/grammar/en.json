@@ -356,7 +356,14 @@
     "every": ["every", "each"],
     "other": ["every other"],
     "daily": ["every day", "daily", "each day", "every single day"],
-    "weekdays": ["every weekday", "on weekdays", "weekdays", "each weekday", "every working day", "on working days"],
+    "weekdays": [
+      "every weekday",
+      "on weekdays",
+      "weekdays",
+      "each weekday",
+      "every working day",
+      "on working days"
+    ],
     "weekends": ["every weekend", "on weekends", "on the weekend", "at weekends"],
     "weekly": ["every week", "weekly", "each week"],
     "monthly": ["every month", "each month", "monthly"],
@@ -433,7 +440,12 @@
       "skip it this time",
       "skip it"
     ],
-    "every_other_week": ["every other week", "every other week instead", "every two weeks", "every two weeks instead"],
+    "every_other_week": [
+      "every other week",
+      "every other week instead",
+      "every two weeks",
+      "every two weeks instead"
+    ],
     "pause": ["pause", "suspend"],
     "for_now": [
       "stop that for now",
@@ -489,6 +501,33 @@
     "what did you keep quiet about",
     "show me what you held back"
   ],
+  "attention": {
+    "less": [
+      "less like this",
+      "less of this",
+      "less of that",
+      "fewer of these",
+      "less of these",
+      "i want less of this",
+      "don't notify me about this",
+      "don't notify me about that"
+    ],
+    "never": [
+      "never like this",
+      "never notify me about this",
+      "never notify me about that",
+      "never notify me about this again",
+      "don't notify me about this again",
+      "don't notify me about things like this"
+    ],
+    "more": [
+      "more like this",
+      "more of this",
+      "notify me about this again",
+      "notify me about this",
+      "notify me about things like this"
+    ]
+  },
   "means": {
     "for_me": ["for me"],
     "means": ["means", "is", "is at", "starts at", "start at", "begins at", "begin at", "should be", "are"]

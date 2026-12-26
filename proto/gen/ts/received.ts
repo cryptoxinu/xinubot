@@ -2958,6 +2958,38 @@ export interface HeldRequest {
   held: HeldFiring[];
 }
 
+export interface HeldBackQuery {
+  days?: number;
+}
+
+/** Something that did not get the notification it asked for: ids and a reason, and no text. */
+export interface HeldBackRow {
+  itemId: string;
+  kind: string;
+  at: Millis;
+  threadId: ThreadId;
+  bot: Slug;
+  space: Slug;
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "unknown";
+}
+
+export interface HeldBackAnswer {
+  rows: HeldBackRow[];
+}
+
+export interface AttentionLessRequest {
+  clientOpId: ClientOpId;
+  itemId: string;
+  word: AttentionWord;
+}
+
+export interface AttentionLessAnswer {
+  word: AttentionWord;
+}
+
+/** What the owner says about things alike that nobody asked for. more: as it was at the start. */
+export type AttentionWord = "less" | "never" | "more" | "unknown";
+
 export interface AccountsQuery {
   choices?: AccountId;
 }
@@ -5216,6 +5248,12 @@ export interface ReceivedTypes {
   "UpcomingAnswer": UpcomingAnswer;
   "HeldFiring": HeldFiring;
   "HeldRequest": HeldRequest;
+  "HeldBackQuery": HeldBackQuery;
+  "HeldBackRow": HeldBackRow;
+  "HeldBackAnswer": HeldBackAnswer;
+  "AttentionLessRequest": AttentionLessRequest;
+  "AttentionLessAnswer": AttentionLessAnswer;
+  "AttentionWord": AttentionWord;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;
   "ConnectionDeadline": ConnectionDeadline;

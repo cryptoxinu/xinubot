@@ -2733,6 +2733,121 @@ public struct HeldRequest: Codable, Sendable, Equatable {
   }
 }
 
+public struct HeldBackQuery: Codable, Sendable, Equatable {
+  public var days: Int?
+
+  public init(days: Int? = nil) {
+    self.days = days
+  }
+}
+
+/// Something that did not get the notification it asked for: ids and a reason, and no text.
+public struct HeldBackRow: Codable, Sendable, Equatable {
+  public var itemId: String
+  public var kind: String
+  public var at: Millis
+  public var threadId: ThreadId
+  public var bot: Slug
+  public var space: Slug
+  public var reason: Reason
+
+  public init(itemId: String, kind: String, at: Millis, threadId: ThreadId, bot: Slug, space: Slug, reason: Reason) {
+    self.itemId = itemId
+    self.kind = kind
+    self.at = at
+    self.threadId = threadId
+    self.bot = bot
+    self.space = space
+    self.reason = reason
+  }
+
+  public enum Reason: OpenEnum {
+    case quietHours
+    case budget
+    case bundled
+    case youSaidLess
+    case unknown(String)
+
+    public static let known: [Self] = [.quietHours, .budget, .bundled, .youSaidLess]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "quiet_hours": self = .quietHours
+      case "budget": self = .budget
+      case "bundled": self = .bundled
+      case "you_said_less": self = .youSaidLess
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .quietHours: "quiet_hours"
+      case .budget: "budget"
+      case .bundled: "bundled"
+      case .youSaidLess: "you_said_less"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct HeldBackAnswer: Codable, Sendable, Equatable {
+  public var rows: [HeldBackRow]
+
+  public init(rows: [HeldBackRow]) {
+    self.rows = rows
+  }
+}
+
+public struct AttentionLessRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var itemId: String
+  public var word: AttentionWord
+
+  public init(clientOpId: ClientOpId, itemId: String, word: AttentionWord) {
+    self.clientOpId = clientOpId
+    self.itemId = itemId
+    self.word = word
+  }
+}
+
+public struct AttentionLessAnswer: Codable, Sendable, Equatable {
+  public var word: AttentionWord
+
+  public init(word: AttentionWord) {
+    self.word = word
+  }
+}
+
+/// What the owner says about things alike that nobody asked for. more: as it was at the start.
+public enum AttentionWord: OpenEnum {
+  case less
+  case never
+  case more
+  case unknown(String)
+
+  public static let known: [Self] = [.less, .never, .more]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "less": self = .less
+    case "never": self = .never
+    case "more": self = .more
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .less: "less"
+    case .never: "never"
+    case .more: "more"
+    case .unknown(let value): value
+    }
+  }
+}
+
 public struct AccountsQuery: Codable, Sendable, Equatable {
   public var choices: AccountId?
 
@@ -4981,6 +5096,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/reminders/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/reminders/upcoming", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/reminders/held", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/accounts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/accounts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
