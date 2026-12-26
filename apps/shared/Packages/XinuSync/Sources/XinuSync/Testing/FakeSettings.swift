@@ -82,6 +82,10 @@
     public var inQuestion: [DeviceId] = []
     /// What each device has at work.
     public var work: [DeviceId: [DeviceWork]] = [:]
+    /// Devices whose approval key is dead or that never had one.
+    public var cannotApprove: Set<DeviceId> = []
+    /// Devices that no notice reaches.
+    public var silent: Set<DeviceId> = []
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -166,7 +170,8 @@
       DeviceRecord(
         id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
         state: .enrolled,
-        lastSeenAt: now().millis, canApprove: true, hostInstalled: false, presence: .offline)
+        lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
+        hostInstalled: false, presence: .offline)
     }
 
     /// The pages about the Mac. Nil for every other path.

@@ -1210,8 +1210,8 @@ not read is listed as not read.
 and at most 3 in week 6. The usage screen names the rule that asked most often this week, with "Change this rule". Slack
 digests say which range they cover and what they left out; nothing claims completeness after a gap.
 
-**R-124. The directory.** It starts with the few services the owner names, each proven by a real sign-in; others are
-added by address. An entry is of the kind OAuth, key or closed, and each kind has its own probe. Before the one
+**R-124. The directory.** It starts with the few services the owner names, each proven by a real sign-in (changed by
+R-587); others are added by address. An entry is of the kind OAuth, key or closed, and each kind has its own probe. Before the one
 signature a pending connection may do only discovery, consent, identity and the list of tools; it is discarded if the
 owner declines. The signature names the exact tools reviewed; every changed or added one is `block`. A missing `iss` is
 refused only when the server advertised it. The weekly probe is a job of `evals.yml` without secrets.
@@ -7850,6 +7850,12 @@ nothing goes over the free relay, not even this word.
 5. When the word was said is held in the memory of `xinu-link`. After a restart it counts as not said, and the 30 days hold.
 
 Tests: `relay/test/door/`, `relay.removed`, `relay.left`, `link.revoked`.
+
+**R-587. The list of services ships filled, and says of each one whether somebody has tried it.** It changes R-124, by which
+an entry came only after a real sign-in. The desk chooses well-known services, and each address, issuer and way of signing in
+is looked at from outside. One that nobody of ours has signed in to is marked "Not tried by us yet" and takes two signatures,
+for its address and then for its tools. The first sign-in of the owner that works, with its tools signed, counts as the proof
+for this service on this Mac from then on: another account there takes one signature, and "Always" is not taken along.
 
 **R-588. A file that the owner saved anew under the same name is safe.** Adds to R-535 (3). A workspace holds a copy, and the
 daemon never touched the first one: whoever replaced it was the owner or a program of theirs. So the older copy needs no

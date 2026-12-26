@@ -49,7 +49,7 @@ import XinuVerify
     let sent = try await decisions(demo)[0]
     #expect(sent.decision == .once)
     #expect(sent.grant == nil)
-    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail"])
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Send a mail: mara@pension-alder.example"])
   }
 
   /// The Mac whose code was scanned is let in with one look at the face, and only by a page that was read (L35, rule 3).

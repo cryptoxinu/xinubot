@@ -44,6 +44,7 @@ struct MacPage: View {
             ) { go(.connection) }
           }
         }
+        if !Compat.isPhone, !workspace.keepsData { OpenDiskNote() }
         if health.value != nil, trouble == nil { parts }
       }
     } buttons: {
@@ -150,6 +151,20 @@ struct MacPage: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("mac.part.\(part.id)")
       }
     }
+  }
+}
+
+/// A Mac without FileVault. The bots work as always, and only this app starts from nothing each time.
+private struct OpenDiskNote: View {
+  var body: some View {
+    NoteLine(
+      symbol: "lock.open",
+      text: Text(
+        "The disk of this Mac is not encrypted, so Xinu Bot keeps nothing on it. What you wrote and did not send is gone when the app closes. FileVault, in the settings of this Mac, changes that."
+      )
+    )
+    .padding(.horizontal, Space.page)
+    .accessibilityIdentifier("mac.opendisk")
   }
 }
 

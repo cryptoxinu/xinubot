@@ -91,6 +91,7 @@ public struct ThreadScreen: View {
         for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
       )
       .task { await model.follow() }
+      .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
         guard let wish, wish.bot == bot.slug else { return }
@@ -394,7 +395,7 @@ private struct TimelineRowView: View {
         MessageView(
           message: message, bot: bot, stage: stage, quote: model.quote,
           goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
-          isEarlier: message.threadId != model.id)
+          isEarlier: model.isEarlier(message))
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .answered(_, let answered):

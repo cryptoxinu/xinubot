@@ -4,6 +4,7 @@ import Testing
 import XinuCompat
 import XinuDemo
 import XinuFeatures
+import XinuPlatform
 import XinuProtocol
 import XinuSync
 
@@ -15,14 +16,17 @@ final class TestWindow {
   let window: NSWindow
   let desk = Desk()
   let demo: Demo
+  let session = TestSession()
 
   init(
     _ scene: String = "mac.work", size: CGSize = CGSize(width: 1280, height: 800),
+    mirror: any MirrorVault = MemoryVault(persistent: true),
     prepare: (Demo) async -> Void = { _ in }
   ) async throws {
     WindowPicture.alwaysInFront()
     TextSize.shared.show(1)
-    demo = try await Demo(.scene(scene), biometry: .touchID, pace: .milliseconds(1))
+    demo = try await Demo(
+      .scene(scene), session: session, mirror: mirror, biometry: .touchID, pace: .milliseconds(1))
     await prepare(demo)
     window = FarWindow(
       contentRect: CGRect(origin: CGPoint(x: -20_000, y: -20_000), size: size),
@@ -210,6 +214,28 @@ final class TestWindow {
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("the composer has it again") { app.window.firstResponder is NSTextView }
     #expect(app.demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
+  /// The lock of the Mac closes the app. After it the same talk is there, with the words that were half written and the
+  /// keyboard in the field.
+  @Test func theWindowComesBackAsItWas() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let app = try await TestWindow(
+      mirror: FolderVault(folder: folder, key: Data(repeating: 7, count: 32)))
+    app.desk.open("mara")
+    try await app.settle()
+    app.press("h", code: 4)
+    try await app.settle()
+    let talk = app.desk.spot
+    app.session.send(.locked)
+    try await app.wait("the names are gone") { !app.desk.isReady }
+    app.session.send(.active)
+    try await app.wait("open again") { app.desk.isReady }
+    #expect(app.desk.spot == talk)
+    try await app.wait("the words and the keyboard") {
+      (app.window.firstResponder as? NSTextView)?.string == "h"
+    }
   }
 
   /// The letters pick only when the card has the keyboard; in the composer they are text.
