@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { WholeTable } from '../../documents/query/whole.ts';
 import type { TableRef } from '../../documents/types.ts';
 import type { Workbooks } from '../../documents/reader.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -11,7 +12,17 @@ import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor } from '../../trackers/evidence.ts';
-import { MOST_ROWS, fillRows, mapped, pastedIn, separatorOf } from '../../trackers/fill.ts';
+import {
+  type Filled,
+  type List,
+  MOST_ROWS,
+  fillRows,
+  listOf,
+  mapped,
+  pastedIn,
+  separatorOf,
+} from '../../trackers/fill.ts';
+import type { Keepers } from '../../trackers/keeper.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
@@ -44,6 +55,7 @@ export interface TrackerToolParts extends DefineParts {
   blobs: () => BlobStore;
   labels: () => Pick<LabelStore, 'read'>;
   workbooks: () => Promise<Workbooks>;
+  keepers: Pick<Keepers, 'ifThere'>;
   clock: Clock;
 }
 
@@ -83,6 +95,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
     privateSources: [sourceOf({ space: ctx.space, slug: name })],
   });
 
+  const aboutOf = (slug: string): JsonObject => {
+    const about = o.files.template(slug)?.about;
+    return about === undefined ? {} : { about };
+  };
+
   function listAll(ctx: ToolContext): ToolResult {
     return read((r) => {
       const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
@@ -97,10 +114,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
           trackers: withRows.map(({ c, rows }) => ({
             ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
             ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
+            ...aboutOf(c.slug),
           })),
           // One of these begins with its first row.
           ready: templates.map((x) => ({
-            ...{ collection: x.slug, fields: x.fields.map(inWords), key: x.key },
+            ...{ collection: x.slug, fields: x.fields.map(inWords), key: x.key, ...aboutOf(x.slug) },
           })),
         },
         labels,
@@ -128,10 +146,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
         wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
       return answer(
         {
-          records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => ({
-            ...{ id, collection, data: shows(data), rev, origin, updatedAt },
-            ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
-          })),
+          records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
+            const age = o.keepers.ifThere(slug)?.age(r, data) ?? null;
+            return {
+              ...{ id, collection, data: shows(data), rev, origin, updatedAt },
+              ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+              ...(age === null ? {} : { old: age }),
+            };
+          }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
         },
@@ -162,12 +184,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const odd = from.unsaid.find((f) => c.schema.key.includes(f));
         if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
         const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
-        const { record, proposals, empty } = records.write(t, {
+        const { record, proposals, empty, older } = records.write(t, {
           ...{ space: ctx.space, collection: slug, key, values: said, changeId },
           ...{ origin: from.origin, evidence: from.evidence, labels, runId: ctx.runId },
         });
         return answer(
-          { records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
+          {
+            ...{ records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
+            ...(older === true ? { older: 'What stands there is newer, so nothing was written.' } : {}),
+          },
           unionLabels(labelsOfRows(t, c, []), labels),
         );
       }),
@@ -216,7 +241,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
       else if (o.files.template(slug) === null) requireSight(r, null, slug, ctx.bot);
     });
     const table = a['table'] as TableRef | undefined;
-    const ask = { most: MOST_ROWS, ...(table === undefined ? {} : { table }) };
+    const columns = (a['columns'] ?? {}) as Record<string, string>;
+    const every = (a['every'] ?? {}) as Values;
+    const keeper = o.keepers.ifThere(slug);
+    if (keeper === null && Object.keys(every).length > 0)
+      refuse('every', 'is for the trackers of money. Here a column has to hold it');
+    const ask = {
+      ...{ most: MOST_ROWS, ...(table === undefined ? {} : { table }) },
+      ...(keeper === null ? {} : { names: [...keeper.names(slug), ...Object.keys(columns)] }),
+    };
     const isPasted = source === PASTED;
     const pasted = isPasted ? pastedIn(asked) : null;
     if (isPasted && pasted === null) refuse('source', 'is "pasted", and the owner has pasted nothing here');
@@ -232,6 +265,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
     // Giving it with the message that asks for it is the owner's yes to what it holds.
     const isGiven =
       isPasted || asked.some((m) => m.blocks.some((b) => b.type === 'attachment' && b.blob === tag));
+    const isOfOwner = isGiven || known.labels.ownFiles === true || known.origin === 'imported';
+    if (keeper !== null && (asked.length === 0 || !(isOfOwner || known.origin === 'owner')))
+      throw new XinuError(
+        'policy_blocked',
+        'only a file that the owner gave, or one in a folder that they opened, fills this tracker, and only when they ask',
+        { reason: 'not_given' },
+      );
     const labels = unionLabels(o.labels().read(ctx.threadId).labels, {
       ...known.labels,
       untrusted: known.labels.untrusted || known.origin === 'untrusted',
@@ -246,24 +286,38 @@ export function trackerTool(o: TrackerToolParts): Tool {
           ...([slug, ctx.bot] as const),
         );
         requireRight(t, c, ctx.bot);
-        const { fields, unmapped } = mapped(
-          c,
-          got.table.columns,
-          (a['columns'] ?? {}) as Record<string, string>,
-        );
-        const done = fillRows(t, records, c, {
-          ...{ table: got.table, fields, tag, given: isGiven, labels, changeId, runId: ctx.runId },
+        const words = asked.map((m) => m.words).join('\n');
+        const kept = keeper?.list(t, { collection: c, table: got.table, columns, every, words });
+        const { list, unmapped } =
+          kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
+        const from = {
+          ...{ tag, given: isGiven, labels, changeId, runId: ctx.runId },
           ...{ asked: asked.at(-1)?.id ?? null, now: ctx.clock.now() },
-        });
+        };
+        const done = fillRows(t, records, c, { ...from, list });
         const proposal = askOwner(t, o.proposals(), c, done.asks, { runId: ctx.runId });
-        const text = wordsOf(c, done, isPasted);
-        const isDone = done.written + done.changed > 0;
+        const proposals = proposal === null ? [] : [proposal];
+        let isDone = done.written + done.changed > 0;
+        for (const { collection, list: more } of kept?.also ?? []) {
+          const other = requireSight(
+            t,
+            records.collectionFor(t, { space: ctx.space, slug: collection, changeId, runId: ctx.runId }),
+            ...([collection, ctx.bot] as const),
+          );
+          requireRight(t, other, ctx.bot);
+          const and = fillRows(t, records, other, { ...from, list: more });
+          isDone ||= and.written + and.changed > 0;
+          proposals.push(
+            ...[askOwner(t, o.proposals(), other, and.asks, { runId: ctx.runId })].flatMap((p) => p ?? []),
+          );
+        }
+        const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
         const notice = isDone ? tell(t, c, { text, changeId, ctx }) : null;
         const { written, changed, unchanged, leftOut, emptied } = done;
         return answer(
           {
             ...{ written, changed, unchanged, leftOut, emptied },
-            proposals: proposal === null ? [] : [proposal],
+            proposals,
             undo: notice ?? (isDone ? changeId : ''),
             ...(unmapped.length === 0 ? {} : { unmapped }),
             says: text,
@@ -289,7 +343,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     w: { text: string; changeId: string; ctx: ToolContext },
   ): string | null {
     const card = putNotice(t, {
-      ...{ code: FILLED, text: w.text, actions: ['undo', 'ack'], labels: { ...NONE, spaces: [c.space] } },
+      ...{ code: FILLED, text: w.text, actions: ['undo', 'ack'] },
+      labels: { ...NONE, spaces: [c.space], private: c.schema.private },
       ...{ threadId: w.ctx.threadId, runId: w.ctx.runId },
     });
     if (card !== null) o.records().rename(t, w.changeId, card);
@@ -365,6 +420,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
               ],
               description: 'as in `sheet`, when there are several',
             },
+            every: {
+              type: 'object',
+              description:
+                'money trackers only: account, as_of or currency of every line, when the owner says it and the file does not',
+            },
           },
           ['collection', 'source'],
         ),
@@ -429,13 +489,25 @@ const SUMMARY: Readonly<Record<string, string>> = {
 
 const named = (slug: string): string => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
 const some = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-/** The one line of rule 43. */
-function wordsOf(c: Collection, d: ReturnType<typeof fillRows>, isPasted: boolean): string {
-  const from = isPasted ? 'the list' : 'the file';
+const plainList = (
+  c: Collection,
+  table: WholeTable,
+  columns: Readonly<Record<string, string>>,
+): { list: List; unmapped: string[] } => {
+  const { fields, unmapped } = mapped(c, table.columns, columns);
+  return { list: listOf(c, table, fields), unmapped };
+};
+/** The one line of rule 43. `from`: the file, or what the part that keeps this tracker says of it. */
+function wordsOf(c: Collection, d: Filled, from: string, isKept: boolean): string {
   const rest = [
+    ...(isKept && d.unchanged + d.changed > 0 ? [`${d.written} new, ${d.changed} changed`] : []),
+    ...(d.older === 0 ? [] : [`${d.older} older than what stands there`]),
     ...(d.leftOut === 0 ? [] : [`${d.leftOut} left out`]),
     ...(d.emptied === 0 ? [] : [`${some(d.emptied, 'value', 'values')} left empty`]),
     ...(d.asks.length === 0 ? [] : [`${d.asks.length} would change what you decide`]),
   ];
-  return `${some(d.written + d.changed, 'row', 'rows')} into ${named(c.slug)} from ${from}.${rest.length === 0 ? '' : ` ${rest.join(', ')}.`}`;
+  const what = isKept
+    ? from
+    : `${some(d.written + d.changed, 'row', 'rows')} into ${named(c.slug)} from ${from}.`;
+  return `${what}${rest.length === 0 ? '' : ` ${rest.join(', ')}.`}`;
 }
