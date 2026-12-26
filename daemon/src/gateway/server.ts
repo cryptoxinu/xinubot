@@ -198,10 +198,9 @@ export class GatewayServer {
     }
     if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
     const match = findAnywhere(method, req.url ?? '');
-    if (match === null || (match.inTry !== undefined && !isInTry(match.id)))
-      throw new XinuError('not_found', 'no such route');
+    if (match === null) throw new XinuError('not_found', 'no such route');
     // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
-    if (door?.pairingOnly === true && !PAIRING.has(match.id))
+    if (door?.pairingOnly === true && (match.inTry !== undefined || !PAIRING.has(match.id)))
       throw new XinuError('unauthenticated', 'this way leads to pairing alone');
     if (match.route.auth === 'none') this.#isOpen(match);
     return match;
@@ -235,6 +234,8 @@ export class GatewayServer {
       this.#h.log.error('gateway.called', e);
     }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
+    if (match.inTry !== undefined && !isInTry(match.id))
+      throw new XinuError('not_found', 'a try-out has no such route');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
@@ -261,7 +262,8 @@ export class GatewayServer {
         return;
       }
       match = this.#head(req, req.method ?? '');
-      if (match.route.auth === 'none') {
+      // A try-out is for devices that are known, whatever the route asks for elsewhere.
+      if (match.route.auth === 'none' && match.inTry === undefined) {
         this.#ask(match.id, null);
         if (match.id !== 'POST /hello') this.#fits(req.socket);
         await this.#open(req, res, match);

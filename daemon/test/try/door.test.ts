@@ -65,26 +65,36 @@ async function door(
     },
   };
 }
-/** An answer that costs so much. */
-const costs = (micro: number) =>
-  async function* (req: ModelRequest): AsyncGenerator<ModelEvent> {
+/** An answer that costs so much. It comes once so many questions have asked for their part of the limit. */
+const costs = (micro: number, atOnce = 1) => {
+  let decided = 0;
+  const { promise: all, resolve } = Promise.withResolvers<undefined>();
+  const isDecided = (): void => {
+    decided += 1;
+    if (decided === atOnce) resolve(undefined);
+  };
+  return async function* (req: ModelRequest): AsyncGenerator<ModelEvent> {
     const at = { ref: REF, attempt: 1, requestBytes: 1, worstCaseMicro: micro, priceVersion: 1 };
     let ticket: string;
     try {
       ticket = await req.attempts.before(at);
+      isDecided();
     } catch (e) {
+      isDecided();
       yield {
         ...{ type: 'error', code: 'out_of_budget', retryable: false, hadOutput: false },
         detail: (e as Error).message,
       };
       return;
     }
+    await all;
     yield { type: 'text', index: 0, text: 'Far.', done: true };
     yield { type: 'opaque', block: { type: 'text', text: 'what only the maker reads' } };
     yield { type: 'usage', ref: REF, ...bill(micro) };
     await req.attempts.after(ticket, bill(micro));
     yield { type: 'stop', ref: REF, reason: 'end' };
   };
+};
 
 test('try.door: a question goes on as text and our own tools alone, whatever the try-out sent', () => {
   const given = {
@@ -150,7 +160,7 @@ test('try.door: an answer comes back without what only its maker reads, and 1 do
 });
 
 test('try.door: what is under way counts, so two questions at once do not go over the limit', async (t) => {
-  const { seen, ask } = await door(t, costs(LIMIT_MICRO * 0.6));
+  const { seen, ask } = await door(t, costs(LIMIT_MICRO * 0.6, 2));
   const both = await Promise.all([ask(), ask()]);
   assert.equal(both.filter((events) => events.at(-1)?.type === 'stop').length, 1);
   assert.equal(seen.spent, LIMIT_MICRO * 0.6);
