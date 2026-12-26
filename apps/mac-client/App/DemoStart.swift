@@ -86,10 +86,16 @@
     }
 
     /// A test looks at one page after the other: "bot.mara+sign@2" is a page, what lies beside it or over it, and the
-    /// size of the letters. The same words come back once it stands there.
+    /// size of the letters. The same words come back once it stands there, and "ready" when the first one may come.
     private func follow() async {
       let center = DistributedNotificationCenter.default()
-      let orders = center.notifications(named: DemoStart.go).compactMap { $0.object as? String }
+      let orders = AsyncStream<String> { orders in
+        _ = center.addObserver(forName: DemoStart.go, object: nil, queue: nil) { note in
+          if let order = note.object as? String { orders.yield(order) }
+        }
+      }
+      center.postNotificationName(
+        DemoStart.there, object: "ready", userInfo: nil, deliverImmediately: true)
       for await order in orders {
         let (page, size) = Self.halves(order, "@")
         let (place, layer) = Self.halves(page, "+")

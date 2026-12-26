@@ -6,12 +6,12 @@ final class MacAccessTests: MacCase {
   /// Each thing that does something has a name, and is at least 24 by 24 points large, at the usual and at the largest
   /// letters. A link inside a sentence is as high as its line.
   private func walk(_ scene: String, _ pages: [String]) throws {
-    start(scene, at: "you")
-    see("header.sidebar")
+    try start(scene, at: "you")
+    try see("header.sidebar")
     var faults: Set<String> = []
     for size in [1, 2] {
       for page in pages {
-        go("\(page)@\(size)")
+        try go("\(page)@\(size)")
         let parts = try reach()
         let acts = parts.filter(\.acts)
         if acts.count < 3 { faults.insert("\(page) at \(size): only \(acts) can be used") }
@@ -77,8 +77,8 @@ final class MacAccessTests: MacCase {
 
   /// Sidebar, talk, panel, and each of the three has a name.
   func testTheWindowIsReadFromTheSidebarToThePanel() throws {
-    start("scene.mac.work", at: "bot.poppy", "computer")
-    see("panel.close")
+    try start("scene.mac.work", at: "bot.poppy", "computer")
+    try see("panel.close")
     try order(["roster.search", "header.sidebar", "composer.text", "panel.close"])
     let names = try reach().map(\.words)
     for name in ["Bots", "Talk", "Panel"] { XCTAssert(names.contains(name), "no part \(name)") }
@@ -86,8 +86,8 @@ final class MacAccessTests: MacCase {
 
   /// Also where the sidebar floats over the rest.
   func testAFloatingSidebarIsReadFirst() throws {
-    start("scene.mac.work", at: "bot.poppy", "sidebar", ["XINU_TEXT": "2"])
-    see("roster.search")
+    try start("scene.mac.work", at: "bot.poppy", "sidebar", ["XINU_TEXT": "2"])
+    try see("roster.search")
     try order(["roster.search", "header.sidebar", "composer.text"])
   }
 
@@ -95,42 +95,42 @@ final class MacAccessTests: MacCase {
 
   /// Behind a decision to sign nothing is read, and no key arrives there.
   func testNothingBehindADecisionIsRead() throws {
-    start("scene.mac.work", at: "bot.mara", "search,sign")
-    see("signing.approve")
+    try start("scene.mac.work", at: "bot.mara", "search,sign")
+    try see("signing.approve")
     for id in ["roster.search", "roster.settings", "header.sidebar", "composer.text"] {
       isGone(id)
     }
     app.typeKey("x", modifierFlags: [])
     escape()
-    XCTAssertEqual(see("roster.search.text").value as? String ?? "", "")
+    XCTAssertEqual(try see("roster.search.text").value as? String ?? "", "")
   }
 
   // MARK: The pointer
 
   /// A field takes the click anywhere in its frame, and not on its one line alone.
   func testAFieldTakesClicksAroundItsWords() throws {
-    start("scene.mac.work", at: "bot.poppy", "search")
-    func click(above id: String, by gap: CGFloat) {
-      let field = see(id)
+    try start("scene.mac.work", at: "bot.poppy", "search")
+    func click(above id: String, by gap: CGFloat) throws {
+      let field = try see(id)
       field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
         .withOffset(CGVector(dx: 0, dy: -gap)).click()
     }
-    see("roster.search.text")
-    click(above: "composer.text", by: 5)
+    try see("roster.search.text")
+    try click(above: "composer.text", by: 5)
     app.typeKey("h", modifierFlags: [])
-    wait("the composer has the letter") { see("composer.text").value as? String == "h" }
-    go("folder")
-    click(above: "folder.path", by: 8)
+    try wait("the composer has the letter") { try see("composer.text").value as? String == "h" }
+    try go("folder")
+    try click(above: "folder.path", by: 8)
     app.typeKey("h", modifierFlags: [])
-    wait("the field has the letter") { see("folder.path").value as? String == "h" }
+    try wait("the field has the letter") { try see("folder.path").value as? String == "h" }
   }
 
   /// The letters pick only when the card has the keyboard. In the composer they are text.
   func testALetterPicksOnceTheCardHasTheKeyboard() throws {
-    start("scene.mac.choice", at: "bot.poppy")
-    let composer = see("composer.text")
+    try start("scene.mac.choice", at: "bot.poppy")
+    let composer = try see("composer.text")
     app.typeKey("b", modifierFlags: [])
-    wait("the composer has the letter") { composer.value as? String == "b" }
+    try wait("the composer has the letter") { composer.value as? String == "b" }
     XCTAssertFalse(element("answered.1").exists)
     // Between the edge of the card and the keys of its rows.
     let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'action.'"))
@@ -138,7 +138,7 @@ final class MacAccessTests: MacCase {
     rows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
       .withOffset(CGVector(dx: -8, dy: 0)).click()
     app.typeKey("b", modifierFlags: [])
-    see("answered.1")
+    try see("answered.1")
     XCTAssertEqual(composer.value as? String, "b")
   }
 }

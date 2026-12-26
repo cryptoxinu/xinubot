@@ -8,33 +8,54 @@ class MacCase: XCTestCase {
   /// Only a test that fails waits this long.
   static let patience: TimeInterval = 30
 
-  override func setUp() async throws { continueAfterFailure = false }
+  private var isReady: XCTNSNotificationExpectation?
+
+  struct Missing: Error, CustomStringConvertible { let description: String }
+
+  /// A test ends by an error of its own. Were it cut off, the system would start the app of the tests anew, in the midst
+  /// of all others.
+  override func setUp() async throws { continueAfterFailure = true }
   override func tearDown() async throws { app.terminate() }
 
   /// `layer` is what lies beside the place or over it. `DemoStart` has the names.
   func start(
     _ scene: String, at place: String, _ layer: String = "", _ more: [String: String] = [:]
-  ) {
+  ) throws {
     app.launchEnvironment = [
       "XINU_DEMO": scene, "XINU_PLACE": place, "XINU_LAYER": layer, "XINU_DARK": "0",
       // Faces that move all the time would keep the tests waiting for a quiet window.
       "XINU_STILL": "1",
     ].merging(more) { $1 }
+    // Nothing of the window that a test before this one left behind.
+    app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"]
+    isReady = comes("ready")
     app.launch()
+    guard app.windows.firstMatch.waitForExistence(timeout: Self.patience) else {
+      throw Missing(description: "the app has no window")
+    }
+  }
+
+  private func comes(_ words: String) -> XCTNSNotificationExpectation {
+    XCTNSNotificationExpectation(
+      name: Notification.Name("dev.example.xinubot.demo.there"), object: words,
+      notificationCenter: DistributedNotificationCenter.default())
+  }
+
+  private func wait(for expected: XCTestExpectation, _ what: String) throws {
+    guard XCTWaiter.wait(for: [expected], timeout: Self.patience) == .completed else {
+      throw Missing(description: what)
+    }
   }
 
   /// To another page of the same app, which is much sooner there than a new one.
-  func go(_ order: String, _ line: UInt = #line) {
-    let center = DistributedNotificationCenter.default()
-    let there = XCTNSNotificationExpectation(
-      name: Notification.Name("dev.example.xinubot.demo.there"), object: order,
-      notificationCenter: center)
-    center.postNotificationName(
+  func go(_ order: String) throws {
+    if let isReady { try wait(for: isReady, "the app takes no orders") }
+    isReady = nil
+    let there = comes(order)
+    DistributedNotificationCenter.default().postNotificationName(
       Notification.Name("dev.example.xinubot.demo.go"), object: order, userInfo: nil,
       deliverImmediately: true)
-    XCTAssertEqual(
-      XCTWaiter.wait(for: [there], timeout: Self.patience), .completed, "no way to \(order)",
-      line: line)
+    try wait(for: there, "no way to \(order)")
   }
 
   func element(_ id: String) -> XCUIElement {
@@ -42,12 +63,13 @@ class MacCase: XCTestCase {
   }
 
   @discardableResult
-  func see(_ id: String, _ line: UInt = #line) -> XCUIElement {
+  func see(_ id: String) throws -> XCUIElement {
     let found = element(id)
-    let isThere = found.exists || found.waitForExistence(timeout: Self.patience)
-    // What was in the window instead, for whoever reads the log.
-    if !isThere { print(app.debugDescription) }
-    XCTAssertTrue(isThere, "no \(id)", line: line)
+    guard found.exists || found.waitForExistence(timeout: Self.patience) else {
+      // What was in the window instead, for whoever reads the log.
+      print(app.windows.firstMatch.debugDescription)
+      throw Missing(description: "no \(id)")
+    }
     return found
   }
 
@@ -58,10 +80,10 @@ class MacCase: XCTestCase {
       line: line)
   }
 
-  func wait(_ what: String, _ line: UInt = #line, until holds: () -> Bool) {
+  func wait(_ what: String, until holds: () throws -> Bool) throws {
     let end = Date(timeIntervalSinceNow: Self.patience)
-    while !holds() {
-      guard Date() < end else { return XCTFail(what, line: line) }
+    while try !holds() {
+      guard Date() < end else { throw Missing(description: "not so: \(what)") }
       RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2))
     }
   }

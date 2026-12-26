@@ -35,8 +35,6 @@ final class MacAuditTests: MacCase {
   private static let least = 4.5
   private static let fade: CGFloat = 80
 
-  override func setUp() async throws { continueAfterFailure = true }
-
   func testInLight() throws { try audit(["XINU_DARK": "0"]) }
   func testTheLists() throws { try audit(["XINU_DARK": "0"], Self.lists) }
   func testInDark() throws { try audit(["XINU_DARK": "1"], for: .contrast) }
@@ -52,7 +50,7 @@ final class MacAuditTests: MacCase {
     _ look: [String: String], _ pages: [Page] = pages, for types: XCUIAccessibilityAuditType = .all
   ) throws {
     for page in pages {
-      start(page.scene, at: page.place, page.layer, look)
+      try start(page.scene, at: page.place, page.layer, look)
       let name = "\(page.place) \(page.layer) \(look.sorted { $0.key < $1.key }.map(\.value))"
       guard element(page.part).waitForExistence(timeout: Self.patience) else {
         XCTFail("\(name): there is no \(page.part)")
