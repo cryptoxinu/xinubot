@@ -163,6 +163,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'DELETE /update/aside/{id}': 'write',
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
+  'POST /blobs/parts': 'read',
+  'POST /blobs/join': 'read',
   'GET /blobs/{sha}': 'read',
   'POST /devices/continuity': 'write',
   'POST /push/register': 'write',

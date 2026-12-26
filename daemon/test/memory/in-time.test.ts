@@ -44,12 +44,14 @@ async function asked(t: TestContext, isUp = true) {
 
 test('in_time.appears: when most questions get no vector in time for ten minutes, Health says so', async (t) => {
   const { x, ask, row } = await asked(t);
+  const all = () => x.port('healthParts').components();
   await ask(20, true);
   await ask(11, false);
   assert.equal(row(), undefined, 'not at once');
   await ask(11, false, MINUTE);
   const said = row();
   assert.deepEqual([said?.title, said?.state], ['Memory', 'degraded']);
+  assert.equal(all().filter((c) => c.component === 'memory.in_time').length, 1, 'one row');
   assert.match(said?.detail ?? '', /by words alone.*too busy.*goes away by itself/);
   assert.match(JSON.stringify(x.events('health.changed')), /memory\.in_time/);
 });

@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "name": "forecast",
+    "origin": "https://api.open-meteo.com",
+    "path": "/v1/forecast",
+    "fixed": {
+      "current": "temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m",
+      "hourly": "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
+      "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset",
+      "forecast_days": "10",
+      "timezone": "auto"
+    },
+    "fields": {
+      "latitude": { "type": "number", "min": -90, "max": 90, "decimals": 1 },
+      "longitude": { "type": "number", "min": -180, "max": 180, "decimals": 1 }
+    }
+  },
+  {
+    "name": "towns",
+    "origin": "https://geocoding-api.open-meteo.com",
+    "path": "/v1/search",
+    "fixed": { "count": "5", "language": "en", "format": "json" },
+    "fields": { "name": { "type": "text", "max": 80 } }
+  },
+  {
+    "name": "places",
+    "origin": "https://nominatim.openstreetmap.org",
+    "path": "/search",
+    "fixed": { "format": "jsonv2", "addressdetails": "1", "extratags": "1", "accept-language": "en" },
+    "fields": {
+      "q": { "type": "text", "max": 160 },
+      "limit": { "type": "integer", "min": 1, "max": 40 },
+      "viewbox": { "type": "box", "decimals": 2, "optional": true },
+      "bounded": { "type": "one_of", "values": ["1"], "optional": true }
+    }
+  }
+]

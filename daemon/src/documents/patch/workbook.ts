@@ -25,8 +25,17 @@ import {
   writeSpans,
 } from './zip.ts';
 
-export type SpanKind = 'cell' | 'cached_value' | 'calc_flag' | 'signature';
-type Put = (part: string, span: Span<SpanKind>) => void;
+export type SpanKind =
+  | 'cell'
+  | 'cached_value'
+  | 'calc_flag'
+  | 'signature'
+  /** Of an edit that adds rows: new rows, numbers of rows that went down, references and formulas that follow. */
+  | 'row'
+  | 'place'
+  | 'range'
+  | 'formula';
+export type Put = (part: string, span: Span<SpanKind>) => void;
 
 export interface Patched {
   bytes: Buffer;
@@ -62,7 +71,7 @@ export interface Main {
 
 const decoded = (tag: string, name: string): string => plain(utf8(attribute(tag, name) ?? ''));
 
-function readMain(parts: Parts): Main {
+export function readMain(parts: Parts): Main {
   const part = parts.links('').find((l) => l.type === 'officeDocument')?.part;
   if (part === undefined) throw broken('it is no Office file');
   const text = parts.text(part);
@@ -170,7 +179,7 @@ export function checkText(value: string, ref: string): void {
 }
 
 /** The type and the inside of a cell with this value. */
-function contentOf(
+export function contentOf(
   value: CellValue,
   o: { ref: string; prefix: string; format: Format; from1904: boolean; formulasAsText: boolean },
 ): { type: string; body: string } {
@@ -340,8 +349,7 @@ function setCell(
   const { sheet: index, top: row, left: column } = t.at;
   const { prefix: p, text } = sheet;
   const ref = `${sheet.name}!${t.ref}`;
-  if (new RegExp(`<${p}sheetProtection\\s[^>]*\\bsheet\\s*=\\s*["'](?:1|true)["']`).test(text))
-    throw needsApp(`the sheet "${sheet.name}" is protected`);
+  if (isProtected(sheet)) throw needsApp(`the sheet "${sheet.name}" is protected`);
   if (!holds(sheet.used, index, row, column))
     throw needsApp(`${ref} lies outside the cells that the sheet uses`);
   for (const b of main.blocked)
@@ -375,20 +383,29 @@ function setCell(
   const reach = (attribute(line.attributes, 'spans') ?? `${column}:${column}`).split(/[\s:]+/).map(Number);
   if (column < Math.min(...reach) || column > Math.max(...reach))
     throw needsApp(`${ref} lies outside the cells that its row uses`);
-  const columns = [...text.matchAll(new RegExp(`<${p}col\\s([^>]*)>`, 'g'))].map((m) => m[1] ?? '');
-  const own = columns.find(
-    (c) => Number(attribute(c, 'min')) <= column && Number(attribute(c, 'max')) >= column,
-  );
-  const style =
-    attribute(line.attributes, 'customFormat') === '1'
-      ? attribute(line.attributes, 's')
-      : attribute(own ?? '', 'style');
+  const style = styleAt(sheet, line, column);
   const { type, body } = content(style);
   if (body === '') return;
   const from = line.cells.find((c) => c.column > column)?.from ?? line.end;
   const made = `<${p}c r="${t.ref}"${style === undefined ? '' : ` s="${style}"`}${type}>${body}</${p}c>`;
   put(sheet.part, { from, to: from, text: bytesOf(made), kind: 'cell' });
 }
+
+/** The format that an empty cell of this row has: that of the row, or else of its column. */
+export function styleAt(
+  { text, prefix: p }: Pick<Scanned, 'text' | 'prefix'>,
+  line: { attributes: string },
+  column: number,
+): string | undefined {
+  if (attribute(line.attributes, 'customFormat') === '1') return attribute(line.attributes, 's');
+  const columns = [...text.matchAll(new RegExp(`<${p}col\\s([^>]*)>`, 'g'))].map((m) => m[1] ?? '');
+  const own = columns.find(
+    (c) => Number(attribute(c, 'min')) <= column && Number(attribute(c, 'max')) >= column,
+  );
+  return attribute(own ?? '', 'style');
+}
+export const isProtected = ({ text, prefix: p }: Pick<Scanned, 'text' | 'prefix'>): boolean =>
+  new RegExp(`<${p}sheetProtection\\s[^>]*\\bsheet\\s*=\\s*["'](?:1|true)["']`).test(text);
 
 /** What the sheet holds for this cell beside its value. It stays as it is, and whoever asked may not know of it. */
 function besideCell(sheet: Scanned | undefined, { at, ref }: Target): string[] {
@@ -424,7 +441,7 @@ function besideCell(sheet: Scanned | undefined, { at, ref }: Target): string[] {
 }
 
 /** Takes away the stored value and its type from the cells of these areas. The formula and the format stay. */
-function clear(sheet: Scanned, areas: readonly Area[], put: Put, derived: Patched['derived']): void {
+export function clear(sheet: Scanned, areas: readonly Area[], put: Put, derived: Patched['derived']): void {
   const { prefix: p, text, index } = sheet;
   const isOne = (a: Area): boolean => a.top === a.bottom && a.left === a.right;
   const single = new Set(areas.filter(isOne).map((a) => cellKey(a.top, a.left)));
@@ -462,7 +479,7 @@ function clear(sheet: Scanned, areas: readonly Area[], put: Put, derived: Patche
 }
 
 /** Asks the app to work out everything when it opens the file. */
-function flag(
+export function flag(
   { text, prefix: p }: Main,
   calc: RegExpExecArray | null,
   put: (span: Span<SpanKind>) => void,

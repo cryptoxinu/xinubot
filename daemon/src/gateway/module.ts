@@ -23,6 +23,7 @@ import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
+import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
 import { mountLink } from './routes/link.ts';
@@ -226,6 +227,7 @@ export function gatewayModule(o: {
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
+      mountBlobs(parts);
       host.extend('healthParts', (health) =>
         health.also(() => {
           const detail = linkFault();
@@ -237,6 +239,7 @@ export function gatewayModule(o: {
           ];
         }),
       );
+      host.extend('healthParts', (health) => health.also(() => pairing.health(), ['pairing']));
       host.extend('dates', (dates) => dates.register('link', () => link.dates()));
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));

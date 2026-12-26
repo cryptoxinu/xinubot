@@ -22,6 +22,7 @@ import { TAINTED } from '../support/policy-start.ts';
 import { type Table, other, ruleIds, table } from '../support/policy-table.ts';
 import { reasonOf, settled } from '../support/race.ts';
 import { codeIs } from '../support/temp-store.ts';
+import { account } from '../support/web-lab.ts';
 
 const ON = { choice: 'on', manifest: digestOf(FIXTURES) };
 const KNOWN = 'sam@known.example';
@@ -137,6 +138,8 @@ test('access.one_choice: nothing else stands on the sheet of full access', async
 
 test('access.words: every item that the owner can sign is said in a sentence', async (t) => {
   const { p } = await changesStart(t, (h) => wireAccess(h));
+  const login = `acc_${'7'.repeat(26)}`;
+  account(p, login, 'site');
   const says = (kind: string, key: string, value: Json): string[] =>
     p.read((r) => wordsOfItem(r, kind, key, value));
   const rights: Record<keyof typeof RIGHTS, Json[]> = {
@@ -177,6 +180,15 @@ test('access.words: every item that the owner can sign is said in a sentence', a
         ['skill:shared:notes', { enabled: true, bots: null, scripts: { 'a.sh': 'x' } }],
         ['skill:bot/ada:notes', { enabled: false }],
         ['skill:shared:notes', null],
+        [`browser.account.${login}`, ['ada']],
+        [`browser.account.${login}`, []],
+        [`browser.account.${login}`, null],
+        ['browser.site.https://shop.example.com', { alwaysAsk: true }],
+        ['browser.site.https://shop.example.com', { allow: ['Show more'], ads: true }],
+        ['browser.site.https://shop.example.com', {}],
+        ['browser.site.https://shop.example.com', null],
+        ['browser.control_site.bank.example.com', true],
+        ['browser.control_site.bank.example.com', null],
       ] as [string, Json][]
     ).map(([k, v]): [string, string, Json] => ['thing_setting', k, v]),
     ['provider_entry', 'work/fake', { kind: 'model', trains: 'no', models: ['a'] }],
@@ -189,7 +201,10 @@ test('access.words: every item that the owner can sign is said in a sentence', a
     assert.ok(words.length > 0, at);
     for (const line of words) {
       assert.ok(line.trim() !== '' && !line.includes('undefined') && !line.includes('\n'), `${at}: ${line}`);
-      assert.doesNotMatch(line, /thing_setting|bot_permission|provider_entry|tools\.allow|run_everything/);
+      assert.doesNotMatch(
+        line,
+        /thing_setting|bot_permission|provider_entry|tools\.allow|run_everything|browser\.|alwaysAsk/,
+      );
     }
   }
   await t.test('what the owner vouches for a provider is said', () => {
@@ -197,6 +212,12 @@ test('access.words: every item that the owner can sign is said in a sentence', a
       says('provider_entry', 'work/fake', { kind: 'model', trains, models: ['a'] }).join(' ');
     assert.match(entry('no'), /You confirm that fake does not learn from what it gets\./);
     assert.match(entry('unknown'), /Nobody has said that it does not learn/);
+  });
+  await t.test('a list of who may use a login says that it counts in every run', () => {
+    const list = (value: Json): string => says('thing_setting', `browser.account.${login}`, value).join(' ');
+    assert.match(list(['ada']), /also in runs that begin by themselves: "ada"\./);
+    assert.match(list([]), /^No bot may use your login/);
+    assert.match(list(null), /only in what you begin yourself/);
   });
   await t.test('one that nobody put into words is not shown to be signed', () => {
     for (const [kind, key] of [
