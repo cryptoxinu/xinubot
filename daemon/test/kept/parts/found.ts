@@ -42,7 +42,7 @@ async function cardIn({ d }: World, thread: string): Promise<Shown> {
     events: { type: string; payload: { card?: CardRecord } }[];
   };
   const card = events.flatMap((e) => e.payload.card ?? []).findLast((c) => c.kind === 'files');
-  return (card ?? assert.fail('the card with the found files is gone')) as unknown as Shown;
+  return card ?? assert.fail('the card with the found files is gone');
 }
 const namesOn = (card: Shown): string[] => card.body.candidates.map((c) => c.name).sort();
 const runOf = ({ d }: World, thread: string): string =>
