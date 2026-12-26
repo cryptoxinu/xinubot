@@ -7849,6 +7849,7 @@ names a group of the owner's own address book. The group changes after the sheet
 5. The sheet names the group and says how many are in it now, and how many of them have no address of their own.
 6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
    transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
+   A book that did not answer is asked again ten minutes later.
    Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
 7. Everybody whom a message goes to has to be in the group. A new mail to several people asks all the same, as with every
    permission that does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the

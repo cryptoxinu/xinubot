@@ -240,9 +240,9 @@ function build(h: Host, dir: DataDir) {
   mountMandates({ mandates, now: () => h.clock.now(), confirmed });
   let readAt = -Infinity;
   /** Whatever is signed or taken back. The new terms about groups begin with whoever is in them by now. */
-  function confirmed(): Promise<void> {
+  async function confirmed(): Promise<void> {
     files.sync();
-    return mandates.readAllGroups();
+    await mandates.readAllGroups();
   }
   registerSystemJob('policy.renewal', 'daily@09:00', () =>
     Promise.try(() =>
@@ -257,10 +257,9 @@ function build(h: Host, dir: DataDir) {
   registerSystemJob('policy.upkeep', 'every@10m', async () => {
     upkeep();
     offerAgain();
-    if (clock.now() - readAt >= GROUPS_MS) {
-      readAt = clock.now();
-      await mandates.readAllGroups();
-    }
+    // Where a book did not answer, the next round asks again.
+    const at = clock.now();
+    if (at - readAt >= GROUPS_MS && (await mandates.readAllGroups())) readAt = at;
     await attachHost();
   });
 

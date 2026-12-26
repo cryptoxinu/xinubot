@@ -134,12 +134,15 @@ export class StoredMandates implements Mandates, OfMandates {
     this.#states = o.states;
   }
 
-  readGroups({ add = [] }: Pick<MandateDraft, 'add'>): Promise<void> {
-    return readGroupsOf(this.#reading(), add);
+  async readGroups({ add = [] }: Pick<MandateDraft, 'add'>): Promise<void> {
+    await readGroupsOf(this.#reading(), add);
   }
-  /** Reads the groups of every term in force, so that the owner hears of somebody new before the first act. */
-  async readAllGroups(): Promise<void> {
-    await readAllGroups(this.#reading());
+  /**
+   * Reads the groups of every term in force, so that the owner hears of somebody new before the first act. False: a book has
+   * not answered.
+   */
+  readAllGroups(): Promise<boolean> {
+    return readAllGroups(this.#reading());
   }
   #reading(): { store: Store; clock: MandateParts['clock']; log: Logger } {
     return { store: this.#store(), clock: this.#p.clock, log: this.#log };

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
+import type { Credentials } from '../../src/connections/types.ts';
+import { AddressGroups } from '../../src/connectors/contacts/groups.ts';
+import type { ContactsBackend, GroupBook } from '../../src/connectors/contacts/types.ts';
 import { floorsOfSend } from '../../src/outbound/floors.ts';
 import { GROUP_CHANGED } from '../../src/policy/mandates/groups.ts';
 import { registerFloor } from '../../src/policy/registries.ts';
@@ -15,6 +18,7 @@ import { signSheet } from '../support/mandates.ts';
 import { inTime } from '../support/mcp-start.ts';
 
 const MINUTE = 60_000;
+const LATER = 2 * MINUTE;
 const [DANA, KIM, IVO] = ['dana@acorn.example', 'kim@firm.example', 'ivo@marsh.example'];
 const TEAM = 'contactGroups/a1';
 
@@ -65,7 +69,10 @@ function lab(x: CalendarTest, account: string) {
       inTime(x, x.propose(w.ctx, send(letterTo(account, { to }), `Hello ${++ops}`))),
     /** What the owner was told of the group. */
     told: (): string[] =>
-      x.cards('notice').flatMap((c) => (c.body['code'] === GROUP_CHANGED ? [String(c.body['text'])] : [])),
+      x
+        .cards('notice')
+        .map((c) => c.body as unknown as { code: string; text: string })
+        .flatMap(({ code, text }) => (code === GROUP_CHANGED ? [text] : [])),
   };
 }
 /** A calendar and an address book of one sign-in. */
@@ -181,9 +188,40 @@ test('group.reach: where a letter to several people asks, as with a new mail, a 
   await w.end();
 });
 
+test('group.reach: a reading that has lasted longer than it counts is done once more', async (t) => {
+  const { x, account } = await team(t);
+  const slow = Promise.withResolvers<void>();
+  let read = 0;
+  const book: GroupBook = {
+    all: true,
+    groups: [{ id: TEAM, name: 'Team', members: new Set(['c1']), ownersAlone: true }],
+    cards: [{ id: 'c1', name: 'Dana Reed', emails: [DANA], phones: [] }],
+  };
+  const backend: Pick<ContactsBackend, 'stamp' | 'groups'> = {
+    stamp: () => Promise.resolve(null),
+    async groups() {
+      read += 1;
+      if (read === 1) await slow.promise;
+      return book;
+    },
+  };
+  const groups = new AddressGroups({
+    ...{ clock: x.clock, store: () => x.f.host?.store ?? assert.fail('it does not run') },
+    mask: (text) => ({ text, codes: 0, links: 0, all: 0 }),
+    contacts: { at: (_, work) => work(backend as ContactsBackend, {} as Credentials) },
+  });
+  const first = groups.read(account);
+  await x.clock.advance(LATER);
+  const second = groups.read(account);
+  slow.resolve();
+  await Promise.all([first, second]);
+  assert.equal(read, 2);
+  const now = x.read((r) => groups.now(r, account, 'Team'));
+  assert.equal(typeof now === 'string' ? now : now.people, 1);
+});
+
 // -- Whatever is not certain makes it nobody
 
-const LATER = 2 * MINUTE;
 for (const [what, change] of [
   [
     'the book cannot be read',
@@ -289,8 +327,7 @@ test('group.grows: it is looked at every hour too, and a group that is gone is s
   book.people.push({ name: 'Rex Holt', mails: ['rex@holt.example'], groups: [TEAM] });
   await x.clock.advance(61 * MINUTE);
   await upkeep();
-  const grants = x.read((r) => r.prepare('SELECT state, subject FROM grants').all());
-  assert.equal(told().length, 1, `${JSON.stringify(grants)}\n${x.f.lines.slice(-6).join('')}`);
+  assert.equal(told().length, 1, x.f.lines.slice(-6).join(''));
   book.cardGroups.splice(0);
   for (let n = 0; n < 2; n += 1) {
     await x.clock.advance(61 * MINUTE);
@@ -313,6 +350,22 @@ test('group.grows: where the owner cannot be told, nobody new is reached', async
   await x.clock.advance(LATER);
   assert.deepEqual([await says(w, 'rex@holt.example'), told().length], ['allow', 1]);
   await w.end();
+});
+
+test('group.grows: a book that does not answer is asked again at the next round, and not an hour later', async (t) => {
+  const { x, book, allowed, told } = await team(t);
+  await (await allowed('Team')).end();
+  const upkeep = () => inTime(x, x.job('policy.upkeep'));
+  await upkeep();
+  book.people.push({ name: 'Rex Holt', mails: ['rex@holt.example'], groups: [TEAM] });
+  x.calendars.refuse({ status: 503 }, { times: 200, when: /contactGroups|connections/ });
+  await x.clock.advance(61 * MINUTE);
+  await upkeep();
+  assert.deepEqual(told(), []);
+  x.calendars.refusals.length = 0;
+  await x.clock.advance(10 * MINUTE);
+  await upkeep();
+  assert.equal(told().length, 1, x.f.lines.slice(-6).join(''));
 });
 
 test('group.sheet: whoever came between the sheet and the signature is told of, whatever the sheet says by then', async (t) => {

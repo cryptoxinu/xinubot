@@ -51,6 +51,12 @@ export class AddressGroups implements ContactGroups {
     if (this.#fresh(book.id, binding, ANEW_MS) !== null) return;
     // Whoever asks meanwhile waits for the same reading, also one that began before somebody gave up on it.
     const key = `${book.id} ${binding}`;
+    const before = this.#reading.get(key);
+    if (before !== undefined) {
+      await before;
+      // One that took very long says nothing of now.
+      if (this.#fresh(book.id, binding, COUNTS_MS) !== null) return;
+    }
     const under =
       this.#reading.get(key) ?? this.#look(book, binding).finally(() => this.#reading.delete(key));
     this.#reading.set(key, under);

@@ -209,20 +209,25 @@ export function dropTold(t: Tx): void {
 // -- Before an act
 
 type Parts = { store: Store; clock: Clock; log: Logger };
-/** Reads the books of these accounts and says what is new. It never throws: a book that is silent has nobody in its groups. */
-async function look(o: Parts, accounts: Iterable<string>): Promise<void> {
+/**
+ * Reads the books of these accounts and says what is new. It never throws: a book that is silent has nobody in its groups.
+ * Gives whether each of them has answered.
+ */
+async function look(o: Parts, accounts: Iterable<string>): Promise<boolean> {
   const groups = contactGroups();
-  if (groups === undefined) return;
-  const one = async (account: string): Promise<void> => {
+  if (groups === undefined) return true;
+  const one = async (account: string): Promise<boolean> => {
     try {
       const late = (): Error => new XinuError('timeout', 'the address book did not answer in time');
       await withDeadline(o.clock, READ_MS, groups.read(account), late);
       o.store.tx((t) => tellGroups(t, o.clock.now(), account));
+      return true;
     } catch (e) {
       o.log.error('policy.groups', e, { account });
+      return false;
     }
   };
-  await Promise.all([...new Set(accounts)].map(one));
+  return (await Promise.all([...new Set(accounts)].map(one))).every((x) => x);
 }
 /** Before an act is judged, and again before it goes out: only where it tells somebody and a term about a group stands. */
 export async function readGroups(
@@ -242,13 +247,13 @@ export async function readGroups(
   );
 }
 /** For a sheet about groups: the count on it is one of now. */
-export const readGroupsOf = (o: Parts, terms: readonly Pick<TermDraft, 'subject'>[]): Promise<void> =>
+export const readGroupsOf = (o: Parts, terms: readonly Pick<TermDraft, 'subject'>[]): Promise<boolean> =>
   look(
     o,
     terms.flatMap(({ subject }) => (isOfGroup(subject) ? [subject.account] : [])),
   );
-/** So that the owner hears of somebody new before the first act, and not with it. */
-export const readAllGroups = (o: Parts): Promise<void> =>
+/** So that the owner hears of somebody new before the first act, and not with it. False: a book has not answered. */
+export const readAllGroups = (o: Parts): Promise<boolean> =>
   look(
     o,
     o.store.readTx((r) => standing(r)).map((x) => x.subject.account),
