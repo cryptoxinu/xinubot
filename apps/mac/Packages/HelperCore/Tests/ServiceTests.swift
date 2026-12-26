@@ -183,7 +183,8 @@ private struct Spy: NamespaceHandling {
     #expect(ThisMac(dataFolder: missing).freeDiskBytes() > 0)
   }
 
-  /// Asked what it could clear, macOS counts what is only marked as removable on the start volume, and says 0 of others.
+  /// Asked what it could clear, macOS adds what is only marked as removable, also beyond the limit of a volume. Of a disk
+  /// in a file it says 0.
   @Test func onlyWhatIsFreeNowCountsOnTheStartVolumeAndOnOneOfItsOwn() throws {
     let folder = URL.temporaryDirectory.appending(path: "\(UUID())", directoryHint: .isDirectory)
     let volume = folder.appending(path: "volume", directoryHint: .isDirectory)
@@ -202,7 +203,7 @@ private struct Spy: NamespaceHandling {
         FileManager.default.attributesOfFileSystem(forPath: path)[.systemFreeSize] as? NSNumber)
       let said = ThisMac(dataFolder: URL(filePath: path)).freeDiskBytes()
       // The start volume is written to in between.
-      #expect(said > 0 && abs(said - free.intValue) < 1 << 30, "\(path)")
+      #expect(said > 0 && abs(said - free.intValue) < 1 << 28, "\(path)")
     }
     let room = ThisMac(dataFolder: volume.appending(path: "data")).freeDiskBytes()
     #expect(room > 0 && room < 20 << 20)
@@ -331,7 +332,7 @@ private struct Spy: NamespaceHandling {
     try await wire.greet()
     let answer = try await wire.call("system.link_dial", try jsonValue(try params("o1", host)))
     #expect(errorCode(answer) == "conflict")
-    #expect(answer["error"]?["message"] == .string(LinkHealth.noRelay.sentence))
+    #expect(answer.object("error")["message"] == .string(LinkHealth.noRelay.sentence))
     await wire.close()
   }
 

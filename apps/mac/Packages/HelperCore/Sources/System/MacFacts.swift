@@ -11,8 +11,8 @@ public protocol MacFacts: Sendable {
   func bootTime() -> Int
   func macosBuild() -> String
   func loadPerCore() -> Double
-  /// Where the data lies, within the limit of its volume. Only what is free now: what macOS would clear by itself for
-  /// "important usage" can be hundreds of GB that are not there yet, and is 0 for a volume beside the start volume.
+  /// Where the data lies, within the limit of its volume. Only what is free now: what macOS says for "important usage"
+  /// adds files it might clear, hundreds of GB on some Macs, even beyond the limit of the volume, and is 0 for some volumes.
   func freeDiskBytes() -> Int
   /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
   func freeOutsideBytes() -> Int?
