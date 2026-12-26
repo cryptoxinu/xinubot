@@ -13,10 +13,17 @@ public struct EnclaveVault: KeyVault {
   /// The group that the notification extension reads too. Only the key of the pushes lies there.
   private let shared: String?
 
-  public init(service: String, group: String? = nil, shared: String? = nil) {
+  /// How the window of the system wants its line.
+  private let prompt: @Sendable (String) -> String
+
+  public init(
+    service: String, group: String? = nil, shared: String? = nil,
+    prompt: @escaping @Sendable (String) -> String = { $0 }
+  ) {
     self.service = service
     self.group = group
     self.shared = shared
+    self.prompt = prompt
   }
 
   /// The kinds of entries for each device id. `faces` is the enrolment that the approval key was made under.
@@ -63,7 +70,7 @@ public struct EnclaveVault: KeyVault {
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
     try item(.approval, ref).write(key.dataRepresentation)
     if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
-    return EnclaveApprovalSigner(key: key, access: access)
+    return EnclaveApprovalSigner(key: key, access: access, prompt: prompt)
   }
 
   /// On this device only and after its first unlock, as every entry here.
@@ -115,7 +122,7 @@ public struct EnclaveVault: KeyVault {
     let access = try accessControl(
       kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
-    return EnclaveApprovalSigner(key: key, access: access)
+    return EnclaveApprovalSigner(key: key, access: access, prompt: prompt)
   }
 
   // The extension opens a push in its own process, where a key of the Enclave that this app made may not work. So this
@@ -174,6 +181,7 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
   let key: SecureEnclave.P256.Signing.PrivateKey
   // Immutable after it was made; Core Foundation does not say so to the compiler.
   let access: SecAccessControl
+  let prompt: @Sendable (String) -> String
   var publicKey: String { base64url(key.publicKey.x963Representation) }
   var keyId: String { base64url(Data(SHA256.hash(data: key.publicKey.x963Representation))) }
 
@@ -184,7 +192,7 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
     context.localizedFallbackTitle = ""
     do {
       _ = try await context.evaluateAccessControl(
-        access, operation: .useKeySign, localizedReason: reason)
+        access, operation: .useKeySign, localizedReason: prompt(reason))
       let open = try SecureEnclave.P256.Signing.PrivateKey(
         dataRepresentation: key.dataRepresentation, authenticationContext: context)
       return try texts.map {

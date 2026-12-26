@@ -26,7 +26,8 @@ struct MacKeys {
         mirror: MemoryVault(persistent: true))
     #else
       MacKeys(
-        identities: KeychainIdentityStore(service: service), vault: EnclaveVault(service: service),
+        identities: KeychainIdentityStore(service: service),
+        vault: EnclaveVault(service: service, prompt: SystemPrompt.afterName),
         mirror: MacVault(keys: KeychainStoreKey(service: service)))
     #endif
   }

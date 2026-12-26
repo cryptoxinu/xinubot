@@ -346,6 +346,10 @@ extension Store {
       try db.execute(
         sql: "UPDATE outbox SET state = 'expired' WHERE card_id = ? AND state = 'held'",
         arguments: [card.id])
+      // One that has not left yet was signed for an answer that another device gave first (L35, rule 24).
+      try db.execute(
+        sql: "DELETE FROM outbox WHERE card_id = ? AND kind = 'decision' AND state = 'queued'",
+        arguments: [card.id])
     }
   }
 

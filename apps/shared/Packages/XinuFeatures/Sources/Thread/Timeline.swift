@@ -154,6 +154,7 @@ enum Timeline {
       state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
       link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
+      saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
   }
 }

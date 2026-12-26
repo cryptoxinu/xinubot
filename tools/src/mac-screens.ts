@@ -37,6 +37,7 @@ export const LOOKS: readonly Look[] = [
   { page: 'saved', scene: 'scene.saved', place: 'bot.poppy' },
   { page: 'sign', scene: work, place: 'bot.mara', layer: 'sign', sizes },
   { page: 'sign-small', scene: work, place: 'bot.mara', layer: 'sign', isSmall: true, sizes },
+  { page: 'sign-elsewhere', scene: work, place: 'bot.mara', layer: 'sign', trouble: 'other-face', sizes },
   { page: 'sign-purchase', scene: work, place: 'bot.ledger', layer: 'sign' },
   { page: 'can-do', scene: trip, place: 'can-do.atlas', sizes },
   { page: 'can-do-item', scene: trip, place: 'can-do.atlas', layer: 'item', sizes: ['largest'] },

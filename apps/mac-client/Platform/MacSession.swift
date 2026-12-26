@@ -94,7 +94,8 @@ final class MacSession: SessionGuard {
   func authenticateOwner(reason: String) async -> Bool {
     let context = LAContext()
     guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else { return false }
-    return (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason))
-      ?? false
+    let isOwner = try? await context.evaluatePolicy(
+      .deviceOwnerAuthentication, localizedReason: SystemPrompt.afterName(reason))
+    return isOwner ?? false
   }
 }

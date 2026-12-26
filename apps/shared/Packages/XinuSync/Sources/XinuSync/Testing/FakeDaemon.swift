@@ -867,6 +867,14 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
         try answered(card, fields["answer"], device)
+      case ("cards", "notify"):
+        guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        let to = devices.keys.sorted().filter {
+          $0 != device && !settings.silent.contains($0) && !settings.cannotApprove.contains($0)
+        }
+        return try json(
+          CardNotifyAnswer(sent: to.map { DeviceTime(deviceId: $0, at: now().millis) }))
       case ("cards", "seen"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         append(.cardSeen(CardSeen(card: card, deviceId: device)), in: card.threadId)

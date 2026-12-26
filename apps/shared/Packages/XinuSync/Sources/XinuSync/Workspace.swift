@@ -85,6 +85,8 @@ public final class Workspace {
   private var asked: [DeviceId: CardState] = [:]
   func hasAnswered(_ device: DeviceId) -> Bool { asked[device] == .resolved }
   var arrivals: [DeviceId: Millis]
+  /// The last notice that the owner asked for here, by card.
+  public internal(set) var notified: [CardId: CardNotice] = [:]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.

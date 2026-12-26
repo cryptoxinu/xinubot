@@ -390,6 +390,11 @@ Steps on a real Mac need the owner's go-ahead. CI signs with a throwaway identit
 7. The lock (rule 11). It trusts the lock of the Mac: another program of the same user could say that the screen was
    unlocked, and gains nothing by it, for behind a locked screen nobody touches the window. Signing always asks for the
    finger. Try to read the menus, the window list and the memory of the app while it is closed.
+8. The signing sheet between devices (rules 21 to 24). A click counts only when the window was in front for half a second,
+   and what is new on the sheet has to stand there as long; try it with a window that jumps to the front or lies over it.
+   Without a key the sheet offers no way to sign, only the notice to those that can; the half minute between two is kept
+   in the app and again by the daemon. A signed decision that has not left goes with its card; one that is on its way is
+   refused by the daemon with the name of the first.
 
 ## Defaults for open points
 | Point | Default |

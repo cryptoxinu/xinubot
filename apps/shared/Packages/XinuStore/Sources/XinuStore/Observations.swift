@@ -160,6 +160,18 @@ extension Store {
     stream { db in try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first }
   }
 
+  /// Whether a run is still at work and this action of it has not left for the world.
+  public func observeStop(of action: ActionId, run: RunId) -> AsyncStream<Bool> {
+    stream { db in
+      try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND state IN ('queued', 'running', 'needs_owner'))
+            AND NOT EXISTS (SELECT 1 FROM actions WHERE id = ? AND state NOT IN ('proposed', 'approved'))
+          """, arguments: [run, action]) ?? false
+    }
+  }
+
   public func thread(_ id: ThreadId, limit: Int = 200) async throws -> ThreadContent {
     try await db.read { try content(id, limit: limit, $0) }
   }

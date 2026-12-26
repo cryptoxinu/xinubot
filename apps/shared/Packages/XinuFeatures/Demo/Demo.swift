@@ -128,6 +128,7 @@
     public let connections: DemoConnections
     let scenario: Scenario
     private static let device = "dev_01JZ0000000000000000000001"
+    nonisolated public static let otherPhone = "dev_garden"
 
     private static let relays = LinkView(
       choice: .auto, rev: 1,
@@ -218,7 +219,13 @@
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
-      if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      if trouble.contains(.otherFace) {
+        vault.state.withLock { $0.changeFaces() }
+        // One that can sign in its place.
+        if trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
+          await daemon.enrol(other: Self.otherPhone, name: "Garden iPhone")
+        }
+      }
       await connections.install(links: links)
       if case .scene(let name) = scenario { connections.fill(name) }
       let answers = DemoAnswers(pace: pace)
