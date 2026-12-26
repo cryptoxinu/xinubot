@@ -254,8 +254,11 @@ test('capture.picture: the line of a bank joins a receipt as it joins a payment 
   const schema = shippedTemplates().find((x) => x.slug === 'money-transactions');
   assert.ok(schema);
   const c: Collection = { space: 'work', slug: 'money-transactions', schema };
-  assert.equal(
-    entryLine(c, { ...paid.data, ...bankOf(line.data) }, { today: '2027-01-18' }),
-    'Paid: 11.20 EUR, Café Morgenrot, today.',
-  );
+  // Also one in another currency, which the row keeps beside what the receipt says.
+  const abroad = { ...line.data, amount: { minor: -1210, currency: 'USD' } };
+  for (const booked of [line.data, abroad])
+    assert.equal(
+      entryLine(c, { ...paid.data, ...bankOf([booked], paid.data) }, { today: '2027-01-18' }),
+      'Paid: 11.20 EUR, Café Morgenrot, today.',
+    );
 });
