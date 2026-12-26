@@ -24,8 +24,16 @@ export interface PlanModel {
   /** The vendor has refused it to this plan. It stays in the list with that reason, and nothing takes it. */
   notInPlan?: true;
 }
+/**
+ * Whether a model of the plan may be asked. A program that the owner signs in with a command of their own shows who is
+ * there with its first answer and not before, so that first question has to be let through.
+ */
+export const mayAnswer = (s: PlanSignIn): boolean =>
+  s.step === 'signed_in' || (s.step === 'waiting' && s.command !== undefined);
 /** What a model says that the plan of its sign-in does not hold. */
 export const NOT_IN_PLAN = 'not in your plan';
+/** What a plan needs before it is asked anything, as it could cost more than its price. */
+export const EXTRA_USE_OPEN = 'needs your word that its paid extra use is off';
 
 export type ModelsOfPlan = (profile: string) => PlanModel[];
 

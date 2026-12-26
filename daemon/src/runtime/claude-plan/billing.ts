@@ -89,15 +89,17 @@ function lapsedAt(r: Reader, profile: string): number | null {
   return row === undefined ? null : (JSON.parse(String(row['value'])) as number);
 }
 
+/** An entry of the policy stands under `<space>/<provider>`. */
+const isOf = (key: string, provider: string): boolean => key.endsWith(`/${provider}`);
+
 /**
- * Whether a plan-only billing statement that names this account was signed strictly after `after`. Read only in the
- * account's own space (`key === space/provider`), and only a statement naming this account counts, so re-signing one
- * login does not quietly free another (LN-34). Read through `itemsInForce`, the one sanctioned reader of the policy
+ * Whether a plan-only billing statement that names this account was signed strictly after `after`, in whichever space.
+ * Only a statement naming this account counts, so re-signing one login does not quietly free another (LN-34). Read through `itemsInForce`, the one sanctioned reader of the policy
  * table, so the statement's signature is checked and no code outside `signed-items.ts` queries the policy table directly.
  */
-function reSignedAfter(r: Reader, key: string, profile: string, after: number): boolean {
+function reSignedAfter(r: Reader, provider: string, profile: string, after: number): boolean {
   return itemsInForce(r, 'provider_entry').some((e) => {
-    if (e.trust !== 'in_force' || e.key !== key || e.since <= after) return false;
+    if (e.trust !== 'in_force' || !isOf(e.key, provider) || e.since <= after) return false;
     const billing = (e.value as { billing?: SignedBilling } | null)?.billing;
     return billing?.plan === true && billing.overage === false && names(billing, profile);
   });
@@ -115,17 +117,15 @@ const UNPROVEN: BillingStatus = { planOnly: false, overageEnabled: false };
 export function signedBilling(store: () => Store): (profile: string) => BillingStatus {
   return (profile) =>
     store().readTx((r) => {
-      const row = r.prepare('SELECT space, config FROM accounts WHERE id = ?').get([profile]);
+      const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([profile]);
       const config = JSON.parse(String(row?.['config'] ?? '{}')) as { provider?: { slug?: unknown } };
       const provider = config.provider?.slug;
-      const space = row?.['space'];
-      if (typeof provider !== 'string' || typeof space !== 'string') return UNPROVEN;
-      // Read only the entry of this account's OWN space. Two logins of one vendor can stand in different spaces (or in
-      // one, told apart by the account the statement names): a statement signed for another login must never make this
-      // one look plan-safe, or a login the owner never cleared could cost money (LN-34).
-      const key = `${space}/${provider}`;
+      if (typeof provider !== 'string') return UNPROVEN;
+      // What a login bills is the same in every space, and the owner may allow it for another space than the one its row
+      // stands in. What tells two logins of one vendor apart is the account the statement names: one signed for another
+      // login must never make this one look plan-safe, or a login the owner never cleared could cost money (LN-34).
       const billings = itemsInForce(r, 'provider_entry')
-        .filter((e) => e.key === key && e.trust === 'in_force')
+        .filter((e) => isOf(e.key, provider) && e.trust === 'in_force')
         .map((e) => (e.value as { billing?: SignedBilling } | null)?.billing)
         .filter((b): b is SignedBilling => b !== undefined && b !== null);
       const overageEnabled = billings.some((b) => b.overage === true && names(b, profile));
@@ -138,7 +138,7 @@ export function signedBilling(store: () => Store): (profile: string) => BillingS
       // plan-only statement anew — no timer clears it — so an unchanged old statement does not quietly let the plan run
       // again and spend real dollars (LN-23). Survives a restart: the lapse time is kept in `meta`.
       const lapsed = lapsedAt(r, profile);
-      if (lapsed !== null && !reSignedAfter(r, key, profile, lapsed))
+      if (lapsed !== null && !reSignedAfter(r, provider, profile, lapsed))
         return { planOnly: false, overageEnabled };
       return { planOnly: true, overageEnabled };
     });

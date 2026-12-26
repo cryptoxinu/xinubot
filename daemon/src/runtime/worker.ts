@@ -203,7 +203,7 @@ export class Worker implements RunWorker {
     const { executor } = this.#p;
     const make = runtimes.get(lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
-    const runtime = make();
+    const runtime = make(o.talk.chain[0]);
     const interrupt = (): void => runtime.interrupt();
     ctx.signal.addEventListener('abort', interrupt, { once: true });
     const reader = new Inbox(this.#p, ctx, runtime, { tail: o.tail, from: o.session.fromSeq });

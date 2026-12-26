@@ -32,7 +32,7 @@ export function control(o: {
   const { breakers, client } = o;
   const stateOf = (p: Profile): Pick<ProfileState, 'state' | 'until' | 'usable'> => {
     if (p.paused) return { state: 'paused', usable: false };
-    if (isSignedOut(p)) return { state: 'sign_in_lost', usable: false };
+    if (isSignedOut(p, breakers)) return { state: 'sign_in_lost', usable: false };
     const hold = breakers.hold(p);
     const usable = hold === null;
     const until = hold === null ? {} : { until: hold.until };

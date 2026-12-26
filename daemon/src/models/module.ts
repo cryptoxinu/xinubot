@@ -83,7 +83,11 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
         key: (p) => chain.key(p),
         onRead: (p) => (p.signInLost ? noteKey(h.store, p.profile) : undefined),
       });
-      const chain: Chain = new Chain({ ...parts, catalogue, secrets });
+      const chain: Chain = new Chain({
+        ...{ ...parts, catalogue, secrets },
+        // The lane that would run it answers this, by what it holds each turn to.
+        isPlanOnly: (profile) => h.optional('claudePlan')?.billingSafe(profile) ?? true,
+      });
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
         redactor: () => h.port('redactor'),

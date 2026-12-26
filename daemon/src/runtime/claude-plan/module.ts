@@ -18,8 +18,8 @@ import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
-import type { Profile } from '../../models/profiles.ts';
-import type { AllowedChain } from '../../models/types.ts';
+import { type Profile, planSignInOf } from '../../models/profiles.ts';
+import type { AllowedChain, ModelRef } from '../../models/types.ts';
 import type { BlobStore } from '../../store/index.ts';
 import type { GuardedDialer } from '../../web/egress/dialer.ts';
 import { Http } from '../../web/http.ts';
@@ -99,7 +99,7 @@ export interface ClaudePlanOptions {
   executable?: string;
   startupMs?: number;
   handoverMaxChars?: number;
-  /** The provider this lane serves. Default `anthropic`. */
+  /** The provider of a sign-in that is no plan's, which this lane then refuses. A plan has a slug of its own. */
   subscriptionProvider?: string;
   /**
    * The space-policy filter and the live billing status admission reads (A4, A7). L04 supplies the real `allowedChain`
@@ -177,16 +177,6 @@ function loginAccountOf(account: string | undefined, fallback: string): string {
 /** A path as one safe shell word: single-quoted, with any embedded single quote closed and re-opened (LN-3). */
 function shellQuote(s: string): string {
   return `'${s.replaceAll("'", "'\\''")}'`;
-}
-
-/** Whether this account is a plan sign-in (`plan_login`) — the only kind the login lane serves (LN-3). */
-function isPlanAccount(store: Host['store'], account: string): boolean {
-  return store.readTx((r) => {
-    const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([account]);
-    if (row === undefined) return false;
-    const config = JSON.parse(String(row['config'])) as { provider?: { kind?: unknown } };
-    return config.provider?.kind === 'plan_login';
-  });
 }
 
 /** A base env the child may start from: a copy with any key that would bill a key removed (R-147). */
@@ -339,7 +329,18 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         billing: o.billing ?? signedBilling(() => h.store),
       };
 
-      const make = (): AgentRuntime => {
+      /**
+       * Every plan is billed under a slug of its own, and a key of the vendor can hold the slug `anthropic`. So the slug
+       * of a sign-in is looked up, or a second plan would be refused as if it were another vendor.
+       */
+      const providerOf = (profile: string): string => {
+        const plan = planSignInOf(h.store, profile);
+        return plan?.runtime === 'claude' ? plan.provider : subscriptionProvider;
+      };
+      const limitedUntil = (profile: string): number | null =>
+        breakers.limited(planProfile({ provider: providerOf(profile), profile }));
+
+      const make = (first?: ModelRef): AgentRuntime => {
         if (transport === null)
           throw new XinuError('unsupported', 'the Claude Agent SDK is not available on this build');
         const deps: RuntimeDeps = {
@@ -351,7 +352,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           labels: h.port('labels'),
           baseEnv,
           maxTurns,
-          admit,
+          admit:
+            first === undefined
+              ? admit
+              : { ...admit, subscriptionProvider: providerOf(first.profile ?? first.provider) },
           loginDir,
           workDir,
           trains,
@@ -368,8 +372,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           lastAccount: (profile) => h.store.readTx((r) => lastAccount(r, profile)),
           // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
           // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).
-          planLimited: (profile) =>
-            breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
+          planLimited: limitedUntil,
           // The owner's time zone, so a reached plan limit's reset time is shown to them as a local clock, not UTC (LN-6).
           zone: () => h.store.readTx(ownerZone),
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
@@ -448,7 +451,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         installing: () => installing,
         lastError: () => lastError,
         billingSafe: (profile) => admit.billing(profile).planOnly,
-        planLimited: (profile) => breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
+        planLimited: limitedUntil,
         startInstall: () => {
           if (installing !== null) return; // one is already running (installs are serialized anyway)
           installing = 'starting';
@@ -497,14 +500,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // Only a plan sign-in reaches this lane; any other account (or none) is refused, so a login folder is never
           // made for an account no run will use (LN-3). No shipped code creates a plan_login yet — the owner adds one
           // where other sign-ins are added (L40's profiles); see the lane file's "plan sign-in seam".
-          if (!isPlanAccount(h.store, account))
+          const signIn = planSignInOf(h.store, account);
+          if (signIn?.runtime !== 'claude')
             throw new XinuError('invalid_argument', `${account} is not a plan sign-in`);
           const ready = await check();
           // Name the vendor's `claude` PROGRAM (the platform binary), not the library we import (`sdk.mjs`) (LN-3).
           const program = ready.ready ? programEntry(ready.dir, o.platform ?? thisPlatform(), pins) : null;
           return {
             runtime: 'claude',
-            provider: subscriptionProvider,
+            provider: signIn.provider,
             account,
             program,
             ...(await login({ loginDir: loginDir(account), program })),

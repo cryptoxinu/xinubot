@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
-import { NOT_IN_PLAN, planDoors } from './plan-door.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN, mayAnswer, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
@@ -63,9 +63,12 @@ const HELD: Record<Hold['cause'], ['quota' | 'cooling', string]> = {
 };
 
 /** What the row of a plan says can be from before a restore. Its program knows who is signed in. */
-export function isSignedOut(p: Profile): boolean {
+export function isSignedOut(p: Profile, breakers: Pick<Breakers, 'signInLost'>): boolean {
   const door = p.kind === 'plan_login' ? planDoors.get(p.runtime) : undefined;
-  return door === undefined ? p.signInLost : door.signIn(p.profile).step !== 'signed_in';
+  if (door === undefined) return p.signInLost;
+  const now = door.signIn(p.profile);
+  // One that waits was let through once. If its program then found nobody there, the owner has to sign in first.
+  return !mayAnswer(now) || (now.step === 'waiting' && breakers.signInLost(p));
 }
 
 interface ChainOptions {
@@ -76,6 +79,8 @@ interface ChainOptions {
   filter: PolicyFilter;
   health: Health;
   secrets: () => SecretSource;
+  /** The owner has signed that this plan costs nothing beside its price, and nothing since has shown otherwise. */
+  isPlanOnly: (profile: string) => boolean;
 }
 
 export class Chain {
@@ -113,7 +118,8 @@ export class Chain {
       return skip('auth', fault?.why ?? 'there is no such profile in use');
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
-    if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
+    if (isSignedOut(p, breakers)) return skip('auth', 'it needs a new sign-in');
+    if (p.kind === 'plan_login' && !this.#o.isPlanOnly(p.profile)) return skip('policy', EXTRA_USE_OPEN);
     if (req !== undefined && p.kind === 'plan_login') {
       // A plan is run by the vendor's own program, not asked here — but when its limit has just held it at a breaker,
       // the owner's next model must say so (the limit and its reset), not the generic "its program runs it" line, which

@@ -12,7 +12,13 @@ import type { ModelFacts } from '../models/facts.ts';
 import { vendorName } from '../models/names.ts';
 import { type PlanDoor, planDoors } from '../models/plan-door.ts';
 import { OWN_ADDRESS, checkedAddress } from '../models/profiles.ts';
-import { type ModelControl, PLAN_RUNTIMES, type PlanRuntime, type Wire } from '../models/types.ts';
+import {
+  type ModelControl,
+  PLAN_RUNTIMES,
+  type PlanRuntime,
+  type ProfileState,
+  type Wire,
+} from '../models/types.ts';
 import type { Vendor } from '../models/vendor-list.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -173,18 +179,20 @@ export class SignIns {
     const control = this.#o.control();
     const state = control.profiles().find((p) => p.profile === x.id);
     if (state?.state === 'sign_in_lost') return refused;
-    if (state?.state === 'quota' || state?.state === 'cooling') {
-      const until = state.until === undefined ? '' : `. Back ${this.#when(r, state.until)}`;
-      const why = reasonOf({ why: state.state, detail: '' }).replace(/^./, (c) => c.toUpperCase());
-      return {
-        state: 'limit',
-        text: `${why}${until}`,
-        ...(state.until === undefined ? {} : { fullAgainAt: state.until }),
-      };
-    }
+    const held = this.#held(r, state);
+    if (held !== null) return held;
     const health = control.health().find((h) => h.component === `${x.slug}/${x.id}#catalogue`);
     if (health?.state === 'unverified' && control.models(x.id).length === 0) return silent;
     return { state: 'works', text: monthMicro === 0 ? 'Works' : `Works. ${dollars(monthMicro)} this month` };
+  }
+
+  /** The limit that an answer has met, while it holds. */
+  #held(r: Reader, p: ProfileState | undefined): Pick<ModelSignIn, 'state' | 'text' | 'fullAgainAt'> | null {
+    if (p?.state !== 'quota' && p?.state !== 'cooling') return null;
+    const why = reasonOf({ why: p.state, detail: '' }).replace(/^./, (c) => c.toUpperCase());
+    return p.until === undefined
+      ? { state: 'limit', text: why }
+      : { state: 'limit', text: `${why}. Back ${this.#when(r, p.until)}`, fullAgainAt: p.until };
   }
 
   #ofPlan(
@@ -216,7 +224,14 @@ export class SignIns {
       case 'signed_in': {
         const { step: _, ...who } = s;
         const room = door.room(id);
-        if (room === null) return { state: 'works', text: 'Signed in', ...who };
+        if (room === null) {
+          const own = this.#o.control().profiles();
+          const held = this.#held(
+            r,
+            own.find((p) => p.profile === id),
+          );
+          return { state: 'works', text: 'Signed in', ...held, ...who };
+        }
         const usedPct = Math.min(100, Math.max(0, Math.round(room.usedPct)));
         const { fullAgainAt } = room;
         const again = fullAgainAt === undefined ? '' : `, full again ${this.#when(r, fullAgainAt)}`;

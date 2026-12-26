@@ -11,7 +11,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { KnownKind, ModelFacts, PerMillion, Standing } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
-import { NOT_IN_PLAN } from '../models/plan-door.ts';
+import { EXTRA_USE_OPEN, NOT_IN_PLAN } from '../models/plan-door.ts';
 import type { ContextPolicy, ModelControl, Skipped } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import type { Clock } from '../ports.ts';
@@ -143,6 +143,7 @@ function notNow(
   },
 ): PickerModelNot | null {
   const { skipped, plan, standing, space, time } = o;
+  if (skipped?.detail === EXTRA_USE_OPEN) return { text: capital(EXTRA_USE_OPEN), help: 'allow' };
   if (skipped?.why === 'policy') {
     if (skipped.detail.includes('listens on a port of this Mac'))
       return { text: 'It answers on an open port of this Mac, so it gets public things only' };
