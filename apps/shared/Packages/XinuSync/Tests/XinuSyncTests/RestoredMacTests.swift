@@ -412,11 +412,21 @@ import XinuVerify
     #expect(try await second.store.composer(other).text.text == "canary draft\ncanary words")
     #expect(try await second.store.outbox().isEmpty, "nothing goes out by itself")
     #expect(await !new.seen.contains { $0.path.hasSuffix("/messages") })
-    try await eventually("its file goes with it") { await new.blob(file.blob) != nil }
     try await eventually("the words are there") {
       await new.seen.contains { $0.method == "PUT" && $0.path.contains(other) }
     }
     #expect(await !new.seen.contains { $0.method == "PUT" && $0.path.contains(thread) })
+    // What was picked leaves with the message and not before (L48, rule 7).
+    let moved = try await second.store.composer(other).text
+    #expect(moved.attachments == [file])
+    #expect(await new.uploads == 0)
+    try await second.send(
+      [.attachment(file), .text(TextBlock(text: moved.text, inputKind: .typed))], in: other,
+      typed: moved)
+    try await eventually("its file goes with it") { await new.blob(file.blob) != nil }
+    try await eventually("the message is there") {
+      await new.messages.contains { $0.threadId == other }
+    }
     await second.close()
   }
 
