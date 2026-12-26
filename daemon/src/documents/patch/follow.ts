@@ -1,4 +1,4 @@
-import { type Reach, type RowsPlan, reachAfter, rowAfter } from '../append.ts';
+import { type Reach, type RowsPlan, isBetween, reachAfter, rowAfter, whyMoved } from '../append.ts';
 import { needsApp } from '../limits.ts';
 import { letterOf } from '../refs.ts';
 import {
@@ -96,7 +96,7 @@ export class Follow {
       if (!(e instanceof Unbounded)) throw e;
       if (!this.#plan.isMoved) return text;
       throw needsApp(
-        `there is no room under the table, so cells below it would go down, and ${what} is a formula of which nobody can say here whether it would still read the right ones`,
+        `${whyMoved(this.#plan)}, so cells would go down, and ${what} is a formula of which nobody can say here whether it would still read the right ones`,
       );
     }
   }
@@ -113,6 +113,35 @@ export class Follow {
       return joined(found.ends, inOrder(found.ends, reachAfter(this.#plan, found.reach, from)));
     });
   }
+  /**
+   * Whether new rows come in between a cell of the table and one that it reads by how far away that is, as a balance
+   * reads the one above it.
+   */
+  isParted(text: string, at: { sheet: number; row: number; column: number }): boolean {
+    const { first, end, last, left, right } = this.#plan;
+    const isOurs = at.sheet === this.#sheet && at.row >= first && at.row <= end;
+    if (!isBetween(this.#plan) || !isOurs || at.column < left || at.column > right) return false;
+    let isAny = false;
+    this.#each(text, at.sheet, 'a formula in the table', (cells) => {
+      const ends = endsOf(cells)?.ends ?? [];
+      isAny ||= ends.some((e) => this.#isNear(e) && e.row > last !== at.row > last);
+      return cells;
+    });
+    return isAny;
+  }
+  #isNear({ mark, row }: End): boolean {
+    return mark === '' && row >= this.#plan.first && row <= this.#plan.end;
+  }
+  /** The formula of such a cell: it reads as many rows away as before, and so the new ones. */
+  apart(text: string, at: { sheet: number; row: number }, what: string): string {
+    const by = rowAfter(this.#plan, at.row) - at.row;
+    return this.#each(text, at.sheet, what, (cells) => {
+      const ends = endsOf(cells)?.ends;
+      if (ends === undefined) return cells;
+      const rows = ends.map((e) => (this.#isNear(e) ? e.row + by : rowAfter(this.#plan, e.row)));
+      return joined(ends, rows);
+    });
+  }
   /** A name, or the formula of a whole column. What moves with the cell that uses it has no place of its own. */
   fixed(text: string, sheet: number, what: string): string {
     return this.#each(text, sheet, what, (cells) => {
@@ -121,9 +150,7 @@ export class Follow {
       const next = joined(found.ends, inOrder(found.ends, reachAfter(this.#plan, found.reach, null)));
       if (next === cells || found.reach.isFixed) return next;
       if (!this.#plan.isMoved) return cells;
-      throw needsApp(
-        `there is no room under the table, and ${what} reads cells that would go down with it in part`,
-      );
+      throw needsApp(`${whyMoved(this.#plan)}, and ${what} reads cells that would go down with it in part`);
     });
   }
   /** The formula of a format or of a rule for values: it is written for the first cell and holds for all of them. */
@@ -144,9 +171,7 @@ export class Follow {
       const rows = ends.map((e, i) => {
         if (e.mark === '$') return fixed[i] ?? e.row;
         if (plan.isMoved && isTorn(areas, e.row - first, plan.last))
-          throw needsApp(
-            `there is no room under the table, and ${what} reads cells that would go down with it in part`,
-          );
+          throw needsApp(`${whyMoved(plan)}, and ${what} reads cells that would go down with it in part`);
         return e.row + by;
       });
       return joined(ends, rows);

@@ -7,11 +7,15 @@ export interface SetCells {
   sheet: string;
   cells: { ref: string; value: CellValue }[];
 }
-/** Adds rows behind the last one of a table, each by the names of its columns. It stands alone in its edit. */
+/**
+ * Adds rows behind the last one of a table, each by the names of its columns, or behind row `after` of the sheet, between
+ * two rows of data. It stands alone in its edit.
+ */
 export interface AppendRows {
   op: 'append';
   table: TableRef;
   rows: Record<string, CellValue>[];
+  after?: number;
 }
 /**
  * Takes the rows out of a table that meet all conditions of `remove`, and puts those that stay in the order of `sort`. It

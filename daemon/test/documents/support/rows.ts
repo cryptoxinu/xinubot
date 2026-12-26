@@ -34,8 +34,11 @@ export const added = (
   old: Buffer,
   table: AppendRows['table'],
   rows: AppendRows['rows'],
-  o: How = {},
-): Promise<Added> => changed(old, [{ op: 'append', table, rows }], o);
+  o: How & { after?: number } = {},
+): Promise<Added> => {
+  const { after, ...how } = o;
+  return changed(old, [{ op: 'append', table, rows, ...(after === undefined ? {} : { after }) }], how);
+};
 export const arranged = (
   old: Buffer,
   table: ArrangeRows['table'],

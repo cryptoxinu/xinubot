@@ -3,7 +3,7 @@ import { LIMITS, needsApp, tooLarge } from '../limits.ts';
 import { letterOf } from '../refs.ts';
 import type { OwnersWord } from '../signed.ts';
 import { Unsigned } from '../unsign/unsign.ts';
-import { plainCall } from '../xlsx/formula.ts';
+import { BY_PLACE, plainCall } from '../xlsx/formula.ts';
 import { After, MOVES } from './after.ts';
 import { type Tag, type Value, a1, bodiesIn, placesOf, rulesIn, tagsIn, valueIn } from './around.ts';
 import { filled } from './follow.ts';
@@ -25,8 +25,6 @@ import {
 
 const isDimension = (text: string, tag: Tag): boolean =>
   /^<(?:[\w.-]+:)?dimension\s/.test(text.slice(tag.from, tag.head));
-/** What a formula makes of the place at which it stands. */
-const BY_PLACE = /\b(?:ROW|CELL)\s*\(/i;
 /**
  * Takes rows out of a table and puts the others in order (rule 15b). Each row goes as a whole, with its formats and its
  * height, and what stands below goes up. Whatever names all of these rows, or places outside of them, follows. What

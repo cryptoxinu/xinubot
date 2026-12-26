@@ -2,7 +2,7 @@ import { type ArrangePlan, areaAfter } from './arrange.ts';
 import { failed } from './limits.ts';
 import { type Range, columnOf, parseRange, rangeText } from './refs.ts';
 import { PIECES } from './verify-marks.ts';
-import { plainCall } from './xlsx/formula.ts';
+import { BY_PLACE, plainCall } from './xlsx/formula.ts';
 import type { Book } from './xlsx/workbook.ts';
 
 const COLUMNS =
@@ -10,7 +10,6 @@ const COLUMNS =
 /** A word that can be a name or a table. Not one for the names or the totals of a table, or for its own row. */
 const WORDS =
   /"(?:[^"]|"")*"|'(?:[^']|'')*'!|\[(?:[^[\]]|\[[^\]]*\])*\]|(?<word>[\p{L}_\\][\p{L}\p{N}_.\\?]*)(?![\p{L}\p{N}_.\\?!(])(?!\[\[?(?:@|#This Row|#Headers|#Totals))/giu;
-const BY_PLACE = /\b(?:ROW|CELL)\s*\(/i;
 const sheetOf = (named: string | undefined, sheet: string): string =>
   (named?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet).toLowerCase();
 

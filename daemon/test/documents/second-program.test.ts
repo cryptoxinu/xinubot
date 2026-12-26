@@ -52,10 +52,11 @@ const rowFor = (table: TableInfo): AppendRows['rows'][number] =>
       return [[c.name, c.type === 'bool' ? true : 'new x']];
     }),
   );
-async function withRows(old: Buffer, count: number): Promise<Buffer> {
+async function withRows(old: Buffer, count: number, after?: number): Promise<Buffer> {
   const table = (await tablesIn(old))[0] ?? assert.fail('it has a table');
   const rows = Array.from({ length: count }, () => rowFor(table));
-  return (await changed(old, [{ op: 'append', table: table.id, rows }])).bytes;
+  const place = after === undefined ? {} : { after };
+  return (await changed(old, [{ op: 'append', table: table.id, rows, ...place }])).bytes;
 }
 /** The sales sheet with rows of 2 pieces at 2 each. Before: 55 pieces for 1,823.75 in 10 rows, 3 of them lamps. */
 const salesWith = (count: number): Worked => ({
@@ -118,6 +119,28 @@ group('second: LibreOffice opens our workbooks, works them out and finds what we
           bytes: await withRows(fixture(file), count),
           worked: { ...salesWith(count), ...more(count) },
         });
+    assert.deepEqual(await told(all), []);
+  });
+
+  it('second.between: rows put between two others, with sums that hold them and all below going down', async () => {
+    const all = new Map<string, Meant>();
+    for (const file of ['formats.xlsx', 'validations.xlsx', 'custom-xml.xlsx', 'macro.xlsm', 'table.xlsx'])
+      for (const count of [1, 12]) {
+        const of = salesWith(count);
+        const worked = Object.fromEntries(
+          Object.entries(of).map(([at, v]) => {
+            const row = Number(/^Data!D(\d+)$/.exec(at)?.[1] ?? 0);
+            // The new sums stand behind row 5 now, and not behind row 11.
+            return [row > 11 && row < 12 + count ? `Data!D${row - 6}` : at, v];
+          }),
+        );
+        const more =
+          file === 'table.xlsx' ? { 'Summary!B4': 55 + 2 * count, 'Summary!C4': 561.5 + 2 * count } : {};
+        all.set(`${count}-${file}`, {
+          bytes: await withRows(fixture(file), count, 5),
+          worked: { ...worked, ...more },
+        });
+      }
     assert.deepEqual(await told(all), []);
   });
 

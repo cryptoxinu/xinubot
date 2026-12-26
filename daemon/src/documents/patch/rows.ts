@@ -1,13 +1,14 @@
-import { type RowsPlan, rowAfter } from '../append.ts';
+import { type RowsPlan, isBetween, rowAfter } from '../append.ts';
 import { mayName } from '../edits.ts';
 import type { Format } from '../formats.ts';
 import { LIMITS, needsApp, tooLarge } from '../limits.ts';
 import { letterOf } from '../refs.ts';
 import type { OwnersWord } from '../signed.ts';
 import { Unsigned } from '../unsign/unsign.ts';
+import { BY_PLACE } from '../xlsx/formula.ts';
 import { Around, tagsIn, torn, valueIn } from './around.ts';
 import { Follow, filled } from './follow.ts';
-import { type Area, type Formula, areaOf, dependants, meets } from './references.ts';
+import { type Area, type Formula, areaOf, dependants, meets, placed } from './references.ts';
 import { type Scanned, cellKey, scan } from './scan.ts';
 import { chartsIn, notUpdatedOf, pivotsIn, sourceOf } from './shown-elsewhere.ts';
 import { formatsIn, is1904 } from './styles.ts';
@@ -54,8 +55,8 @@ const nameOf = ({ main }: Pick<Work, 'main'>, f: Pick<Formula, 'sheet' | 'row' |
   `${main.sheets[f.sheet]?.name ?? ''}!${letterOf(f.column)}${f.row}`;
 
 /**
- * Adds rows behind the last one of a table (rule 15a). Their formulas and formats are those of the last row. Where there is no
- * room, what stands below goes down with everything that speaks of it. What cannot be followed is refused before
+ * Adds rows to a table, behind its last one or between two others (rule 15a). Their formulas and formats are those of the
+ * row above. Where there is no room, what stands below goes down with everything that speaks of it. What cannot be followed is refused before
  * anything is written.
  */
 export function patchRows(
@@ -110,7 +111,9 @@ export function patchRows(
 
   const area = areaOfNew(w);
   const formulas = sheets.flatMap((s) => s?.formulas ?? []);
-  const seeds = [area, ...grown.map((f) => f.out)];
+  // Rows between two others are read by those alone that have grown.
+  const fresh = isBetween(plan) ? [] : [area];
+  const seeds = [...fresh, ...grown.map((f) => f.out)];
   const found = dependants(formulas, seeds);
   if (found === null)
     throw tooLarge('too many formulas hang on each other in this workbook to be followed here');
@@ -126,8 +129,8 @@ export function patchRows(
     const areas = [...found].filter((f) => f.sheet === sheet.index).map((f) => f.out);
     if (areas.length > 0) clear(sheet, areas, put, derived);
   }
-  const data: Area = { ...area, top: plan.first, bottom: plan.last };
-  const notUpdated = notUpdatedOf(parts, main, [area, ...[...found].map((f) => f.out)], data);
+  const data: Area = { ...area, top: plan.first, bottom: plan.end };
+  const notUpdated = notUpdatedOf(parts, main, [...fresh, ...[...found].map((f) => f.out)], data);
   if (found.size + carried.length > 0 || notUpdated.length > 0)
     flag(main, calc, (span) => put(main.part, span));
 
@@ -196,14 +199,14 @@ function checkRoom(w: Work): void {
   }
   for (const [key, cell] of ours.cells)
     if (key.startsWith(`${last},`) && /\s(?:vm|cm)\s*=/.test(cell.attributes))
-      throw needsApp('the last row holds more than values, such as a picture or a data type');
+      throw needsApp('the row above the new ones holds more than values, such as a picture or a data type');
   const links = parts.links(main.sheets[index]?.link?.part ?? '');
   for (const { type, part } of links) {
     if (type === 'pivotTable') {
       const [place] = tagsIn(parts.text(part), 'location');
       const at = areaOf(index, attribute(place?.attributes ?? '', 'ref') ?? '');
       if (at !== null && (isMoved ? at.bottom > last : meets(at, fresh)))
-        throw needsApp(isMoved ? torn('a pivot table') : 'a pivot table stands where the new rows go');
+        throw needsApp(isMoved ? torn(plan, 'a pivot table') : 'a pivot table stands where the new rows go');
     } else if (type === 'table' && !isMoved) {
       const [head] = tagsIn(parts.text(part), 'table');
       const at = areaOf(index, attribute(head?.attributes ?? '', 'ref') ?? '');
@@ -213,22 +216,22 @@ function checkRoom(w: Work): void {
       const isBelow = [...tagsIn(parts.text(part), 'comment|threadedComment')].some(
         (c) => (areaOf(index, attribute(c.attributes, 'ref') ?? '')?.top ?? Infinity) > last,
       );
-      if (isBelow) throw needsApp(`${torn('the comments below it')}. Add the rows in the app`);
+      if (isBelow) throw needsApp(`${torn(plan, 'the comments below it')}. Add the rows in the app`);
     }
   }
   if (!isMoved) return;
   const fixed = /<(?:[\w.-]+:)?(controls|oleObjects|scenarios|customSheetViews)[\s>]/.exec(text);
-  if (fixed !== null) throw needsApp(torn(`something on "${name}" (${fixed[1]})`));
+  if (fixed !== null) throw needsApp(torn(plan, `something on "${name}" (${fixed[1]})`));
   for (const tag of tagsIn(text, 'brk', text.indexOf(`</${p}sheetData>`)))
     if (Number(attribute(tag.attributes, 'id')) >= last && isRowBreak(text, tag.from))
-      throw needsApp(torn('the pages of the sheet'));
+      throw needsApp(torn(plan, 'the pages of the sheet'));
   for (const { reads, says, sheet } of chartsIn(parts, main))
-    if (reads.some((f) => w.follow.of(f, sheet).goesDown)) throw needsApp(torn(`the cells of ${says}`));
+    if (reads.some((f) => w.follow.of(f, sheet).goesDown)) throw needsApp(torn(plan, `the cells of ${says}`));
   for (const { source, says } of pivotsIn(parts, main)) {
     const areas =
       source === undefined || attribute(source, 'ref') === undefined ? null : sourceOf(source, main);
     if (areas?.some((a) => a.sheet === index && a.bottom > last) === true)
-      throw needsApp(torn(`the cells of ${says}`));
+      throw needsApp(torn(plan, `the cells of ${says}`));
   }
 }
 const isRowBreak = (text: string, at: number): boolean =>
@@ -245,7 +248,7 @@ interface Moved {
 /** Writes every formula anew that the new rows change, and gives a formula of its own to each cell of a shared one. */
 function moveFormulas(w: Work): Moved {
   const { plan, index, sheets, follow, put } = w;
-  const { first, last, left, right, isMoved } = plan;
+  const { first, end, last, left, right, isMoved } = plan;
   const out: Moved = { grown: [], short: [], unknown: [] };
   for (const sheet of sheets) {
     if (sheet === undefined) continue;
@@ -256,14 +259,16 @@ function moveFormulas(w: Work): Moved {
     for (const f of sheet.formulas) {
       const what = nameOf(w, f);
       const own = follow.own(f);
-      const next = follow.cell(own, f, what);
+      const isParted = follow.isParted(own, f);
+      const next = isParted ? apart(w, f, own, what) : follow.cell(own, f, what);
       const goesDown = f.sheet === index && isMoved && f.row > last;
       const tag = sheet.text.slice(f.at.from, f.at.body);
       const item = { f, tag, own, next, isOwn: next !== own || goesDown };
       const isInside =
-        f.sheet === index && f.row >= first && f.row <= last && f.column >= left && f.column <= right;
-      if (reads(w, f, own, next)) out.grown.push(f);
-      if (!isInside && follow.readsOnlyLast(own, f)) out.short.push(what);
+        f.sheet === index && f.row >= first && f.row <= end && f.column >= left && f.column <= right;
+      if (isParted || reads(w, f, own, next) || ((goesDown || next !== own) && BY_PLACE.test(own)))
+        out.grown.push(f);
+      if (!isInside && !isBetween(plan) && follow.readsOnlyLast(own, f)) out.short.push(what);
       if (/\b(?:INDIRECT|OFFSET|ADDRESS)\s*\(/i.test(own)) out.unknown.push(what);
       if (f.isShared) {
         const id = attribute(tag, 'si') ?? '';
@@ -303,9 +308,29 @@ function moveFormulas(w: Work): Moved {
   return out;
 }
 const textOf = (formula: string): string => bytesOf(escaped(formula));
+/**
+ * The formula of a cell of which the new rows part a cell that it reads. Only a formula that is the one of the row above
+ * the new ones, filled down or up, surely means the cell so many rows away: the new rows have that formula as well.
+ */
+function apart({ plan, index, ours, main, follow }: Work, f: Formula, own: string, what: string): string {
+  const model = ours.formulas.find((x) => x.row === plan.last && x.column === f.column);
+  const like = model === undefined ? '' : filled(follow.own(model), index, main.known, f.row - plan.last, 0);
+  if (like !== own)
+    throw needsApp(
+      `the new rows would stand between ${what} and a row that its formula reads, and nobody can say whether it should read them instead`,
+    );
+  return follow.apart(own, f, what);
+}
 /** Whether a formula reads the new rows by its own text, or by a name or a table that has grown. */
 function reads({ plan, index }: Work, f: Formula, own: string, next: string): boolean {
   const { first, last, left, right } = plan;
+  if (isBetween(plan))
+    return (f.reads ?? []).some((r) => {
+      const area = r.sheet === index && r.ownRow !== true ? placed(f, r) : null;
+      return (
+        area !== null && area.top <= last && area.bottom > last && area.left <= right && area.right >= left
+      );
+    });
   const isLonger =
     next !== own &&
     // One that only goes down with its cells reads the same ones.
@@ -347,9 +372,12 @@ function newRows(
       ? ours.formulas.find((x) => x.row === last && x.column === column)
       : undefined;
     if (plan.carried.includes(column) && f === undefined)
-      throw needsApp('the last row has a formula that is not its own');
+      throw needsApp('the row above the new ones has a formula that is not its own');
     const what = `${ours.name}!${letterOf(column)}${last}`;
-    return { column, style, f, own: f === undefined ? '' : follow.cell(follow.own(f), f, what) };
+    const own = f === undefined ? '' : follow.own(f);
+    const isParted = f !== undefined && follow.isParted(own, f);
+    const next = f === undefined ? '' : isParted ? follow.apart(own, f, what) : follow.cell(own, f, what);
+    return { column, style, f, own: next };
   });
   const cellsOf = (row: number): Map<number, string> => {
     const cells = new Map<number, string>();
@@ -451,11 +479,12 @@ function notesOf(
     out.push(
       `rows went down, and these formulas say their cells by a text or a count, so look at them: ${named(unknown)}`,
     );
-  if (rules.length > 0) out.push(`${named([...new Set(rules)])} ends with the old rows`);
+  if (rules.length > 0) out.push(`${named([...new Set(rules)])} does not hold for the new rows`);
   const charts = chartsIn(parts, main).filter((c) => c.reads.some((f) => follow.of(f, c.sheet).isShort));
   const pivots = pivotsIn(parts, main).filter(
     ({ source }) =>
       source !== undefined &&
+      !isBetween(plan) &&
       attribute(source, 'ref') !== undefined &&
       sourceOf(source, main)?.some((a) => a.sheet === index && a.bottom === plan.last) === true,
   );

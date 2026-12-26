@@ -1,4 +1,4 @@
-import { type RowsPlan, coverAfter, reachAfter, rowAfter } from '../append.ts';
+import { type RowsPlan, coverAfter, reachAfter, rowAfter, whyMoved } from '../append.ts';
 import { needsApp } from '../limits.ts';
 import { letterOf, parseRange } from '../refs.ts';
 import type { Follow } from './follow.ts';
@@ -263,7 +263,8 @@ export class Around {
           : plan.isMoved
             ? at.bottom + plan.count
             : Math.max(at.bottom, plan.last + plan.count);
-        if (!isOwn && at.top <= plan.last && bottom !== at.bottom) throw needsApp(torn('another table'));
+        if (!isOwn && at.top <= plan.last && bottom !== at.bottom)
+          throw needsApp(torn(plan, 'another table'));
         this.#set(part, ref, a1(at, [rowAfter(plan, at.top), bottom]));
         for (const tag of tagsIn(text, 'autoFilter|sortState|sortCondition', head.head)) {
           const value = valueIn(tag, 'ref');
@@ -330,5 +331,5 @@ export class Around {
     put(part, { from: end, to: end, text: made, kind: 'row' });
   }
 }
-export const torn = (what: string): string =>
-  `there is no room under the table, and ${what} would be torn apart by new rows`;
+export const torn = (plan: RowsPlan, what: string): string =>
+  `${whyMoved(plan)}, and ${what} would be torn apart by new rows`;

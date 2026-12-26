@@ -1,5 +1,13 @@
 import { short } from './answer.ts';
-import { type RowsPlan, coverAfter, planRows, reachAfter, rowAfter, staleTotals } from './append.ts';
+import {
+  type RowsPlan,
+  coverAfter,
+  isBetween,
+  planRows,
+  reachAfter,
+  rowAfter,
+  staleTotals,
+} from './append.ts';
 import type { AppendRows, DiffLine } from './edits.ts';
 import { EMPTY, type Grid } from './grid.ts';
 import { failed } from './limits.ts';
@@ -20,7 +28,7 @@ import {
   valueOf,
 } from './verify.ts';
 import { SumCheck } from './xlsx/check.ts';
-import { moved } from './xlsx/formula.ts';
+import { BY_PLACE, moved } from './xlsx/formula.ts';
 import type { Book } from './xlsx/workbook.ts';
 import {
   FORMULAS,
@@ -53,17 +61,51 @@ class Expected {
   /** `isLonger`: it reads the new rows as well, so its old result is none any more. */
   formula(text: string, sheet: string, meant: Meant): { text: string; isLonger: boolean } {
     let isLonger = false;
+    const from = 'from' in meant && this.isOurs(sheet) ? meant.from : null;
+    const isParted = from !== null && this.#isParted(text, sheet, from);
+    if (isParted && !this.#isFilled(text, from))
+      throw failed(`new rows stand between ${refOf(from.row, from.column)} and a row that its formula reads`);
     const next = text.replaceAll(PIECES, (...found) => {
       const all = found[0];
       const { sheet: named, cells } = found.at(-1) as { sheet?: string; cells?: string };
       const on = named?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
       if (cells === undefined || !this.isOurs(on)) return all;
-      const rows = this.#rows(cells, this.isOurs(sheet) ? meant : 'from' in meant ? { from: null } : meant);
+      const rows = isParted
+        ? { ends: this.#apart(cells, from.row), isLonger: true }
+        : this.#rows(cells, this.isOurs(sheet) ? meant : 'from' in meant ? { from: null } : meant);
       isLonger ||= rows.isLonger;
       let i = 0;
       return `${named === undefined ? '' : `${named}!`}${cells.replaceAll(/\d+/g, () => String(rows.ends[i++]))}`;
     });
     return { text: next, isLonger };
+  }
+  /** Rows that are named by how far away they are, and those that stand fast. */
+  #ends(cells: string): { row: number; isNear: boolean }[] {
+    return [...cells.matchAll(/(?<fast>^\$|:\$|[A-Za-z]\$)?(?<row>\d+)/g)].map((m) => {
+      const row = Number(m.groups?.['row']);
+      const isData = row >= this.#plan.first && row <= this.#plan.end;
+      return { row, isNear: isData && m.groups?.['fast'] === undefined };
+    });
+  }
+  /** Whether the new rows come in between a cell of the table and a row of it that it reads by its distance. */
+  #isParted(text: string, sheet: string, { row, column }: { row: number; column: number }): boolean {
+    const { first, end, last, left, right } = this.#plan;
+    if (!isBetween(this.#plan) || row < first || row > end || column < left || column > right) return false;
+    return [...text.matchAll(PIECES)].some(({ groups: g }) => {
+      const on = g?.['sheet']?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
+      if (g?.['cells'] === undefined || !this.isOurs(on)) return false;
+      return this.#ends(g['cells']).some((e) => e.isNear && e.row > last !== row > last);
+    });
+  }
+  /** Whether it is the formula of the row above the new ones, filled down or up to its place. */
+  #isFilled(text: string, { row, column }: { row: number; column: number }): boolean {
+    const { table, last } = this.#plan;
+    const model = table.grid.formulas.get(table.grid.find(last, column));
+    return model !== undefined && moved(model, row - last, 0).toUpperCase() === text.toUpperCase();
+  }
+  #apart(cells: string, from: number): number[] {
+    const by = rowAfter(this.#plan, from) - from;
+    return this.#ends(cells).map((e) => (e.isNear ? e.row + by : rowAfter(this.#plan, e.row)));
   }
   #rows(cells: string, meant: Meant): { ends: number[]; isLonger: boolean } {
     const plan = this.#plan;
@@ -76,7 +118,13 @@ class Expected {
     const reach = { ...range, isRange: old.length > 1, isFixed: old.every((o) => o.isFast) };
     const isOpen = 'from' in meant || reach.isFixed;
     const [top, bottom] = reachAfter(plan, reach, 'from' in meant ? meant.from : null);
-    const isLonger = isOpen && bottom !== rowAfter(plan, reach.bottom);
+    const isAround =
+      isBetween(plan) &&
+      range.top <= plan.last &&
+      range.bottom > plan.last &&
+      range.left <= plan.right &&
+      range.right >= plan.left;
+    const isLonger = isOpen && (isAround || bottom !== rowAfter(plan, reach.bottom));
     return {
       ends: old.map(({ row, isFast }, i) => {
         if ('by' in meant && !isFast) return row + meant.by;
@@ -132,6 +180,8 @@ function checkGrid(
       const isOpen = next.value(q.cell).status === 'no_value';
       if (wanted.isLonger && !isOpen)
         throw failed(`${old.name}!${ref} would show a result without the new rows`);
+      if (!isOpen && (row !== p.row || wanted.text !== formula) && BY_PLACE.test(formula))
+        throw failed(`${old.name}!${ref} would show a result of its old place`);
       if (isEmptied ? !isOpen : valueOf(old, p.cell) !== valueOf(next, q.cell))
         throw failed(`${old.name}!${ref} ${FAR}`);
       if (wanted.isLonger) longer.push({ ref, before: `=${formula}`, after: `=${now}` });
@@ -372,9 +422,9 @@ async function newLines(
   expected: Expected,
   isText: boolean,
 ): Promise<DiffLine[]> {
-  const { table: was, last, left, right, count } = plan;
+  const { table: was, last, end, left, right, count } = plan;
   const bottom = last + count;
-  const range = rangeText({ ...was.range, bottom });
+  const range = rangeText({ ...was.range, bottom: end + count });
   const ref = { sheet: plan.sheet, range, headerRows: was.headerRows };
   const table: Table = await tableBy(next, ref, new SumCheck(next));
   const { grid } = table;
