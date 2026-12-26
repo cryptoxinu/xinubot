@@ -6,6 +6,7 @@ import {
   type FoundEvent,
   ownId,
 } from '../../connectors/calendar/index.ts';
+import { isLike } from '../../connectors/calendar/like.ts';
 import { checkedTime } from '../../connectors/calendar/time.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { findRun } from '../../engine/rows.ts';
@@ -18,13 +19,14 @@ import { argsText } from '../schema.ts';
 import type { ActionFacts, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { type Aim, Planner, accountFor, mayWrite, seenIn } from './change.ts';
 import { type CalendarToolParts, type FreeBusyArgs, type ListArgs, freeBusy, list } from './read.ts';
-import { type CalendarUndo, type Made, isLike } from './undo.ts';
+import type { CalendarUndo, Made } from './undo.ts';
 import { shapeOf } from './shape.ts';
 import { eventFacts, whenText } from './words.ts';
 
 export const CALENDAR_TOOL = 'calendar';
 const TIMEOUT_MS = 120_000;
 const MOST_CHARS = 120_000;
+const APART_MS = 15 * 60_000;
 
 export interface CalendarParts extends CalendarToolParts {
   undo: CalendarUndo;
@@ -156,7 +158,7 @@ export function calendarTool(p: CalendarParts): Tool {
     const zone = p.calendar.zone();
     const twice = (['start', 'end'] as const).filter((k) => {
       const t = aim.after?.[k];
-      return t !== undefined && checkedTime(t, k).twice;
+      return t !== undefined && !(t.kind === 'timed' && t.second === true) && checkedTime(t, k).twice;
     });
     const facts: JsonObject = {
       done: aim.act,
@@ -180,7 +182,7 @@ export function calendarTool(p: CalendarParts): Tool {
     };
     return {
       content: [{ type: 'text', text: JSON.stringify(facts) }],
-      origin: aim.act === 'create' ? 'agent' : 'untrusted',
+      origin: isOurs(aim) ? 'agent' : 'untrusted',
       labels: labelsOf(aim, a),
       receipt,
     };
@@ -297,8 +299,11 @@ export function calendarTool(p: CalendarParts): Tool {
         ? { left: { eventId: e.id, version: e.version } }
         : {};
     if (aim.act === 'create') {
-      const made = await calendar.made(a, aim.calendarId, wholeOf(aim), action.id);
-      return made === null ? { state: 'not_applied' } : { state: 'applied', ...ours(made) };
+      // The clocks of the service and of this machine are not the same.
+      const since = action.createdAt - APART_MS;
+      const made = await calendar.made(a, aim.calendarId, wholeOf(aim), action.id, since);
+      if (made === null) return { state: 'not_applied' };
+      return made === 'unknown' ? { state: 'unknown' } : { state: 'applied', ...ours(made) };
     }
     const now = await calendar.now(a, aim.calendarId, aim.eventId ?? '');
     if (now === null) return aim.act === 'delete' ? { state: 'applied', left: null } : { state: 'unknown' };
@@ -348,8 +353,9 @@ const wholeOf = (aim: Aim) => {
     throw new XinuError('tool_failed', 'a new event has a title and a time');
   return { attendees: [], ...aim.after, title, start, end };
 };
-/** What a bot makes holds no word of anybody else. */
+/** What a bot has just made holds no word of anybody else, unless others can write into that calendar too. */
+const isOurs = (aim: Aim): boolean => aim.act === 'create' && aim.seen?.audience === 'only_owner';
 const labelsOf = (aim: Aim, a: Account): Labels => ({
   ...readLabels(a.space, [a.id]),
-  untrusted: aim.act !== 'create',
+  untrusted: !isOurs(aim),
 });

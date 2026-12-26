@@ -28,6 +28,7 @@ const after = (offset: number): Of => ({
 class Diary {
   events: CalendarEvent[] = [];
   failed: string[] = [];
+  partly: string[] = [];
   looks = 0;
   /** At this look the event is called off. */
   callsOff: { look: number; event: CalendarEvent } | null = null;
@@ -71,7 +72,7 @@ class Diary {
       events: events
         .filter((e) => !this.failed.includes(names.get(e.calendarId) ?? ''))
         .map((e) => ({ ...e })),
-      ...{ failed: this.failed, names },
+      ...{ failed: this.failed, partly: this.partly, names },
     });
   }
 }

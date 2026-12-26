@@ -59,7 +59,7 @@ export class FakeCalendars {
   book(p: Person): Book {
     const there = this.#books.get(p.id);
     if (there !== undefined) return there;
-    const book = new Book(p, this.zone);
+    const book = new Book(p, this.zone, () => this.#clock.now());
     this.#books.set(p.id, book);
     return book;
   }

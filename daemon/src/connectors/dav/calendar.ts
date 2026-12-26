@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { type TimeRange, zoneNamed } from '../calendar/time.ts';
+import { TooMuch, newBudget } from '../calendar/recurrence.ts';
+import { type TimeRange, isSameTime, zoneNamed } from '../calendar/time.ts';
 import type {
   Answered,
   At,
   CalendarBackend,
   CalendarInfo,
+  Calendars,
   EventChanges,
   EventDraft,
   FoundEvent,
@@ -16,7 +18,7 @@ import type {
 } from '../calendar/types.ts';
 import { ofOwner } from '../calendar/seen.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
-import { ChangedMeanwhile } from '../shared/api-writer.ts';
+import { ChangedMeanwhile, lookAfter } from '../shared/api-writer.ts';
 import { type DavClient, decoded, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
 import {
   type Entry,
@@ -26,16 +28,16 @@ import {
   endsBefore,
   entryIn,
   eventsIn,
+  fileIn,
   hasOthers,
   newFile,
   oneChanged,
   oneId,
   oneOf,
-  onePutBack,
   oneTaken,
-  repeats,
   wholeChanged,
   wholeOf,
+  withOneBack,
   workedOut,
 } from './events.ts';
 import { componentsIn, lineOf } from './lines.ts';
@@ -54,6 +56,8 @@ const HELD_MS = 60 * 60_000;
 const MOST_HELD = 40;
 /** Entries that a server is asked to work out in one question. */
 const AT_ONCE = 40;
+/** What one entry may take of the work of a whole look, so that no single one takes it from the others. */
+const FOR_ONE = 40_000;
 const TYPE = 'text/calendar; charset=utf-8';
 const CALENDARS = propfind([
   ...['d:resourcetype', 'd:displayname', 'd:owner', 'd:current-user-privilege-set', 'd:sync-token'],
@@ -82,7 +86,8 @@ interface Held {
   at: number;
   stamp: string;
   range: TimeRange;
-  zone: string;
+  /** In which the times were read: that of the owner, and that of the calendar. */
+  zones: string;
   listed: Listed;
 }
 /** An event is called by the name of its entry, and one of a series by its key behind that. */
@@ -110,14 +115,14 @@ export class DavCalendar implements CalendarBackend {
 
   // -- The calendars
 
-  async calendars(c: Credentials): Promise<CalendarInfo[]> {
+  async calendars(c: Credentials): Promise<Calendars> {
     try {
-      return await this.#calendars(c);
+      return { calendars: await this.#calendars(c), all: true };
     } catch (e) {
       if (!(e instanceof XinuError && e.code === 'not_found')) throw e;
       // The server has put them somewhere else since.
       this.#client.forget(c);
-      return this.#calendars(c);
+      return { calendars: await this.#calendars(c), all: true };
     }
   }
   async #calendars(c: Credentials): Promise<CalendarInfo[]> {
@@ -196,18 +201,20 @@ export class DavCalendar implements CalendarBackend {
     const key = `${start.host} ${user} ${cal.id}`;
     const { stamp } = cal;
     const now = this.#clock.now();
+    const zones = `${zone} ${daysOf(cal, zone)}`;
     const held = this.#held.get(key);
     const isSame =
       held !== undefined &&
-      [held.stamp === stamp, held.zone === zone, now - held.at < HELD_MS].every(Boolean) &&
+      [held.stamp === stamp, held.zones === zones, now - held.at < HELD_MS].every(Boolean) &&
       held.range.start <= r.start &&
       held.range.end >= r.end;
     // A day more than was asked for, so that the look that comes every few minutes finds the same again.
     const range = stamp === undefined ? r : { start: r.start, end: r.end + DAY_MS };
     const listed = isSame ? held.listed : await this.#read(c, cal, range, zone);
-    if (stamp !== undefined && !isSame) {
+    // What was not read whole is read again the next time.
+    if (stamp !== undefined && !isSame && listed.all) {
       if (this.#held.size >= MOST_HELD) this.#held.clear();
-      this.#held.set(key, { at: now, stamp, range, zone, listed });
+      this.#held.set(key, { at: now, stamp, range, zones, listed });
     }
     const isIn = (e: FoundEvent): boolean =>
       e.startUtc < r.end && (e.endUtc > r.start || e.startUtc >= r.start);
@@ -237,56 +244,62 @@ export class DavCalendar implements CalendarBackend {
     }
     const listed: Listed = { events: [], all: true };
     const left: Got[] = [];
+    const look = newBudget();
     for (const said of all) {
-      const text = said.props.get('calendar-data')?.text ?? '';
-      const url = this.#entryAt(c, said.href, base);
-      if (url === null) continue;
+      if (said.status === 404) continue;
+      const mine = newBudget(Math.min(FOR_ONE, look.left));
+      const given = mine.left;
       try {
-        const got = gotOf(said, text, url, me, zone);
-        if (got === null) continue;
-        try {
-          listed.events.push(...eventsIn(got.entry, got.named, r));
-        } catch (e) {
-          if (!(e instanceof NotSaid)) throw e;
-          left.push(got);
-        }
-      } catch (e) {
-        // One that is not to be read hides no other, and the calendar is not known whole.
-        if (!(e instanceof XinuError || e instanceof NotSaid)) throw e;
+        // Some servers name the calendar itself among what is in it.
+        if (samePlace(said.href, base.href, base.href)) continue;
+        const url = this.#entryAt(c, said.href, base);
+        const got =
+          url === null ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone), budget: mine });
+        // One that lies elsewhere, or came without what is in it, is one that nobody has read.
+        if (got === null) listed.all = false;
+        else if (got !== 'other')
+          try {
+            listed.events.push(...eventsIn(got.entry, got.named, r));
+          } catch (e) {
+            if (!(e instanceof NotSaid || e instanceof TooMuch)) throw e;
+            left.push(got);
+          }
+      } catch {
+        // Whatever is wrong with it, it hides no other, and the calendar is not known whole. Nothing is asked in here.
         listed.all = false;
       }
+      look.left -= given - Math.max(0, mine.left);
     }
     for (let n = 0; n < left.length; n += AT_ONCE) {
-      const { events, all: isAll } = await this.#workedOut(c, base, left.slice(n, n + AT_ONCE), r, zone);
+      const { events, all: isAll } = await this.#workedOut(c, base, left.slice(n, n + AT_ONCE), r);
       listed.events.push(...events);
       if (!isAll) listed.all = false;
     }
     return listed;
   }
   /** A way of repeating that nobody here can work out is left to the server (rule 33). */
-  async #workedOut(
-    c: Credentials,
-    base: URL,
-    all: readonly Got[],
-    r: TimeRange,
-    zone: string,
-  ): Promise<Listed> {
+  async #workedOut(c: Credentials, base: URL, all: readonly Got[], r: TimeRange): Promise<Listed> {
     const range = { start: r.start, end: Math.min(r.end, r.start + WORKED_OUT_MS) };
     const data = `<c:calendar-data><c:expand start="${utc(range.start)}" end="${utc(range.end)}"/></c:calendar-data>`;
     const said = await this.#multiget(c, base, all, data);
     const listed: Listed = { events: [], all: range.end === r.end };
-    for (const x of said) {
-      const url = this.#entryAt(c, x.href, base);
-      const got = all.find((g) => g.url.pathname === url?.pathname);
-      const text = x.props.get('calendar-data')?.text ?? '';
-      if (got === undefined || text === '') continue;
+    const answered = new Set<Got>();
+    for (const x of said)
       try {
-        listed.events.push(...workedOut(text, got.named, zone, repeats(got.entry)));
-      } catch (e) {
-        if (!(e instanceof XinuError || e instanceof NotSaid)) throw e;
-        listed.all = false;
+        const url = this.#entryAt(c, x.href, base);
+        const got = all.find((g) => g.url.pathname === url?.pathname);
+        const text = x.props.get('calendar-data')?.text ?? '';
+        if (got === undefined || (text === '' && x.status !== 404)) continue;
+        // One that has gone meanwhile makes nothing.
+        if (text !== '') {
+          const entry = { ...got.entry, budget: newBudget(FOR_ONE) };
+          listed.events.push(...workedOut(text, got.named, entry));
+        }
+        answered.add(got);
+      } catch {
+        // It stays among those that nobody has answered.
       }
-    }
+    if (answered.size < all.length) listed.all = false;
     return listed;
   }
   #multiget(c: Credentials, base: URL, all: readonly { url: URL }[], data: string): Promise<Said[]> {
@@ -300,36 +313,33 @@ export class DavCalendar implements CalendarBackend {
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
     const { name, key } = partsIn(id);
     const got = await this.#entry(c, cal, name, zone);
-    const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key, zone);
+    const event = key === null ? wholeOf(got.entry, got.named) : await this.#one(c, cal, got, key);
     if (event === null || event.status === 'cancelled') throw notThere();
     return event;
   }
-  async #one(
-    c: Credentials,
-    cal: CalendarInfo,
-    got: Got,
-    key: string,
-    zone: string,
-  ): Promise<FoundEvent | null> {
+  async #one(c: Credentials, cal: CalendarInfo, got: Got, key: string): Promise<FoundEvent | null> {
     try {
       return oneOf(got.entry, got.named, key);
     } catch (e) {
-      if (!(e instanceof NotSaid)) throw e;
+      if (!(e instanceof NotSaid || e instanceof TooMuch)) throw e;
     }
     const at = /^\d{4}-/.test(key) ? Date.parse(`${key}T00:00:00Z`) : Number(key);
     const range = { start: at - DAY_MS, end: at + DAY_MS };
-    const { events } = await this.#workedOut(c, await this.#place(c, cal), [got], range, zone);
-    return events.find((e) => e.id === oneId(got.named.id, key)) ?? null;
+    const { events, all } = await this.#workedOut(c, await this.#place(c, cal), [got], range);
+    const one = events.find((e) => e.id === oneId(got.named.id, key));
+    if (one === undefined && !all)
+      throw new XinuError('provider_error', 'the server did not say when this series comes');
+    return one ?? null;
   }
   async #entry(c: Credentials, cal: CalendarInfo, name: string, zone: string): Promise<Got> {
     const base = await this.#place(c, cal);
     const url = new URL(encodeURIComponent(name), base);
     const [said] = await this.#multiget(c, base, [{ url }], '<c:calendar-data/>');
-    const text = said?.props.get('calendar-data')?.text ?? '';
-    if (said === undefined || said.status === 404 || text === '') throw notThere();
-    let got: Got | null;
+    if (said?.status === 404) throw notThere();
+    const me = await this.#allOfMe(c);
+    let got: Got | 'other' | null;
     try {
-      got = gotOf(said, text, url, await this.#allOfMe(c), zone);
+      got = said === undefined ? null : gotOf(said, url, me, { owners: zone, days: daysOf(cal, zone) });
     } catch (e) {
       if (!(e instanceof NotSaid)) throw e;
       throw new XinuError(
@@ -337,7 +347,9 @@ export class DavCalendar implements CalendarBackend {
         'this series was changed from one day on, which only its own app can show',
       );
     }
-    if (got === null) throw notThere();
+    // An answer without the event in it does not say that there is none.
+    if (got === null) throw new XinuError('provider_error', 'the server did not say what is in this event');
+    if (got === 'other') throw notThere();
     return got;
   }
   /** The address of a calendar, at the server that has it today. */
@@ -363,7 +375,7 @@ export class DavCalendar implements CalendarBackend {
       // What may go on after so long a look is not counted, and so counts as many.
       return n >= most || !endsBefore(got.entry, from + AHEAD_MS) ? most : n;
     } catch (e) {
-      if (e instanceof NotSaid) return most;
+      if (e instanceof NotSaid || e instanceof TooMuch) return most;
       throw e;
     }
   }
@@ -385,7 +397,7 @@ export class DavCalendar implements CalendarBackend {
       // It is there already, made by an earlier try with the same key.
       if (!(e instanceof ChangedMeanwhile)) throw e;
     }
-    return this.get(c, cal, idOf(name), zone);
+    return lookAfter('event', () => this.get(c, cal, idOf(name), zone));
   }
   async made(c: Credentials, cal: CalendarInfo, _d: EventDraft, key: string, zone: string) {
     try {
@@ -402,12 +414,12 @@ export class DavCalendar implements CalendarBackend {
     let body: string;
     if (key === null) body = wholeChanged(got.entry, d, now);
     else {
-      const one = await this.#one(c, cal, got, key, zone);
+      const one = await this.#one(c, cal, got, key);
       if (one === null || one.status === 'cancelled') throw notThere();
       body = oneChanged(got.entry, key, one, d, now);
     }
     await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
-    return this.get(c, cal, at.id, zone);
+    return lookAfter('event', () => this.get(c, cal, at.id, zone));
   }
   async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void> {
     const { got, key } = await this.#asLooked(c, cal, at, this.#zone(), 'deletes');
@@ -422,31 +434,25 @@ export class DavCalendar implements CalendarBackend {
       }),
     );
   }
-  /** A series that went as a whole had more in it than is known here. One of it, or an event alone, can come back. */
-  canRestore(e: Pick<FoundEvent, 'seriesId' | 'recurrence'>): boolean {
-    return e.seriesId === null || e.recurrence === undefined;
-  }
   async restore(c: Credentials, cal: CalendarInfo, id: string, d: EventDraft, key: string, zone: string) {
     const parts = partsIn(id);
     if (parts.key === null)
       return (await this.made(c, cal, d, key, zone)) ?? this.create(c, cal, d, key, zone);
     const got = await this.#entry(c, cal, parts.name, zone);
     if (hasOthers(got.entry, got.named.me)) noRoute('puts back');
-    const body = onePutBack(got.entry, parts.key, this.#clock.now());
-    if (body !== null) await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
-    const back = await this.get(c, cal, id, zone);
-    // It comes back as the series has it. What was its own is laid over it once more.
-    const own: EventChanges = {
-      ...(back.title === d.title ? {} : { title: d.title }),
-      ...((back.location ?? '') === (d.location ?? '') ? {} : { location: d.location ?? '' }),
-      ...((back.notes ?? '') === (d.notes ?? '') ? {} : { notes: d.notes ?? '' }),
-      ...(JSON.stringify([back.start, back.end]) === JSON.stringify([d.start, d.end])
-        ? {}
-        : { start: d.start, end: d.end }),
-    };
-    return Object.keys(own).length === 0
-      ? back
-      : this.update(c, cal, { id, version: back.version }, own, zone);
+    const now = this.#clock.now();
+    const back = withOneBack(got.entry, parts.key, now);
+    if (back === null) return this.get(c, cal, id, zone);
+    // The series makes it as its rule says. What was its own is laid over it in the same writing, or a stop between two
+    // writings would leave it there without that.
+    const one = oneIn(back, got.named, parts.key);
+    const own = one === null ? {} : ownOf(one, d);
+    const body =
+      one === null || Object.keys(own).length === 0
+        ? fileIn(back)
+        : oneChanged(back, parts.key, one, own, now);
+    await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    return lookAfter('event', () => this.get(c, cal, id, zone));
   }
 
   /** The entry, if it is still the one that was looked at and nobody else is in it. */
@@ -462,14 +468,39 @@ export class DavCalendar implements CalendarBackend {
   }
 }
 
-function gotOf(said: Said, text: string, url: URL, me: Me, zone: string): Got | null {
+/** Null: the server has not said what is in it. `other`: something that is no event, such as a task. */
+function gotOf(
+  said: Said,
+  url: URL,
+  me: Me,
+  o: { owners: string; days: string; budget?: Entry['budget'] },
+): Got | 'other' | null {
+  const text = said.props.get('calendar-data')?.text ?? '';
   if (text === '') return null;
   const etag = textOfProp(said, 'getetag');
-  const entry = entryIn(text, zone);
+  const entry = entryIn(text, o.owners, o);
   return entry === null
-    ? null
+    ? 'other'
     : { entry, named: { id: idOf(decoded(nameIn(url))), version: etag, me }, url, etag };
 }
+/** Where a whole day of this calendar begins. */
+const daysOf = (cal: CalendarInfo, owners: string): string => cal.timeZone ?? owners;
+/** One of a series, where the series can be worked out here. */
+function oneIn(e: Entry, n: Named, key: string): FoundEvent | null {
+  try {
+    return oneOf(e, n, key);
+  } catch (x) {
+    if (x instanceof NotSaid || x instanceof TooMuch) return null;
+    throw x;
+  }
+}
+/** What an event had of its own beside what its series says. */
+const ownOf = (one: FoundEvent, d: EventDraft): EventChanges => ({
+  ...(one.title === d.title ? {} : { title: d.title }),
+  ...((one.location ?? '') === (d.location ?? '') ? {} : { location: d.location ?? '' }),
+  ...((one.notes ?? '') === (d.notes ?? '') ? {} : { notes: d.notes ?? '' }),
+  ...(isSameTime(one.start, d.start) && isSameTime(one.end, d.end) ? {} : { start: d.start, end: d.end }),
+});
 const nameIn = (url: URL): string => url.pathname.replace(/\/+$/, '').split('/').at(-1) ?? '';
 /** One name for one action, so that a second try finds what the first has made. */
 const nameFor = (key: string): string =>

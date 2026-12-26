@@ -42,6 +42,14 @@ export interface FoundEvent {
   isOnline?: true;
   /** Files hang on it, which everybody who is invited gets. Nobody here reads them. */
   holdsFiles?: true;
+  /** Once it was deleted, `restore` makes the same of it again, with nothing left out. */
+  comesBack?: true;
+  /** Of these texts the service has more than is said here, and whoever writes over them cannot bring that back. */
+  richer?: ('location' | 'notes')[];
+  /** Single days are taken out of its series, or put into it, at times that the service keeps and nobody here moves. */
+  fixedDays?: true;
+  /** So many minutes before it the service reminds the owner, where `restore` has to say so. Null: it does not. */
+  reminder?: number | null;
 }
 /** What a bot reads. `id` holds the calendar too, as an id of a service may be that of several calendars. */
 export interface CalendarEvent extends FoundEvent {
@@ -87,6 +95,8 @@ export interface EventDraft {
   attendees: readonly string[];
   /** Text of a rule, or empty: it does not repeat. */
   recurrence?: string;
+  /** Only of an event that is made once more. */
+  reminder?: number | null;
 }
 export type EventChanges = Partial<EventDraft>;
 /** The event as it was looked at. Nothing is written over another one. */
@@ -103,7 +113,12 @@ export interface Answered {
 }
 export interface Listed {
   events: FoundEvent[];
-  /** False: there are more than anybody here reads. */
+  /** False: there are more than anybody here reads, or some that nobody can read. */
+  all: boolean;
+}
+export interface Calendars {
+  calendars: CalendarInfo[];
+  /** False: the account has more of them than are here. */
   all: boolean;
 }
 
@@ -114,7 +129,7 @@ export interface CalendarBackend {
   invites: boolean;
   /** Whether the owner finds a deleted event again at the service (rule 9). */
   keepsDeleted: boolean;
-  calendars(c: Credentials): Promise<CalendarInfo[]>;
+  calendars(c: Credentials): Promise<Calendars>;
   /** The address of the owner in this account. */
   me(c: Credentials): Promise<string>;
   /** Instances that touch the range, moved ones where they are now and cancelled ones left out. */
@@ -125,14 +140,18 @@ export interface CalendarBackend {
   /** How many instances of a series still come, counted to `most` and no further. One that nobody can count is `most`. */
   ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number): Promise<number>;
   create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<FoundEvent>;
-  /** The event that `create` made with this key, or null. It only looks. */
+  /**
+   * The event that `create` made with this key. Null: it has made none. `unknown`: it is not to be found, which proves
+   * nothing. It only looks. `since`: no longer ago than this it was made.
+   */
   made(
     c: Credentials,
     cal: CalendarInfo,
     d: EventDraft,
     key: string,
     zone: string,
-  ): Promise<FoundEvent | null>;
+    since?: number,
+  ): Promise<FoundEvent | null | 'unknown'>;
   update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<FoundEvent>;
   remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void>;
   /** Throws `unsupported` for what this service cannot keep, before anybody is asked. `e`: the event that is changed. */
@@ -146,9 +165,7 @@ export interface CalendarBackend {
     comment: string | undefined,
     zone: string,
   ): Promise<Answered>;
-  /** Whether `restore` brings this event back as it was, with its place in a series and everybody in it. */
-  canRestore(e: Pick<FoundEvent, 'seriesId' | 'isOnline' | 'recurrence'>): boolean;
-  /** Brings a deleted event back. `d`: as it was read, for a service that has to make it anew. It may come twice. */
+  /** Brings a deleted event back, if it `comesBack`. `d`: as it was read. It may be asked for twice, and does it once. */
   restore(
     c: Credentials,
     cal: CalendarInfo,

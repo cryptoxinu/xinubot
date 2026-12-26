@@ -1,10 +1,12 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import {
+  type Busy,
   type CalendarConnector,
   type CalendarEvent,
   LONGEST_MS,
   type TimeRange,
+  type Unread,
 } from '../../connectors/calendar/index.ts';
 import { dayIn, freeIn, joined, localIn, zoneNamed } from '../../connectors/calendar/time.ts';
 import { handleOf } from '../../policy/case.ts';
@@ -105,9 +107,7 @@ export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext):
     // The first block is that of the facts.
     return { ...one, notesBlock: texts.length + 1, ...(e.notes.length > most ? { notesCut: true } : {}) };
   });
-  const partly = got.flatMap(({ account, value }) =>
-    value.failed.map((name) => `${name} of ${account.label}`),
-  );
+  const partly = got.flatMap(({ account, value }) => unreadIn(account, value));
   return readAnswer(
     {
       ...{ now: nowText(ctx.clock.now(), zone), zone, events: facts },
@@ -115,10 +115,7 @@ export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext):
       ...(unread.length + partly.length === 0
         ? {}
         : {
-            incomplete: [
-              ...unread.map((u) => whyNot(p, u.account, u.error)),
-              ...partly.map((name) => `${name} was not read whole`),
-            ],
+            incomplete: [...unread.map((u) => whyNot(p, u.account, u.error)), ...partly],
           }),
     },
     texts,
@@ -128,6 +125,11 @@ export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext):
     ),
   );
 }
+/** What is missing of an account, for a sentence to the owner. */
+const unreadIn = (a: Account, { failed, partly }: Unread): string[] => [
+  ...failed.map((name) => `${name} of ${a.label} did not answer`),
+  ...partly.map((name) => `${name} of ${a.label} was not read whole`),
+];
 const wordsOf = (e: CalendarEvent): string =>
   [e.title, e.location, e.notes, e.organiser, ...e.attendees.flatMap((x) => [x.address, x.name])]
     .filter((x) => x !== undefined)
@@ -162,10 +164,9 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
   const free = freeIn(ahead, busy, { dayStart, dayEnd, zone, minMinutes });
   const incomplete = [
     ...unread.map((u) => whyNot(p, u.account, u.error)),
-    ...got.flatMap(({ account, value }) =>
-      value.failed.map((n) => `${n} of ${account.label} was not read whole`),
-    ),
+    ...got.flatMap(({ account, value }) => unreadIn(account, value)),
     ...others.unknown.map((who) => `${who} does not let the owner see when they are busy`),
+    ...others.partly.map((who) => `nobody says of the whole time whether ${who} is busy`),
   ];
   const spans = (all: readonly TimeRange[]): JsonObject[] =>
     all.slice(0, MOST_SPANS).map((r) => ({
@@ -174,11 +175,11 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
   return readAnswer(
     {
       ...{ now: nowText(ctx.clock.now(), zone), zone, hours: `${dayStart}–${dayEnd}` },
-      ...{ busy: spans(busy), free: spans(free) },
+      busy: spans(busy),
+      // Whatever did not answer can be busy in any of these times, and then none of them is said to be free.
+      ...(incomplete.length === 0 ? { free: spans(free) } : { maybeFree: spans(free), freeIsCertain: false }),
       ...(Math.max(busy.length, free.length) > MOST_SPANS ? { note: 'only the first are listed' } : {}),
-      // Whatever did not answer can be busy in any of the times that are listed as free.
       incomplete,
-      ...(incomplete.length === 0 ? {} : { freeIsCertain: false }),
     },
     [],
     readLabels(
@@ -196,24 +197,35 @@ async function othersOf(
   who: readonly string[],
   range: TimeRange,
   ctx: ToolContext,
-): Promise<{ busy: TimeRange[]; unknown: string[] }> {
+): Promise<{ busy: TimeRange[]; unknown: string[]; partly: string[] }> {
   const people = who.map((x) =>
     x.includes('@') ? { name: x, addresses: [x] } : p.addressesOf(ctx.space, x),
   );
-  if (people.length === 0) return { busy: [], unknown: [] };
+  if (people.length === 0) return { busy: [], unknown: [], partly: [] };
   if (range.end - range.start > OTHERS_MS)
     throw new XinuError('invalid_argument', 'with others, look at two months at a time at the most', {
       field: 'to',
     });
   const all = [...new Set(people.flatMap((x) => x.addresses.map(handleOf)))];
-  const known = new Map<string, TimeRange[]>();
+  const known = new Map<string, Busy>();
   // What an account cannot say another one may, so nothing that fails here ends the question.
   const { got } = await askEach(accounts, ctx, (x) => p.calendar.busyOf(x, all, range, underOf(p, x, ctx)));
   for (const { value } of got)
-    for (const [address, busy] of value) known.set(address, [...(known.get(address) ?? []), ...busy]);
-  const isKnown = (x: { addresses: string[] }): boolean => x.addresses.some((h) => known.has(handleOf(h)));
+    for (const [address, { busy, whole }] of value) {
+      const before = known.get(address);
+      known.set(address, {
+        busy: [...(before?.busy ?? []), ...busy],
+        whole: before?.whole === true || whole,
+      });
+    }
+  // Whoever has two addresses can be busy by either of them.
+  const isWhole = (x: { addresses: string[] }): boolean =>
+    x.addresses.length > 0 && x.addresses.every((h) => known.get(handleOf(h))?.whole === true);
+  const isSeen = (x: { addresses: string[] }): boolean => x.addresses.some((h) => known.has(handleOf(h)));
+  const left = people.filter((x) => !isWhole(x));
   return {
-    busy: [...known.values()].flat(),
-    unknown: people.filter((x) => !isKnown(x)).map((x) => x.name),
+    busy: [...known.values()].flatMap((x) => x.busy),
+    unknown: left.filter((x) => !isSeen(x)).map((x) => x.name),
+    partly: left.filter(isSeen).map((x) => x.name),
   };
 }

@@ -94,8 +94,8 @@ export class DavContacts implements ContactsBackend {
       if (text === '') continue;
       try {
         out.cards.push(...cardsIn(text, this.#client.at(c, x.href, url.href).pathname));
-      } catch (e) {
-        if (!(e instanceof XinuError)) throw e;
+      } catch {
+        // Whatever is wrong with one entry, it hides no other.
         out.all = false;
       }
     }

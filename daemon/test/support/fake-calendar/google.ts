@@ -163,6 +163,7 @@ function eventOf(book: Book, cal: Cal, e: Shown): JsonObject {
             ...(g.room === true ? { resource: true } : {}),
           })),
         }),
+    ...e.more,
   };
 }
 
@@ -172,8 +173,11 @@ function whenIn(v: unknown): When | null {
   if (typeof o['date'] === 'string' && (o['dateTime'] ?? null) === null) return { date: o['date'] };
   const [at, zone] = [o['dateTime'], o['timeZone']];
   if (typeof at !== 'string' || (o['date'] ?? null) !== null) return null;
-  if (typeof zone !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(at)) return null;
-  return { at: at.slice(0, 16), zone };
+  if (typeof zone !== 'string') return null;
+  const [, wall, offset] = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}):\d{2}([+-]\d{2}:\d{2})?$/.exec(at) ?? [];
+  if (wall === undefined) return null;
+  // With an offset it is that very moment, also in the hour that comes twice.
+  return { at: wall, zone, ...(offset === undefined ? {} : { moment: Date.parse(at) }) };
 }
 function repeatsIn(lines: unknown): Repeats | null {
   const rule = (lines as string[]).find((l) => l.startsWith('RRULE:'));

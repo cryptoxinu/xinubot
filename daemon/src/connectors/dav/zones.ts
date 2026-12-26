@@ -1,4 +1,5 @@
-import { instantOf, zoneNamed } from '../calendar/time.ts';
+import { instancesOf, parseRule } from '../calendar/recurrence.ts';
+import { type EventTime, type TimeRange, timedAt, utcOf, zoneNamed } from '../calendar/time.ts';
 import { type Component, lineOf, linesOf, plainLine } from './lines.ts';
 
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
@@ -99,33 +100,106 @@ const offsetIn = (text: string | undefined): number | null => {
   const [, sign, h, m] = /^([+-])(\d{2})(\d{2})/.exec((text ?? '').trim()) ?? [];
   return sign === undefined ? null : (sign === '-' ? -1 : 1) * (Number(h) * 60 + Number(m));
 };
-/** A zone that a program has made up, by what its clocks do: the owner's own if it does the same, else any that does. */
+/** From this moment on the clocks are so many minutes ahead of UTC. */
+interface Turn {
+  at: number;
+  to: number;
+}
+/** For so long two zones have to agree before one is taken for the other: longer than anybody plans. */
+const ALIKE_YEARS = 30;
+/** A zone that somebody wrote with more parts than any clock has is not worked out. */
+const MOST_PARTS = 400;
+
+/** What the clocks of a zone do that a program has made up, within these times. Null: it cannot be said for certain. */
+function turnsOf(made: Component, range: TimeRange): { before: number; turns: Turn[] } | null {
+  const all: (Turn & { from: number })[] = [];
+  if (made.parts.length === 0 || made.parts.length > MOST_PARTS) return null;
+  for (const part of made.parts) {
+    const [from, to] = [
+      offsetIn(lineOf(part, 'TZOFFSETFROM')?.value),
+      offsetIn(lineOf(part, 'TZOFFSETTO')?.value),
+    ];
+    const begins = wallIn(lineOf(part, 'DTSTART')?.value);
+    if (from === null || to === null || begins === null) return null;
+    // Each stands on the clock as it was until then.
+    const turn = (wall: number): Turn & { from: number } => ({ at: wall - from * MINUTE, from, to });
+    all.push(turn(begins));
+    for (const day of linesOf(part, 'RDATE').flatMap((l) => l.value.split(','))) {
+      const wall = wallIn(day);
+      if (wall === null) return null;
+      all.push(turn(wall));
+    }
+    const rules = linesOf(part, 'RRULE');
+    if (rules.length === 0) continue;
+    if (rules.length > 1) return null;
+    try {
+      const { until, ...rule } = parseRule(rules[0]?.value ?? '');
+      if (rule.every !== 'YEARLY') return null;
+      const last = until === undefined ? Infinity : wallIn(until.length === 8 ? `${until}T235959` : until);
+      if (last === null) return null;
+      const start: EventTime = timedAt(begins, 'UTC');
+      const series = { start, end: start, rule, except: new Set<string>(), also: [] };
+      for (const one of instancesOf(series, { start: begins, end: range.end }, 'UTC')) {
+        const next = turn(utcOf(one.start, 'UTC'));
+        // The end of a rule is told in UTC.
+        if (next.at <= last) all.push(next);
+      }
+    } catch {
+      return null;
+    }
+  }
+  all.sort((a, b) => a.at - b.at);
+  const first = all.findLast((t) => t.at <= range.start);
+  let now = first?.to ?? all[0]?.from ?? 0;
+  const before = now;
+  const turns = all.filter((t) => {
+    if (t.at <= range.start || t.at >= range.end || t.to === now) return false;
+    now = t.to;
+    return true;
+  });
+  return { before, turns };
+}
+/** `20270328T020000` as if it were UTC. */
+function wallIn(text: string | undefined): number | null {
+  const [, y, m, d, hh, mm, ss] =
+    /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z?$/.exec((text ?? '').trim()) ?? [];
+  const at = Date.parse(`${y}-${m}-${d}T${hh}:${mm}:${ss}Z`);
+  return Number.isNaN(at) ? null : at;
+}
+const minutesAt = (at: number, zone: string): number =>
+  minutesOf(Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone));
+/** Whether the clocks of this zone do the same at the same moments, and nothing else. */
+function doesSo(
+  zone: string,
+  range: TimeRange,
+  { before, turns }: { before: number; turns: Turn[] },
+): boolean {
+  if (minutesAt(range.start, zone) !== before) return false;
+  let at = Temporal.Instant.fromEpochMilliseconds(range.start).toZonedDateTimeISO(zone);
+  let offset = before;
+  let n = 0;
+  for (;;) {
+    const next = at.getTimeZoneTransition('next');
+    if (next === null || next.epochMilliseconds >= range.end) return n === turns.length;
+    at = next;
+    const to = minutesOf(next);
+    if (to === offset) continue;
+    offset = to;
+    const turn = turns[n++];
+    if (turn === undefined || turn.at !== next.epochMilliseconds || turn.to !== to) return false;
+  }
+}
+/**
+ * A zone that a program has made up, by what its clocks do: the owner's own if it does the same, else any that does. One
+ * that changes on other days than every zone that is known is none of them, and then no time is made up for it.
+ */
 function zoneLike(made: Component, owners: string, day: string): string | null {
-  const latest = (name: string): Component | undefined =>
-    made.parts
-      .filter((p) => p.name === name)
-      .sort((a, b) =>
-        (lineOf(b, 'DTSTART')?.value ?? '').localeCompare(lineOf(a, 'DTSTART')?.value ?? ''),
-      )[0];
-  const [winter, summer] = [latest('STANDARD'), latest('DAYLIGHT')];
-  const usual = offsetIn(lineOf(winter ?? made, 'TZOFFSETTO')?.value);
-  if (usual === null) return null;
-  const other = summer === undefined ? usual : offsetIn(lineOf(summer, 'TZOFFSETTO')?.value);
-  if (other === null) return null;
-  const rule = lineOf(summer ?? made, 'RRULE')?.value ?? '';
-  const month = Number(
-    /BYMONTH=(\d+)/.exec(rule)?.[1] ?? lineOf(summer ?? made, 'DTSTART')?.value.slice(4, 6) ?? 3,
-  );
-  // South of the equator the summer lies around the first of January.
-  const [january, july] = month >= 7 ? [other, usual] : [usual, other];
-  const year = day.slice(0, 4);
-  const isLike = (zone: string): boolean => {
-    const at = (d: string): number =>
-      (instantOf(`${year}-${d}T12:00`, 'UTC') - instantOf(`${year}-${d}T12:00`, zone)) / MINUTE;
-    return at('01-01') === january && at('07-01') === july;
-  };
-  if (isLike(owners)) return owners;
-  return Intl.supportedValuesOf('timeZone').find(isLike) ?? null;
+  const year = Number(day.slice(0, 4));
+  const range = { start: Date.UTC(year, 0, 1), end: Date.UTC(year + ALIKE_YEARS, 0, 1) };
+  const said = turnsOf(made, range);
+  if (said === null) return null;
+  if (doesSo(owners, range, said)) return owners;
+  return Intl.supportedValuesOf('timeZone').find((zone) => doesSo(zone, range, said)) ?? null;
 }
 
 /** The zone that a file calls by this name. Null: nobody can say which it is, and no time is made up for it. */

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { plainText } from '../../connectors/calendar/like.ts';
 import { utcOf } from '../../connectors/calendar/time.ts';
 import type { EventChanges, FoundEvent } from '../../connectors/calendar/index.ts';
 
@@ -10,7 +11,7 @@ const TEXTS = ['title', 'location', 'notes', 'recurrence'] as const;
 function digest(e: Partial<FoundEvent>, d: EventChanges): string {
   const people = d.attendees ?? (e.attendees ?? []).filter((x) => x.isMe !== true).map((x) => x.address);
   const said = [
-    ...TEXTS.map((k) => (d[k] ?? e[k] ?? '').trim()),
+    ...TEXTS.map((k) => plainText(d[k] ?? e[k])),
     // By the moment, for a service may write the zone of it by another name.
     ...[d.start ?? e.start, d.end ?? e.end].map((t) => (t?.kind === 'timed' ? utcOf(t, 'UTC') : t?.date)),
     people.map((x) => x.toLowerCase()).sort(),

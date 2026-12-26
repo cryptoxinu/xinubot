@@ -23,6 +23,21 @@ export class ChangedMeanwhile extends XinuError {
   }
 }
 
+/** The service took the change, and what it made of it was not to be read after that. */
+export class NotShown extends XinuError {
+  constructor(thing: string) {
+    super('provider_error', `the ${thing} was written, and could not be read after that`);
+  }
+}
+/** A look after a change that the service took. Whatever it says, nothing about it means that nothing was changed. */
+export async function lookAfter<T>(thing: string, look: () => Promise<T>): Promise<T> {
+  try {
+    return await look();
+  } catch (e) {
+    throw changedNothing(e) ? new NotShown(thing) : e;
+  }
+}
+
 /**
  * The same service with a way to change something there. A change is asked for exactly once: what comes of one without an
  * answer is for a look at the service to say, never for another try. Whatever is thrown as `EffectNotApplied`,

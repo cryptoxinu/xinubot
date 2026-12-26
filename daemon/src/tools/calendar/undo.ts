@@ -6,9 +6,7 @@ import {
   type CalendarConnector,
   type EventChanges,
   type EventDraft,
-  type FoundEvent,
 } from '../../connectors/calendar/index.ts';
-import { isSameTime } from '../../connectors/calendar/time.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { putNotice } from '../../engine/health.ts';
 import { XinuError } from '../../errors.ts';
@@ -177,8 +175,10 @@ export class CalendarUndo {
     const under = { binding: k.binding, seen: { audience: 'own' as const, readers: [] } };
     const now = await calendar.now(a, k.calendarId, k.eventId, under);
     if (k.act === 'delete') {
-      if (now === null)
-        await calendar.restore(a, k.calendarId, k.eventId, k.before as EventDraft, `undo-${card}`, under);
+      const before = k.before as EventDraft;
+      // The service may still show it, or somebody has brought it back in another form.
+      if (now !== null) return calendar.isAs(now, before) ? 'back' : 'changed';
+      await calendar.restore(a, k.calendarId, k.eventId, before, `undo-${card}`, under);
       return 'back';
     }
     if (k.act === 'create') {
@@ -189,7 +189,7 @@ export class CalendarUndo {
     }
     if (now === null) return 'changed';
     const before = k.before ?? {};
-    if (now.version !== k.version) return isLike(now, before) ? 'back' : 'changed';
+    if (now.version !== k.version) return calendar.isAs(now, before) ? 'back' : 'changed';
     await calendar.update(a, k.calendarId, { id: k.eventId, version: now.version }, before, under);
     return 'back';
   }
@@ -218,18 +218,3 @@ const isOffered = (t: Tx, action: string): boolean =>
   t
     .prepare("SELECT 1 FROM cursors WHERE stream LIKE 'card:%' AND instr(position, ?) > 0")
     .get([`"action":"${action}"`]) !== undefined;
-
-/** Whether an event has these values, as far as they are said. */
-export function isLike(e: FoundEvent, d: EventChanges): boolean {
-  const same = (x: unknown, y: unknown): boolean => JSON.stringify(x) === JSON.stringify(y);
-  const texts = (['title', 'location', 'notes', 'recurrence'] as const).every(
-    (k) => d[k] === undefined || (e[k] ?? '').trim() === d[k].trim(),
-  );
-  const invited = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address.toLowerCase());
-  return (
-    texts &&
-    (d.start === undefined || isSameTime(e.start, d.start)) &&
-    (d.end === undefined || isSameTime(e.end, d.end)) &&
-    (d.attendees === undefined || same([...invited].sort(), d.attendees.map((x) => x.toLowerCase()).sort()))
-  );
-}

@@ -18,7 +18,7 @@ import {
   ownId,
 } from '../../connectors/calendar/index.ts';
 import { countOf, lasting, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
-import { checkedTime, dayAfter, instantOf, localIn, utcOf } from '../../connectors/calendar/time.ts';
+import { checkedTime, dayAfter, isSameTime, timedAt, utcOf } from '../../connectors/calendar/time.ts';
 import { ChangedMeanwhile } from '../../connectors/shared/api-writer.ts';
 import { parseHandle } from '../../connectors/shared/handles.ts';
 import { RESET_HIDDEN, SIGN_IN_HIDDEN } from '../../connectors/shared/mask.ts';
@@ -163,7 +163,7 @@ function timeOf(t: TimeArg, field: string, owners: string, own = owners): Meant 
   if (t.timeZone !== undefined || time.kind !== 'timed' || own === time.timeZone) return { time, twice };
   // "At three" is said on the clock of the owner. A series goes on in its own zone, or it would shift with the clocks.
   return {
-    time: { kind: 'timed', at: localIn(instantOf(time.at, time.timeZone), own), timeZone: own },
+    time: timedAt(utcOf(time, owners), own),
     twice,
   };
 }
@@ -184,10 +184,7 @@ function checkOrder(start: EventTime, end: EventTime, owners: string): void {
 const usualEnd = (start: EventTime): EventTime =>
   start.kind === 'all_day'
     ? { kind: 'all_day', date: dayAfter(start.date) }
-    : {
-        ...start,
-        at: localIn(instantOf(start.at, start.timeZone) + HOUR_MS, start.timeZone),
-      };
+    : timedAt(utcOf(start, start.timeZone) + HOUR_MS, start.timeZone);
 
 /** Addresses, in the one form in which they are compared. A person of this space stands for the address they have. */
 function peopleOf(p: CalendarToolParts, space: string, given: readonly string[], own: string): string[] {
@@ -235,6 +232,9 @@ const draftOf = (e: CalendarEvent): EventDraft => ({
   ...(e.notes === undefined ? {} : { notes: e.notes }),
   ...(e.recurrence === undefined ? {} : { recurrence: e.recurrence }),
 });
+/** What of an event a change writes over and nobody here could bring back. */
+const losesMore = (e: CalendarEvent, d: EventChanges): boolean =>
+  (e.richer ?? []).some((k) => d[k] !== undefined && d[k] !== (e[k] ?? ''));
 const othersIn = (e: CalendarEvent): string[] =>
   e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
 /** Others are invited, or may be. */
@@ -344,7 +344,7 @@ export class Planner {
     if (!event.isMine && isMeeting(aimed))
       throw new XinuError(
         'unsupported',
-        `${event.organiser ?? 'somebody else'} called this meeting and only they can change it. The owner can answer it`,
+        'somebody else called this meeting and only they can change it. The owner can answer it',
       );
     const c = args.changes;
     const wanted: EventChanges = {
@@ -365,7 +365,9 @@ export class Planner {
     const isSame = (k: keyof EventDraft): boolean =>
       k === 'attendees' && wanted.attendees !== undefined
         ? same([...wanted.attendees].sort(), now.attendees.map(handleOf).sort())
-        : same(wanted[k] ?? '', now[k] ?? '');
+        : (k === 'start' || k === 'end') && wanted[k] !== undefined
+          ? isSameTime(wanted[k], now[k])
+          : same(wanted[k] ?? '', now[k] ?? '');
     const changed = (Object.keys(wanted) as (keyof EventDraft)[]).filter((k) => !isSame(k));
     if (changed.length === 0) throw new XinuError('invalid_argument', 'the event is like that already');
     if (changed.includes('attendees') && !aimed.attendeesKnown)
@@ -392,7 +394,8 @@ export class Planner {
     const people = [...now.attendees, ...(after.attendees ?? [])];
     const invited = new Set(now.attendees.map(handleOf));
     const isAdded = (after.attendees ?? []).some((x) => !invited.has(handleOf(x)));
-    const comesBack = hidden.length === 0 && !(event.seriesId !== null && scope === 'all');
+    const comesBack =
+      hidden.length === 0 && !(event.seriesId !== null && scope === 'all') && !losesMore(aimed, after);
     // Whoever is added gets all of it, and not only what changes.
     const asInvited = { ...now, ...after, ...(aimed.isOnline === true ? { isOnline: true as const } : {}) };
     return {
@@ -430,6 +433,15 @@ export class Planner {
     const day = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
     const days = Temporal.PlainDate.from(day(event.start)).until(day(start), { largestUnit: 'day' }).days;
     const first = dayAfter(day(aimed.start), days);
+    // A rule goes by the clock, and the clock alone always means the first of two times that look alike.
+    if (start.kind === 'timed' && start.second === true)
+      throw new XinuError(
+        'invalid_argument',
+        'a series cannot begin at the second of two times that look alike',
+        {
+          field: 'start',
+        },
+      );
     const begins: EventTime =
       start.kind === 'timed'
         ? { ...start, at: `${first}T${start.at.slice(11)}` }
@@ -453,13 +465,16 @@ export class Planner {
         'unsupported',
         'other people are in this event, so the owner deletes it in their calendar app, which tells them',
       );
-    const before = draftOf(aimed);
+    const before: EventDraft = {
+      ...draftOf(aimed),
+      ...(aimed.reminder === undefined ? {} : { reminder: aimed.reminder }),
+    };
     // From a meeting of somebody else only the owner goes, and whoever called it is told.
     const isOfOther = !aimed.isMine && isMeeting(aimed) && aimed.organiser !== undefined;
     const people = isOfOther ? [aimed.organiser ?? ''] : before.attendees;
     const isWhole = aimed.hidden.length === 0 || b.id === 'google';
     const isSeries = found.event.seriesId !== null && scope === 'all';
-    const comesBack = isWhole && !isSeries && b.canRestore(aimed);
+    const comesBack = isWhole && !isSeries && aimed.comesBack === true;
     return {
       ...this.#place(a, found.calendar),
       ...{ act: 'delete', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
@@ -547,7 +562,7 @@ export class Planner {
     if (!calendar.writable)
       throw new XinuError(
         'unsupported',
-        `the owner may only read ${calendar.name}, so nobody can ${what} it here`,
+        `the owner may only read this calendar, so nobody can ${what} it here`,
       );
   }
   #place(a: Account, x: CalendarInfo): Pick<Aim, 'account' | 'calendarId' | 'calendar'> {

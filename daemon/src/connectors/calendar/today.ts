@@ -19,8 +19,8 @@ export function todaySection(p: { calendar: CalendarConnector }): BriefSection {
     const all = await Promise.all(
       calendar.accounts(space).map(async (a: Account) => {
         try {
-          const { events, failed } = await calendar.list(a, range, { mine: true });
-          unread.push(...failed);
+          const { events, failed, partly } = await calendar.list(a, range, { whose: 'mine' });
+          unread.push(...failed, ...partly);
           return events;
         } catch {
           unread.push(a.label);
@@ -38,7 +38,11 @@ export function todaySection(p: { calendar: CalendarConnector }): BriefSection {
     if (left > 0) items.push(lineOf('more', `${left} more`, 'Ask for the whole day to see them.'));
     if (unread.length > 0)
       items.push(
-        lineOf('unread', 'Not every calendar answered', `Not read: ${[...new Set(unread)].join(', ')}.`),
+        lineOf(
+          'unread',
+          'Not every calendar answered',
+          `Not read whole: ${[...new Set(unread)].join(', ')}.`,
+        ),
       );
     return items;
   };

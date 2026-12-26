@@ -51,7 +51,20 @@ export function answerGraph(book: Book, q: Question, prefer: string): Answer {
           ...{ id: x.address, role: x.role, emailAddress: { name: x.address, address: x.address } },
         })),
       );
-    if (inCalendar[2] === 'events') return method === 'POST' ? make(book, cal, q.body) : no(405, 'x');
+    if (inCalendar[2] === 'events') {
+      if (method === 'POST') return make(book, cal, q.body);
+      const since = /^createdDateTime ge (\S+)$/.exec(query.get('$filter') ?? '')?.[1];
+      if (since === undefined) return no(400, 'ErrorInvalidParameter');
+      const all = book.entries.filter(
+        (e) => e.calendar === cal.id && !e.gone && e.of === undefined && e.created >= Date.parse(since),
+      );
+      return paged(
+        book,
+        path,
+        query,
+        all.map((e) => eventOf(book, book.shown(e))),
+      );
+    }
     const [from, to] = [query.get('startDateTime') ?? '', query.get('endDateTime') ?? ''].map((s) =>
       Date.parse(s),
     );
@@ -159,6 +172,9 @@ function eventOf(book: Book, e: Shown): JsonObject {
       type: e.repeats !== undefined ? 'seriesMaster' : e.of === undefined ? 'singleInstance' : 'occurrence',
     },
     ...{ recurrence: (e.repeats?.said ?? null) as JsonObject | null, transactionId: e.key ?? null },
+    ...{ isReminderOn: e.reminder !== null, reminderMinutesBeforeStart: e.reminder ?? 15 },
+    ...{ sensitivity: 'normal', importance: 'normal', categories: [] },
+    ...e.more,
   };
 }
 /** Microsoft says zones by names of its own. */
@@ -183,6 +199,8 @@ function fieldsIn(body: JsonObject, there: Pick<Entry, 'start' | 'end'>): Partia
   if (place !== undefined) d.place = place.displayName;
   const text = body['body'] as { contentType: string; content: string } | undefined;
   if (text !== undefined) d.notes = text.content;
+  if (body['isReminderOn'] === false) d.reminder = null;
+  if (typeof body['reminderMinutesBeforeStart'] === 'number') d.reminder = body['reminderMinutesBeforeStart'];
   const guests = body['attendees'] as
     | { emailAddress: { address: string; name?: string }; status?: { response: string }; type?: string }[]
     | undefined;

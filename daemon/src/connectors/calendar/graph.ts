@@ -3,6 +3,7 @@ import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import {
   type Provider,
+  ProviderRefused,
   type Refusal,
   idIn,
   isObject,
@@ -10,8 +11,8 @@ import {
   objectIn,
   textIn,
 } from '../shared/api-reader.ts';
-import { type ApiWriter, ChangedMeanwhile } from '../shared/api-writer.ts';
-import { optional } from './google.ts';
+import { type ApiWriter, ChangedMeanwhile, NotShown, lookAfter } from '../shared/api-writer.ts';
+import { optional, readAll } from './google.ts';
 import { countOf, graphRule, parseRule, ruleOfGraph, ruleText } from './recurrence.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
@@ -19,8 +20,8 @@ import {
   type TimeRange,
   dayAfter,
   dayIn,
-  localIn,
   midnightOf,
+  timedAt,
   utcOf,
   zoneNamed,
 } from './time.ts';
@@ -31,6 +32,7 @@ import {
   BUSY_ONLY,
   type CalendarBackend,
   type CalendarInfo,
+  type Calendars,
   type EventChanges,
   type EventDraft,
   type FoundEvent,
@@ -53,7 +55,8 @@ const FIELDS = [
   ...['id', 'seriesMasterId', 'type', 'subject', 'body', 'start', 'end', 'isAllDay', 'originalStartTimeZone'],
   ...['originalEndTimeZone', 'location', 'organizer', 'isOrganizer', 'attendees', 'responseStatus', 'showAs'],
   ...['isCancelled', 'recurrence', 'transactionId', 'isOnlineMeeting', 'hideAttendees'],
-  'hasAttachments',
+  ...['hasAttachments', 'sensitivity', 'importance', 'categories', 'isReminderOn'],
+  'reminderMinutesBeforeStart',
 ].join(',');
 
 export const GRAPH_CALENDAR: Provider = {
@@ -106,9 +109,9 @@ export class GraphCalendar implements CalendarBackend {
     this.#client = client;
   }
 
-  async calendars(c: Credentials): Promise<CalendarInfo[]> {
-    const [me, { items }] = [await this.me(c), await this.#pages(c, `${ME}/calendars`, { $top: 100 })];
-    return items
+  async calendars(c: Credentials): Promise<Calendars> {
+    const [me, { items, all }] = [await this.me(c), await this.#pages(c, `${ME}/calendars`, { $top: 100 })];
+    const calendars = items
       .filter((x) => textIn(x, 'id') !== '')
       .map((x) => {
         const owner = textIn(objectIn(x, 'owner'), 'address');
@@ -119,6 +122,7 @@ export class GraphCalendar implements CalendarBackend {
           ...(isOwn ? {} : { owner, ...(writable ? {} : { person: owner }) }),
         };
       });
+    return { calendars, all };
   }
   async me(c: Credentials): Promise<string> {
     const me = await this.#client.json(c, ME, { $select: 'mail,userPrincipalName' });
@@ -130,8 +134,7 @@ export class GraphCalendar implements CalendarBackend {
       ...{ startDateTime: iso(r.start), endDateTime: iso(r.end), $select: FIELDS, $top: PAGE },
       $orderby: 'start/dateTime',
     });
-    const events = items.flatMap((x) => eventOf(x, zone) ?? []);
-    return { events: events.filter((e) => e.status !== 'cancelled'), all };
+    return readAll(items, all, (x) => eventOf(x, zone));
   }
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
     const event = eventOf(await this.#raw(c, cal, id), zone);
@@ -182,23 +185,49 @@ export class GraphCalendar implements CalendarBackend {
   }
 
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
-    const { body } = await this.#client.send(c, 'POST', calendarPath(cal, '/events'), {
-      body: { ...bodyOf(d, d, [], zone), transactionId: key },
-    });
-    const event = eventOf(body ?? {}, zone);
-    if (event === null)
-      throw new XinuError('provider_error', 'the calendar service did not say what it made');
-    return event;
+    try {
+      const { body } = await this.#client.send(c, 'POST', calendarPath(cal, '/events'), {
+        body: { ...bodyOf(d, d, [], zone), transactionId: key },
+      });
+      const event = eventOf(body ?? {}, zone);
+      if (event !== null) return event;
+    } catch (e) {
+      // It knows this number, so an earlier try of the same action has made it.
+      if (!(e instanceof ProviderRefused && e.status === 409)) throw e;
+    }
+    const made = await lookAfter('event', () => this.#withKey(c, cal, key, around(d, zone)));
+    if (made === null) throw new NotShown('event');
+    return eventOrThrow(eventOf(made.x, zone));
   }
-  async made(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
-    const start = utcOf(d.start, zone);
-    const range = { startDateTime: iso(start - DAY_MS), endDateTime: iso(start + 2 * DAY_MS) };
-    const { items, all } = await this.#pages(c, calendarPath(cal, '/calendarView'), {
-      ...{ ...range, $select: FIELDS, $top: PAGE },
+  async made(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string, since?: number) {
+    const near = await this.#withKey(c, cal, key, around(d, zone));
+    if (near !== null) return eventOf(near.x, zone) ?? 'unknown';
+    // It may have been moved since. Only a list of all that was made from then on shows that this was not.
+    if (since === undefined) return 'unknown';
+    try {
+      const { items, all } = await this.#pages(c, calendarPath(cal, '/events'), {
+        ...{ $filter: `createdDateTime ge ${iso(since)}`, $select: FIELDS, $top: PAGE },
+      });
+      const there = items.find((x) => textIn(x, 'transactionId') === key);
+      if (there !== undefined) return eventOf(there, zone) ?? 'unknown';
+      return all ? null : 'unknown';
+    } catch (e) {
+      if (e instanceof ProviderRefused) return 'unknown';
+      throw e;
+    }
+  }
+  /** The event that was made with this number, where it was to be. */
+  async #withKey(
+    c: Credentials,
+    cal: CalendarInfo,
+    key: string,
+    r: TimeRange,
+  ): Promise<{ x: JsonObject } | null> {
+    const { items } = await this.#pages(c, calendarPath(cal, '/calendarView'), {
+      ...{ startDateTime: iso(r.start), endDateTime: iso(r.end), $select: FIELDS, $top: PAGE },
     });
-    const there = items.find((x) => textIn(x, 'transactionId') === key);
-    if (there === undefined && !all) throw new XinuError('provider_error', 'the calendar was not read whole');
-    return there === undefined ? null : eventOf(there, zone);
+    const x = items.find((one) => textIn(one, 'transactionId') === key);
+    return x === undefined ? null : { x };
   }
 
   async update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string) {
@@ -209,7 +238,7 @@ export class GraphCalendar implements CalendarBackend {
     const { body } = await this.#client.send(c, 'PATCH', eventPath(cal, at.id), {
       ...{ body: bodyOf(d, { ...before, ...d }, listIn(now, 'attendees'), zone), version: at.version },
     });
-    return eventOf(body ?? {}, zone) ?? eventOrThrow(eventOf(await this.#raw(c, cal, at.id), zone));
+    return eventOf(body ?? {}, zone) ?? lookAfter('event', () => this.get(c, cal, at.id, zone));
   }
   async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void> {
     await this.#asLooked(c, cal, at);
@@ -243,12 +272,10 @@ export class GraphCalendar implements CalendarBackend {
     if (d.notes !== undefined && e?.isOnline === true)
       throw new XinuError('unsupported', 'the notes of an online meeting can only be changed in Outlook');
   }
-  /** Microsoft has no way back for a program, so it is made anew: alone, and without the meeting that was joined there. */
-  canRestore(e: Pick<FoundEvent, 'seriesId' | 'isOnline'>): boolean {
-    return e.seriesId === null && e.isOnline !== true;
-  }
+  /** Microsoft has no way back for a program, so it is made anew. The same number is never taken twice there. */
   async restore(c: Credentials, cal: CalendarInfo, _id: string, d: EventDraft, key: string, zone: string) {
-    return (await this.made(c, cal, d, key, zone)) ?? this.create(c, cal, d, key, zone);
+    const there = await this.made(c, cal, d, key, zone);
+    return there === null || there === 'unknown' ? this.create(c, cal, d, key, zone) : there;
   }
 
   async busyOf(c: Credentials, addresses: readonly string[], r: TimeRange) {
@@ -312,6 +339,12 @@ function eventOrThrow(e: FoundEvent | null): FoundEvent {
   return e;
 }
 
+/** Where a new event is to be looked for. */
+function around(d: EventDraft, zone: string): TimeRange {
+  const start = utcOf(d.start, zone);
+  return { start: start - DAY_MS, end: start + 2 * DAY_MS };
+}
+
 // -- What Microsoft says
 
 /** `2027-03-04T09:15:00.0000000` in UTC, for that is what every question here asks for. */
@@ -326,23 +359,29 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
   const isAllDay = x['isAllDay'] === true;
   // A whole day stands there as midnight. Where it came out as another time, its own zone says which day it is.
   const day = (at: number): string => (at % DAY_MS === 0 ? iso(at).slice(0, 10) : dayIn(at, zone));
-  const start: EventTime = isAllDay
-    ? { kind: 'all_day', date: day(startUtc) }
-    : { kind: 'timed', at: localIn(startUtc, zone), timeZone: zone };
+  const start: EventTime = isAllDay ? { kind: 'all_day', date: day(startUtc) } : timedAt(startUtc, zone);
   const end: EventTime = isAllDay
     ? { kind: 'all_day', date: day(endUtc) > day(startUtc) ? day(endUtc) : dayAfter(day(startUtc)) }
-    : { kind: 'timed', at: localIn(endUtc, endZone), timeZone: endZone };
+    : timedAt(endUtc, endZone);
   const said = objectIn(x, 'recurrence');
   const rule = said === undefined ? null : ruleOfGraph(said);
   const isMine = x['isOrganizer'] === true;
-  const attendees = listIn(x, 'attendees').flatMap((a) => {
+  const guests = listIn(x, 'attendees').filter((a) => a['type'] !== 'resource');
+  const attendees = guests.flatMap((a) => {
     const who = objectIn(a, 'emailAddress');
     const address = textIn(who, 'address');
-    if (address === '' || a['type'] === 'resource') return [];
+    if (address === '') return [];
     const response = ANSWERS[textIn(objectIn(a, 'status'), 'response')] ?? 'none';
     return [{ address, response, ...optional('name', textIn(who, 'name')) }];
   });
   const mine = textIn(objectIn(x, 'responseStatus'), 'response');
+  const notes = textIn(objectIn(x, 'body'), 'content').trim();
+  // Its texts have a form there that nobody here sees, and a place has an address and a point on the map.
+  const richer = [
+    ...(isPlainPlace(objectIn(x, 'location')) ? [] : (['location'] as const)),
+    ...(notes === '' ? [] : (['notes'] as const)),
+  ];
+  const reminder = x['isReminderOn'] === true ? Number(x['reminderMinutesBeforeStart'] ?? 0) : null;
   return {
     ...{ id, seriesId: textIn(x, 'seriesMasterId') || (x['type'] === 'seriesMaster' ? id : null) },
     ...{ version: textIn(x, '@odata.etag'), title: textIn(x, 'subject'), start, end },
@@ -350,9 +389,10 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
       ? { startUtc: midnightOf(start.date, owners), endUtc: midnightOf(end.date, owners) }
       : { startUtc, endUtc }),
     ...optional('location', textIn(objectIn(x, 'location'), 'displayName')),
-    ...optional('notes', textIn(objectIn(x, 'body'), 'content').trim()),
+    ...optional('notes', notes),
     ...optional('organiser', textIn(objectIn(objectIn(x, 'organizer'), 'emailAddress'), 'address')),
-    ...{ isMine, attendees, attendeesKnown: isMine || x['hideAttendees'] !== true },
+    ...{ isMine, attendees, reminder },
+    attendeesKnown: (isMine || x['hideAttendees'] !== true) && attendees.length === guests.length,
     rooms: listIn(x, 'attendees')
       .filter((a) => a['type'] === 'resource')
       .map((a) => objectIn(a, 'emailAddress'))
@@ -363,14 +403,38 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
     isFree: ['free', 'workingElsewhere'].includes(textIn(x, 'showAs')),
     ...(x['isOnlineMeeting'] === true ? { isOnline: true as const } : {}),
     ...(x['hasAttachments'] === true ? { holdsFiles: true as const } : {}),
+    ...(richer.length === 0 ? {} : { richer }),
+    ...(richer.length === 0 && isPlain(x) ? { comesBack: true as const } : {}),
   };
+}
+/** Whether it can be made anew from what is said of it here, and nothing would be missing. */
+const isPlain = (x: JsonObject): boolean =>
+  textIn(x, 'seriesMasterId') === '' &&
+  ['', 'singleInstance'].includes(textIn(x, 'type')) &&
+  x['isOnlineMeeting'] !== true &&
+  x['hasAttachments'] !== true &&
+  ['', 'busy'].includes(textIn(x, 'showAs')) &&
+  ['', 'normal'].includes(textIn(x, 'sensitivity')) &&
+  ['', 'normal'].includes(textIn(x, 'importance')) &&
+  (!Array.isArray(x['categories']) || x['categories'].length === 0);
+function isPlainPlace(x: JsonObject | undefined): boolean {
+  const isEmpty = (o: JsonObject | undefined): boolean =>
+    o === undefined || Object.entries(o).every(([k, v]) => k === 'type' || v === null || v === '');
+  return (
+    isEmpty(objectIn(x, 'address')) &&
+    isEmpty(objectIn(x, 'coordinates')) &&
+    ['locationUri', 'locationEmailAddress'].every((k) => textIn(x, k) === '')
+  );
 }
 
 // -- What Microsoft is told
 
 const timeOf = (t: EventTime, days: string): JsonObject =>
   t.kind === 'timed'
-    ? { dateTime: `${t.at}:00`, timeZone: t.timeZone }
+    ? t.second === true
+      ? // Of a time that comes twice, the clock alone would mean the first.
+        { dateTime: iso(utcOf(t, days)).slice(0, 19), timeZone: 'UTC' }
+      : { dateTime: `${t.at}:00`, timeZone: t.timeZone }
     : { dateTime: `${t.date}T00:00:00`, timeZone: days };
 
 /** `whole`: the event as it will be, for its two times and its rule are said together. */
@@ -391,6 +455,12 @@ function bodyOf(
           isAllDay: whole.start.kind === 'all_day',
         }
       : {}),
+    ...(d.reminder === undefined
+      ? {}
+      : {
+          isReminderOn: d.reminder !== null,
+          ...(d.reminder === null ? {} : { reminderMinutesBeforeStart: d.reminder }),
+        }),
     ...(d.location === undefined ? {} : { location: { displayName: d.location } }),
     ...(d.notes === undefined ? {} : { body: { contentType: 'text', content: d.notes } }),
     ...(d.attendees === undefined
