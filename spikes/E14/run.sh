@@ -69,7 +69,7 @@ P
   opened && ok "opened through the job" || { no "it did not open"; return; }
   sudo chown "$(id -u):$(id -g)" "$PLACE" && sudo chmod 700 "$PLACE"
   is "ownership counts on it" true "$(field GlobalPermissionsEnabled)"
-  sudo mdutil -i off "$PLACE" > /dev/null 2>&1
+  touch "$PLACE/.metadata_never_index"
   sudo tmutil addexclusion -v "$PLACE" > /dev/null 2>&1 || no "the exclusion from the backup was refused"
   echo canary-e14 > "$PLACE/canary" && ok "this account writes on it"
   echo "  empty it takes $(field CapacityInUse) bytes"
@@ -108,17 +108,29 @@ other_account() {
 }
 
 exclusions() {
-  mdutil -s "$PLACE" 2>&1 | grep -q "Indexing disabled" && ok "out of Spotlight" || no "Spotlight: $(mdutil -s "$PLACE" 2>&1 | tail -1)"
+  # The set-up keeps Spotlight away with a file on the volume. It counts only if the same words are found elsewhere.
+  local word n found='' away="$HOME/Documents/$NAME"
+  word=canary$(openssl rand -hex 8)
+  mkdir -p "$away" && echo "$word" | tee "$away/a.txt" > "$PLACE/a.txt"
+  for n in $(seq 1 30); do
+    found=$(mdfind "$word" 2> /dev/null)
+    [ -z "$found" ] || break
+    sleep 2
+  done
+  sleep 20
+  is "Spotlight finds the words in Documents (else nothing is shown here)" "$away/a.txt" "$(mdfind "$word" 2> /dev/null | grep -F "$away")"
+  is "and not on the volume" '' "$(mdfind "$word" 2> /dev/null | grep -vF "$away")$(mdfind -onlyin "$PLACE" "$word" 2> /dev/null)"
+  echo "  Spotlight on the volume: $(sudo mdutil -s "$PLACE" 2>&1 | tail -1 | tr -d '\t'); its folder there: $(sudo find "$PLACE/.Spotlight-V100" -type f 2> /dev/null | wc -l | tr -d ' ') files"
+  rm -rf "$away"
   sudo tmutil isexcluded "$PLACE" | grep -q '^\[Excluded\]' && ok "out of Time Machine" || no "Time Machine backs it up"
-  sharing -l 2> /dev/null | grep -q "$PLACE" && no "it is shared" || ok "not shared"
   close_it > /dev/null; opened
-  mdutil -s "$PLACE" 2>&1 | grep -q "Indexing disabled" && sudo tmutil isexcluded "$PLACE" | grep -q '^\[Excluded\]' &&
-    ok "both still so after closing and opening" || no "not after closing and opening"
+  sudo tmutil isexcluded "$PLACE" | grep -q '^\[Excluded\]' && ok "still so after closing and opening" || no "not after closing and opening"
+  sharing -l 2> /dev/null | grep -q "$PLACE" && no "it is shared" || ok "not shared"
 }
 
 refuses() { # <name> <what the job says>: no writer starts, and nothing new lies at the place
   is "$1: the job says" "$2" "$3"
-  echo "$3" | node "$here/writer.ts" write "$PLACE" 2 | grep -q '^refused' && ok "$1: the writer does not start" || no "$1: the writer started"
+  is "$1: the writer does not start" refused: "$(echo "$3" | node "$here/writer.ts" write "$PLACE" 2 | head -1 | cut -d' ' -f1)"
   is "$1: nothing on the start disk" 0 "$(sudo ls -A "$PLACE" | wc -l | tr -d ' ')"
 }
 
