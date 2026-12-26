@@ -43,6 +43,9 @@ public struct Mutation: Codable, Sendable, Equatable {
 }
 
 extension Mutation {
+  /// The answer to one can be that nothing was started.
+  public var isTapOnView: Bool { route.hasPrefix("POST /views/") && route.hasSuffix("/act") }
+
   var blocks: [MessageBlock] {
     guard let blocks = body["blocks"] else { return [] }
     return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
@@ -123,6 +126,7 @@ extension Store {
               AND state IN ('held', 'refused', 'expired')
             """, arguments: [mutation.route])
       }
+      try dropRefused(before: mutation, db)
       let waiting = try Int.fetchOne(
         db,
         sql: """
@@ -139,6 +143,18 @@ extension Store {
       }
     }
     mutation.files.forEach(files.settle)
+  }
+
+  /// A tap on a view that was taken now. The reason why an earlier one was not is of no use any more.
+  public func took(_ tap: Mutation) async throws {
+    try await db.write { try dropRefused(before: tap, $0) }
+  }
+
+  private func dropRefused(before tap: Mutation, _ db: Database) throws {
+    guard tap.isTapOnView else { return }
+    try db.execute(
+      sql: "DELETE FROM outbox WHERE route = ? AND state IN ('refused', 'expired')",
+      arguments: [tap.route])
   }
 
   private func put(

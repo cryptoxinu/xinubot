@@ -181,7 +181,17 @@ public enum Words {
     case .houseTooLate: "Not sent: it was too late."
     case .unreachable:
       "Your Mac could not reach the new device. Bring both onto the same network and show a new code there."
+    case .unknown(let why) where ViewHeld.Why.known.contains(ViewHeld.Why(rawValue: why)):
+      held(ViewHeld.Why(rawValue: why))
     default: "Your Mac did not take this. Nothing was done."
+    }
+  }
+
+  /// Why a tap on a view started nothing.
+  public static func held(_ why: ViewHeld.Why) -> String {
+    switch why {
+    case .tooMany: "That was a lot of taps. Try again in an hour."
+    case .atWork, .unknown: "Still at your last tap. Nothing was sent."
     }
   }
 

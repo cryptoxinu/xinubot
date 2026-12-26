@@ -701,7 +701,7 @@ public actor SyncEngine {
           let (method, path) = Self.split(item.mutation.route)
           let answer = try await proven(for: lane).send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
-          if item.mutation.kind == .cancel, let reason = Self.leftAlone(answer) {
+          if let reason = Self.undone(item.mutation, answer) {
             try await store.settle(item.id, .refused, error: reason)
           } else {
             try await store.settle(item.id, .accepted)
@@ -719,11 +719,17 @@ public actor SyncEngine {
     }
   }
 
-  /// Why a run goes on after a Stop: the owner asked it something more on another device since the tap.
-  private static func leftAlone(_ answer: Data) -> ErrorCode? {
-    guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
-    else { return nil }
-    return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
+  /// Why nothing came of what was taken. A run goes on after a Stop when the owner asked it something more on another
+  /// device since the tap. A tap on a view starts nothing while the bot is still at the last one, or after too many.
+  private static func undone(_ mutation: Mutation, _ answer: Data) -> ErrorCode? {
+    if mutation.kind == .cancel {
+      guard let answer = try? JSONDecoder().decode(CancelAnswer.self, from: answer), !answer.stopped
+      else { return nil }
+      return ErrorCode(rawValue: answer.reason?.rawValue ?? "")
+    }
+    guard mutation.isTapOnView else { return nil }
+    let held = (try? JSONDecoder().decode(ViewActAnswer.self, from: answer))?.held
+    return held.map { ErrorCode(rawValue: $0.why.rawValue) }
   }
 
   /// Returns true when this lane stops for now.

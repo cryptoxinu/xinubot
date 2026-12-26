@@ -446,6 +446,7 @@ public final class Workspace {
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
     let data = try await engine.now(mutation)
+    if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
