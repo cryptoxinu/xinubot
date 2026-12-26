@@ -67,8 +67,10 @@ public enum HouseModule: CardModule {
     card.ask == nil ? card.undo.flatMap { Date(millis: $0.until) > status.now ? $0 : nil } : nil
   }
 
-  /// The first sentence says what was done, and the others what was left out and why.
+  /// The first sentence says what was done, and the others what was left out and why. Without any it says at least what
+  /// it is, for a page with nothing on it looks broken.
   static func split(_ line: String) -> (lead: String, rest: String?) {
+    if line.allSatisfy(\.isWhitespace) { return (Words.kind(kind.rawValue), nil) }
     guard let end = line.range(of: #"[.?!] (?=\S)"#, options: .regularExpression) else {
       return (line, nil)
     }
