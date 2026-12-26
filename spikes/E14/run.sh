@@ -115,6 +115,7 @@ exclusions() {
   sudo diskutil quiet apfs unlockVolume "$control" -stdinpassphrase < "$W/other"
   at=$(field MountPoint "$control")
   sudo sh -c "echo canary-e14 > '$at/a.txt'" && echo canary-e14 > "$PLACE/a.txt"
+  is "the same file lies on ours" "$(field DeviceIdentifier)" "$(df "$PLACE/a.txt" | awk 'END { sub("/dev/", "", $1); print $1 }')"
   for n in $(seq 1 45); do [ "$(index "$at")" = 0 ] || break; sleep 2; done
   sleep 10
   if [ "$(index "$at")" -gt 0 ]; then ok "a volume without the file gets an index: $(index "$at") files"; else no "no index there either, so nothing is shown"; fi
@@ -197,5 +198,10 @@ names=(create unlock args other_account exclusions missing impostor unmount stop
 dsmemberutil checkmembership -U "$(id -un)" -G admin | grep -q 'is a member' && { echo "run it from a standard account"; exit 64; }
 [ "${1:-}" = all ] || names=(create "$@")
 V=''
-for name in "${names[@]}"; do echo "$name"; "$name"; done
+for name in "${names[@]}"; do
+  echo "$name"
+  # Each of them starts with an open volume, also when it is run alone.
+  case $name in create | unlock) ;; *) opened || no "the volume is not open" ;; esac
+  "$name"
+done
 exit $bad
