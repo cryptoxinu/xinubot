@@ -204,6 +204,43 @@ private final class Bench: Sendable {
     other.launcher.last.end(DaemonExit(code: nil))
   }
 
+  /// GA-1: a daemon that outlived its Xinu Host still writes there. Nothing is moved under it, and nothing is said to be
+  /// in the way that only the owner could clear.
+  @Test func besideAnotherWriterNothingIsDoneInTheDataFolder() async throws {
+    let b = try Bench()
+    let other = try await OtherWriter(in: b.scratch.url)
+    defer { other.end() }
+    let before = try FileManager.default.subpathsOfDirectory(atPath: b.scratch.url.path).sorted()
+    await #expect(
+      throws: HelperFailure(.conflict, "another Xinu Bot is using this data folder")
+    ) {
+      _ = try await b.supervisor.whileStopped { try b.scratch.write("restore/aside.json", "{}") }
+    }
+    #expect(
+      try FileManager.default.subpathsOfDirectory(atPath: b.scratch.url.path).sorted() == before)
+    // A start ends first what was cut in the middle, and that waits too.
+    b.box.mayNotStart.withLock { $0 = "It was moved." }
+    await b.supervisor.start()
+    await until { b.clock.waits(10) || !b.box.notices.withLock { $0.isEmpty } }
+    #expect(await b.supervisor.condition == .busy(.data))
+    #expect(b.box.notices.withLock { $0.isEmpty } && b.launcher.count == 0)
+    // The other one has ended, and all goes on by itself.
+    b.box.mayNotStart.withLock { $0 = nil }
+    other.end()
+    b.clock.advance(10)
+    while b.launcher.count == 0 {
+      await b.supervisor.start()
+      await Task.yield()
+    }
+    await b.reaches(.greeted)
+    let ran = Mutex(false)
+    #expect(try await b.supervisor.whileStopped { ran.withLock { $0 = true } })
+    #expect(ran.withLock { $0 })
+    // The daemon takes the same lock, so none is left here.
+    let next = try await OtherWriter(in: b.scratch.url)
+    next.end()
+  }
+
   /// The builds are changed by another program, and that takes its time.
   @Test func whileTheBuildsChangeNothingStartsItAndNoRestoreBegins() async throws {
     let b = try Bench()

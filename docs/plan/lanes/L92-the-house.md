@@ -225,8 +225,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 4. **Another installation** (L92j). `house.start` answers `not_this_installation` where the operator's registry does not
    name this installation for local work. The module then offers only cloud drivers and says the words of R-488.
 5. **`LocalDialer`.** It connects only to an address inside the prefixes of the confirmed mark, to a link-local
-   address of that interface, or to the two multicast groups. Anything else throws `house_refused` and writes one
-   line to the process's log. No other socket call exists under `daemon/src/house/local/`; `pnpm check:seams`
+   address of that interface, or to the two multicast groups. For the Matter driver alone also to a private network of
+   64 bits that a router on that interface announces, at the addresses that a device gave (R-614). Anything else throws
+   `house_refused` and writes one line to the process's log. No other socket call exists under `daemon/src/house/local/`; `pnpm check:seams`
    refuses one.
 6. **Finding.** The process browses the types of `signs.json` and listens for SSDP; it sends one SSDP search for
    the root device when a search opens. It makes one read of a candidate's documented description, to the address
@@ -355,7 +356,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 **L92j, his own house.**
 
 100. **The real ports.** `HelperPort` over the helper's channel, `SignSource` over the system's browser and one
-     SSDP socket on the home interface, `LocalDialer` with the prefixes of the confirmed mark. The suites
+     SSDP socket on the home interface, `LocalDialer` with the prefixes of the confirmed mark and `MatterDialer` with the
+     routes that routers of the home announce and how long each still holds (R-614). The suites
      `house.find` and `house.pair` of L92a pass again with them.
 101. **Local Network.** Xinu Host asks the system's question once, at the first search, with the words of
      R-464. A no ends the search with the words of R-488 and no retry by itself.
@@ -564,6 +566,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 | `house.bench`, `house.idle` | integration | R-473, rule 33 |
 | `house.commands` | unit | The 200 sentences. The Swift reader of L92e gives the same answer for each |
 | `house.dialer.refuses` | unit | Rule 5, every notation of an address |
+| `house.thread` | unit, integration | R-614: a device behind a border router, and everything that is refused beside it |
 | `house.code.no_trace` | integration | ST-305 |
 | `house.names.untrusted` | integration | ST-304 |
 | `house.ports.only` | seam check | Rule 104: no file of the house names the helper's channel or a network interface |

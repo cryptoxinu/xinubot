@@ -271,6 +271,7 @@ export function mountVault(p: Parts): void {
       words.write(t, spaceIn(t, threadId), taken);
       eraseWords(t, messageId, taken.blocks);
       t.rewriteMessage(messageId, taken.blocks);
+      h().optional('signals')?.reworded(t, messageId);
       words.note(t, { messageId }, threadId, taken, 'owner');
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { messageId, item, threadId }, blind: true };
