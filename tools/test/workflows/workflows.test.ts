@@ -386,8 +386,8 @@ test('workflows.table: the jobs that read the history stay whole', () => {
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
   const leaks = '      - run: pnpm check:leaks';
-  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
-  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  for (const run of ['pnpm evals:log-check', 'pnpm check:kept'])
+    assert.deepEqual(rulesOf('ci.yml', flow().replace(leaks, `${leaks}\n      - run: ${run}`)), []);
   const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
   assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
 });
@@ -853,10 +853,37 @@ test(
     }
     assert.deepEqual(several, [
       ...['ci.yml/static', 'ci.yml/supply'],
-      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
       ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],
     ]);
+  },
+);
+
+test(
+  'workflows.checks: the style of Swift is asked once and stops no other check',
+  { skip: NO_LANE_FILE },
+  () => {
+    const jobsOf = (file: string) =>
+      (
+        parsed(readFileSync(join(ROOT, '.github', file), 'utf8')) as {
+          jobs: Record<string, { steps: { run?: string; uses?: string }[] }>;
+        }
+      ).jobs;
+    const style = 'xcrun swift-format lint --strict --recursive --parallel apps';
+    // In the set-up one line that is too long would leave every job without a single test.
+    assert.doesNotMatch(readFileSync(join(ROOT, '.github/actions/xcode/action.yml'), 'utf8'), /swift-format/);
+    const asks = (file: string): string[] =>
+      Object.entries(jobsOf(file)).flatMap(([name, { steps = [] }]) =>
+        steps.filter((s) => s.run === style).map(() => name),
+      );
+    assert.deepEqual(asks('workflows/mac.yml'), ['host']);
+    // A lane tries only the parts that it changed, so each of its Mac jobs asks.
+    const onMac = Object.entries(jobsOf('workflows/lane.yml')).flatMap(([name, { steps = [] }]) =>
+      steps.some((s) => s.uses === './.github/actions/xcode') ? [name] : [],
+    );
+    assert.deepEqual(asks('workflows/lane.yml'), onMac);
+    assert.ok(onMac.length >= 4);
   },
 );
 
@@ -886,6 +913,28 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.ok(
     step('host', 'swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"'),
   );
+  // Two groups of the host's tests need the daemon. They run in what was built for the others, and none may be skipped.
+  const joined = jobs['host']?.steps.find((s) => s.run?.includes('xcodebuild test-without-building'));
+  for (const [group, file, name] of [
+    ['BackupTests/ClearingTests', 'Packages/Backup/Tests/ClearingTests.swift', 'XINU_CLEARING'],
+    [
+      'LinkProgramTests/WholeChainTests',
+      'Tools/xinu-link/Tests/LinkProgramTests/WholeChainTests.swift',
+      'XINU_SERVER',
+    ],
+  ] as const) {
+    const [bundle = '', suite = ''] = group.split('/');
+    const swift = readFileSync(join(ROOT, 'apps/mac', file), 'utf8');
+    assert.ok(swift.includes(`environment["${name}"]`) && swift.includes(`struct ${suite} `), group);
+    assert.match(
+      joined?.env?.[`TEST_RUNNER_${name}`] ?? '',
+      /^node \$\{\{ github\.workspace \}\}\/daemon\/test\/support\//,
+    );
+    const run = joined?.run ?? '';
+    assert.ok(run.includes(`-only-testing:${group} `), group);
+    // The bundle has no other group in this run, so a test that passed in it is one of the group.
+    assert.match(run, new RegExp(`shared-tests\\.ts ran \\S+ .*\\b${bundle}\\b`));
+  }
   // Both tests of this area build one Swift package; with a folder of their own each would build it anew.
   const long = step('daemon', 'pnpm test:area composition-long');
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');

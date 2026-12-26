@@ -3,7 +3,7 @@ import type { JsonObject } from '@xinu/proto';
 import { inQuestion } from '../engine/in-question.ts';
 import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
-import { type Reader, findRun, readRun } from '../engine/rows.ts';
+import { type Reader, atReset, findRun, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
@@ -40,7 +40,7 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
   if (hard !== null) return fired(1, `hard.${hard}`);
   // A tool that nobody described could forget the very fact that would stop it.
   if (neededFacts(c.where) === undefined) return fired(1, 'hard.facts');
-  return refusalOf(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
+  return refusalOf(c) ?? workBlock(c) ?? settingBlock(c) ?? (o.signed ? null : silence(c));
 }
 
 /** Step 2: an action that the owner refused for good. */
@@ -49,6 +49,12 @@ function refusalOf(c: Case): Fired | null {
   const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
   const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
   return id === null ? null : fired(2, `denial.${id}`);
+}
+
+/** Step 2, too: a rule that the owner gave for this work forbids it. No signature on the action lifts that. */
+function workBlock({ work }: Case): Fired | null {
+  const id = work?.answer === 'block' ? work.ruleIds[0] : undefined;
+  return id === undefined ? null : fired(2, id);
 }
 
 /** Step 3. */
@@ -122,14 +128,12 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
     at !== null;
     at = at.parentId === undefined ? null : findRun(r, at.parentId)
   ) {
-    // Only a reset starts empty: the other sessions open with what the one before them left. The first one of a chat
-    // begins after the words that began the chat, so its time says nothing.
+    // Only a reset starts empty: the other sessions open with what the one before them left.
     const row = r
       .prepare(
         `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
          WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
-           AND m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
-             AND reason = 'reset'), 0)))
+           AND m.n > ${atReset('?2')}))
            -- What a device wrote that was never the owner's is in no run that begins after they have said so.
            AND ifnull(d.disowned_at >= ?3, 1) LIMIT 1`,
       )
@@ -146,7 +150,7 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
 export function isBegunByOwner(r: Reader, root: Run): boolean {
   if (root.source !== 'owner' || root.automation !== undefined) return false;
   const first = r
-    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id LIMIT 1")
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n LIMIT 1")
     .get([root.id]);
   return first?.['source'] === 'owner';
 }
@@ -161,7 +165,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  'mandate.propose',
+  ...['mandate.propose', 'skill_admin.learn'],
 ]);
 
 /**

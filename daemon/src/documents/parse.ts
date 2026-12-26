@@ -1,10 +1,12 @@
 import type { JsonObject } from '@xinu/proto';
+import { tagOfBoth } from './answer.ts';
 import { type Separator, decoded, readCsv, shapeOf } from './csv/read.ts';
 import { mapOf, readWhole } from './describe.ts';
 import { openWord } from './docx/read.ts';
 import { type EntryDraft, bookEntries, docEntries } from './entries.ts';
-import { DocFault, LIMITS, broken } from './limits.ts';
+import { DocFault, LIMITS, broken, locked, wrong } from './limits.ts';
 import { Package } from './package.ts';
+import { openGoogleSheet } from './online/google.ts';
 import { openPdf } from './pdf/read.ts';
 import { isHtml, openHtml } from './plain/html.ts';
 import { openText } from './plain/text.ts';
@@ -63,12 +65,9 @@ const saveAs = (what: string): DocFault =>
     `${what} cannot be read. Ask for a copy saved as .xlsx, .csv, .docx, .pptx or .pdf`,
   );
 
-const locked = (): DocFault =>
-  new DocFault('unsupported', 'the file is protected with a password. Ask for a copy saved without one');
-
 export type Opened = { book: Book } | { doc: Doc };
 /** How a file is opened: the day on which that is, and the mark between the fields of a CSV when somebody states it. */
-export interface Opening extends Pick<Given, 'hasOwnFlag'> {
+export interface Opening extends Pick<Given, 'hasOwnFlag' | 'form'> {
   today: string;
   separator?: Separator | undefined;
   /** Who asks knows the names of its columns. */
@@ -76,6 +75,7 @@ export interface Opening extends Pick<Given, 'hasOwnFlag'> {
 }
 /** Decides by the bytes what a file is. A name can say anything. */
 export async function open(bytes: Buffer, name: string, o: Opening): Promise<Opened> {
+  if (o.form === 'gsheet') return { book: openGoogleSheet(bytes, o.today) };
   const head = bytes.subarray(0, 8).toString('hex');
   const suffix = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
   if (head.startsWith(START.ole)) {
@@ -119,11 +119,11 @@ function openPlain(bytes: Buffer, suffix: string, { today, separator, isExport }
   if (/^\s*<\?xml[^]*(?:schemas-microsoft-com:office|<\?mso-application)/i.test(head))
     throw saveAs('an Office file of the old XML kind');
   if (isHtml(head)) return { doc: openHtml(text.bytes.toString('utf8'), text) };
-  const { mark, share, lines } = shapeOf(text.bytes);
+  const { mark, share, lines, isBelow } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
   // An export of a bank can have more lines around its table than in it.
-  const isAlike = share >= 0.5 || isExport === true;
+  const isAlike = share >= 0.5 || isBelow || isExport === true;
   const isTable = isNamed ? mark === null || isAlike : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
     ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
@@ -133,6 +133,12 @@ async function rootOf(p: Package, part: string): Promise<string> {
   let root = '';
   await p.xml(part, { open: (tag) => (root ||= tag) });
   return root;
+}
+
+/** The other file that a lookup reads its table from. */
+interface Second {
+  book: Book;
+  tag: string;
 }
 
 /** Answers one question about one file, or about a table of it beside one of a second file. */
@@ -150,15 +156,12 @@ export async function parse(
     return open(bytes, given.name, { ...given, today, separator, isExport });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
-  let other: Book | undefined;
+  let other: Second | undefined;
   if (files.other !== undefined) {
     const second = await read('other', ask.op === 'query' ? ask.query.lookup?.separator : undefined);
     if (!('book' in second))
-      throw new DocFault(
-        'unsupported',
-        'the second file has no table of cells, so nothing can be looked up in it',
-      );
-    other = second.book;
+      throw wrong('the second file has no table of cells, so nothing can be looked up in it');
+    other = { book: second.book, tag: files.other.tag };
   }
   const { kind } = 'doc' in opened ? opened.doc : opened.book;
   const { name = '', tag = '' } = files.input ?? {};
@@ -176,7 +179,7 @@ export async function parse(
 async function answer(
   opened: Opened,
   bytes: Buffer,
-  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Book },
+  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Second },
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
@@ -184,8 +187,7 @@ async function answer(
     const doc = 'scans' in ask ? withScans(opened.doc, ask.scans) : opened.doc;
     if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
-      throw new DocFault(
-        'unsupported',
+      throw wrong(
         `this is ${doc.kind === 'html' ? 'a web page' : `a ${doc.kind} file`} and has no table of cells. Use the tool doc`,
       );
     const read = await readDoc(doc, tag, ask);
@@ -209,18 +211,17 @@ async function answer(
       return { answer: {}, entries: bookEntries(name, await readWhole(book)) };
     case 'sample':
       return { answer: json(await sample(book, ask)) };
-    case 'query':
-      return { answer: json(await runQuery(book, tag, ask.query, other)) };
+    case 'query': {
+      const both = other === undefined ? tag : tagOfBoth(tag, other.tag);
+      return { answer: json(await runQuery(book, both, ask.query, other?.book)) };
+    }
     case 'find':
       return { answer: json(await find(book, ask)) };
     case 'rows':
       return { answer: json(await wholeTable(book, ask)) };
     case 'read':
     case 'bare':
-      throw new DocFault(
-        'unsupported',
-        `this is a ${book.kind} file. Use the tool sheet, which works out its figures`,
-      );
+      throw wrong(`this is a ${book.kind} file. Use the tool sheet, which works out its figures`);
   }
 }
 /** What we made ourselves is plain data. */

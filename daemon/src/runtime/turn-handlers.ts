@@ -23,6 +23,8 @@ export interface FirstMessage {
   runId: string;
   bot: string;
   space: string;
+  /** The files of the pictures that came with it. Only who has asked for such messages is given one. */
+  pictures?: readonly string[];
 }
 export interface HandlerContext {
   /** Fires when the time is over or the run is stopped. */
@@ -31,8 +33,9 @@ export interface HandlerContext {
 }
 /**
  * `pass`, or what to write. `handled` runs in the transaction that ends the run, so both are there or neither. It puts
- * at least one card or one message of the bot with the `runId` of the message, and nothing in it waits. `also` writes
- * too, and the run goes on with what else was asked. What either throws counts as `pass`.
+ * at least one card or one message of the bot with the `runId` of the message, or begins a run that answers in its
+ * place, and nothing in it waits. `also` writes too, and the run goes on with what else was asked. What either throws
+ * counts as `pass`.
  */
 export type HandlerAnswer = 'pass' | { handled: (t: Tx) => undefined } | { also: (t: Tx) => undefined };
 /** Code that ships in `xinud`. Outside `handled` it writes nothing. */
@@ -42,6 +45,7 @@ interface Entry {
   order: number;
   handler: TurnHandler;
   ms: number;
+  pictures: boolean;
 }
 const handlers = new Registry<string, Entry>('turn handler');
 
@@ -50,13 +54,14 @@ export function registerTurnHandler(
   name: string,
   order: number,
   handler: TurnHandler,
-  { ms = HANDLER_MS }: { ms?: number } = {},
+  // `pictures`: it is asked about the messages that bring pictures, and about no others.
+  { ms = HANDLER_MS, pictures = false }: { ms?: number; pictures?: boolean } = {},
 ): void {
   if (ms > LONGEST_MS) throw new XinuError('invalid_argument', `${name} may take ${LONGEST_MS} ms at most`);
   const there = handlers.keys().find((k) => k !== name && handlers.get(k)?.order === order);
   if (there !== undefined)
     throw new XinuError('conflict', `${name} and ${there} cannot both answer at ${order}`, { order });
-  handlers.add(name, { order, handler, ms });
+  handlers.add(name, { order, handler, ms, pictures });
 }
 
 const inOrder = (): (Entry & { name: string })[] =>
@@ -83,8 +88,14 @@ export class TurnHandlers {
     const found = this.#p.store().readTx((r) => ownMessage(r, ctx.run));
     if (found === null) return false;
     const { id: runId, threadId, bot, space } = ctx.run;
-    const message = { id: found.id, words: found.words, threadId, runId, bot, space };
-    for (const { name, handler, ms } of all) {
+    const { id, words, pictures } = found;
+    const hasPictures = pictures.length > 0;
+    const message = {
+      ...{ id, words, threadId, runId, bot, space },
+      ...(hasPictures ? { pictures } : {}),
+    };
+    for (const { name, handler, ms, pictures: wantsPictures } of all) {
+      if (wantsPictures !== hasPictures) continue;
       const ask = (signal: AbortSignal): HandlerAnswer | Promise<HandlerAnswer> =>
         handler(message, { signal, read: (fn) => this.#p.store().readTx(fn) });
       if (await this.#ask({ name, ms, readTo: found.seq }, ask, ctx)) return true;
@@ -115,7 +126,10 @@ export class TurnHandlers {
         ctx.endHandled({ by: name, readTo }, (t) => {
           write(t);
           if (!isAnswered(t, ctx.run.id))
-            throw new XinuError('conflict', 'a handler that answers shows a card or a message');
+            throw new XinuError(
+              'conflict',
+              'a handler that answers shows something, or somebody else answers',
+            );
         });
       const took = Math.round(clock.elapsed() - began);
       if (took > ms) log().info('runtime.handler_slow', { run: ctx.run.id, handler: name, ms: took });
@@ -134,6 +148,7 @@ const isAnswered = (t: Tx, runId: string): boolean =>
   t
     .prepare(
       `SELECT 1 AS n FROM cards WHERE run_id = ?1
-       UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' LIMIT 1`,
+       UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot'
+       UNION SELECT 1 FROM runs WHERE parent_id = ?1 LIMIT 1`,
     )
     .get([runId]) !== undefined;

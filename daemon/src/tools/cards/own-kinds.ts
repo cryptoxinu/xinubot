@@ -1,5 +1,6 @@
 import { basename, extname } from 'node:path';
 import type { Json, ProgressStep } from '@xinu/proto';
+import { requireFirstWords } from '../../bots/designer/opening.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { placeAttachments } from '../files/attachments.ts';
@@ -141,7 +142,7 @@ export function registerOwnKinds(p: FileParts): void {
         shown = Buffer.from(cleaned.text);
       } else refuseLoads(at.real, data);
     }
-    const preview = await previewOf(extname(name))?.({ name, data: shown });
+    const preview = await previewOf(name)?.({ name, data: shown, space: ctx.space });
     // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
     const stream = (async function* () {
       yield shown;
@@ -218,14 +219,22 @@ export function registerOwnKinds(p: FileParts): void {
 
   registerCardKind<{ markdown: string }>('text', {
     schema: SCHEMAS.text,
-    run: now(({ markdown }, ctx) => made(ctx.cards.create('text', { markdown }))),
+    run: now(({ markdown }, ctx) => {
+      p.store().readTx((r) => {
+        requireFirstWords(r, ctx.runId);
+      });
+      return made(ctx.cards.create('text', { markdown }));
+    }),
   });
   registerCardKind('file', { schema: SCHEMAS.file, run: file });
   registerCardKind('progress', { schema: SCHEMAS.progress, run: now(progress) });
   registerCardKind('table', { schema: SCHEMAS.table, run: now(table) });
   registerCardKind('trip', {
     schema: SCHEMAS.trip,
-    notYet: { kind: 'not_built', what: 'Xinu Bot has no trips yet. A table can show the plan.', lane: 'L93' },
+    notYet: {
+      ...{ kind: 'not_built', what: 'Xinu Bot has no trips yet.', lane: 'L93' },
+      ...{ nearest: 'A table can show the plan.', build: 'system' },
+    },
   });
   registerCardKind('digest', { schema: SCHEMAS.digest, run: digest });
 }

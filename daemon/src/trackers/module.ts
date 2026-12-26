@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { ENTRY } from '../capture/mark.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
@@ -16,8 +17,9 @@ import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
-import { saidOn } from './said.ts';
+import { givenOn, saidOn } from './said.ts';
 import { readSchema } from './schema.ts';
+import { type SheetWriter, sheetWriter } from './sheet.ts';
 import { RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
@@ -29,6 +31,16 @@ export interface Trackers {
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** One id for all that one change writes. */
+  newChange(): string;
+  /** Lets a change go by the name of the card that offers its Undo. */
+  rename(t: Tx, from: string, to: string): void;
+  /** Those that ship and are made with their first row. */
+  templates(): readonly Template[];
+  /** Told in the transaction that has taken back all that one change wrote. */
+  onUndone(fn: (t: Tx, changeId: string) => void): void;
+  /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
+  sheet: SheetWriter;
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
   keep(name: string, keeper: Keeper): void;
   /**
@@ -46,6 +58,8 @@ export interface Trackers {
       sort?: SortBy[];
       limit: number;
       after?: string;
+      /** For whoever adds the rows up: an amount that another row may have already is not there. */
+      forSums?: true;
     },
   ): { rows: RowOf[]; total: number; next?: string; labels: Labels };
 }
@@ -84,7 +98,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
   const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
   const store: RecordStore = new RecordStore({
-    ...{ clock, newId: idMaker(clock), saidOn, keeperOf: (slug, by) => keepers.of(slug, by) },
+    ...{ clock, newId: idMaker(clock), saidOn, givenOn, keeperOf: (slug, by) => keepers.of(slug, by) },
     fromTemplate(t, { space, slug, changeId, runId, deviceId }) {
       const bot = runId === undefined ? null : botOf(t, runId);
       const schema = files.schemaFrom(t, slug, bot);
@@ -112,16 +126,23 @@ function build(h: Host, templates: readonly Template[]): () => void {
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    newChange: () => store.newChange(),
+    rename: (t, from, to) => store.rename(t, from, to),
+    templates: () => templates,
+    onUndone: (fn) => undo.onChange(fn),
+    sheet: sheetWriter(() => store),
     keep: (name, keeper) => keepers.add(name, keeper),
-    rows(r, { space, collection, bot, view: name, where = [], sort, limit, after }) {
+    rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
       const view = viewIn(c, name);
       const got = query(r, c, {
         ...{ where: [...(view?.where ?? []), ...where], sort: sort ?? view?.sort ?? [], limit },
         ...{ includeDraft: true, ...(after === undefined ? {} : { after }) },
       });
+      const keeper = forSums === true ? keepers.ifThere(collection) : null;
+      const rows = keeper === null ? got.rows : got.rows.map((x) => ({ ...x, data: keeper.counted(x.data) }));
       return {
-        ...{ rows: got.rows, total: got.total, labels: got.labels },
+        ...{ rows, total: got.total, labels: got.labels },
         ...(got.next === undefined ? {} : { next: got.next }),
       };
     },
@@ -159,6 +180,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
         keepers,
+        links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
@@ -171,10 +193,25 @@ function build(h: Host, templates: readonly Template[]): () => void {
   registerFacts('tracker', '*', []);
   mountTrackers({ store: () => store, undo: () => undo, clock });
   onNoticeAction(FILLED, (t, card, action, c) => {
+    if (action === 'follow') {
+      const links = h.optional('sheetLinks');
+      if (links === null) throw switchedOff('sheet-links');
+      links.followFill(t, card.id, c.deviceId);
+      return 'stays';
+    }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
     undo.change(t, card.id, c.deviceId);
     return 'final';
   });
+  onNoticeAction(
+    ENTRY,
+    (t, card, action, c) => {
+      if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+      undo.change(t, card.id, c.deviceId);
+      return 'final';
+    },
+    { alsoSettled: true },
+  );
   return () => h.store.tx((t) => files.loadAll(t));
 }
 

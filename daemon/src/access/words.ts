@@ -5,12 +5,14 @@ const VIEWS = 'Show you tables, charts and small screens it puts together, and c
 const TOOLS = 'Look up its own tools and skills, and use them';
 const FILES = 'Read, list and search the folders you opened';
 const DOCUMENTS =
-  'Read documents and tables you send or that lie in those folders, and work out figures from them';
+  'Read documents and tables you send, or that lie in those folders or in the cloud storage you connected, and work out figures from them';
 const PICTURES = 'Look at pictures and scanned pages you send or that lie in those folders';
 const PAPERS =
   'Change documents and tables in the folders you opened for writing, and make new ones there. Undo brings the earlier version back';
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
+const ONLINE =
+  'Change sheets online that only you can open, in the accounts where you let bots edit. Undo takes a change back';
 const CHANGE =
   'Write and change files in the folders you opened for writing, also scripts, a Makefile or a package.json. Undo brings the earlier version back';
 const MOVE =
@@ -21,9 +23,12 @@ const BROWSE =
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const FIND =
+  'Look for a file of yours by its name and its facts, in your chats, the folders you opened and the accounts you connected. It opens none before you choose one';
+const MAIL_ORDER = 'Label your mail and put it into the archive. It deletes no mail';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
-  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
+  'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. One follows a sheet of yours when you say so. A value that you wrote changes only with your yes, and Undo takes a change back';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
@@ -53,11 +58,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
+  'tools.wishes': 'Look up what you asked for that it cannot do yet',
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',
   'skills.list': TOOLS,
   'skills.show': TOOLS,
+  'skills.propose':
+    'Show you a better way to do something it does for you, which it keeps only when you say so',
+  'skills.learn':
+    'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,
@@ -70,9 +80,9 @@ const ROWS: Readonly<Record<string, string>> = {
   'docs.edit': PAPERS,
   'docs.create': PAPERS,
   'docs.pdf': PAPERS,
-  'sheets.edit': PAPERS,
+  'sheets.edit_online': ONLINE,
   'sheets.create': PAPERS,
-  'sheets.undo': PAPERS,
+  'sheets.undo_online': ONLINE,
   'filejobs.start': PAGES,
   'filejobs.status': PAGES,
   'filejobs.cancel': PAGES,
@@ -93,8 +103,12 @@ const ROWS: Readonly<Record<string, string>> = {
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'mail.search': MAIL,
+  'find.search': FIND,
+  'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'mail.label': MAIL_ORDER,
+  'mail.archive': MAIL_ORDER,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
@@ -122,6 +136,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'trackers.remove': TRACKERS,
   'trackers.define': TRACKERS,
   'trackers.fill': TRACKERS,
+  'trackers.link': TRACKERS,
+  'trackers.unlink': TRACKERS,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,

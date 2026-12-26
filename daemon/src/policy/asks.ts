@@ -8,6 +8,8 @@ export const CONDITIONS = [
 ] as const;
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
+  /** A reply that does not go to exactly the people of its conversation (L13b). */
+  ...(['other_people'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
   ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
@@ -28,6 +30,12 @@ const OLDER_IDS: ReadonlyMap<string, Ask> = new Map([
   ['floor.bulk_or_permanent_delete', signature('permanent_delete')],
 ]);
 const PREFIX = 'floor.';
+/** Of a rule that the owner gave for a kind of work. Behind it stand ids and digests. */
+export const WORK = 'work.';
+
+/** Nothing lifts it, so the model is told not to look for another way. */
+export const workRefusal = (rule?: string): string =>
+  `${rule === undefined ? 'a rule of the owner for this work forbids it' : `the owner's rule for this work forbids it: "${rule}"`}. Do not try it another way. Go on without it and say in the result what was left out`;
 
 const isCondition = (v: unknown): v is Condition => (CONDITIONS as readonly unknown[]).includes(v);
 const isReason = (v: unknown): v is SignatureReason => (SIGNATURE_REASONS as readonly unknown[]).includes(v);
@@ -35,6 +43,7 @@ const isReason = (v: unknown): v is SignatureReason => (SIGNATURE_REASONS as rea
 /** The reason behind a rule of step 4. */
 export function askOf(ruleId: string): Ask {
   if (ruleId.startsWith('dup.')) return signature('earlier_copy');
+  if (ruleId.startsWith(WORK)) return signature('always_ask');
   const name = ruleId.startsWith(PREFIX) ? ruleId.slice(PREFIX.length) : '';
   if (isCondition(name)) return term(name);
   if (isReason(name)) return signature(name);

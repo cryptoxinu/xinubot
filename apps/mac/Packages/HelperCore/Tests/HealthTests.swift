@@ -476,6 +476,14 @@ private func findings(
     #expect(row(inputs)?.state == "ok")
   }
 
+  /// A Mac whose only addresses are of IPv6 has internet and direct ways, and reaches no relay (change 1184).
+  @Test func withoutARelayTheDirectWayIsNamed() {
+    let sentence = LinkHealth.noRelay.sentence
+    #expect(sentence.hasPrefix("No relay can be reached from this Mac now"))
+    #expect(sentence.contains("a direct way leads here"))
+    #expect(!sentence.contains("internet"))
+  }
+
   /// With the link there is nothing for the owner to set up, and no text names a private network.
   @Test func theLinkTakesThePlaceOfTheAddress() {
     var inputs = HealthInputs()
@@ -529,6 +537,45 @@ private func findings(
     // A word that this app does not know is not called fine.
     let other = row(component) { $0.reported = [.init(component: component, state: "new_word")] }
     #expect(component == "restore" ? other?.weight == .notice : other?.weight == .fault)
+  }
+
+  /// GA-18 and AP-30: what `daemon.status` says of a full backup disk, a damaged ledger and a restore, once each. The words
+  /// are those of `status.backup` in `daemon/test/helper/module.test.ts`.
+  @Test func whatTheDaemonSaysOfItsBackupsIsThereOnce() throws {
+    let json = """
+      {"serving":true,"port":1,"paused":false,"epoch":1,"counts":{},"components":[
+      {"component":"backup","state":"destination_full"},{"component":"ledger","state":"corrupt"},
+      {"component":"restore_test","state":"never"},{"component":"restore","state":"begun"}]}
+      """
+    let status = try JSONDecoder().decode(DaemonStatus.self, from: Data(json.utf8))
+    var inputs = HealthInputs()
+    inputs.daemon = .running
+    inputs.reported = try #require(status.components)
+    let returns = "Xinu Bot is being brought back from a backup."
+    let sentences = { healthRows(inputs).map(\.sentence) }
+    for sentence in [
+      "The backup disk is full.", "The list of what you deleted was damaged and is made again.",
+      "No backup was tried out yet.", returns,
+    ] {
+      #expect(sentences().filter { $0 == sentence }.count == 1, "\(sentence)")
+    }
+    // The row of the daemon says it already.
+    inputs.daemon = .restoring
+    #expect(sentences().filter { $0 == returns }.count == 1)
+  }
+
+  /// AP-30: macOS allows the folder, and none was chosen.
+  @Test func thatTheFolderMayBeUsedIsNoBackup() {
+    var inputs = HealthInputs()
+    inputs.permissions = [namespace(.ok, name: "backup")]
+    inputs.reported = [.init(component: "backup", state: "not_configured")]
+    let rows = healthRows(inputs).filter { $0.component.hasSuffix("backup") }
+    #expect(
+      rows.map(\.sentence) == [
+        "Xinu Bot may use the backup folder.",
+        "There is no backup yet. Choose a place in Backup.",
+      ])
+    #expect(rows.map(\.weight) == [.fine, .notice])
   }
 
   /// Beside the link, whose own row says it, and alone in a build without one.

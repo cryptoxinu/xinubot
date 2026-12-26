@@ -10,6 +10,7 @@ const WHY: Readonly<Record<Unreadable, string>> = {
   broken: 'the page is built in a way that cannot be read',
   too_large: 'this page is too large to read',
   too_slow: 'this page takes too long to read',
+  no_selector: 'this selector cannot be read',
   no_reader: 'the part that reads pages does not start on this Mac',
 };
 const unread = (why: Unreadable): XinuError =>

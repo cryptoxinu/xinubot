@@ -19,12 +19,14 @@ import { bundleForgotten, leftBundles } from './leftover.ts';
 import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
-import { anyOver, settleOffers } from './offers.ts';
+import { nameables } from './names.ts';
+import { anyOver, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
+import { heldBack } from './take.ts';
 import { Turns } from './turns.ts';
 import {
   allRows,
@@ -199,6 +201,12 @@ export class Connections {
   }
   services(r: Reader): ServiceView[] {
     return this.#o.views.services(r);
+  }
+  /** For code that answers the owner itself: the card that opens the service which this message of theirs names (rule 58). */
+  offer(t: Tx, by: { runId: string; messageId: string }, service: string): 'made' | 'stands' | null {
+    const one = nameables(this.services(t)).find((n) => n.id === service);
+    if (one === undefined) return null;
+    return offerNamed(t, this.#p.clock, { ...by, service: one }, (space, id) => heldBack(space, id) !== null);
   }
   /** Offers of bots that nobody took in time. Nothing is written while there is none. */
   endOffers(): void {
@@ -397,8 +405,12 @@ export class Connections {
     return this.#p.store().readTx((r) => rootOf(r, rowOf(r, id))).id;
   }
 
-  /** "Check now", a step of a guide, or values that were just typed: whichever this row waits for. */
-  async check(id: string, by: By): Promise<SignInAnswer | GuideAnswer> {
+  /**
+   * "Check now", a step of a guide, or values that were just typed: whichever this row waits for. `use`: only to read
+   * from now on, which holds at once, whatever the service says after it.
+   */
+  async check(id: string, by: By, use?: Use): Promise<SignInAnswer | GuideAnswer> {
+    if (use === 'read') this.#onlyRead(id);
     const [a, root] = this.#p.store().readTx((r) => {
       const row = rowOf(r, id);
       return [row, rootOf(r, row)] as const;
@@ -424,6 +436,14 @@ export class Connections {
         throw new XinuError('paused', 'the owner has paused this account');
       throw e;
     }
+  }
+  /** Our own rule, and no less access at the service: that ends when the owner signs in again or removes it. */
+  #onlyRead(id: string): void {
+    const { clock } = this.#p;
+    this.#p.store().tx((t) => {
+      if (stateOf(rowOf(t, id)).use !== undefined)
+        changeRow(t, clock, id, { connection: { use: undefined } });
+    });
   }
   async #proof(a: Account): Promise<{ proof?: Proof }> {
     const rows = this.#p.store().readTx((r) => (isRoot(a) ? [a, ...partRows(r, a.id)] : [a]));

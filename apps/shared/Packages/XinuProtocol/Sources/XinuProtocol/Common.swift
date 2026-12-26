@@ -41,6 +41,8 @@ public typealias TaskId = String
 
 public typealias TaskRunId = String
 
+public typealias WishId = String
+
 public typealias RecordId = String
 
 public typealias WikiSourceId = String
@@ -66,6 +68,8 @@ public typealias PictureId = String
 public typealias DocEditId = String
 
 public typealias FileJobId = String
+
+public typealias FindId = String
 
 public typealias RoomId = String
 

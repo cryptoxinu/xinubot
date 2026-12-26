@@ -42,8 +42,10 @@ export const MAP_TOKENS = 1_500;
 /** The entries that one file gives to the search, their text in bytes, and the longest one in characters (rule 13). */
 export const ENTRY_CAPS = { entries: 500, text: 200_000, each: 2_000 } as const;
 
-/** The kinds of files that are read. */
-export const KINDS = ['xlsx', 'xlsm', 'csv', 'tsv', 'docx', 'pptx', 'pdf', 'html', 'text'] as const;
+/** The kinds of files that are read. `gsheet`: a sheet that exists at Google alone, as its service tells it. */
+export const KINDS = [
+  ...(['xlsx', 'xlsm', 'csv', 'tsv', 'gsheet', 'docx', 'pptx', 'pdf', 'html', 'text'] as const),
+] as const;
 
 export const FAULT_CODES = [
   ...(['invalid_file', 'too_large', 'unsupported', 'invalid_argument', 'not_found', 'conflict'] as const),
@@ -63,6 +65,9 @@ export class DocFault extends Error {
     this.code = code;
   }
 }
+/** The owner alone can open it, so whoever hears this says so and does not say that it cannot be done yet. */
+export const LOCKED = 'the file is protected with a password. Ask for a copy saved without one';
+export const locked = (): DocFault => new DocFault('unsupported', LOCKED);
 export const broken = (what: string): DocFault =>
   new DocFault('invalid_file', `the file is damaged or unsafe: ${what}`);
 export const tooLarge = (what: string): DocFault => new DocFault('too_large', what);

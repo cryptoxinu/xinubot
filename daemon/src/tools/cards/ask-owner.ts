@@ -1,4 +1,5 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { requireFewAsks } from '../../bots/designer/asks.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -27,7 +28,7 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     t
       .prepare(
         `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         AND created_by = 'bot' ORDER BY id DESC LIMIT 1`,
+         AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
       )
       .get([ctx.runId, ctx.threadId]);
 
@@ -69,6 +70,9 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     },
     run(_, args, ctx): Promise<ToolResult> {
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      o.store().readTx((r) => {
+        requireFewAsks(r, { threadId: ctx.threadId, now: ctx.clock.now() });
+      });
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
@@ -124,7 +128,8 @@ export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE c.kind = 'question' AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+       WHERE (c.kind = 'question' OR c.kind = 'files' AND c.body ->> 'waits' = 1)
+         AND c.state = 'open' AND r.ended_at IS NOT NULL`,
     )
     .all();
   for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });

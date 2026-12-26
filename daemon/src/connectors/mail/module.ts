@@ -1,9 +1,19 @@
 import { registerAccountTool } from '../../web/accounts.ts';
-import type { Reader } from '../../engine/rows.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
-import { registerFacts } from '../../policy/index.ts';
+import { onActionState, registerDesktopTarget } from '../../engine/registry.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
+import { registerSendFacts } from '../../outbound/facts.ts';
+import { registerSender } from '../../outbound/senders.ts';
+import {
+  registerFacts,
+  registerRepliedTo,
+  registerStoreAccess,
+  registerSubjectRule,
+} from '../../policy/index.ts';
+import { registerGate } from '../../scheduler/registries.ts';
+import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import {
   registerPeopleSource,
@@ -11,37 +21,47 @@ import {
   registerTargetBuilder,
   registerThreadSource,
 } from '../../voices/ports.ts';
+import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
-import { isKnown } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
+import { MailChanges, imapChanger } from './change/index.ts';
+import { ArchiveNotices, MAIL_ARCHIVED } from './change/notice.ts';
+import { GmailChanger, GraphChanger } from './change/web.ts';
 import { MailClient } from './client.ts';
+import { MailCodes } from './codes.ts';
 import { mailDescriptors } from './descriptors.ts';
 import { GMAIL, Gmail } from './gmail.ts';
 import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
-import { MailConnector } from './index.ts';
+import { MailConnector, mailRow } from './index.ts';
 import { linksIn } from './links.ts';
-import { type MailWatcher, Poller } from './poller.ts';
+import { mailGaps } from './gaps.ts';
+import { SmtpPoster } from './post/smtp.ts';
+import { GmailPoster, GraphPoster } from './post/web.ts';
+import { mailFacts, mailFromDesktop, mailRepliedTo, mailSubjects } from './send-facts.ts';
+import { MailSender } from './send.ts';
+import { MailSource } from './source.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
+import { WAITING_GATE, WaitingMail, threadOfRef } from './waiting.ts';
 
-/**
- * What this part gives to others. Two places are open for L20b and closed until then: nobody calls `watch`, so no mailbox
- * is asked for news, and there is no way to send, here or anywhere below.
- */
+/** What this part gives to others. */
 export interface MailPort {
   connector: MailConnector;
+  /** For the one way out of the daemon (L13b), and for nobody else: it asks nobody. */
+  sender: MailSender;
+  factsOf: ReturnType<typeof mailFacts>;
+  /** For the module that fills in a sign-in (L18b), and for nobody else. */
+  codes: MailCodes;
   /** For the writer of drafts (L13a): reading a thread, making the target of a mail, and whom the owner writes to. */
   threads: ReturnType<typeof mailThreads>;
   targets: ReturnType<typeof mailTargets>;
   people: ReturnType<typeof peopleWrittenTo>;
   /** The owner's own mails, for the voices, when the owner asks for it. */
   samples: ReturnType<typeof mailSamples>;
-  /** In `wire`, through `Host.extend`: who wants to hear of new mail (L20b). */
-  watch(w: MailWatcher): void;
   sendFacts: typeof sendFacts;
   grantLimit: typeof grantLimit;
   checkDigest: typeof checkDigest;
@@ -52,12 +72,13 @@ declare module '../../host.ts' {
   }
 }
 
-/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and never changed. */
+/** The owner's mail at Google, at Microsoft 365 and at any server of IMAP: read, searched and drafted from, and sent. */
 export function mailModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
 }): DaemonModule {
-  let poller: Poller | null = null;
+  let sender: MailSender | null = null;
+  let notices: ArchiveNotices | null = null;
   return {
     name: 'mail',
     core: false,
@@ -73,28 +94,45 @@ export function mailModule(o: {
         ...(o.ca === undefined ? {} : { ca: o.ca }),
       });
       const mask: MaskSecrets = (text) => masker(h.port('redactor'))(text);
+      const line = {
+        ...{ dialer: () => h.port('guardedDialer'), clock },
+        ...(o.ca === undefined ? {} : { ca: o.ca }),
+      };
+      const imap = new Imap(line);
       const backends = {
         gmail: new Gmail(new MailClient({ http, clock, provider: GMAIL })),
         graph: new Graph(new MailClient({ http, clock, provider: GRAPH }), clock),
-        imap: new Imap({
-          ...{ dialer: () => h.port('guardedDialer'), clock },
-          ...(o.ca === undefined ? {} : { ca: o.ca }),
-        }),
+        imap,
       };
       const connector = new MailConnector({
         ...{ clock, store, backends, mask },
         connections: () => h.port('connections'),
       });
-      const knows = (r: Reader, space: string, handle: string): boolean => isKnown(r, space, handle);
-      const made = new Poller({ clock, store, mail: connector, log: () => h.log, knows });
-      poller = made;
 
       bringSuites(() => h.port('connections').ask);
-      for (const d of mailDescriptors({ clock, store, mail: connector, poller: made, backends, mask }))
+      for (const d of mailDescriptors({ clock, store, mail: connector, backends, mask }))
         registerConnection(d);
 
+      const changes = new MailChanges({
+        ...{ mail: connector, connections: () => h.port('connections') },
+        changers: {
+          gmail: new GmailChanger(http, backends.gmail),
+          graph: new GraphChanger(http),
+          imap: imapChanger(imap),
+        },
+      });
+      notices = new ArchiveNotices({ clock, store, changes, log: () => h.log });
+      onActionState(MAIL_TOOL, 'archive', notices.noted);
+      onNoticeAction(MAIL_ARCHIVED, notices.act, { alsoSettled: true });
+      // The mailbox that the owner has signed in to is theirs. That a firm shares one behind it, no service says.
+      registerStoreAccess(MAIL_TOOL, (target) => {
+        const id = typeof target['account'] === 'string' ? target['account'] : '';
+        const { label, binding } = store().readTx((r) => mailRow(r, id));
+        return Promise.resolve({ ref: label, access: 'only_owner', version: String(binding) });
+      });
+
       const tool = mailTool({
-        ...{ store, mail: connector },
+        ...{ store, mail: connector, changes, mask },
         refused: () => h.port('refusedSearches'),
         room: () => h.port('quotas').assertRoom('files'),
       });
@@ -104,6 +142,30 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false });
       registerAccountTool('mail', MAIL_TOOL);
 
+      // What starts work: a new mail, and what waits in the morning.
+      const news = new MailSource({ clock, store, mail: connector });
+      registerTriggerSource('message:mail', news);
+      registerTriggerSource('message:suite', news);
+      const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
+      registerGate(WAITING_GATE, waiting.gate);
+      registerDigestCheck('mail', waiting.checked);
+      registerDigestThread('mail', threadOfRef);
+      registerDigestGaps(mailGaps({ clock, store }));
+
+      const out = new MailSender({
+        ...{ clock, store, backends, connections: () => h.port('connections') },
+        posters: { gmail: new GmailPoster(http), graph: new GraphPoster(http), imap: new SmtpPoster(line) },
+        ...{ blobs: () => h.port('blobs'), file: (c, raw) => imap.fileSent(c, raw), log: () => h.log },
+      });
+      sender = out;
+      registerSender('mail', out);
+      const facts = { mail: connector, store };
+      const factsOf = mailFacts(facts);
+      registerSendFacts('mail', factsOf);
+      registerDesktopTarget('mail', (account, to) => Promise.resolve(mailFromDesktop(account, to)));
+      registerSubjectRule('draft_message', 'send', 'mail', mailSubjects);
+      registerRepliedTo('mail', mailRepliedTo(facts));
+
       const parts = { mail: connector, store, clock, mask };
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
@@ -112,16 +174,26 @@ export function mailModule(o: {
       registerPeopleSource('mail', people);
       registerSampleSource('mail', samples);
       h.provide('mail', {
-        ...{ connector, sendFacts, grantLimit, checkDigest, threads, targets, people, samples },
-        watch: (w) => made.watch(w),
+        ...{
+          connector,
+          sender: out,
+          factsOf,
+          codes: new MailCodes({ clock, store, mail: connector, log: () => h.log }),
+          sendFacts,
+          grantLimit,
+          checkDigest,
+          threads,
+          targets,
+          people,
+          samples,
+        },
       });
     },
-    work() {
-      poller?.start();
+    work: () => {
+      // An Undo that a stop has cut off. Nobody waits for it.
+      void notices?.resume();
       return Promise.resolve();
     },
-    async stop() {
-      await poller?.stop();
-    },
+    stop: async () => void (await Promise.all([sender?.stop(), notices?.stop()])),
   };
 }

@@ -1,7 +1,7 @@
 import { lstatSync, statSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import type { CloudFiles } from '../connections/files/types.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -30,15 +30,16 @@ import { requireGoing } from '../tools/limits.ts';
 import type { Resolved } from '../tools/paths/guard.ts';
 import type { ToolContext } from '../tools/types.ts';
 import type { Separator } from './csv/read.ts';
-import { type DiffLine, type LocalChange, type TextChange, valuesOf } from './edits.ts';
-import { type DocFile, docFile } from './files.ts';
+import { type DiffLine, type LocalChange, type TextChange, arrangedOf, valuesOf } from './edits.ts';
+import { type DocFile, docFile, madeFile } from './files.ts';
 import type { EditJournal, EditKind, EditRow, EditState } from './journal.ts';
-import { DocFault } from './limits.ts';
+import { DocFault, LOCKED } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
 import { requireOwner } from './order.ts';
 import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
 import type { FieldValues, FilledField } from './pdf/change.ts';
-import type { DocText } from './reader.ts';
+import type { DocSource, DocText } from './reader.ts';
+import { onlineFile } from './online/source.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Change } from './work.ts';
 
@@ -65,12 +66,12 @@ export type EditAsk =
       isUntracked: boolean;
       onSigned?: OwnersWord;
     }
-  | { op: 'fill'; path: string; fields: FieldValues; onSigned?: OwnersWord; to: string }
+  | { op: 'fill'; path: DocSource; fields: FieldValues; onSigned?: OwnersWord; to: string }
   | {
       op: 'pages';
-      path: string;
+      path: DocSource;
       keep?: string;
-      add?: { path: string; pages: string };
+      add?: { path: DocSource; pages: string };
       onSigned?: OwnersWord;
       to: string;
     }
@@ -145,7 +146,19 @@ export interface Built {
   told: JsonObject;
 }
 
+/** A changed file whose place somebody else finds. */
+export interface Changed extends Pick<Plan, 'lines' | 'told'> {
+  bytes: Buffer;
+  tag: string;
+  /** The digest of the file that it was made of. */
+  beforeTag: string;
+  /** A signature went with the change, or something in the file may be one. */
+  isSigned: boolean;
+}
+
 export interface EditorParts {
+  /** Null while no account can be connected. */
+  cloud: () => CloudFiles | null;
   files: () => FileParts;
   store: () => Store;
   parser: ParserProcess;
@@ -195,7 +208,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     change: Change,
     signal: AbortSignal,
   ): Promise<Built> {
-    const input = sourceOf(file.name, file.bytes);
+    const input = madeFile(file.name, file.bytes);
     const done = await this.#work({ input }, change, { signal }).catch(told);
     if (this.#isUnchecked(change.op, done.kind))
       throw new XinuError(
@@ -203,6 +216,17 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
         'edited workbooks have not been checked by hand in Excel and Numbers yet, so none is handed on',
       );
     return built(done);
+  }
+
+  /** Works a change out on a file that lies at a service, and checks it. Nothing is written (L45c, rule 33). */
+  async changed(file: Source, change: Change, ctx: ToolContext, baseTag?: string): Promise<Changed> {
+    if ('onSigned' in change && change.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
+    const done = await this.#work({ input: file }, change, ctx, baseTag).catch(told);
+    const [of, isUnsure] = [toldOf(done.answer), done.answer['isUnsure'] === true];
+    return {
+      ...{ bytes: done.made, tag: done.tag, beforeTag: done.tags.input ?? '', ...of },
+      isSigned: of.told['takenOut'] !== undefined || isUnsure,
+    };
   }
 
   /** Whether it is written outside of the workspace. Throws for a place where nothing may be written. */
@@ -347,27 +371,11 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
-    const {
-      diff,
-      counts,
-      stale,
-      notUpdated,
-      sends,
-      leadsOut,
-      asText,
-      notFound,
-      left,
-      fields,
-      notes,
-      takenOut,
-      pictures,
-    } = done.answer;
-    const lines = linesOf(diff ?? fields);
+    const { pictures } = done.answer;
     const draft: Draft = {
-      ...{ next: done.made, tag: done.tag, beforeTag, lines },
+      ...{ next: done.made, tag: done.tag, beforeTag, ...toldOf(done.answer) },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
-      told: filled({ counts, notUpdated, stale, sends, leadsOut, asText, notFound, left, notes, takenOut }),
       pictures: ((pictures ?? []) as string[]).map((p) => Buffer.from(p, 'base64')),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) || journal.isOurFlag(beforeTag),
@@ -506,7 +514,9 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const named = join(dirname(asNamed(given, at.real)), basename(at.real));
     const what = await judged(p, { ...plan, named, labels, texts: textsIn(ask) }, ctx);
     const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
-    const isPlain = keeps && what.isPlain && !reachesOut(plan.told);
+    // Whoever has rows taken out or moved sees which ones before it happens (rule 15b).
+    const isArranged = ask.op === 'cells' && arrangedOf(ask.changes) !== null;
+    const isPlain = keeps && what.isPlain && !reachesOut(plan.told) && !isArranged;
     return { keeps, isPlain, starts: what.starts, labels };
   }
 
@@ -533,7 +543,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     return p.kept.hasRoomFor(now.data.length) ? null : 'there is no room to keep the version before';
   }
 
-  async #source(path: string, ctx: ToolContext): Promise<{ file: DocFile; at: Resolved | null }> {
+  async #source(path: DocSource, ctx: ToolContext): Promise<{ file: DocFile; at: Resolved | null }> {
+    if (typeof path !== 'string') return { file: await onlineFile(this.#p.cloud(), path, ctx), at: null };
     const p = this.#p.files();
     const file = await docFile(p, path, ctx);
     if (isDigest(path)) return { file: { ...file, name: this.#nameOfBlob(path) ?? file.name }, at: null };
@@ -617,7 +628,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (baseTag !== undefined && done.tags.input !== baseTag) throw changedSince();
     const tag = sha256(made);
     const { input } = files;
-    const next = sourceOf(input?.name ?? `new.${done.kind}`, made);
+    const next = madeFile(input?.name ?? `new.${done.kind}`, made);
     const { stated } = done;
     const checked = await parser.work(
       { ...files, next },
@@ -698,7 +709,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       ...(why === undefined || why === '' || !isCopy || journal.hasCopyLike(at.real, ctx.threadId, id)
         ? {}
         : { first: true }),
-      ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
+      ...(plan.lines.length === 0 ? {} : { diff: shown(plan) }),
       ...plan.told,
     };
     const { tag, labels, origin, pictures } = plan;
@@ -746,13 +757,6 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   }
 }
 
-const sourceOf = (name: string, bytes: Uint8Array): Source => ({
-  name,
-  copy: async (to) => {
-    await writeFile(to, bytes, { flag: 'wx', mode: 0o600 });
-    return { tag: sha256(bytes), size: bytes.length };
-  },
-});
 /** The pictures of places in it are for the owner, and whoever builds a file has none to show them to. */
 const built = ({ made, tag, answer }: Written): Built => ({
   ...{ bytes: made, sha256: tag },
@@ -771,10 +775,13 @@ const notThere = (): XinuError => new XinuError('not_found', 'this file is not k
 const changedSince = (): XinuError =>
   new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
 /** The words of a file that was not read, and of one that was, for whoever has asked. */
-function told(e: unknown): never {
+export function told(e: unknown): never {
   const fault = e instanceof Unread ? e.fault : e;
-  if (fault instanceof DocFault) throw new XinuError(fault.code, fault.message);
-  throw e;
+  if (!(fault instanceof DocFault)) throw e;
+  const { code, message } = fault;
+  if (code !== 'unsupported') throw new XinuError(code, message);
+  // A row of the tool, so that the owner hears why (L87).
+  throw new XinuError(code, message, { notYet: message === LOCKED ? 'locked' : 'change' });
 }
 
 function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' | 'given' }>, isUntrusted: boolean): Change {
@@ -835,6 +842,27 @@ const linesOf = (v: Json | undefined): DiffLine[] =>
         }
       : l,
   );
+/** What a change says of itself, for whoever is asked and for the model. */
+function toldOf(answer: JsonObject): Pick<Plan, 'lines' | 'told'> {
+  const {
+    diff,
+    fields,
+    counts,
+    stale,
+    notUpdated,
+    sends,
+    leadsOut,
+    asText,
+    notFound,
+    left,
+    notes,
+    takenOut,
+  } = answer;
+  return {
+    lines: linesOf(diff ?? fields),
+    told: filled({ counts, notUpdated, stale, sends, leadsOut, asText, notFound, left, notes, takenOut }),
+  };
+}
 /** Without what says nothing. */
 const filled = (o: Record<string, Json | undefined>): JsonObject =>
   Object.fromEntries(
@@ -844,7 +872,11 @@ const filled = (o: Record<string, Json | undefined>): JsonObject =>
   );
 /** Lines that a model reads back. The counts say how many there are. */
 const MOST_SHOWN = 40;
-const shown = (lines: readonly DiffLine[]): Json => lines.slice(0, MOST_SHOWN) as unknown as Json;
+/** Rows that went stand first, and each of them is shown: under full access nobody has seen them before (rule 15b). */
+function shown({ lines, told }: Pick<Plan, 'lines' | 'told'>): Json {
+  const { removed = 0 } = (told['counts'] ?? {}) as { removed?: number };
+  return lines.slice(0, Math.max(MOST_SHOWN, removed)) as unknown as Json;
+}
 
 const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
 /** What stands at the place of an edit: its digest, null for nothing, and undefined when nobody can say it. */

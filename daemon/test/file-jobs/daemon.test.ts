@@ -152,7 +152,7 @@ test('daemon.file_jobs: a file that lacks a page is not given out, and the bot h
   const [row] = d.rows('SELECT state, outputs FROM file_jobs');
   assert.equal(row?.['state'], 'declined');
   assert.deepEqual((JSON.parse(String(row['outputs'])) as { files: unknown[] }).files, []);
-  const reply = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1");
+  const reply = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n DESC LIMIT 1");
   assert.doesNotMatch(String(reply[0]?.['blocks']), /attachment/);
 });
 

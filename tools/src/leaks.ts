@@ -89,10 +89,13 @@ function scanFile(path: string, content: Buffer, commit?: string): Finding[] {
 }
 
 /** What lies in a kept installation, which is a data folder of a test. No name or word in it goes by unread. */
-function scanKeep(path: string, packed: Buffer, at: { file: string; commit?: string }): Finding[] {
+export function scanKeep(path: string, packed: Buffer, at: { file: string; commit?: string }): Finding[] {
   const files = textsOfKeep(packed);
   if (files === null) return [{ rule: 'opaque-file', ...at }];
-  return files.flatMap((f) => scanText(f.text, { ...at, file: `${path}!${f.path}` }));
+  return files.flatMap((f) => {
+    const its = { ...at, file: `${path}!${f.path}` };
+    return [...(f.isRead ? [] : [{ rule: 'opaque-file', ...its }]), ...scanText(f.text, its)];
+  });
 }
 
 /** What travels with a commit or a tag beside its files. Its author must not give away an address. */
@@ -185,7 +188,8 @@ export function scanCommits(repo: string, revs: readonly string[], clean?: Clean
 
 /** Every file of ours that this check runs, and what is allowed. `tools/test/remembered` compares it with the imports. */
 export const PROGRAM: readonly string[] = [
-  ...['leaks.ts', 'leak-rules.ts', 'host-facts.ts', 'released/words.ts', 'released/xkeep.ts', 'show.ts'],
+  ...['leaks.ts', 'leak-rules.ts', 'host-facts.ts', 'released/words.ts', 'released/xkeep.ts'],
+  ...['released/zip.ts', 'show.ts'],
   ...['git.ts', 'lib.ts', 'clean-memory.ts', 'secrets.ts', 'secret-rules.ts', 'fetch-tools.ts'],
   '../leak-allow.json',
 ].map((f) => join(import.meta.dirname, f));

@@ -6,9 +6,12 @@ import { type Account, type ConnectionReason, type Credentials, mayPass } from '
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
+import { parseHandle } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
+import { lineOf } from './headers.ts';
 import { messageOf, summaryOf, withinThread } from './message.ts';
 import type {
+  Filed,
   Head,
   MailBackend,
   MailConfig,
@@ -17,6 +20,7 @@ import type {
   MailRef,
   MailSummary,
   MailThreadRef,
+  Profile,
   Whole,
 } from './types.ts';
 
@@ -46,9 +50,22 @@ export const ownOf = (a: Pick<Account, 'config'>): string[] => {
   const { address, ownAddresses = [] } = configOf(a);
   return [...new Set([...(address === undefined ? [] : [address]), ...ownAddresses])];
 };
+/** The addresses of the owner in the one form in which code compares them (rule 7). */
+export function ownIn({ address, own, name = '' }: Profile): {
+  address: string;
+  ownAddresses: string[];
+  name: string;
+} {
+  const form = (s: string): string | null => parseHandle('email', s)?.value ?? null;
+  return {
+    address: form(address) ?? address,
+    ownAddresses: [...new Set(own.flatMap((s) => form(s) ?? []))].slice(0, 200),
+    name: lineOf(name, 200),
+  };
+}
 const BACKENDS: readonly string[] = ['gmail', 'graph', 'imap'] satisfies MailBackend['id'][];
 /** A row of mail that somebody here can read. */
-const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
+export const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
 export function mailRow(r: Reader, id: string, space?: string): Account {
   const a = findRow(r, id);
   // Whether another space has it is not told, nor whether it is something else than mail.
@@ -69,8 +86,12 @@ export interface FoundFile {
   name: string;
   mediaType: string;
   size: number;
+  /** Of the mail in which it lies. */
   date: number;
   from: string;
+  to: string[];
+  subject: string;
+  sent: boolean;
 }
 
 /**
@@ -177,33 +198,22 @@ export class MailConnector {
     const all = await this.wholeThread(a, ref, limit, o);
     return withinThread(all.map((w) => this.message(a, w)));
   }
-  /** Files by the facts of them alone; none is opened. */
-  async attachments(
-    a: Account,
-    q: MailQuery & { name?: string },
-    limit: number,
-    o?: Under,
-  ): Promise<FoundFile[]> {
-    const { name, ...rest } = q;
-    const wanted = name?.toLowerCase();
-    const wholes = await this.at(
-      a,
-      async (b, c) => {
-        const out: Whole[] = [];
-        for (const h of await b.search(c, { ...rest, hasAttachment: true }, limit))
-          out.push(await b.message(c, h.id));
-        return out;
-      },
-      o,
-    );
-    return wholes
-      .flatMap((w) => {
-        const { ref, date, from } = this.summary(a, w);
-        return w.attachments
-          .filter((f) => wanted === undefined || f.name.toLowerCase().includes(wanted))
-          .map((f) => ({ ref, ...f, name: this.#p.mask(f.name).text, date, from }));
-      })
-      .slice(0, limit);
+  /** The files of the newest mails that match, by the facts of them alone. Neither a file nor a text is read. */
+  async attachments(a: Account, q: MailQuery, mails: number, o?: Under): Promise<FoundFile[]> {
+    const all = await this.at(a, (b, c) => b.files(c, q, mails), o);
+    return all.flatMap((m) => this.#filesIn(a, m));
+  }
+  /** One of them again, or null when the mail is there and holds no such file. One in the bin counts as gone. */
+  async attachment(a: Account, ref: MailRef, id: string, o?: Under): Promise<FoundFile | null> {
+    const m = await this.at(a, (b, c) => b.filed(c, ref.messageId), o);
+    if (m.threadId !== ref.threadId || m.draft || m.away) throw notThere();
+    return this.#filesIn(a, m).find((f) => f.id === id) ?? null;
+  }
+  #filesIn(a: Account, m: Filed): FoundFile[] {
+    const { ref, date, from, to, subject, sent } = this.summary(a, m);
+    return m.attachments.map((f) => ({
+      ...{ ref, ...f, name: this.#p.mask(f.name).text, date, from, to, subject, sent },
+    }));
   }
 
   /** One mail as its provider holds it, for code. An id that this account does not hold in this thread is not there. */

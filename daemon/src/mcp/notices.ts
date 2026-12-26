@@ -24,14 +24,14 @@ export function tellOwner(t: Tx, clock: Clock, s: Server, kind: News, text: stri
   const last = t
     .prepare(
       `SELECT state, created_at FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ?
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+       ORDER BY +rowid DESC LIMIT 1`,
     )
     .get([code]);
   if (last?.['state'] === 'open') return true;
   // The owner lets a paused one go on by a signature, so each pause is news.
   const isSoon = last !== undefined && clock.now() - Number(last['created_at']) < DAY_MS;
   if (isSoon && kind !== 'connector_restless') return false;
-  return putNotice(t, { code, text: t.clean(text), actions: ['ack'] }) !== null;
+  return putNotice(t, { code, text: t.clean(text, null), actions: ['ack'] }) !== null;
 }
 const openOf = (r: Reader, codes: readonly string[]): string[] =>
   r

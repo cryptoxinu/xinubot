@@ -23,7 +23,8 @@
         "mandate",
         "house",
         "view",
-        "reminder"
+        "reminder",
+        "files"
       ]
     },
     "CardState": {
@@ -137,7 +138,7 @@
     "NoGrant": {
       "description": "Why nothing but the owner's own Send may send it (R-119).",
       "type": "string",
-      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft"]
+      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft", "answers_elsewhere"]
     },
     "ByHand": {
       "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
@@ -219,6 +220,10 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "notSent": {
+          "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
         "accountName": {
           "description": "The account it goes out from, as the owner calls it.",
           "type": "string"
@@ -402,6 +407,7 @@
       "properties": { "kind": { "type": "string" }, "ref": { "type": "string" } }
     },
     "DigestItem": {
+      "description": "sender, link (https, where the service itself opens it) and done are said by code alone, never by a model.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "title", "summary", "source", "asksOwner", "actions"],
@@ -411,8 +417,11 @@
         "summary": { "type": "string" },
         "source": { "$ref": "#/$defs/DigestSource" },
         "section": { "type": "string" },
+        "sender": { "type": "string" },
+        "link": { "type": "string" },
         "asksOwner": { "type": "boolean" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/DigestAction" } },
+        "done": { "type": "boolean" }
       }
     },
     "DigestAction": { "type": "string", "enum": ["draft_reply", "open", "dismiss"] },
@@ -475,7 +484,61 @@
         "fullAccess": {
           "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
           "type": "boolean"
-        }
+        },
+        "task": { "$ref": "#/$defs/ProposedTask" }
+      }
+    },
+    "ProposedTask": {
+      "description": "What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "becomes", "sharedBy", "text"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "becomes": { "type": "string", "enum": ["new", "changed", "off"] },
+        "sharedBy": { "type": "string", "enum": ["bot", "all"] },
+        "text": { "type": "array", "items": { "$ref": "#/$defs/ProposedLine" }, "maxItems": 200 },
+        "isCut": { "description": "Not all of its lines stand here.", "type": "boolean" },
+        "pasted": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 20 },
+        "programs": { "type": "array", "items": { "$ref": "#/$defs/ProposedProgram" }, "maxItems": 20 },
+        "wants": {
+          "description": "The names of tools that it asks for anew. None of them is given by a yes.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 200 },
+          "maxItems": 50
+        },
+        "example": { "$ref": "#/$defs/ProposedExample" }
+      }
+    },
+    "ProposedLine": {
+      "description": "A line without a mark stays as it was.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 1000 },
+        "mark": { "type": "string", "enum": ["added", "gone"] }
+      }
+    },
+    "ProposedProgram": {
+      "description": "A file that may be run after a signature, and how the one trial of it ended, which had no network. A program that was not tried has no exitCode.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "trial"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 300 },
+        "trial": { "type": "string", "enum": ["ended", "stopped", "no_sandbox", "not_runnable"] },
+        "exitCode": { "type": "integer" },
+        "wrote": { "type": "string", "maxLength": 2000 }
+      }
+    },
+    "ProposedExample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["given", "expected"],
+      "properties": {
+        "given": { "type": "string", "maxLength": 2000 },
+        "expected": { "type": "string", "maxLength": 2000 }
       }
     },
     "ProposalItem": {
@@ -506,7 +569,22 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "run_now"]
+      "enum": [
+        "ack",
+        "undo",
+        "undo_all",
+        "keep",
+        "raise",
+        "open",
+        "answer_now",
+        "not_me",
+        "go_on",
+        "stop_here",
+        "run_now",
+        "follow",
+        "unfollow",
+        "use_now"
+      ]
     },
     "NoticeCard": {
       "type": "object",
@@ -517,6 +595,7 @@
         "text": { "type": "string" },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
         "device": { "$ref": "#/$defs/NoticeDevice" },
+        "raise": { "$ref": "#/$defs/NoticeRaise" },
         "opens": { "$ref": "#/$defs/NoticePlace" },
         "chips": {
           "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
@@ -524,6 +603,17 @@
           "items": { "$ref": "entities.json#/$defs/VaultChip" },
           "maxItems": 200
         }
+      }
+    },
+    "NoticeRaise": {
+      "description": "The limit that `raise` signs, through `POST /limits/raise` and in no other way.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "ceilingMicro"],
+      "properties": {
+        "limit": { "type": "string", "enum": ["run", "day", "month"] },
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "ceilingMicro": { "type": "integer", "minimum": 0 }
       }
     },
     "NoticePlace": {
@@ -789,6 +879,120 @@
           "maxLength": 300
         }
       }
+    },
+    "FileWhy": {
+      "description": "Why a file was meant. `picked_before`: the owner chose it for words like these.",
+      "type": "string",
+      "enum": ["name", "content", "kind", "date", "who", "picked_before", "used_before"]
+    },
+    "FileVersion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "changedAt", "size", "place"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 20 },
+        "name": { "type": "string", "maxLength": 255 },
+        "changedAt": { "$ref": "common.json#/$defs/Millis" },
+        "size": { "type": "integer", "minimum": 0 },
+        "place": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "FileCandidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "changedAt", "size", "place", "why", "versions"],
+      "properties": {
+        "id": {
+          "description": "Of this card alone, and of no other list that it has shown.",
+          "type": "string",
+          "maxLength": 20
+        },
+        "name": { "type": "string", "maxLength": 255 },
+        "kind": {
+          "type": "string",
+          "enum": ["pdf", "document", "sheet", "slides", "picture", "scan", "archive", "other"]
+        },
+        "changedAt": {
+          "description": "The newest day that its place knows of it. 0: it knows none.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "size": { "description": "Bytes. 0: its place does not say.", "type": "integer", "minimum": 0 },
+        "place": { "description": "Where it lies, in words.", "type": "string", "maxLength": 600 },
+        "why": { "type": "array", "items": { "$ref": "#/$defs/FileWhy" }, "maxItems": 8 },
+        "chosenAt": {
+          "description": "When the owner chose this very file for words like these.",
+          "$ref": "common.json#/$defs/Millis"
+        },
+        "sharedBy": {
+          "description": "Somebody else's file that was shared with the owner.",
+          "type": "string",
+          "maxLength": 255
+        },
+        "notDownloaded": { "description": "It is brought here only after the tap.", "type": "boolean" },
+        "versions": {
+          "description": "Other versions and copies of the same paper. Each is a file of its own to choose.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileVersion" },
+          "maxItems": 5
+        }
+      }
+    },
+    "LookedPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "state", "found"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 300 },
+        "state": {
+          "description": "`other_space`: it belongs to the other space of the owner, and nothing is said of it.",
+          "type": "string",
+          "enum": [
+            "searched",
+            "offline",
+            "no_permission",
+            "needs_sign_in",
+            "not_covered",
+            "timed_out",
+            "other_space"
+          ]
+        },
+        "found": { "type": "integer", "minimum": 0 },
+        "namesOnly": { "description": "It was searched by the names alone.", "type": "boolean" },
+        "cut": { "description": "It had more than it gave.", "type": "boolean" }
+      }
+    },
+    "FilesCard": {
+      "description": "What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["findId", "request", "for", "candidates", "more", "looked"],
+      "properties": {
+        "findId": { "$ref": "common.json#/$defs/FindId" },
+        "request": { "description": "What was looked for, in words.", "type": "string", "maxLength": 300 },
+        "for": {
+          "description": "Where a chosen file goes: into this chat, to the work of the run, which waits for it, or into a draft.",
+          "type": "string",
+          "enum": ["chat", "work", "draft"]
+        },
+        "candidates": {
+          "description": "The best first. Empty: nothing was found.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/FileCandidate" },
+          "maxItems": 8
+        },
+        "more": { "description": "How many others `more` shows.", "type": "integer", "minimum": 0 },
+        "looked": { "type": "array", "items": { "$ref": "#/$defs/LookedPlace" }, "maxItems": 100 },
+        "waits": {
+          "description": "The run goes on only with an answer. Without it nothing waits for the owner.",
+          "type": "boolean"
+        },
+        "chosen": { "description": "The id that the owner has tapped.", "type": "string", "maxLength": 20 },
+        "problem": {
+          "description": "Why the file that was tapped could not be had. The card takes another tap.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   },
   "cards": {
@@ -810,6 +1014,7 @@
     "mandate": { "$ref": "#/$defs/MandateCard" },
     "house": { "$ref": "#/$defs/HouseCard" },
     "view": { "$ref": "#/$defs/ViewCard" },
-    "reminder": { "$ref": "#/$defs/ReminderCard" }
+    "reminder": { "$ref": "#/$defs/ReminderCard" },
+    "files": { "$ref": "#/$defs/FilesCard" }
   }
 }

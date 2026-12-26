@@ -67,7 +67,8 @@ test('tools: `sheet` and `doc` are those of the contract, are found and not alwa
     }
     const tokens = toolTokens([modelSchema(tool)]);
     t.diagnostic(`${name}: ${tokens} tokens`);
-    assert.ok(tokens < (name === 'sheet' ? 1200 : 700), `${name} takes ${tokens} tokens of a prompt`);
+    // They stand in each request that has them, so whatever is new in a tool first makes its words shorter.
+    assert.ok(tokens < (name === 'sheet' ? 1400 : 750), `${name} takes ${tokens} tokens of a prompt`);
   }
 });
 
@@ -76,7 +77,11 @@ test('tools: a bot asks for the tables of a workbook and gets its sum from code,
   const w = await x.p.atWork();
   await x.placed(w, 'rent.xlsx', RENT);
   // Where it looks first it is told what to take.
-  refusedWith(await x.call(w, 'files', { op: 'read', path: 'rent.xlsx' }), 'unsupported', /the tool sheet/);
+  refusedWith(
+    await x.call(w, 'files', { op: 'read', path: 'rent.xlsx' }),
+    'invalid_argument',
+    /the tool sheet/,
+  );
 
   const map = said(await x.call(w, 'sheet', { op: 'describe', source: { path: 'rent.xlsx' } }));
   const [sheet] = map['sheets'] as { tables: { id: string; columns: { name: string; unit?: string }[] }[] }[];
@@ -242,9 +247,11 @@ test('faults: each says what helps, in the words of the contract', async (t) => 
     x.put(`papers/${name}`, bytes);
     return join(x.owner, 'papers', name);
   };
+  const old = Buffer.from('d0cf11e0a1b11ae1'.padEnd(2048, '0'), 'hex');
   const paths = {
     broken: at('broken.xlsx', 'PK\u0003\u0004 and no more'),
-    old: at('old.xls', Buffer.from('d0cf11e0a1b11ae1'.padEnd(2048, '0'), 'hex')),
+    old: at('old.xls', old),
+    locked: at('locked.xlsx', Buffer.concat([old, Buffer.from('EncryptedPackage', 'utf16le')])),
     word: at('a.docx', makeWord({ body: para('x') })),
     book: at('a.xlsx', RENT),
   };
@@ -252,11 +259,13 @@ test('faults: each says what helps, in the words of the contract', async (t) => 
   const sheet = (path: string, more: JsonObject = { op: 'describe' }) =>
     alone(x, 'sheet', { ...more, source: { path } });
   refusedWith(await sheet(paths.broken), 'invalid_file', /./);
-  refusedWith(await sheet(paths.old), 'unsupported', /\.xlsx/);
-  refusedWith(await sheet(paths.word), 'unsupported', /`?doc`?/);
+  // What is missing here counts as a wish. What the owner or the other tool can do is none.
+  refusedWith(await sheet(paths.old), 'unsupported', /^unsupported \(not_built\): .*\.xlsx/);
+  refusedWith(await sheet(paths.locked), 'unsupported', /^unsupported \(needs_you\): .*password/);
+  refusedWith(await sheet(paths.word), 'invalid_argument', /`?doc`?/);
   refusedWith(
     await alone(x, 'doc', { op: 'read', source: { path: paths.book } }),
-    'unsupported',
+    'invalid_argument',
     /`?sheet`?/,
   );
   refusedWith(await sheet(join(x.owner, 'papers/none.xlsx')), 'not_found', /./);

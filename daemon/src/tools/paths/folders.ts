@@ -82,6 +82,8 @@ export function layered(
 export interface Folders {
   /** Those of one space, or of all, whose signature counts now and whose path still leads where it was signed. */
   list(space?: string): Folder[];
+  /** Those that the owner opened to this space and that are not where they were, as on a disk that is not connected. */
+  away(space: string): Folder[];
   /** What is open and what is closed to the runs of this space. */
   layers(space: string): Layer[];
   confirm(t: Tx, item: Json): void;
@@ -126,6 +128,12 @@ export class StoredFolders implements Folders {
   list(space?: string): Folder[] {
     return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
       counts && (space === undefined || f.space === space) && leadsTo(f.path) === f.path ? [f] : [],
+    );
+  }
+
+  away(space: string): Folder[] {
+    return this.#read(folderRows).flatMap(({ folder: f, counts }) =>
+      counts && f.space === space && leadsTo(f.path) !== f.path ? [f] : [],
     );
   }
 
@@ -187,7 +195,7 @@ export class StoredFolders implements Folders {
          file_no)
        VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
-      ...[folderId, space, t.clean(label), path, access, deviceId],
+      ...[folderId, space, t.clean(label, null), path, access, deviceId],
       ...[authority.body, authority.keyId, authority.signature, this.#clock.now(), numberOf(path)],
     ]);
     // It can lie in one that somebody has, and give less than that one.

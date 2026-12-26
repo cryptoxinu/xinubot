@@ -15,13 +15,16 @@ export interface Given {
 const json = (v: unknown): string => JSON.stringify(v);
 /** Digests and ids of ours are no words, and a filter of secrets could take one for a key. */
 const NOT_WORDS = new Set(['blob', 'sha256', 'tag', 'card', 'pictures']);
-/** As it is stored: every word in it has gone through the filter of the store. */
-function cleaned(t: Tx, v: unknown, key = ''): unknown {
-  if (typeof v === 'string') return NOT_WORDS.has(key) ? v : t.clean(v);
-  if (Array.isArray(v)) return v.map((x) => cleaned(t, x, key));
+/** The same value with other words. */
+export function inWords(v: unknown, change: (text: string) => string, key = ''): unknown {
+  if (typeof v === 'string') return NOT_WORDS.has(key) ? v : change(v);
+  if (Array.isArray(v)) return v.map((x) => inWords(x, change, key));
   if (typeof v !== 'object' || v === null) return v;
-  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cleaned(t, x, k)]));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, inWords(x, change, k)]));
 }
+/** As it is stored: every word in it has gone through the filter of the store, as one of this conversation. */
+const cleaned = (t: Tx, v: unknown, threadId: string): string =>
+  json(inWords(v, (text) => t.clean(text, threadId)));
 
 function rowOf(r: Record<string, unknown>): JobRow {
   const text = (name: string): string => String(r[name]);
@@ -61,7 +64,7 @@ export class JobRows {
          VALUES (?, ?, ?, ?, ?, ?, 'library', 'queued', 0, ?, ?, '[]', ?, NULL, 0, NULL, ?)`,
       ).run([
         ...[id, threadId, runId, bot, space, args.options.kind, json(labels)],
-        ...[json(cleaned(t, args)), json({ files: [], notes: [] } satisfies Given), at],
+        ...[cleaned(t, args, threadId), json({ files: [], notes: [] } satisfies Given), at],
       ]);
       said(t, threadId, id, 'queued');
     });
@@ -98,17 +101,16 @@ export class JobRows {
     const { at, checks = [], given = { files: [], notes: [] }, fault } = o;
     return this.#store().tx((t) => {
       if (!may()) return false;
-      const row = t
-        .prepare(
-          `UPDATE file_jobs SET state = ?, checks = ?, outputs = ?, fault = ?, ended_at = ?
-           WHERE id = ? AND ended_at IS NULL RETURNING thread_id`,
-        )
-        .get([
-          ...[state, json(cleaned(t, checks)), json(cleaned(t, given))],
-          ...[fault === undefined ? null : json(cleaned(t, fault)), at, id],
-        ]);
+      const row = t.prepare('SELECT thread_id FROM file_jobs WHERE id = ? AND ended_at IS NULL').get([id]);
       if (row === undefined) return false;
-      said(t, String(row['thread_id']), id, state);
+      const threadId = String(row['thread_id']);
+      t.prepare(
+        'UPDATE file_jobs SET state = ?, checks = ?, outputs = ?, fault = ?, ended_at = ? WHERE id = ?',
+      ).run([
+        ...[state, cleaned(t, checks, threadId), cleaned(t, given, threadId)],
+        ...[fault === undefined ? null : cleaned(t, fault, threadId), at, id],
+      ]);
+      said(t, threadId, id, state);
       also(t);
       return true;
     });
@@ -123,7 +125,7 @@ export class JobRows {
   /** What an earlier daemon has left behind. Nothing of it is ever begun again by itself. */
   left(): JobRow[] {
     return this.#store().readTx((r: Reader) =>
-      r.prepare('SELECT * FROM file_jobs WHERE ended_at IS NULL ORDER BY id').all().map(rowOf),
+      r.prepare('SELECT * FROM file_jobs WHERE ended_at IS NULL ORDER BY rowid').all().map(rowOf),
     );
   }
   tidy(now: number): void {

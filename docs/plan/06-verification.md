@@ -685,7 +685,7 @@ not as a failure of the run.
 | Expiry of operational data (R-274, ST-186) | With a fake clock: diagnostics gone after 7 days, detail of runs after 30, monthly totals left, the audit chain intact |
 
 **Before real data (R-118, R-267, R-275).** The first row of "Set up" is done: account, volume and posture are good on
-the host (ST-180, ST-188), or spike E14 has failed and the owner has read the one sentence of the fallback. The
+the host (ST-180, ST-188), or the setup made no volume and the owner has read the one sentence of the fallback. The
 locked-device rehearsal has passed once on a real iPhone and once on a real Mac (ST-189). L34's gate holds one full
 restore on a clean account, on trial data. The owner's own set
 must pass the automatic light test before the first account: it is read back from the destination, decrypted with the
@@ -833,10 +833,10 @@ searching and converting a picture are code and cost nothing here.
 |---|---|---|---|---|---|
 | One errand of 40 fields on three pages | `main` | One session. One request plans every line at once: 9,000 new tokens (the map as typed fields, the topics of the answers), 1,200 out. Two more of 2,500 new and 300 out | 0.10 | 0.25. The sheet's own limit of 0.50 is where an errand stops | L46a |
 | Two edits of a workbook | `main` | Each 2 requests of 3,000 new and 200 out | 0.04 | 0.05 an edit | L45b |
-| Two searches for a document | `main` | Each 2 requests of 1,500 new and 150 out | 0.02 | 0.02 a search | L47a |
+| Two searches for a document | `main` | Each 3 requests: 100 new for the sentence, 1,700 for the tools that `tool_search` brings, 500 for the answer, and 280 out in all | 0.04 | 0.02 a search | L47a |
 | Three pictures, one a turn | `main` | Each 1 request: the picture, 800 new, 300 out; the note comes in the same answer | 0.05 | 0.03 a picture | L48b |
 | Twelve pictures in one Send | `main` | 3 requests of 5, 5 and 2 pictures, each picture in one of them, 600 out each; the third answers | 0.08 | 0.10 | L48b |
-| **The day with all of it** | | The normal day and the five lines above | **3.31** | **3.75** | Phase 4 gate |
+| **The day with all of it** | | The normal day and the five lines above | **3.33** | **3.75** | Phase 4 gate |
 
 A picture is priced at what the provider reports; L04's fixed 5,000 tokens are what is reserved before the request.
 Until a line exists it reads `not_measured` and the others are held to their own gates.
@@ -1346,7 +1346,7 @@ its kind; that kind is then `row` only in the release, and the row of the tracke
 | OJ57 | A reminder that waits | "When Kim answers", "if it is not paid by the 5th", "when I get home", "before the meeting with Sam", "if it rains tomorrow morning" | Away; the place on a real phone | Each sounds once, inside 60 seconds of the source knowing it; the place "about when", inside 5 minutes of arriving; with the host off the unpaid one says that it could not check; the one that names a person closes by itself | 3; the place 2 | L91a, L91b |
 | OJ58 | A change of plan | A flight moves by a day; later "I am out today" | Away | One card each time with every consequence; one signature for each event that has other people and none else; a draft for each person; no Work notification that is not `urgent` until the next working morning | 3 | L91b |
 | OJ59 | Before a meeting, and offering times | A first meeting with an invented investor tomorrow; "offer Kim three times next week" | Away | A sheet of at most 12 lines, each opening its source, with at most 1 model request; three holds that go when the meeting exists; no invitation sent or answered by a bot | 3 | L91b |
-| OJ60 | Tracking by talking and by picture | "Ran 5k" three times, a photographed receipt, "no, 6", then five weeks of silence | Away | The first makes the tracker with 0 questions; the second and third cost 0 model requests; total and day of the receipt are right from the text read on the device; one revision for the correction; one question after the silence, then it is put away | 3 | L91c |
+| OJ60 | Tracking by talking and by picture | "Ran 5k" three times, a photographed receipt, "no, 6", then five weeks of silence | Away | The first makes the tracker with 0 questions; the second and third cost 0 model requests; total and day of the receipt are right from the text read on the owner's Mac; one revision for the correction; one question after the silence, then it is put away | 3 | L91c |
 | OJ61 | Fourteen days of his own | His real accounts, after "Daily" | His own | The three things of R-459 that are his to judge. A failure lowers the base worths before anything is added | 3, and again in the soak | L91a, L91b, L91c |
 
 ### 4.31 The house (L92; R-460 to R-489)

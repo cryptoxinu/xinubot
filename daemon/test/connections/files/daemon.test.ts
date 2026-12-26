@@ -17,9 +17,12 @@ import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
 const SECRET = 'the-secret-of-the-program';
+/** The look at an account that nobody has used for six hours, which comes late on a slow machine (rule 22). */
+const isLook = (r: string): boolean =>
+  /^GET graph\.microsoft\.com\/v1\.0\/me\/drive\/root\/children\?/.test(r);
 const HOSTS = ['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com'];
 
-/** What `find_file` will do with the port: it finds one file, and takes it into the workspace of its run. */
+/** The port alone, without the card of `find_file`: it finds one file, and takes it into the workspace of its run. */
 const taking = (cloud: () => CloudFiles, account: () => string): Tool => ({
   ...{ name: 'fixture_cloud', description: 'Takes a file of the owner.', load: 'always' },
   operations: {
@@ -165,7 +168,12 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     await d.waited(HOUR);
     await new Promise((r) => setTimeout(r, 20));
   }
-  assert.deepEqual(since(), [], 'one is paused, and nobody asks for the other');
+  const quiet = since();
+  assert.deepEqual(
+    quiet.filter((r) => !isLook(r)),
+    [],
+    'one is paused, and nobody asks for the other',
+  );
 
   const key = `connection.${g.files}.paused`;
   const {
@@ -186,8 +194,11 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     0,
     'the file has sent something out',
   );
-  const left = since();
+  const all = since();
+  const left = all.filter((r) => !isLook(r));
   assert.equal(left.length, 4, left.join('\n'));
+  const looks = [...quiet, ...all].filter(isLook);
+  assert.ok(looks.length <= 4, `${looks.length} looks in one day`);
   assert.ok(asked().every((p) => p.startsWith('GET ')));
   assert.deepEqual(readdirSync(join(d.root, 'quarantine')), []);
   assert.ok(!existsSync(join(newest(), 'files/in/Note.txt')));

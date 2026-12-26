@@ -203,8 +203,15 @@ export function scanSecretsInTags(repo: string): Finding[] {
 
 /** Every file of ours that this check runs, and the scanner itself. */
 export const PROGRAM: readonly string[] = [
-  ...['secrets.ts', 'secret-rules.ts', 'released/words.ts', 'released/xkeep.ts', 'show.ts', 'leak-rules.ts'],
-  ...['git.ts', 'lib.ts', 'clean-memory.ts', 'fetch-tools.ts'],
+  ...[
+    'secrets.ts',
+    'secret-rules.ts',
+    'released/words.ts',
+    'released/xkeep.ts',
+    'released/zip.ts',
+    'show.ts',
+  ],
+  ...['leak-rules.ts', 'git.ts', 'lib.ts', 'clean-memory.ts', 'fetch-tools.ts'],
 ].map((f) => join(import.meta.dirname, f));
 
 if (isMain(import.meta.url)) {

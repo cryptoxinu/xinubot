@@ -14,7 +14,10 @@ about: >-
   What the owner paid, less than zero, and what they got. Write what the owner says and nothing you worked out: the
   amount, its currency and the words of text have to stand in their own message. Leave out ref for a new row: it gets
   one. To correct a row, give the ref that query shows. Leave out account when they do not say it, and source always.
-  date only when they name a day. A file they export goes in with fill.
+  date only when they name a day. A file they export goes in with fill. Leave out what begins with bank, maybe_same_as and
+  other_than: code finds out which of the bank's lines a payment is, and asks the owner when it cannot tell. Never add up
+  rows yourself: each query has sums made by code, over all rows that fit and not only this page. For a sum of rows that
+  you choose, give their ids. Tell the owner what leftOut says. bank_amount is what the bank booked in another currency.
 kept_by: money
 fields:
   - { name: account, type: text }
@@ -23,6 +26,13 @@ fields:
   - { name: text, type: text }
   - { name: ref, type: text }
   - { name: source, type: select, options: [owner, file, connection] }
+  # Of a payment that the owner said and that a file of the bank has too. Code writes these.
+  - { name: bank_text, type: text }
+  - { name: bank_date, type: date }
+  - { name: bank_ref, type: text }
+  - { name: bank_amount, type: money }
+  - { name: maybe_same_as, type: text }
+  - { name: other_than, type: text }
 key: [account, ref]
 views:
   - name: newest
@@ -30,4 +40,11 @@ views:
     where: []
     sort: [{ field: date, dir: desc }]
 writers: [primary]
+capture:
+  - words: ['paid|spent|bezahlt', '{text}', '{amount}']
+    slots: [{ field: text, type: text }, { field: amount, type: money }]
+  - words: ['paid|spent|bezahlt|ausgegeben', '{amount}', 'to|on|for|for the|to the|on the|an|für', '{text}']
+    slots: [{ field: amount, type: money }, { field: text, type: text }]
+  - words: ['bought|gekauft', '{text}', 'for|für', '{amount}']
+    slots: [{ field: text, type: text }, { field: amount, type: money }]
 private: true

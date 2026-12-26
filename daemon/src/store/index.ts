@@ -32,6 +32,7 @@ import {
   type OwnerStateRow,
   READ_ONLY,
   bound,
+  cleaned,
   fail,
   text,
   usable,
@@ -39,10 +40,10 @@ import {
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
-export { cardRecord } from './cards.ts';
+export { cardRecord, isMaker } from './cards.ts';
 export { MAX_ITEM_BYTES, eventRow, fitting } from './events.ts';
 export { cardWaits } from './inbox.ts';
-export type { CardContent, CardPatch, NewCard } from './cards.ts';
+export type { CardContent, CardPatch, EngineContent, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
@@ -56,7 +57,12 @@ export type { EventRow, OwnerStateRow } from './tx.ts';
 export interface Tx {
   /** For the lane that owns a table. The tables of the store itself are refused; text goes through `clean`. */
   prepare(sql: string): Statement;
-  clean(text: string): string;
+  /**
+   * The words of a conversation as they may be stored; null: they are of none. A text that is JSON goes through
+   * `cleanJson`, which leaves what holds a record together.
+   */
+  clean(text: string, thread: string | null): string;
+  cleanJson(value: Json, thread: string | null): Json;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
   /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
@@ -110,8 +116,8 @@ export interface Store {
   /** The newest `stateSeq`. */
   stateHead(): number;
   onState(fn: (rows: OwnerStateRow[]) => void): () => void;
-  /** What waits for the owner, as this device may see it (R-127). */
-  inbox(deviceId: string): InboxCounts;
+  /** What waits for the owner, as this device may see it (R-127). Null: all of it, which names nothing. */
+  inbox(deviceId: string | null): InboxCounts;
 }
 export interface OpenedStore extends Store {
   close(): void;
@@ -134,6 +140,9 @@ const SETTINGS = [
   ['locking_mode', 'EXCLUSIVE', 'exclusive'],
   ['journal_mode', 'WAL', 'wal'],
   ['synchronous', 'FULL', 2],
+  // What counts as done outlives a power cut (R-623). Without it a Mac hands a commit to the disk, which may still hold
+  // it in its own memory. It covers the folding of the log too; other systems take the setting and need nothing.
+  ['fullfsync', 'ON', 1],
   ['foreign_keys', 'ON', 1],
   ['busy_timeout', String(BUSY_MS), BUSY_MS],
   ['trusted_schema', 'OFF', 0],
@@ -229,7 +238,8 @@ function txOf(o: Open): Tx {
     live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
-    clean: (words) => o.redactor.redact(words, 'store', { thread: null }).text,
+    clean: (words, thread) => o.redactor.redact(words, 'store', { thread }).text,
+    cleanJson: (value, thread) => cleaned(o, value, { thread }),
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
     acceptViewTap: operation(acceptViewTap),
@@ -453,7 +463,7 @@ class SqliteStore implements OpenedStore {
     return () => this.#states.delete(fn);
   }
 
-  inbox(deviceId: string): InboxCounts {
+  inbox(deviceId: string | null): InboxCounts {
     return countInbox(this.#db, deviceId);
   }
 

@@ -1,9 +1,18 @@
-import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import {
+  type Stats,
+  chmodSync,
+  createReadStream,
+  lstatSync,
+  readdirSync,
+  rmSync,
+  truncateSync,
+} from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { dirname, join, relative, sep } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
+import { wasThereFirst } from '../../engine/rows.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
 import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
@@ -12,8 +21,8 @@ import { filesBelow, isAway } from '../../store/datadir.ts';
 import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
-import { letGoIn } from '../../store/purge.ts';
-import { heldBy, readBlob } from '../../tools/stored.ts';
+import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
+import { heldBy } from '../../tools/stored.ts';
 import { type Said, ofSpace } from '../forget.ts';
 import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
@@ -23,15 +32,42 @@ import type { Digest } from './rows.ts';
 import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, finderOf, isOwnText, preview } from './texts.ts';
 
-const LARGEST = 8 * 1024 * 1024;
+/** So much of a file is looked at together, and its end again with what follows: a text can stand across the cut. */
+const PIECE = 8 * 1024 * 1024;
+const AGAIN = 1024 * 1024;
 const REFS = '(SELECT value FROM json_each(?1))';
 /** An upload that no message has yet, whoever brought the same bytes first. */
 const UNSENT = `(refs = 0 AND sha256 IN (${UPLOADED}))`;
-/** The text of a file, or null for one that holds something else or is too long. */
-function textOf(bytes: Uint8Array): string | null {
-  if (bytes.length > LARGEST || bytes.subarray(0, 8000).includes(0)) return null;
-  return Buffer.from(bytes).toString('utf8');
+/** The first thing found in the text of a file, however long it is. A file that holds something else has none. */
+async function hitIn(file: AsyncIterable<Uint8Array>, find: Finder): Promise<string | null> {
+  let held: Uint8Array[] = [];
+  let size = 0;
+  let isCut = false;
+  /** Undefined: it is no text. */
+  const look = (): string | null | undefined => {
+    const bytes = Buffer.concat(held);
+    if (!isCut && bytes.subarray(0, 8000).includes(0)) return undefined;
+    const text = bytes.toString('utf8');
+    held = [bytes.subarray(-AGAIN)];
+    return find(text) ?? (isCut || size >= PIECE ? find(unescaped(text)) : null);
+  };
+  for await (const part of file) {
+    held.push(part);
+    size += part.byteLength;
+    if (size < PIECE) continue;
+    const hit = look();
+    if (hit !== null) return hit ?? null;
+    [isCut, size] = [true, AGAIN];
+    await othersFirst();
+  }
+  return look() ?? null;
 }
+const SIGNS: Readonly<Record<string, string>> = { b: ' ', f: ' ', n: '\n', r: ' ', t: ' ' };
+/** A piece of JSON is none, so what stands in it is looked for as it was before it was written down. */
+const unescaped = (piece: string): string =>
+  piece.replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_, code: string | undefined, sign: string) =>
+    code !== undefined ? String.fromCharCode(parseInt(code, 16)) : (SIGNS[sign] ?? sign),
+  );
 
 // -- Stored files
 
@@ -40,14 +76,13 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them. `inSessions`: looked for in those alone.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone. `closed` is told of one that
+ * nobody can read. A damaged one is searched as it is.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
-  blobs: Pick<BlobStore, 'open'>,
-  find: Finder,
-  digest: Digest,
-  inSessions: Finder = () => null,
+  blobs: Pick<BlobStore, 'open' | 'readNow'>,
+  o: { find: Finder; inSessions?: Finder | undefined; digest: Digest; closed: Told['closed'] },
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -56,21 +91,26 @@ export async function searchBlobs(
            SELECT result_blob FROM steps WHERE result_blob IS NOT NULL
            UNION ALL SELECT prefix_blob FROM sessions
            UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL) AS session
-         FROM blobs WHERE size <= ? AND media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
+         FROM blobs WHERE media_type NOT GLOB 'image/*' AND media_type NOT GLOB 'audio/*'
            AND media_type <> '${PART_TYPE}'`,
       )
-      .all([LARGEST]),
+      .all(),
   );
   const found: { item: PlaceItem; session: boolean }[] = [];
   for (const row of rows) {
     const sha256 = String(row['sha256']);
-    const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const text = bytes === null ? null : textOf(bytes);
-    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
+    const wanted: Finder = (text) =>
+      o.find(text) ?? (row['session'] === 1 ? (o.inSessions?.(text) ?? null) : null);
+    const hit = await hitIn(blobs.open(sha256), wanted)
+      .catch(() => hitIn(asItIs(blobs, sha256), wanted))
+      .catch((e: unknown) => {
+        o.closed(join('blobs', sha256), e);
+        return null;
+      });
     if (hit !== null)
       found.push({
         item: {
-          ...{ ref: blobRef(digest, sha256), kind: 'file', at: Number(row['created_at']) },
+          ...{ ref: blobRef(o.digest, sha256), kind: 'file', at: Number(row['created_at']) },
           preview: hit,
         },
         session: row['session'] === 1,
@@ -78,7 +118,17 @@ export async function searchBlobs(
   }
   return found;
 }
+/** The bytes that stand there, whether they are still those of its name or not. Nothing when it is gone. */
+// eslint-disable-next-line @typescript-eslint/require-await
+async function* asItIs(blobs: Pick<BlobStore, 'readNow'>, sha256: string): AsyncGenerator<Uint8Array> {
+  const bytes = blobs.readNow(sha256);
+  if (bytes !== null) yield bytes;
+}
 
+/** For a step that nobody can name: no number is as high. */
+const NO_NUMBER = Number.MAX_SAFE_INTEGER;
+/** What came once a model had read an item: by its time (?2), and by the number of the step (?3), as a clock can be put back. */
+const SINCE = '(started_at >= ?2 OR rowid >= ?3)';
 /** The sessions of a conversation (?1) that go back to a moment (?2) or beyond. */
 const HAD = `WITH had AS (
   SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
@@ -117,53 +167,101 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
   );
-  const read = conversations(r, refs).flatMap(({ threadId, since }) =>
+  const talks = conversations(r, refs);
+  const read = talks.flatMap(({ threadId, since, step }) =>
     all(
       `${HAD}
-       SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND started_at >= ?2
+       SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND ${SINCE}
          AND result_blob IS NOT NULL
-       UNION SELECT observation_blob FROM had WHERE started_at >= ?2 AND observation_blob IS NOT NULL`,
-      [threadId, since],
+       UNION SELECT observation_blob FROM had WHERE observation_blob IS NOT NULL AND (started_at >= ?2 OR EXISTS (
+         SELECT 1 FROM steps f WHERE f.rowid = (SELECT min(s.rowid) FROM steps s WHERE s.session_id = had.id)
+           AND (f.rowid > ?3 OR f.rowid = ?3 AND f.started_at < ?2)))`,
+      [threadId, since, step],
     ),
   );
-  const calls = conversations(r, refs).flatMap(({ threadId, since }) =>
+  const calls = talks.flatMap(({ threadId, since, step }) =>
     all(
       `${HAD}
-       SELECT id AS sha FROM steps WHERE kind = 'tool' AND started_at >= ?2
+       SELECT id AS sha FROM steps WHERE kind = 'tool' AND ${SINCE}
          AND run_id IN (SELECT run_id FROM steps WHERE session_id IN (SELECT id FROM had))`,
-      [threadId, since],
+      [threadId, since, step],
     ),
   );
   const acted = all(`SELECT step_id AS sha FROM actions WHERE id IN ${REFS}`, [ids]);
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
+/** The first step of a run (`x`) that is so, by its number. */
+const firstOf = (run: string, more = ''): string =>
+  `(SELECT x.rowid FROM steps x WHERE x.run_id = ${run} ${more} ORDER BY x.n LIMIT 1)`;
+
 /**
  * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
- * when it left after that.
+ * when it left after that. `step`: the number of the first step after it, since no time says that once the clock was put
+ * back. What a run was given counts from its first step on when nothing else says where in the run it came. `message` and
+ * `run`, for what is written there with no step of its own: the number of the item when it is a message, and the number of
+ * the run that had it when it is none.
  */
-export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
+export function conversations(
+  r: Reader,
+  refs: readonly string[],
+): { threadId: string; since: number; step: number; message: number; run: number }[] {
   return r
     .prepare(
-      `WITH RECURSIVE had (thread_id, since) AS (SELECT thread_id, min(at) FROM (
-         SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
-         UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
+      `WITH RECURSIVE named (thread_id, at, run, said, step, was_given) AS (
+         SELECT m.thread_id, m.created_at, m.run_id, m.n, iif(m.role <> 'bot' AND ${wasThereFirst('m')},
+             ${firstOf('m.run_id')}, NULL), m.role <> 'bot'
+           FROM messages m WHERE m.id IN ${REFS}
+         UNION ALL SELECT r.thread_id, l.created_at, r.id, NULL, NULL, 1 FROM recall_log l JOIN runs r ON r.id = l.run_id
            WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
-         UNION ALL SELECT d.thread_id, coalesce(
-             (SELECT max(m.started_at) FROM steps made JOIN steps m ON m.run_id = made.run_id
-               WHERE made.id = d.step_id AND m.kind = 'model' AND m.started_at <= made.started_at),
-             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at)
-           FROM drafts d WHERE d.id IN ${REFS}
-         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
-           WHERE s.id IN ${REFS})
-       GROUP BY thread_id
-       UNION SELECT t.id, t.created_at FROM had JOIN threads t ON t.forked_from = had.thread_id
-         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since)
-       SELECT thread_id, min(since) AS since FROM had GROUP BY thread_id`,
+         UNION ALL SELECT d.thread_id, coalesce(m.started_at,
+             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at), d.run_id, NULL, m.rowid, 1
+           FROM drafts d LEFT JOIN steps m ON m.id = (SELECT x.id FROM steps made JOIN steps x ON x.run_id = made.run_id
+             WHERE made.id = d.step_id AND x.kind = 'model' AND x.n <= made.n ORDER BY x.n DESC LIMIT 1)
+           WHERE d.id IN ${REFS}
+         UNION ALL SELECT r.thread_id, s.started_at, r.id, NULL, s.rowid, 0 FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS}),
+       first (thread_id, since, step, said, message, run) AS (SELECT thread_id, min(at),
+           min(coalesce(step, ${firstOf('named.run', 'AND x.started_at >= named.at')},
+             iif(was_given, ${firstOf('named.run')}, NULL),
+             (SELECT min(x.rowid) FROM runs later JOIN steps x ON x.run_id = later.id
+               WHERE later.thread_id = named.thread_id AND later.rowid > (SELECT rowid FROM runs WHERE id = named.run)),
+             ${NO_NUMBER})),
+           -- The last word of a run comes after all of its steps.
+           min(coalesce(said, (SELECT max(y.n) FROM messages y WHERE y.run_id = named.run), ${NO_NUMBER})),
+           min(coalesce(said, ${NO_NUMBER})),
+           min(iif(said IS NULL, (SELECT rowid FROM runs WHERE id = named.run), ${NO_NUMBER}))
+         FROM named GROUP BY thread_id),
+       had (thread_id, since, step, said, message, run) AS (SELECT * FROM first
+       UNION SELECT t.id, t.created_at, 0, 0, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
+         JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message
+         WHERE e.at >= had.since OR m.n >= had.said)
+       SELECT thread_id, min(since) AS since, min(step) AS step, min(message) AS message, min(run) AS run
+         FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
-    .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
+    .map((x) => ({
+      ...{ threadId: String(x['thread_id']), since: Number(x['since']), step: Number(x['step']) },
+      ...{ message: Number(x['message']), run: Number(x['run']) },
+    }));
 }
+
+/**
+ * What was written down there between two legs of long work since then, as it can say the same in other words. After a
+ * message by its number. What a run was given on its way, or did itself, has none among the messages, so all that this run
+ * and later ones wrote down counts.
+ */
+export const checkpointsWith = (r: Reader, refs: readonly string[]): string[] =>
+  conversations(r, refs).flatMap(({ threadId, message, run }) =>
+    r
+      .prepare(
+        `SELECT id FROM messages WHERE thread_id = ?1 AND role = 'system' AND ${IS_CHECKPOINT}
+           AND (n >= ?2 OR run_id IN (SELECT id FROM runs WHERE thread_id = ?1 AND rowid >= ?3))
+           AND blocks ->> '$[#-1].text' <> ?4`,
+      )
+      .all([threadId, message, run, REMOVED])
+      .map((x) => String(x['id'])),
+  );
 
 /**
  * Deletes the files, and says so in the rows that name them. What a step or the opening of a session has kept beside its
@@ -214,11 +312,11 @@ export function removeBlobs(
   }
 }
 
-/** A file that is damaged says nothing of what is beside it, and goes all the same. */
+/** A file that is damaged or closed says nothing of what is beside it, and goes all the same. */
 function besideOf(blobs: Pick<BlobStore, 'readNow'>, sha256: string, log: Pick<Logger, 'error'>): string[] {
-  const bytes = blobs.readNow(sha256);
-  if (bytes === null) return [];
   try {
+    const bytes = blobs.readNow(sha256);
+    if (bytes === null) return [];
     if (sha256Hex(bytes) !== sha256) throw new Error('the file of a step is damaged');
     return heldBy(JSON.parse(Buffer.from(bytes).toString('utf8')) as Kept);
   } catch (e) {
@@ -716,8 +814,30 @@ export function filesOfRuns(root: string, runs: readonly string[], digest: Diges
     ),
   );
 }
+/** By its exact path: a digest of the name itself is the same for two that differ in case or in a quotation mark. */
 const fileRef = (digest: Digest, root: string, path: string): string =>
+  `file:at:${digest(Buffer.from(relative(root, path)).toString('hex'))}`;
+/** As a tombstone or a line of the ledger from before names it. */
+const olderRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
+
+/** The run that a path below the data folder belongs to, or null where the path does not say. */
+export function runOfPath(path: string): string | null {
+  const [folder, name = ''] = path.split(sep);
+  if (folder === 'workspaces') return name === '' ? null : name;
+  // `BrowserFiles` names a download after its run.
+  return folder === 'quarantine' ? (/^run_[0-9A-Z]{26}(?=-)/.exec(name)?.[0] ?? null) : null;
+}
+/** Every file that a search of the folders can name, by its ref: its path below the data folder. */
+export function pathsByRef(root: string, digest: Digest): Map<string, string> {
+  const told = { closed: () => undefined };
+  return new Map(
+    FOLDERS.flatMap((f) => filesIn(root, f, told)).map((path) => [
+      fileRef(digest, root, path),
+      relative(root, path),
+    ]),
+  );
+}
 
 export async function searchFolder(
   root: string,
@@ -730,9 +850,8 @@ export async function searchFolder(
   for (const path of filesIn(root, p, told)) {
     const at = relative(root, path);
     try {
-      const { size, mtimeMs, nlink } = await stat(path);
-      const text = size > LARGEST ? null : textOf(await readFile(path));
-      const hit = find(at) ?? find(text);
+      const { mtimeMs, nlink } = await stat(path);
+      const hit = find(at) ?? (await hitIn(createReadStream(path), find));
       if (hit === null) continue;
       if (nlink > 1) told.linked?.(at);
       found.push({
@@ -758,7 +877,8 @@ export async function removeFiles(
   if (wanted.size === 0 && p.always === undefined) return;
   const isAlsoOutside = namesOutside(root);
   for (const path of filesIn(root, p, told)) {
-    if (!wanted.has(fileRef(digest, root, path)) && p.always?.test(path) !== true) continue;
+    const isWanted = [fileRef, olderRef].some((of) => wanted.has(of(digest, root, path)));
+    if (!isWanted && p.always?.test(path) !== true) continue;
     const at = relative(root, path);
     try {
       const s = lstatSync(path);

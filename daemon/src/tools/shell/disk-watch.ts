@@ -6,6 +6,8 @@ import type { Proc } from './members.ts';
 
 /** How long folders go uncounted while nothing in the job works, for the case that a look has missed something. */
 const REST_MS = 60_000;
+/** How many times as long as a count took it rests after it. 100,000 files take a second, and two of the processor. */
+const RESTS = 4;
 /** How many files are asked for their size at once. */
 const AT_ONCE = 64;
 
@@ -14,8 +16,9 @@ export const workOf = (members: readonly Proc[]): string =>
   members.map((p) => `${p.pid} ${p.started} ${Math.floor(p.cpu)}`).join('\n');
 
 /**
- * Calls `over` once the folders have grown by more than `mostBytes`. Many files take long to count, so it rests as long
- * as it has worked, and it counts only after the job has worked: a server that waits for its next call costs nothing.
+ * Calls `over` once the folders have grown by more than `mostBytes`. Many files take long to count, so it rests a few
+ * times as long as it has counted, and it counts only after the job has worked: a server that waits for its next call
+ * costs nothing.
  */
 export async function watchDisk(
   o: { clock: Clock; mostBytes: number; lookMs: number; size: () => Promise<number>; work: () => string },
@@ -31,7 +34,7 @@ export async function watchDisk(
       counted = { work, at: began };
       if ((await o.size()) > o.mostBytes) over();
     }
-    await pause(clock, Math.max(o.lookMs, clock.now() - began), signal);
+    await pause(clock, Math.max(o.lookMs, RESTS * (clock.now() - began)), signal);
   }
 }
 

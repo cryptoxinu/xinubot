@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { ENTRY } from '../capture/mark.ts';
 import { XinuError } from '../errors.ts';
 import type { ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
@@ -130,6 +131,18 @@ export const isAnsweredByCode = (r: Reader, runId: string): boolean =>
          AND m.n > (SELECT max(n) FROM messages WHERE run_id = ?1 AND role = 'owner')
          AND s.id = (SELECT id FROM steps WHERE run_id = ?1 AND kind = 'tool' ORDER BY n DESC LIMIT 1)
          AND s.tool = 'skill' AND s.operation = 'teach' AND m.created_at >= s.started_at LIMIT 1`,
+    )
+    .get([runId]) !== undefined || hasEntryLine(r, runId);
+
+/** The same of an entry that code has told in its line: the last call wrote it, and the owner said nothing since. */
+const hasEntryLine = (r: Reader, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM cards c JOIN steps s ON s.run_id = c.run_id
+       WHERE c.run_id = ?1 AND c.kind = 'notice' AND json_extract(c.body, '$.code') = '${ENTRY}'
+         AND s.id = (SELECT id FROM steps WHERE run_id = ?1 AND kind = 'tool' ORDER BY n DESC LIMIT 1)
+         AND c.created_at >= s.started_at
+         AND c.created_at >= (SELECT max(created_at) FROM messages WHERE run_id = ?1 AND role = 'owner') LIMIT 1`,
     )
     .get([runId]) !== undefined;
 
@@ -320,6 +333,21 @@ export class Contexts {
         tools.map(async (s) => ({ id: String(s['id']), stored: await this.#call(s['result_blob']) })),
       ),
     };
+  }
+
+  /** The calls that a run made in this leg before it was over, oldest first, as far as they are still there. */
+  async callsOfLeg(runId: string, leg: number): Promise<StoredCall[]> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT result_blob FROM (SELECT kind, result_blob, n FROM steps WHERE run_id = ?1 AND leg = ?2 ORDER BY n
+             LIMIT ifnull((SELECT steps FROM run_legs WHERE run_id = ?1 AND leg = ?2), -1))
+           WHERE kind = 'tool' ORDER BY n`,
+        )
+        .all([runId, leg]),
+    );
+    const all = await Promise.all(rows.map((s) => this.#call(s['result_blob'])));
+    return all.flatMap((c) => (c === null ? [] : [c]));
   }
 
   /** How many inputs of a run stand behind its last answer that ended a turn: nobody has answered them yet. */

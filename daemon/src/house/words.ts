@@ -17,8 +17,29 @@ export const goesThrough = (maker: string): string =>
   `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
 export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
+export const tryFirst = (name: string): string =>
+  `Nobody has tried ${name} yet. Switch it once yourself, and then I can do it too.`;
 export const stillAnswer = (names: readonly string[]): string =>
   names.length === 1 ? `${names[0] ?? ''} still answers.` : `${names.length} things still answer.`;
+// The helped way (R-467).
+export const hears = (maker: string, n: number): string =>
+  `I can hear ${n === 1 ? 'something' : `${n} things`} of ${maker} at home.`;
+export const cannotReach = (maker: string): string => `I cannot reach things of ${maker} yet.`;
+export const alsoByCode = (some: string): string =>
+  `${some} Those I can also add with their code, without the maker in between.`;
+export const isConnected = (maker: string, n: number): string =>
+  n === 0
+    ? `${maker} is connected, and has no thing that I can show.`
+    : `${maker} is connected, and ${n === 1 ? '1 of its things is' : `${n} of its things are`} in Rooms.`;
+export const IN_CONNECTIONS = (maker: string): string =>
+  `Open Connections in the app and choose ${maker}, for Personal.`;
+export const WHERE_THE_SERVER_IS = 'The server has to be at home when you add it.';
+export const readOn = (day: string): string => `I read this on ${day}, so it may be different by now.`;
+export const LOOK_FOR_THE_MARK =
+  'Look for the Matter mark on the device or on its box. If it is there, put the device in pairing mode, as its leaflet says.';
+export const ADD_IT = 'In Rooms, choose "Add a device", and scan or type the code.';
+export const stepOf = (n: number, of: number, words: string): string => `Step ${n} of ${of}. ${words}`;
+
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
 export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
@@ -37,14 +58,18 @@ export const refusal = (kind: HouseKind): string => NOT_OPENED[kind] ?? NOT_OPEN
 export const TOO_MANY =
   'That is more than 30 changes a minute for one thing, or 120 for the house. I stopped.';
 
-export const PAIRING: Readonly<Record<'wrong_code' | 'no_room' | 'no_answer' | 'failed', string>> = {
+export const PAIRING: Readonly<
+  Record<'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'failed', string>
+> = {
   wrong_code: 'That code did not work. Open pairing mode again; a code lasts 15 minutes.',
   no_room: 'This device has no room for one more controller. Remove one in its own settings.',
   no_answer: 'The device did not answer in time. Open pairing mode again; a code lasts 15 minutes.',
+  outside:
+    'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
 export const pairingOf = (why: HouseFault['why']): keyof typeof PAIRING =>
-  why === 'wrong_code' || why === 'no_room' || why === 'no_answer' ? why : 'failed';
+  why === 'wrong_code' || why === 'no_room' || why === 'no_answer' || why === 'outside' ? why : 'failed';
 export const STILL_LISTED = 'It may still list Xinu Bot as a connected service.';
 export const behind = (bridge: string): string =>
   `This comes through ${bridge}. Remove it in the app of the bridge, or remove the whole bridge here.`;
@@ -53,6 +78,10 @@ export const added = (names: readonly string[], room: string | null): string =>
   room === null ? `Added: ${listed(names)}. No room yet.` : `Added: ${listed(names)}, in ${room}.`;
 /** After the line of an adding, while no list of the makers' roots is here that names its maker (CHANGES 437). */
 export const UNKNOWN_MAKER = 'I could not check who made it.';
+/** From so many devices on that it speaks to itself, the program is at the edge of what it may take (E25, R-624). */
+export const MANY_DEVICES = 80;
+export const isMany = (n: number): string =>
+  `Your home has ${n} devices now. I am made for 40, so after a restart they can take longer to answer.`;
 export const handedOver = (bridge: string, n: number): string =>
   `${bridge} handed over ${n === 1 ? '1 thing' : `${n} things`}. What it does not pass on stays in its own app.`;
 
@@ -212,7 +241,7 @@ const MAKERS: Readonly<Record<string, string>> = {
     wled: 'A WLED lamp',
   },
   ...{ nanoleaf: 'A Nanoleaf light', esphome: 'An ESPHome device', sonos: 'A Sonos speaker' },
-  ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device', root_device: 'A device on your network' },
+  ...{ lutron: 'A Lutron bridge', miio: 'A Xiaomi device' },
 };
 /** What a thing that was heard is, and how it can be added. Its own words stand in quotation marks at most. */
 export function says(c: Candidate): string {

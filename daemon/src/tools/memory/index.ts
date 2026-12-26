@@ -158,7 +158,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
         throw new XinuError('invalid_argument', 'memory keeps no password, code or key', { field: 'value' });
       if (!checkSensitive(t, o.retriever.stems, `${title}\n${a.value}`).ok)
         throw new XinuError('invalid_argument', 'something sensitive is saved with the kind fact');
-      if (t.clean(`${title}\n${a.value}`) !== `${title}\n${a.value}`)
+      if (t.clean(`${title}\n${a.value}`, threadId) !== `${title}\n${a.value}`)
         throw new XinuError('invalid_argument', 'a secret is not kept in a note');
       const path = `bots/${bot}/notes/${space}-${name}.md`;
       const before = o.home().view(t)?.read(path) ?? `---\nspace: ${space}\norigin: agent\n---\n# ${title}\n`;
@@ -240,7 +240,8 @@ export function memoryTool(o: MemoryToolParts): Tool {
     notYet: {
       private_chat: {
         kind: 'not_allowed',
-        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it.',
+        nearest: 'Say it in another chat to have it kept.',
       },
     },
     async run(op, args, ctx) {

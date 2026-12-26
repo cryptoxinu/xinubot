@@ -5,6 +5,7 @@ import type { Clock, RedactKind } from '../ports.ts';
 import { SWEEP_AGE_MS } from '../store/blobs.ts';
 import { forkOf } from '../store/forks.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { UNNAME_READS } from './purge.ts';
@@ -114,7 +115,7 @@ export class PictureRows {
           `UPDATE blob_notes SET text = ?, hides = ?, judged_by = ?, copy = ?
            WHERE blob = ? AND page = ? AND copy_version = ? AND judged_by = ?`,
         ).run([
-          ...[t.clean(note.text), JSON.stringify(note.hides), JUDGE_VERSION, note.copy?.blob ?? null],
+          ...[t.clean(note.text, null), JSON.stringify(note.hides), JUDGE_VERSION, note.copy?.blob ?? null],
           ...[note.blob, note.page, Number(row['copy_version']), String(row['judged_by'])],
         ]);
         if (before.copy !== undefined && note.copy === undefined) this.#letGo(t, [before.copy.blob]);
@@ -172,7 +173,11 @@ export class PictureRows {
           n.copy?.width ?? null,
           n.copy?.height ?? null,
         ],
-        ...[n.takenAt === undefined ? null : t.clean(n.takenAt), n.pages ?? null, t.clean(n.text)],
+        ...[
+          n.takenAt === undefined ? null : t.clean(n.takenAt, null),
+          n.pages ?? null,
+          t.clean(n.text, null),
+        ],
         ...[JSON.stringify(n.hides), n.confidence, n.coverage, n.careful ? 1 : 0, JUDGE_VERSION],
         ...[n.fault ?? null, this.#clock.now()],
       ]);
@@ -188,7 +193,7 @@ export class PictureRows {
     return this.#store().tx((t) => {
       const thread = privateTo(t, at.threadId);
       const there = this.#find(t, p, at);
-      const name = t.clean(p.name ?? nameIn(t, p.blob, at.threadId));
+      const name = t.clean(p.name ?? nameIn(t, p.blob, at.threadId), at.threadId);
       if (there === null) {
         const id = this.#newId('pic');
         t.prepare(
@@ -267,7 +272,7 @@ export class PictureRows {
       else
         t.prepare(
           'UPDATE picture_refs SET state = ?, description = ?, read_by = ?, run_id = ? WHERE id = ?',
-        ).run([o.state, t.clean(o.text), o.readBy ?? null, o.runId ?? null, id]);
+        ).run([o.state, t.clean(o.text, threadOfRun(t, o.runId)), o.readBy ?? null, o.runId ?? null, id]);
     });
   }
 
@@ -409,7 +414,7 @@ function nameIn(r: Reader, blob: string, threadId: string): string {
   const row = r
     .prepare(
       `SELECT b.value ->> 'name' AS name FROM messages m, json_each(m.blocks) b
-       WHERE m.thread_id = ? AND instr(m.blocks, ?) > 0 AND b.value ->> 'blob' = ? ORDER BY m.id DESC LIMIT 1`,
+       WHERE m.thread_id = ? AND instr(m.blocks, ?) > 0 AND b.value ->> 'blob' = ? ORDER BY m.n DESC LIMIT 1`,
     )
     .get([threadId, blob, blob]);
   return typeof row?.['name'] === 'string' ? row['name'] : '';

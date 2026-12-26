@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { DocFault, LIMITS, broken } from '../limits.ts';
+import { DocFault, LIMITS, broken, locked } from '../limits.ts';
 import { short } from '../answer.ts';
 import { type Face, fontFile } from '../make/fonts.ts';
 import { listed, plural } from '../telling.ts';
@@ -210,11 +210,7 @@ async function opened(
     OLDER.set(got, () => (older ??= askOlder()));
     return { got, isDamaged, end: () => loading.destroy() };
   } catch (e) {
-    if (named(e) === 'PasswordException')
-      throw new DocFault(
-        'unsupported',
-        'the file is protected with a password. Ask for a copy saved without one',
-      );
+    if (named(e) === 'PasswordException') throw locked();
     throw broken('it is no sound PDF');
   }
 }
@@ -234,6 +230,18 @@ export async function requirePlain(bytes: Buffer): Promise<void> {
       );
   } finally {
     await end();
+  }
+}
+
+/** A page for whoever has to know all that stands on it. */
+async function pageOf(pdf: Pdf, n: number): Promise<Page> {
+  try {
+    return (await heard(() => pdf.getPage(n))).got;
+  } catch {
+    throw new DocFault(
+      'invalid_file',
+      `page ${n} of the PDF is damaged, so nobody can say what stands on it, and the file is only read and not changed. A new copy from whoever sent it may be whole`,
+    );
   }
 }
 
@@ -258,7 +266,7 @@ export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
   const { got: pdf } = await opened(bytes);
   const values = new Map<string, string>();
   for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
+    const page = await pageOf(pdf, n);
     for (const a of (await overOf(pdf, page)).got) {
       if (a.subtype !== 'Widget' || a.fieldName == null || a.pushButton === true) continue;
       const { fieldValue: v } = a;
@@ -282,7 +290,7 @@ export async function picturesIn(bytes: Buffer): Promise<Map<string, string[]>> 
   const { got: pdf } = await opened(bytes);
   const all = new Map<string, string[]>();
   for (let n = 1; n <= pdf.numPages; n++) {
-    const page = await pdf.getPage(n);
+    const page = await pageOf(pdf, n);
     addPictures(all, (await heard(() => page.getAnnotations({ intent: 'any' }))).got);
     page.cleanup();
   }
@@ -409,7 +417,7 @@ async function onDrawn<T>(
   n: number,
   work: (marks: PageMark[], pictureOf: PictureOf, page: Page) => Promise<T>,
 ): Promise<T> {
-  const [page, { OPS: names }] = [await pdf.getPage(n), await load()];
+  const [page, { OPS: names }] = [await pageOf(pdf, n), await load()];
   const held = new Set<ArrayBuffer>();
   try {
     const { got: steps } = await heard(() => page.getOperatorList({ annotationMode: 1 }));
@@ -488,7 +496,7 @@ async function partsOf(
   pdf: Pdf,
   n: number,
 ): Promise<{ items: (Item | { type: string })[]; over: Annotation[]; view: Rect }> {
-  const page = await pdf.getPage(n);
+  const page = await pageOf(pdf, n);
   const { got: texts } = await heard(() => page.getTextContent({ disableNormalization: false }));
   const { got: over } = await overOf(pdf, page);
   const [left = 0, bottom = 0, right = 0, top = 0] = page.view;
@@ -548,8 +556,13 @@ export async function openPdf(bytes: Buffer): Promise<Doc> {
   const form = async (i: number): Promise<Unit> => {
     // Read like any other page first, which knows of damage and of pages that are too large.
     const { at } = await unit(i);
-    const { items, over } = await partsOf(pdf, i + 1);
-    return { at, text: fieldsOf(items, over, ownersFields(items, over)) };
+    try {
+      const { items, over } = await partsOf(pdf, i + 1);
+      return { at, text: fieldsOf(items, over, ownersFields(items, over)) };
+    } catch {
+      damaged.add(i + 1);
+      return { at, text: '' };
+    }
   };
   const pages = (all: ReadonlySet<number>): string => listed([...all].sort((a, b) => a - b).map(String));
   const inAll = (of: 'filled' | 'empty' | 'unread'): number =>

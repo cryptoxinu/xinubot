@@ -34,19 +34,29 @@ export interface Output {
 
 const readableUnit = (unit: string): string => (unit === '%' ? SHARE : unit);
 
-/** The rows as they stand, each value by its column. */
-export function listing(q: SheetQuery, fields: Fields, rows: readonly Row[], skipped: Skipped): Output {
-  const [doubts, notes]: [string[], string[]] = [[], []];
-  const names = q.columns ?? [...fields.table.names, ...fields.taken];
-  const shown = names.map((n) => fields.get(n));
-  const order = (q.sort ?? []).map((s) => {
+/** The rows in the order that is asked for. Rows that are alike in it stay as they stand. */
+export function ordered(
+  sort: NonNullable<SheetQuery['sort']>,
+  fields: Fields,
+  rows: readonly Row[],
+  { skipped, doubts }: { skipped: Skipped; doubts: string[] },
+): Row[] {
+  const order = sort.map((s) => {
     const field = fields.asName(s.field, 'size');
     checkOpen(field.label, field.info, 'sorted');
     const values = new Map(rows.map((r) => [r, usable(field, r, skipped)]));
     const placed = inOrder(field, [...values.values()], doubts);
     return { dir: s.dir, value: (r: Row) => placed(values.get(r) ?? EMPTY) };
   });
-  const keyed = order.length === 0 ? [...rows] : sorted(rows, order);
+  return order.length === 0 ? [...rows] : sorted(rows, order);
+}
+
+/** The rows as they stand, each value by its column. */
+export function listing(q: SheetQuery, fields: Fields, rows: readonly Row[], skipped: Skipped): Output {
+  const [doubts, notes]: [string[], string[]] = [[], []];
+  const names = q.columns ?? [...fields.table.names, ...fields.taken];
+  const shown = names.map((n) => fields.get(n));
+  const keyed = ordered(q.sort ?? [], fields, rows, { skipped, doubts });
   const units: Record<string, string> = {};
   for (const f of shown) {
     const [unit, more] = f.part === null ? f.column.units : [];
@@ -117,7 +127,7 @@ export function grouped(q: SheetQuery, fields: Fields, rows: readonly Row[], ski
   const by = (q.groupBy ?? []).map((n) => fields.asName(n, useOf(q, n)));
   const measures = (q.measures ?? []).map((m) => ({
     m,
-    field: m.column === undefined ? null : fields.get(m.column),
+    field: m.column === undefined ? null : fields.asAmount(m.column),
   }));
   for (const { m, field } of measures) checkMeasure(m, field);
   const labels = [...by.map((f) => f.label), ...measures.map(({ m }) => m.as)];

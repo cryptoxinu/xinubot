@@ -1,21 +1,22 @@
 import type { Json } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import { markOf } from '../../capture/mark.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Keeper, KeptList, KeptWrite, ReadList } from '../../trackers/keeper.ts';
-import { liveRows } from '../../trackers/rows.ts';
+import { findCollection, liveRows } from '../../trackers/rows.ts';
 import { askedBy, wordsOf } from '../../trackers/said.ts';
 import { refuse } from '../../trackers/schema.ts';
 import { type Collection, type Values, isEmpty, textOf } from '../../trackers/types.ts';
-import { folded, same, sameKey } from '../../trackers/values.ts';
+import { folded, same, sameKey, shown } from '../../trackers/values.ts';
 import { columnNames, readExport } from './file-import.ts';
 import { SaidWords } from './said.ts';
-import { ACCOUNTS, HOLDINGS, TRANSACTIONS } from './trackers.ts';
+import { MAYBE, OF_CODE } from './same.ts';
+import { ACCOUNTS, HOLDINGS, LOTS, TRANSACTIONS } from './trackers.ts';
 import { type Found, only, rowMeant } from './which-row.ts';
 
-const MONEY_TRACKERS: readonly string[] = [ACCOUNTS, HOLDINGS, TRANSACTIONS];
+const MONEY_TRACKERS: readonly string[] = [ACCOUNTS, HOLDINGS, LOTS, TRANSACTIONS];
 /** From this age on a figure is told with its day (rule 31). */
 const OLD_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -40,24 +41,50 @@ const unsaid = (field: string): XinuError =>
 type Money = { minor: number; currency: string };
 const dayNumber = (day: string): number => Date.parse(`${day}T00:00:00Z`) / DAY_MS;
 
-/** Says what may stand in the rows of the three trackers of money, and completes what the owner need not say (R-592). */
+/** What only code writes, or the owner by hand. */
+const BY_CODE: Readonly<Record<string, readonly string[]>> = {
+  [ACCOUNTS]: ['dates'],
+  [TRANSACTIONS]: OF_CODE,
+};
+
+/** `cost` is for one piece, and a quantity counts another thing in each row. */
+const ADDS: Readonly<Record<string, readonly string[]>> = {
+  [ACCOUNTS]: ['balance'],
+  [TRANSACTIONS]: ['amount'],
+};
+
+/** Says what may stand in the rows of the trackers of money, and completes what the owner need not say (R-592). */
 export class MoneyRows implements Keeper {
   readonly #clock: Clock;
-  constructor(clock: Clock) {
+  readonly #used: () => void;
+  /** `used`: told of each write, inside its transaction. */
+  constructor(clock: Clock, used: () => void) {
     this.#clock = clock;
+    this.#used = used;
   }
 
   row(r: Reader, w: KeptWrite): { key: Values; values: Values } {
     const { key, values } = w;
+    this.#used();
     switch (w.by) {
       case 'taken':
         return { key, values };
       case 'hand':
         return this.#byHand(r, w);
       case 'list':
-        return { key, values: this.#with(w.collection, values, { source: 'file' }) };
+        // A line that says no figure, as one that belongs to what the owner said, makes nothing the file's.
+        return {
+          key,
+          values: hasFigure(w.collection, values, null)
+            ? this.#with(w.collection, values, { source: 'file' })
+            : values,
+        };
       case 'system':
+        // What this part itself finds out about two rows of the same payment.
+        if (w.collection.slug === TRANSACTIONS && Object.keys(values).every(isOfPair)) return { key, values };
         throw refused('reads_only', 'a system reads what the owner holds and writes nothing there');
+      case 'photo':
+        return this.#fromPhoto(w);
       case 'said':
       case 'run':
         return this.#fromWords(r, w);
@@ -76,15 +103,34 @@ export class MoneyRows implements Keeper {
     return days > OLD_DAYS ? `as of ${day}, ${days} days ago: say the day with it` : null;
   }
 
+  doubt(data: Values): string | null {
+    const others = textOf(data[MAYBE]);
+    return others === ''
+      ? null
+      : `may be the same payment as the one with ref ${others.replaceAll('\n', ' or ')}. The owner is asked. Until then leave this row out of a sum, and say so`;
+  }
+
+  adds(slug: string): readonly string[] {
+    return ADDS[slug] ?? [];
+  }
+  counted(data: Values): Values {
+    if (this.doubt(data) === null) return data;
+    const others = textOf(data[MAYBE]).replaceAll('\n', ' or ');
+    return { ...data, amount: null, [MAYBE]: `${shown(data['amount'])}, maybe the same as ${others}` };
+  }
+
   names(slug: string): string[] {
     return columnNames(slug);
   }
   list(r: Reader, l: KeptList): ReadList {
     const { space, slug } = l.collection;
+    if (slug === LOTS) refuse('collection', `is filled with ${HOLDINGS}: give the file to that one`);
     const rowsOf = (of: string): Values[] => liveRows(r, { space, slug: of }).map((x) => x.data);
+    const accounts = findCollection(r, space, ACCOUNTS);
     return readExport(l, {
-      ...{ today: this.#today(r), there: slug === TRANSACTIONS ? [] : rowsOf(slug) },
-      accounts: slug === TRANSACTIONS ? rowsOf(ACCOUNTS) : [],
+      ...{ today: this.#today(r), zone: ownerZone(r), there: rowsOf(slug) },
+      ...{ accounts: rowsOf(ACCOUNTS), lots: slug === HOLDINGS ? rowsOf(LOTS) : [] },
+      keepsDays: accounts === null || accounts.schema.fields.some((f) => f.name === 'dates'),
     });
   }
 
@@ -119,9 +165,27 @@ export class MoneyRows implements Keeper {
     };
   }
 
+  /** A receipt that the owner has photographed: code has read what was paid, to whom and on which day (R-454). */
+  #fromPhoto({ collection: c, values, said = '' }: KeptWrite): { key: Values; values: Values } {
+    const { amount, text, date } = values;
+    if (c.slug !== TRANSACTIONS || isEmpty(amount) || isEmpty(date))
+      throw refused('not_said', 'only what was paid is taken from a receipt');
+    return {
+      key: { ref: refOf('photo', said, values) },
+      values: { amount, text, date, source: 'file' } as Values,
+    };
+  }
+
   /** Rule 28: every figure and every name stands in the message of the owner that the run answers. */
   #fromWords(r: Reader, w: KeptWrite): { key: Values; values: Values } {
     const { collection: c } = w;
+    if (c.slug === LOTS)
+      throw refused(
+        'from_a_file',
+        `lots come with a file of the broker. What the owner says goes into ${HOLDINGS}`,
+      );
+    const own = Object.keys({ ...w.key, ...w.values }).find((f) => isOfCode(c, f));
+    if (own !== undefined) throw refused('by_code', `${own} is written by code. Leave it out`, own);
     const message = messageOf(r, w);
     if (message === null || message.words.trim() === '')
       throw refused('not_said', 'only what the owner says themselves is written here, or a file they give');
@@ -219,15 +283,22 @@ export class MoneyRows implements Keeper {
   }
 }
 
+/** The fields that joining two rows of one payment writes. */
+const isOfPair = (field: string): boolean => field === 'account' || OF_CODE.includes(field);
+
 const without = (values: Values, fields: readonly string[]): Values =>
   Object.fromEntries(Object.entries(values).filter(([f]) => !fields.includes(f)));
 
-/** Whether a quantity or an amount is another one than before. */
+/** Whether a quantity or an amount is another one than before. What code found out about a row is no figure of it. */
 const hasFigure = (c: Collection, given: Values, now: Values | null): boolean =>
   c.schema.fields.some(
     ({ name, type }) =>
-      (type === 'number' || type === 'money') && !isEmpty(given[name]) && !same(given[name], now?.[name]),
+      (type === 'number' || type === 'money') &&
+      !isOfCode(c, name) &&
+      !isEmpty(given[name]) &&
+      !same(given[name], now?.[name]),
   );
+const isOfCode = (c: Collection, field: string): boolean => BY_CODE[c.slug]?.includes(field) === true;
 
 /** Whether the owner names one of these quantities or amounts, be it another one than before or not. */
 const saysFigure = (c: Collection, given: Values, words: SaidWords): boolean =>
@@ -263,10 +334,8 @@ function transactionMeant(rows: readonly Values[], key: Values, values: Values):
 }
 
 /** The same payment out of the same message has the same mark, so that nothing is written twice. */
-function refOf(kind: 'said' | 'hand', of: string, v: Values): string {
-  const parts = [of, v['account'], v['date'], v['amount'], folded(textOf(v['text']))];
-  return `${kind}-${sha256Hex(JSON.stringify(parts.map((x) => x ?? null))).slice(0, 16)}`;
-}
+const refOf = (kind: 'said' | 'hand' | 'photo', of: string, v: Values): string =>
+  markOf(kind, of, [v['account'], v['date'], v['amount'], folded(textOf(v['text']))]);
 
 /** The currencies in which the owner has figures in this space already. */
 function currenciesIn(r: Reader, space: string): Set<string> {

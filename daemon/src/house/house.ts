@@ -35,6 +35,7 @@ import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './mod
 import type { HostSide } from './ports.ts';
 import {
   type PartRow,
+  countSpokenTo,
   hasDevices,
   readBare,
   readGroups,
@@ -71,6 +72,10 @@ export interface HouseOptions {
   onRooms?: (t: Tx) => void;
   /** Who looks at the house now. `make` is called only when somebody does. */
   live?: (key: string, make: () => HouseNow | null) => void;
+  /** A new thing stands ready to be added. */
+  onReady?: (t: Tx) => void;
+  /** The owner has added one. */
+  onAdded?: (t: Tx) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -199,7 +204,10 @@ export class House {
       if (setReach(t, device, state, since)) this.#say(...partsOf(t, device));
     } else if (e.event === 'paired') this.#adopted(t, e.paired);
     else if (e.event === 'candidate') {
-      if (this.#heard.took(t, e.candidate, e.gone === true)) this.#say(null);
+      if (this.#heard.took(t, e.candidate, e.gone === true)) {
+        this.#say(null);
+        if (e.candidate.sign === 'matter_new' && e.gone !== true) this.#o.onReady?.(t);
+      }
     } else if (JSON.stringify(this.#heard.counted) !== JSON.stringify(e.heard)) {
       this.#heard.counted = e.heard;
       this.#say(null);
@@ -482,8 +490,10 @@ export class House {
   }
 
   #added(t: Tx, paired: Paired, all: Described): HousePairAnswer {
+    const before = countSpokenTo(t);
     const { added, link } = this.#adopted(t, paired);
     this.#described(t, all);
+    const n = countSpokenTo(t);
     const rooms = readRooms(t);
     const [first] = added;
     const isOneRoom = added.every((p) => p.room === first?.room);
@@ -491,12 +501,18 @@ export class House {
     const names = added.map((p) => p.name);
     const what =
       link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
-    const line = paired.unknownMaker ? `${what} ${words.UNKNOWN_MAKER}` : what;
+    // Said once, by the adding that makes them so many.
+    const line = [
+      what,
+      ...(paired.unknownMaker ? [words.UNKNOWN_MAKER] : []),
+      ...(before < words.MANY_DEVICES && n >= words.MANY_DEVICES ? [words.isMany(n)] : []),
+    ].join(' ');
     this.#notice(
       t,
       line,
       added.map((p) => p.id),
     );
+    this.#o.onAdded?.(t);
     return { state: 'added', words: line };
   }
 

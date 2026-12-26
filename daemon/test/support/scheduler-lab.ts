@@ -1,5 +1,5 @@
 import type { TestContext } from 'node:test';
-import type { Json } from '@xinu/proto';
+import type { Json, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
 import { epochOf } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
@@ -11,6 +11,7 @@ import type { Asked, Proposed, Versions } from '../../src/scheduler/versions.ts'
 import type { RunContext } from '../../src/engine/types.ts';
 import { type BotsTest, botsStart } from './bots-start.ts';
 import { rest } from './engine-start.ts';
+import { signSheet } from './mandates.ts';
 import { FakePushes } from './pushes.ts';
 import { putItem, signLimit } from './signer.ts';
 import type { Script as RunScript } from './scripted-worker.ts';
@@ -90,7 +91,15 @@ const say = (
 /** The real store, engine, policy, bots and scheduler, a phone in Berlin at nine in the morning, and no model. */
 export async function schedulerLab(
   t: TestContext,
-  o: { wire?: (h: Host) => void; zone?: string; modules?: (dir: DataDir) => DaemonModule[] } = {},
+  o: {
+    wire?: (h: Host) => void;
+    zone?: string;
+    modules?: (dir: DataDir) => DaemonModule[];
+    /** The real tools, for a test that provides their registry in `wire`. */
+    tools?: (dir: DataDir) => DaemonModule[];
+    /** Those of `modules` that have begun before the test goes on. */
+    needs?: string[];
+  } = {},
 ): Promise<SchedulerLab> {
   const scripts = new FakeScripts();
   const pushes = new FakePushes();
@@ -98,7 +107,7 @@ export async function schedulerLab(
     pushes.wire(h);
     o.wire?.(h);
   };
-  const b = await botsStart(t, wire, undefined, (dir) => [
+  const b = await botsStart(t, wire, o.tools, (dir) => [
     ...(o.modules?.(dir) ?? []),
     schedulerModule({ dir, scripts }),
   ]);
@@ -172,7 +181,8 @@ export async function schedulerLab(
   // The tests count from nine in the morning.
   b.clock.set(NINE - b.clock.now());
   const isReady = async (): Promise<void> => {
-    if ((await b.f.host?.need('scheduler')) !== 'ready') throw new Error(b.f.lines.join(''));
+    for (const name of ['scheduler', ...(o.needs ?? [])])
+      if ((await b.f.host?.need(name)) !== 'ready') throw new Error(b.f.lines.join(''));
     pushes.follow(b.f.host);
     await rest();
   };
@@ -185,4 +195,31 @@ export async function schedulerLab(
   lab.limits(10, 100);
   await rest();
   return lab;
+}
+
+/** A mandate that lets this bot make the job of this name. */
+export async function jobMandate(lab: SchedulerLab, name: string, days: number): Promise<string> {
+  const { b } = lab;
+  const offer = await b.route<MandateOffer>('POST /mandates/pending', {
+    body: {
+      clientOpId: 'op-0001',
+      draft: {
+        ...{ bot: 'primary', space: 'personal', purpose: 'Looks after the shop.' },
+        balance: { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 },
+        notAfter: b.clock.now() + days * DAY,
+        add: [
+          {
+            ...{ tool: 'schedule', operation: 'create', covers: ['automation'] },
+            subject: { kind: 'job', bot: 'primary', name },
+          },
+        ],
+      },
+    },
+  });
+  const { mandates } = await b.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
+    body: { clientOpId: 'op-0002', selections: [signSheet(b.phone, offer, { now: b.clock.now() })] },
+  });
+  const [made] = mandates;
+  if (made === undefined) throw new Error('nothing was signed');
+  return made.mandateId;
 }

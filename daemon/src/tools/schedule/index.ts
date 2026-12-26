@@ -18,7 +18,7 @@ import {
 } from '../../scheduler/automation.ts';
 import { digestFor } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
-import { type FirstCost, offeredBudget } from '../../scheduler/offer.ts';
+import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
 import { isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
@@ -29,12 +29,16 @@ import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
 import type { WhenAsked } from '../../scheduler/when.ts';
 import type { Tx } from '../../store/index.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
+import type { Robots } from '../../web/robots.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { facts as said, wordsOnly } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import type { Folders } from '../paths/folders.ts';
+import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, LabelStore, Operation, Tool, ToolContext, ToolResult } from '../types.ts';
 import { tellMade, tellReplaced, tellStarted, tellStopped } from './notices.ts';
 import { recordedPages, sourceOf } from './recorded.ts';
+import { inFolders } from './watched-places.ts';
 
 export const SCHEDULE = 'schedule';
 export const GUIDE = readFileSync(join(import.meta.dirname, 'schedule-guide.md'), 'utf8');
@@ -50,6 +54,10 @@ export interface ScheduleParts extends WorkParts {
   firstCost: () => FirstCost | null;
   /** The scheduler looks at once. */
   pulse: () => void;
+  /** What a site asks of programs. */
+  robots: () => Robots | null;
+  /** For a place in a folder that the owner has opened. */
+  openFiles: () => { guard: Pick<PathGuard, 'resolve'>; folders: Pick<Folders, 'list'> } | null;
   /** Every tool that there is. */
   tools: () => readonly Pick<Tool, 'name'>[];
 }
@@ -84,6 +92,8 @@ const refuse = (what: string, field: string): never => {
 };
 const asksNow = (): XinuError =>
   new XinuError('conflict', 'this asks the owner now: make the same call again');
+const offered = (): XinuError =>
+  new XinuError('invalid_argument', 'the weekly look back is offered to the owner with `skill_admin.learn`');
 const OWN = { readsPrivate: false, returnsUntrusted: false };
 const CHANGES: readonly string[] = ['create', 'update', 'enable', 'remind'];
 
@@ -111,13 +121,15 @@ export function scheduleTool(p: ScheduleParts): Tool {
 
   /** All of it but the budget, which waits for a price. */
   function wanted(op: string, args: unknown, ctx: ToolContext): Automation {
-    const w = (args as { automation: Wanted }).automation;
+    const given = (args as { automation: Wanted }).automation;
+    const w = { ...given, trigger: inFolders(p.openFiles(), given.trigger, ctx) };
     if (w.delivery !== undefined && w.delivery.space !== ctx.space)
       refuse(`from here it can only work in the space ${ctx.space}`, 'delivery.space');
     if (op === 'update' && (args as { slug: string }).slug !== w.slug)
       refuse('an automation keeps its short name', 'automation.slug');
     if (w.slug.startsWith('r-'))
       refuse('names that begin with r- are for reminders: make one with `remind`', 'automation.slug');
+    if (w.slug === LEARN_LOOP) throw offered();
     if (w.job?.runner === 'reminder') refuse('make a reminder with `remind`', 'automation.job');
     return {
       ...{ delivery: { space: ctx.space, notify: 'push' }, tools: [], model: 'background' },
@@ -138,6 +150,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
   /** The version that starting it again takes: the one that waits, else the one in force. */
   function again(r: Reader, args: { slug: string; version?: number }, ctx: ToolContext) {
+    if (args.slug === LEARN_LOOP) throw offered();
     const s = own(r, args.slug, ctx);
     const waiting = p.versions.waitingSheet(r, s);
     const sheet = waiting?.sheet ?? p.versions.againSheet(r, s);
@@ -185,6 +198,16 @@ export function scheduleTool(p: ScheduleParts): Tool {
     for (const url of addressesOf(a)) {
       const address = await record?.facts(ctx.threadId, url);
       if (address?.unchanged !== true) continue;
+      // A page that the owner asked about is watched, whatever its site says to programs. One that a bot has thought of by
+      // itself is not even proposed when the site asks them to stay away (rule 63).
+      if (!ctx.attended && !address.ownerNamed && a.trigger.kind !== 'once') {
+        const { origin, pathname, search } = new URL(url);
+        if ((await p.robots()?.(origin, `${pathname}${search}`)) === 'disallowed')
+          refuse(
+            `the site asks programs to leave ${url} alone, and nobody asked for a watch of it`,
+            'trigger',
+          );
+      }
       if (address.masked) refuse(`the address ${url} holds something that is kept from outside`, 'reads');
       const action: ProposedAction = {
         ...{

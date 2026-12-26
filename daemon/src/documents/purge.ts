@@ -1,6 +1,6 @@
 import type { RowPlace } from '../memory/purge/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { NOTHING_LEFT } from '../store/purge.ts';
+import { IS_CHECKPOINT, NOTHING_LEFT } from '../store/purge.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 /** The conversation that a reference belongs to, or none: a private one finds its files alone. */
@@ -44,7 +44,7 @@ const NEAR = `(m.thread_id = e.thread_id OR NOT EXISTS (SELECT 1 FROM messages o
  */
 export const ofRunsThatGo = (table: 'doc_edits' | 'file_jobs'): string => `
   SELECT id AS ref FROM ${table} WHERE thread_id IN ${REFS}
-    OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS} OR thread_id IN ${REFS})
+    OR run_id IN (SELECT run_id FROM messages WHERE (id IN ${REFS} AND NOT ${IS_CHECKPOINT}) OR thread_id IN ${REFS})
   UNION SELECT e.id FROM ${table} e
   WHERE NOT EXISTS (SELECT 1 FROM messages WHERE run_id = e.run_id)
     AND EXISTS (SELECT 1 FROM messages m WHERE (m.id IN ${REFS} OR m.thread_id IN ${REFS}) AND ${NEAR})
@@ -71,7 +71,11 @@ export const documentRows: RowPlace[] = [
   },
   {
     // The lines of an edit say what stood in a file of the owner, before it and after it.
-    ...{ name: 'doc_edits.path doc_edits.diff doc_edits.earlier', table: 'doc_edits', kind: 'document' },
+    ...{
+      name: 'doc_edits.path doc_edits.diff doc_edits.earlier doc_edits.online',
+      table: 'doc_edits',
+      kind: 'document',
+    },
     ...{ ids: 'dce_', key: 'x.id', at: 'x.created_at', blobs: ['earlier'], goes: ofRunsThatGo('doc_edits') },
     remove: 'DELETE FROM doc_edits WHERE id = :key',
   },

@@ -4,6 +4,7 @@ import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const ASKS = 'What did I spend in March?';
+export const RENAMES = 'Just call it March.';
 const VIEW: JsonObject = {
   ...{ title: 'Spending in March', lead: 'sum' },
   blocks: [
@@ -37,6 +38,18 @@ export const views: Part = {
       says('Here it is.'),
     ],
     'Say why it was more.': [says('Books.')],
+    [RENAMES]: [
+      // Its id stands in what the tool answered when the bot sent it.
+      (seen) => {
+        const id =
+          /\bvw_\w+/.exec(JSON.stringify(seen.blocks))?.[0] ?? assert.fail('the bot does not see its view');
+        return uses('send_card', {
+          op: 'change',
+          change: { id, rev: 1, ops: [{ op: 'title', title: 'March' }] },
+        });
+      },
+      says('Done.'),
+    ],
   },
   async put(w) {
     await w.ask(await w.thread(), ASKS);

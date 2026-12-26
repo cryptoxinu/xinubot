@@ -6,9 +6,11 @@ import type { Run } from '../../engine/types.ts';
 import { WORD_WAITS } from '../../engine/word-waits.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { fault, defineFaultPoints } from '../../engine/fault.ts';
+import { isGuest } from '../../store/guests.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { answerOf, labelsOfRun, lastWords } from './answer.ts';
+import { guestEnded } from './guests.ts';
 import { modeBelow } from './limits.ts';
 import { nameOfBot, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
@@ -52,7 +54,7 @@ export class Board implements LinkHooks {
     if (task.state !== 'open') return task.state === 'claimed' ? 'task_taken' : 'task_over';
     FAULT: fault('before_claim');
     const leaseUntil = this.#p.clock.now() + LEASE_MS;
-    writeTask(t, { ...task, state: 'claimed', claimedBy: run.id, leaseUntil });
+    writeTask(t, { ...task, state: 'claimed', claimedBy: run.id, leaseUntil }, run.threadId);
     return null;
   }
 
@@ -81,7 +83,7 @@ export class Board implements LinkHooks {
       },
       labelsOfRun(t, run),
     );
-    writeTask(t, over);
+    writeTask(t, over, run.threadId);
     FAULT: fault('after_report');
     this.#report(t, over, stopped);
   }
@@ -106,7 +108,7 @@ export class Board implements LinkHooks {
       ...without(task, 'leaseUntil'),
       ...{ state: 'cancelled', body: { ...task.body, report: { state, runId: run.id, text: '' } } },
     };
-    writeTask(t, over);
+    writeTask(t, over, run.threadId);
     this.tellState(t, over, undefined, how);
   }
 
@@ -165,6 +167,7 @@ export class Board implements LinkHooks {
 
   /** The exchange stands in the thread of the one that asked, too (rule 21). One that ended with it has nobody to tell. */
   #answered(t: Tx, run: Run): void {
+    if (isGuest(run)) return guestEnded(this.#p, t, run);
     if (run.parentId === undefined || run.stateReason === 'parent') return;
     const a = answerOf(t, run.id, this.#p.blob);
     const name = nameOfBot(this.#p, t, run.bot);
@@ -178,14 +181,14 @@ export class Board implements LinkHooks {
   #lapsed(t: Tx, task: Task, run: Run | null): void {
     if (run?.stateReason === BROKEN) return this.#stuck(t, task, run);
     const open = tried(t, task, run, task.body.attempts + 1);
-    writeTask(t, open);
+    writeTask(t, open, open.threadId ?? null);
     if (isGivenUp(open)) return this.#givenUp(t, open);
     this.wake(t, open);
   }
   /** How far that run came is not known, so nobody does it a second time unless the owner says so. */
   #stuck(t: Tx, task: Task, run: Run): void {
     const open = tried(t, task, run, Math.max(task.body.attempts + 1, MOST_ATTEMPTS));
-    writeTask(t, open);
+    writeTask(t, open, open.threadId ?? null);
     this.#givenUp(t, open, true);
   }
   #givenUp(t: Tx, task: Task, isUnclear = false): void {

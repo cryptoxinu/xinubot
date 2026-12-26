@@ -176,6 +176,14 @@ public enum ProposalModule: CardModule {
         CardAction(id: "drop", title: "Not now", effect: decide("reject")),
       ]
     }
+    if let task = model.task {
+      return [
+        CardAction(
+          id: "keep", title: task.becomes == .off ? "Stop using it" : "Keep", style: .main,
+          effect: decide("accept")),
+        CardAction(id: "drop", title: "No", effect: decide("reject")),
+      ]
+    }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
@@ -205,8 +213,14 @@ public enum ProposalModule: CardModule {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
         Text(MarkedText.attributed(line))
-      } else {
+      } else if model.task == nil {
         content(model)
+      }
+      if let task = model.task {
+        ProposedTaskNote(task: task, diff: model.diff, isWhole: false)
+        if ProposedTaskWords.hasMore(task) {
+          QuietAction(to: Text("Show all"), id: "proposal.all", action: context.open)
+        }
       }
       if let items = model.items {
         ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
@@ -231,8 +245,14 @@ public enum ProposalModule: CardModule {
     }
   }
 
-  @MainActor
-  private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
+  @MainActor @ViewBuilder
+  private static func content(_ model: ProposalCard) -> some View {
+    if let task = model.task {
+      ProposedTaskNote(task: task, diff: model.diff)
+    } else {
+      ProposalText(model.diff)
+    }
+  }
 
   private static let ticksInThread = 5
 
@@ -293,6 +313,8 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// Long work that does not go on by itself.
+  static let longWork = "long_work_waits"
   /// Notices about accounts. "Open" leads to the page where each of them can be repaired.
   static let ofConnections: Set<String> = ["connections_need_you", "connection_moved"]
 
@@ -302,7 +324,7 @@ public enum NoticeModule: CardModule {
   }
 
   public static func actions(_ model: NoticeCard, _ status: CardStatus) -> [CardAction] {
-    let main = [NoticeAction.runNow, .answerNow, .ack].first(where: model.actions.contains)
+    let main = [NoticeAction.runNow, .answerNow, .goOn, .ack].first(where: model.actions.contains)
     return model.actions.compactMap { action in
       // One tap, for it may be urgent. The daemon knows which device the card is about and revokes it.
       if action.rawValue == notMe {
@@ -320,6 +342,18 @@ public enum NoticeModule: CardModule {
           id: action.rawValue, title: "Open", style: .main,
           effect: .open(surface: ConnectionsSurface.id, [:]))
       }
+      // More money is given with a signature and in no other way.
+      if action == .raise, let raise = model.raise {
+        return CardAction(
+          id: action.rawValue, title: "Raise to \(OwnerWords.money(raise.ceilingMicro))",
+          style: .main,
+          effect: .sign(
+            .owner(
+              .limit(
+                OwnerLimit(
+                  expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: raise.limit.rawValue,
+                  runId: raise.runId, ceilingMicro: raise.ceilingMicro)))))
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -329,7 +363,12 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
+        case .goOn: "Go on"
+        case .stopHere: "Stop here"
         case .runNow: "Run it now"
+        case .follow: "Keep in step"
+        case .unfollow: "Stop following"
+        case .useNow: "Use the sheet as it is now"
         case .notMe, .unknown: nil
         }
       return title.map {
@@ -383,6 +422,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code == longWork { return ("pause.circle", false) }
     if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {

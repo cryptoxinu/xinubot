@@ -1,5 +1,5 @@
 import { idFor } from './names.ts';
-import { ruleCheck, LIMITS } from '../schema/check.ts';
+import { LIMITS, ruleCheck, withActs } from '../schema/check.ts';
 import {
   INPUT_TYPES,
   type InputType,
@@ -12,7 +12,7 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { actBanIn, isOnlySites, siteBanIn } from './bans.ts';
+import { bannedActs, isOnlySites, siteBansIn } from './bans.ts';
 import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
@@ -328,7 +328,7 @@ function provenCheck(
   } catch {
     return undefined;
   }
-  const c = v as RuleCheck;
+  const c = withActs(v as RuleCheck);
   // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
   const { isBounded, isRefused } = boundIn(words);
   const isOfBound =
@@ -351,16 +351,21 @@ function provenCheck(
     case 'in_order':
       return c;
     case 'never_act':
-      if (!low.includes(c.act)) return undefined;
-      return actBanIn(words)?.isWhole === true ? c : { kind: 'ask_before', act: c.act };
-    case 'ask_before':
-      return low.includes(c.act) ? c : undefined;
+    case 'ask_before': {
+      const act = c.act.filter((a) => low.includes(a));
+      if (act.length === 0) return undefined;
+      const { never } = bannedActs(words);
+      return {
+        kind: c.kind === 'never_act' && act.every((a) => never.includes(a)) ? c.kind : 'ask_before',
+        act,
+      };
+    }
     case 'only_sites':
       return c.origins.every(at) && isOnlySites(words, sources) ? c : undefined;
     case 'never_site': {
       if (!at(c.origin)) return undefined;
       const site = sources.find((s) => s.origin === c.origin);
-      return site !== undefined && siteBanIn(words, site)?.isWhole === true
+      return site !== undefined && siteBansIn(words, [site])[0]?.isWhole === true
         ? c
         : { kind: 'ask_site', origin: c.origin };
     }

@@ -2,10 +2,12 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { LeaseLost, type RunContext } from '../engine/types.ts';
+import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { noteFiles } from '../store/file-records.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { threadOfRun } from '../store/talks.ts';
 import { unionLabels } from '../store/tx.ts';
 import { TOOL_CALL } from './call.ts';
 import { MAX_RESULT_CHARS, cutResult, textLength, wholeText } from './cut.ts';
@@ -14,7 +16,8 @@ import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused, targetOf } from './outcome.ts';
 import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
 import type { Tools } from './registry.ts';
-import type { Called, LabelStore, Operation, ToolResult, ToolWait } from './types.ts';
+import type { Called, LabelStore, Operation, ToolResult, ToolWait, Unsupported } from './types.ts';
+import { askedOf, noteWish } from './wish/rows.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
 
@@ -43,6 +46,7 @@ export interface RecordParts {
   redactor: () => Redactor;
   labels: LabelStore;
   tools: Pick<Tools, 'all'>;
+  newId: (p: IdPrefix) => string;
 }
 
 /** Writes what a tool step holds: the call while it waits, then its result. */
@@ -68,15 +72,18 @@ export class StepRecords {
   over(at: At): StoredCall {
     const whole = this.of(at);
     // The model has read that it still waits, and it does.
-    return at.late === 'waiting' ? whole : { ...whole, call: this.#spent(whole.call, at.stepId) };
+    return at.late === 'waiting'
+      ? whole
+      : { ...whole, call: this.#spent(whole.call, at.stepId, at.ctx.run.threadId) };
   }
-  #spent(call: StoredCall['call'], stepId: string): StoredCall['call'] {
+  #spent(call: StoredCall['call'], stepId: string, thread: string | null): StoredCall['call'] {
     const { tools, redactor, log } = this.#p;
     const { args } = call;
     try {
       const { rest, left } = without(args, forgottenBy(tools)(call.name));
-      const { value } = redactor().redactJson(rest, 'store', { thread: null });
-      return { ...call, args: value, ...(left.length === 0 ? {} : { left }) };
+      // Under their own name, so that every field of them is looked at.
+      const { value } = redactor().redactJson({ args: rest }, 'store', { thread, inMemory: true });
+      return { ...call, ...(value as { args: Json }), ...(left.length === 0 ? {} : { left }) };
     } catch (e) {
       log().error('tools.redact', e, { step: stepId });
       return { ...call, args: {}, left: isObject(args) ? Object.keys(args) : [] };
@@ -91,6 +98,7 @@ export class StepRecords {
            AND (status IN ('started', 'interrupted') OR EXISTS (SELECT 1 FROM actions a WHERE a.step_id = s.id))`,
       )
       .all([runId]);
+    const thread = threadOfRun(t, runId);
     for (const row of rows) {
       const [stepId, blob] = [String(row['id']), String(row['result_blob'])];
       const bytes = this.#p.blobs().readNow(blob);
@@ -98,7 +106,7 @@ export class StepRecords {
       const stored = JSON.parse(new TextDecoder().decode(bytes)) as StoredCall;
       if (stored.result !== undefined && stored.late !== 'waiting') continue;
       const labels = JSON.parse(String(row['labels'])) as Labels;
-      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId) }, labels);
+      this.replace(t, { stepId }, { ...stored, call: this.#spent(stored.call, stepId, thread) }, labels);
     }
   }
 
@@ -203,6 +211,7 @@ export class StepRecords {
       });
       this.#swap(t, at, blob);
       this.#mark(t, at, flags);
+      if (out.unsupported !== undefined) this.#wish(t, at, out.unsupported);
     };
     // No place for it now is no failure: five parts asked for at once must not end the run (rule 6 of the engine).
     const status = out.code === undefined || out.code === 'lease_limit' ? 'done' : 'failed';
@@ -216,6 +225,13 @@ export class StepRecords {
     else at.ctx.endStep(at.stepId, { status }, keep);
     if (holds.length > 0) at.holds = holds;
     return called(at.stepId, result);
+  }
+
+  /** What was asked for and is not built, with the end of the call that asked for it: once, whatever happens in between. */
+  #wish(t: Tx, at: At, why: Unsupported): void {
+    const { clock, tools, newId } = this.#p;
+    const asked = askedOf(tools.all(), at.name, at.operation);
+    noteWish(t, { threadId: at.ctx.run.threadId, asked, why, now: clock.now(), newId });
   }
 
   /** The pictures and files that a result names and that are here, each once: nothing else keeps what a tool has just made. */
@@ -234,6 +250,7 @@ const resultOf = (out: Outcome, labels: Labels): StoredResult => ({
   origin: (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin,
   ...(out.code === undefined ? {} : { code: out.code }),
   ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
+  ...(out.ends === true && out.isError !== true ? { ends: true as const } : {}),
 });
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>

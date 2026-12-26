@@ -1,28 +1,39 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, createReadStream, openSync, readdirSync, rmSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import type { FileRecord, Workspace } from '../../engine/workspace.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import type { BlobStore } from '../../store/blobs.ts';
 import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { reasonOf } from '../oauth.ts';
 import { sourceRef } from '../registry.ts';
-import { findRow, rootOf, stateOf } from '../rows.ts';
+import { changeRow, findRow, rootOf, stateOf } from '../rows.ts';
 import type { Connections } from '../service.ts';
-import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../types.ts';
-import { isOnlyThere } from './google.ts';
-import { Line, Met } from './line.ts';
+import type { Account, ConnectionDescriptor, ConnectionReason, Credentials, Use } from '../types.ts';
+import { isInExcel } from './excel.ts';
+import { PDF, isOnlyThere, isPrinted } from './google.ts';
+import { Line, Met, noSuchFile } from './line.ts';
 import {
   type CloudAccount,
   type CloudFile,
   type CloudFiles,
   type CloudQuery,
+  type Content,
   type Drive,
+  type NewFile,
+  type Proof,
+  type Taking,
   type WhoCanOpen,
   asked,
   isFileId,
+  objectOf,
+  stateIn,
 } from './types.ts';
+import type { InBook, Step } from './steps.ts';
+import { type FilesAccount, type NamedFile, filesAccounts, meant, namedIn, several } from './which.ts';
 
 /** The largest file that is taken, whatever is asked for (rule 55). */
 export const MOST_BYTES = 50 * 1024 * 1024;
@@ -35,11 +46,57 @@ export interface DrivesParts {
   http: Http;
   connections: () => Pick<Connections, 'use' | 'turn' | 'quiet' | 'reportFailure' | 'noteSync'>;
   workspace: () => Pick<Workspace, 'place' | 'labelsOf'>;
+  blobs: () => Pick<BlobStore, 'put'>;
   quarantine: string;
 }
 
+interface Brought {
+  /** The name in the quarantine, and the whole path of it. */
+  quarantine: string;
+  path: string;
+  file: CloudFile;
+  labels: Labels;
+  maxBytes: number;
+}
+/** What a service says of a file is a text from outside. */
+const typeOf = (said: string): string =>
+  /^[a-z]+\/[a-z0-9.+-]{1,100}$/.test(said) ? said : 'application/octet-stream';
+
 const tooLarge = (maxBytes: number): XinuError =>
   new XinuError('unsupported', 'this file is larger than what is downloaded', { maxBytes });
+
+export const notSwitched = (): XinuError =>
+  new XinuError(
+    'policy_blocked',
+    'the owner lets bots read the files of this account and not change them. They can allow it under Connections, in the menu beside “Files”: “Let bots edit”',
+  );
+/** A number for the way in which workbooks are changed. A new one asks for a new proof. */
+const WAY = 1;
+const forRun = (o: { runId?: string; signal?: AbortSignal }): { runId?: string; signal?: AbortSignal } => ({
+  ...(o.runId === undefined ? {} : { runId: o.runId }),
+  ...(o.signal === undefined ? {} : { signal: o.signal }),
+});
+const onlyThere = (): XinuError =>
+  new XinuError('unsupported', 'this exists at the service only, and is no file to download', {
+    notYet: 'kind',
+  });
+
+/** The bytes of one version of a file, or of the PDF that its service makes of it. */
+async function wholeOf(
+  drive: Drive,
+  line: Line,
+  file: CloudFile,
+  taking: Taking,
+  isPrint = false,
+): Promise<void> {
+  if (file.size > taking.maxBytes) throw tooLarge(taking.maxBytes);
+  await (isPrint && drive.asPdf !== undefined
+    ? drive.asPdf(line, file.fileId, taking)
+    : drive.bytes(line, file.fileId, taking));
+  // Somebody may have written to it while it was read: then the bytes are of neither version.
+  if (stateIn(await drive.meta(line, file.fileId)) !== stateIn(file))
+    throw new XinuError('conflict', 'the file was changed while it was read; nothing of it was kept');
+}
 
 /** Every account with files, whichever service has them. It reads, and it asks only when somebody asks it. */
 export class Drives implements CloudFiles {
@@ -93,31 +150,196 @@ export class Drives implements CloudFiles {
     fileId: string,
     o: { runId: string; maxBytes: number; signal?: AbortSignal },
   ): Promise<FileRecord> {
-    const { runId, signal } = o;
+    const { runId } = o;
+    return this.#bring(a, fileId, o, async ({ quarantine, file, labels }) => {
+      const relPath = await this.#p.workspace().place(runId, { quarantine, labels }, file.name);
+      return this.#p.workspace().labelsOf(runId, relPath);
+    });
+  }
+
+  keep(
+    a: CloudAccount,
+    fileId: string,
+    o: { maxBytes: number; signal?: AbortSignal },
+  ): Promise<{ blob: string; name: string; labels: Labels }> {
+    return this.#bring(a, fileId, { ...o, mayPrint: true }, async ({ path, file, labels, maxBytes }) => {
+      const mediaType = isOnlyThere(file) ? PDF : typeOf(file.mediaType);
+      const about = { mediaType, origin: 'untrusted', labels, maxBytes } as const;
+      const { sha256: blob } = await this.#p.blobs().put(createReadStream(path), about);
+      return { blob, name: isOnlyThere(file) ? `${file.name}.pdf` : file.name, labels };
+    });
+  }
+
+  /** The bytes of one version, in the quarantine for as long as `keep` works. */
+  #bring<T>(
+    a: CloudAccount,
+    fileId: string,
+    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true },
+    keep: (one: Brought) => Promise<T>,
+  ): Promise<T> {
+    const { signal, runId } = o;
     const maxBytes = Math.min(o.maxBytes, MOST_BYTES);
-    return this.#work(a, { fileId, signal, runId }, async (drive, line) => {
+    const by = { fileId, signal, ...(runId === undefined ? {} : { runId }) };
+    return this.#work(a, by, async (drive, line) => {
       const before = await drive.meta(line, fileId);
-      if (isOnlyThere(before))
-        throw new XinuError('unsupported', 'this exists at the service only, and is no file to download');
-      if (before.size > maxBytes) throw tooLarge(maxBytes);
+      const isPrint = o.mayPrint === true && isPrinted(before);
+      if (isOnlyThere(before) && !isPrint) throw onlyThere();
       const quarantine = this.#mine + randomUUID();
       const path = join(this.#p.quarantine, quarantine);
       try {
-        await this.#take(path, (into) => drive.bytes(line, fileId, { maxBytes, into }));
-        // Somebody may have written to it while it was read: then the bytes are of neither version.
-        if ((await drive.meta(line, fileId)).version !== before.version)
-          throw new XinuError('conflict', 'the file was changed while it was read; nothing of it was kept');
+        await this.#take(path, (into) => wholeOf(drive, line, before, { maxBytes, into }, isPrint));
         line.goOn();
         const labels = {
           ...{ spaces: [a.space], private: true, untrusted: true },
           privateSources: [sourceRef(a.id, fileId)],
         };
-        const relPath = await this.#p.workspace().place(runId, { quarantine, labels }, before.name);
-        return this.#p.workspace().labelsOf(runId, relPath);
+        return await keep({ quarantine, path, file: before, labels, maxBytes });
       } finally {
         rmSync(path, { force: true });
       }
     });
+  }
+
+  async locate(
+    space: string,
+    { account, fileId }: NamedFile,
+    signal?: AbortSignal,
+  ): Promise<{ account: FilesAccount; file: CloudFile }> {
+    const named = namedIn(fileId);
+    const services = new Map(this.#drives.map((d) => [d.id, d.suite]));
+    const all = this.#p.store().readTx((r) => filesAccounts(r, space, services));
+    const look = (a: CloudAccount): Promise<CloudFile> =>
+      this.#work(a, { signal }, async (drive, line) => {
+        if ('id' in named) return drive.meta(line, named.id);
+        if (drive.linked === undefined) throw noSuchFile();
+        return drive.meta(line, await drive.linked(line, named.link));
+      });
+    const can = meant(all, account, named.suite);
+    const [only] = can;
+    if (only !== undefined && can.length === 1) return { account: only, file: await look(only) };
+    // Each is asked, as nobody can see at an id whose it is.
+    const found: { account: FilesAccount; file: CloudFile }[] = [];
+    let missed: unknown = noSuchFile();
+    for (const a of can)
+      try {
+        found.push({ account: a, file: await look(a) });
+      } catch (e) {
+        if (signal?.aborted === true || !(e instanceof XinuError)) throw e;
+        if (e.code !== 'not_found') missed = e;
+      }
+    const [first] = found;
+    if (first === undefined) throw missed;
+    if (found.length > 1) throw several(found.map((f) => f.account));
+    return first;
+  }
+
+  read(
+    a: CloudAccount,
+    file: CloudFile,
+    { runId, signal }: { runId?: string; signal?: AbortSignal },
+  ): Promise<Content> {
+    const { fileId } = file;
+    return this.#work(
+      a,
+      { fileId, signal, ...(runId === undefined ? {} : { runId }) },
+      async (drive, line) => {
+        const parts: Buffer[] = [];
+        const taking = { maxBytes: MOST_BYTES, into: (part: Buffer): void => void parts.push(part) };
+        const own = isOnlyThere(file) ? await drive.own?.(line, file, taking) : undefined;
+        if (own === null) throw onlyThere();
+        if (own === undefined) await wholeOf(drive, line, file, taking);
+        line.goOn();
+        return { bytes: Buffer.concat(parts), ...own };
+      },
+    );
+  }
+
+  mayWrite(a: CloudAccount): boolean {
+    return this.#p.store().readTx((r) => {
+      const row = findRow(r, a.id);
+      return row !== null && row.space === a.space && stateOf(row).use === 'read_write';
+    });
+  }
+
+  change(
+    a: CloudAccount,
+    file: CloudFile,
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+  ): Promise<void> {
+    const { steps, book } = o;
+    const way = { steps, ...(book === undefined ? {} : { book }) };
+    return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) =>
+      drive.change(line, file, { ...way, mayGo: this.#may(a, line, o.mayGo) }),
+    );
+  }
+
+  isInPlace(a: CloudAccount, file: CloudFile): boolean {
+    return file.nativeSheet || (isInExcel(file) && this.proofOf(a) === 'holds');
+  }
+  proofOf(a: CloudAccount): Proof {
+    return this.#p.store().readTx((r) => {
+      const row = findRow(r, a.id);
+      const known = objectOf(row?.config['workbooks']);
+      // Another sign-in may be one at another service, a new program may ask in a new way, and a second account begins with
+      // what the first one knew.
+      const isOfNow =
+        row !== null &&
+        known['account'] === a.id &&
+        known['binding'] === rootOf(r, row).binding &&
+        known['way'] === WAY;
+      const { proof } = known;
+      return isOfNow && (proof === 'holds' || proof === 'fails') ? proof : 'none';
+    });
+  }
+  noteProof(a: CloudAccount, proof: Proof): void {
+    const { store, clock } = this.#p;
+    store().tx((t) => {
+      const row = findRow(t, a.id);
+      if (row === null) return;
+      const { binding } = rootOf(t, row);
+      changeRow(t, clock, a.id, { config: { workbooks: { proof, account: a.id, binding, way: WAY } } });
+    });
+  }
+
+  beside(a: CloudAccount, file: CloudFile, name: string, signal?: AbortSignal): Promise<CloudFile | null> {
+    return this.#work(a, { fileId: file.fileId, signal }, (drive, line) => drive.beside(line, file, name));
+  }
+  upload(
+    a: CloudAccount,
+    file: CloudFile,
+    o: NewFile & { mayGo: (id: string | null) => void; runId?: string; signal?: AbortSignal },
+  ): Promise<{ file: CloudFile; isBeside: boolean }> {
+    if (o.bytes.length > MOST_BYTES) throw tooLarge(MOST_BYTES);
+    return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) => {
+      let id: string | null = null;
+      const mayGo = this.#may(a, line, () => o.mayGo(id));
+      return drive.upload(line, file, {
+        ...o,
+        mayGo: (given) => {
+          id = given;
+          mayGo();
+        },
+      });
+    });
+  }
+  async makeOwn(a: CloudAccount, o: NewFile & { signal?: AbortSignal }): Promise<CloudFile> {
+    const made = await this.#work(a, { signal: o.signal }, (drive, line) => {
+      const mayGo = this.#may(a, line, () => undefined);
+      return drive.upload(line, 'own', { ...o, mayGo });
+    });
+    return made.file;
+  }
+  removeOwn(a: CloudAccount, name: string, signal?: AbortSignal): Promise<void> {
+    return this.#work(a, { signal }, async (drive, line) => drive.removeOwn?.(line, name));
+  }
+
+  /** Asked right before something goes out: the owner may have switched it off while somebody waited. */
+  #may(a: CloudAccount, line: Line, own: () => void): () => void {
+    return () => {
+      line.goOn();
+      if (!this.mayWrite(a)) throw notSwitched();
+      own();
+    };
   }
 
   async #take(path: string, fn: (into: (part: Buffer) => void) => Promise<void>): Promise<void> {
@@ -189,12 +411,15 @@ export class Drives implements CloudFiles {
     return {
       ...{ id: drive.id, name: 'Files', suite: drive.suite, group: 'files', accountKind: 'files' },
       ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
-      can: { reads: [drive.reads], asks: [] },
-      oauth: () => ({ scopes: [drive.scope] }),
-      // It never writes, so nobody can have allowed it to.
+      ...{ isWrittenOnlyIfAllowed: true, can: { reads: [drive.reads], asks: [drive.writes.asks] } },
+      oauth: (_a, use) => ({ scopes: scopesFor(drive, use) }),
       granted: (_a, _c, scopes, use) =>
         Promise.resolve(
-          scopes === null ? 'unknown' : use === 'read' && has(scopes, drive.scope) ? 'yes' : 'no',
+          scopes === null
+            ? 'unknown'
+            : scopesFor(drive, use).every((s) => has(scopes, s) || isWithin(drive, s, scopes))
+              ? 'yes'
+              : 'no',
         ),
       async proof(a, c) {
         const { email, preferred_username: name } = c.claims() ?? {};
@@ -227,6 +452,11 @@ export class Drives implements CloudFiles {
   }
 }
 
+const scopesFor = ({ scope, writes }: Drive, use: Use): string[] =>
+  use === 'read' ? [scope] : [scope, ...writes.scopes];
+/** Microsoft leaves out the right to read where that to write holds it. */
+const isWithin = ({ id, scope, writes }: Drive, wanted: string, scopes: readonly string[]): boolean =>
+  id === 'microsoft_files' && wanted === scope && writes.scopes.some((s) => has(scopes, s));
 /** Microsoft may write the name of its service in front, and either may change the case. */
 const has = (scopes: readonly string[], wanted: string): boolean =>
   scopes.some((s) => s.toLowerCase().replace('https://graph.microsoft.com/', '') === wanted.toLowerCase());

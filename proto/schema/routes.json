@@ -498,6 +498,34 @@
       "required": ["thread"],
       "properties": { "thread": { "$ref": "entities.json#/$defs/ThreadRecord" } }
     },
+    "ThreadPlaceRequest": {
+      "description": "Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "place": { "type": "string", "enum": ["list", "away", "asleep"] },
+        "until": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10, "examples": ["2027-01-19"] },
+        "pinned": { "type": "boolean" }
+      }
+    },
+    "ThreadFileQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "description": "next of the part before.", "type": "integer", "minimum": 0 } }
+    },
+    "ThreadFilePart": {
+      "description": "A talk as a Markdown file, one part after another. next: there is more, asked for with after.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "text"],
+      "properties": {
+        "name": { "type": "string" },
+        "text": { "type": "string" },
+        "next": { "type": "integer", "minimum": 0 }
+      }
+    },
     "ThreadEventsQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -922,6 +950,27 @@
         "tasks": { "type": "array", "items": { "$ref": "entities.json#/$defs/TaskRecord" } },
         "next": { "type": "string" }
       }
+    },
+    "WishRecord": {
+      "description": "What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "tool", "operation", "count", "day"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["not_built"] },
+        "tool": { "type": "string" },
+        "operation": { "type": "string" },
+        "what": { "type": "string" },
+        "lane": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 },
+        "day": { "description": "The last day on which it was asked for.", "type": "string" }
+      }
+    },
+    "WishesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wishes"],
+      "properties": { "wishes": { "type": "array", "items": { "$ref": "#/$defs/WishRecord" } } }
     },
     "TaskAnswer": {
       "type": "object",
@@ -1596,7 +1645,7 @@
       }
     },
     "RecordRevision": {
-      "description": "by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.",
+      "description": "by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted.",
       "type": "object",
       "additionalProperties": false,
       "required": ["rev", "at", "by", "origin", "change", "changes", "evidence", "undone"],
@@ -1610,6 +1659,7 @@
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/RecordEvidence" } },
         "undone": { "type": "boolean" },
         "undoes": { "type": "integer", "minimum": 0 },
+        "together": { "type": "integer", "minimum": 2 },
         "gone": { "type": "boolean" }
       }
     },
@@ -1770,12 +1820,14 @@
       "properties": { "rev": { "type": "integer", "minimum": 0 } }
     },
     "RecordUndoRequest": {
+      "description": "all: with every other row of the same change.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "rev"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "rev": { "type": "integer", "minimum": 0 }
+        "rev": { "type": "integer", "minimum": 0 },
+        "all": { "type": "boolean" }
       }
     },
     "RecordHistoryQuery": {
@@ -1907,8 +1959,40 @@
           "$ref": "#/$defs/AutomationSheet"
         },
         "again": {
-          "description": "What to sign so that the approved version goes on.",
+          "description": "What to sign so that the version in force works: the approved one again, or for the first time one that came with a new bot.",
           "$ref": "#/$defs/AutomationSheet"
+        },
+        "hooks": {
+          "description": "The hooks that start it while it is switched on. One without a key takes no call yet.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/HookView" },
+          "maxItems": 5
+        }
+      }
+    },
+    "HookView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hook", "hasKey"],
+      "properties": {
+        "hook": { "$ref": "common.json#/$defs/Slug" },
+        "hasKey": { "type": "boolean" }
+      }
+    },
+    "HookKey": {
+      "description": "Told once. The key is the text itself, and signs `timestamp.delivery.body`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hook", "key", "address", "headers"],
+      "properties": {
+        "hook": { "$ref": "common.json#/$defs/Slug" },
+        "key": { "type": "string" },
+        "address": { "type": "string" },
+        "headers": {
+          "description": "The names of the headers for the time, the delivery and the signature, in this order.",
+          "type": "array",
+          "items": { "type": "string" },
+          "maxItems": 3
         }
       }
     },
@@ -2232,7 +2316,12 @@
         "name": { "type": "string" },
         "words": { "type": "string" },
         "paused": { "type": "boolean" },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "edits": {
+          "description": "Only of a part whose files bots can change too, and whether the owner lets them.",
+          "type": "string",
+          "enum": ["on", "off"]
+        }
       }
     },
     "ConnectionView": {
@@ -3430,7 +3519,7 @@
       "properties": {
         "state": {
           "type": "string",
-          "enum": ["pairing", "added", "wrong_code", "no_room", "no_answer", "failed"]
+          "enum": ["pairing", "added", "wrong_code", "no_room", "no_answer", "outside", "failed"]
         },
         "words": { "type": "string", "maxLength": 300 }
       }
@@ -3641,6 +3730,18 @@
       "query": { "$ref": "#/$defs/ThreadEventsQuery" },
       "response": { "$ref": "#/$defs/ThreadEventsPage" }
     },
+    "PUT /threads/{id}/place": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ThreadPlaceRequest" },
+      "response": { "$ref": "#/$defs/ThreadAnswer" }
+    },
+    "GET /threads/{id}/file": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ThreadFileQuery" },
+      "response": { "$ref": "#/$defs/ThreadFilePart" }
+    },
     "POST /threads/{id}/reset": {
       "auth": "device",
       "mutation": true,
@@ -3785,6 +3886,11 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/TasksQuery" },
       "response": { "$ref": "#/$defs/TasksPage" }
+    },
+    "GET /wishes": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WishesAnswer" }
     },
     "POST /tasks/{id}/cancel": {
       "auth": "device",
@@ -4089,6 +4195,13 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "POST /automations/{bot}/{slug}/hooks/{hook}/key": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HookKey" }
     },
     "POST /reminders": {
       "auth": "device",

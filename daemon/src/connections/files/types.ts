@@ -1,9 +1,11 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import { plain } from '../identity.ts';
 import type { Account, ConnectionReason } from '../types.ts';
 import type { Line } from './line.ts';
+import type { InBook, Step } from './steps.ts';
+import type { NamedFile } from './which.ts';
 
 /** What a search and a look tell of a file. Every text in it is one from outside. */
 export interface CloudFile {
@@ -20,7 +22,19 @@ export interface CloudFile {
   sharedBy?: string;
   /** A sheet that exists in the service's own form and not as a file. */
   nativeSheet: boolean;
+  /** The folder in which it lies, where this account may know it. */
+  folder?: string;
+  /** It lies in the drive of an organisation at Microsoft. */
+  isOfOrganisation?: true;
 }
+/** A new file. `name` is one that `beside` has found free. */
+export interface NewFile {
+  name: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
+/** What is known of whether Excel for the web changes workbooks of an account as it says. */
+export type Proof = 'holds' | 'fails' | 'none';
 export interface CloudQuery {
   /** What the service searches for, in names and in texts. All of them have to fit. */
   words: string[];
@@ -36,7 +50,7 @@ export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
 /** `space`: that of the bot. An account of another one is not there for it. */
 export type CloudAccount = Pick<Account, 'id' | 'space'>;
 
-/** The files of an account in the cloud, which are read and never changed. The port `cloudFiles`. */
+/** The files of an account in the cloud. They are read, and a sheet is changed where the owner has switched that on. The port `cloudFiles`. */
 export interface CloudFiles {
   /** The service's own search: one request, and facts alone. */
   search(
@@ -48,12 +62,67 @@ export interface CloudFiles {
   meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
   /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** The file that a call names by its id or a link, and the account that can open it. */
+  locate(
+    space: string,
+    f: NamedFile,
+    signal?: AbortSignal,
+  ): Promise<{ account: CloudAccount & { label: string }; file: CloudFile }>;
+  /** What is in it at one moment, for a reader of ours. `file`: as `locate` or `meta` has just told it. */
+  read(a: CloudAccount, file: CloudFile, o: { runId?: string; signal?: AbortSignal }): Promise<Content>;
+  /** Whether the owner has allowed this account to change files, beside reading them. */
+  mayWrite(a: CloudAccount): boolean;
+  /**
+   * Changes a sheet where it is, in one batch that is sent once. `mayGo` is asked right before it goes out. Throws
+   * `outcome_unknown` when the answer was lost or a part of a workbook was not taken; after any other error nothing was
+   * changed. `book`: for a workbook of Excel.
+   */
+  change(
+    a: CloudAccount,
+    file: CloudFile,
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
+  ): Promise<void>;
+  /** Whether this file is one that is changed where it is: a sheet of Google, or a workbook in an account with a proof. */
+  isInPlace(a: CloudAccount, file: CloudFile): boolean;
+  /** The proof of this account, by the sign-in that it has now (rule 33). */
+  proofOf(a: CloudAccount): Proof;
+  noteProof(a: CloudAccount, proof: Proof): void;
+  /** What lies beside this file under a name, or null. */
+  beside(a: CloudAccount, file: CloudFile, name: string, signal?: AbortSignal): Promise<CloudFile | null>;
+  /**
+   * Puts a new file beside another one, and never over one (rule 33). `mayGo` hears the id that the file will have where
+   * the service gives it beforehand. `isBeside`: false when the service let it lie only at the top of the drive.
+   */
+  upload(
+    a: CloudAccount,
+    file: CloudFile,
+    o: NewFile & { mayGo: (id: string | null) => void; runId?: string; signal?: AbortSignal },
+  ): Promise<{ file: CloudFile; isBeside: boolean }>;
+  /** A file in the folder that the service keeps for Xinu Bot alone. */
+  makeOwn(a: CloudAccount, o: NewFile & { signal?: AbortSignal }): Promise<CloudFile>;
+  removeOwn(a: CloudAccount, name: string, signal?: AbortSignal): Promise<void>;
   /** Into the workspace of this run. */
   download(
     a: CloudAccount,
     fileId: string,
     o: { runId: string; maxBytes: number; signal?: AbortSignal },
   ): Promise<FileRecord>;
+  /**
+   * Into the store, for a file that the owner has chosen. A document or a presentation that exists at the service alone
+   * comes as a PDF that the service makes of it, and `name` says so. A sheet is never made into something else (rule 55).
+   */
+  keep(
+    a: CloudAccount,
+    fileId: string,
+    o: { maxBytes: number; signal?: AbortSignal },
+  ): Promise<{ blob: string; name: string; labels: Labels }>;
+}
+
+/** `gsheet`: no file but the answer of the service on a sheet of its own. `suffix`: of what it made a file of. */
+export interface Content {
+  bytes: Buffer;
+  form?: 'gsheet';
+  suffix?: string;
 }
 
 /** One service with files. */
@@ -64,12 +133,35 @@ export interface Drive {
   /** A piece of the sentence "Xinu Bot reads …". */
   reads: string;
   scope: string;
+  /** What the sign-in asks for beside it once the owner lets bots change files here, and how that is said to them. */
+  writes: { scopes: string[]; asks: string };
   /** What this service means by a 403. */
   meaning(body: Json): Meaning;
   search(line: Line, q: Asked): Promise<{ hits: CloudFile[]; truncated: boolean }>;
   meta(line: Line, fileId: string): Promise<CloudFile>;
   access(line: Line, fileId: string): Promise<WhoCanOpen>;
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
+  /** What exists at this service alone, as far as it can be read. Null: it cannot. */
+  own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;
+  /** Changes a sheet where it is, in one request. */
+  change(
+    line: Line,
+    file: CloudFile,
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void },
+  ): Promise<void>;
+  beside(line: Line, file: CloudFile, name: string): Promise<CloudFile | null>;
+  /** `into`: a file whose folder it goes to, or the folder of this app. */
+  upload(
+    line: Line,
+    into: CloudFile | 'own',
+    o: NewFile & { mayGo: (id: string | null) => void },
+  ): Promise<{ file: CloudFile; isBeside: boolean }>;
+  /** Takes a file out of the folder of this app. */
+  removeOwn?(line: Line, name: string): Promise<void>;
+  /** The id in the drive of this account of what a link leads to. */
+  linked?(line: Line, link: URL): Promise<string>;
+  /** For what exists at the service alone and can be printed there. */
+  asPdf?(line: Line, fileId: string, o: Taking): Promise<void>;
   /** The name of the file that was changed last, for the proof that the sign-in works. */
   newest(line: Line): Promise<string | null>;
 }
@@ -138,6 +230,12 @@ const folded = (text: string): string =>
     .normalize('NFD')
     .replaceAll(/\p{Mn}+/gu, '')
     .toLowerCase();
+
+/** What changes with what is in the file. The number of one that exists at the service alone counts every look at it. */
+export const stateIn = (f: CloudFile): string =>
+  f.size === 0 && f.mediaType.startsWith('application/vnd.google-apps.')
+    ? `changed ${f.dates.changed}`
+    : f.version;
 
 const FILE_ID = /^[A-Za-z0-9!_-]{1,200}$/;
 export const isFileId = (id: string): boolean => FILE_ID.test(id);

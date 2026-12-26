@@ -6,6 +6,7 @@ import type { NewId } from '../ids.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { threadOfMessage, threadOfRun } from '../store/talks.ts';
 import {
   type Revision,
   deciders,
@@ -16,6 +17,7 @@ import {
   revisionsOf,
   standing,
 } from './rows.ts';
+import { bringBack } from './at-rest.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -44,6 +46,8 @@ export interface StoreParts {
   ask(t: Tx, c: Collection, asks: readonly Ask[], from: { runId?: string }): string | null;
   /** The device on which the owner typed or spoke this message in this space, with nothing of another hand in it. */
   saidOn(r: Reader, messageId: string, space: string): string | null;
+  /** The same for a message with a picture, of which all else is their own word. */
+  givenOn(r: Reader, messageId: string, space: string): string | null;
   /** The part that checks the rows of this tracker. Null: none does. */
   keeperOf(slug: string, by: WrittenBy): Keeper | null;
 }
@@ -116,12 +120,16 @@ interface Way {
   given?: boolean;
   /** Code copies the row out of a file. */
   isList?: boolean;
+  /** Out of the list that the owner keeps themselves and has the tracker follow: its values are theirs (L94). */
+  isTheirSheet?: boolean;
+  /** Code says something about a row beside what it holds, wherever it has it from. */
+  isNote?: boolean;
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
 function writtenBy(w: WriteRequest, way: Way): WrittenBy {
   if (way.isList === true) return 'list';
-  if (w.said !== undefined) return 'said';
+  if (w.said !== undefined) return w.photo === true ? 'photo' : 'said';
   // The device itself is the place that a value typed by hand is from. One that was proposed has another.
   if (w.deviceId !== undefined) return w.evidence.every((e) => e.ref === w.deviceId) ? 'hand' : 'taken';
   return w.runId === undefined ? 'system' : 'run';
@@ -152,7 +160,7 @@ export class RecordStore {
 
   write(t: Tx, w: WriteRequest, way: Way = {}): WriteResult {
     const changeId = w.changeId ?? this.newChange();
-    const by = this.#by(t, w);
+    const by = this.#by(t, w, way);
     // Whatever was made for a write that is refused goes with it.
     return t.savepoint(() => {
       const found = this.collectionFor(t, { space: w.space, slug: w.collection, changeId, ...by });
@@ -171,14 +179,15 @@ export class RecordStore {
   }
 
   /** Whose write it is. The owner's word needs a message of theirs or a device in their hand. */
-  #by(t: Tx, w: WriteRequest): By {
+  #by(t: Tx, w: WriteRequest, way: Way): By {
     if (w.said !== undefined) {
-      const deviceId = this.#p.saidOn(t, w.said, w.space);
+      const deviceId =
+        w.photo === true ? this.#p.givenOn(t, w.said, w.space) : this.#p.saidOn(t, w.said, w.space);
       if (deviceId === null || w.origin !== 'owner' || w.deviceId !== undefined)
         throw new XinuError('policy_blocked', 'these are not the words of the owner', { reason: 'not_said' });
       return { deviceId };
     }
-    if (w.origin === 'owner' && w.deviceId === undefined)
+    if (w.origin === 'owner' && w.deviceId === undefined && way.isTheirSheet !== true)
       throw new XinuError('policy_blocked', 'only the owner writes as the owner', {
         reason: 'not_the_owner',
       });
@@ -206,7 +215,8 @@ export class RecordStore {
         ...(w.runId === undefined ? {} : { runId: w.runId }),
         ...(w.said === undefined ? {} : { said: w.said }),
       }) ?? checked;
-    const values = cleaned(t, given);
+    const thread = threadOfRun(t, w.runId) ?? threadOfMessage(t, w.said);
+    const values = cleaned(t, given, thread);
     this.#requirePeople(t, c, { ...key, ...values });
 
     const row = named ?? this.#byKey(t, c, key, way);
@@ -221,7 +231,7 @@ export class RecordStore {
         record: { id: row.id, rev: row.rev, change: 'unchanged' },
         ...{ proposals: [], empty: [], older: true },
       };
-    const wanted = row === null ? { ...cleaned(t, key), ...values } : values;
+    const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
     if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
@@ -244,7 +254,8 @@ export class RecordStore {
         continue;
       }
       const theirs = by.get(field)?.origin === 'owner';
-      const fromOutside = w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted;
+      const fromOutside =
+        way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const waits =
         !isOwner(w.origin) &&
         !isKey &&
@@ -295,6 +306,8 @@ export class RecordStore {
          VALUES (?, ?, ?, '{}', 0, ?, '{}', ?, ?)`,
       ).run([id, c.space, c.slug, w.origin, this.#p.clock.now(), this.#p.clock.now()]);
       way.keys?.add(id, data);
+      // Whoever goes on with it keeps it.
+      bringBack(t, c, this.#p.clock.now());
     } else way.keys?.move(id, row.data, data);
     const before =
       row === null ? null : Object.fromEntries(Object.keys(take).map((f) => [f, row.data[f] ?? null]));
@@ -347,7 +360,14 @@ export class RecordStore {
   remove(
     t: Tx,
     c: Collection,
-    w: { recordId: string; rev?: number; origin: Origin; labels: Labels; evidence: Evidence[] } & By,
+    w: {
+      recordId: string;
+      rev?: number;
+      origin: Origin;
+      labels: Labels;
+      evidence: Evidence[];
+      changeId?: string;
+    } & By,
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
@@ -360,9 +380,24 @@ export class RecordStore {
         reason: 'owner_values',
       });
     const { rev } = this.revise(t, {
-      ...{ ...w, id: row.id, data: row.data, before: {}, after: null, changeId: this.newChange() },
+      ...{
+        ...w,
+        id: row.id,
+        data: row.data,
+        before: {},
+        after: null,
+        changeId: w.changeId ?? this.newChange(),
+      },
     });
     return { id: row.id, rev, change: 'removed' };
+  }
+
+  /** Code brings back a row that it had removed itself. Its values keep the places that they are from. */
+  back(t: Tx, id: string, changeId: string): void {
+    const row = findRow(t, id);
+    if (row === null || row.deletedAt === null) return;
+    const { data, labels } = row;
+    this.revise(t, { id, data, before: null, after: {}, origin: 'system', labels, evidence: [], changeId });
   }
 
   #byId(t: Tx, c: Collection, id: string): RowOf {
@@ -396,11 +431,11 @@ export const withValues = (data: Values, values: Values): Values =>
   Object.fromEntries(Object.entries({ ...data, ...values }).filter(([, v]) => !isEmpty(v)));
 
 /** No secret is kept in a row. An amount or a day holds none. */
-const cleaned = (t: Tx, values: Values): Values =>
+const cleaned = (t: Tx, values: Values, thread: string | null): Values =>
   Object.fromEntries(
     Object.entries(values).map(([k, v]): [string, Json] => [
       k,
-      typeof v === 'string' ? t.clean(v) : (v ?? null),
+      typeof v === 'string' ? t.clean(v, thread) : (v ?? null),
     ]),
   );
 

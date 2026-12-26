@@ -1,7 +1,7 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { putNotice } from '../engine/health.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import type { Clock } from '../ports.ts';
@@ -88,6 +88,32 @@ export const isOfOwner = (run: Run): boolean =>
   run.parentId === undefined &&
   run.link === undefined;
 
+/** The labels of a sentence that names a service and nothing else. */
+const plainIn = (space: string): Labels => ({
+  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
+});
+/**
+ * The offer that code of another part makes for words of the owner that name the service, with no model between them. Null
+ * when a bot could not offer it either: then the owner finds the service in Connections, with the reason.
+ */
+export function offerNamed(
+  t: Tx,
+  clock: Clock,
+  { runId, messageId, service }: { runId: string; messageId: string; service: Nameable },
+  isHeld: (space: string, service: string) => boolean,
+): 'made' | 'stands' | null {
+  const run = readRun(t, runId);
+  if (!isOfOwner(run) || !service.available || isHeld(run.space, service.id)) return null;
+  // The run has not taken the message yet: that comes with the end of this transaction.
+  const said = t.prepare(OF_THE_MESSAGE).get([messageId, run.threadId]);
+  if (
+    said === undefined ||
+    !isNamedIn(ownWords(JSON.parse(String(said['blocks'])) as MessageBlock[]), service, [])
+  )
+    return null;
+  return offerCard(t, clock, { run, service, labels: plainIn(run.space), source: null });
+}
+
 export type Named =
   | 'yes'
   /** Only on a command line, where any program of that account could have written it (R-264). */
@@ -117,8 +143,11 @@ export function namedByOwner(
 }
 
 const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
+/** A command line is no place for it: any program of that account could have written there (R-264). */
+const OF_THE_MESSAGE = `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+  WHERE m.id = ? AND m.thread_id = ? AND ${BY_OWNER} AND d.kind <> 'cli'`;
 const OF_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
-  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.id DESC LIMIT ?`;
+  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.n DESC LIMIT ?`;
 /**
  * From the newest event back to the reset, for a chat may be years old. The number of the event tells what came before it:
  * a message and a reset can have one time.
