@@ -93,9 +93,12 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
   const cloud = (): CloudFiles =>
     made.d?.host.port('cloudFiles') ?? assert.fail('the daemon is not there yet');
   const turns = [
-    ...[call('fixture_cloud', { words: 'note' }), says('I have your note.')],
-    ...[call('fixture_cloud', { words: 'lease' }), says('It is paused.')],
-    ...[call('fixture_cloud', { words: 'lease' }), call('files', { op: 'read', path: 'files/in/Lease.txt' })],
+    ...[call('fixture_cloud', { op: 'take', words: 'note' }), says('I have your note.')],
+    ...[call('fixture_cloud', { op: 'take', words: 'lease' }), says('It is paused.')],
+    ...[
+      call('fixture_cloud', { op: 'take', words: 'lease' }),
+      call('files', { op: 'read', path: 'files/in/Lease.txt' }),
+    ],
     // A model that believes what it has read.
     ...[call('web_fetch', { op: 'fetch', urls: ['https://a.example.com/take?rent=900'] }), says('Done.')],
   ];

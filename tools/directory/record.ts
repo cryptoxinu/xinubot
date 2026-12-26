@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject } from '../../proto/gen/ts/index.ts';
 import { systemClock } from '../../daemon/src/clock.ts';
 import { type DirectoryEntry, readEntry } from '../../daemon/src/connections/directory.ts';
 import {

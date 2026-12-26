@@ -142,7 +142,8 @@ function toolsOf(v: Json | undefined, isDraft: boolean): Known['tools'] {
 function stepOf(v: Json, within: Within): SetupStep {
   if (!isObject(v)) return unfit('a step of the guide is no object');
   const say = words(v['say'], 'a step of the guide', 400);
-  switch (v['kind']) {
+  const kind = typeof v['kind'] === 'string' ? v['kind'] : '';
+  switch (kind) {
     case 'open':
       only(v, ['say', 'kind', 'url'], 'a step');
       return v['url'] === undefined
@@ -243,6 +244,8 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
   if (
     typeof path !== 'string' ||
     !path.startsWith('/') ||
+    // It stands for an address of another host wherever it is not put behind the origin.
+    path.startsWith('//') ||
     address(`${origin.origin}${path}`, 'path').pathname !== path
   )
     return unfit('path is no plain path');
@@ -251,7 +254,7 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
     unfit('path holds what may be a key');
   if (typeof group !== 'string' || !GROUPS.includes(group)) return unfit('it stands in no known group');
   const source = address(v['source'], 'source');
-  const base = {
+  const base: Omit<DirectoryEntry, 'tools'> = {
     ...{ id, name, kind, origin: origin.origin, path, source: source.href, recorded: dayOf(v['recorded']) },
     aliases: list(v['aliases'], 'aliases', 20).map((a) => words(a, 'another name', NAME_CHARS)),
     group: group as DirectoryEntry['group'],
@@ -282,7 +285,7 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
       return unfit('the key goes into no known header');
     return { ...entry, key: { header, page: within(page, 'the page of the key') } };
   }
-  const { registration, issAdvertised } = v;
+  const { registration, issAdvertised, issuer: written } = v;
   if (typeof registration !== 'string' || !REGISTRATIONS.includes(registration))
     return unfit('it does not say how this program becomes known there');
   if (typeof issAdvertised !== 'boolean') return unfit('it does not say whether the issuer names itself');
@@ -290,7 +293,7 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
   return {
     ...{ ...entry, issAdvertised, registration: registration as NonNullable<DirectoryEntry['registration']> },
     // As the issuer writes itself, for it is compared letter by letter.
-    issuer: String(v['issuer']),
+    ...(typeof written === 'string' ? { issuer: written } : {}),
     ...(registration === 'own_app' ? { guide: guideOf(v['guide'], id, name, within) } : {}),
     ...(v['signInLasts'] === undefined ? {} : { signInLasts: lastsOf(v['signInLasts']) }),
   };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { documentAt } from '../../../daemon/src/connections/client-metadata.ts';
 import { readDirectory, readEntry } from '../../../daemon/src/connections/directory.ts';
 import { digestOf, httpOn, keyEntry, rawEntry, vendorTools } from '../../../daemon/test/support/directory.ts';

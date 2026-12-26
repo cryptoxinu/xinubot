@@ -44,6 +44,7 @@ test('files.access: a public link, a shared drive and a refused answer are never
 
 test('files.ended: a sign-in that ended asks the owner once, whoever noticed it', async (t) => {
   const x = await filesLab(t);
+  x.thread();
   x.google.add({ id: 'mine', name: 'Mine' });
   const a = await x.joined('google');
   x.auth.google.end(sam);
