@@ -65,6 +65,8 @@ export interface Reach {
   device: DeviceId;
   state: Exclude<HouseReach, 'lost'>;
   since: number;
+  /** It sleeps and has said nothing since the program started, so what it told before is old. */
+  isAwaited?: true;
 }
 /** What was heard and is only counted. */
 export interface Heard {
@@ -111,10 +113,18 @@ export type HouseEvent =
   /** Something came or went behind a bridge that is ours already. */
   | { event: 'paired'; paired: Paired };
 
-/** Why a pairing or an act did not happen. `not_permitted`: macOS lets the program send nothing in the home. The words are chosen by `xinud`, so none of a device's gets into them. */
+/** Why a pairing or an act did not happen. `full`: this server has no room for the keys of one more device. `not_permitted`: macOS lets the program send nothing in the home. The words are chosen by `xinud`, so none of a device's gets into them. */
 export type HouseFault = {
   code: ErrorCode;
-  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'outside' | 'not_known' | 'not_allowed' | 'not_permitted';
+  why?:
+    | 'wrong_code'
+    | 'no_room'
+    | 'full'
+    | 'no_answer'
+    | 'outside'
+    | 'not_known'
+    | 'not_allowed'
+    | 'not_permitted';
 };
 export type ToHouse = { [O in HouseOp]: { id: number; op: O } & Requests[O]['params'] }[HouseOp];
 export type FromHouse =

@@ -8800,8 +8800,25 @@ keeps on a web server of its own.
 4. **40 devices are what is promised, 80 are told of.** A device is one that the program speaks to itself; a bridge is one,
    whatever hangs on it. The adding that makes them 80 says so once: "Your home has 80 devices now. I am made for 40, so
    after a restart they can take longer to answer." Nothing is refused.
+5. **Of a conversation nothing is kept over a restart.** (CHANGES 1216) What Matter agrees on with a device for the next time
+   was 735 bytes for each in the one item of the Keychain, which takes 65,536: the 82nd device did not fit. It stays in memory
+   now, and what an older build left there goes at the first start. So a device makes one whole handshake after a start.
+   Measured with one to three devices and worked out from there: before, 64,677 bytes for 80 devices and 152,997 for 200; now
+   5,814 and 5,874.
+6. **They come back a few at a time.** Four begin at once, over all kinds of network. What was told last to do something comes
+   first (noted to the hour, whoever told it), then the others, and at the end the sensors that sleep. One that has not
+   answered after 3 seconds goes on trying, and the next one has its turn. A tap, a reading, a removal and an adding wait
+   for nobody.
+   In the test house, 40 devices that each answer after 100 ms, on GitHub's Linux: all are back 3.1 s after a start (1.8 s when
+   all came at once), and a tap directly after it is done in 0.4 s (0.6 s). With 8 of them silent the other 32 are back after
+   8.5 s (1.5 s). That is the price: a silent one keeps its turn for 3 seconds.
+7. **A sensor that sleeps through a start is waited for.** It is `sleeping` for twice its hour and not "no answer". What it
+   told before is old all the same (R-537): a window, a door or an alarm reads as it was then, `lost`, until it has spoken.
+8. **What does not fit is refused before anything is lost.** While fewer than 4 KB are left, an adding ends before the
+   device hears of it: "I have no room left for the keys of one more device. Nothing was added. Remove a device first that
+   you no longer use." A value over the limit is never sent to the Keychain, so what lies there stays.
 
-*Tests:* `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
+*Tests:* `house.files`, `house.turns`, `house.restart`, `house.certain` and `house.matter.conformance` (points 5 to 8), `house.find` (a device that offers a description over TCP as well is added and named by what it says itself, with no
 connection opened; of a flood of names no more than the limit are held), `house.dialer`, `house.pair` (80 devices).
 
 **R-626. How Xinu Host serves the house.** Changes R-462 (1), (5) and (7) and R-464 (2), and for the Mac the text of R-359 (2).
