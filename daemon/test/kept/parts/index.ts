@@ -4,8 +4,10 @@ import { bots } from './bots.ts';
 import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { files } from './files.ts';
+import { followed } from './followed.ts';
 import { house } from './house.ts';
 import { limits } from './limits.ts';
+import { mail } from './mail.ts';
 import { memory } from './memory.ts';
 import { pictures } from './pictures.ts';
 import { rules } from './rules.ts';
@@ -21,6 +23,6 @@ import { views } from './views.ts';
 /** In the order in which they are put. A lane adds its part here with its feature. `sends` leaves something in the middle. */
 export const PARTS: readonly Part[] = [
   ...[bots, skills, rules, choices, memory, tasks, files, pictures, sheets, views, vault, connection],
-  ...[house, trackers, automations, limits, schedule],
+  ...[house, trackers, followed, automations, limits, schedule, mail],
   sends,
 ];
