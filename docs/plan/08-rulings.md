@@ -7865,6 +7865,29 @@ rescue when its workspace is cleaned, and no notice comes each time that a file 
 or a link at that name does not count: it says nothing about the file, so the copy goes to the Trash. Tests:
 `access.rescue_newer`.
 
+**R-611. In an online sheet, what others have written stays.** For L45c, with R-170 and R-171. A sheet at Google or Microsoft
+has no lock and no condition on a cell, and people write in it while a bot works.
+
+1. **An edit is meant for what the bot has read.** Right before it goes out the sheet is read again. A cell is found by
+   what names its row, not by its number. If it holds something else by now, nothing at all goes out, and the bot is told
+   which places have changed. All else that others did in the meantime is no reason to stop.
+2. **New rows are put in, never written over.** They get rows of their own, so somebody who adds one at the same place loses
+   nothing. Rows are deleted only while they hold what was read.
+3. **One request, once.** All of an edit goes in one batch. A lost answer is looked up in the sheet and never sent again.
+4. **What cannot be prevented is said.** Between the last reading and the change lies about a second. A value that somebody
+   types into the very same cell in it is replaced. The card says so and names the history of versions as the way back.
+5. **No file is replaced.** Where the service cannot change a file in its place for certain, a changed copy goes beside it.
+   Excel for the web counts as certain on an account once it has changed a small workbook of our own there as it was told.
+6. **Undo keeps to the same rules:** it takes back only what is still as the edit left it.
+
+*Not taken.* Protecting the range for the time of the edit: it locks the others out of their own sheet, and stays locked when
+the daemon stops in the middle. Uploading the changed file over the old one, with a condition on its version: Google has no
+such condition, and whoever has the file open loses what they type. Restoring a whole earlier version for Undo: it takes away
+what others did since. The right to all of the owner's Drive, which would let a copy into every folder: it also allows to
+delete everything there.
+
+*Tests:* `online.own`, `online.shared`, `online.rows`, `online.structure`, `online.copy`, `online.excel`, `tasks.k17`.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one

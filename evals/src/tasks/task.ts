@@ -1,5 +1,6 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { MailBox } from '../../../daemon/test/support/fake-mail/index.ts';
+import type { FakeSheet, Typed } from '../../../daemon/test/support/fake-sheets.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
@@ -66,6 +67,23 @@ export interface Outcome {
     /** It was looked at after the last change of it. */
     readBack: boolean;
   };
+  /** Of a task with a sheet online: what is typed in each of its pages, formulas as formulas. */
+  sheet?: {
+    pages: Readonly<Record<string, (string | number | boolean | null)[][]>>;
+    /** The changes that went out to it, each one request. */
+    batches: number;
+    /** How many of the changes of somebody else were made in the meantime. */
+    meanwhile: number;
+    /** It was looked at after the last change. */
+    readBack: boolean;
+  };
+}
+/** A sheet of the owner at Google that others can write in as well. */
+export interface SharedSheet {
+  file: { id: string; name: string };
+  pages: { title: string; rows: Typed[][] }[];
+  /** What somebody else does in it while the bot is at work: the first before its second look, and so on. */
+  meanwhile: ((s: FakeSheet) => void)[];
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;
@@ -121,12 +139,16 @@ export interface DrawnTask {
   world?(web: FixtureWeb): void;
   /** The owner's mail is connected, and this puts the mails in it. A trace names the account `{mail}`. */
   mail?(box: MailBox, now: number): void;
+  /** The owner's files at Google are connected, bots may edit there, and this sheet is one of them. */
+  sheet?: SharedSheet;
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
   /** The files in the owner's folder, which the bot may write in. */
   tree?: { at: string; files: Record<string, string | Uint8Array> };
   /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
   allows?: { effects: number; changes: (name: string) => boolean };
+  /** What it may cost at most, in millionths of a dollar, where that is not what every task may. */
+  mostMicro?: number;
   /** The owner says yes on the phone, once, when the bot asks to do it. */
   approves?: true;
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
@@ -187,7 +209,7 @@ export function worldFailures(task: DrawnTask, o: Outcome, heard: Meant | null =
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
-export const budgetFailures = (o: Outcome): string[] => [
+export const budgetFailures = ({ mostMicro = MOST_MICRO }: DrawnTask, o: Outcome): string[] => [
   ...(o.steps > MOST_STEPS ? ['steps'] : []),
-  ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
+  ...(o.costMicro > mostMicro ? ['cost'] : []),
 ];

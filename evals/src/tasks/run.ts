@@ -12,6 +12,8 @@ import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
 import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
+import { type SheetsWorld, connectSheets, sheetsWorld } from '../../../daemon/test/support/sheets-daemon.ts';
+import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
@@ -27,7 +29,7 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Placed, Trace } from './task.ts';
+import type { DrawnTask, Outcome, Placed, SharedSheet, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -203,6 +205,35 @@ function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Out
   };
 }
 
+/** Puts the sheet of a task at Google, with somebody else who writes in it while the bot is at work. */
+function putSheet(
+  { sheets }: SheetsWorld,
+  web: FixtureWeb,
+  w: SharedSheet,
+): () => NonNullable<Outcome['sheet']> {
+  const s = sheets.add({ ...w.file, others: [{ role: 'writer', kind: 'user', email: 'ana@work.example' }] });
+  for (const { title, rows } of w.pages) s.page(title, rows);
+  let [looks, done] = [0, 0];
+  sheets.instead = ({ method }, when) => {
+    if (method === 'GET' && when === 'before' && ++looks > 1) {
+      const change = w.meanwhile[done];
+      if (change !== undefined) {
+        change(s);
+        done += 1;
+      }
+    }
+    return null;
+  };
+  return () => {
+    const asked = web.asked.filter((a) => a.host === 'sheets.googleapis.com').map((a) => a.method);
+    return {
+      pages: Object.fromEntries(s.pages.map((p) => [p.title, p.rows.map((r) => r.map((c) => c.v))])),
+      ...{ batches: s.batches.length, meanwhile: done },
+      readBack: asked.lastIndexOf('GET') > asked.lastIndexOf('POST'),
+    };
+  };
+}
+
 /** The tables that a run showed, and what its tools gave the model. */
 export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
   const steps = d.rows(
@@ -253,6 +284,8 @@ export async function runTask(
   const asked: ModelRequest[] = [];
   const mails = task.mail === undefined ? null : mailWorld(web);
   task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
+  const online = task.sheet === undefined ? null : sheetsWorld(web);
+  const sheetNow = online === null || task.sheet === undefined ? null : putSheet(online, web, task.sheet);
   let account = '';
   // The id of an account is made when it is connected, and a trace is written before.
   const left = live === undefined ? [...turnsOf(task, trace)] : [];
@@ -261,7 +294,7 @@ export async function runTask(
     return turn && (JSON.parse(JSON.stringify(turn).replaceAll('{mail}', account)) as Turn);
   };
   const d = await wholeDaemon(t, mails === null ? left : next, {
-    ...(mails === null ? {} : { rules: mayConnect }),
+    ...(mails === null && online === null ? {} : { rules: mayConnect }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
@@ -283,6 +316,8 @@ export async function runTask(
   const before = at === undefined ? null : treeAt(at);
   if (at !== undefined) await openFolder(d, at);
   if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
+
+  if (online !== null) await connectSheets(d, online);
 
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
@@ -355,6 +390,7 @@ export async function runTask(
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(sheetNow === null ? {} : { sheet: sheetNow() }),
     ...(await shownIn(d, runId)),
   };
 }
