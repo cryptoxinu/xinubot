@@ -48,6 +48,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type WishId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -845,6 +847,7 @@ export interface TextBlock {
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted" | "unknown";
   ranges?: TextRange[];
+  checkpoint?: boolean;
 }
 
 export interface AttachmentBlock {
@@ -1335,6 +1338,19 @@ export interface RunStateChanged {
   state: RunState;
   reason?: string;
   needs?: Needs;
+  until?: Millis;
+}
+
+/** One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words. */
+export interface RunLeg {
+  runId: RunId;
+  leg: number;
+  line: string;
+  task: string;
+  spentMicro: number;
+  limitMicro: number;
+  startedAt: Millis;
+  deadlineAt?: Millis;
 }
 
 /** summary is written by code, never by a model. */
@@ -1897,15 +1913,23 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  raise?: NoticeRaise;
   opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+export interface NoticeRaise {
+  limit: "run" | "day" | "month" | "unknown";
+  runId?: RunId;
+  ceilingMicro: number;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
@@ -2677,6 +2701,21 @@ export interface TasksQuery {
 export interface TasksPage {
   tasks: TaskRecord[];
   next?: string;
+}
+
+/** What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's. */
+export interface WishRecord {
+  kind: "not_built" | "unknown";
+  tool: string;
+  operation: string;
+  what?: string;
+  lane?: string;
+  count: number;
+  day: string;
+}
+
+export interface WishesAnswer {
+  wishes: WishRecord[];
 }
 
 export interface TaskAnswer {
@@ -5517,6 +5556,7 @@ export type EventFrame =
   | (EventFields & { type: "message.created"; payload: MessageCreated })
   | (EventFields & { type: "message.block"; payload: MessageBlockDone })
   | (EventFields & { type: "run.state"; payload: RunStateChanged })
+  | (EventFields & { type: "run.leg"; payload: RunLeg })
   | (EventFields & { type: "step.progress"; payload: StepProgress })
   | (EventFields & { type: "card.created"; payload: CardChanged })
   | (EventFields & { type: "card.updated"; payload: CardChanged })
@@ -5607,6 +5647,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "WishId": WishId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
   "WikiPageId": WikiPageId;
@@ -5844,6 +5885,7 @@ export interface ReceivedTypes {
   "MessageDelta": MessageDelta;
   "MessageBlockDone": MessageBlockDone;
   "RunStateChanged": RunStateChanged;
+  "RunLeg": RunLeg;
   "StepProgress": StepProgress;
   "CardChanged": CardChanged;
   "CardSeen": CardSeen;
@@ -5925,6 +5967,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "NoticeRaise": NoticeRaise;
   "NoticePlace": NoticePlace;
   "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
@@ -6032,6 +6075,8 @@ export interface ReceivedTypes {
   "SetupAnswer": SetupAnswer;
   "TasksQuery": TasksQuery;
   "TasksPage": TasksPage;
+  "WishRecord": WishRecord;
+  "WishesAnswer": WishesAnswer;
   "TaskAnswer": TaskAnswer;
   "BotsAnswer": BotsAnswer;
   "StarterBot": StarterBot;

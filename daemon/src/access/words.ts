@@ -54,6 +54,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
+  'tools.wishes': 'Look up what you asked for that it cannot do yet',
   'skills.load': TOOLS,
   'skills.teach':
     'Keep the tasks and rules you teach it in a chat, and change them or take them back when you say so',

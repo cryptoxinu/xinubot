@@ -46,8 +46,13 @@ export const PROVED_MS = 7 * 24 * 60 * 60_000;
 /** More than this nobody reads on a card. */
 export const MOST_PACKAGES = 200;
 
+/** An `unsupported` names the row of the shell that says what can be had instead. */
 export const cannot = (why: string, code: ErrorCode = 'unsupported'): XinuError =>
-  new XinuError(code, `${why}. Nothing was installed`);
+  new XinuError(
+    code,
+    `${why}. Nothing was installed`,
+    code === 'unsupported' ? { notYet: 'packages' } : undefined,
+  );
 
 /** A field of a list, which strangers wrote. */
 export const fieldOf = (of: unknown, name: string): unknown =>

@@ -1163,13 +1163,15 @@ public enum NoticeAction: OpenEnum {
   case open
   case answerNow
   case notMe
+  case goOn
+  case stopHere
   case runNow
   case follow
   case unfollow
   case useNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .runNow, .follow, .unfollow, .useNow]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .follow, .unfollow, .useNow]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1181,6 +1183,8 @@ public enum NoticeAction: OpenEnum {
     case "open": self = .open
     case "answer_now": self = .answerNow
     case "not_me": self = .notMe
+    case "go_on": self = .goOn
+    case "stop_here": self = .stopHere
     case "run_now": self = .runNow
     case "follow": self = .follow
     case "unfollow": self = .unfollow
@@ -1199,6 +1203,8 @@ public enum NoticeAction: OpenEnum {
     case .open: "open"
     case .answerNow: "answer_now"
     case .notMe: "not_me"
+    case .goOn: "go_on"
+    case .stopHere: "stop_here"
     case .runNow: "run_now"
     case .follow: "follow"
     case .unfollow: "unfollow"
@@ -1213,16 +1219,58 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var text: String
   public var actions: [NoticeAction]
   public var device: NoticeDevice?
+  public var raise: NoticeRaise?
   public var opens: NoticePlace?
   public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.device = device
+    self.raise = raise
     self.opens = opens
     self.chips = chips
+  }
+}
+
+/// The limit that `raise` signs, through `POST /limits/raise` and in no other way.
+public struct NoticeRaise: Codable, Sendable, Equatable {
+  public var limit: Limit
+  public var runId: RunId?
+  public var ceilingMicro: Int
+
+  public init(limit: Limit, runId: RunId? = nil, ceilingMicro: Int) {
+    self.limit = limit
+    self.runId = runId
+    self.ceilingMicro = ceilingMicro
+  }
+
+  public enum Limit: OpenEnum {
+    case run
+    case day
+    case month
+    case unknown(String)
+
+    public static let known: [Self] = [.run, .day, .month]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "run": self = .run
+      case "day": self = .day
+      case "month": self = .month
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .run: "run"
+      case .day: "day"
+      case .month: "month"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

@@ -228,7 +228,7 @@ export function shellTool(p: ShellParts): Tool {
 
   return {
     name: 'shell',
-    description: `Run bash (with ${interpreters(p.developer)}). It writes in your workspace, reads \`folders\` by id, and has no network but for npm or pip3 install.`,
+    description: `Run bash (with ${interpreters(p.developer)}) in your workspace. It reads \`folders\` by id, and has no network but npm or pip3 install.`,
     load: 'always',
     // It can hold a secret that no pattern knows. What the owner approved on a card still says it, and the note of the work
     // names what ran in the words of the model.
@@ -257,8 +257,20 @@ export function shellTool(p: ShellParts): Tool {
     notYet: {
       container: {
         kind: 'not_built',
-        what: 'Xinu Bot cannot run commands in a container yet; they run in the workspace only.',
+        what: 'Xinu Bot cannot run commands in a container yet.',
+        nearest: 'They run in the workspace.',
         lane: 'L31',
+      },
+      strangers: {
+        kind: 'not_built',
+        what: 'Xinu Bot does not run the code of others on this Mac before it has containers.',
+        nearest: 'It reads that code and writes what is needed itself.',
+        lane: 'L31',
+      },
+      packages: {
+        kind: 'not_allowed',
+        what: 'Xinu Bot installs packages of npm and pip alone, from their usual places.',
+        nearest: 'It can install one of these two with your yes.',
       },
     },
     run(_, given, ctx) {

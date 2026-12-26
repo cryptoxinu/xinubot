@@ -498,7 +498,7 @@ class Import {
           ];
     const says = `${some(rows.length, 'payment')} of ${placesOf(rows, 'account')}, ${span}`;
     return this.#done(
-      rows.map((x) => asJoined(x, there)),
+      asJoined(rows, there),
       also,
       end === null ? says : `${says}, ${inWords(end)} at the end as the file says`,
     );

@@ -73,7 +73,9 @@ test('installs.card: the owner sees all that would come, by version and digest, 
     ] as const) {
       // One run ends after five refusals in a row.
       const other = await x.p.atWork({ mode: 'ask' });
-      refusedWith(await x.run(other, command), code, why);
+      const no = await x.run(other, command);
+      refusedWith(no, code, why);
+      if (code === 'unsupported') assert.match(words(no), /The nearest thing: .*with your yes/);
       await other.end();
     }
     assert.deepEqual([...new Set(x.web.asked.map((a) => a.host))], ['registry.npmjs.org']);

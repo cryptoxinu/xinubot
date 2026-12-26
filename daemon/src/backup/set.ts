@@ -48,6 +48,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],
   ...['learn_findings', 'skill_loads'],
+  // How far long work has come, and what was asked for that is not built.
+  ...['run_legs', 'wishes'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   // Without the lines of the last step a restore would take what was changed here for what the sheet says.
   ...['sheet_links', 'sheet_base'],

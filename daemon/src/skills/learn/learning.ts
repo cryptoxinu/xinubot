@@ -138,7 +138,9 @@ export class Learning {
     const s = this.#o.store().readTx((r) => findAutomation(r, { bot: at.bot, slug: LEARN_LOOP }));
     if (s !== null && s.enabled && s.approvedVersion !== null) return 'on';
     if (!(await this.#offer(at, [], at.threadId)))
-      throw new XinuError('unsupported', 'you have no tools to propose changes with');
+      throw new XinuError('unsupported', 'you have no tools to propose changes with', {
+        notYet: 'tools',
+      });
     return 'asked';
   }
 

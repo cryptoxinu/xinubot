@@ -79,6 +79,12 @@ export const skillAdminTool = (o: {
       },
     },
   },
+  notYet: {
+    tools: {
+      kind: 'needs_you',
+      what: 'This bot may not propose changes. You can give it that tool in Settings.',
+    },
+  },
   async run(op, args, ctx) {
     if (op === 'show') {
       const skill = await o.library.show(ctx.bot, ctx.space, (args as { name: string }).name);
