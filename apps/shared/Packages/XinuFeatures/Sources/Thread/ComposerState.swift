@@ -34,8 +34,8 @@ final class ComposerState {
   var lost = 0
 
   /// By the file that is on its way: where it comes from, and the try that goes on.
-  @ObservationIgnored var works:
-    [PickedReading.ID: (item: PickedItem, work: Task<Void, Never>)] = [:]
+  @ObservationIgnored var works: [PickedReading.ID: (item: PickedItem, work: Task<Void, Never>)] =
+    [:]
   /// A file that takes longer than this no longer holds up the message.
   @ObservationIgnored var patience: @MainActor () async throws -> Void = {
     try await Task.sleep(for: .seconds(20))
