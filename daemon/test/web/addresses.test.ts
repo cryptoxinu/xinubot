@@ -149,6 +149,20 @@ test('addresses.table', () => {
   for (const given of PUBLIC) assert.equal(why(given), null, given);
 });
 
+test('addresses.dots: one dot at the end says the same name, and a name with an empty part is none', () => {
+  assert.equal(hostOf('bank.example.'), 'bank.example');
+  assert.equal(hostOf('bank.example。'), 'bank.example');
+  for (const given of [
+    'bank.example..',
+    'bank.example...',
+    'bank.example。。',
+    'bank..example',
+    '.bank.example',
+  ])
+    assert.equal(hostOf(given), null, given);
+  for (const given of ['8.8.8.8..', 'localhost..', '.']) assert.equal(hostOf(given), null, given);
+});
+
 test('addresses.home: the other networks of a home are its own too', () => {
   const own = [{ address: '2600:1700:aaaa:9a00::5', prefix: 64 }];
   for (const near of ['2600:1700:aaaa:9a00::9', '2600:1700:aaaa:9a01::9', '2600:1700:aaaa:9aff::9'])

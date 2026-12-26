@@ -68,7 +68,10 @@ interface Issued {
   hosts: ReadonlySet<string> | null;
   localEndpoint?: string;
   refuses?: { has(host: string): boolean; as: 'advertising' | 'kept_place'; tell?: (host: string) => void };
-  /** The refused hosts that stand in the log already: a page asks for the same one hundreds of times. */
+  /**
+   * The refused hosts that stand in the log already: a page asks for the same one hundreds of times. A program can make up
+   * a new name each time, so there is an end to it.
+   */
   told: Set<string>;
   open: Set<Duplex>;
 }
@@ -76,6 +79,7 @@ interface Issued {
 const WEB_PORTS: readonly number[] = [80, 443];
 const MOST_CONNECTIONS = 256;
 const HEADERS_MS = 10_000;
+const MOST_TOLD = 500;
 /** Between two parties that talk to each other these say something about their own connection only. */
 const HOP_HEADERS = new Set([
   ...['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection'],
@@ -300,7 +304,7 @@ export class Proxy implements EgressProxy, MachineProxy {
     if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
     if (host !== null && c.refuses?.has(host) === true) {
       const { as: reason, tell } = c.refuses;
-      if (!c.told.has(host)) {
+      if (!c.told.has(host) && c.told.size < MOST_TOLD) {
         c.told.add(host);
         log.refuse({ ...asker, host, port }, reason);
         tell?.(host);

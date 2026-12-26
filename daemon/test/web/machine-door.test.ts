@@ -134,6 +134,49 @@ test('machine.private: nothing of this Mac, of its network or of the home', asyn
   assert.equal(x.net.opened.length, before, 'nobody was called');
 });
 
+test('machine.private: what a name answers is looked at for each connection, of both kinds of address', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const status = async (to: string): Promise<number> => (await tunnel(t, x.socket, mac, to)).status;
+  x.net.near = [{ address: '2600:1700:aaaa:9a00::5', prefix: 64 }];
+  x.net.names.set('turns.example', (n) => (n === 1 ? [PUBLIC.a] : ['192.168.1.1']));
+  assert.equal(await status('turns.example:443'), 200);
+  assert.equal(await status('turns.example:443'), 403, 'it answers otherwise the second time');
+  const before = x.net.opened.length;
+  for (const answers of [
+    ...[['::1'], ['fe80::1'], ['fd00::1'], ['::ffff:192.168.1.1'], ['64:ff9b::c0a8:101']],
+    ...[['2600:1700:aaaa:9a77::1'], [PUBLIC.a, '10.0.0.5'], [PUBLIC.a, '::1']],
+  ]) {
+    x.net.names.set('six.example', answers);
+    assert.equal(await status('six.example:443'), 403, answers.join());
+  }
+  assert.equal(x.net.opened.length, before, 'nobody was called');
+});
+
+test('machine.private: a site that sends it on to the home is not followed, and the next request is refused', async (t) => {
+  const x = lab(t);
+  const there = await listener(t, (s) => {
+    s.once('data', () =>
+      s.end('HTTP/1.1 302 Found\r\nLocation: http://192.168.1.1/\r\nContent-Length: 0\r\n\r\n'),
+    );
+  });
+  x.net.names.set('site.example', [PUBLIC.a]);
+  x.net.places.set(PUBLIC.a, there.port);
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const get = async (url: string): Promise<string> => {
+    const s = connect({ path: x.socket });
+    t.after(() => s.destroy());
+    const login = Buffer.from(`${mac.username}:${mac.password}`).toString('base64');
+    s.write(`GET ${url} HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+    return String((await once(s, 'data'))[0]);
+  };
+  assert.match(await get('http://site.example/'), /^HTTP\/1\.1 302 [^]*location: http:\/\/192\.168\.1\.1\//i);
+  assert.deepEqual(x.net.opened, [`${PUBLIC.a}:80`], 'the proxy followed nothing');
+  assert.match(await get('http://192.168.1.1/'), /^HTTP\/1\.1 403 /);
+  assert.equal(x.net.opened.length, 1);
+});
+
 test('credential.ends: taken back it ends what is open, and the door closes behind the last one', async (t) => {
   const x = lab(t);
   await site(t, x, 'site.example');
@@ -175,4 +218,24 @@ test('machine.kept_places: a refused name is told and logged once, and never to 
   );
   const chrome = await x.proxy.issue({ client: 'chrome' });
   assert.equal((await tunnel(t, chrome.port, chrome, 'bank.example:443')).status, 200);
+});
+
+test('machine.kept_places: no spelling of a kept name gets through, and made-up ones do not fill the log', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'bank.example', 'bank.example.', 'bank.example..');
+  const told: string[] = [];
+  const mac = await x.proxy.issueToMachine({
+    space: 'work',
+    keeps: {
+      has: (host) => host === 'bank.example' || host.endsWith('.bank.example'),
+      refused: (host) => void told.push(host),
+    },
+  });
+  const status = async (to: string): Promise<number> => (await tunnel(t, x.socket, mac, to)).status;
+  for (const name of ['bank.example.', 'bank.example..', 'bank.example...', 'Bank.Example.'])
+    assert.equal(await status(`${name}:443`), 403, name);
+  assert.equal(x.net.opened.length, 0, 'nobody was called');
+  for (let i = 0; i < 510; i++) assert.equal(await status(`n${i}.bank.example:443`), 403);
+  assert.equal(told.length, 500);
+  assert.equal(x.lines().filter((l) => l['reason'] === 'kept_place').length, 500);
 });
