@@ -1,17 +1,21 @@
+import { purgeRows } from '../audit/purge.ts';
 import { DROP_ENTRIES } from '../documents/purge.ts';
 import { putNotice } from '../engine/health.ts';
 import { idMaker } from '../ids.ts';
 import { SHOWS_SECRET } from '../pictures/warning.ts';
+import { purgeDraft } from '../policy/mandates/purge.ts';
 import type { Clock, RedactKind } from '../ports.ts';
 import { placeholder } from '../redact/patterns.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import type { BlobStore, Row, Tx } from '../store/index.ts';
 import type { Reach } from './reach.ts';
+import { type SignedKind, tellSigned } from './withdraw-signed.ts';
 import { isSame, parsed } from './withdraw-values.ts';
 
 /*
  * What a space knows beside its conversations (R-545): what was read in pictures and said of them, the pages about people
- * and matters, and what an automation saw at the place that it watches. Each row is looked for by itself (`space-scan.ts`) and written anew here.
+ * and matters, what an automation saw at the place that it watches, and what was asked and allowed. Each row is looked for
+ * by itself (`space-scan.ts`) and written anew here, but for what the owner signed (`withdraw-signed.ts`).
  */
 
 /** A row that says one of the words. */
@@ -25,19 +29,32 @@ interface Parts {
   blobs: Pick<BlobStore, 'dropNow'>;
   clock: Clock;
   space: string;
+  /** The conversation in which the value was given. */
+  threadId: string;
+  tombstone: string;
 }
+/** `signed`: what the owner signed and what has the words, which stays. */
+type Changing = Parts & { signed: SignedKind[] };
 interface OfSpace {
   columns: readonly string[];
   /** The row is `x`, and the conversation that it came from `th`. */
   from: string;
   space: string;
   at: string;
-  change: (p: Parts, x: Row, swaps: readonly Swap[]) => void;
+  change: (p: Changing, x: Row, swaps: readonly Swap[]) => void;
 }
 
 /** For what can still be written anew. */
 const LATEST = String(Number.MAX_SAFE_INTEGER);
 const NO_TALK = 'LEFT JOIN threads th ON 0';
+/** For what counts in every space: it is looked at with this one. */
+const EACH_SPACE = 'JOIN (SELECT DISTINCT space FROM threads) k';
+const signed = (kind: SignedKind) => ({
+  at: 'x.created_at',
+  change: (p: Changing): void => void p.signed.push(kind),
+});
+/** The space that a line of the audit names, itself or by its run or its conversation. */
+const NAMED_SPACE = "ifnull(th.space, x.body ->> '$.space')";
 
 /** Writes these columns of a row without the words, and gives those that are others now. */
 function rewrite(t: Tx, table: string, x: Row, columns: readonly string[], swaps: readonly Swap[]): string[] {
@@ -92,8 +109,8 @@ function changeNote(p: Parts, x: Row, swaps: readonly Swap[]): void {
   const next = swapped(words, neutral);
   if (next === words) return;
   const hides = [...new Set([...(parsed(x['hides']) as RedactKind[]), KIND])];
-  // The copy is what a model would be shown.
-  t.prepare('UPDATE blob_notes SET text = ?, hides = ?, copy = NULL WHERE rowid = ?').run([
+  // The copy is what a model would be shown. A note of the quick reader alone would be read again, with the words.
+  t.prepare('UPDATE blob_notes SET text = ?, hides = ?, copy = NULL, careful = 1 WHERE rowid = ?').run([
     ...[next, JSON.stringify(hides), Number(x['n'])],
   ]);
   if (typeof x['copy'] === 'string') blobs.dropNow(t, x['copy']);
@@ -168,10 +185,49 @@ export const OF_SPACE = {
     change: ({ t }, x) =>
       void t.prepare('UPDATE watches SET state = NULL WHERE rowid = ?').run([Number(x['n'])]),
   },
+  mandate_drafts: {
+    columns: ['draft', 'source'],
+    from: 'mandate_drafts x LEFT JOIN runs r ON r.id = x.run_id LEFT JOIN threads th ON th.id = r.thread_id',
+    space: 'x.space',
+    // On the card of an act it waits for the owner's word on something else, and stays as they saw it.
+    at: 'iif(x.action_id IS NULL, x.created_at, 0)',
+    // Nobody has signed it, and its card says what can be signed. A bot can offer it again.
+    change: ({ t }, x) => purgeDraft(t, String(x['id'])),
+  },
+  audit_log: {
+    columns: ['body'],
+    from: `audit_log x ${EACH_SPACE} LEFT JOIN runs r ON r.id = x.body ->> '$.runId'
+           LEFT JOIN threads th ON th.id = ifnull(r.thread_id, x.body ->> '$.threadId')`,
+    space: `iif(${NAMED_SPACE} IS NULL OR ${NAMED_SPACE} = k.space, k.space, NULL)`,
+    at: 'x.at',
+    // The chain runs over the digests, so it still holds.
+    change: ({ t, tombstone }, x) => purgeRows(t, [Number(x['n'])], tombstone),
+  },
+  grants: {
+    ...{ columns: ['subject', 'body', 'errand'], from: `grants x ${NO_TALK}`, space: 'x.space' },
+    ...signed('permission'),
+  },
+  mandates: {
+    ...{ columns: ['purpose', 'source', 'reach', 'body'], from: `mandates x ${NO_TALK}`, space: 'x.space' },
+    ...signed('sheet'),
+  },
+  folders: {
+    ...{ columns: ['label', 'path', 'body'], from: `folders x ${NO_TALK}`, space: 'x.space' },
+    ...signed('folder'),
+  },
+  policy_items: {
+    ...{ columns: ['value', 'signature'], from: `policy_items x ${EACH_SPACE} ${NO_TALK}`, space: 'k.space' },
+    ...signed('rule'),
+  },
+  rule_changes: {
+    ...{ columns: ['before', 'after'], from: `rule_changes x ${EACH_SPACE} ${NO_TALK}`, space: 'k.space' },
+    ...signed('rule'),
+  },
 } as const satisfies Record<string, OfSpace>;
 
 /** The rows that were found, as they are now. */
-export function rewriteSpace(p: Parts, found: readonly Found[], reach: Reach): void {
+export function rewriteSpace(parts: Parts, found: readonly Found[], reach: Reach): void {
+  const p: Changing = { ...parts, signed: [] };
   for (const { table, n } of found) {
     const of: OfSpace = OF_SPACE[table];
     const x = p.t
@@ -184,4 +240,5 @@ export function rewriteSpace(p: Parts, found: readonly Found[], reach: Reach): v
     const thread = typeof x['of_thread'] === 'string' ? x['of_thread'] : null;
     of.change(p, x, reach.at(thread, Number(x['of_time'])));
   }
+  tellSigned(p.t, p.threadId, p.signed);
 }

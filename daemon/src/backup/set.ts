@@ -20,6 +20,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],
+  // Without it a purge after a restore would not know what was made of an account more than 30 days ago.
+  'run_accounts',
   ...[
     'grants',
     'denials',
