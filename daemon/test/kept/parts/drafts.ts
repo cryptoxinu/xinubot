@@ -47,6 +47,12 @@ const passesOn = (brief: string): Turn =>
 async function holds(w: World, { thread, voice }: JsonObject): Promise<{ id: string; body: DraftCard }> {
   const { id, body } = cardIn(w, thread as string);
   assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
+  const known = w.d.rows('SELECT name, audience FROM entities WHERE audience_confirmed = 1');
+  assert.deepEqual(
+    known.map((x) => [x['name'], x['audience']]),
+    [[NORA.entity, 'friend']],
+    'who somebody is has to be said again',
+  );
   const next = await w.thread();
   await w.ask(next, CINEMA.asks);
   assert.match(
@@ -59,7 +65,7 @@ async function holds(w: World, { thread, voice }: JsonObject): Promise<{ id: str
 const stateOf = ({ d }: World, id: string): unknown =>
   d.rows('SELECT state FROM drafts WHERE card_id = ?', id)[0]?.['state'];
 
-/** A text that the owner has changed. */
+/** A text that the owner has changed, to somebody of whom they have said who it is. */
 export const drafts: Part = {
   ...{ name: 'drafts', letter: 'c' },
   talk: Object.fromEntries(
@@ -68,13 +74,19 @@ export const drafts: Part = {
   async put(w) {
     const { d } = w;
     d.store.tx((t) => {
-      FixtureChannel.connect(t, 'personal', 'sam@personal.example', ['apple_messages']);
+      FixtureChannel.connect(t, 'personal', 'Sam', ['apple_messages']);
     });
     const thread = await w.thread();
     await w.ask(thread, LATE.asks);
     const { id, body } = cardIn(w, thread);
     assert.equal(body.text, LATE.text);
     await d.phone.answer(id, { action: 'edit', rev: body.rev, text: OWN });
+    await d.phone.answer(id, {
+      action: 'audience',
+      scope: 'person',
+      handle: NORA.handle,
+      audience: 'friend',
+    });
     return { thread, voice: body.voice };
   },
   async tries(w, found) {
