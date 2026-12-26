@@ -62,7 +62,7 @@ const writable = (c: Collection, columns: Readonly<Record<string, string>>): Rec
     ),
   );
 
-/** The lines of a sheet that is still what it was, or what became of it. */
+/** The lines of a sheet that is still what it was, or what became of it. What a followed sheet holds is of no conversation. */
 export function linesOf(
   t: Pick<Tx, 'clean'>,
   c: Collection,
@@ -87,8 +87,8 @@ export function linesOf(
       const v = isSure ? fromCell(f, cell) : undefined;
       if (keys.includes(f.name)) {
         if (v === undefined) isNamed = false;
-        else if (v !== null) key[f.name] = typeof v === 'string' ? t.clean(v) : v;
-      } else if (v !== undefined) values[f.name] = typeof v === 'string' ? t.clean(v) : v;
+        else if (v !== null) key[f.name] = typeof v === 'string' ? t.clean(v, null) : v;
+      } else if (v !== undefined) values[f.name] = typeof v === 'string' ? t.clean(v, null) : v;
     });
     const name = nameOfKey(c, key);
     if (!isNamed || keys.every((k) => isEmpty(key[k]))) unnamed++;

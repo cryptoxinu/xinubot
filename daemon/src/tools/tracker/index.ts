@@ -9,6 +9,7 @@ import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
+import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
@@ -271,7 +272,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
          WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
            AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.id DESC LIMIT 1`,
       )
-      .get([runId, t.clean(prompt)]);
+      .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
   };
   /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
