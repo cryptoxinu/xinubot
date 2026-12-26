@@ -65,7 +65,10 @@ test('house.lifecycle.moved: discoveries disappear as soon as the network become
   const h = await fakeHouse(t, { has: lamp });
   h.hears({ host: 'desk' });
   await h.clock.advance(200);
-  assert.deepEqual(h.view().candidates.map((c) => c.key), ['matter:desk']);
+  assert.deepEqual(
+    h.view().candidates.map((c) => c.key),
+    ['matter:desk'],
+  );
   h.host.moves('unknown');
   assert.equal(h.view().place, 'unknown');
   assert.deepEqual(h.view().candidates, []);
