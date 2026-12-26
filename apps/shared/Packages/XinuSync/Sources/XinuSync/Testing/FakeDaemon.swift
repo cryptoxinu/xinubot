@@ -108,6 +108,8 @@
     public internal(set) var settings = FakeSettings()
     /// What the bots know.
     public var memory = FakeMemory()
+    /// The bots that ship, and the one that the owner has wished for.
+    public var newBots = FakeBots()
     var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -308,7 +310,7 @@
       inboxChanged()
     }
 
-    private func resolve(_ id: CardId, by device: DeviceId) {
+    func resolve(_ id: CardId, by device: DeviceId) {
       let at = now().millis
       update(id) {
         $0.state = .resolved
@@ -538,6 +540,9 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
+      case ("GET", "proposals", _):
+        return try json(ProposalsPage(proposals: [newBots.waiting].compactMap(\.self)))
       case ("GET", "memory", _):
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("POST", "blobs", _):
@@ -647,6 +652,9 @@
       case ("actions", "decision"):
         try decide(words[1], read(DecisionRequest.self, body), device)
         return try json(DecisionAnswer())
+      case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
+      case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
+        return try makeBot(fields, by: device)
       case ("proposals", "resolve"):
         guard let card = cards.first(where: { proposal(in: $0) == words[1] }) else {
           throw refusal(.notFound)

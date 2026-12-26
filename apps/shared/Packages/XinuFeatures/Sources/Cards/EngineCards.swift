@@ -5,6 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuSigning
 import XinuStore
+import XinuSync
 
 /// A website wants to know that a person is there. The bot does not go on by itself.
 public enum ChallengeModule: CardModule {
@@ -138,7 +139,8 @@ public enum ProposalModule: CardModule {
     }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
-      return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
+      let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
+      return [CardAction(id: "keep", title: title, style: .main, effect: decide("accept")), drop]
     }
     // Replacing something that is believed today is a step of its own.
     return [
@@ -172,7 +174,7 @@ public enum ProposalModule: CardModule {
   }
 
   @MainActor
-  private static func content(_ model: ProposalCard) -> some View { DiffView(diff: model.diff) }
+  private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
 }
 
 public enum NoticeModule: CardModule {

@@ -174,6 +174,7 @@ final class SigningModel {
     case .renewal(let card): showRenewal(card)
     case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showChange(policy)
+    case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
       do {
@@ -217,13 +218,40 @@ final class SigningModel {
           .policy(policy), change: change.diff, words: isConnector ? [] : change.words ?? [],
           connector: isConnector ? text : nil))
     } catch {
-      guard workspace.link.isLive else {
-        waitsForLink = true
-        return
-      }
-      // The way came while it was asked, and nobody will say so again.
-      if wasLive { refuse(Words.problem(error)) } else { await showChange(policy) }
+      if await wasNotRead(error, wasLive: wasLive) { await showChange(policy) }
     }
+  }
+
+  /// One that the owner has just asked for on a page has no card here. Its text comes from the Mac.
+  private func showSuggestion(_ proposal: OwnerProposal) async {
+    let wasLive = workspace.link.isLive
+    do {
+      guard let asked = try await workspace.suggestion(proposal.proposalId) else {
+        return refuse("This was answered already, or it is no longer asked.")
+      }
+      guard sha256Hex(asked.diff) == proposal.diffDigest else {
+        return refuse("The text of this suggestion is not the one that would be signed.")
+      }
+      show(.owner(.proposal(proposal), change: asked.diff))
+    } catch {
+      if await wasNotRead(error, wasLive: wasLive) { await showSuggestion(proposal) }
+    }
+  }
+
+  /// Whether to ask again at once. Without a way to the Mac it is asked when there is one.
+  private func wasNotRead(_ error: any Error, wasLive: Bool) async -> Bool {
+    guard workspace.link.isLive else {
+      waitsForLink = true
+      return false
+    }
+    // The way came while it was asked, and nobody will say so again.
+    if wasLive { refuse(Words.problem(error)) }
+    return !wasLive
+  }
+
+  /// The new bot that is asked for, read out of the text that gets signed.
+  var newBot: NewBotText? {
+    if case .owner(.proposal, let change?, _, _) = content { NewBotText(change) } else { nil }
   }
 
   // MARK: Reading
@@ -334,7 +362,8 @@ final class SigningModel {
         if !counts { self.note = Words.countsLater }
       case .owner(let body, _, _, _):
         let counts = try await workspace.submit(
-          body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+          body, reason: self.newBot == nil ? OwnerWords.title(body) : NewBotWords.act,
+          ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }

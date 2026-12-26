@@ -27,6 +27,8 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// The way to a new bot.
+  case newBot
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -130,6 +132,7 @@ struct PhoneShell: View {
       case "folder": return .folder
       case "kept": return .kept
       case "memory": return .memory(nil)
+      case "new_bot": return .newBot
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
@@ -143,7 +146,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
     /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory",
-    /// "memory.<slug>", the name of a surface,
+    /// "memory.<slug>", "new_bot", the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -195,6 +198,8 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go)
+    case .newBot:
+      NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .surface(let route): stage.catalog.screen(route, stage)
     }
   }

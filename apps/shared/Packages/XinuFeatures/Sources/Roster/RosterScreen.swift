@@ -87,6 +87,7 @@ public struct RosterScreen: View {
         if hasBots {
           RoundButton("Search", "magnifyingglass", id: "roster.search") { look(true) }
         }
+        RoundButton("New bot", "plus", id: "roster.new_bot") { go(.newBot) }
       }
     }
   }
@@ -194,7 +195,7 @@ public struct RosterScreen: View {
         title: Text("No bots yet"),
         line: Text(
           model.workspace.link.isLive
-            ? "Bots that you make on your Mac show up here."
+            ? "Make the first one with the plus at the top."
             : "They show up when your Mac can be reached."))
     }
     .padding(.horizontal, Space.xl)

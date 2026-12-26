@@ -112,7 +112,11 @@ struct SigningPage: View {
     case .limits(let limits): LimitsToSign(limits: limits)
     case .owner(let body, let change, let words, let connector):
       StrangeWarnings(strange: model.strange)
-      OwnerPage(request: body, change: change, words: words, connector: connector)
+      if let bot = model.newBot, let change {
+        NewBotToSign(bot: bot, change: change)
+      } else {
+        OwnerPage(request: body, change: change, words: words, connector: connector)
+      }
     }
   }
 }
@@ -514,7 +518,8 @@ struct SigningFoot: View {
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .limits: return "Allow these amounts"
-    case .owner(let body, _, _, _): return OwnerWords.act(body)
+    case .owner(let body, _, _, _):
+      return model.newBot == nil ? OwnerWords.act(body) : NewBotWords.button
     case .loading, .refused: return "One moment"
     }
   }
