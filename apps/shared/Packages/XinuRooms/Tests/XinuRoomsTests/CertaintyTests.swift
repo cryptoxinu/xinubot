@@ -169,7 +169,7 @@ import XinuSync
     let gone = [door, "Was on on 15 Jan", "Reconnecting", "Reconnecting to the house"]
     #expect(
       seen == [
-        [door, "On", "1 on", "1 thing is on."], gone, gone,
+        [door, "On", "1 on", "1 thing is on."], gone,
         ["Locked", "On", "1 on · door locked", "1 thing is on. “Front door” is locked."],
       ])
   }
