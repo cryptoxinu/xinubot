@@ -13,6 +13,7 @@
  */
 import type { Json } from '@xinu/proto';
 import { itemsInForce } from '../../policy/signed-items.ts';
+import { restoredAt } from '../../restore/restored.ts';
 import type { SqlDriver, Store, Tx } from '../../store/index.ts';
 import type { BillingStatus } from './admission.ts';
 import type { SdkAccount } from './transport.ts';
@@ -29,6 +30,13 @@ interface SignedBilling {
   plan?: Json;
   overage?: Json;
   account?: Json;
+  /**
+   * Milliseconds when the owner last ANSWERED the plan question, set by the statement's writer (model-control
+   * `entry.ts`). It changes only when the owner answers that question anew — not when the entry is re-signed for an
+   * unrelated reason such as choosing a model, which copies the old value. {@link reSignedAfter} compares this, so a
+   * model choice cannot be read as a fresh yes to the plan and silently lift a paid-use pause (LN-39).
+   */
+  at?: Json;
 }
 
 /** The account id a billing statement must name to count for this login, read from the signed entry (LN-34). */
@@ -93,16 +101,24 @@ function lapsedAt(r: Reader, profile: string): number | null {
 const isOf = (key: string, provider: string): boolean => key.endsWith(`/${provider}`);
 
 /**
- * Whether a plan-only billing statement that names this account was signed strictly after `after`, in whichever space.
- * Only a statement naming this account counts, so re-signing one login does not quietly free another (LN-34). Read
- * through `itemsInForce`, the one sanctioned reader of the policy table, so the statement's signature is checked and no
- * code outside `signed-items.ts` queries the policy table directly.
+ * Whether the owner answered the plan question anew — a plan-only statement that names this account — strictly after
+ * `after`, in whichever space. Only a statement naming this account counts, so re-signing one login does not quietly free
+ * another (LN-34). Read through `itemsInForce`, the one sanctioned reader of the policy table, so the statement's
+ * signature is checked and no code outside `signed-items.ts` queries the policy table directly.
+ *
+ * The time compared is the statement's own `billing.at` — when the owner last answered the plan question — not the
+ * entry's signing time (`e.since`). Choosing a model re-signs the whole entry (a newer `since`) but copies the old
+ * `billing` object, so `since` moves while `at` does not: comparing `at` means a model choice is never taken for a fresh
+ * yes to the plan, and so cannot silently lift a paid-use pause and let the plan spend real dollars (LN-39). A statement
+ * with no `at` (legacy, signed before the writer set it) falls back to `since`, keeping the prior behaviour for it.
  */
 function reSignedAfter(r: Reader, provider: string, profile: string, after: number): boolean {
   return itemsInForce(r, 'provider_entry').some((e) => {
-    if (e.trust !== 'in_force' || !isOf(e.key, provider) || e.since <= after) return false;
+    if (e.trust !== 'in_force' || !isOf(e.key, provider)) return false;
     const billing = (e.value as { billing?: SignedBilling } | null)?.billing;
-    return billing?.plan === true && billing.overage === false && names(billing, profile);
+    if (billing?.plan !== true || billing.overage !== false || !names(billing, profile)) return false;
+    const answeredAt = typeof billing.at === 'number' ? billing.at : e.since;
+    return answeredAt > after;
   });
 }
 
@@ -135,11 +151,18 @@ export function signedBilling(store: () => Store): (profile: string) => BillingS
       const planOnly =
         billings.some((b) => b.plan === true && b.overage === false && names(b, profile)) && !overageEnabled;
       if (!planOnly) return { planOnly: false, overageEnabled };
-      // A frame that reported paid use lapsed this account's plan-only billing. The pause stands until the owner signs a
-      // plan-only statement anew — no timer clears it — so an unchanged old statement does not quietly let the plan run
-      // again and spend real dollars (LN-23). Survives a restart: the lapse time is kept in `meta`.
-      const lapsed = lapsedAt(r, profile);
-      if (lapsed !== null && !reSignedAfter(r, provider, profile, lapsed))
+      // The plan-only answer must stand AFTER the later of two moments, or it is not plan-safe:
+      //  - a frame that reported paid use lapsed this account's plan-only billing (LN-23): the pause stands until the
+      //    owner signs a plan-only statement anew — no timer clears it — so an unchanged old statement does not quietly
+      //    let the plan run again. Survives a restart: the lapse time is kept in `meta`.
+      //  - a restore or a way-back (rollback) brought an older database back into force (L86): its statement, and any
+      //    lapse note, are as old as the state restored, so a newer "paid use ended" note is forgotten. Requiring a
+      //    fresh answer after the restore means one message cannot cost money on a stale plan-only yes. The restore
+      //    transaction writes its time into THIS database (`restored_from`), so a way-back to an older state cannot
+      //    erase it — the note outlives the way-back it records (LN-39).
+      // Both are times the owner must have answered the plan question after; the later one governs.
+      const mustAnswerAfter = Math.max(lapsedAt(r, profile) ?? 0, restoredAt(r));
+      if (mustAnswerAfter > 0 && !reSignedAfter(r, provider, profile, mustAnswerAfter))
         return { planOnly: false, overageEnabled };
       return { planOnly: true, overageEnabled };
     });
