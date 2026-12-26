@@ -331,6 +331,37 @@ test('legs.provider: when no model answers it goes on by itself, and nobody is a
   assert.equal(x.run(w.run.id).leg, 1);
 });
 
+const noModel = (x: LegsTest): RunOutcome => ({
+  state: 'needs_owner',
+  needs: 'limit',
+  ref: 'provider',
+  until: x.clock.now() + 3 * HOUR,
+});
+
+test('legs.provider: a word of the owner makes it try again, also when the clock was put back', async (t) => {
+  const x = await legsLab(t);
+  const w = await atWork(x);
+  await w.end(noModel(x));
+  assert.deepEqual(stands(x, w.run.id), held('provider'));
+  x.clock.set(-HOUR);
+  const again = await atWork(x, () => x.say(w.run.threadId, 'Try it once more'));
+  assert.equal(again.run.id, w.run.id);
+  await again.end();
+});
+
+test('legs.provider: a word that lay there unread when the wait began is no such word, whatever the clock says', async (t) => {
+  const x = await legsLab(t);
+  const w = await atWork(x);
+  x.say(w.run.threadId, 'And one more thing');
+  x.clock.set(-HOUR);
+  await w.end(noModel(x));
+  assert.deepEqual(stands(x, w.run.id), held('provider'));
+  // Something else happens, so that the engine looks at all that waits.
+  const other = await atWork(x);
+  await other.end();
+  assert.deepEqual(stands(x, w.run.id), held('provider'));
+});
+
 test('legs.cost: the day’s limit stops the next leg and not the step under way', async (t) => {
   const x = await legsLab(t, { stepLimit: 3 });
   x.limit('day', 4);

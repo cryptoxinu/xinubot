@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import { markOf } from '../../capture/mark.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -83,6 +83,8 @@ export class MoneyRows implements Keeper {
         // What this part itself finds out about two rows of the same payment.
         if (w.collection.slug === TRANSACTIONS && Object.keys(values).every(isOfPair)) return { key, values };
         throw refused('reads_only', 'a system reads what the owner holds and writes nothing there');
+      case 'photo':
+        return this.#fromPhoto(w);
       case 'said':
       case 'run':
         return this.#fromWords(r, w);
@@ -160,6 +162,17 @@ export class MoneyRows implements Keeper {
     return {
       key: isNew ? { ...key, ref: refOf('hand', String(this.#clock.now()), given) } : key,
       values: this.#with(collection, values, more),
+    };
+  }
+
+  /** A receipt that the owner has photographed: code has read what was paid, to whom and on which day (R-454). */
+  #fromPhoto({ collection: c, values, said = '' }: KeptWrite): { key: Values; values: Values } {
+    const { amount, text, date } = values;
+    if (c.slug !== TRANSACTIONS || isEmpty(amount) || isEmpty(date))
+      throw refused('not_said', 'only what was paid is taken from a receipt');
+    return {
+      key: { ref: refOf('photo', said, values) },
+      values: { amount, text, date, source: 'file' } as Values,
     };
   }
 
@@ -321,10 +334,8 @@ function transactionMeant(rows: readonly Values[], key: Values, values: Values):
 }
 
 /** The same payment out of the same message has the same mark, so that nothing is written twice. */
-function refOf(kind: 'said' | 'hand', of: string, v: Values): string {
-  const parts = [of, v['account'], v['date'], v['amount'], folded(textOf(v['text']))];
-  return `${kind}-${sha256Hex(JSON.stringify(parts.map((x) => x ?? null))).slice(0, 16)}`;
-}
+const refOf = (kind: 'said' | 'hand' | 'photo', of: string, v: Values): string =>
+  markOf(kind, of, [v['account'], v['date'], v['amount'], folded(textOf(v['text']))]);
 
 /** The currencies in which the owner has figures in this space already. */
 function currenciesIn(r: Reader, space: string): Set<string> {

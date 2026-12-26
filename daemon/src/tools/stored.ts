@@ -23,6 +23,8 @@ export interface StoredResult {
   labels: Labels;
   code?: ErrorCode;
   unsupported?: Unsupported;
+  /** The owner has read what came of it, and nothing is left to say. */
+  ends?: true;
   /** The blob with the whole of a long result. */
   full?: string;
   /** The files that are kept for this step: it has a reference to each. */

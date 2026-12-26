@@ -195,24 +195,6 @@ export class Follow {
     });
     return isAny;
   }
-  /** Whether a reference would go down, and whether it ends where the data ended. */
-  of(text: string, sheet: number): { goesDown: boolean; isShort: boolean } {
-    const out = { goesDown: false, isShort: false };
-    try {
-      rewritten(text, sheet, this.#known, (cells, sheets) => {
-        const reach =
-          sheets === 'outside' || !sheets.includes(this.#sheet) ? undefined : endsOf(cells)?.reach;
-        if (reach === undefined) return cells;
-        const [, bottom] = reachAfter(this.#plan, reach, null);
-        if (rowAfter(this.#plan, reach.bottom) !== reach.bottom) out.goesDown = true;
-        else if (bottom !== reach.bottom) out.isShort = true;
-        return cells;
-      });
-    } catch (e) {
-      if (!(e instanceof Unbounded)) throw e;
-    }
-    return out;
-  }
 }
 /** Whether some cell of these reads across the place where the rows come in. */
 const isTorn = (areas: readonly Area[], by: number, last: number): boolean =>

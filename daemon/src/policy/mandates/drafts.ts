@@ -1,7 +1,8 @@
-import type { Labels, MandateCard, MandateOffer } from '@xinu/proto';
+import type { Json, Labels, MandateCard, MandateOffer } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, SqlValue, Tx } from '../../store/index.ts';
+import { saysWithheld, threadOfRun } from '../../store/talks.ts';
 import { sameJson } from '../case.ts';
 import type { Want, Why } from './draw.ts';
 
@@ -65,8 +66,10 @@ export function openDraft(r: Reader, id: string): Draft {
 }
 
 export function putDraft(t: Tx, d: Omit<Draft, 'state'>, now: number): void {
-  const draft = JSON.stringify({ want: d.want, offer: d.offer });
-  if (t.clean(draft) !== draft) throw new XinuError('invalid_argument', 'a mandate holds no secret');
+  const given = { want: d.want, offer: d.offer };
+  const draft = JSON.stringify(given);
+  if (t.clean(draft, null) !== draft || saysWithheld(t, given as unknown as Json, threadOfRun(t, d.runId)))
+    throw new XinuError('invalid_argument', 'a mandate holds no secret');
   t.prepare(
     `INSERT INTO mandate_drafts (id, mandate_id, bot, space, why, base_revision, draft, labels, source, untrusted, run_id,
        action_id, card_id, device_id, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)

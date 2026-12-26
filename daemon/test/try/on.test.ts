@@ -83,6 +83,10 @@ test('try.on: an app talks to the bots of a try-out over the real daemon, and th
     assert.deepEqual([status, signed], [404, true], `${method} ${path}`);
   }
 
+  // What the owner signs is for the real bots, so a signature goes no further than to the real daemon.
+  const authority = phone.own({ kind: 'resume' }) as unknown as JsonObject;
+  await refused(phone.change('POST', '/try/on/resume', { authority }), 'policy_blocked', 'in_try');
+
   // A device that came later is not in the copy. That must not sound as if it had been removed: an app wipes itself then.
   const later = await d.device('mac').pair(d.host.port('pairing').begin().qr);
   await refused(later.call('GET', '/try/on/snapshot'), 'conflict', 'not_in_try');
@@ -112,6 +116,8 @@ test('try.on: with "No model" the bot answers that none does, and the owner pays
     if (performance.now() > end) assert.fail('the run does not end');
   assert.equal(asked, before);
   assert.equal((await tryStatus(d.phone)).spentMicro, 0);
+  // It is the door that said no: the bot knew its model, and asked.
+  assert.match(d.lines.join(''), /"try\.not_asked".*"provider_not_allowed"/, logOf(d));
 });
 
 test('try.on: it goes on after a start of Xinu Bot, with what was said in it', async (t) => {

@@ -4,6 +4,7 @@ import type { JsonObject, Labels } from '@xinu/proto';
 import { MAX_RESULT_CHARS } from '../../src/tools/cut.ts';
 import { type FakeHit, hit, post } from '../support/fake-search.ts';
 import type { Answer } from '../support/fixture-web.ts';
+import type { Whose } from '../../src/redact/withheld.ts';
 import { until } from '../support/model-lab.ts';
 import { said, words } from '../support/core-tools.ts';
 import { type WebLab, webLab } from '../support/web-lab.ts';
@@ -77,6 +78,31 @@ test('query.cut_and_contact: a secret is taken out before the cut, so that no ha
   assert.ok(!String(sentTo(x)[0]).includes('Zm9v'));
   const rows = JSON.stringify(x.p.auditRows('search'));
   assert.ok(!rows.includes('Zm9v'));
+});
+
+test('requests.of_a_talk: a word that the vault takes out of a conversation goes to no search of it, and to one of another talk', async (t) => {
+  const x = await webLab(t);
+  x.list('tavily');
+  x.search.answers('tavily', [hit(1)]);
+  const [here, there] = [await x.p.atWork(), await x.p.atWork()];
+  assert.notEqual(here.run.threadId, there.run.threadId);
+  const redactor = x.p.port('redactor');
+  const clean = redactor.withoutWithheld.bind(redactor);
+  let isFound = false;
+  // It is found when the words of the call have been looked at already, so that only the search itself can leave it out.
+  redactor.withoutWithheld = <T>(value: T, whose: Whose, whole?: 'args'): T => {
+    const out = clean(value, whose, whole);
+    if (whole === 'args' && !isFound) {
+      isFound = true;
+      const swap = { words: 'summer', standIn: '[vault: Know]', item: 'itm_1' };
+      redactor.withhold({ threads: [here.run.threadId], swaps: [swap] });
+    }
+    return out;
+  };
+  const a = await x.ask(here, 'a house for the summer');
+  const b = await x.ask(there, 'a boat for the summer');
+  assert.deepEqual(sentTo(x), ['a house for the [vault: Know]', 'a boat for the summer']);
+  assert.deepEqual([a['secretLeftOut'], b['secretLeftOut']], [true, undefined]);
 });
 
 test('breaker.cooling: a service that asked for rest gets no request from any run, and then one', async (t) => {

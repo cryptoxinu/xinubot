@@ -46,11 +46,14 @@ async function gone(d: WholeDaemon, phone = d.phone): Promise<void> {
   assert.ok(!d.lines.join('').includes(WORD));
   await refused(phone.call('GET', '/try/on/snapshot'), 'not_found', 'no_try');
 }
-const again = (t: TestContext, d: WholeDaemon, appVersion?: string): Promise<WholeDaemon> =>
-  wholeDaemon(t, () => says('Yes.'), {
-    ...{ tries: TRIES, again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) } },
-    ...(appVersion === undefined ? {} : { appVersion }),
+/** The next start. Its parts begin one after another, and that of the try-out is the one that is waited for here. */
+async function again(t: TestContext, d: WholeDaemon, appVersion: string): Promise<WholeDaemon> {
+  const next = await wholeDaemon(t, () => says('Yes.'), {
+    ...{ tries: TRIES, again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) }, appVersion },
   });
+  assert.equal(await next.host.need('try'), 'ready');
+  return next;
+}
 const asPhone = (next: WholeDaemon, d: WholeDaemon): WholeDaemon => {
   const { id, sign, approve, epoch, daemonPub } = d.phone;
   Object.assign(next.phone, { id, sign, approve, epoch, daemonPub });

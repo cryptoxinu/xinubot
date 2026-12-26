@@ -1,5 +1,13 @@
 import { short } from './answer.ts';
-import { type ArrangePlan, areaAfter, linesOf, movedIn, planArranged, staleAfter } from './arrange.ts';
+import {
+  type ArrangePlan,
+  MOST_GONE,
+  areaAfter,
+  linesOf,
+  movedIn,
+  planArranged,
+  staleAfter,
+} from './arrange.ts';
 import type { ArrangeRows, DiffLine } from './edits.ts';
 import type { Grid } from './grid.ts';
 import { failed } from './limits.ts';
@@ -16,6 +24,7 @@ import {
   checkSums,
   valueOf,
 } from './verify.ts';
+import { checkDrawn, isDrawnPlace, namesIn } from './verify-drawn.ts';
 import { Expected, type Written, placesIn } from './verify-follow.ts';
 import { FORMULAS, LISTS, type Mark, checkChain, compareMarks, mapList, marksOf } from './verify-marks.ts';
 import type { Book } from './xlsx/workbook.ts';
@@ -237,26 +246,6 @@ function drawingAfter(marks: readonly Mark[], { last, gone }: ArrangePlan): Mark
     return goesUp ? { ...m, text: String(Number(m.text) - gone.length) } : m;
   });
 }
-interface Name {
-  name: string;
-  scope: string;
-  text: string;
-}
-async function namesIn(p: Package, main: string): Promise<Name[]> {
-  const said = await marksOf(p, main);
-  const sheets = said.filter((m) => m.name === 'sheet').map((m) => m.attributes['name'] ?? '');
-  return said.flatMap((m) =>
-    m.name === 'definedName'
-      ? [
-          {
-            ...{ name: m.attributes['name'] ?? '', text: m.text },
-            scope: sheets[Number(m.attributes['localSheetId'] ?? 0)] ?? '',
-          },
-        ]
-      : [],
-  );
-}
-
 /** Whether a text that nobody has changed would mean other cells than before. */
 const isLeftBehind = (text: string, sheet: string, expected: Expected): boolean =>
   expected.reads(text, sheet) ||
@@ -290,15 +279,24 @@ async function checkAround(
       if (to === null) continue;
       if (type === 'table')
         await check(to, (marks) => marksAfter(marks, { sheet: name, where: to, plan, expected }));
-      if (type !== 'drawing') continue;
-      if (expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
-      for (const chart of o.old.relations(to))
-        if (chart.type === 'chart' && chart.part !== null)
-          for (const m of await marksOf(o.old, chart.part))
-            if (m.name === 'f' && isLeftBehind(m.text, name, expected))
-              throw failed(`a chart on "${name}" would show other rows`);
+      if (type === 'drawing' && expected.isOurs(name)) await check(to, (marks) => drawingAfter(marks, plan));
     }
   }
+  await checkDrawn(
+    { ...o, main, books },
+    {
+      text: (text, where) => expected.text(text, '', { is: 'cell', row: null }, where),
+      rows: (range, where) => {
+        const rows = areaAfter(plan, range);
+        if (rows === null)
+          throw failed(`${rangeText(range)} in ${where} names some of the rows, and not all`);
+        return rows;
+      },
+      isOurs: (sheet) => expected.isOurs(sheet),
+      isLeftBehind: (text) => isLeftBehind(text, '', expected),
+      mayStay: () => false,
+    },
+  );
   await checkChain({ ...o, main, sheet: plan.sheet, books });
 }
 
@@ -326,7 +324,7 @@ export async function verifyArranged(o: {
     throw failed('the rows were not moved in one piece');
   if (packages === undefined) {
     if (places.length !== 1) throw failed('more than one place of the text was changed');
-  } else checkPlaces(places, o.main, (p) => isOwnPlace(plan, p));
+  } else checkPlaces(places, o.main, (p) => isDrawnPlace(p) || isOwnPlace(plan, p));
   const expected = new Expected(plan, old, packages === undefined ? [] : await namesIn(packages.old, o.main));
   const changed: Line[] = [];
   for (const { name, part } of old.entries) {
@@ -348,7 +346,11 @@ export async function verifyArranged(o: {
   const add = (line: DiffLine): void => {
     if (diff.length < MOST_LINES) diff.push(line);
   };
-  for (const line of linesOf(plan)) add(line);
+  for (const line of linesOf(plan)) {
+    // Each row that goes is named. Of all else the counts say how many there are.
+    if (diff.length >= (diff.length < plan.gone.length ? MOST_GONE : MOST_LINES)) break;
+    diff.push(line);
+  }
   for (const x of changed) add({ ...x, before: short(x.before, 200), after: short(x.after, 200) });
   const said = new Set(changed.map((x) => `${x.sheet}!${x.ref}`));
   const before = new Map(plan.order.map((row, i) => [plan.first + i, row]));

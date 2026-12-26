@@ -43,13 +43,15 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
     /^(?:key|key_id|sign_key_id|target_key|idempotency_key|title_key|next_key|trigger_key|dedupe_key|signature|with_signature|tokens|most_tokens_a_byte)$/;
   // `strip` writes these anew.
   const ANEW = ['devices.sign_pub', 'devices.link_pub', 'accounts.identity_key'];
+  // The half that everybody may know. It proves what the owner has signed, and signs nothing.
+  const PUBLIC = ['approval_keys.pub'];
   const open = Object.entries(inventory.tables).flatMap(([table, { columns }]) =>
     Object.keys(columns)
       .filter((c) => /token|secret|key|sealed|envelope|wrap|pub$|signature|password|credential/.test(c))
       .filter((c) => !HARMLESS.test(c) && !(table in GOES))
       .map((c) => `${table}.${c}`),
   );
-  assert.deepEqual(open.sort(), ANEW.sort(), 'say in try/strip.ts whether the table goes');
+  assert.deepEqual(open.sort(), [...ANEW, ...PUBLIC].sort(), 'say in try/strip.ts whether the table goes');
   for (const table of Object.keys(GOES)) assert.ok(table in inventory.tables, table);
 });
 
@@ -77,6 +79,11 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
   const guards = "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name";
   assert.deepEqual(all(guards), d.rows(guards));
+  // By these it knows what the owner has signed. How each came in is not there.
+  const keys = 'SELECT key_id, pub, state FROM approval_keys ORDER BY key_id';
+  assert.ok(d.rows(keys).length > 0);
+  assert.deepEqual(all(keys), d.rows(keys));
+  assert.deepEqual(all('SELECT 1 FROM approval_keys WHERE owner IS NOT NULL OR offer IS NOT NULL'), []);
   // The one of a model holds no key. It says which one a bot uses, and the real daemon asks it.
   assert.deepEqual(all("SELECT id FROM accounts WHERE state = 'ok' AND kind <> 'provider'"), []);
   const [real] = d.rows('SELECT sign_pub FROM devices WHERE id = ?', d.phone.id);

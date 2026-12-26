@@ -51,7 +51,8 @@ export interface CallParts {
   workspace: () => Pick<Workspace, 'write'>;
   reach: Reach;
   lists: Lists;
-  clean: (text: string) => string;
+  /** `thread`: the talk in which the server is asked. */
+  clean: (text: string, thread: string | null) => string;
   newId: () => string;
 }
 
@@ -155,7 +156,7 @@ export class McpCalls {
     reads: boolean,
   ): Promise<ToolResult> {
     const body = { tool: offered.name, asked: Buffer.byteLength(argsText(args)) };
-    return this.#audited(s, body, async () => {
+    return this.#audited(s, ctx, body, async () => {
       let isSent = false;
       const once = (): Promise<JsonObject> =>
         this.#at(s, ctx, async (client, signal) => {
@@ -205,14 +206,17 @@ export class McpCalls {
       return found;
     };
     const run = (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> =>
-      this.#audited(s, { tool: RESOURCES, asked: 0 }, async () => {
+      this.#audited(s, ctx, { tool: RESOURCES, asked: 0 }, async () => {
         const all = await list(ctx);
         if (op === 'list') {
           const lines = all.slice(0, MOST_PUBLISHED).map((x) => ({
             ...{ uri: x.uri, name: oneLine(x.name), description: oneLine(x.description) },
             type: oneLine(x.mimeType, 80),
           }));
-          const text = this.#p.clean(JSON.stringify({ resources: lines, more: all.length - lines.length }));
+          const text = this.#p.clean(
+            JSON.stringify({ resources: lines, more: all.length - lines.length }),
+            ctx.threadId,
+          );
           return this.#theirs(s, [
             { type: 'text', text: await fitted(text, { keep: (n, d) => this.#keep(s, ctx, n, d) }) },
           ]);
@@ -364,6 +368,7 @@ export class McpCalls {
   /** Rule 25: every call with sizes and without a word of it. */
   async #audited(
     s: Server,
+    ctx: Pick<ToolContext, 'threadId'>,
     body: { tool: string; asked: number },
     fn: () => Promise<ToolResult>,
   ): Promise<ToolResult> {
@@ -383,7 +388,7 @@ export class McpCalls {
       if (e instanceof NeedsSignIn) return this.#waits(s);
       if (isOther(e)) return this.#afterSignIn(s, 'answer');
       if (e instanceof SaidNo) {
-        const text = `The server said no: ${oneLine(this.#p.clean(cutAtSpace(e.words, 10_000)), 500)}`;
+        const text = `The server said no: ${oneLine(this.#p.clean(cutAtSpace(e.words, 10_000), ctx.threadId), 500)}`;
         return { ...this.#theirs(s, [{ type: 'text', text }]), isError: true };
       }
       throw e;
@@ -393,7 +398,12 @@ export class McpCalls {
   async #answer(s: Server, result: JsonObject, ctx: ToolContext, isPrivate = true): Promise<ToolResult> {
     const files: string[] = [];
     const content = await contentOf(result, {
-      ...{ files, blobs: ctx.blobs, clean: this.#p.clean, labels: labelsOf(s, isPrivate) },
+      ...{
+        files,
+        blobs: ctx.blobs,
+        clean: (words) => this.#p.clean(words, ctx.threadId),
+        labels: labelsOf(s, isPrivate),
+      },
       keep: (name, data) => this.#keep(s, ctx, name, data, isPrivate),
     });
     return {

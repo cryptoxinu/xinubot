@@ -20,8 +20,8 @@ const DAY_MS = 86_400_000;
 const MOST_SPLITS = 5;
 /** Of an account, the lines around a day that are tried together. */
 const MOST_PARTS = 60;
-/** The marks that code gives to what the owner said or wrote by hand. */
-const BY_OWNER = /^(?:said|hand)-[0-9a-f]{16}$/;
+/** The marks that code gives to what the owner said, wrote by hand or showed on a photographed receipt. */
+const BY_OWNER = /^(?:said|hand|photo)-[0-9a-f]{16}$/;
 /** Words of a payment that do not say with whom it was. */
 const NO_PLACE = new Set([
   ...['card', 'payment', 'purchase', 'visa', 'mastercard', 'debit', 'credit', 'paid', 'pay', 'pos', 'online'],
@@ -82,6 +82,13 @@ function namesPlace(said: Values, line: Values): boolean {
     there.some((x) => x === w || (w.length > 3 && x.startsWith(w))),
   );
 }
+
+/** Whether a receipt is of a payment that the owner has told of: the same sum on the same day at the same place. */
+export const isToldAlready = (told: Values, receipt: Values): boolean =>
+  BY_OWNER.test(textOf(told['ref'])) &&
+  amountOf(told) === amountOf(receipt) &&
+  sameKey(told['date'], receipt['date']) &&
+  (namesPlace(told, receipt) || sameKey(told['text'], receipt['text']));
 
 export interface Pair<T> {
   said: T;

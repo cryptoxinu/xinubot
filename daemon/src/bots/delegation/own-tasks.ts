@@ -91,7 +91,7 @@ export class OwnTasks {
         ...{ threadId: run.threadId, createdAt: p.clock.now() },
         body: { v: 1, text: body, attempts: 0, notes: [] },
       };
-      writeTask(t, task);
+      writeTask(t, task, run.threadId);
       return told(task);
     });
   }
@@ -141,7 +141,7 @@ export class OwnTasks {
         },
         note === undefined ? NONE : labels,
       );
-      writeTask(t, next);
+      writeTask(t, next, run.threadId);
       // Nobody tries it again after that, and the talk that gave it away hears of it.
       if (isHandedOn(task) && task.state === 'open' && next.state !== 'open') this.#board.tellState(t, next);
       return told(next);

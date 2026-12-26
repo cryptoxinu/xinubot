@@ -12,12 +12,19 @@ const SIGNED = {
   sheet: ['a sheet of what a bot may do by itself', 'sheets of what a bot may do by itself'],
   rule: ['a rule', 'rules'],
   folder: ['a folder that you opened', 'folders that you opened'],
+  choice: ['what you allowed for a device', 'what you allowed for devices'],
 } as const;
 export type SignedKind = keyof typeof SIGNED;
+/** `account`: a connection that is made with the words. */
+export type StaysKind = SignedKind | 'account';
+const ACCOUNT =
+  'Something that is in your vault now is also part of how an account is connected. It stays there, as the connection needs it. You can change it under Connections, on the page You: take the account away there, and connect it again without that value.';
 
 const CODE = 'vault_value_signed';
-/** One line for all of them, in the conversation in which the value was given. */
-export function tellSigned(t: Tx, threadId: string, found: readonly SignedKind[]): void {
+/** One line for all that was signed and one for the accounts, in the conversation in which the value was given. */
+export function tellStays(t: Tx, threadId: string, stays: readonly StaysKind[]): void {
+  if (stays.includes('account')) putNotice(t, { code: CODE, text: ACCOUNT, threadId });
+  const found = stays.filter((x) => x !== 'account');
   const kinds = [...new Set(found)].map((kind) => {
     const [one, many] = SIGNED[kind];
     return found.filter((x) => x === kind).length === 1 ? one : many;

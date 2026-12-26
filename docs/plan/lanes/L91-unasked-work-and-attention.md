@@ -157,7 +157,7 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 - **Cards:** `find` (L91b). The `digest` card gains `kind` `evening` and `week`. No other card changes.
 - **Tools:** `attention` and `finds` as section 13.21 has them; `schedule.remind` takes a `ReminderForm`.
 - **Shared packages, both apps:** `Grammar` (from the same tables as the daemon's), `HeldReminders`,
-  `TodayModel`, and from L91c `PictureText`. Each registers through the seams L09a built; none changes them.
+  `TodayModel`. Each registers through the seams L09a built; none changes them.
 - **Modules** (R-101): `attention` (L91a), `finders` (L91b), `capture` (L91c); none is core. With `attention`
   off, `PushGate` answers `send` and Today is empty. With `finders` off nothing is noticed and nothing else
   changes.
@@ -271,10 +271,10 @@ function registerCloseTest(kind: FindKind, fn: (find: Find, change: SourceChange
 |---|---|
 | 53 | When a turn of the owner states something that happened with a number, a unit or a state, and no tracker of the space fits, the bot calls `tracker.define` and `upsert` in that turn. A template that fits is taken in place of a schema of the model's own (L24, rule 40), so what he paid, a trip and an investor each have one tracker. The answer is one line with Undo. No question is asked for a field code or the sentence can fill. |
 | 54 | With `define` the model gives at most 5 patterns. Code keeps a pattern only when it reads the owner's own sentence into the same row. A pattern that would match a sentence of the look-alike list is dropped. |
-| 55 | The capture handler, registered with `registerTurnHandler` at order 30, after tasks, the model's switch and reminders (R-509), makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. Two matches, or any word left over, are `pass`. The row is the owner's: it is written with `said` (L24, rule 38), whichever bot's thread he is in. |
-| 56 | **A picture.** `PictureText` reads the text on the device. Code reads a receipt or a meter by the patterns of R-454, point 3; anything else is the model's, once (R-183). The row's evidence is the picture. Intake (R-312) sees the text before it is stored. |
+| 55 | The capture handler, registered with `registerTurnHandler` at order 30, after tasks, the model's switch and reminders (R-509), makes a row with no model request when exactly one pattern of exactly one tracker of the thread's space accounts for the whole message. When two to four fit, code asks one short question and its answer writes the row (R-610); any word left over is `pass`. The row is the owner's: it is written with `said` (L24, rule 38), whichever bot's thread he is in. |
+| 56 | **A picture.** The owner's Mac reads the text, by L48b (R-610). Code reads a receipt or a meter by the patterns of R-454, point 3; anything else is the model's, once (R-183). The row's evidence is the picture. Intake (R-312) sees the text before it is stored. |
 | 57 | **Correction.** "No, 6" and the like, in the same thread within 10 minutes of a row the owner made, change that row as a new revision; the grammar reads the common forms and the model the rest. For a reminder the forms and what they point at are rules 64 to 67 of L91a, which this rule uses as they are. |
-| 58 | **The weekly lines** are worked out by a system job on Sunday for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
+| 58 | **The weekly lines** are worked out for the card of Sunday morning (R-610) for trackers with 8 rows or more and given to the week look. Nothing is offered to `Attention` above `row`. |
 | 59 | **The end.** `ends` is set at `define` from the owner's words when they name one, else `silence`. The question of R-454, point 6, is one row; with no answer the tracker is put away and its patterns stop matching. |
 | 60 | A tracker whose words are on the private list (health, money, a child) is made with `private: true`: L12's rule for what is sensitive applies, and its rows on Today are private. Who reads it is L24's rule 39: the bot that was told and the primary bot. |
 | 69 | **One home for a sentence (R-509).** The handler passes, with no row, when the message begins with a phrase of L12's classes `task`, `standing`, `forget` or `wiki_add`, when it is an answer in the thread of a reminder card, and when it holds a word of asking ("how many", "show", "what was"). "Remind me that I ran 5k" is a reminder; "ran 5k, and always log my runs like this" goes to the model, which teaches and logs in one turn. |
@@ -318,7 +318,7 @@ L91b  daemon/src/finders/{registry,offer,close,first-look}.ts     daemon/src/fin
       daemon/src/calendar-checks/{conflicts,eta,sheet,holds,change}.ts
       daemon/src/reminders/{person,event,weather,unless}.ts       apps/shared/Packages/XinuReminders/AppleLists/
       evals/month/                  evals/finders/<kind>/
-L91c  daemon/src/capture/{patterns,handler,picture,trends,end}.ts apps/shared/Packages/XinuCapture/PictureText/
+L91c  daemon/src/capture/{patterns,talk,photo,receipt,meter,trends,end}.ts
 L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/grammar/common-en.json
       evals/finders/lang/<language>/<kind>/
 ```
@@ -353,7 +353,7 @@ L91d  daemon/src/finders/lang/{detect,hooks,reading}.ts            shared/gramma
 | `days.d1` to `days.d7`, `month.sim` | journey | Section 4.30 |
 | `capture.patterns`, `capture.picture`, `capture.end` | unit, integration | Rules 54, 56 and 59; ST-291 |
 | `capture.first_sentence` | integration, scripted model | Rule 53: "Ran 5k" with no tracker makes one and its first row in one turn, with one line, Undo and 0 questions; "paid the plumber 240" takes the money template and makes no second tracker |
-| `capture.handler`, `capture.one_home` | integration | Rules 55 and 69: the second and third entry cost 0 model requests and are rows of origin `owner`, also in the thread of a bot that is no writer; two patterns that fit, a word left over, a phrase of each class of L12 at the start, a question and an answer to a reminder card are each `pass` and write no row. On the 40 sentences the auditor adds to the set of R-374: 0 in two homes |
+| `capture.handler`, `capture.one_home` | integration | Rules 55 and 69: the second and third entry cost 0 model requests and are rows of origin `owner`, also in the thread of a bot that is no writer; a word left over, a phrase of each class of L12 at the start, a question and an answer to a reminder card are each `pass` and write no row. On the 40 sentences the auditor adds to the set of R-374: 0 in two homes |
 | `capture.correct`, `capture.trends`, `capture.private` | integration | Rule 57: "no, 6" within 10 minutes changes that row as a new revision and after 11 minutes goes to the model. Rule 58: 8 rows give the weekly lines and never a notice. Rule 60: a tracker of a headache is private, and a third bot gets `not_found` |
 | `capture.words` | integration | Rule 70: "stop tracking runs" and "start it again" with no model request; no reply of the lane names a field, a slash or a setting |
 | `finds.ends`, `finds.stranger_rows` | integration | Rule 33: a find past `ends_at` ends with no message. Rule 34: a sender never written to makes rows only, until the owner acts on one |

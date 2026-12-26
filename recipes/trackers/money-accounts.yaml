@@ -27,4 +27,7 @@ fields:
   - { name: dates, type: select, options: [day_first, month_first] }
 key: [institution, name]
 writers: [primary]
+capture:
+  - words: ['{name}', 'account|konto', 'has|holds|stands at|is at|hat', '{balance}']
+    slots: [{ field: name, type: text }, { field: balance, type: money }]
 private: true

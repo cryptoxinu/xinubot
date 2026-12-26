@@ -7,6 +7,28 @@ import { byHand, eur, trackerLab } from './support/lab.ts';
 
 const KEY = { firm: 'Birch Capital', contact: 'Orla' };
 
+test('store.of_a_talk: a row has a word as the vault left the conversation that it comes from', async (t) => {
+  const x = await trackerLab(t);
+  x.tracker('pipeline');
+  const [here, there] = [x.chat(), x.chat()];
+  x.f.redactor.withhold({
+    threads: [here],
+    swaps: [{ words: 'summer', standIn: '[vault: Know]', item: 'itm_1' }],
+  });
+  for (const [thread, firm, stands] of [
+    [here, 'Birch Capital', '[vault: Know]'],
+    [there, 'Aspen Capital', 'summer'],
+  ] as const) {
+    await x.tell(thread, `Orla of ${firm} has a meeting.`);
+    const key = { firm, contact: 'Orla' };
+    const values = { stage: 'meeting', next_step: 'Ask about summer' };
+    const [row] =
+      (await x.use(thread, 'upsert', { collection: 'pipeline', key, values })).value.records ?? [];
+    assert.ok(row);
+    assert.equal(x.row(row.id).data['next_step'], `Ask about ${stands}`, firm);
+  }
+});
+
 test('records.upsert: one row for each key, only what is given changes, and the same again is nothing', async (t) => {
   const x = await trackerLab(t);
   x.tracker('pipeline');
