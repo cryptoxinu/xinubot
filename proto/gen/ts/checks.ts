@@ -27,6 +27,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /backup/run": { body: validateOperation, query: null, whole: [] },
   "POST /backup/test": { body: validateBackupTestRequest, query: null, whole: [] },
   "WS /stream": { body: null, query: null, whole: [] },
+  "WS /notices": { body: null, query: null, whole: [] },
   "WS /node": { body: null, query: null, whole: [] },
   "POST /threads": { body: validateThreadRequest, query: null, whole: [] },
   "GET /threads/{id}/events": { body: null, query: validateThreadEventsQuery, whole: ["before","limit"] },
