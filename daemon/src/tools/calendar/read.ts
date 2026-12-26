@@ -11,7 +11,7 @@ import { handleOf } from '../../policy/case.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
 import {
-  type Unread,
+  askEach,
   bounded,
   noAccount,
   notGiven,
@@ -69,35 +69,13 @@ const accountsIn = (p: CalendarToolParts, space: string, ids?: readonly string[]
     ? p.calendar.accounts(space)
     : p.store().readTx((r) => [...new Set(ids)].map((id) => p.calendar.row(r, id, space)));
 
-/** Asks each account, and goes on with those that answer. */
-async function each<T>(
-  p: CalendarToolParts,
-  accounts: readonly Account[],
-  ctx: ToolContext,
-  ask: (a: Account) => Promise<T>,
-): Promise<{ got: { account: Account; value: T }[]; unread: Unread[] }> {
-  const unread: Unread[] = [];
-  const got = await Promise.all(
-    accounts.map(async (account) => {
-      try {
-        return [{ account, value: await ask(account) }];
-      } catch (error) {
-        if (ctx.signal.aborted) throw error;
-        unread.push({ account, error });
-        return [];
-      }
-    }),
-  );
-  return { got: got.flat(), unread };
-}
-
 export async function list(p: CalendarToolParts, a: ListArgs, ctx: ToolContext): Promise<ToolResult> {
   const { calendar } = p;
   const zone = calendar.zone();
   const range = rangeOf(a, zone);
   const accounts = accountsIn(p, ctx.space, a.account === undefined ? undefined : [a.account]);
   if (accounts.length === 0) return noAccount();
-  const { got, unread } = await each(p, accounts, ctx, (x) => calendar.list(x, range, underOf(p, x, ctx)));
+  const { got, unread } = await askEach(accounts, ctx, (x) => calendar.list(x, range, underOf(p, x, ctx)));
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
 
@@ -160,7 +138,7 @@ export async function freeBusy(p: CalendarToolParts, a: FreeBusyArgs, ctx: ToolC
     throw new XinuError('invalid_argument', '`dayEnd` is not after `dayStart`', { field: 'dayEnd' });
   const accounts = accountsIn(p, ctx.space, a.accounts);
   if (accounts.length === 0) return noAccount();
-  const { got, unread } = await each(p, accounts, ctx, (x) =>
+  const { got, unread } = await askEach(accounts, ctx, (x) =>
     calendar.busy(x, range, { ...underOf(p, x, ctx), days: owners }),
   );
   const [first] = unread;
@@ -219,7 +197,7 @@ async function othersOf(
   const all = [...new Set(people.flatMap((x) => x.addresses.map(handleOf)))];
   const known = new Map<string, TimeRange[]>();
   // What an account cannot say another one may, so nothing that fails here ends the question.
-  const { got } = await each(p, accounts, ctx, (x) => p.calendar.busyOf(x, all, range, underOf(p, x, ctx)));
+  const { got } = await askEach(accounts, ctx, (x) => p.calendar.busyOf(x, all, range, underOf(p, x, ctx)));
   for (const { value } of got)
     for (const [address, busy] of value) known.set(address, [...(known.get(address) ?? []), ...busy]);
   const isKnown = (x: { addresses: string[] }): boolean => x.addresses.some((h) => known.has(handleOf(h)));

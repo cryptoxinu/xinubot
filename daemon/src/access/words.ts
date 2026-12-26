@@ -17,6 +17,8 @@ const MAIL = 'Search and read the mail of the accounts you connected';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
   'Make, change and delete events in your calendars. Inviting or telling others goes by what you chose for sending';
+const PEOPLE =
+  'Look up people in your address books, and ask you who somebody is or whether two are one person';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
@@ -84,6 +86,10 @@ const ROWS: Readonly<Record<string, string>> = {
   'calendar.create': EVENTS,
   'calendar.update': EVENTS,
   'calendar.delete': EVENTS,
+  'contacts.search': PEOPLE,
+  'contacts.get': PEOPLE,
+  'contacts.suggest': PEOPLE,
+  'contacts.same': PEOPLE,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,

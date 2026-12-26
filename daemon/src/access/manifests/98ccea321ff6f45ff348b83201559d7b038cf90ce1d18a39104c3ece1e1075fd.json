@@ -398,6 +398,42 @@
       "lane": "L21"
     },
     {
+      "rowId": "contacts.search",
+      "kind": "operation",
+      "tool": "contacts",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L21"
+    },
+    {
+      "rowId": "contacts.get",
+      "kind": "operation",
+      "tool": "contacts",
+      "operation": "get",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L21"
+    },
+    {
+      "rowId": "contacts.suggest",
+      "kind": "operation",
+      "tool": "contacts",
+      "operation": "set_audience_proposal",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L21"
+    },
+    {
+      "rowId": "contacts.same",
+      "kind": "operation",
+      "tool": "contacts",
+      "operation": "same_person",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L21"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",

@@ -18,6 +18,27 @@ export interface Unread {
   error: unknown;
 }
 
+/** Asks each account, and goes on with those that answer. */
+export async function askEach<T>(
+  accounts: readonly Account[],
+  ctx: Pick<ToolContext, 'signal'>,
+  ask: (a: Account) => Promise<T>,
+): Promise<{ got: { account: Account; value: T }[]; unread: Unread[] }> {
+  const unread: Unread[] = [];
+  const got = await Promise.all(
+    accounts.map(async (account) => {
+      try {
+        return [{ account, value: await ask(account) }];
+      } catch (error) {
+        if (ctx.signal.aborted) throw error;
+        unread.push({ account, error });
+        return [];
+      }
+    }),
+  );
+  return { got: got.flat(), unread };
+}
+
 /** `privateSources`: the threads or accounts of which something is in the result. */
 export const readLabels = (space: string, privateSources: readonly string[]): Labels => ({
   ...{ spaces: [space], private: true, untrusted: true },

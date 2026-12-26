@@ -255,7 +255,8 @@
       "operations": {
         "search": { "effect": "read" },
         "get": { "effect": "read" },
-        "set_audience_proposal": { "effect": "internal_write" }
+        "set_audience_proposal": { "effect": "internal_write" },
+        "same_person": { "effect": "internal_write" }
       }
     },
     "slack": {

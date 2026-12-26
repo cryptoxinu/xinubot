@@ -104,7 +104,7 @@ function list(book: Book, cal: Cal, query: URLSearchParams): Answer {
   return paged(book, query, all);
 }
 function freeBusy(book: Book, body: JsonObject): Answer {
-  const [from, to] = [Date.parse(String(body['timeMin'])), Date.parse(String(body['timeMax']))];
+  const [from, to] = [Date.parse(body['timeMin'] as string), Date.parse(body['timeMax'] as string)];
   // Google tells of three months at the most.
   if (!(to - from <= 93 * 24 * 60 * 60_000)) return no(400, 'timeRangeTooLong');
   const iso = (at: number): string => new Date(at).toISOString();

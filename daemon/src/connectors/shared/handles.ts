@@ -1,11 +1,8 @@
 import { domainToASCII, domainToUnicode } from 'node:url';
-import type { JsonObject, Labels, Origin } from '@xinu/proto';
-import type { NewId } from '../../ids.ts';
-import type { Clock } from '../../ports.ts';
+import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { handleOf } from '../../policy/case.ts';
 import { isKnown as isKnownAt } from '../../policy/correspondents.ts';
-import type { Tx } from '../../store/index.ts';
 
 export { sourceRef } from '../../connections/registry.ts';
 
@@ -71,51 +68,6 @@ const valueIn = (h: unknown): string | null => {
   return typeof value === 'string' ? value : null;
 };
 
-/** What `ensurePerson` needs to know of whom it works for. */
-export interface PersonContext {
-  space: string;
-  clock: Clock;
-  newId: NewId;
-  /** The addresses of the owner, which are never somebody else. */
-  own: readonly string[];
-  /** Where the address stood, for the purge of an account. */
-  privateSources: readonly string[];
-}
-
-/**
- * The person of this space with exactly this address, or a new one of whom nothing is known. Null for the owner. Two
- * rows are never joined here (rule 8).
- */
-export function ensurePerson(
-  t: Tx,
-  ctx: PersonContext,
-  h: Handle,
-  name: string | null,
-  origin: Origin,
-): string | null {
-  if (ctx.own.some((own) => handleOf(own) === h.value)) return null;
-  const row = t
-    .prepare(
-      `SELECT e.id, h.value AS handle FROM entities e, json_each(e.handles) h
-       WHERE e.space = ? AND e.kind = 'person' AND e.merged_into IS NULL AND instr(lower(h.value), lower(?)) > 0 ORDER BY e.id`,
-    )
-    .all([ctx.space, h.value])
-    .find((r) => isIn(r['handle'], h.value));
-  if (row !== undefined) return String(row['id']);
-  const id = ctx.newId('ent');
-  const labels: Labels = {
-    ...{ spaces: [ctx.space], private: true, untrusted: origin === 'untrusted' },
-    privateSources: [...ctx.privateSources],
-  };
-  t.prepare(
-    `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
-     VALUES (?, ?, 'person', ?, ?, 0, ?, ?, ?)`,
-  ).run([
-    ...[id, ctx.space, t.clean(name ?? h.value), JSON.stringify([h.value]), origin],
-    ...[JSON.stringify(labels), ctx.clock.now()],
-  ]);
-  return id;
-}
 /** Whether this space knows an address from its owner or from what the owner sent, and not only from a mail. */
 export function isKnown(r: Reader, space: string, handle: string): boolean {
   // What counts as a proof is the policy's to say: a mail that a bot sent makes nobody known.

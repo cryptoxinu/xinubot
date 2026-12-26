@@ -1,0 +1,82 @@
+import type { Proposals } from '../../bots/proposals.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { PeopleParts, People } from '../../memory/people.ts';
+import type { Store } from '../../store/index.ts';
+import { parseHandle, shownHandle } from '../shared/handles.ts';
+
+/** The addresses of the owner, in whichever space: they are never somebody else. */
+export function ownAddresses(r: Reader): string[] {
+  return r
+    .prepare("SELECT label, config FROM accounts WHERE state <> 'removing'")
+    .all()
+    .flatMap((a) => {
+      const config = JSON.parse(String(a['config'])) as { address?: unknown; ownAddresses?: unknown };
+      const more = Array.isArray(config.ownAddresses) ? config.ownAddresses : [];
+      return [a['label'], config.address, ...more].flatMap((x) =>
+        typeof x === 'string' ? (parseHandle('email', x)?.value ?? []) : [],
+      );
+    });
+}
+
+/** Two confirmed answers to who somebody is met in one person: the owner is asked which holds (rule 20). */
+export const whoIsIt =
+  (o: {
+    proposals: () => Pick<Proposals, 'queue'> | null;
+    choices: (r: Reader, space: string) => readonly string[];
+  }): PeopleParts['divided'] =>
+  (t, space, p, said) => {
+    const [first] = p.handles;
+    if (first === undefined) return;
+    const known = said.length === 0 ? '' : `\nKnown until now as ${said.join(' and as ')}`;
+    try {
+      t.savepoint(() =>
+        o.proposals()?.queue(t, {
+          ...{ kind: 'audience', target: `people/${first.value}` },
+          change: { space, handle: first.value, name: p.name, entity: p.entityId },
+          same: { space, entity: p.entityId, said: [...said] },
+          ...{ spaces: [], origin: 'system', tainted: false },
+          labels: { spaces: [space], private: true, untrusted: false, privateSources: [`people:${space}`] },
+          source: { space, choices: [...o.choices(t, space)] },
+          diff: `${p.name}, ${shownHandle(first)}${known}\n`,
+          oneLine: `Who is ${p.name} to you?`,
+        }),
+      );
+    } catch (e) {
+      // The owner did not want to say it. The person stays without a kind, and drafts use the neutral voice.
+      if (!(e instanceof XinuError)) throw e;
+    }
+  };
+
+/** The mail addresses of the one person who is meant, for an invitation. */
+export function mailOf(
+  store: Pick<Store, 'readTx'>,
+  people: People,
+  space: string,
+  asked: string,
+): { name: string; addresses: string[] } {
+  const isMail = (h: string): boolean => parseHandle('email', h) !== null;
+  const found = store.readTx((r) => {
+    const all = people.find(r, { space }, asked).filter((p) => p.handles.some((h) => isMail(h.value)));
+    return people.narrow(r, { space }, all, { channel: isMail });
+  });
+  const [one, ...more] = found;
+  if (one === undefined)
+    throw new XinuError(
+      'not_found',
+      `no mail address is known of ${asked} here. Look them up with contacts.search, or ask the owner`,
+      { name: asked },
+    );
+  if (more.length > 0) {
+    const options = found.map((p) => ({
+      entityId: p.entityId,
+      name: p.name,
+      handle: p.handles[0]?.value ?? '',
+    }));
+    throw new XinuError('ambiguous_target', `"${asked}" can mean more than one. Ask the owner which`, {
+      name: asked,
+      options,
+    });
+  }
+  return { name: one.name, addresses: one.handles.map((h) => h.value).filter(isMail) };
+}

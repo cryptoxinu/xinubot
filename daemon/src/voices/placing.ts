@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { Reader } from '../engine/rows.ts';
 import { isFirstContact } from '../policy/correspondents.ts';
+import type { Clock } from '../ports.ts';
 import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
@@ -14,6 +15,7 @@ import { type Named, whoGets } from './who.ts';
 import { without } from './without.ts';
 
 export interface PlacingParts {
+  clock: Clock;
   book: VoiceBook;
   roster: () => Pick<Roster, 'find'>;
 }
@@ -54,7 +56,8 @@ export class Placing {
   /** `chosen` holds for as long as the people are the same. */
   find(
     r: Reader,
-    at: Omit<Where, 'threadAudience'>,
+    /** `thread`: who takes part in the conversation that is answered. */
+    at: Omit<Where, 'threadAudience'> & { thread?: readonly string[] | undefined },
     to: readonly Named[],
     runId: string,
     chosen: Chosen | null,
@@ -64,6 +67,7 @@ export class Placing {
     const { recipients, same } = whoGets(r, {
       ...{ space, to, account, audiences: this.#o.book.voices(r).audiences, said: ownerWords(r, runId) },
       fits: (handle) => builder?.fits?.(handle) ?? true,
+      ...{ thread: at.thread ?? [], now: this.#o.clock.now() },
     });
     const threadAudience = chosen !== null && areSame(recipients, chosen.recipients) ? chosen.audience : null;
     const resolved = this.voiceFor(r, { ...at, threadAudience }, recipients);

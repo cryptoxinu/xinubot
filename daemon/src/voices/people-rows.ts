@@ -1,15 +1,15 @@
 import type { Json } from '@xinu/proto';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
+import { type People, handleFrom } from '../memory/people.ts';
 import type { Tx } from '../store/index.ts';
-import type { PeopleJoin } from './ports.ts';
 import { addressIn, peopleOf, sameHandle } from './relations.ts';
 
 export interface PeopleParts {
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
   /** L21, which owns the table. Without it a person is kept here by one address. */
-  people: () => PeopleJoin | null;
+  people: () => People | null;
 }
 
 /** The owner has said who somebody is, and that holds from now on. Gives the id of the person. */
@@ -18,7 +18,9 @@ export function confirm(
   o: PeopleParts,
   p: { space: string; handle: string; name?: string; entity?: string; audience: string },
 ): string {
-  const entity = p.entity ?? personAt(t, o, p);
+  // Whoever was meant may have been joined to another since.
+  const known = p.entity === undefined ? null : (o.people()?.get(t, p, p.entity)?.entityId ?? p.entity);
+  const entity = known ?? personAt(t, o, p);
   t.prepare('UPDATE entities SET audience = ?, audience_confirmed = 1 WHERE id = ? AND space = ?').run([
     ...[p.audience, entity, p.space],
   ]);
@@ -28,8 +30,8 @@ export function confirm(
 function personAt(t: Tx, o: PeopleParts, p: { space: string; handle: string; name?: string }): string {
   const there = peopleOf(t, p.space).find((x) => x.handles.some((h) => sameHandle(h, p.handle)));
   if (there !== undefined) return there.id;
-  const made = o.people()?.ensure(t, { space: p.space }, p.handle, p.name ?? null, 'owner');
-  if (made !== undefined) return made.entityId;
+  const made = o.people()?.ensure(t, { space: p.space }, handleFrom(p.handle), p.name ?? null, 'owner');
+  if (made != null) return made.entityId;
   const id = o.newId('ent');
   const labels = { spaces: [p.space], private: false, untrusted: false, privateSources: [] };
   t.prepare(

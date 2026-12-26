@@ -174,6 +174,22 @@ test('voice.same_person: a known name on a new address asks, and nothing is join
   assert.equal(entity(x, 'mira@other.example')[0]?.['id'], id);
 });
 
+test('voice.same_person: "somebody else" is kept, and the same address is not asked about again', async (t) => {
+  const x = await voicesStart(t);
+  const id = x.person({ name: 'Mira Holt', handles: ['mira@holt.example'], audience: 'customer' });
+  x.writes(PLAN);
+  const d = await x.draft(mail(['Mira Holt <mira@other.example>']));
+  const said = { action: 'apart', handle: 'mira@other.example', entity: id };
+  await assert.rejects(x.tap(d, { ...said, handle: 'mira@holt.example' }), codeIs('invalid_argument'));
+  const e = await x.tap(d, said);
+  assert.deepEqual([x.card(e).body.samePerson, x.card(e).body.text], [undefined, x.card(d).body.text]);
+  assert.ok(!x.card(e).body.flags.includes('same_person'));
+  assert.deepEqual(entity(x, 'mira@other.example'), []);
+  x.writes(PLAN);
+  const next = await x.draft(mail(['Mira Holt <mira@other.example>'], { brief: 'ask for the plan again' }));
+  assert.equal(x.card(next).body.samePerson, undefined);
+});
+
 test('voice.recipients_change: who is added counts, and a text of the owner stays as it is', async (t) => {
   const x = await voicesStart(t);
   x.person({ name: 'Ann Lee', handles: ['ann@lee.example'], audience: 'colleague' });

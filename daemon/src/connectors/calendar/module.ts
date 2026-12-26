@@ -10,6 +10,9 @@ import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
+import type { ContactsConnector } from '../contacts/index.ts';
+import { mailOf } from '../contacts/who.ts';
+import { wireContacts } from '../contacts/wire.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { CalendarClient } from './client.ts';
 import { calendarDescriptors } from './descriptors.ts';
@@ -21,6 +24,7 @@ import { linksIn } from './links.ts';
 /** What this part gives to others. */
 export interface CalendarPort {
   connector: CalendarConnector;
+  contacts: ContactsConnector;
 }
 declare module '../../host.ts' {
   interface PortMap {
@@ -37,7 +41,10 @@ export function calendarModule(o: {
   return {
     name: 'calendar-contacts',
     core: false,
-    requires: ['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'],
+    requires: [
+      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
+      ...(['proposals', 'labels'] as const),
+    ],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;
@@ -57,6 +64,8 @@ export function calendarModule(o: {
       const taking = new CalendarUndo({ clock, store, calendar, log: () => h.log });
       undo = taking;
 
+      const { contacts, people } = wireContacts(h, { http, mask });
+
       bringSuites(() => h.port('connections').ask);
       for (const d of calendarDescriptors({
         ...{ clock, store, calendar, backends, mask },
@@ -67,9 +76,7 @@ export function calendarModule(o: {
       const tool = calendarTool({
         ...{ store, calendar, undo: taking },
         askForMore: (id) => h.port('connections').reportFailure(id, 'more_access_needed'),
-        addressesOf: (_space, person) => {
-          throw new XinuError('not_found', `nobody here is known as ${person}. Give their mail address`);
-        },
+        addressesOf: (space, person) => mailOf(h.store, people, space, person),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerCalendarPolicy(CALENDAR_TOOL, { store, calendar });
@@ -84,7 +91,7 @@ export function calendarModule(o: {
         },
         { alsoSettled: true },
       );
-      h.provide('calendar', { connector: calendar });
+      h.provide('calendar', { connector: calendar, contacts });
     },
     work() {
       // Not waited for: a service that does not answer must not keep the tools from their start.

@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { idMaker } from '../ids.ts';
+import { type People, handleFrom, keepApart } from '../memory/people.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import type { VoiceBook } from './book.ts';
@@ -12,7 +13,7 @@ import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { confirm, withoutHandle } from './people-rows.ts';
-import { type PeopleJoin, targetBuilder } from './ports.ts';
+import { targetBuilder } from './ports.ts';
 import { ownerWords, peopleOf, sameHandle } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
 import { peopleIn, retarget } from './retarget.ts';
@@ -30,7 +31,7 @@ export interface AnswerParts {
   placing: Placing;
   book: VoiceBook;
   metricClaims: () => MetricClaims | null;
-  people: () => PeopleJoin | null;
+  people: () => People | null;
   /** After the commit: reads the thread again, and writes a text again whose voice has changed. */
   later: (draftId: string) => void;
 }
@@ -170,7 +171,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
   }
   function joinPeople(t: Tx, space: string, same: SamePerson, from: string | undefined): void {
     const port = o.people();
-    if (port !== null && from !== undefined) return void port.merge(t, same.entity, from, 'owner');
+    if (port !== null) return void port.give(t, same.entity, handleFrom(same.handle));
     const person = peopleOf(t, space).find((p) => p.id === same.entity);
     if (person === undefined) throw new XinuError('not_found', 'there is no such person any more');
     t.prepare("UPDATE entities SET handles = json_insert(handles, '$[#]', ?) WHERE id = ?").run([
@@ -178,6 +179,16 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     ]);
     // Somebody else of that name had it until now, and an address is of one person.
     if (from !== undefined) withoutHandle(t, from, same.handle);
+  }
+
+  /** They are two, and nobody asks it again of this address (rule 30 of L21). */
+  function apart(t: Tx, d: Draft, a: JsonObject): 'stays' {
+    drafts.mustBeAt(t, d, d.rev);
+    const same = d.context.samePerson;
+    if (same === undefined || a['handle'] !== same.handle || a['entity'] !== same.entity)
+      return wrong('entity');
+    keepApart(t, same.entity, same.handle, o.clock.now());
+    return change(t, d, placing.again(t, d, d.context.recipients, null));
   }
 
   /** On a fresh card: the same text under the same intent, for whoever these people are today. */
@@ -215,6 +226,8 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
         return audience(t, d, answer);
       case 'join':
         return join(t, d, answer);
+      case 'apart':
+        return apart(t, d, answer);
       case 'reopen':
         return reopen(t, d);
       default:

@@ -53,7 +53,7 @@ function build(h: Host) {
 
   const book = new VoiceBook(home);
   const styles = new StoredStyleEvents({ clock, newId, store, blobs });
-  const placing = new Placing({ book, roster });
+  const placing = new Placing({ clock, book, roster });
   const drafts = new StoredDrafts({
     ...{ clock, newId, store, blobs, styles },
     nameOf: (r, bot) => roster().find(r, bot)?.file?.name ?? bot,
@@ -119,6 +119,11 @@ function build(h: Host) {
   h.provide('styleEvents', styles);
   h.provide('voices', {
     importSamples: (batch) => store().tx((t) => importSamples(t, samples, batch)),
+    audiences: (r, space) => audiencesIn(book.voices(r), space),
+    has(r, space, voice) {
+      const found = book.voices(r).voices.get(voice);
+      return found !== undefined && (found.space ?? space) === space;
+    },
   });
   onCardAnswer(
     'draft',

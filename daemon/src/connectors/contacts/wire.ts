@@ -1,0 +1,60 @@
+import { registerConnection } from '../../connections/registry.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { mountEntities } from '../../gateway/routes/entities.ts';
+import type { Host } from '../../host.ts';
+import { idMaker } from '../../ids.ts';
+import { type People, StoredPeople } from '../../memory/people.ts';
+import { registerFacts } from '../../policy/index.ts';
+import type { Store } from '../../store/index.ts';
+import { CONTACTS_TOOL, contactsTool } from '../../tools/contacts/index.ts';
+import { registerAccountTool } from '../../web/accounts.ts';
+import type { Http } from '../../web/http.ts';
+import { ApiReader } from '../shared/api-reader.ts';
+import type { MaskSecrets } from '../shared/mask.ts';
+import { contactsDescriptors } from './descriptors.ts';
+import { GOOGLE_PEOPLE, GoogleContacts } from './google.ts';
+import { GRAPH_CONTACTS, GraphContacts } from './graph.ts';
+import { ContactsConnector } from './index.ts';
+import { ownAddresses, whoIsIt } from './who.ts';
+
+const HOLDS = { service: 'the address book', thing: 'person', asker: 'contacts' };
+
+/** The owner's address books, and the people of whom they and the mails tell. */
+export function wireContacts(
+  h: Host,
+  o: { http: Http; mask: MaskSecrets },
+): { contacts: ContactsConnector; people: People } {
+  const { clock } = h;
+  const { http, mask } = o;
+  const store = (): Store => h.store;
+  const audiences = (r: Reader, space: string) => h.optional('voices')?.audiences(r, space) ?? [];
+  const backends = {
+    google: new GoogleContacts(new ApiReader({ http, clock, provider: GOOGLE_PEOPLE }, HOLDS)),
+    graph: new GraphContacts(new ApiReader({ http, clock, provider: GRAPH_CONTACTS }, HOLDS)),
+  };
+  const contacts = new ContactsConnector({
+    ...{ clock, store, backends, mask },
+    connections: () => h.port('connections'),
+  });
+  const people = new StoredPeople({
+    ...{ clock, newId: idMaker(clock), own: ownAddresses },
+    divided: whoIsIt({ proposals: () => h.optional('proposals'), choices: audiences }),
+  });
+  for (const d of contactsDescriptors({ clock, store, contacts, backends })) registerConnection(d);
+  h.extend('toolRegistry', (r) =>
+    r.register(
+      contactsTool({
+        ...{ store, people, contacts, mask, audiences, proposals: () => h.port('proposals') },
+        labels: (threadId) => h.port('labels').read(threadId).labels,
+      }),
+    ),
+  );
+  registerFacts(CONTACTS_TOOL, '*', []);
+  registerAccountTool('contacts', CONTACTS_TOOL);
+  h.provide('people', people);
+  mountEntities({
+    people: () => people,
+    hasVoice: (t, space, voice) => h.optional('voices')?.has(t, space, voice) ?? null,
+  });
+  return { contacts, people };
+}

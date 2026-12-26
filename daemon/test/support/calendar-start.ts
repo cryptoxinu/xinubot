@@ -23,14 +23,16 @@ export interface CalendarTest extends ConnectionsTest {
   calendars: FakeCalendars;
   /** Signs this person in and gives the id of their calendar account, in the space `work` unless it is said. */
   link(provider: CalendarProvider, person: Person, o?: SignInOptions & { reads?: true }): Promise<string>;
+  /** The same for the address book of this person. */
+  linkBook(provider: CalendarProvider, person: Person, o?: SignInOptions): Promise<string>;
   /** The owner allows this account to be changed too. */
   allow(id: string, provider: CalendarProvider, person: Person): Promise<void>;
   book(p: Person): Book;
   account(id: string): Account;
-  /** A call of the tool, as a model makes it. Time goes on until it is over. */
-  tool(w: At, op: string, args: JsonObject): Promise<Called>;
+  /** A call of the tool, as a model makes it. Time goes on until it is over. Without a name it is `calendar`. */
+  tool(w: At, op: string, args: JsonObject, name?: string): Promise<Called>;
   /** The same in a run of its own. */
-  alone(op: string, args: JsonObject): Promise<Called>;
+  alone(op: string, args: JsonObject, name?: string): Promise<Called>;
   /** What a call that waited gives. */
   goOn(w: At, c: Called, by?: 'answer' | 'expired' | 'decision'): Promise<Called>;
   /** The owner answers the card of a call, and the call goes on. */
@@ -65,6 +67,22 @@ export async function calendarStart(
   const auth = { google: c.auth.google, microsoft: c.auth.microsoft };
   let calls = 0;
   const again = c.restart.bind(c);
+  const linked = async (
+    provider: CalendarProvider,
+    person: Person,
+    part: string,
+    w: SignInOptions,
+  ): Promise<string> => {
+    const all: SignInOptions = { space: 'work', parts: [part], keep: true, ...w };
+    const v = await inTime(c, c.connect(provider, auth[provider], person, all));
+    const id = v.parts?.find((p) => p.service === part)?.id ?? assert.fail(`there is no ${part}`);
+    for (let n = 0; x.account(id).config['address'] === undefined; n += 1) {
+      assert.ok(n < 200, 'nobody learns whose account it is');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await x.clock.advance(100);
+    }
+    return id;
+  };
   const x: CalendarTest = Object.assign(c, {
     calendars: new FakeCalendars(c.web, c.clock, auth),
     async restart() {
@@ -76,16 +94,13 @@ export async function calendarStart(
       person: Person,
       { reads, ...w }: SignInOptions & { reads?: true } = {},
     ) {
-      const all: SignInOptions = { space: 'work', parts: [`${provider}_calendar`], keep: true, ...w };
-      const v = await inTime(c, c.connect(provider, auth[provider], person, all));
-      const id =
-        v.parts?.find((p) => p.service === `${provider}_calendar`)?.id ?? assert.fail('there is no calendar');
-      for (let n = 0; x.account(id).config['address'] === undefined; n += 1) {
-        assert.ok(n < 200, 'nobody learns whose calendar it is');
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        await x.clock.advance(100);
-      }
+      const id = await linked(provider, person, `${provider}_calendar`, w);
       if (reads !== true) await x.allow(id, provider, person);
+      x.calendars.asked.length = 0;
+      return id;
+    },
+    async linkBook(provider: CalendarProvider, person: Person, w: SignInOptions = {}) {
+      const id = await linked(provider, person, `${provider}_contacts`, w);
       x.calendars.asked.length = 0;
       return id;
     },
@@ -95,20 +110,20 @@ export async function calendarStart(
     },
     book: (p: Person) => x.calendars.book(p),
     account: (id: string) => c.read((r) => rowOf(r, id)),
-    tool: (w: At, operation: string, args: JsonObject) =>
+    tool: (w: At, operation: string, args: JsonObject, name = 'calendar') =>
       inTime(
         c,
         got.executor.call(
           {
             ...{ id: `call_${++calls}`, name: 'tool_call' },
-            args: { op: 'call', name: 'calendar', operation, args },
+            args: { op: 'call', name, operation, args },
           },
           w.ctx,
         ),
       ),
-    async alone(operation: string, args: JsonObject) {
+    async alone(operation: string, args: JsonObject, name?: string) {
       const w = await x.atWork();
-      const called = await x.tool(w, operation, args);
+      const called = await x.tool(w, operation, args, name);
       await w.end();
       return called;
     },

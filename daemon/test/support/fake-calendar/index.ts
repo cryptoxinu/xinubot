@@ -7,14 +7,16 @@ import type { Answer, Asked, FixtureWeb } from '../fixture-web.ts';
 import { Book } from './book.ts';
 import { type Question, answerGoogle } from './google.ts';
 import { answerGraph } from './graph.ts';
+import { answerContacts, answerPeople } from './people.ts';
 
-export { Book, type Entry, type When } from './book.ts';
+export { Book, type Card, type Entry, type When } from './book.ts';
 
 export type CalendarProvider = 'google' | 'microsoft';
 const PLACES = {
   google: { host: 'www.googleapis.com', below: '/calendar/v3' },
   microsoft: { host: 'graph.microsoft.com', below: '/v1.0/me' },
 } as const;
+const PEOPLE = 'people.googleapis.com';
 
 /** One question that came, and what was said to it. */
 export interface CalendarAsked {
@@ -50,6 +52,7 @@ export class FakeCalendars {
     [this.#clock, this.#auth] = [clock, auth];
     for (const p of ['google', 'microsoft'] as const)
       web.set(`${PLACES[p].host}/*`, (_, r) => this.#answer(p, r));
+    web.set(`${PEOPLE}/*`, (_, r) => this.#answer('google', r));
   }
 
   /** The calendars of this person, one empty one at first. */
@@ -74,7 +77,8 @@ export class FakeCalendars {
     const token = (r.headers.authorization ?? '').replace(/^Bearer /, '');
     const grant = this.#auth[provider].grants.find((g) => g.access.has(token));
     const works = grant?.alive === true && (grant.access.get(token) ?? 0) > this.#clock.now();
-    const { below } = PLACES[provider];
+    const isBook = r.host === PEOPLE;
+    const below = isBook ? '/v1' : PLACES[provider].below;
     const one: CalendarAsked = {
       ...{ provider, method: r.method, query: url.searchParams, status: 0 },
       path: url.pathname.startsWith(below) ? url.pathname.slice(below.length) : `elsewhere ${url.pathname}`,
@@ -97,7 +101,8 @@ export class FakeCalendars {
         ...{ ifMatch, scopes: grant.scopes },
       };
       const book = this.book(grant.person);
-      return isGoogle ? answerGoogle(book, q) : answerGraph(book, q, String(r.headers['prefer'] ?? ''));
+      if (isGoogle) return isBook ? answerPeople(book, q) : answerGoogle(book, q);
+      return answerContacts(book, q) ?? answerGraph(book, q, String(r.headers['prefer'] ?? ''));
     };
     const answer = said();
     one.status = answer.status ?? 200;

@@ -102,7 +102,10 @@ export class Pipeline {
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
       this.#mustBeHere(r, attachments, by.threadId);
-      const at = { space: by.space, bot: by.bot, channel: builder.channel, account };
+      const at = {
+        ...{ space: by.space, bot: by.bot, channel: builder.channel, account },
+        thread: excerpt?.people,
+      };
       const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
       const chosen = (old === null ? null : chosenFor(old)) ?? chosenBefore(r, account.id, conversation);
       // They said something since they saw it, and this is the answer.

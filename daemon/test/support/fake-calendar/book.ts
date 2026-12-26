@@ -79,7 +79,19 @@ const on = (w: When, day: Temporal.PlainDate): When =>
   w.at === undefined ? { date: day.toString() } : { ...w, at: `${day.toString()}T${w.at.slice(11)}` };
 
 /** What one person has at one service. */
+/** One card in an address book. */
+export interface Card {
+  name: string;
+  firm?: string;
+  mails?: string[];
+  phones?: string[];
+  /** Microsoft has folders below the first one. */
+  folder?: string;
+}
+
 export class Book {
+  /** Whoever the owner has saved. */
+  readonly people: Card[] = [];
   readonly person: Person;
   readonly calendars: Cal[] = [];
   readonly entries: Entry[] = [];
@@ -148,8 +160,9 @@ export class Book {
       const plain = { ...e, start: on(e.start, day), end: on(e.end, day.add({ days: length })) };
       const was = instantOf(plain.start, zone);
       const changed = this.entries.find((x) => x.of?.series === e.id && x.of.was === was);
-      const { repeats: _, ...one } = changed ?? { ...plain, of: { series: e.id, was } };
-      all.push(this.shown({ ...one, id: idOf(e, was) }));
+      const one = { ...(changed ?? { ...plain, of: { series: e.id, was } }), id: idOf(e, was) };
+      delete one.repeats;
+      all.push(this.shown(one));
     }
     return all;
   }
@@ -173,8 +186,7 @@ export class Book {
       Object.assign(there, d, { version: there.version + 1 });
       return this.shown(there);
     }
-    const { startsAt: _s, endsAt: _e, ...plain } = e;
-    const made = { ...plain, ...d, version: e.version + 1 };
+    const made = { ...e, ...d, version: e.version + 1 };
     this.entries.push(made);
     return this.shown(made);
   }

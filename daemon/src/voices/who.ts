@@ -1,5 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
+import { areTwo, narrowed, writtenLately } from '../memory/people.ts';
 import { writtenLast } from '../policy/correspondents.ts';
 import { plain } from './normalise.ts';
 import {
@@ -51,6 +52,9 @@ export function whoGets(
     audiences: Audiences;
     account: Account;
     fits: (handle: string) => boolean;
+    /** Who takes part in the conversation that is answered. */
+    thread: readonly string[];
+    now: number;
   },
 ): { recipients: Recipient[]; same: SamePerson | null } {
   const people = peopleOf(r, q.space);
@@ -62,7 +66,7 @@ export function whoGets(
   }
   // The card asks about one of them. Any other stands there with the address alone.
   const isAsked = (handle: string, known: Person): boolean => {
-    if (same !== null) return false;
+    if (same !== null || areTwo(r, known.id, handle)) return false;
     same = { handle, entity: known.id, name: known.name, known: known.handles[0] ?? '' };
     return true;
   };
@@ -119,7 +123,13 @@ export function whoGets(
     const all = within(people.filter((p) => ` ${plain(p.name)} `.includes(` ${plain(name)} `)));
     const called = all.length > 1 ? calledIn(q.said, { handle: '', name }, q.audiences, false) : null;
     const so = all.filter((p) => p.audience !== null && p.audience === called?.audience);
-    const meant = so.length === 1 ? so : alike;
+    // Of several with one name code finds the one who is meant where it can (rule 23 of L21), and asks where it cannot.
+    const meant =
+      so.length === 1
+        ? so
+        : narrowed(alike, (p) => p.handles, {
+            ...{ thread: q.thread, channel: q.fits, recent: writtenLately(r, q.space, q.now) },
+          });
     const [person] = meant;
     if (person === undefined)
       throw new XinuError(

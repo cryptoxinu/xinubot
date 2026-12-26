@@ -11,7 +11,9 @@ struct DraftPeople: View {
   var body: some View {
     Group {
       if let twin = model.twin {
-        TwinQuestion(twin: twin) { context.perform(.answer(twin.answer)) }
+        TwinQuestion(twin: twin) { isOne in
+          context.perform(.answer(isOne ? twin.answer : twin.apart))
+        }
       }
       if let reader = model.reader {
         ReaderQuestion(reader: reader) { kind, scope in
@@ -93,7 +95,7 @@ extension DraftModule.Model.Reader.Scope {
 /// A new address with a known name. Only the owner can say that it is the same person, and nothing asks twice.
 struct TwinQuestion: View {
   let twin: DraftModule.Model.Twin
-  let join: () -> Void
+  let answer: (Bool) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
@@ -105,7 +107,10 @@ struct TwinQuestion: View {
           .font(Letters.small).foregroundStyle(Tint.text2)
       }
       .fixedSize(horizontal: false, vertical: true)
-      Pill("Same person", .pale, id: "draft.join", action: join)
+      HStack(spacing: Space.s) {
+        Pill("Same person", .pale, id: "draft.join") { answer(true) }
+        Pill("Somebody else", .pale, id: "draft.apart") { answer(false) }
+      }
     }
   }
 }

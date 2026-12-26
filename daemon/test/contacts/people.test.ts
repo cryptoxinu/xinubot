@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { type Handle, type Person, StoredPeople, handleFrom, narrowed } from '../../src/memory/people.ts';
+import { policyStart } from '../support/policy-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const WORK = { space: 'work' };
+const mail = (x: string): Handle => handleFrom(`${x}@post.example`);
+
+async function peopleStart(t: TestContext) {
+  const p = await policyStart(t);
+  const divided: { name: string; said: string[] }[] = [];
+  const joined: { id: string; added: string[] }[] = [];
+  const people = new StoredPeople({
+    ...{ clock: p.clock, newId: p.newId, own: () => ['sam@post.example'] },
+    divided: (_, __, who, said) => void divided.push({ name: who.name, said: [...said] }),
+  });
+  people.onJoined((_, __, id, added) => void joined.push({ id, added: added.map((h) => h.value) }));
+  const make = (name: string, handles: Handle[], space = 'work'): Person =>
+    p.tx((x) => {
+      const [first = mail('nobody'), ...more] = handles;
+      const made = people.ensure(x, { space }, first, name, 'owner') ?? assert.fail('this is the owner');
+      return more.reduce((_, h) => people.give(x, made.entityId, h), made);
+    });
+  const says = (id: string, audience: string, pin: string | null = null): void =>
+    p.tx((x) =>
+      x
+        .prepare('UPDATE entities SET audience = ?, audience_confirmed = 1, voice_pin = ? WHERE id = ?')
+        .run([audience, pin, id]),
+    );
+  const get = (id: string, space = 'work'): Person | null => p.read((r) => people.get(r, { space }, id));
+  const values = (x: Person | null): string[] => (x?.handles ?? []).map((h) => h.value).sort();
+  return { p, people, divided, joined, make, says, get, values };
+}
+
+test('people.join: the same address is one person, the same name is not', async (t) => {
+  const { p, people, make } = await peopleStart(t);
+  const anna = make('Anna Lee', [mail('anna')]);
+  const again = p.tx((x) => people.ensure(x, WORK, handleFrom('Anna@Post.example'), 'Somebody', 'untrusted'));
+  assert.deepEqual([again?.entityId, again?.name], [anna.entityId, 'Anna Lee']);
+  const other = p.tx((x) => people.ensure(x, WORK, mail('anna.lee'), 'Anna Lee', 'untrusted'));
+  assert.notEqual(other?.entityId, anna.entityId);
+  assert.equal(p.read((r) => people.find(r, WORK, 'Anna Lee')).length, 2);
+  // The owner is nobody else, and the other space knows nothing of all this.
+  assert.equal(
+    p.tx((x) => people.ensure(x, WORK, mail('sam'), 'Sam', 'untrusted')),
+    null,
+  );
+  assert.deepEqual(
+    p.read((r) => people.find(r, { space: 'personal' }, 'Anna')),
+    [],
+  );
+  assert.equal(
+    p.read((r) => people.get(r, { space: 'personal' }, anna.entityId)),
+    null,
+  );
+});
+
+test('people.join: a card with two addresses joins their rows, and tells what was gained', async (t) => {
+  const { p, people, make, joined, get, values } = await peopleStart(t);
+  const a = make('Anna Lee', [mail('anna')]);
+  const b = make('Anna', [handleFrom('+447700900123')]);
+  joined.length = 0;
+  const card = { id: 'c1', name: 'Anna Lee', emails: ['anna@post.example'], phones: ['+447700900123'] };
+  const { person, shared } = p.tx((x) => people.ofCard(x, WORK, card));
+  assert.deepEqual([person?.entityId, shared], [a.entityId, []]);
+  assert.deepEqual(values(person), ['+447700900123', 'anna@post.example']);
+  assert.deepEqual(joined, [{ id: a.entityId, added: ['+447700900123'] }]);
+  // The id of the row that went still leads to them, also by the name that it had.
+  assert.equal(get(b.entityId)?.entityId, a.entityId);
+  assert.equal(p.tx((x) => people.ofCard(x, WORK, card)).person?.entityId, a.entityId);
+  assert.equal(joined.length, 1);
+});
+
+test('people.join: the telephone of a household makes nobody somebody else', async (t) => {
+  const { p, people, make, values } = await peopleStart(t);
+  make('Anna Lee', [handleFrom('+447700900456')]);
+  const ben = { id: 'c2', name: 'Ben Lee', emails: ['ben@post.example'], phones: ['+447700900456'] };
+  const { person, shared } = p.tx((x) => people.ofCard(x, WORK, ben));
+  assert.deepEqual([person?.name, values(person)], ['Ben Lee', ['ben@post.example']]);
+  assert.deepEqual(shared, [{ handle: '+447700900456', with: 'Anna Lee' }]);
+  // With nothing but that number there is nobody to make, and it is said whose it is.
+  const only = { id: 'c3', name: 'Cleo Lee', emails: [], phones: ['+447700900456'] };
+  assert.deepEqual(p.tx((x) => people.ofCard(x, WORK, only)).person, null);
+});
+
+test('people.join: the address book knows better than what a stranger called themself', async (t) => {
+  const { p, people } = await peopleStart(t);
+  p.tx((x) => people.ensure(x, WORK, mail('kim'), 'Your bank', 'untrusted'));
+  const card = { id: 'c', name: 'Kim Vale', emails: ['kim@post.example'], phones: [] };
+  assert.equal(p.tx((x) => people.ofCard(x, WORK, card)).person?.name, 'Kim Vale');
+  const [row] = p.read((r) => r.prepare("SELECT origin, labels FROM entities WHERE name = 'Kim Vale'").all());
+  assert.equal(row?.['origin'], 'imported');
+  assert.equal((JSON.parse(String(row?.['labels'])) as { untrusted: boolean }).untrusted, false);
+});
+
+test('people.join: two confirmed answers leave neither, and the owner is asked once', async (t) => {
+  const { p, people, make, says, divided } = await peopleStart(t);
+  const [a, b] = [make('Anna Lee', [mail('a')]), make('A. Lee', [mail('b')])];
+  says(a.entityId, 'colleague', 'work-team');
+  says(b.entityId, 'investor', 'work-investor');
+  const now = p.tx((x) => people.merge(x, a.entityId, b.entityId, 'owner'));
+  assert.deepEqual([now.audience, now.audienceConfirmed, now.voicePin], [null, false, null]);
+  assert.deepEqual(divided, [{ name: 'Anna Lee', said: ['colleague', 'investor'] }]);
+  // One answer is an answer.
+  const c = make('Anna', [mail('c')]);
+  says(c.entityId, 'friend');
+  const then = p.tx((x) => people.merge(x, a.entityId, c.entityId, 'owner'));
+  assert.deepEqual([then.audience, then.audienceConfirmed, divided.length], ['friend', true, 1]);
+});
+
+test('people.split: the earlier rows come back, with what the owner had said of each', async (t) => {
+  const { p, people, make, says, get, values } = await peopleStart(t);
+  const [a, b] = [make('Anna Lee', [mail('a')]), make('Anna Berg', [mail('b'), mail('b2')])];
+  says(a.entityId, 'colleague');
+  says(b.entityId, 'investor', 'work-investor');
+  p.tx((x) => people.merge(x, a.entityId, b.entityId, 'owner'));
+  const back = p.tx((x) => people.split(x, a.entityId, [mail('b'), mail('b2')]));
+  assert.deepEqual(
+    [back.entityId, back.name, back.audience, back.voicePin],
+    [b.entityId, 'Anna Berg', 'investor', 'work-investor'],
+  );
+  assert.deepEqual([get(a.entityId)?.audience, get(a.entityId)?.audienceConfirmed], ['colleague', true]);
+  assert.deepEqual(
+    [values(get(a.entityId)), values(back)],
+    [['a@post.example'], ['b2@post.example', 'b@post.example']],
+  );
+  // A card that has both addresses does not join them again behind the owner's back.
+  const card = { id: 'c', name: 'Anna', emails: ['a@post.example', 'b@post.example'], phones: [] };
+  p.tx((x) => people.ofCard(x, WORK, card));
+  assert.equal(get(b.entityId)?.entityId, b.entityId);
+  for (const wrong of [[], [mail('a')], [mail('a'), mail('zz')]])
+    assert.throws(() => p.tx((x) => people.split(x, a.entityId, wrong)), codeIs('invalid_argument'));
+});
+
+test('people.split: what the owner has said since the join stays', async (t) => {
+  const { p, people, make, says, get } = await peopleStart(t);
+  const [a, b] = [make('Anna', [mail('a')]), make('Anna', [mail('b')])];
+  says(a.entityId, 'colleague');
+  p.tx((x) => people.merge(x, a.entityId, b.entityId, 'owner'));
+  says(a.entityId, 'friend');
+  p.tx((x) => people.split(x, a.entityId, [mail('b')]));
+  assert.equal(get(a.entityId)?.audience, 'friend');
+});
+
+test('people.join: nobody is joined over the two spaces, and a chain has one step', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const [a, b, c] = [make('A', [mail('a')]), make('B', [mail('b')]), make('C', [mail('c')])];
+  const far = make('A', [mail('a')], 'personal');
+  assert.throws(() => p.tx((x) => people.merge(x, a.entityId, far.entityId, 'owner')), codeIs('not_found'));
+  p.tx((x) => people.merge(x, b.entityId, c.entityId, 'owner'));
+  p.tx((x) => people.merge(x, a.entityId, b.entityId, 'owner'));
+  const rows = p.read((r) => r.prepare('SELECT DISTINCT merged_into AS m FROM entities').all());
+  assert.deepEqual(rows.map((r) => r['m']).sort(), [a.entityId, null].sort());
+  assert.equal(get(c.entityId)?.entityId, a.entityId);
+});
+
+test('people.give: one address moves, and whoever had it keeps the others', async (t) => {
+  const { p, people, make, get, values } = await peopleStart(t);
+  const [lind, falk] = [make('Nora Lind', [mail('lind')]), make('Nora Falk', [mail('falk'), mail('new')])];
+  p.tx((x) => people.give(x, lind.entityId, mail('new')));
+  assert.deepEqual(values(get(lind.entityId)), ['lind@post.example', 'new@post.example']);
+  assert.deepEqual(
+    [get(falk.entityId)?.name, values(get(falk.entityId))],
+    ['Nora Falk', ['falk@post.example']],
+  );
+});
+
+test('people.same_person: a known name on a new address is asked about until the owner says no', async (t) => {
+  const { p, people, make } = await peopleStart(t);
+  const nora = make('Nora Lind', [mail('nora')]);
+  const same = (address: string, shown: string) =>
+    p.read((r) => people.sameName(r, WORK, mail(address), shown)?.entityId);
+  assert.equal(same('n.lind', 'Nora Lind'), nora.entityId);
+  assert.equal(same('nora', 'Nora Lind'), undefined, 'this address is known');
+  assert.equal(same('n.lind', 'Otto Kern'), undefined);
+  p.tx((x) => people.apart(x, nora.entityId, 'N.Lind@post.example'));
+  assert.equal(same('n.lind', 'Nora Lind'), undefined);
+  assert.equal(same('n2', 'Nora Lind'), nora.entityId);
+  make('Nora Lind', [mail('nora2')]);
+  assert.equal(same('n2', 'Nora Lind'), undefined, 'of two nobody is guessed');
+});
+
+type Row = [
+  matches: Record<string, string[]>,
+  hints: { thread?: string[]; mailOnly?: true; recent?: string[] },
+  left: string,
+];
+// Names are letters here, and their addresses stand behind them.
+const AB = { A: ['a@x.example'], B: ['b@x.example'] };
+const PHONES = { A: ['+12125550101'], B: ['b@x.example'] };
+const ABC = { ...AB, C: ['c@x.example', '+12125550102'] };
+const NARROW: Row[] = [
+  [{}, {}, ''],
+  [{ A: ['a@x.example'] }, {}, 'A'],
+  [{ A: ['+12125550101'] }, { mailOnly: true }, 'A'],
+  [AB, {}, 'AB'],
+  [ABC, {}, 'ABC'],
+  // Who takes part in the conversation decides first.
+  [AB, { thread: ['b@x.example'] }, 'B'],
+  [AB, { thread: ['B@X.example'] }, 'B'],
+  [AB, { thread: ['z@x.example', 'a@x.example'] }, 'A'],
+  [AB, { thread: ['a@x.example', 'b@x.example'] }, 'AB'],
+  [AB, { thread: ['z@x.example'] }, 'AB'],
+  [AB, { thread: [] }, 'AB'],
+  [ABC, { thread: ['+12125550102'] }, 'C'],
+  [AB, { thread: ['b@x.example'], recent: ['a@x.example'] }, 'B'],
+  [PHONES, { thread: ['+12125550101'], mailOnly: true }, 'A'],
+  // Then the channel.
+  [PHONES, { mailOnly: true }, 'B'],
+  [AB, { mailOnly: true }, 'AB'],
+  [ABC, { mailOnly: true }, 'ABC'],
+  [{ A: ['+12125550101'], B: ['+12125550103'] }, { mailOnly: true }, 'AB'],
+  [{ ...PHONES, C: ['c@x.example'] }, { mailOnly: true }, 'BC'],
+  [{ ...PHONES, C: ['c@x.example'] }, { mailOnly: true, recent: ['c@x.example'] }, 'C'],
+  [{ ...PHONES, C: ['c@x.example'] }, { mailOnly: true, recent: ['+12125550101'] }, 'BC'],
+  [PHONES, { mailOnly: true, recent: ['+12125550101'] }, 'B'],
+  // Then whom the owner wrote to of late, when it is one of them alone.
+  [AB, { recent: ['a@x.example'] }, 'A'],
+  [AB, { recent: ['a@x.example', 'b@x.example'] }, 'AB'],
+  [ABC, { recent: ['a@x.example', 'b@x.example'] }, 'ABC'],
+  [ABC, { recent: ['z@x.example'] }, 'ABC'],
+  [ABC, { recent: ['C@x.example', 'z@x.example'] }, 'C'],
+  [AB, { thread: ['a@x.example', 'b@x.example'], recent: ['b@x.example'] }, 'B'],
+  // One address inside of another is somebody else.
+  [AB, { recent: ['aa@x.example'] }, 'AB'],
+  [AB, { thread: ['b@x.example.com'] }, 'AB'],
+];
+test('people.narrow: thirty cases of who is meant, and where nothing decides all who are left', () => {
+  assert.equal(NARROW.length, 30);
+  for (const [i, [matches, { mailOnly, ...hints }, left]] of NARROW.entries()) {
+    const found = narrowed(Object.entries(matches), ([, handles]) => handles, {
+      ...hints,
+      ...(mailOnly === true ? { channel: (h: string) => h.includes('@') } : {}),
+    });
+    assert.equal(found.map(([name]) => name).join(''), left, `case ${i + 1}`);
+  }
+});
+
+test('people.narrow: only what the owner wrote in the last three months counts', async (t) => {
+  const { p, people, make } = await peopleStart(t);
+  const both = [make('Nora Lind', [mail('lind')]), make('Nora Falk', [mail('falk')])];
+  const left = (): string[] => p.read((r) => people.narrow(r, WORK, both)).map((x) => x.name);
+  p.tx((x) => p.port('contactsSent').record(x, p.mail, 'lind@post.example', p.clock.now(), 'bot'));
+  assert.equal(left().length, 2, 'a mail of a bot says nothing');
+  p.tx((x) => p.port('contactsSent').record(x, p.mail, 'lind@post.example', p.clock.now(), 'owner'));
+  assert.deepEqual(left(), ['Nora Lind']);
+  await p.clock.advance(91 * 24 * 60 * 60_000);
+  assert.equal(left().length, 2);
+});

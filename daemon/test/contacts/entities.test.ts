@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { handleFrom } from '../../src/memory/people.ts';
+import { type CalendarTest, calendarStart } from '../support/calendar-start.ts';
+import { codeIs } from '../support/temp-store.ts';
+
+const op = (n: number) => ({ clientOpId: `op-entities-${n}` });
+
+async function entitiesStart(t: TestContext) {
+  const x = await calendarStart(t);
+  const make = (name: string, handles: string[], space = 'work'): string =>
+    x.tx((tx) => {
+      const [first = '', ...more] = handles;
+      const people = x.port('people');
+      const made = people.ensure(tx, { space }, handleFrom(first), name, 'owner');
+      const id = made?.entityId ?? assert.fail('this is the owner');
+      for (const h of more) people.give(tx, id, handleFrom(h));
+      return id;
+    });
+  const list = async (query: JsonObject = {}): Promise<JsonObject> =>
+    x.route('GET /entities', { query: { space: 'work', ...query } });
+  const names = async (q?: string): Promise<unknown[]> =>
+    ((await list(q === undefined ? {} : { q }))['people'] as JsonObject[]).map((p) => p['name']);
+  return { x, make, list, names };
+}
+const post = (x: CalendarTest, what: 'merge' | 'split' | 'voice', id: string, body: JsonObject) =>
+  x.route(`POST /entities/{id}/${what}`, { params: { id }, body: { ...op(1), ...body } });
+
+test('entities.list: the people of one space by name, and beside them the firms and places', async (t) => {
+  const { x, make, list, names } = await entitiesStart(t);
+  make('Nora Lind', ['nora@post.example', '+447700900123']);
+  make('Anna Lee', ['anna@post.example']);
+  make('Otto Kern', ['otto@post.example'], 'personal');
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO entities (id, space, kind, name, handles, audience_confirmed, origin, labels, created_at)
+         VALUES ('ent_firm', 'work', 'org', 'Lind and Sons', '[]', 0, 'owner', '{}', 1)`,
+      )
+      .run([]),
+  );
+  assert.deepEqual(await names(), ['Anna Lee', 'Nora Lind']);
+  const { people, others } = await list({ q: 'lind' });
+  assert.deepEqual((people as JsonObject[])[0]?.['handles'], [
+    { kind: 'email', value: 'nora@post.example' },
+    { kind: 'phone', value: '+447700900123' },
+  ]);
+  assert.deepEqual(others, [{ entityId: 'ent_firm', kind: 'org', name: 'Lind and Sons' }]);
+  assert.deepEqual(await names('otto'), []);
+});
+
+test('entities.merge: the owner joins two, and parts them again', async (t) => {
+  const { x, make, names } = await entitiesStart(t);
+  const [a, b] = [make('Anna Lee', ['anna@post.example']), make('A. Lee', ['+447700900123'])];
+  const one = await post(x, 'merge', a, { from: b });
+  assert.equal((one['handles'] as unknown[]).length, 2);
+  assert.deepEqual(await names(), ['Anna Lee']);
+  const two = await post(x, 'split', a, { handles: ['+447700900123'] });
+  assert.deepEqual([two['entityId'], two['name']], [b, 'A. Lee']);
+  assert.deepEqual(await names(), ['A. Lee', 'Anna Lee']);
+  await assert.rejects(post(x, 'merge', a, { from: a }), codeIs('invalid_argument'));
+  const all = x.read((r) => r.prepare('SELECT * FROM entities ORDER BY id').all());
+  await assert.rejects(post(x, 'split', a, { handles: ['anna@post.example'] }), codeIs('invalid_argument'));
+  assert.deepEqual(
+    x.read((r) => r.prepare('SELECT * FROM entities ORDER BY id').all()),
+    all,
+  );
+});
+
+test('entities.merge: somebody of the other space is not there, and nothing of them is told', async (t) => {
+  const { x, make } = await entitiesStart(t);
+  const a = make('Anna Lee', ['anna@post.example']);
+  const far = make('Otto Kern', ['otto@post.example'], 'personal');
+  for (const [into, from] of [
+    [a, far],
+    [far, a],
+    [a, 'ent_00000000000000000000000000'],
+  ] as const)
+    await assert.rejects(post(x, 'merge', into, { from }), (e: Error) => {
+      assert.ok(codeIs('not_found')(e));
+      return !e.message.includes('Otto');
+    });
+});
+
+test('entities.voice: only a voice that there is, and without the voices none', async (t) => {
+  const { x, make } = await entitiesStart(t);
+  const a = make('Anna Lee', ['anna@post.example']);
+  await assert.rejects(post(x, 'voice', a, { voice: 'work-team' }), codeIs('invalid_argument'));
+  assert.equal((await post(x, 'voice', a, { voice: null }))['voicePin'], null);
+});

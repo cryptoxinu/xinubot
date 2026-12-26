@@ -1,7 +1,7 @@
-import type { Origin, SendTarget } from '@xinu/proto';
+import type { SendTarget } from '@xinu/proto';
 import type { AccountKind } from '../policy/types.ts';
 import { Registry } from '../registry.ts';
-import type { Tx } from '../store/index.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { Drafts } from './drafts.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { ImportReport, SampleBatch } from './samples.ts';
@@ -65,29 +65,18 @@ export const peopleSource = (kind: string): PeopleSource | null => people.get(ki
 export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
 
-/** L21. Without it a person is joined here, by the one address that the owner said yes to. */
-export interface PeopleJoin {
-  merge(t: Tx, into: string, from: string, by: 'owner' | 'code'): unknown;
-  ensure(
-    t: Tx,
-    ctx: { space: string },
-    handle: string,
-    name: string | null,
-    origin: Origin,
-  ): { entityId: string };
-}
-
 export interface VoicesPort {
   /** For the samplers of the connectors: offers the owner's own messages as exemplars. */
   importSamples(i: SampleBatch): ImportReport;
+  /** Who the owner may take somebody for in a space. */
+  audiences(r: Reader, space: string): string[];
+  has(r: Reader, space: string, voice: string): boolean;
 }
 declare module '../host.ts' {
   interface PortMap {
     drafts: Drafts;
     styleEvents: StyleEvents;
     voices: VoicesPort;
-    /** L21. */
-    people: PeopleJoin;
   }
 }
 export type { Task };

@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  type PersonContext,
   confirmedAudience,
-  ensurePerson,
   isKnown,
   parseHandle,
   sameHandle,
   shownHandle,
 } from '../../src/connectors/shared/handles.ts';
+import { type PeopleContext, StoredPeople } from '../../src/memory/people.ts';
 import { handleOf } from '../../src/policy/case.ts';
-import { policyStart } from '../support/policy-start.ts';
+import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 
+const peopleAt = (p: PolicyTest, own: string[] = []): StoredPeople =>
+  new StoredPeople({ clock: p.clock, newId: p.newId, own: () => own, divided: () => undefined });
 const mail = (s: string): string | null => parseHandle('email', s)?.value ?? null;
 
 test('handles.local_part: capitals make no other address, and a dot or a tag before the @ does', () => {
@@ -54,14 +55,12 @@ test('handles.local_part: a number of a telephone has one form, and an id of a c
 
 test('handles.person: a stranger becomes one person of the space, the owner none, and nobody is joined', async (t) => {
   const p = await policyStart(t);
-  const ctx: PersonContext = {
-    ...{ space: 'work', clock: p.clock, newId: p.newId },
-    ...{ own: ['Sam@firm.example', 'sam@old.example'], privateSources: ['acc_1/t-1'] },
-  };
+  const ctx: PeopleContext = { space: 'work', privateSources: ['acc_1/t-1'] };
+  const people = peopleAt(p, ['Sam@firm.example', 'sam@old.example']);
   const person = (address: string, name: string | null = null, c = ctx): string | null => {
     const h = parseHandle('email', address);
     assert.ok(h !== null);
-    return p.tx((x) => ensurePerson(x, c, h, name, 'untrusted'));
+    return p.tx((x) => people.ensure(x, c, h, name, 'untrusted')?.entityId ?? null);
   };
   for (const own of ['Sam@firm.example', 'sam@FIRM.example', 'Sam@old.example'])
     assert.equal(person(own), null);
@@ -85,11 +84,11 @@ test('handles.person: a stranger becomes one person of the space, the owner none
 
 test('handles.known: only the owner and what was sent make somebody known, and only they name an audience', async (t) => {
   const p = await policyStart(t);
-  const ctx = { space: 'work', clock: p.clock, newId: p.newId, own: [], privateSources: [] };
+  const ctx = { space: 'work' };
   const h = parseHandle('email', 'dana@firm.example');
   assert.ok(h !== null);
   const known = (space = 'work'): boolean => p.read((r) => isKnown(r, space, h.value));
-  const id = p.tx((t2) => ensurePerson(t2, ctx, h, 'Dana', 'untrusted'));
+  const id = p.tx((t2) => peopleAt(p).ensure(t2, ctx, h, 'Dana', 'untrusted'))?.entityId ?? '';
   assert.equal(known(), false);
   // A mail of a bot proves nothing about whom the owner knows.
   p.tx((x) => p.port('contactsSent').record(x, p.mail, h.value, p.clock.now(), 'bot'));
@@ -130,9 +129,6 @@ test('handles.known: an entry that somebody wrote with capitals is found, and an
     assert.deepEqual(seen(not), [false, null], not);
   const dana = parseHandle('email', 'dana.reed@firm.example');
   assert.ok(dana !== null);
-  const ctx = { space: 'work', clock: p.clock, newId: p.newId, own: [], privateSources: [] };
-  assert.equal(
-    p.tx((x) => ensurePerson(x, ctx, dana, null, 'untrusted')),
-    id,
-  );
+  const ctx = { space: 'work' };
+  assert.equal(p.tx((x) => peopleAt(p).ensure(x, ctx, dana, null, 'untrusted'))?.entityId, id);
 });
