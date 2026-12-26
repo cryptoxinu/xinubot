@@ -139,7 +139,8 @@ import XinuSync
     let view = SharesView(
       bot: nil, access: AccessModel(workspace: workspace, rules: rules), bots: [], go: { _ in },
       act: { _ in })
-    let problems = LookPicture.check(view.padding(.vertical, Space.l), "access-shares")
+    let problems = LookPicture.check(
+      view.padding(.vertical, Space.l), "access-shares", hasMenu: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }
