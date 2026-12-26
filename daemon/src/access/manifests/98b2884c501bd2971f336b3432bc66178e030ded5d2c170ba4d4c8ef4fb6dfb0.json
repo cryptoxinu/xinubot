@@ -691,6 +691,10 @@
       "rule": "R-546"
     },
     {
+      "what": "docs",
+      "rule": "R-192"
+    },
+    {
       "what": "connect",
       "rule": "R-154"
     },

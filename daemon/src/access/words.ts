@@ -112,6 +112,7 @@ const NEVER: Readonly<Record<string, string>> = {
   money: 'Spending real money',
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
+  docs: 'Working on a file with Acrobat, Word or another app on your Mac',
   connect: 'Installing something new, or connecting an account',
   'mcp:*.*':
     'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',

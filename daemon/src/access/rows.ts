@@ -100,6 +100,8 @@ const NEVER: NeverRow[] = [
   { what: 'vault', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
+  // The worker for files. It has no switch, needs no right and opens no app: what a bot may ask of it are its tools.
+  { what: 'docs', rule: 'R-192' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },
