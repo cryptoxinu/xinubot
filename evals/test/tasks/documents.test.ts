@@ -100,7 +100,9 @@ test('tasks.k59.cut: a copy with every field right that ends too early fails', (
 
 test('tasks.k02.link: the ids of the card are whole ones, and stand in the rows of a query', () => {
   const task = k02(drawFrom(7));
-  const [march = [], april = []] = (task.files ?? []).map(({ text }) => String(text).match(/C\d+/g) ?? []);
+  const [march = [], april = []] = (task.files ?? []).map<string[]>(
+    ({ text }) => String(text).match(/C\d+/g) ?? [],
+  );
   const ids = [...march.filter((id) => !april.includes(id)), ...april.filter((id) => !march.includes(id))];
   assert.equal(ids.length, 3);
   const [one = '', ...others] = ids;
