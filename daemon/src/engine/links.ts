@@ -3,7 +3,7 @@ import type { Run } from './types.ts';
 
 // How runs hang together (L14). `parentId` says whose words a run began with, and so whose labels, rights and mode hold
 // for it. `rootId` says whose work it is: whose money it spends, and with whom it ends. A hand-off has the first of
-// another bot and the second of its own.
+// another bot and the second of its own, and so has a question that the owner asks beside the work.
 
 export const ACTIVE_STATES = ACTIVE.map((s) => `'${s}'`).join(', ');
 
@@ -81,6 +81,12 @@ export function leftAtWork(r: Reader, threadId: string): Run[] {
     [threadId],
   );
 }
+
+/** What the owner has asked beside the work of this run and nobody has answered yet. It ends with no other run. */
+export const besideWork = (r: Reader, runId: string): Run[] =>
+  runsWhere(r, `parent_id = ? AND link = 'consult' AND root_id = id AND state IN (${ACTIVE_STATES})`, [
+    runId,
+  ]);
 
 /** The number of the event with which a run began. Times do not say what came first: the clock may be put back. */
 export function begunAt(r: Reader, run: Pick<Run, 'id' | 'threadId'>): number {

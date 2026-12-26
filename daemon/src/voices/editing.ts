@@ -4,13 +4,14 @@ import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import type { VoiceBook } from './book.ts';
-import { type MetricClaims, claimsOf, figuresFor, givenBy, newFigures } from './claims.ts';
+import { type MetricClaims, claimsOf, figuresFor } from './claims.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
+import { givenIn } from './figures.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
 import { type Placing, chosenFor } from './placing.ts';
 import { targetBuilder } from './ports.ts';
-import { ownerWords, sameHandle } from './relations.ts';
+import { sameHandle } from './relations.ts';
 import { peopleIn, retarget } from './retarget.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Account, Draft, Recipient } from './types.ts';
@@ -58,15 +59,12 @@ export function draftEditor(o: EditorParts): Editor {
     const figures = figuresFor(o.metricClaims(), d.space, [ask.brief, ...ask.points, text]);
     // What the model did not know is for the owner to see to once they write themselves.
     const missing = isOther ? [] : d.context.missing;
-    const { space, runId } = d;
-    // What is in the text and was not in that of the model, the owner has put there.
-    const owner = [ownerWords(t, runId), ...newFigures(text, modelText)];
-    const given = givenBy({ space, ask, owner, untrusted: drafts.labelsOf(t, d).untrusted });
-    const { claims, open } = claimsOf(o.metricClaims(), { space, text, figures, missing, given });
+    const given = givenIn(t, drafts, d, text);
+    const { claims, open } = claimsOf(o.metricClaims(), { space: d.space, text, figures, missing, given });
     const language = (isOther ? languageOf(text) : null) ?? d.language;
     const known = hasList(book.voices(t).antislop, language);
     const context = [
-      ['claim_open', open.length > 0, open.join(' ')] as const,
+      ['claim_open', open.length > 0, open.join('. ')] as const,
       ['other_language', !known] as const,
     ].reduce((c, [flag, on, note]) => flagged(c, flag, on, note), {
       ...without(moved.context, 'notSent', 'canSend'),

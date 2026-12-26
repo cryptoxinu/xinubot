@@ -1047,7 +1047,9 @@ const OF_INTEREST: ReadonlySet<string> = new Set([
 
 const runRow = (r: Reader, id: string): Row | undefined =>
   r
-    .prepare('SELECT id, bot, space, source, link, link_step, parent_id, thread_id FROM runs WHERE id = ?')
+    .prepare(
+      'SELECT id, bot, space, source, link, link_step, parent_id, root_id, thread_id FROM runs WHERE id = ?',
+    )
     .get([id]);
 const isCalled = (run: Row): boolean =>
   isGuest({ link: String(run['link']), linkStep: String(run['link_step']) });
@@ -1057,7 +1059,8 @@ const talkOf = (r: Reader, run: Row): string =>
 /** The owner has called others with that message, and its own bot has nothing to say to it. */
 const isLeftToGuests = (r: Reader, run: Row): boolean =>
   r
-    .prepare('SELECT link, link_step FROM runs WHERE parent_id = ?')
+    // What was asked beside its work leaves its own end as it is.
+    .prepare('SELECT link, link_step FROM runs WHERE parent_id = ? AND root_id <> id')
     .all([String(run['id'])])
     .some(isCalled) &&
   r.prepare("SELECT 1 FROM messages WHERE run_id = ? AND role = 'bot' LIMIT 1").get([String(run['id'])]) ===

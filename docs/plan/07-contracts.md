@@ -371,7 +371,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /threads/{id}/file?after=` | The talk as a Markdown file: `{name, text, next?}`, one part after another until there is no `next`. What was said stands in quotations under headings of ours; a file or picture is its name; a question about a right says only that it was asked and how it ended. A talk that goes on from another one begins with what was said there up to that message |
 | `POST /threads/{id}/reset` | Start a new session in the thread |
 | `PUT /threads/{id}/model` | `{choice: 'writing' \| null}`: the stronger model for this thread, answered with what it does to the cost of a day; for a whole bot the choice is an edit of `BOT.yaml` (R-117). The apps use the picker instead (R-563) |
-| `POST /threads/{id}/messages` | Owner message (blocks, attachments by blob, `composerRev?`: the revision of the unsent text it was made from, the only one that is cleared). While a run is active, a message that is only a stop word, typed or spoken, cancels it as the button does |
+| `POST /threads/{id}/messages` | Owner message (blocks, attachments by blob, `composerRev?`: the revision of the unsent text it was made from, the only one that is cleared; `beside?`: a question that another run answers while the one at work goes on and does not read it, 1048). While a run is active, a message that is only a stop word, typed or spoken, cancels it as the button does |
 | `POST /runs/{id}/steer`, `POST /runs/{id}/cancel` | Add input to a running turn; cancel, also while it waits. `cancel` takes `knownSeq?`, the last event that the device held at the tap, and answers `{runId, stopped, reason?}`. When the owner wrote from another device into the run after that event, the run goes on: `stopped: false`, `newer_message` |
 | `POST /cards/{id}/answer` | Act on a card: answer a `question`, acknowledge or undo a `notice`, give up a `challenge`, report "done at the Mac" on a `sign_in`, act on one item of a `digest`, any action of a `draft` that section 5 lists without a signature, and `ask_again` on an expired `approval`, for the time in section 11, which makes a new action under the same intent. When another device was first, `conflict` carries `details.resolvedBy` and `details.resolvedAt`; the decision routes do the same. An answer that moves something at home carries `until`, as `POST /house/act` does |
 | `POST /cards/{id}/notify` | Push an open card again to the devices that can answer it, at most once in 30 seconds; answers which devices and when |
@@ -650,7 +650,8 @@ the destination conversation (R-023).
 
 - `task.handoff` takes `forwardMessageId`: a hand-off that carries only the owner's own message, copied by code, is not
   a crossing between spaces. Anything the bot adds is, and asks (R-040).
-- `tracker.query` on `company-metrics` returns only `approved` rows unless `includeDraft` is set, and then says so.
+- `tracker.query` on `company-metrics` returns only `approved` rows unless `includeDraft` is set, and then says so. An
+  approved row with its `as_of` carries `quote`, the words for a message: "3.9 EUR m, as of 30 November 2026".
 - `schedule.disable` from an `untrusted` context also raises a `notice` card with undo (R-026).
 - On a channel the capability table marks `host_locked`, `send_if_allowed` makes a draft card with the compose action
   for both apps. Nothing is dispatched and no grant use is counted (R-028). A hand-off that the Messages store confirms
@@ -969,7 +970,14 @@ function answerNow(t: Tx, card: CardRecord): void;       // engine/word-waits.ts
 function registerLinkedInput(l: LinkedInput): void;      // also what the bot of a talk is told of a guest (W44)
 // A guest is a `consult` that a message of the owner has begun with @name: `store/guests.ts` knows it by `link_step`. Its
 // parent is the run that read that message and has ended. `MessageRecord.guest` is read from the run, for `peer` (its
-// words) and `system` (code: called, or why no answer comes), both in the talk and with the `runId` of the guest.
+// words) and `system` (code: called, or why no answer comes), both in the talk and with the `runId` of the guest;
+// `asked` beside it is the message that called it.
+// A question beside the work (1048) is such a run too, of the bot of the talk or of one called while that is at work:
+// `NewLinkedRun.beside` makes it a root of its own. Its message carries the id of this run from the start, so the run at
+// work never finds it unread. `delegation.beside(r, message)` decides it, inside the transaction of the route.
+// `LinkedInput.files(r, runId)`: the files of that message which the guest gets, for this run alone (1182). `heldFile` in
+// tools/files/attachments.ts asks it for whoever reads a file by its digest. `registerTurnHandler(…, { files: true })`: that
+// handler is also asked about a message with files (`hasFile`); all others hear nothing of one.
 // bots/delegation/  For a part that is no tool. Each call belongs to a step and gives the ToolResult of that step.
 interface Delegation {                                   // port `delegation`
   consult: { facts; begin; end; answer };  handoff: { facts; run };
@@ -1336,6 +1344,9 @@ row. A change to a `protected[]` field from an untrusted source is a proposal of
 | `pipeline` | `firm`, `contact`, `stage`, `next_step`, `next_step_due`, `last_contact`, `notes` | `firm`, `contact` | `stage`, `notes` |
 | `trips`, one row per segment | `trip`, `kind` (flight, hotel, car, other), `provider`, `reference`, `service` (flight number or similar), `start`, `end` (both datetime), `start_place`, `end_place`, `hours?` (text, such as the opening hours of a car desk), `status` (booked, changed, cancelled) | `provider`, `reference`, `service` | `reference` |
 | `company-metrics` | `metric`, `period`, `value`, `unit`, `source`, `as_of`, `status` (draft, approved) | `metric`, `period` | `value`, `unit`, `as_of`, `status` |
+
+`contact` is a text: a person's name as the owner's people have it, or an address. `last_contact`, `status` and `as_of` are
+`owner_only`: no bot writes them.
 
 Code sets `last_contact` when a send to the linked person is confirmed, or from the timestamp of a mail or meeting with
 them, and it needs no approval. For `trips`, a change mail that matches the reference and comes from the sender domain
