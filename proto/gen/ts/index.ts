@@ -2367,6 +2367,7 @@ export interface SnapshotRun {
   run: RunStateChanged;
 }
 
+/** paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew. */
 export interface Snapshot {
   epoch: number;
   seq: number;
@@ -2374,6 +2375,7 @@ export interface Snapshot {
   ledgerN: number;
   missed: MissedEntry[];
   nextExpectedAt: Millis | null;
+  paused?: boolean;
   threads: ThreadRecord[];
   messages: MessageRecord[];
   bots: BotRecord[];
