@@ -222,7 +222,13 @@ export class GitHubStandIn {
   readonly #policies = new Map<string, object[]>();
   /** GitHub takes no notice of the wish that administrators must not pass by. */
   isDeaf = false;
+  /** GitHub takes no notice of the wish that a job waits. */
+  isHasty = false;
   isAdmin = true;
+  /** What an environment says about itself. */
+  room(name: string): Record<string, unknown> {
+    return { ...this.#rooms.get(name), only: this.#policies.get(name) };
+  }
   /** A secret that GitHub takes and does not have afterwards. */
   loses: string | undefined;
   /** What the repository is called now. */
@@ -276,7 +282,10 @@ export class GitHubStandIn {
       deployment_branch_policy: set['deployment_branch_policy'],
       protection_rules: [
         { type: 'required_reviewers', reviewers },
-        { type: 'wait_timer', wait_timer: set['wait_timer'] },
+        // As GitHub does it: no wait is no rule.
+        ...(set['wait_timer'] === 0 || this.isHasty
+          ? []
+          : [{ type: 'wait_timer', wait_timer: set['wait_timer'] }]),
       ],
     });
   };

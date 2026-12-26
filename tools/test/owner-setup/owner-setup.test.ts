@@ -152,9 +152,27 @@ test('owner-setup: no secret goes into a room that is not locked', async (t) => 
   x.github.isDeaf = true;
   await assert.rejects(sitting(x.outside), /not locked/);
   assert.equal(x.github.secrets.size, 0);
+  const hasty = await lab(t);
+  hasty.github.isHasty = true;
+  await assert.rejects(sitting(hasty.outside), /"live" on GitHub is not locked/);
   const y = await lab(t);
   y.github.isAdmin = false;
   await assert.rejects(sitting(y.outside), /gh auth login/);
+});
+
+test('owner-setup: the offer of a release has a room of its own, with an approval, no wait and no secret', async (t) => {
+  const x = await lab(t);
+  await sitting(x.outside);
+  const { wait_timer, reviewers, can_admins_bypass, only } = x.github.room('offer');
+  assert.deepEqual(
+    [wait_timer, reviewers, can_admins_bypass, only],
+    [0, [{ type: 'User', id: 7 }], false, [{ name: 'mac-v*', type: 'tag' }]],
+  );
+  assert.equal(x.github.room('release')['wait_timer'], 30);
+  assert.ok(![...x.github.secrets.keys()].some((name) => name.startsWith('offer/')));
+  const y = await lab(t);
+  y.github.secrets.set('offer/XINU_TEAM', 'x');
+  await assert.rejects(sitting(y.outside), /"offer" on GitHub holds a secret/);
 });
 
 test('owner-setup: a rule of GitHub counts by what it says, and not by its name', async (t) => {

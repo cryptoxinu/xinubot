@@ -13,11 +13,15 @@ export interface Rule {
  */
 export interface Room extends Rule {
   wait: number;
+  /** Its approval is all that it is for, so a secret in it would be one that nobody needs there. */
+  isBare?: true;
 }
 export const ENVIRONMENTS: Readonly<Record<string, Room>> = {
   live: { name: 'main', type: 'branch', wait: 10 },
   testflight: { name: 'main', type: 'branch', wait: 10 },
   release: { name: 'mac-v*', type: 'tag', wait: 30 },
+  // The word that offers a finished release to the Macs that have the app (R-566). It has waited in `release` already.
+  offer: { name: 'mac-v*', type: 'tag', wait: 0, isBare: true },
 };
 /** What goes into each environment, by the name of the secret. */
 export type Rooms = Record<string, Record<string, string>>;
@@ -120,7 +124,7 @@ export class GitHub {
    * An environment that this person has to open for each run, and only for one branch or tag. It is read back before any
    * secret goes in: that administrators cannot pass by is in no description of GitHub's API, and only found to work.
    */
-  protect(name: string, { wait, ...rule }: Room): void {
+  protect(name: string, { wait, isBare = false, ...rule }: Room): void {
     const at = `repos/${this.repository}/environments/${name}`;
     this.#send('PUT', at, {
       ...{ wait_timer: wait, prevent_self_review: false, can_admins_bypass: false },
@@ -132,16 +136,20 @@ export class GitHub {
     if (policies().length === 0) this.#send('POST', `${at}/deployment-branch-policies`, rule);
     const now = this.#get<Environment>(at);
     const [only, ...more] = policies();
-    const reviewers = now.protection_rules?.find((r) => r.type === 'required_reviewers')?.reviewers ?? [];
+    // Without a wait GitHub names no timer.
+    const rules = now.protection_rules ?? [];
+    const reviewers = rules.find((r) => r.type === 'required_reviewers')?.reviewers ?? [];
     const ok =
       now.can_admins_bypass === false &&
       now.deployment_branch_policy?.custom_branch_policies === true &&
-      now.protection_rules?.some((r) => r.type === 'wait_timer' && r.wait_timer === wait) === true &&
+      (rules.find((r) => r.type === 'wait_timer')?.wait_timer ?? 0) === wait &&
       reviewers.some((r) => r.reviewer.id === this.#me) &&
       only?.name === rule.name &&
       (only.type ?? 'branch') === rule.type &&
       more.length === 0;
     if (!ok) throw new Error(`The environment "${name}" on GitHub is not locked as it has to be`);
+    if (isBare && this.#secretsOf(name).size > 0)
+      throw new Error(`The environment "${name}" on GitHub holds a secret, and none belongs there`);
   }
 
   /** Adds what no rule there says already, whatever its name, and leaves those that are there. All is read back. */

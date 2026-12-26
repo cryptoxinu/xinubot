@@ -21,7 +21,7 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
 Once, by the person whose accounts at Apple and GitHub are used, on their own Mac:
 
 - `owner-setup.sh <commit> <owner/name>` registers the names of the apps, asks for the certificates, makes the profiles and
-  the test group, locks the three environments of GitHub and puts the secrets into them. It builds nothing and needs no
+  the test group, locks the four environments of GitHub and puts the secrets into three of them. It builds nothing and needs no
   package. It runs the program as it was at that commit, with the Node of this repository. It creates and never changes or
   removes anything at Apple, and says what Apple lets only a person do. One copy of what it made stays in the login
   keychain.
