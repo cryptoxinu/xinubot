@@ -120,6 +120,8 @@ const NEVER: NeverRow[] = [
   { what: 'backup', rule: 'R-546' },
   // It makes the copies that models see. It has no switch and needs no right, and what it holds back stays back.
   { what: 'media', rule: 'R-319' },
+  // The owner signs for each login at the sheet. It has no switch, and full access gives out none.
+  { what: 'cred', rule: 'R-619' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },
