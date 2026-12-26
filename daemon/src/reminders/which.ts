@@ -1,5 +1,5 @@
 import { cardRecord } from '../store/index.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, shownAt } from '../engine/rows.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import type { Reminder, Reminders } from '../scheduler/reminders.ts';
@@ -71,15 +71,16 @@ function isAbove(
   r: Reader,
   { threadId, now }: Where,
 ): { id: AutomationId; firing?: Meant['firing'] & object } | null {
-  const row = r.prepare('SELECT * FROM cards WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]);
+  const row = r
+    .prepare('SELECT * FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1')
+    .get([threadId]);
   if (row === undefined) return null;
   const at = Number(row['created_at']);
   const spoken = r
     .prepare(
       `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
        WHERE e.thread_id = ?1 AND e.type = 'message.created' AND m.role = 'bot' AND m.run_id IS NOT ?3
-         AND e.seq > ifnull((SELECT k.seq FROM events k WHERE k.thread_id = ?1 AND k.type = 'card.created'
-           AND k.payload ->> '$.card.id' = ?2), 0) LIMIT 1`,
+         AND e.seq > ${shownAt('?1', '?2')} LIMIT 1`,
     )
     .get([threadId, String(row['id']), typeof row['run_id'] === 'string' ? row['run_id'] : '']);
   if (spoken !== undefined) return null;
