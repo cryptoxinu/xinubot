@@ -2,7 +2,7 @@ import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } f
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
-import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { HomeFile, HomeRepo, HomeView, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
@@ -14,6 +14,7 @@ import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
 import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
+import { BOT, botWithout, textsOfBot, withRightsOf } from './bot-doc.ts';
 import { fileNamed, lineIn } from './names.ts';
 import type { Digest } from './rows.ts';
 import { stillASkill } from './skill-words.ts';
@@ -223,7 +224,7 @@ export interface HomeHit {
   ref: string;
   path: string;
   preview: string;
-  /** The versions that hold it, and the lines in them, as digests. */
+  /** The versions that hold it, and the lines in them, as digests. Of `BOT.yaml` its values and remarks. */
   versions: string[];
   lines: string[];
   /** Where a text runs over several lines: how many, and a digest of them together. */
@@ -241,12 +242,12 @@ interface Line {
   raw: string;
   words: string;
 }
+const lineOf = (raw: string): Line[] => {
+  const words = wordsOnly(plain(raw));
+  return words === '' ? [] : [{ raw, words }];
+};
 /** The lines of a file that have words. */
-const linesIn = (text: string): Line[] =>
-  text.split('\n').flatMap((raw) => {
-    const words = wordsOnly(plain(raw));
-    return words === '' ? [] : [{ raw, words }];
-  });
+const linesIn = (text: string): Line[] => text.split('\n').flatMap(lineOf);
 const blockOf = (digest: Digest, lines: readonly Line[]): string =>
   `${lines.length}.${digest(lines.map((l) => l.words).join(' '))}`;
 
@@ -318,9 +319,12 @@ export async function searchHome(
         item: { ref: name, kind: 'file', at: 0, preview: path, title: fileNamed(path) },
       });
     // A text over several lines is in none of them, and `find` looks at the whole.
-    const [hasOwn, hasFew] = [own.find(text) !== null, few.find(text) !== null];
+    const isBot = BOT.test(path);
+    const parts = isBot ? textsOfBot(text) : null;
+    const whole = parts?.join('\n') ?? text;
+    const [hasOwn, hasFew] = [own.find(whole) !== null, few.find(whole) !== null];
     if (!hasOwn && !hasFew) continue;
-    const lines = linesIn(text);
+    const lines = parts?.flatMap(lineOf) ?? linesIn(text);
     const goes = new Set<number>();
     const spans = hasOwn ? spansOf(lines, own.words) : [];
     for (const { from, to } of spans) for (let i = from; i <= to; i += 1) goes.add(i);
@@ -347,7 +351,15 @@ export async function searchHome(
       hits.set(ref, {
         ...hit,
         versions: [...hit.versions, blobId],
-        lines: [...new Set([...hit.lines, ...ends(true).flatMap((l) => l.map((x) => digest(x.raw)))])],
+        lines: [
+          ...new Set([
+            ...hit.lines,
+            ...(isBot ? [true, false] : [true])
+              .flatMap(ends)
+              .flat()
+              .map((l) => digest(l.raw)),
+          ]),
+        ],
         all: [
           ...new Set([
             ...hit.all,
@@ -357,7 +369,8 @@ export async function searchHome(
               .map((l) => digest(l.raw)),
           ]),
         ],
-        blocks: [...new Set([...hit.blocks, ...ends(false).map((l) => blockOf(digest, l))])],
+        // The values of a bot stand in no order that a file has, so each of them goes by itself.
+        blocks: isBot ? [] : [...new Set([...hit.blocks, ...ends(false).map((l) => blockOf(digest, l))])],
       });
     }
     if (hasFew)
@@ -428,15 +441,52 @@ export const homeItem = (h: HomeHit): PlaceItem => ({
 const EXAMPLE = /^owner\/voices\/[^/]+\/exemplars\//;
 const HEAD_ALONE = /^---\n(?:(?!---\n)[^\n]*\n)*---\s*$/;
 
-/** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
+/** What is named of `home/` and its versions, and what goes out of those. */
+interface Lines {
+  refs: readonly string[];
+  objects: readonly string[];
+  lines: readonly string[];
+  digest: Digest;
+}
+/** What the owner has ticked in a file: all that was found in it, or single lines, as digests. */
+function tickedIn(
+  refs: readonly string[],
+  digest: Digest,
+): (path: string) => { isWhole: boolean; single: Set<string> } {
+  const all = new Set(refs);
+  const some = Map.groupBy(
+    refs.filter((x) => LINE.test(x)),
+    (x) => x.slice(0, x.lastIndexOf(':')),
+  );
+  return (path) => {
+    const file = homeRef(digest, path);
+    return {
+      isWhole: all.has(file),
+      single: new Set(some.get(file)?.map((x) => x.slice(file.length + 1))),
+    };
+  };
+}
+/** The files of bots in force that say something else without the lines. */
+export function botsWithout(view: HomeView, o: Pick<Lines, 'refs' | 'lines' | 'digest'>): HomeFile[] {
+  const ticked = tickedIn(o.refs, o.digest);
+  return view.list('bots').flatMap((path) => {
+    const now = BOT.test(path) ? view.read(path) : null;
+    if (now === null) return [];
+    const { isWhole, single } = ticked(path);
+    const goes = new Set([...(isWhole ? o.lines : []), ...single]);
+    const text = botWithout(path, now, (x) => goes.has(o.digest(x)));
+    return text === now ? [] : [{ path, text }];
+  });
+}
+
+/**
+ * Writes the history anew without the lines. A version that held the item and has no such line goes whole, and of a bot
+ * its name and its rights stay.
+ */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
-  o: {
-    refs: readonly string[];
-    objects: readonly string[];
-    lines: readonly string[];
+  o: Lines & {
     blocks: readonly string[];
-    digest: Digest;
     /** What a version of a file with fields says now; undefined for every other file. */
     says?: (path: string, text: string) => string | null | undefined;
   },
@@ -444,13 +494,9 @@ export async function removeFromHome(
 ): Promise<void> {
   const { digest } = o;
   const [refs, objects] = [new Set(o.refs), new Set(o.objects)];
-  const own = { lines: new Set(o.lines), blocks: new Set(o.blocks) };
-  // Of these files the owner has ticked single lines.
-  const some = Map.groupBy(
-    o.refs.filter((x) => LINE.test(x)),
-    (x) => x.slice(0, x.lastIndexOf(':')),
-  );
+  const blocks = new Set(o.blocks);
   const none: ReadonlySet<string> = new Set();
+  const ticked = tickedIn(o.refs, digest);
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
@@ -462,15 +508,20 @@ export async function removeFromHome(
       const says = o.says?.(path, text);
       if (says === null) return null;
       const now = says ?? text;
-      const file = homeRef(digest, path);
-      const single = some.get(file)?.map((x) => x.slice(file.length + 1)) ?? [];
-      const isWhole = says === undefined && (objects.has(blobId) || refs.has(file));
-      if (!isWhole && single.length === 0) return now;
-      const left = without(now, digest, {
-        lines: new Set([...(isWhole ? own.lines : []), ...single]),
-        blocks: isWhole ? own.blocks : none,
-      });
-      if (isWhole && left === text && objects.has(blobId)) return null;
+      const { isWhole, single } = ticked(path);
+      const isAll = says === undefined && (objects.has(blobId) || isWhole);
+      if (!isAll && single.size === 0) return now;
+      const goes = {
+        lines: isAll ? new Set([...o.lines, ...single]) : single,
+        blocks: isAll ? blocks : none,
+      };
+      const [, slug] = BOT.exec(path) ?? [];
+      if (slug !== undefined) {
+        const bot = botWithout(path, now, (x) => goes.lines.has(digest(x)));
+        return isAll && bot === text && objects.has(blobId) ? withRightsOf(slug, null, text) : bot;
+      }
+      const left = without(now, digest, goes);
+      if (isAll && left === text && objects.has(blobId)) return null;
       if (left !== text && EXAMPLE.test(path) && HEAD_ALONE.test(left)) return null;
       return stillASkill(path, text, left);
     },
@@ -528,8 +579,19 @@ export const FOLDERS: readonly FolderPlace[] = [
 /**
  * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
  * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
+ * `profiles/` (L86).
  */
-export const WHOLE = ['previous/', 'profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+export const WHOLE = [
+  'previous/',
+  'profiles/',
+  'claude/logins/',
+  'runtimes/',
+  'vm/',
+  'backup/',
+  'restore/',
+  'house/',
+];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {

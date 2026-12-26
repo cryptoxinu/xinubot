@@ -420,7 +420,7 @@ private final class HeldClock: Clock {
     #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
   }
 
-  /// It looks for ten seconds, and then says that it cannot tell.
+  /// It looks for twenty seconds, and then says that it cannot tell.
   @Test(.timeLimit(.minutes(5))) func anAnswerThatNeverComesIsNotCalledARefusal() async throws {
     let scene = try await ConnectionsScene()
     await scene.demo.daemon.turn { $0.lostRoutes = ["/oauth/finish": 100] }
@@ -436,7 +436,7 @@ private final class HeldClock: Clock {
     }
     await connecting
     #expect(flow.page == .trouble(.init(sentence: Words.notHeard, act: .tryAgain)))
-    #expect(clock.waits == Array(repeating: .milliseconds(500), count: 20))
+    #expect(clock.waits == Array(repeating: .milliseconds(500), count: 40))
   }
 
   // MARK: Set-up

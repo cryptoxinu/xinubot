@@ -24,12 +24,14 @@ export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },
 ];
 
-const FILES = [
+/** All of them lie in one folder beside the bundle, so no two may have the same name. */
+export const FILES = [
   ['daemon/src/store', 'migrations'],
   ['daemon/src/memory', 'predicates.yaml'],
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
+  ['daemon/src/tasks/teach', 'teach-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],

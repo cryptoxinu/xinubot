@@ -66,7 +66,10 @@ test('phone.vault: what the iPhone types, sends and changes keeps its values out
   await until(() => moved() !== undefined, 'the line is on the phone');
   const card = moved();
   const { text: line, chips = [], actions } = card?.body as unknown as NoticeCard;
-  assert.deepEqual([line, actions, chips.length], ['I moved a code from SOUL.md to the vault.', ['ack'], 1]);
+  assert.deepEqual(
+    [line, actions, chips.length],
+    ['I moved a code from Chief of staff’s notes to the vault.', ['ack'], 1],
+  );
 
   assert.ok(x.script.seen.length > 0, 'the model was asked');
   const all = new Map<string, Buffer | string>([

@@ -44,8 +44,8 @@ test('consult.ask: a bot asks another one, and both threads show who asked whom 
   assert.ok(Number(result.facts['costMicro']) > 0);
   // What it cost stands in the root, too.
   assert.ok(x.run(id).spentMicro > Number(result.facts['costMicro']));
-  // It calls nobody: the only thing that is new for the owner is the answer.
-  assert.equal(x.events('inbox.changed').at(-1)?.['badge'], 1);
+  // It asks nothing of the owner.
+  assert.equal(x.events('inbox.changed').at(-1)?.['badge'] ?? 0, 0);
 });
 
 test('consult.scope: the other bot sees the question, what was shared with it, and nothing else of the caller', async (t) => {
