@@ -4,6 +4,7 @@ import type {
   CardNotifyAnswer,
   CardRecord,
   DecisionRequest,
+  DigestCard,
   Json,
   JsonObject,
   MessageBlock,
@@ -128,15 +129,25 @@ export function mountCards(p: Parts): void {
   onCardAnswer('question', answerQuestion);
   onCardAnswer('notice', (t, card, answer, c) => answerNotice(p, t, card, answer, c));
 
-  /** One item of a digest. The card itself is resolved with the last item that asked for something. */
+  /**
+   * One item of a digest. It says on the card that it is done, as every client shows it. The others stay as they are, and
+   * the card itself is resolved with the last one that asks for something or can be put away.
+   */
   function settleItem(t: Tx, card: CardRecord, item: string, deviceId: string, patch: CardPatch): void {
     const now = h().clock.now();
     const done = { ...readMeta<Settled>(t, `digest_done:${card.id}`, {}), [item]: { by: deviceId, at: now } };
     writeMeta(t, `digest_done:${card.id}`, done, now);
     if (card.kind !== 'digest') return;
-    if (card.body.items.every((i) => !i.asksOwner || Object.hasOwn(done, i.id))) {
-      t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: deviceId });
-    } else if (patch.body !== undefined) t.updateCard(card.id, patch);
+    const body = { ...card.body, ...(patch.body as DigestCard | undefined) };
+    const items = body.items.map((i) => (Object.hasOwn(done, i.id) ? { ...i, done: true } : i));
+    const isOver = items.every(
+      (i) => i.done === true || !(i.asksOwner || i.actions.some((a) => a !== 'open')),
+    );
+    const next = {
+      ...(card.fallback === undefined ? {} : { fallback: card.fallback }),
+      ...{ ...patch, body: { ...body, items } },
+    };
+    t.updateCard(card.id, isOver ? { ...next, state: 'resolved', resolvedBy: deviceId } : next);
   }
 
   /** Waits for the modules that work this answer, unless the handler refuses it anyway. */

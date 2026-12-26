@@ -377,7 +377,7 @@ export function browserTool(p: BrowserToolParts): Tool {
   return {
     name: BROWSER_TOOL,
     description:
-      "For what web_fetch cannot read, and to act on sites. Act by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
+      "For what web_fetch cannot read, and to act on sites by the `ref`s of the outline. `account` opens a site as the owner; go on there by links. Cite `source`. The last press of an order or signature is the owner's.",
     load: 'always',
     operations: {
       open: {

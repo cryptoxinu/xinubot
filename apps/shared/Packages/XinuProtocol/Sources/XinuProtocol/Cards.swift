@@ -830,23 +830,30 @@ public struct DigestSource: Codable, Sendable, Equatable {
   }
 }
 
+/// sender, link (https, where the service itself opens it) and done are said by code alone, never by a model.
 public struct DigestItem: Codable, Sendable, Equatable {
   public var id: String
   public var title: String
   public var summary: String
   public var source: DigestSource
   public var section: String?
+  public var sender: String?
+  public var link: String?
   public var asksOwner: Bool
   public var actions: [DigestAction]
+  public var done: Bool?
 
-  public init(id: String, title: String, summary: String, source: DigestSource, section: String? = nil, asksOwner: Bool, actions: [DigestAction]) {
+  public init(id: String, title: String, summary: String, source: DigestSource, section: String? = nil, sender: String? = nil, link: String? = nil, asksOwner: Bool, actions: [DigestAction], done: Bool? = nil) {
     self.id = id
     self.title = title
     self.summary = summary
     self.source = source
     self.section = section
+    self.sender = sender
+    self.link = link
     self.asksOwner = asksOwner
     self.actions = actions
+    self.done = done
   }
 }
 
@@ -988,9 +995,12 @@ public enum NoticeAction: OpenEnum {
   case goOn
   case stopHere
   case runNow
+  case follow
+  case unfollow
+  case useNow
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe, .goOn, .stopHere, .runNow, .follow, .unfollow, .useNow]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1005,6 +1015,9 @@ public enum NoticeAction: OpenEnum {
     case "go_on": self = .goOn
     case "stop_here": self = .stopHere
     case "run_now": self = .runNow
+    case "follow": self = .follow
+    case "unfollow": self = .unfollow
+    case "use_now": self = .useNow
     default: self = .unknown(rawValue)
     }
   }
@@ -1022,6 +1035,9 @@ public enum NoticeAction: OpenEnum {
     case .goOn: "go_on"
     case .stopHere: "stop_here"
     case .runNow: "run_now"
+    case .follow: "follow"
+    case .unfollow: "unfollow"
+    case .useNow: "use_now"
     case .unknown(let value): value
     }
   }

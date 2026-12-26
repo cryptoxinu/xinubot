@@ -1,8 +1,13 @@
 import type { RunPlan } from '../../src/engine/types.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
+import { textOf } from './loop-lab.ts';
+import type { Seen } from './scripted-provider/script.ts';
 
 /** Stands in the request for a checkpoint, and in no other. */
 export const ASKS_CHECKPOINT = 'this stretch of the work is over';
+/** In the talk itself, or over a record of it when that brought none. */
+export const asksCheckpoint = (s: Seen | undefined): boolean =>
+  [ASKS_CHECKPOINT, 'Write only the five parts now'].some((words) => textOf(s).includes(words));
 
 /** A checkpoint as a model writes one. */
 export const checkpoint = (done: string, next = 'the rest', more: { files?: string } = {}): string =>

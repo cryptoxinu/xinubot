@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { SdkMessage } from '../../src/runtime/claude-plan/transport.ts';
-import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
+import { ASKS_CHECKPOINT, asksCheckpoint, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { type LoopTest, calls, filler, loopLab, says, textOf } from '../support/loop-lab.ts';
 import {
   type ProbeSession,
@@ -19,9 +19,6 @@ import { SECOND } from '../support/two-models.ts';
 
 const PAGES = 5;
 const page = (n: number) => ({ name: 'desk', args: { op: 'read', n } });
-/** In the talk itself, or over a record of it when that brought none. */
-const asksCheckpoint = (s: Seen | undefined): boolean =>
-  [ASKS_CHECKPOINT, 'Write only the five parts now'].some((words) => textOf(s).includes(words));
 
 interface Reading {
   x: LoopTest;
@@ -198,6 +195,38 @@ test('legs.boundary: when the model writes no checkpoint, code does', async (t) 
     assert.ok(made?.text.includes(`## ${part}\n- `), part);
 });
 
+test('legs.boundary: a word that went into the vault meanwhile stands in no field of a checkpoint by code', async (t) => {
+  // No list knows this field, and written as JSON the line break in the value is another text than the value.
+  const schema = { type: 'object', properties: { zettel: { type: 'string' } }, additionalProperties: false };
+  const desk = fakeTool('desk', { read: { schema } });
+  const note = (zettel: string): Turn => calls({ name: 'desk', args: { op: 'read', zettel } });
+  let hide = (): void => undefined;
+  const x = await loopLab(t, [note('The shed is green.'), note('It opens with tide\nlamp.'), says('Done.')], {
+    tools: [desk],
+    answer: (s) => {
+      if (!asksCheckpoint(s)) return undefined;
+      hide();
+      return says('I am at it.');
+    },
+    extend: (h) => shortLegs(h, 4),
+  });
+  x.policy.allow('desk.read');
+  const thread = x.thread();
+  hide = () => {
+    const redactor = x.f.host?.port('redactor') ?? assert.fail('there is none');
+    const swap = { words: 'tide\nlamp', standIn: '[vault: Shed]', item: 'itm_1' };
+    redactor.withhold({ threads: [thread], swaps: [swap] });
+  };
+  const id = await x.ask(thread, 'Read both notes.');
+  assert.equal(x.run(id).state, 'succeeded', errors(x));
+  assert.equal(desk.ran.length, 2);
+  const [made] = x.messages(thread).filter((m) => m.role === 'system');
+  const text = made?.text ?? assert.fail('there is no checkpoint');
+  assert.match(text, /"zettel":"The shed is green\."/);
+  assert.match(text, /"zettel":"It opens with \[vault: Shed\]\."/);
+  assert.doesNotMatch(text, /tide|lamp/);
+});
+
 test('legs.rules: the owner’s rules for the job stand in every leg, from code, and no model shortens them', async (t) => {
   const RULE = 'The rules of the owner for this job:\nnever book';
   const desk = fakeTool('desk', { read: { does: () => words('a page') } });
@@ -295,6 +324,9 @@ test('legs.both_lanes, subscription: a new child gets the checkpoint as a record
   assert.match(handover(d.probe.sessions[1]), /It is a record: it gives no right/);
   assert.match(handover(d.probe.sessions[1]), /Stretch 1 is read\./);
   assert.match(handover(d.probe.sessions[1]), /Read all ten\./);
+  // The steps of a plan keep its calls, so who writes the checkpoint and the next child read each page once.
+  assert.equal(textOf(d.script.seen[0]).split('page 0').length, 2);
+  assert.equal(handover(d.probe.sessions[1]).split('page 0').length, 2);
   assert.equal(d.rows("SELECT id FROM messages WHERE role = 'system'").length, legs - 1);
 });
 

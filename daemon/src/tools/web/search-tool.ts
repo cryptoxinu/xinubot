@@ -97,7 +97,7 @@ export function searchTool(p: SearchParts): Tool {
   return {
     name: SEARCH_TOOL,
     description:
-      'Search the web or X. Cite a source by its ref, as [s1]. With `account`, tells how to search that account.',
+      'Search the web or X. Cite by ref, as [s1]. With `account`, tells how to search that account.',
     load: 'always',
     operations: {
       search: {

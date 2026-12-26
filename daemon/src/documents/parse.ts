@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { tagOfBoth } from './answer.ts';
 import { type Separator, decoded, readCsv, shapeOf } from './csv/read.ts';
 import { mapOf, readWhole } from './describe.ts';
 import { openWord } from './docx/read.ts';
@@ -132,6 +133,12 @@ async function rootOf(p: Package, part: string): Promise<string> {
   return root;
 }
 
+/** The other file that a lookup reads its table from. */
+interface Second {
+  book: Book;
+  tag: string;
+}
+
 /** Answers one question about one file, or about a table of it beside one of a second file. */
 export async function parse(
   request: Extract<Request, { ask: Ask }>,
@@ -147,12 +154,12 @@ export async function parse(
     return open(bytes, given.name, { ...given, today, separator, isExport });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
-  let other: Book | undefined;
+  let other: Second | undefined;
   if (files.other !== undefined) {
     const second = await read('other', ask.op === 'query' ? ask.query.lookup?.separator : undefined);
     if (!('book' in second))
       throw wrong('the second file has no table of cells, so nothing can be looked up in it');
-    other = second.book;
+    other = { book: second.book, tag: files.other.tag };
   }
   const { kind } = 'doc' in opened ? opened.doc : opened.book;
   const { name = '', tag = '' } = files.input ?? {};
@@ -170,7 +177,7 @@ export async function parse(
 async function answer(
   opened: Opened,
   bytes: Buffer,
-  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Book },
+  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Second },
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
@@ -202,8 +209,10 @@ async function answer(
       return { answer: {}, entries: bookEntries(name, await readWhole(book)) };
     case 'sample':
       return { answer: json(await sample(book, ask)) };
-    case 'query':
-      return { answer: json(await runQuery(book, tag, ask.query, other)) };
+    case 'query': {
+      const both = other === undefined ? tag : tagOfBoth(tag, other.tag);
+      return { answer: json(await runQuery(book, both, ask.query, other?.book)) };
+    }
     case 'find':
       return { answer: json(await find(book, ask)) };
     case 'rows':

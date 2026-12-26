@@ -211,7 +211,7 @@ function byCode(
   };
 }
 
-/** The calls of a turn that keeps only what was said, as entries: who shortens or hands over reads them as any other. */
+/** Calls that no step keeps, as entries: who shortens or hands over reads them as any other. */
 function entriesOf(calls: readonly StoredCall[], run: string): Entry[] {
   return calls.flatMap(({ callId, call, result }): Entry[] => {
     const args = isObject(call.args) ? call.args : {};
@@ -278,11 +278,17 @@ export class Checkpoints {
     this.#p = p;
   }
 
-  /** On the subscription a step keeps only what was said, so the calls are put beside it. */
+  /**
+   * The conversation with every call of a plan's program in this leg. A turn of it that was broken off keeps none, and the
+   * run may have gone on without the plan since, so the ids say which are missing and not the lane.
+   */
   async record({ ctx, history }: Pick<Boundary, 'ctx' | 'history'>, leg: number): Promise<Entry[]> {
     const { run } = ctx;
-    if (run.lane !== 'runtime') return [...history];
-    const calls = entriesOf(await this.#p.contexts.callsOfLeg(run.id, leg), run.id);
+    const there = new Set(history.flatMap((e) => callsOf(e).map((c) => c.id)));
+    const ofLeg = await this.#p.contexts.callsOfLeg(run.id, leg);
+    const missing = ofLeg.filter((c) => isOfPlan(c.callId) && !there.has(c.callId));
+    if (missing.length === 0) return [...history];
+    const calls = entriesOf(missing, run.id);
     const last = history.at(-1);
     const at = last?.role === 'assistant' && last.run === run.id ? history.length - 1 : history.length;
     return [...history.slice(0, at), ...calls, ...history.slice(at)];
