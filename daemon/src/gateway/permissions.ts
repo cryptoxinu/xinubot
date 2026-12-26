@@ -2,9 +2,10 @@ import type { DeviceKind, RouteId } from '@xinu/proto';
 
 /**
  * What a route is for. `read` and `talk` are open to a command line, `less` is what takes power away, `key` needs an
- * approval key, `write` is every other change.
+ * approval key, `setup` puts the program of a plan in place and begins or ends a sign-in there (R-579), `write` is every
+ * other change.
  */
-type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'ledger' | 'node';
+type Use = 'open' | 'read' | 'talk' | 'less' | 'write' | 'key' | 'setup' | 'ledger' | 'node';
 
 /** Every route by name, so that a new one does not compile before somebody has decided. */
 const USES: Readonly<Record<RouteId, Use>> = {
@@ -135,9 +136,16 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /models/everyone/apply': 'write',
   'POST /models/everyone/undo': 'write',
   'GET /models/usage': 'read',
+  'GET /models/picker': 'read',
+  'POST /models/automatic': 'write',
+  'POST /models/allow': 'write',
+  'GET /models/doors': 'read',
+  // A command line opens the way to a plan alone, and none to a key: `SignIns.open`.
+  'POST /models/doors/{id}': 'setup',
+  'POST /models/sign-ins/{id}': 'setup',
+  'DELETE /models/sign-ins/{id}': 'write',
   'GET /runtime/status': 'read',
-  'POST /runtime/install': 'write',
-  'POST /runtime/login/{account}': 'key',
+  'POST /runtime/install/{runtime}': 'setup',
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',
@@ -203,11 +211,11 @@ export const LASTING: ReadonlySet<RouteId> = new Set<RouteId>([
   'POST /devices/{id}/drop-approval',
 ]);
 
-const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'ledger']);
+const APP: ReadonlySet<Use> = new Set<Use>(['read', 'talk', 'less', 'write', 'key', 'setup', 'ledger']);
 const KINDS: Readonly<Record<DeviceKind, ReadonlySet<Use>>> = {
   phone: APP,
   mac: APP,
-  cli: new Set<Use>(['read', 'talk', 'less', 'ledger']),
+  cli: new Set<Use>(['read', 'talk', 'less', 'setup', 'ledger']),
   node: new Set<Use>(['node']),
 };
 

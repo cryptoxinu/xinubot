@@ -246,17 +246,16 @@ test('output.limits: 8,000 tokens for a run of the owner, 2,000 for one that nob
   );
 });
 
-test('an answer that is cut at its limit goes on once', async (t) => {
+test('an answer that is cut at its limit goes on once, and one that is cut again says so', async (t) => {
   const cut = (text: string): Turn => ({ events: [{ text }, { stop: 'length' }] });
   const x = await loopLab(t, [cut('first half'), cut('second half')]);
   const thread = x.thread();
   const run = await x.ask(thread, 'a long one');
   x.script.check();
   assert.equal(x.run(run).state, 'succeeded');
-  assert.deepEqual(
-    x.messages(thread).map((m) => m.text),
-    ['a long one', 'first half', 'second half'],
-  );
+  const [, first, second] = x.messages(thread).map((m) => m.text);
+  assert.equal(first, 'first half');
+  assert.match(second ?? '', /^second half\|\s+\(Cut off here: .+\)$/);
 });
 
 test('an empty answer is asked for once more, and a refusal is shown', async (t) => {

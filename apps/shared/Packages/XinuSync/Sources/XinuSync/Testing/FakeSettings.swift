@@ -32,14 +32,15 @@
     }
     /// A change of the rules that nobody signed yet.
     public struct Waiting: Sendable {
-      let id: String
+      public let id: String
       let diff: String
       public let words: [String]
-      var spaces: Set<Slug> = []
+      /// Where a model may answer once it is signed.
+      let spaces: Set<Slug>
       /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
-      var version: Int?
-      public init(id: String, diff: String, words: [String] = []) {
-        (self.id, self.diff, self.words) = (id, diff, words)
+      public var version: Int?
+      public init(id: String, diff: String, words: [String] = [], spaces: Set<Slug> = []) {
+        (self.id, self.diff, self.words, self.spaces) = (id, diff, words, spaces)
       }
     }
 
@@ -63,12 +64,6 @@
     public var isPaused = false
     /// What was handed over, by its name. A test looks whether it is this and nowhere else.
     public var secrets: [String: String] = [:]
-    /// A key that its company does not take.
-    public var refusedKey: String?
-    /// The vendor does not answer, so no key can be tried.
-    public var silentVendor = false
-    /// The owner is still asked whether this device is theirs, so its keys wait aside.
-    public var keysWait = false
     /// Devices that the owner has still to answer for, and that no other than this one could ask about.
     public var inQuestion: [DeviceId] = []
     /// What each device has at work.
@@ -118,7 +113,7 @@
         row(.host, hostIsReady, "Xinu Host on the Mac does not answer. Open it there."),
         row(.pair, true, ""),
         row(.limits, hasLimits, "Say how much Xinu Bot may spend in a day and in a month."),
-        row(.modelKey, canAnswer, "Add the key of a model provider."),
+        row(.modelKey, canAnswer, "Sign in to a model: with a plan, or with a key."),
         hasAsked || canAnswer
           ? row(.ask, hasAsked, "Ask your first question.")
           : SetupRow(name: .ask, state: .later, reason: "After a model can answer."),
@@ -190,11 +185,6 @@
         ])
       case ["models", "usage"]:
         return try plain(["profiles": settings.answers.isEmpty ? [] : [signIn]])
-      case ["models", "choice"]:
-        return try plain([
-          "resolved": ["why": "Claude Opus 5.6 answers. It is the first that you chose."]
-        ])
-      case ["models"]: return try offer(query("provider") ?? "", query("spaces") ?? "personal")
       default: return nil
       }
     }
@@ -225,12 +215,6 @@
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("secrets", let name):
         guard case .string(let value)? = fields["value"] else { throw refusal(.invalidArgument) }
-        guard !settings.keysWait else { return try plain(["waits": true]) }
-        // As in the daemon: a good key gives way only to one that works.
-        if settings.secrets[name] != nil {
-          guard value != settings.refusedKey else { throw refusal(.providerAuth) }
-          guard !settings.silentVendor else { throw refusal(.providerError) }
-        }
         settings.secrets[name] = value
       case ("grants", "revoke"):
         guard let grant = settings.grants.first(where: { $0.id == words[1] }) else {
@@ -278,11 +262,7 @@
         }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("folders", "close"): close(folder: words[1])
-      case ("threads", "model"):
-        let isStronger = fields["choice"] == .string("writing")
-        return try plain([
-          "choice": isStronger ? "writing" : "primary", "extraDayMicro": isStronger ? 1_400_000 : 0,
-        ])
+      case ("grants", "revoke"): revoke(grant: words[1])
       default: return nil
       }
       return Data("{}".utf8)
@@ -298,58 +278,13 @@
       }
     }
 
+    /// What the owner allows the bots. An entry of a provider is made by its own page (`FakeModels`).
     private func stage(_ fields: JSONObject) throws -> Data {
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
       if let answer = try stageAccess(items) ?? stageShare(items) { return answer }
-      let id = id("prp")
-      var lines: [String] = []
-      var words: [String] = []
-      var spaces: Set<Slug> = []
-      for case .object(let item) in items {
-        guard case .string(let kind)? = item["kind"] else { throw refusal(.invalidArgument) }
-        guard kind == "provider_entry", case .string(let key)? = item["key"],
-          let space = key.split(separator: "/").first.map(String.init), let value = item["value"]
-        else { throw refusal(.unsupported) }
-        lines.append("+ \(kind) \(key) = \(try canonicalJson(value))")
-        words.append(
-          Self.sentence(space, key.split(separator: "/").last.map(String.init) ?? "", value))
-        // As in the daemon: what may be trained on gets nothing private, so no bot can answer there.
-        if case .object(let entry) = value, entry["trains"] == .string("no") {
-          spaces.insert(space)
-        }
-      }
-      var change = FakeSettings.Waiting(id: id, diff: lines.joined(separator: "\n"), words: words)
-      change.spaces = spaces
-      change.version = settings.policyVersion
-      settings.waiting.append(change)
-      return try json(
-        PolicyPendingAnswer(
-          pendingId: id, diff: change.diff, diffDigest: sha256Hex(change.diff),
-          policyVersion: settings.policyVersion))
-    }
-
-    /// As the daemon says it: "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that …".
-    private static func sentence(_ space: String, _ provider: String, _ value: JSONValue) -> String
-    {
-      guard case .object(let entry) = value else { return "" }
-      var models: [String] = []
-      if case .array(let all)? = entry["models"] {
-        for case .object(let model) in all {
-          guard case .string(let id)? = model["model"] else { continue }
-          let name = id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
-            .joined(separator: " ").replacing(/(\d) (\d)/) { "\($0.1).\($0.2)" }
-          if !models.contains(name) { models.append(name) }
-        }
-      }
-      let (vendor, place) = (provider.capitalized, space.capitalized)
-      let list = models.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
-      let privacy =
-        entry["trains"] == .string("no")
-        ? "You confirm that \(vendor) does not train on what you send."
-        : "Nothing private goes to \(vendor)."
-      return "\(vendor) may answer in \(place)\(models.isEmpty ? "" : ", with \(list)"). \(privacy)"
+      throw refusal(.unsupported)
     }
 
     private var rules: [String: Any] {
@@ -395,25 +330,6 @@
           "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
         ]
       }
-    }
-
-    private func offer(_ provider: String, _ spaces: String) throws -> Data {
-      guard let key = settings.secrets["provider.\(provider)"] else { throw refusal(.notFound) }
-      guard key != settings.refusedKey else { throw refusal(.providerAuth) }
-      guard !settings.silentVendor else { throw refusal(.providerError) }
-      let models = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
-      let roles = [("primary", 0), ("writing", 0), ("background", 2)].map {
-        ["role": $0.0, "model": models[$0.1]]
-      }
-      return try plain([
-        "models": models.map { ["model": $0] },
-        "suggested": spaces.split(separator: ",").map {
-          [
-            "space": String($0),
-            "entry": ["kind": "model", "slug": provider, "models": roles, "trains": "unknown"],
-          ] as [String: Any]
-        },
-      ])
     }
 
     // MARK: What was spent

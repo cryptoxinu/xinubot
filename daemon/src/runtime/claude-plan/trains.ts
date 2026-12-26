@@ -5,6 +5,7 @@
  * wrongly treated as if it might. Unknown only when nothing is signed.
  */
 import type { Json } from '@xinu/proto';
+import { givesTo } from '../../models/entry.ts';
 import { itemsInForce } from '../../policy/signed-items.ts';
 import type { Store } from '../../store/index.ts';
 
@@ -17,7 +18,11 @@ export function signedTrains(store: () => Store): (profile: string) => 'no' | 'y
       const provider = config.provider?.slug;
       if (typeof provider !== 'string') return 'unknown';
       const signed = itemsInForce(r, 'provider_entry').filter(
-        (e) => e.key.endsWith(`/${provider}`) && e.trust === 'in_force',
+        // A space that may not use this sign-in has nothing to say of it.
+        (e) =>
+          e.key.endsWith(`/${provider}`) &&
+          e.trust === 'in_force' &&
+          givesTo(e.value, e.key.slice(0, -provider.length - 1), profile),
       );
       if (signed.length === 0) return 'unknown';
       // Conservative: if any signed entry does not say "no", the provider may train.

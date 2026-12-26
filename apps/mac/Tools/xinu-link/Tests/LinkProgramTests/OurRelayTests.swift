@@ -20,7 +20,8 @@ final class OurRelay: RelayTeller {
     let relay: String
     let at: Int
     let keys: [String]
-    let used: Used
+    let removed: [String]?
+    let used: Used?
   }
 
   let lists = Mutex<[RelayList.Request]>([])
@@ -112,7 +113,7 @@ extension Bench {
     b.ours.says(.taken(december(1000, 5000)))
     #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
     try await eventually("the host hears of it") {
-      b.reports.now.contains { $0.month == december(1000, 5000) }
+      b.reports.now.contains { $0.month == december(1000, 5000) && $0.monthOf == b.own.url }
     }
     try await eventually("no place there") { b.state == .init(free: true) }
     // One that was restarted begins at nothing, and is told what it had.
@@ -139,6 +140,116 @@ extension Bench {
     next.code = String(repeating: "c", count: 64)
     #expect(try await b.give(LinkOrder(allow: next)))
     try await eventually("known") { b.state?.refused == nil }
+    await b.program.end()
+  }
+
+  @Test("relay.removed: a removed device may still come to hear it, for a day more or a month")
+  func removed() async throws {
+    let b = Bench(clock: HundredTimes())
+    let start = b.time.value
+    let hour = 3600.0
+    let phone = LinkKeys.newSecret()
+    let (heard, never) = (LinkKeys.publicKey(of: phone)!, String(repeating: "d", count: 64))
+    let old = String(repeating: "e", count: 64)
+    func gone(_ key: LinkKey, until hours: Double?) -> LinkGone {
+      LinkGone(
+        key: key, word: "a word",
+        until: hours.map { Int((start + $0 * hour).timeIntervalSince1970 * 1000) })
+    }
+    /// The first list that was made at that time.
+    func first(after hours: Double) async throws -> OurRelay.Body {
+      let time = start + hours * hour
+      b.time.set(time)
+      let least = Int(time.timeIntervalSince1970 * 1000)
+      try await eventually("a list after \(hours) hours") {
+        try b.ours.bodies().contains { $0.at >= least }
+      }
+      return try #require(try b.ours.bodies().first { $0.at >= least })
+    }
+    let list = LinkAdmitParams(
+      devices: [], gone: [gone(heard, until: 48), gone(never, until: 48), gone(old, until: nil)],
+      own: b.own)
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("told") { try b.ours.bodies().last?.removed == [heard, never] }
+    #expect(try b.ours.bodies().allSatisfy { $0.keys.isEmpty })
+
+    let endpoint = try await b.net.endpoint(secret: phone, relay: b.relay, accepts: false)
+    let connection = try await endpoint.dial(b.id)
+    #expect(await connection.ended() == .notListed(word: "a word"))
+    let count = try b.ours.bodies().count
+    try await eventually("two more minutes") { try b.ours.bodies().count >= count + 2 }
+    #expect(try await first(after: 23).removed == [heard, never])
+    #expect(try await first(after: 25).removed == [never])
+    #expect(try await first(after: 49).removed == nil)
+    await b.program.end()
+  }
+
+  @Test("relay.clock: a wrong clock is said as such, and set right it is no hindrance afterwards")
+  func clock() async throws {
+    let b = Bench()
+    let right = b.time.value
+    b.time.set(right + 1e8)
+    b.ours.says(.untimely)
+    let list = LinkAdmitParams(devices: [], own: b.own)
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("refused, and its place taken") {
+      b.state?.own == true && b.state?.refused == true && b.state?.clockOff == true
+    }
+    b.time.set(right)
+    b.ours.says(.taken(december(0, 1000)))
+    var next = list
+    next.code = String(repeating: "c", count: 64)
+    #expect(try await b.give(LinkOrder(allow: next)))
+    try await eventually("taken") { b.state?.refused == nil && b.state?.clockOff == nil }
+    let at = try #require(try b.ours.bodies().last).at
+    #expect(abs(Double(at) - right.timeIntervalSince1970 * 1000) < 1000)
+    await b.program.end()
+  }
+
+  @Test("relay.left: a relay that is no longer used hears that nobody may use it any more")
+  func left() async throws {
+    let b = Bench(clock: HundredTimes())
+    let phone = String(repeating: "a", count: 64)
+    let list = LinkAdmitParams(devices: [phone], own: b.own)
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("it knows the phone") { try b.ours.bodies().last?.keys == [phone] }
+    b.ours.says(nil)
+    #expect(try await b.give(LinkOrder(allow: LinkAdmitParams(devices: [phone]))))
+    func words() throws -> [OurRelay.Body] {
+      try b.ours.bodies().filter { $0.keys.isEmpty && $0.used == nil }
+    }
+    try await eventually("again, since it did not answer") { try words().count >= 2 }
+    b.ours.says(.taken(december(0, 1000)))
+    let last = try #require(try words().last)
+    #expect(last.relay == b.own.url)
+    #expect(try b.ours.bodies().allSatisfy { $0.keys.isEmpty || $0.at < last.at })
+    let sent = try words().count
+    try await Task.sleep(for: .milliseconds(1500))
+    #expect(try words().count <= sent + 1, "it has heard it")
+    await b.program.end()
+  }
+
+  @Test(
+    "link.direct: a relay that is left cuts nobody off who is on it directly, and takes nobody new")
+  func leftDirectly() async throws {
+    let b = Bench(clock: HundredTimes())
+    let (phone, late) = (LinkKeys.newSecret(), LinkKeys.newSecret())
+    let list = LinkAdmitParams(devices: [phone, late].map { LinkKeys.publicKey(of: $0)! })
+    #expect(try await b.give(LinkOrder(start: b.start, allow: list, relays: [b.relay])))
+    try await eventually("ready") { b.reports.now.contains { $0.ready != nil } }
+    b.net.change { $0.isDirect = true }
+    let connection = try await b.net.endpoint(secret: phone, relay: b.relay, accepts: false)
+      .dial(b.id)
+    try await eventually("it is open") { b.state?.open == 1 }
+    #expect(try await b.give(LinkOrder(relays: [LinkRelay(kind: .free, url: "two")])))
+    try await eventually("two places taken") { b.net.endpointsMade >= 3 }
+    // Longer than between two looks.
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(b.net.open == 1)
+    let second = try await b.net.endpoint(secret: late, relay: b.relay, accepts: false)
+    await #expect(throws: LinkError.self) { try await second.dial(b.id) }
+    connection.close(.done)
+    try await eventually("then it is over") { b.net.open == 0 && b.state?.open == 0 }
     await b.program.end()
   }
 

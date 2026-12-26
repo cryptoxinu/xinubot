@@ -94,6 +94,8 @@
       public static let earlierDown = Trouble(rawValue: 131072)
       /// The app stands on the Mac that Xinu Host runs on.
       public static let hostHere = Trouble(rawValue: 262144)
+      /// The owner chose that nothing goes over the free relay.
+      public static let ownOnly = Trouble(rawValue: 524288)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -104,6 +106,7 @@
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
+        "own-only": .ownOnly,
       ]
 
       public init(_ text: String) {
@@ -124,6 +127,7 @@
     public let desk: NoticeDesk
     public let connections: DemoConnections
     let scenario: Scenario
+    public let models: DemoModels
     private static let device = "dev_01JZ0000000000000000000001"
 
     private static let relays = LinkView(
@@ -148,6 +152,7 @@
       self.daemon = daemon
       self.scenario = scenario
       connections = DemoConnections(daemon)
+      models = DemoModels(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
@@ -162,6 +167,10 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if trouble.contains(.ownOnly) {
+          identity.link = Self.relays
+          identity.link?.choice = .own
+        }
         if scenario == .scene("back") || !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
           identity.auditN = Samples.auditBefore
         }
@@ -216,7 +225,12 @@
       await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
-      if case .scene(let name) = scenario { connections.fill(name) }
+      await models.install()
+      if isNew { models.fill("models_none") }
+      if case .scene(let name) = scenario {
+        connections.fill(name)
+        models.fill(name)
+      }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

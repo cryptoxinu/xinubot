@@ -181,6 +181,8 @@
     public var oldest = 1
     public var missed: [MissedEntry] = []
     public private(set) var threads: [ThreadRecord] = []
+    /// Messages that no bot has read yet, so that no thread can go on from them.
+    public var unread: Set<MessageId> = []
     public private(set) var messages: [MessageRecord] = []
     private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
@@ -820,11 +822,12 @@
         return try json(["threadId": JSONValue.string(try said(request.messageId))])
       case ("threads", "threads"):
         let request = try read(ThreadRequest.self, body)
+        let origin = try request.from.map { try goesOn(from: $0, request) }
         let thread = ThreadRecord(
-          id: id("thr"), bot: request.bot, space: request.space, title: request.title ?? "",
-          sessionNo: 1,
+          id: id("thr"), bot: request.bot, space: request.space,
+          title: request.title ?? origin?.title ?? "", sessionNo: 1,
           labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
-          createdAt: now().millis)
+          privateTo: origin?.privateTo, forkedFrom: origin?.fork, createdAt: now().millis)
         add(thread: thread)
         return try json(ThreadAnswer(thread: thread))
       case ("threads", "messages"):
@@ -1078,10 +1081,15 @@
         guard case .linkRelay(let signed) = try owner(fields, [.linkRelay], device) else {
           throw refusal(.approvalMismatch)
         }
-        link.relays.removeAll { $0.kind == .own }
-        if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
-        (link.ownOn, link.billDay) = (signed.url.map { _ in false }, signed.billDay)
-        (link.spend, link.spent, link.choice) = (nil, false, .auto)
+        let before = link.relays.first { $0.kind == .own }?.url
+        link.billDay = signed.billDay
+        if signed.url == nil || signed.url != before {
+          link.relays.removeAll { $0.kind == .own }
+          if let url = signed.url { link.relays.append(LinkRelay(kind: .own, url: url)) }
+          (link.ownOn, link.spend, link.spent) = (signed.url.map { _ in false }, nil, false)
+          let stays = link.choice == .free && before != nil && signed.url != nil
+          link.choice = stays ? .free : .auto
+        }
       }
       link.rev += 1
       set(link: link)
@@ -1238,6 +1246,26 @@
         working[run] = Task { await script(self, message, run) }
       }
       return try json(MessageAccepted(messageId: message.id, runId: run, seq: log.last?.seq ?? 0))
+    }
+
+    /// As `daemon/src/gateway/open-thread.ts`.
+    private func goesOn(
+      from id: MessageId, _ request: ThreadRequest
+    ) throws -> (fork: ThreadFork, title: String, privateTo: DeviceId?) {
+      guard let message = messages.first(where: { $0.id == id }),
+        [.owner, .bot].contains(message.role), !message.blocks.isEmpty,
+        let thread = threads.first(where: { $0.id == message.threadId }),
+        let seq = log.last(where: {
+          if case .messageCreated(let made) = $0.payload { made.message.id == id } else { false }
+        })?.seq
+      else { throw refusal(.notFound) }
+      guard !unread.contains(id) else { throw refusal(.conflict) }
+      guard thread.bot == request.bot, thread.space == request.space else {
+        throw refusal(.invalidArgument)
+      }
+      return (
+        ThreadFork(threadId: thread.id, messageId: id, seq: seq), thread.title, thread.privateTo
+      )
     }
 
     private func decide(_ action: ActionId, _ request: DecisionRequest, _ device: String) throws {

@@ -80,6 +80,9 @@
         "taint_sources": { "type": "json", "mark": "metadata" },
         "private_to": { "type": "text", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "forked_from": { "type": "text", "optional": true, "mark": "metadata" },
+        "forked_message": { "type": "text", "optional": true, "mark": "metadata" },
+        "forked_seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -111,7 +114,8 @@
           "values": ["owner", "agent", "untrusted", "imported", "system"],
           "mark": "metadata"
         },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "answered_by": { "type": "json", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["n"],
       "unique": [["id"], ["device_id", "client_op_id"]]
@@ -384,6 +388,7 @@
         "link_step": { "type": "text", "optional": true, "mark": "metadata" },
         "link_tools": { "type": "json", "optional": true, "mark": "metadata" },
         "tier": { "type": "text", "optional": true, "values": ["background", "primary"], "mark": "metadata" },
+        "strength": { "type": "text", "optional": true, "values": ["strong"], "mark": "metadata" },
         "request_ref": { "type": "text", "optional": true, "mark": "metadata" },
         "answers": { "type": "text", "optional": true, "values": ["call", "input"], "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -1844,6 +1849,19 @@
         "updated_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["scope_kind", "scope_id", "role"]
+    },
+    "model_bounds": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "families_off": { "type": "json", "mark": "metadata" },
+        "ask_first": { "type": "text", "optional": true, "mark": "metadata" },
+        "careful_from_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "strong_day": { "type": "text", "optional": true, "mark": "metadata" },
+        "changes": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "model_changes": {
       "columns": {
