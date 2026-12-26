@@ -20,8 +20,8 @@ export interface ChromePagesParts extends PageRules {
   running: Running;
   /** Something that a page opened by itself. */
   adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean>;
-  /** Every page is gone with the Chrome that was replaced on the disk while it ran. */
-  lost(): void;
+  /** Every page is gone with the Chrome that was replaced on the disk while it ran. `o` gets the first of the new one. */
+  lost(o: OpenTab): void;
   /** Every page there is, before anything is loaded in it. */
   born(page: Page): void;
 }
@@ -58,7 +58,7 @@ export class ChromePages implements Pages {
         if (n === 2 || this.#p.running.chrome !== chrome) throw gone(e);
         // An app that was replaced while it runs opens no more tabs. Started anew, it is the new one (H9).
         await this.#p.running.close();
-        this.#p.lost();
+        this.#p.lost(o);
       }
     }
   }

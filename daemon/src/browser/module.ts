@@ -93,6 +93,10 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       h.provide('browser', made);
       h.provide('browserComputers', browserComputers({ browser: made, clock, spaces: () => spacesIn(h) }));
 
+      h.extend('leases', (l) => {
+        l.onExpire('tab', ({ id }) => made.tabs.close(id));
+      });
+
       const tools = [
         browserTool({
           ...{ browser: made, store, addresses: () => h.port('addressRecord') },

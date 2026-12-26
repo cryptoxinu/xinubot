@@ -13,7 +13,7 @@ const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolv
 /** The tabs of a person with pages that are only counted. */
 function lab(most = 3) {
   const clock = new FakeClock();
-  const s = { most, watched: false, broken: false };
+  const s = { most, watched: false, broken: false, replaced: false };
   const open = new Map<PageView, OpenTab>();
   const leases = new Map<string, { until: number }>();
   const log: string[] = [];
@@ -36,6 +36,13 @@ function lab(most = 3) {
     make: async (o) => {
       await settle();
       if (s.broken) throw new XinuError('tool_failed', 'no page');
+      if (s.replaced) {
+        // Chrome was changed on the disk: it is started anew for this very page.
+        s.replaced = false;
+        open.clear();
+        tabs.lostAll(o);
+        await settle();
+      }
       const page = { page: { isClosed: () => !open.has(page) }, url: 'about:blank' } as unknown as PageView;
       open.set(page, o);
       if (open.size > s.most) faults.push(`${open.size} pages are open`);
@@ -150,6 +157,37 @@ test('restart.lost_challenge: a Chrome that is gone tells whoever waited, and th
   assert.equal(x.leases.size, 2, 'the leases stand');
   await x.tabs.use(a, () => settle());
   assert.deepEqual([a.reopened, x.open.size], [true, 1]);
+});
+
+test('governor.update: a page that a new Chrome gives keeps its place in the line', async () => {
+  const x = lab(1);
+  const a = await x.lease('a');
+  let isServed = false;
+  const b = x.lease('b', { wait: true }).then((o) => {
+    isServed = true;
+    return o;
+  });
+  x.s.replaced = true;
+  const during = await x.tabs.use(a, async () => {
+    await settle();
+    return [x.tabs.line.holds(a.id), x.tabs.line.held[0]?.busy, isServed];
+  });
+  assert.deepEqual([during, x.open.size, x.tabs.inUse], [[true, 1, false], 1, true]);
+  await x.tabs.release(a.id);
+  await x.tabs.use(await b, () => settle());
+  assert.deepEqual(x.faults, []);
+});
+
+test('a stop that comes while the page is made: nothing is done in it', async () => {
+  const x = lab();
+  const a = await x.lease('a');
+  const stop = new AbortController();
+  let isDone = false;
+  const job = x.tabs.use(a, () => Promise.resolve((isDone = true)), { signal: stop.signal });
+  await Promise.resolve();
+  stop.abort(new XinuError('tool_failed', 'it was stopped'));
+  await assert.rejects(job, codeIs('tool_failed'));
+  assert.equal(isDone, false);
 });
 
 test('a tab of another run, a closed one and one that is held are told apart', async () => {

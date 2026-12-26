@@ -180,23 +180,19 @@ export class Running {
     let how = '';
     for (const [n, ms] of CHECK_MS.entries()) {
       const profile = join(profiles, `.check-${n}`);
-      let chrome: Chrome | null = null;
-      const steps = async (): Promise<boolean> => {
-        chrome = await this.#start(app, profile, signal);
-        return this.#p.tryOut(chrome);
-      };
-      const work = steps();
+      const over = new AbortController();
+      const begun = this.#start(app, profile, AbortSignal.any([signal, over.signal]));
+      const work = begun.then((c) => this.#p.tryOut(c));
       const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) =>
         e instanceof Late ? 'late' : 'failed',
       );
-      // One that comes late is closed when it comes, and the next one has a folder of its own.
-      const end = async (): Promise<void> => {
-        await work.catch(() => undefined);
-        await chrome?.close();
-        await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-      };
-      if (verdict === 'late') void end().catch(() => undefined);
-      else await end();
+      // One that is too slow is ended here, for only one Chrome may run (rule 1). Nobody waits for its answer any more.
+      if (verdict === 'late') over.abort(new Late());
+      await begun.then(
+        (c) => c.close(),
+        () => undefined,
+      );
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       signal.throwIfAborted();
       if (verdict === true) {
         this.#tried = version;

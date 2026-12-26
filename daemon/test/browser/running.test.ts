@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -19,6 +19,8 @@ function lab(t: TestContext) {
   const s = {
     ...{ version: '159.0', safe: true, genuine: true, calm: true, inUse: true, memory: 0.4 * GB },
     ...{ answers: true, hangs: 0, startMs: 0 },
+    /** The most that were open at one time. */
+    most: 0,
     /** What the next starts fail with, one after the other. */
     fails: [] as string[],
   };
@@ -45,6 +47,8 @@ function lab(t: TestContext) {
       log.push(`start ${name}`);
       if (s.startMs > 0) await new Promise((resolve) => void clock.setTimer(s.startMs, () => resolve(null)));
       open.add(name);
+      s.most = Math.max(s.most, open.size);
+      mkdirSync(o.profile, { recursive: true });
       starts.push(o);
       const chrome = {
         startedAt: clock.elapsed(),
@@ -161,6 +165,31 @@ test('chrome.new_version: a wrong answer is off at once, a slow one later and on
   await y.clock.advance(MINUTE);
   assert.deepEqual([y.told.at(-1), y.running.why], ['ok', null]);
   await y.running.need('work');
+});
+
+test('chrome.one_at_a_time: a version check that is too slow is ended before the next one starts', async (t) => {
+  const x = lab(t);
+  x.s.hangs = 2;
+  x.s.calm = false;
+  const slow = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  await x.clock.advance(5000);
+  assert.deepEqual([...x.open], ['.check-1']);
+  await x.clock.advance(30_000);
+  await slow;
+  // Neither of the two has answered yet, and nothing is left of them.
+  assert.deepEqual([x.s.most, x.open.size, readdirSync(x.profiles)], [1, 0, []], x.log.join());
+  await x.running.close({ atOnce: true });
+  assert.equal(x.open.size, 0);
+
+  // One that is not even there when its time is over is closed when it comes, and the next one waits for that.
+  const y = lab(t);
+  y.s.startMs = 8000;
+  const job = y.running.need('work');
+  await y.clock.advance(7000);
+  assert.deepEqual(y.log, ['start .check-0']);
+  await y.clock.advance(30_000);
+  await job;
+  assert.deepEqual([y.s.most, [...y.open], readdirSync(y.profiles)], [1, ['work'], ['work']], y.log.join());
 });
 
 test('chrome.new_version: a start that fails says nothing of the version, and is tried again by itself', async (t) => {
