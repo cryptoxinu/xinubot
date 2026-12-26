@@ -6,6 +6,7 @@ import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
+import { sheetLinkRows } from '../../sheet-links/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -270,6 +271,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE tasks SET title = '', body = '', state = iif(state = 'done', 'done', 'cancelled') WHERE id = :key`,
   },
   ...trackerRows,
+  ...sheetLinkRows,
   // What the owner has allowed, and who is known.
   {
     ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },

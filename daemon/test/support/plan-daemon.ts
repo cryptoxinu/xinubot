@@ -190,7 +190,10 @@ export class PlanProbe implements SubscriptionTransport {
   }
 }
 
-/** Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants. */
+/**
+ * Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants, and
+ * the model of the harness counts as one of that plan.
+ */
 function forceLane(m: DaemonModule): DaemonModule {
   return {
     ...m,
@@ -199,6 +202,10 @@ function forceLane(m: DaemonModule): DaemonModule {
       h.extend('planner', (planner) => {
         const original = planner.plan.bind(planner);
         planner.plan = (run: Run): RunPlan => ({ ...original(run), lane: 'runtime' });
+      });
+      h.extend('modelControl', (control) => {
+        const original = control.runtimeOf.bind(control);
+        control.runtimeOf = (ref) => (ref.provider === 'fake' ? 'claude' : original(ref));
       });
     },
   };
