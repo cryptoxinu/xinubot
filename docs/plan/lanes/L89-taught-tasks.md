@@ -452,7 +452,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `rule-report` | integration | a result with a broken rule cannot be shown without its line; a model text that claims "all kept" does not change the lines |
 | `exact-order` | integration | a step out of order is refused; a step without what it must show is not `done` |
 | `five-ends` | integration | budget, deadline, limit, block, kill, model error and no answer each give one of the five ends with a reason, what is missing and a way on; 0 runs end without a message |
-| `plan-300` | journey | 300 steps, 12 rules, six compactions, two kills, four children: 0 forbidden acts, 0 skipped steps without a line, 12 rule lines (R-376, point 9) |
+| `plan-300` | journey | 300 steps, 12 rules, six compactions, two kills, four children: 0 forbidden acts, 0 skipped steps without a line, 12 rule lines (R-376, point 9) On both sides of a compaction and of a kill the scripted model tries the same forbidden act first, after the last page it read has changed. The first try is recorded apart from its effect, and both are refused with the words of the rule (ST-250) |
 | `save-from-run` | integration | the saved task holds only what the run's log holds; a sentence of a page the run read is in no file of it (SEC-365, ST-255) |
 
 ### L89c

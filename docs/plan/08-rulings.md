@@ -7243,3 +7243,45 @@ L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
+it alone allows anything.
+
+1. A run that the device began goes on, so that work is not lost. It goes on without "run everything": what would have
+   passed by that choice asks, and the question goes to the owner's other devices.
+2. The page that removes a device offers "Also stop what it began". The box is ticked beforehand when the reason is a lost
+   phone, and it is empty otherwise.
+3. "This was not me" always stops what the device began.
+
+**R-579. Setting up a runtime or a plan has a use of its own, `setup`.** The routes that install a runtime, and those that
+begin or end the sign-in of a plan, are for the owner's phone, the Mac app and the command line. A node, a device that is
+shared or belongs to a friend, and anything that a bot can start are refused.
+
+**R-580. A file that starts programs asks every time.** This is a file that something runs, obeys or loads when it starts.
+Writing one asks with full access and without it, and no permission for a folder covers it (R-155 says the same of a free
+change to a document).
+
+**R-581. The order of building, where two pieces waited for each other or real data came too early.**
+
+1. **Before the first real account:** reminders (L42c, L19a, L91a), the week of OJ13 on the signed build, and a second device
+   that can approve (R-333). A second phone counts as well as a Mac. Mail is built and tested on made-up mail meanwhile.
+2. **L91a does not wait for the Mac app.** A reminder has to sound on the phone; its Mac half comes with L35a. L35a joins in
+   two parts: pairing, approving, removing a device and Health first, the rest after it.
+3. **L17, then L54, then L18a.** The browser is done without the view. The view is proved on real Chrome in its own gate, and
+   the masked field of the view in that of L18a.
+4. **What takes a value out of a page comes with the first use of a value:** `vault.scrub` is part of L82a.
+5. **The small helper inside the guest comes with the machine,** in L60a.
+6. **L33, then L70c.** L33 does not wait for a lane that is blocked, on demand or on the owner's word.
+7. **"Daily" does not wait for a second installation.** What the journeys ask of one is asked when a person is hosted, before
+   that person's real data.
+
+**R-582. A watch the owner asked for starts without a signature, up to 5 dollars a month.** The owner set a balance once and
+does not want to be asked again for what it covers. It starts at once, with its cost line and Undo, when all of this is so:
+
+1. The owner asked for it in their own words.
+2. It reads only whole addresses that were given in the thread, has no tool, and tells only the owner.
+3. It calls its model only behind a check in code that found something.
+4. It can cost at most 5 dollars a month, inside the signed limits.
+
+A watch that can cost more, and any other job with a model, takes one signature. Tests: journey S7 from the proposal on; the
+same watch with a tool asks.

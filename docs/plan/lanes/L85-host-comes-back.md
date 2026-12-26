@@ -41,7 +41,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 | Fact | Where | What follows |
 |---|---|---|
-| The helper's `system.keep_awake` is built and the daemon asks for it through its host ports | `proto/schema/helper.json`, `daemon/src/helper/host-ports.ts` | Rule 11 adds only the line in Health for a refusal. "Interfaces" calls the operation new; it is not, and `system.readiness` and `system.power` are |
+| The helper's `system.keep_awake` is built in Xinu Host. No part of the daemon asks for it yet | `proto/schema/helper.json`, `daemon/src/helper/host-ports.ts` | Rule 11 adds the request, its renewal and the line in Health. "Interfaces" calls the operation new; it is not, and `system.readiness` and `system.power` are |
 | A pause with an expected time, the parking of runs and the signed resume are built | `daemon/src/engine/pause.ts`, `rows.ts` | Rules 12, 13 and 16 call the built pause and add no second one. The act of rule 13 is a pause with a reason and a card |
 | `system.health` and `system.session_state` are built, and Health takes rows it does not know | `proto/schema/helper.json`, R-343 point 7 | The rows of rule 8 need no change of the route |
 | The route `POST /host/restart/prepare`, the events `host.restarting` and `host.low_power` and the card `host_restart` are not in the schema | 07 section 13 | L85b adds them, in its first commit |
@@ -116,7 +116,7 @@ keeps the new ones.
 | 8 | **Readiness rows** are read by the helper from the system's own tools and shown in Health with one sentence and the setting's place: mains and battery; sleep on mains off; the lid and display state L85a found; restart after a power failure; automatic installing of macOS updates off; the clock within 30 seconds; the door for a sign-in from elsewhere, on or "none". |
 | 9 | A row that is wrong raises one `notice` and stays in Health. It is read again at each start and each hour, with no process kept for it. Nothing is changed for the owner. |
 | 10 | **"Set up"** gains the row `host`, after `permissions`: it walks the wrong rows one at a time and is done when all are right or the owner said "leave it" to one, which Health then shows as chosen. |
-| 11 | **Awake.** The helper holds the system's keep-awake assertion from the daemon's start to its stop, and says in Health when the system refused it. |
+| 11 | **Awake.** The helper holds the system's keep-awake assertion from the daemon's start to its stop. The daemon asks for it at its start and renews it in the look at the host that it takes every 5 minutes anyway, each time for 15 minutes, so that one missed round loses nothing. Xinu Host lets go when the daemon's channel closes, and macOS when the time is over. A daemon in rescue holds it too. When the system refused it, Health says "This Mac may fall asleep". The hold keeps off idle sleep alone: a closed lid, "Sleep" in the menu and an empty battery it cannot stop, and the row says that. |
 | 12 | **On battery.** The daemon goes on. Under 20 percent: no new background work, one `notice`. Under 10 percent: pause with `expectedBackAt` empty, wait for dispatches in flight, and the event `host.low_power` to every device. Back on mains above 15 percent: the earlier state returns. |
 | 13 | **"Restart the Mac"** is an act in both apps, signed with the approval key. The daemon pauses with the expected time (twice what L85a measured from a restart to the daemon's first answer, and 10 minutes ahead where nothing was measured, unless the owner says another), waits up to 30 seconds for dispatches in flight, parks runs as a pause does (L03, rule 18), emits `host.restarting`, and shows the card `host_restart`. |
 | 14 | **The restart itself is the administrator's hand:** the card gives the one command and says where it is typed, at the Mac or through the door of L85a. No bot, tool, route, schedule or node can restart the Mac, and the daemon never holds an administrator's password. |
@@ -143,6 +143,7 @@ L85b  apps/mac/Packages/Helper/Sources/System/{Readiness,Power,KeepAwake}.swift
 | Test | Level | Proves |
 |---|---|---|
 | `readiness.rows` | integration, macOS | Each setting wrong in turn: its row, one notice, no second notice while it stays wrong; right again: the row clears |
+| `awake.held` | integration | The hold is there after the start, is renewed before its time is over, a refusal becomes a row in Health and goes when the hold is back, and it is gone when the daemon ends (rule 11) |
 | `power.steps` | integration | A scripted battery from 100 to 5 and back: the line at 20, pause and `host.low_power` at 10, the return above 15; 0 effects lost or doubled (ST-217) |
 | `restart.prepare` | integration | A signed act pauses with the time, waits for a dispatch in flight, emits `host.restarting`; the device key alone, a bot, a tool, the CLI and a node are refused (ST-218) |
 | `restart.known` | integration, UI | Both apps show the time; the quiet notice is set to 10 minutes after it; the outbox holds and sends once after the return |
