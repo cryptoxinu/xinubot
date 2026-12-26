@@ -670,8 +670,13 @@ devices and three rules: 0 model requests.
 
 ## Questions for later
 
-- Should `LocalDialer` refuse the router of the home too, as `xinu-near` does (R-631)? It sends datagrams alone and speaks
-  Matter, and a router can be a border router or a Matter device of its own. Nothing was changed there.
+- Should `LocalDialer` refuse the router of the home too, as `xinu-near` does (R-631)? Nothing was changed there.
+  - For: an announcement says address and port, every port of the home is allowed, and so a false one can lead a datagram
+    to the router; the program already knows the ways out, so to refuse them costs little.
+  - Against: a router can be a Matter bridge or device of its own, and its owner could then not add it. What goes there is a
+    datagram that the Matter library makes, with no key of a maker and no text of a stranger in it. `xinu-near` refuses the
+    router because it hands a key to whoever answers; here the thing has to prove itself first.
+  - Proposed: leave it as it is. If something is to be narrowed, then the ports of the router and not the router.
 
 ## Defaults for open points
 
