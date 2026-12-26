@@ -15,14 +15,12 @@ import type { MaskSecrets } from '../shared/mask.ts';
 import { ProviderRefused } from './client.ts';
 import { enteredIn } from './imap/index.ts';
 import { type MailConnector, configOf } from './index.ts';
-import type { Poller } from './poller.ts';
 import type { MailBackend, Profile } from './types.ts';
 
 export interface DescriptorParts {
   clock: Clock;
   store: () => Store;
   mail: MailConnector;
-  poller: Poller;
   backends: Readonly<Record<MailBackend['id'], MailBackend>>;
   mask: MaskSecrets;
 }
@@ -154,7 +152,7 @@ function common(
         throw met;
       }
     },
-    /** After a sign-in and after a pause: whose mailbox it is, and then on from where the last look ended. */
+    /** After a sign-in and after a pause: whose mailbox it is. Whoever waits for new mail goes on by themself. */
     async catchUp(a) {
       const profile = await p.mail.at(a, (b, c) => b.profile(c));
       p.store().tx((t) => {
@@ -165,7 +163,6 @@ function common(
         if (JSON.stringify(config) === JSON.stringify({ address, ownAddresses })) return;
         changeRow(t, p.clock, a.id, { config });
       });
-      await p.poller.look(a.id);
     },
   };
 }

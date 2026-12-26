@@ -59,6 +59,20 @@ function keepPending(p: Parts, t: Tx, id: AutomationId, occurrenceId: string, st
     'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
   ).run([...[stateAccount(id), pendingKey(occurrenceId), t.clean(JSON.stringify(state)), p.clock.now()]]);
 }
+/** What the check before this run has found, for whoever reads what the run makes of it. Null for any other run. */
+export function pendingOf(r: Reader, run: { id: string }): Json | null {
+  const o = r
+    .prepare(
+      'SELECT o.id, o.bot, o.automation FROM occurrences o JOIN runs x ON x.occurrence_id = o.id WHERE x.id = ?',
+    )
+    .get([run.id]);
+  if (o === undefined) return null;
+  const id = { bot: String(o['bot']), slug: String(o['automation']) };
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([stateAccount(id), pendingKey(String(o['id']))]);
+  return row === undefined ? null : (JSON.parse(String(row['position'])) as Json);
+}
 /** What was to be saved when that run ended well, and takes it away. */
 export function takePending(t: Tx, id: AutomationId, occurrenceId: string): Json | undefined {
   const at = [stateAccount(id), pendingKey(occurrenceId)];

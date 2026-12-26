@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { positionOf } from '../../src/connectors/mail/positions.ts';
-import type { NewItem } from '../../src/connectors/shared/message-source.ts';
 import { refused } from '../support/connections-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
 import { type FakeImap, startImap } from '../support/fake-mail/imap.ts';
 import { type MailTest, caughtUp, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
+import { MailWatch } from '../support/mail-watch.ts';
 import { inTime } from '../support/mcp-start.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -20,21 +19,12 @@ interface Cloud {
   x: MailTest;
   imap: FakeImap;
   box: MailBox;
-  got: NewItem[];
-  watch: { id: string | null };
   /** Connects it on the page, as the owner does. */
   connect: (entries?: Record<string, string>) => Promise<string>;
 }
 /** Somebody whose mail lies with Apple. Whatever a test does, nothing may be changed there. */
 async function cloud(t: TestContext): Promise<Cloud> {
-  const got: NewItem[] = [];
-  const watch: Cloud['watch'] = { id: null };
-  const x = await mailStart(t, {
-    watch: () => ({
-      needs: () => (watch.id === null ? [] : [watch.id]),
-      found: (_, items) => void got.push(...items),
-    }),
-  });
+  const x = await mailStart(t);
   const imap = await startImap(t, x.web);
   const box = new MailBox({ ...sam, id: 'person-cloud', email: ADDRESS });
   imap.users.set('sam.doe', { password: PASSWORD, box });
@@ -46,7 +36,7 @@ async function cloud(t: TestContext): Promise<Cloud> {
     await caughtUp(x, id);
     return id;
   };
-  return { x, imap, box, got, watch, connect };
+  return { x, imap, box, connect };
 }
 const cloudTest = (name: string, fn: (c: Cloud, id: string) => Promise<void>): void =>
   void test(name, async (t) => {
@@ -176,39 +166,27 @@ cloudTest(
 );
 
 cloudTest('imap.news: a new mail is told once, also when the server has numbered all anew', async (c, id) => {
-  const { x, imap, box, got, watch } = c;
-  watch.id = id;
-  const at = (): number => x.read((r) => positionOf(r, id))?.at ?? 0;
-  const look = async (): Promise<void> => {
-    const from = x.clock.now();
-    for (let n = 0; n < 60; n += 1) {
-      await x.clock.advance(5000);
-      for (let k = 0; k < 40 && imap.open > 0; k += 1) await new Promise((r) => setTimeout(r, 10));
-      await new Promise((r) => setTimeout(r, 30));
-      if (at() > from) return;
-    }
-    assert.fail(`no look has ended: ${x.f.lines.slice(-5).join('')}`);
-  };
-  await look();
-  assert.equal(got.length, 0);
+  const { x, imap, box } = c;
+  const w = new MailWatch(x, id);
+  await w.look();
+  assert.deepEqual(w.got, []);
   box.put({ subject: 'First', at: x.clock.now() });
   box.sent({ subject: 'Of the owner', at: x.clock.now() });
-  await look();
-  await look();
-  assert.deepEqual(
-    got.map((i) => i.facts.subject),
-    ['First'],
-  );
-  // A stranger proves nothing here, and is not taken for proved.
-  assert.equal(got[0]?.facts.authenticated, false);
+  await w.look();
+  await w.look();
+  assert.equal(w.got.length, 1);
   imap.validity += 1;
-  box.put({ subject: 'Second', at: x.clock.now() });
-  await look();
-  await look();
-  assert.deepEqual(
-    got.map((i) => i.facts.subject),
-    ['First', 'Second'],
-  );
+  const second = box.put({ subject: 'Second', at: x.clock.now() });
+  await w.look();
+  await w.look();
+  assert.equal(w.got.length, 2);
+  assert.match(w.got[1]?.key ?? '', new RegExp(`\\.${imap.validity}\\.${imap.uidOf(box, second)}$`));
+  // Nobody is proved there yet, so a filter by the sender finds nobody.
+  const dana = new MailWatch(x, id, [{ field: 'from', op: 'equals', value: DANA }]);
+  await dana.look();
+  box.put({ at: x.clock.now() });
+  await dana.look();
+  assert.equal(dana.got.length, 0);
 });
 
 cloudTest('imap.drafting: to whom and how the owner writes', async ({ x, box }, id) => {

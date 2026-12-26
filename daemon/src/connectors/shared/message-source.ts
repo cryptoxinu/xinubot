@@ -44,10 +44,15 @@ const MOST_VALUE = 500;
 const NEEDS_PROOF: ReadonlySet<FilterField> = new Set(['from', 'from_domain', 'audience']);
 
 const isIn = <T extends string>(list: readonly T[], v: unknown): v is T => list.some((x) => x === v);
-const wrong = (message: string): XinuError => new XinuError('invalid_argument', message, { field: 'filter' });
+const refusal = (message: string, field = 'filter'): XinuError =>
+  new XinuError('invalid_argument', message, { field });
 
-/** Reads a filter as somebody wrote it down. One that is empty would let every message through, so it is refused. */
-export function filterOf(v: unknown): MessageFilter {
+/**
+ * Reads a filter as somebody wrote it down. One that is empty would let every message through, so it is refused. `at`: how
+ * the place is called where it stands.
+ */
+export function filterOf(v: unknown, at = 'filter'): MessageFilter {
+  const wrong = (message: string): XinuError => refusal(message, at);
   if (!Array.isArray(v) || v.length === 0) throw wrong('a filter names at least one field');
   if (v.length > MOST_ENTRIES) throw wrong(`a filter has at most ${MOST_ENTRIES} entries`);
   return v.map((x: unknown) => {
@@ -106,7 +111,7 @@ const isBelow = (domain: string, of: string): boolean => domain === of || domain
 
 /** Whether a message is one of those that were asked for. `isOwn`: the account sent it itself, and it never is. */
 export function matches(filter: MessageFilter, f: MessageFacts, isOwn: boolean): boolean {
-  if (filter.length === 0) throw wrong('a filter names at least one field');
+  if (filter.length === 0) throw refusal('a filter names at least one field');
   if (isOwn) return false;
   const takesAnyone = filter.some((e) => e.field === 'authenticated' && e.value === 'false');
   return filter.every((e) => {
@@ -131,9 +136,14 @@ export interface MessageEvent {
   conversation: string;
   at: number;
   participants: { handle: Handle; audience?: string }[];
+  /** How the tool of this channel names it, for a run that is to read it. */
+  ref?: Record<string, string>;
 }
 export const eventOf = (kind: MessageEvent['kind'], i: NewItem): MessageEvent => ({
   ...{ kind, accountId: i.accountId, itemId: i.itemId, conversation: i.conversation, at: i.at },
+  ...(kind === 'mail'
+    ? { ref: { channel: kind, account: i.accountId, threadId: i.conversation, messageId: i.itemId } }
+    : {}),
   participants: [...(i.facts.from === null ? [] : [i.facts.from]), ...i.facts.to].map((handle) => ({
     handle,
   })),

@@ -5,7 +5,6 @@ import type { Account } from '../../src/connections/types.ts';
 import { rowOf } from '../../src/connections/rows.ts';
 import type { MailPort } from '../../src/connectors/mail/module.ts';
 import { mailModule } from '../../src/connectors/mail/module.ts';
-import type { MailWatcher } from '../../src/connectors/mail/poller.ts';
 import type { RunContext } from '../../src/engine/types.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -13,7 +12,6 @@ import { wireTools } from '../../src/tools/wire.ts';
 import { type ConnectionsTest, type SignInOptions, connectionsStart } from './connections-start.ts';
 import type { Person } from './fake-auth/server.ts';
 import { FakeMail, type MailBox, type MailProvider } from './fake-mail/index.ts';
-import { fakeModule } from './fake-start.ts';
 import { hostOfFiles, oneDisk } from './mac-disk.ts';
 import { inTime } from './mcp-start.ts';
 
@@ -51,13 +49,9 @@ export const textOf = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
 
 /** The mail of made-up people, read by the real module through real Connections, policy, tools and store. */
-export async function mailStart(
-  t: TestContext,
-  o: { watch?: (x: () => MailTest) => MailWatcher } = {},
-): Promise<MailTest> {
+export async function mailStart(t: TestContext): Promise<MailTest> {
   let got!: ReturnType<typeof wireTools>;
   const refusedSearches: Refused[] = [];
-  const watch = o.watch?.(() => x);
   const c = await connectionsStart(t, {
     mail: 'ships',
     more(h) {
@@ -75,12 +69,6 @@ export async function mailStart(
         helper: hostOfFiles(),
       }),
       mailModule({ ca: web.ca }),
-      fakeModule('watcher', {
-        requires: ['mail'],
-        wire(h) {
-          if (watch !== undefined) h.extend('mail', (m) => m.watch(watch));
-        },
-      }),
     ],
   });
   let calls = 0;
@@ -132,13 +120,10 @@ export async function mailStart(
   return x;
 }
 
-/** Until the addresses of the owner stand in the account, and its place in the mailbox. */
+/** Until the addresses of the owner stand in the account. */
 export async function caughtUp(x: MailTest, id: string): Promise<void> {
   for (let n = 0; n < 200; n += 1) {
-    const there = x.read((r) =>
-      r.prepare("SELECT 1 AS n FROM cursors WHERE account_id = ? AND stream = 'mail.inbox'").get([id]),
-    );
-    if (there !== undefined && x.account(id).config['address'] !== undefined) return;
+    if (x.account(id).config['address'] !== undefined) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
     await x.clock.advance(100);
   }

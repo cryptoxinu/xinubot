@@ -1,9 +1,10 @@
 import { registerAccountTool } from '../../web/accounts.ts';
-import type { Reader } from '../../engine/rows.ts';
 import { registerConnection } from '../../connections/registry.ts';
 import { bringSuites } from '../../connections/suites/bring.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
+import { registerGate } from '../../scheduler/registries.ts';
+import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import {
   registerPeopleSource,
@@ -11,10 +12,10 @@ import {
   registerTargetBuilder,
   registerThreadSource,
 } from '../../voices/ports.ts';
+import { registerDigestCheck, registerDigestGaps } from '../../tools/cards/digest.ts';
 import { MAIL_TOOL, mailTool } from '../../tools/mail/index.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
-import { isKnown } from '../shared/handles.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { checkDigest } from '../shared/message-source.ts';
 import { grantLimit, sendFacts } from '../shared/send-guard.ts';
@@ -25,13 +26,12 @@ import { GRAPH, Graph } from './graph.ts';
 import { Imap } from './imap/index.ts';
 import { MailConnector } from './index.ts';
 import { linksIn } from './links.ts';
-import { type MailWatcher, Poller } from './poller.ts';
+import { mailGaps } from './gaps.ts';
+import { MailSource } from './source.ts';
 import { mailSamples, mailTargets, mailThreads, peopleWrittenTo } from './voices.ts';
+import { WAITING_GATE, WaitingMail } from './waiting.ts';
 
-/**
- * What this part gives to others. Two places are open for L20b and closed until then: nobody calls `watch`, so no mailbox
- * is asked for news, and there is no way to send, here or anywhere below.
- */
+/** What this part gives to others. There is no way to send, here or anywhere below. */
 export interface MailPort {
   connector: MailConnector;
   /** For the writer of drafts (L13a): reading a thread, making the target of a mail, and whom the owner writes to. */
@@ -40,8 +40,6 @@ export interface MailPort {
   people: ReturnType<typeof peopleWrittenTo>;
   /** The owner's own mails, for the voices, when the owner asks for it. */
   samples: ReturnType<typeof mailSamples>;
-  /** In `wire`, through `Host.extend`: who wants to hear of new mail (L20b). */
-  watch(w: MailWatcher): void;
   sendFacts: typeof sendFacts;
   grantLimit: typeof grantLimit;
   checkDigest: typeof checkDigest;
@@ -57,7 +55,6 @@ export function mailModule(o: {
   /** Only a test gives it: who signed the certificates of its internet. */
   ca?: string;
 }): DaemonModule {
-  let poller: Poller | null = null;
   return {
     name: 'mail',
     core: false,
@@ -85,12 +82,9 @@ export function mailModule(o: {
         ...{ clock, store, backends, mask },
         connections: () => h.port('connections'),
       });
-      const knows = (r: Reader, space: string, handle: string): boolean => isKnown(r, space, handle);
-      const made = new Poller({ clock, store, mail: connector, log: () => h.log, knows });
-      poller = made;
 
       bringSuites(() => h.port('connections').ask);
-      for (const d of mailDescriptors({ clock, store, mail: connector, poller: made, backends, mask }))
+      for (const d of mailDescriptors({ clock, store, mail: connector, backends, mask }))
         registerConnection(d);
 
       const tool = mailTool({
@@ -104,6 +98,15 @@ export function mailModule(o: {
       registerLinks(MAIL_TOOL, linksIn, { opens: false });
       registerAccountTool('mail', MAIL_TOOL);
 
+      // What starts work: a new mail, and what waits in the morning.
+      const news = new MailSource({ clock, store, mail: connector });
+      registerTriggerSource('message:mail', news);
+      registerTriggerSource('message:suite', news);
+      const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
+      registerGate(WAITING_GATE, waiting.gate);
+      registerDigestCheck('mail', waiting.checked);
+      registerDigestGaps(mailGaps({ clock, store }));
+
       const parts = { mail: connector, store, clock, mask };
       const [threads, targets] = [mailThreads(parts), mailTargets(parts)];
       const [people, samples] = [peopleWrittenTo(parts), mailSamples(parts)];
@@ -113,15 +116,7 @@ export function mailModule(o: {
       registerSampleSource('mail', samples);
       h.provide('mail', {
         ...{ connector, sendFacts, grantLimit, checkDigest, threads, targets, people, samples },
-        watch: (w) => made.watch(w),
       });
-    },
-    work() {
-      poller?.start();
-      return Promise.resolve();
-    },
-    async stop() {
-      await poller?.stop();
     },
   };
 }

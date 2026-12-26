@@ -26,6 +26,8 @@ export interface GateOutput {
   context?: string;
   /** At most 64 KB. */
   state?: Json;
+  /** Of what it has read, for a check of ours that looks into a mailbox or a chat. */
+  labels?: Labels;
 }
 export interface JobInput extends GateInput {
   /** The firings that it stands for beside its own. */

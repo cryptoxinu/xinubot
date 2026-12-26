@@ -1,151 +1,86 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { positionOf } from '../../src/connectors/mail/positions.ts';
-import { MOST_BACK_MS } from '../../src/connectors/mail/poller.ts';
-import type { NewItem } from '../../src/connectors/shared/message-source.ts';
+import { MOST_BACK_MS } from '../../src/connectors/mail/source.ts';
 import { type MailProvider, proofLines } from '../support/fake-mail/index.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { type MailTest, mailStart } from '../support/mail-start.ts';
+import { ANY, MailWatch } from '../support/mail-watch.ts';
 import { inTime } from '../support/mcp-start.ts';
-import { until } from '../support/model-lab.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-
-interface Watch {
+interface Waiting {
   x: MailTest;
   id: string;
-  /** What whoever waits was told of, by the ids of the mails, in the order in which it came. */
-  got: NewItem[];
-  gaps: { from: number; to: number }[];
-  /** Whether anything waits for new mail. */
-  on: boolean;
-  /** At which number of batches, counted from 1, the transaction of whoever waits throws, once. */
-  failsAt: number;
-  /** Until a look that began from now on has ended well. */
-  look(): Promise<void>;
-  /** Lets this time pass, with whatever it brings. */
-  pass(ms: number): Promise<void>;
-  ids(): string[];
+  w: MailWatch;
 }
-async function watching(t: TestContext, p: MailProvider): Promise<Watch> {
-  const w: Partial<Watch> & Pick<Watch, 'got' | 'gaps' | 'on' | 'failsAt'> = {
-    ...{ got: [], gaps: [], on: false, failsAt: 0 },
-  };
-  let batches = 0;
-  const x = await mailStart(t, {
-    watch: () => ({
-      needs: () => (w.on ? [w.id ?? ''] : []),
-      found(_, items) {
-        if ((batches += 1) === w.failsAt) throw new Error('the disk is full');
-        w.got.push(...items);
-      },
-      gap: (_, __, from, to) => void w.gaps.push({ from, to }),
-    }),
-  });
-  const id = await x.link(p, sam);
-  const at = (): number => x.read((r) => positionOf(r, id))?.at ?? 0;
-  const pass = async (ms: number): Promise<void> => {
-    for (let left = ms; left > 0; left -= 5000) {
-      await x.clock.advance(Math.min(left, 5000));
-      // Until nothing is asked any more, so that no question is overtaken by the time.
-      for (let n = -1; n !== x.web.asked.length;) {
-        n = x.web.asked.length;
-        await new Promise((resolve) => setTimeout(resolve, 15));
-      }
-    }
-  };
-  const rest: Pick<Watch, 'x' | 'id' | 'pass' | 'ids' | 'look'> = {
-    ...{ x, id, pass, ids: () => w.got.map((i) => i.itemId) },
-    async look() {
-      const from = x.clock.now();
-      for (let n = 0; n < 60; n += 1) {
-        await pass(5000);
-        if (at() > from) return;
-      }
-      assert.fail(`no look has ended: ${x.f.lines.slice(-5).join('')}`);
-    },
-  };
-  return Object.assign(w, rest);
-}
-const both = (name: string, fn: (w: Watch, p: MailProvider) => Promise<void>): void => {
+/** Something waits for the mail of Sam at work, and has looked once. */
+const both = (name: string, fn: (o: Waiting, p: MailProvider) => Promise<void>): void => {
   for (const p of ['google', 'microsoft'] as const)
-    test(`${name}: ${p}`, async (t) => {
-      const w = await watching(t, p);
-      await fn(w, p);
-      assert.deepEqual(w.x.mails.writes(), []);
+    test(`${name}: ${p}`, async (t: TestContext) => {
+      const x = await mailStart(t);
+      const id = await x.link(p, sam);
+      x.box(sam).put({ at: x.clock.now() });
+      const w = new MailWatch(x, id);
+      await w.look();
+      assert.deepEqual(w.ids(), [], 'what is there already is no news');
+      await fn({ x, id, w }, p);
+      assert.deepEqual(x.mails.writes(), []);
     });
 };
 
-both(
-  'source.positions: nothing is asked while nobody waits, and what is there already is no news',
-  async (w, p) => {
-    const { x } = w;
-    const box = x.box(sam);
-    box.put({ at: x.clock.now() });
-    const n = x.mails.asked.length;
-    await w.pass(3 * MINUTE);
-    assert.equal(x.mails.asked.length, n);
-    w.on = true;
-    await w.look();
-    assert.deepEqual(w.ids(), []);
-    const mail = box.put({
-      ...{ at: x.clock.now(), subject: 'The offer', from: 'Dana <Dana.Reed@FIRM.example>', labels: ['Work'] },
-      headers: proofLines(p, 'firm.example'),
-    });
-    box.sent({ at: x.clock.now() });
-    box.put({ at: x.clock.now(), folder: 'spam' });
-    await w.look();
-    await w.look();
-    assert.deepEqual(w.ids(), [mail.id]);
-    const [item] = w.got;
-    assert.deepEqual(
-      [item?.accountId, item?.dedupeKey, item?.conversation],
-      [w.id, `mail:${w.id}:${mail.id}`, mail.thread],
-    );
-    assert.deepEqual(
-      [item?.facts.from?.value, item?.facts.subject, item?.facts.direct, item?.facts.knownSender],
-      ['dana.reed@firm.example', 'The offer', true, false],
-    );
-    assert.deepEqual([item?.facts.authenticated, item?.facts.labels.includes('Work')], [true, true]);
-    // Once a minute, and no more.
-    const [from, at] = [x.mails.asked.length, x.clock.now()];
-    await w.pass(10 * MINUTE);
-    const looks = x.mails.asked.slice(from).filter((a) => /history|delta/.test(a.path)).length;
-    assert.ok(looks >= 8 && looks <= 11, `${looks} looks in ${x.clock.now() - at} ms`);
-  },
-);
-
-both('source.positions: a crash neither loses a mail nor tells of it twice', async (w) => {
-  const { x } = w;
-  w.on = true;
+both('source.positions: each new mail once, with who and when and no word of it', async ({ x, id, w }) => {
+  const box = x.box(sam);
+  const at = x.clock.now();
+  const mail = box.put({
+    at,
+    subject: 'The offer',
+    text: 'Eleven thousand.',
+    from: 'Dana <Dana@FIRM.example>',
+  });
+  box.sent({ at });
+  box.put({ at, folder: 'spam' });
+  // The owner's own address in From, which anybody can write there.
+  box.put({ at, from: `Sam <${sam.email}>` });
   await w.look();
+  await w.look();
+  assert.deepEqual(w.ids(), [mail.id]);
+  const [firing] = w.got;
+  assert.equal(firing?.key, `mail:${id}:${mail.id}`);
+  assert.deepEqual(firing.event?.['ref'], {
+    ...{ channel: 'mail', account: id, threadId: mail.thread, messageId: mail.id },
+  });
+  assert.match(JSON.stringify(firing.event), /dana@firm\.example/);
+  assert.doesNotMatch(JSON.stringify([firing, w.state]), /offer|Eleven/);
+  assert.deepEqual(firing.labels, {
+    ...{ spaces: ['work'], private: true, untrusted: true, privateSources: [`${id}/${mail.thread}`] },
+  });
+});
+
+both('source.positions: a crash neither loses a mail nor tells of it twice', async ({ x, w }) => {
   const mails = Array.from({ length: 25 }, () => x.box(sam).put({ at: x.clock.now() }).id);
-  // The second twenty meet a fault: the first stay told, and the place is not moved.
-  w.failsAt = 2;
-  for (let n = 0; n < 60 && w.got.length === 0; n += 1) await w.pass(5000);
+  const first = await w.ask();
+  assert.deepEqual([first.firings.length, first.more], [20, true]);
+  // The daemon ends before anything of it is written, and once more after the first part.
+  await x.restart();
+  w.keep(await w.ask());
   assert.deepEqual(w.ids(), mails.slice(0, 20));
+  await w.ask();
   await x.restart();
   await w.look();
   await w.look();
   assert.deepEqual(w.ids(), mails);
 });
 
-both('source.positions: two mails with one Message-ID are two', async (w) => {
-  const { x } = w;
-  w.on = true;
-  await w.look();
+both('source.positions: two mails with one Message-ID are two', async ({ x, w }) => {
   const headers: [string, string][] = [['Message-ID', '<same@sender.example>']];
   const ids = [1, 2].map(() => x.box(sam).put({ at: x.clock.now(), headers }).id);
   await w.look();
   assert.deepEqual(w.ids(), ids);
 });
 
-both('source.positions: a place that the service has forgotten', async (w) => {
-  const { x } = w;
+both('source.positions: a place that the service has forgotten', async ({ x, w }) => {
   const box = x.box(sam);
-  w.on = true;
-  await w.look();
   const told = box.put({ at: x.clock.now() }).id;
   await w.look();
   assert.deepEqual(w.ids(), [told]);
@@ -155,102 +90,148 @@ both('source.positions: a place that the service has forgotten', async (w) => {
   await w.look();
   await w.look();
   assert.deepEqual(w.ids(), [told, late]);
-  assert.deepEqual([w.gaps, x.cards('notice')], [[], []]);
+  assert.deepEqual(x.cards('notice'), []);
 });
 
-both('source.positions: after more than a week the owner is told what was not looked at', async (w) => {
-  const { x, id } = w;
+both('source.positions: after more than a week the owner is told once what was not looked at', async (o) => {
+  const { x, id, w } = o;
   const box = x.box(sam);
+  const other = new MailWatch(x, id, ANY, 'another');
+  await other.look();
   // A notice stands in a chat.
   x.thread();
-  w.on = true;
-  await w.look();
-  await inTime(x, x.route('POST /accounts/{id}/pause', { params: { id } }));
   const start = x.clock.now();
   box.put({ id: 'old', at: start + DAY });
   box.put({ id: 'new', at: start + 9 * DAY });
   await x.clock.jump(10 * DAY);
   box.knownFrom = box.now;
-  await x.resume(id);
-  await w.look();
-  await w.look();
-  assert.deepEqual(w.ids(), ['new']);
-  assert.equal(w.gaps.length, 1);
-  assert.ok((w.gaps[0]?.to ?? 0) >= start + 10 * DAY - MOST_BACK_MS);
+  for (const each of [w, other]) {
+    await each.look();
+    await each.look();
+    assert.deepEqual(each.ids(), ['new']);
+  }
   const [notice, ...more] = x.cards('notice').filter((c) => c.body['code'] === 'mail_gap');
   assert.deepEqual(more, []);
-  assert.match(
-    notice?.body['text'] as string,
-    /was not looked at from .* to .*\. It is in your mailbox as always/,
-  );
+  const text = notice?.body['text'] as string;
+  assert.match(text, /was not looked at from .* to .*\. It is in your mailbox as always/);
+  const [, to = ''] = / to (\S+ \S+) UTC/.exec(text) ?? [];
+  assert.ok(Date.parse(`${to.replace(' ', 'T')}Z`) >= start + 10 * DAY - MOST_BACK_MS - MINUTE, text);
 });
 
-both(
-  'mail.paused: a pause during a look keeps the place, and after it nothing is missed or told twice',
-  async (w) => {
-    const { x, id } = w;
-    w.on = true;
-    await w.look();
-    const place = () => x.read((r) => positionOf(r, id));
-    const mail = x.box(sam).put({ at: x.clock.now() });
-    const held = Promise.withResolvers<void>();
-    let isAsked = false;
-    x.mails.before = (one) => {
-      if (one.path !== `/messages/${mail.id}`) return Promise.resolve();
-      isAsked = true;
-      return held.promise;
-    };
-    const before = place();
-    while (!isAsked) await w.pass(5000);
-    await inTime(x, x.route('POST /accounts/{id}/pause', { params: { id } }));
-    held.resolve();
-    x.mails.before = () => Promise.resolve();
-    const n = x.mails.asked.length;
-    await w.pass(5 * MINUTE);
-    assert.deepEqual([w.ids(), place(), x.mails.asked.length], [[], before, n]);
-    await x.resume(id);
-    await w.look();
-    await w.look();
-    assert.deepEqual(w.ids(), [mail.id]);
-  },
-);
-
-both('source.positions: what came while nothing waited is no news for whatever waits next', async (w) => {
-  const { x } = w;
-  w.on = true;
-  await w.look();
-  w.on = false;
-  await w.pass(MINUTE);
-  x.box(sam).put({ at: x.clock.now() });
-  await w.pass(5 * MINUTE);
-  w.on = true;
-  await w.look();
-  await w.look();
-  assert.deepEqual(w.ids(), []);
+both('mail.paused: a pause during a look keeps the place, and after it nothing is missed', async (o) => {
+  const { x, id, w } = o;
   const mail = x.box(sam).put({ at: x.clock.now() });
+  const held = Promise.withResolvers<void>();
+  const asked = Promise.withResolvers<void>();
+  x.mails.before = (one) => {
+    if (one.path !== `/messages/${mail.id}`) return Promise.resolve();
+    asked.resolve();
+    return held.promise;
+  };
+  const look = assert.rejects(w.ask());
+  await inTime(x, asked.promise);
+  await inTime(x, x.route('POST /accounts/{id}/pause', { params: { id } }));
+  held.resolve();
+  await look;
+  x.mails.before = () => Promise.resolve();
+  const n = x.mails.asked.length;
+  await assert.rejects(w.ask());
+  assert.equal(x.mails.asked.length, n, 'nobody is asked while it is paused');
+  await x.resume(id);
   await w.look();
   assert.deepEqual(w.ids(), [mail.id]);
 });
 
 both(
   'source.positions: a busy service, and a sign-in that ended, leave the place where it is',
-  async (w, p) => {
-    const { x, id } = w;
-    w.on = true;
-    await w.look();
-    const place = x.read((r) => positionOf(r, id))?.position;
+  async (o, p) => {
+    const { x, id, w } = o;
     const mail = x.box(sam).put({ at: x.clock.now() });
     x.mails.refuse({ status: 503, body: 'later' }, { times: 4, when: /history|delta/ });
+    await assert.rejects(w.ask());
     await w.look();
     assert.deepEqual(w.ids(), [mail.id]);
     const second = x.box(sam).put({ at: x.clock.now() });
     x.auth[p].end(sam);
-    await w.pass(3 * MINUTE);
-    assert.deepEqual(w.ids(), [mail.id]);
-    assert.notEqual(x.read((r) => positionOf(r, id))?.position, place);
+    await x.clock.advance(MINUTE);
+    await assert.rejects(w.ask());
     await inTime(x, x.signIn(x.account(id).connection?.suite ?? '', x.auth[p], sam));
     await w.look();
-    await until('it is told', () => w.ids().length === 2);
     assert.deepEqual(w.ids(), [mail.id, second.id]);
+  },
+);
+
+both('trigger.mail_filter: who may start something, and what is no filter', async ({ x, id }, p) => {
+  const box = x.box(sam);
+  const from = (value: string) => [{ field: 'from', op: 'equals', value }];
+  const [dana, kim] = [
+    new MailWatch(x, id, from('dana@firm.example')),
+    new MailWatch(x, id, from('kim@x.example')),
+  ];
+  for (const w of [dana, kim]) await w.look();
+  const forged = box.put({ at: x.clock.now() });
+  const real = box.put({ at: x.clock.now(), headers: proofLines(p, 'firm.example') });
+  const n = x.mails.asked.length;
+  await dana.look();
+  const asked = x.mails.asked.length - n;
+  await kim.look();
+  assert.deepEqual([dana.ids(), kim.ids()], [[real.id], []], `${forged.id} proves nothing`);
+  // The same mailbox at the same place is asked once.
+  await x.clock.advance(MINUTE);
+  const before = x.mails.asked.length;
+  await Promise.all([dana.ask(), dana.ask()]);
+  assert.ok(x.mails.asked.length - before <= asked, 'each question went out twice');
+
+  const refused = (filter: object[], account = id) =>
+    assert.throws(
+      () => {
+        const w = new MailWatch(x, account, filter as never);
+        x.read((r) => w.source.check?.(r, w.watch));
+      },
+      (e: { code?: string; details?: { field?: string } }) =>
+        e.code === 'invalid_argument' && /^trigger\./.test(e.details?.field ?? ''),
+    );
+  refused([]);
+  refused([{ field: 'nothing', op: 'equals', value: 'x' }]);
+  refused([{ field: 'subject', op: 'above', value: 3 }]);
+  refused(ANY, 'acc_00000000000000000000000000');
+});
+
+both(
+  'trigger.mail_holds: right before the work a mail that is gone or in the bin starts nothing',
+  async (o) => {
+    const { x, id, w } = o;
+    const box = x.box(sam);
+    const [stays, gone, binned] = [0, 1, 2].map(() => box.put({ at: x.clock.now() }));
+    await w.look();
+    assert.equal(w.got.length, 3);
+    box.remove(gone?.id ?? '');
+    Object.assign(binned ?? {}, { folder: 'bin' });
+    const keys = w.got.map((f) => f.key);
+    const now = await inTime(
+      x,
+      w.source.confirm?.(w.watch, keys, new AbortController().signal) ?? Promise.reject(),
+    );
+    assert.deepEqual(now.keys, [`mail:${id}:${stays?.id}`]);
+  },
+);
+
+both(
+  'trigger.mail_whole: a trigger may name the connection, and somebody else’s mailbox begins anew',
+  async (o, p) => {
+    const { x, id } = o;
+    const suite = x.account(id).connection?.suite ?? '';
+    const w = new MailWatch(x, suite);
+    await w.look();
+    const mail = x.box(sam).put({ at: x.clock.now() });
+    await w.look();
+    assert.deepEqual([w.ids(), w.got[0]?.key], [[mail.id], `mail:${id}:${mail.id}`]);
+    // Another person signs in there: what lies in that mailbox is no news.
+    x.box(samAtWork).put({ at: x.clock.now() });
+    const state = w.state as { binding: number };
+    w.state = { ...state, binding: state.binding - 1 };
+    x.box(sam).put({ at: x.clock.now() });
+    await w.look();
+    assert.deepEqual(w.ids(), [mail.id], p);
   },
 );

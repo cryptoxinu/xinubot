@@ -46,6 +46,10 @@
           "space": "personal",
           "notify": "brief"
         },
+        "gate": {
+          "builtin": "mail.waiting",
+          "params": {}
+        },
         "missed": "run_once",
         "model": "background",
         "name": "Personal mail for the brief",
@@ -60,8 +64,7 @@
           "kind": "cron",
           "expr": "25 7 * * 1-5",
           "tz": "owner"
-        },
-        "why": "Whether a mail needs an answer is in its words."
+        }
       }
     },
     {

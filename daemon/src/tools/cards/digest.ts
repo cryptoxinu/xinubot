@@ -14,6 +14,15 @@ const gaps = new Registry<string, GapsIn>('digest gaps');
 /** In `wire`: whoever brings a source says where it is not whole. */
 export const registerDigestGaps = (fn: GapsIn): void => gaps.add(`${gaps.keys().length}`, fn);
 
+/**
+ * Whoever has given a run what its digest is made of. It holds the card against that, once more and as it is now, and gives
+ * it back put right; null for a run that got nothing from it. The other items are for the check of their references.
+ */
+type DigestCheck = (runId: string, card: DigestCard) => Promise<DigestCard | null>;
+const checks = new Registry<string, DigestCheck>('check of a digest');
+/** In `wire`. `kind`: that of the sources of its items. */
+export const registerDigestCheck = (kind: string, fn: DigestCheck): void => checks.add(kind, fn);
+
 export interface DigestArgs {
   title: string;
   range: { from: number; to: number };
@@ -26,26 +35,37 @@ export async function digestCard(
   a: DigestArgs,
   o: { store: Store; blobs: BlobStore; runId: string },
 ): Promise<DigestCard> {
-  const { from, to } = a.range;
-  if (from >= to) throw new XinuError('invalid_argument', 'range.from must be before range.to');
+  if (a.range.from >= a.range.to)
+    throw new XinuError('invalid_argument', 'range.from must be before range.to');
+  let card: DigestCard = {
+    ...{ title: a.title, range: { ...a.range, gaps: [] }, leftOut: a.leftOut },
+    items: a.items.map((i) => ({ id: randomUUID(), ...i })),
+  };
+  const sure = new Set<string>();
+  for (const kind of checks.keys()) {
+    const put = await checks.get(kind)?.(o.runId, card);
+    if (put === null || put === undefined) continue;
+    // What it knows has a reference of its own by now.
+    const before = new Set(card.items.map((i) => i.source.ref));
+    for (const i of put.items) if (i.source.kind === kind && !before.has(i.source.ref)) sure.add(i.id);
+    card = put;
+  }
   const texts = await resultsOf(o);
-  const strange = a.items.find(({ source }) => !texts.some((text) => stands(source.ref, text)));
+  const strange = card.items.find(
+    ({ id, source }) => !sure.has(id) && !texts.some((text) => stands(source.ref, text)),
+  );
   if (strange !== undefined)
     throw new XinuError(
       'invalid_argument',
       `no tool of this run has returned the reference ${JSON.stringify(strange.source.ref.slice(0, 80))}; use the ids from the results`,
     );
+  const { from, to } = card.range;
   const missing = gaps
     .keys()
     .flatMap((k) => gaps.get(k)?.(o.runId, from, to) ?? [])
     .map((g) => ({ from: Math.max(from, g.from), to: Math.min(to, g.to) }))
     .filter((g) => g.from < g.to);
-  return {
-    title: a.title,
-    range: { from, to, gaps: merged(missing) },
-    leftOut: a.leftOut,
-    items: a.items.map((i) => ({ id: randomUUID(), ...i })),
-  };
+  return { ...card, range: { from, to, gaps: merged(missing) } };
 }
 
 function merged(all: { from: number; to: number }[]): { from: number; to: number }[] {
