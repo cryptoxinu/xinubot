@@ -5,7 +5,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { whyStopped } from './accounts.ts';
-import { setReach } from './adopting.ts';
+import { noteTried, setReach } from './adopting.ts';
 import { classOf, isSafer } from './classes.ts';
 import {
   type Ability,
@@ -32,6 +32,7 @@ import {
   refusal,
   replaced,
   showsOnly,
+  tryFirst,
 } from './words.ts';
 
 /** A tile waits this long for the device, and then goes back (rule 19). */
@@ -59,6 +60,8 @@ const MOST = { part: 30, house: 120 } as const;
 
 /** Who did it: `you:<device>`, `bot:<run>`, `rule:<occurrence>`; told by a device, `switch` or `maker`. */
 export type Cause = `you:${string}` | `bot:${string}` | `rule:${string}` | 'you' | 'switch' | 'maker';
+/** The owner did it, by a tap or by words that code read. */
+const isHis = (cause: Cause): boolean => cause.startsWith('you');
 
 export interface Target {
   part: string;
@@ -226,6 +229,7 @@ export class Acts {
       return { result: 'refused', words: showsOnly(part.kind) };
     const stopped = whyStopped(part);
     if (stopped !== null) return { result: 'refused', words: stopped };
+    if (part.untried === true && !isHis(o.cause)) return { result: 'refused', words: tryFirst(part.name) };
     // The account of a maker is reached from anywhere.
     if (o.reach !== 'here' && part.via === undefined)
       return { result: 'away', words: o.reach === 'away' ? NOT_HOME : RECONNECTING };
@@ -265,7 +269,7 @@ export class Acts {
   }
 
   #mayDo(cause: Cause, part: string): boolean {
-    if (cause.startsWith('you')) return true;
+    if (isHis(cause)) return true;
     const now = this.#o.clock.now();
     this.#counted = this.#counted.filter((c) => now - c.at < MINUTE);
     if (this.#counted.length >= MOST.house) return false;
@@ -339,6 +343,8 @@ export class Acts {
     const state = part === null ? undefined : stateOf(part.state, p.ability);
     if (part !== null) {
       const { ability, to } = p;
+      if (result === 'confirmed' && part.untried === true && part.via !== undefined && isHis(p.cause))
+        for (const id of noteTried(t, part.via.account, now)) this.#changed(t, id);
       if (p.isSafer || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
         else if (!p.isSafer) putBack(t, p.part, ability, p.before);

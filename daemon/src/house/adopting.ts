@@ -101,6 +101,9 @@ export function adoptFrom(
     );
   }
   noteFirst(t, o.now);
+  // What came later goes the same way as the one that he has tried.
+  if (t.prepare(`SELECT 1 AS n FROM ${OF_ACCOUNT} AND tried_at IS NOT NULL`).get([account]) !== undefined)
+    noteTried(t, account, o.now);
   const parts = readParts(t).filter((p) => p.via?.account === account);
   const there = new Set(things.map((x) => x.ref));
   const missed = parts.filter((p) => !there.has(p.via?.ref ?? ''));
@@ -115,6 +118,16 @@ export function adoptFrom(
   const stay = parts.filter((p) => !gone.includes(p));
   return { parts: stay, added: stay.filter((p) => !before.has(p.id)), gone: gone.map((p) => p.id) };
 }
+const OF_ACCOUNT = 'house_parts WHERE device_id IN (SELECT id FROM house_devices WHERE account_id = ?1)';
+/** An act of the owner's was confirmed, so the way to all that this account has is one that works (R-468). */
+export const noteTried = (t: Tx, account: string, now: number): PartId[] =>
+  t
+    .prepare(
+      `UPDATE house_parts SET tried_at = ?2 WHERE tried_at IS NULL
+         AND device_id IN (SELECT id FROM house_devices WHERE account_id = ?1) RETURNING id`,
+    )
+    .all([account, now])
+    .map((r) => String(r['id']) as PartId);
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 

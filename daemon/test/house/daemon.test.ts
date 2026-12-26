@@ -162,3 +162,34 @@ test('house.daemon: a device with two contacts is two things, and opening one of
   await until('it is open', () => now(d).line === '“Windows 1” is open.');
   assert.equal((await view(d)).line, '“Windows 1” is open.');
 });
+
+test('daemon.house_helped: a step waits for the thing itself, and goes when it is added', async (t) => {
+  const { d, home } = await withHouse(t);
+  const thread = await d.thread();
+  const steps = (): [unknown, unknown][] =>
+    d
+      .rows(
+        "SELECT state, body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'house_step' ORDER BY rowid",
+      )
+      .map((c) => [c['state'], String(c['text']).slice(0, 11)]);
+  assert.equal(await d.ask(thread, 'I have a Hue lamp'), 'succeeded');
+  assert.deepEqual(steps(), [['open', 'Step 1 of 2']]);
+  const lamp = await home.lamp('Desk lamp');
+  await until('it is heard', () => steps().length === 2);
+  assert.deepEqual(steps(), [
+    ['resolved', 'Step 1 of 2'],
+    ['open', 'Step 2 of 2'],
+  ]);
+  assert.equal((await pair(d, lamp.code)).state, 'added');
+  assert.deepEqual(steps()[1], ['resolved', 'Step 2 of 2']);
+
+  // "OK" on a card is the other way to the next one.
+  assert.equal(await d.ask(thread, 'I have a Dreame vacuum'), 'succeeded');
+  const [card] = d.rows("SELECT id FROM cards WHERE state = 'open' AND body ->> '$.code' = 'house_step'");
+  await d.phone.answer(String(card?.['id']), { action: 'ack' });
+  assert.deepEqual(steps().slice(2), [
+    ['resolved', 'Step 1 of 2'],
+    ['open', 'Step 2 of 2'],
+  ]);
+  assert.equal(d.server.calls().length, 0, 'no model was asked');
+});

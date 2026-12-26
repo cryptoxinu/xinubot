@@ -714,7 +714,11 @@
         "room": { "$ref": "common.json#/$defs/RoomId" },
         "link": { "$ref": "common.json#/$defs/HouseLinkId" },
         "runs": { "type": "string", "maxLength": 40 },
-        "asked": { "$ref": "#/$defs/HouseSetting" }
+        "asked": { "$ref": "#/$defs/HouseSetting" },
+        "untried": {
+          "description": "It is reached through a description, and no act of the owner's was confirmed yet. Until then no bot and no rule moves it.",
+          "type": "boolean"
+        }
       }
     },
     "HouseRoom": {

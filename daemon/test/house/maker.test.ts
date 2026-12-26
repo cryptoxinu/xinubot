@@ -197,3 +197,68 @@ test('daemon.house_maker: a daemon that dies while the maker has a tap says the 
   const [ended] = d.rows("SELECT * FROM house_log WHERE cause LIKE 'you:%' ORDER BY id");
   assert.equal(ended?.['result'], 'no_answer');
 });
+
+test('daemon.house_helped: "I have a lamp of that maker" is answered by code, the key is typed on its form, and the tile says "Try it" until his first act', async (t) => {
+  const j = await journey(t);
+  const { d } = j;
+  const lifx = new FakeLifx(j.web);
+  lifx.tokens.add(TOKEN);
+  lifx.has(DESK, 'Desk lamp', { power: 'on' });
+  lifx.has(SHELF, 'Shelf lamp');
+  const thread = await d.thread();
+  const bot = (): string[] =>
+    d
+      .rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n")
+      .map((m) => (JSON.parse(String(m['blocks'])) as { text: string }[]).map((b) => b.text).join());
+  const offers = () =>
+    d
+      .rows("SELECT state, body FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'connect_offer'")
+      .map((c) => ({
+        state: c['state'],
+        ...(JSON.parse(String(c['body'])) as { text: string; opens: Json }),
+      }));
+  assert.equal(await d.ask(thread, 'I have a LIFX lamp'), 'succeeded');
+  assert.match(bot().at(-1) ?? '', /^LIFX lets other apps in with a key from your LIFX account\./);
+  const [offer] = offers();
+  assert.deepEqual(
+    [offers().length, offer?.state, offer?.text, offer?.opens],
+    [
+      ...[1, 'open', 'LIFX can be connected to Personal.'],
+      { place: 'connection_sheet', values: { service: 'house_maker.lifx', space: 'personal' } },
+    ],
+  );
+  assert.deepEqual(now(d).parts, [], 'nothing is there before he has connected it');
+
+  const a = app(d.phone);
+  const { id } = await a.add('house_maker.lifx', 'personal');
+  await a.enter(id, 'key', TOKEN);
+  assert.equal((await a.check(id))['status'], 'connected');
+  await until('its lamps are in the house', () => now(d).parts.length === 2);
+  assert.deepEqual(
+    now(d).parts.map((p) => p.untried),
+    [true, true],
+  );
+  // A bot does nothing through a way that nobody has tried.
+  const { acts } = d.host.port('house');
+  const { id: part } = named(d, 'Desk lamp');
+  const target = { part, ability: 'power' as const, value: 'off' };
+  const byBot = d.store.tx((x) => acts.start(x, [target], { cause: 'bot:run_1', reach: 'lost' }));
+  const [no] = byBot.outcomes;
+  assert.deepEqual([no?.result, lifx.sets.length], ['refused', 0]);
+  assert.match(no?.words ?? '', /^Nobody has tried Desk lamp yet\./);
+  assert.equal((await tap(d, part, 'power', 'off')).outcomes[0]?.result, 'confirmed');
+  assert.deepEqual(
+    now(d).parts.map((p) => p.untried),
+    [undefined, undefined],
+  );
+  const again = d.store.tx((x) =>
+    acts.start(x, [{ ...target, value: 'on' }], { cause: 'bot:run_1', reach: 'lost' }),
+  );
+  assert.equal((await acts.ended(again.rows[0]?.id ?? 0))?.result, 'confirmed');
+
+  assert.equal(await d.ask(thread, 'Can you reach my LIFX lamps?'), 'succeeded');
+  assert.equal(bot().at(-1), 'LIFX is connected, and 2 of its things are in Rooms.');
+  assert.equal(d.server.calls().length, 0, 'no model was asked');
+  const said = [...d.rows('SELECT body FROM cards'), ...d.rows('SELECT blocks FROM messages')];
+  assert.equal(JSON.stringify([said, d.rows('SELECT payload FROM events'), d.lines]).includes(TOKEN), false);
+});

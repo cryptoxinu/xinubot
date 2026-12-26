@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { registerSystemJob } from '../engine/registry.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
+import { acknowledged } from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
@@ -11,6 +12,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
+import { HOUSE_STEP, Helped } from './helped.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
@@ -100,9 +102,12 @@ function build(h: Host, host: HostSide): House {
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
     connections: () => h.port('connections'),
+    onReady: (t) => helped.ready(t),
+    onAdded: (t) => helped.added(t),
   });
   house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
+  const helped = new Helped({ house, clock, connections: () => h.port('connections') });
 
   h.provide('house', house);
   h.extend('toolRegistry', (r) =>
@@ -121,12 +126,19 @@ function build(h: Host, host: HostSide): House {
   registerTurnHandler('house', 40, async (m, ctx) => {
     // After a start of the daemon its turn comes within a minute, and he does not wait for that.
     await h.need('house');
-    return talk.handle(m, ctx);
+    const answer = talk.handle(m, ctx);
+    return answer === 'pass' ? helped.handle(m) : answer;
   });
+  acknowledged.add(HOUSE_STEP, (t, card) => helped.next(t, card));
   onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
   mountHouse({ house: () => house, store, clock, log });
   registerSystemJob('house.upkeep', 'daily@04:40', () =>
-    Promise.try(() => store().tx((t) => keepHouseSmall(t, clock.now()))),
+    Promise.try(() =>
+      store().tx((t) => {
+        keepHouseSmall(t, clock.now());
+        helped.endOld(t);
+      }),
+    ),
   );
   return house;
 }

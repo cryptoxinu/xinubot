@@ -1,7 +1,7 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
 import { putNotice } from '../engine/health.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ownWords } from '../memory/pass/own-words.ts';
 import type { Clock } from '../ports.ts';
@@ -87,6 +87,26 @@ export const isOfOwner = (run: Run): boolean =>
   run.automation === undefined &&
   run.parentId === undefined &&
   run.link === undefined;
+
+/** The labels of a sentence that names a service and nothing else. */
+const plainIn = (space: string): Labels => ({
+  ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
+});
+/**
+ * The offer that code of another part makes for words of the owner that name the service, with no model between them. Null
+ * when a bot could not offer it either: then the owner finds the service in Connections, with the reason.
+ */
+export function offerNamed(
+  t: Tx,
+  clock: Clock,
+  { runId, service }: { runId: string; service: Nameable },
+  isHeld: (space: string, service: string) => boolean,
+): 'made' | 'stands' | null {
+  const run = readRun(t, runId);
+  if (!isOfOwner(run) || !service.available || isHeld(run.space, service.id)) return null;
+  if (namedByOwner(t, run, { service, all: [service], strict: true }) !== 'yes') return null;
+  return offerCard(t, clock, { run, service, labels: plainIn(run.space), source: null });
+}
 
 export type Named =
   | 'yes'

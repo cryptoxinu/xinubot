@@ -1,0 +1,161 @@
+import type { CardRecord, HouseCandidate } from '@xinu/proto';
+import type { Connections } from '../connections/service.ts';
+import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
+import type { Clock } from '../ports.ts';
+import type { FirstMessage, HandlerAnswer } from '../runtime/turn-handlers.ts';
+import type { Tx } from '../store/index.ts';
+import type { House } from './house.ts';
+import { KNOWN_MAKERS, type KnownMaker, type Route, makerAskedFor } from './known-makers.ts';
+import { readParts } from './rows.ts';
+import * as words from './words.ts';
+
+/** A notice with one step. Its "OK" shows the next one. */
+export const HOUSE_STEP = 'house_step';
+/** A step that nobody took goes after this time. */
+const LASTS_MS = 24 * 60 * 60_000;
+/** What was read of a maker longer ago than this is said with its day (rule 74). */
+const OLD_MS = 365 * 24 * 60 * 60_000;
+
+interface Step {
+  maker: string;
+  /** From 0. */
+  n: number;
+}
+interface Place {
+  threadId: string;
+  runId?: string;
+}
+
+/**
+ * The helped way (R-467): "I have a Dreame vacuum" is answered by code from the list of makers, with what the house hears of
+ * it, the way that there is, and then one step at a time. It says of nothing that it is connected: the thing says it.
+ */
+export class Helped {
+  readonly #o: { house: House; clock: Clock; connections: () => Connections };
+
+  constructor(o: { house: House; clock: Clock; connections: () => Connections }) {
+    this.#o = o;
+  }
+
+  handle(m: FirstMessage): HandlerAnswer {
+    const maker = makerAskedFor(m.words);
+    return maker === null ? 'pass' : { handled: (t) => void this.#answer(t, m, maker) };
+  }
+
+  #answer(t: Tx, m: FirstMessage, maker: KnownMaker): void {
+    const at = { threadId: m.threadId, runId: m.runId };
+    const say = (...said: string[]): void =>
+      void t.putMessage({
+        ...{ role: 'bot', source: 'bot', origin: 'system', ...at },
+        blocks: [{ type: 'text', text: said.filter((s) => s !== '').join(' ') }],
+      });
+    const there = this.#standing(t, maker);
+    if (there !== null) return void say(there);
+
+    const heard = this.#o.house.view(t).candidates.filter((c) => isOf(maker, c));
+    const hears = heard.length === 0 ? '' : words.hears(maker.name, heard.length);
+    const route = this.#routeOf(maker, heard);
+    const isOld = this.#o.clock.now() - Date.parse(maker.checked) > OLD_MS;
+    const age = isOld ? words.readOn(maker.checked) : '';
+    if (route === null) return void say(hears, words.cannotReach(maker.name), maker.said ?? '', age);
+    if (route.by === 'account') {
+      const some = maker.routes.find((r) => r.by === 'matter')?.some;
+      const made = this.#o.connections().offer(t, m.runId, route.service ?? '');
+      const how = made === null ? words.IN_CONNECTIONS(maker.name) : '';
+      return void say(
+        ...[hears, route.says ?? '', how, some === undefined ? '' : words.alsoByCode(some), age],
+      );
+    }
+    const isHome = this.#o.house.keeper.place === 'here';
+    say(
+      ...[hears, route.says ?? route.some ?? '', maker.said ?? ''],
+      ...[isHome ? '' : words.WHERE_THE_SERVER_IS, age],
+    );
+    // One way at a time: what was begun for another thing is asked for again when it is wanted.
+    for (const { id } of openSteps(t)) end(t, id, 'superseded');
+    this.#put(t, at, { maker: maker.name, n: 0 });
+  }
+
+  /** What there is to say of an account of this maker that stands already. */
+  #standing(r: Reader, { name, routes }: KnownMaker): string | null {
+    const services = routes.flatMap((x) => x.service ?? []);
+    const all = this.#o.connections().inSpace(r, 'personal');
+    const views = all.map((c) => c.view).filter((v) => services.includes(v.service));
+    const own = readParts(r).filter((p) => views.some((v) => v.id === p.via?.account));
+    if (views.some((v) => v.words === 'working')) return words.isConnected(name, own.length);
+    if (views.some((v) => v.words === 'paused')) return words.onHold(name);
+    return views.some((v) => v.words === 'needs_you') ? words.needsSignIn(name) : null;
+  }
+
+  /**
+   * The first way of the list that this build goes. A way that only some of its things have is taken when one of them is
+   * heard to have it, or when there is no other.
+   */
+  #routeOf({ routes }: KnownMaker, heard: readonly HouseCandidate[]): Route | null {
+    const open = routes.filter((r) => r.by === 'matter' || r.by === 'account');
+    const speaksMatter = heard.some((c) => c.sign === 'matter' || c.sign === 'matter_new');
+    return open.find((r) => r.some === undefined || speaksMatter) ?? open[0] ?? null;
+  }
+
+  // One step a message (rule 66).
+
+  #put(t: Tx, at: Place, step: Step): void {
+    const steps = stepsOf(step.maker);
+    const text = steps[step.n];
+    if (text === undefined) return;
+    const said = steps.length === 1 ? text : words.stepOf(step.n + 1, steps.length, text);
+    const id = putNotice(t, { code: HOUSE_STEP, text: said, ...at });
+    if (id !== null) writeMeta(t, `house_step:${id}`, { ...step }, this.#o.clock.now());
+  }
+  /** He has done one step. */
+  next(t: Tx, card: Pick<CardRecord, 'id' | 'threadId'>): void {
+    const step = stepAt(t, card.id);
+    drop(t, card.id);
+    if (step !== null) this.#put(t, { threadId: card.threadId }, { ...step, n: step.n + 1 });
+  }
+  /** Something new stands ready: whatever leads up to that is done, and nobody has to say so. */
+  ready(t: Tx): void {
+    for (const { id, threadId } of openSteps(t)) {
+      const step = stepAt(t, id);
+      const last = step === null ? 0 : stepsOf(step.maker).length - 1;
+      if (step === null || step.n >= last) continue;
+      end(t, id, 'resolved');
+      this.#put(t, { threadId }, { ...step, n: last });
+    }
+  }
+  /** It is ours. The house says what it is on a card of its own. */
+  added(t: Tx): void {
+    for (const { id } of openSteps(t)) end(t, id, 'resolved');
+  }
+  endOld(t: Tx): void {
+    for (const { id, at } of openSteps(t)) if (this.#o.clock.now() - at >= LASTS_MS) end(t, id, 'expired');
+  }
+}
+
+const isOf = (maker: KnownMaker, c: HouseCandidate): boolean => {
+  const called = c.maker?.toLowerCase();
+  return maker.signs?.includes(c.sign) === true || maker.names.some((n) => n === called);
+};
+function stepsOf(name: string): string[] {
+  const route = KNOWN_MAKERS.find((m) => m.name === name)?.routes.find((r) => r.by === 'matter');
+  return route === undefined ? [] : [...(route.steps ?? [words.LOOK_FOR_THE_MARK]), words.ADD_IT];
+}
+
+const openSteps = (r: Reader): { id: string; threadId: string; at: number }[] =>
+  r
+    .prepare(
+      `SELECT id, thread_id, created_at FROM cards
+       WHERE state = 'open' AND kind = 'notice' AND body ->> '$.code' = ? ORDER BY id`,
+    )
+    .all([HOUSE_STEP])
+    .map((c) => ({ id: String(c['id']), threadId: String(c['thread_id']), at: Number(c['created_at']) }));
+const stepAt = (r: Reader, id: string): Step | null =>
+  readMeta<{ maker: string; n: number } | null>(r, `house_step:${id}`, null);
+const drop = (t: Tx, id: string): void =>
+  void t.prepare('DELETE FROM meta WHERE key = ?').run([`house_step:${id}`]);
+function end(t: Tx, id: string, state: 'resolved' | 'superseded' | 'expired'): void {
+  t.updateCard(id, state === 'resolved' ? { state, resolvedBy: null } : { state });
+  drop(t, id);
+}
