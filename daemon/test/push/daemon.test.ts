@@ -161,7 +161,7 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
 });
 
 test('the started daemon takes a notice away whose words went into the vault later, and leaves the others', async (t) => {
-  const value = 'marigoldfield';
+  const value = 'Heron#Lamp';
   const turns = [
     ...[says(`Good, ${value} it is.`), says('At noon.')],
     ...[catches(value), says('I put it into the vault.')],
@@ -177,7 +177,7 @@ test('the started daemon takes a notice away whose words went into the vault lat
     pushKey: box.pushKey,
   });
   const [told, other, third] = [await d.thread(), await d.thread(), await d.thread()];
-  const said = `i always say ${value} when they call me back`;
+  const said = `at the club they know me as ${value}`;
   for (const [i, [thread, text]] of (
     [
       [told, said],
@@ -190,7 +190,7 @@ test('the started daemon takes a notice away whose words went into the vault lat
   }
   await until(() => apple.quiet.length > 0);
   const all = await Promise.all(apple.got.map((p) => box.open(d.phone.id, p.payload)));
-  assert.match(all[0]?.body ?? '', /marigoldfield/);
+  assert.match(all[0]?.body ?? '', /Heron#Lamp/);
   assert.deepEqual(
     all.filter((m) => m.kind === 'withdraw').map((m) => m.ids),
     [[told]],

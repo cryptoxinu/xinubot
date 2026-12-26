@@ -56,9 +56,9 @@ test('a view loses the value in its words and as a number, and the devices are t
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
   const after = await viewOf(d, shed);
   assert.equal(after.rev, before.rev);
-  const [words, fact, n, people] = after.blocks as unknown as JsonObject[];
-  assert.match(String(words?.['text']), /^They say \[vault: [^\]]+\] there\.$/);
-  assert.match(String(fact?.['value']), /^\[vault: [^\]]+\]$/);
+  const [words, fact, n, people] = after.blocks as unknown as Record<string, string | number>[];
+  assert.match(`${words?.['text'] ?? ''}`, /^They say \[vault: [^\]]+\] there\.$/);
+  assert.match(`${fact?.['value'] ?? ''}`, /^\[vault: [^\]]+\]$/);
   assert.deepEqual([n?.['type'], n?.['id'], n?.['was']], ['left_out', 'n', 'stepper']);
   assert.equal(people?.['value'], 3);
 
@@ -67,12 +67,13 @@ test('a view loses the value in its words and as a number, and the devices are t
     .map((e) => JSON.parse(String(e['payload'])) as PurgeApplied);
   const [purge] = purges;
   assert.deepEqual([purges.length, purge?.refs], [1, []]);
-  assert.ok(purge?.reworded?.includes(shed), JSON.stringify(purge));
-  assert.ok(!purge.reworded.includes(train), 'nothing went out of that one');
+  const reworded = purge?.reworded ?? [];
+  assert.ok(reworded.includes(shed), JSON.stringify(purge));
+  assert.ok(!reworded.includes(train), 'nothing went out of that one');
   // A phone that was away gets the same by its first page.
   const { missed } = await d.phone.snapshot(0);
   assert.deepEqual(
     missed.map((m) => m.reworded),
-    [purge.reworded],
+    [reworded],
   );
 });
