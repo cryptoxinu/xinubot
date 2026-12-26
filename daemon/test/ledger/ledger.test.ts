@@ -217,7 +217,7 @@ test('ledger.union: a broken file of which nothing is left takes the next line, 
     db.exec(
       "INSERT INTO meta (key, value, created_at) VALUES ('ledger_n', '3', 0) ON CONFLICT (key) DO UPDATE SET value = '3'",
     );
-    writeFileSync(x.path, '{"n":1,"prev":"of nothing"}\n');
+    writeFileSync(x.path, '{"n":1,"prev":"of nothing"}\n', { mode: 0o600 });
   });
   assert.equal(readFileSync(x.path, 'utf8'), '', 'no line of it can be read');
   // Another start before the first new line.

@@ -117,12 +117,11 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
     report: RestoreReport;
   };
   assert.deepEqual([said.kind, said.devicesRevoked, said.replayed], ['rollback', 0, 1]);
-  // What was connected after the update has no row any more. The owner is told, and its sign-in does not stay here.
+  // What was connected after the update has no row any more. The owner is told, and its sign-in is to go.
   assert.deepEqual(said.accountsToSignIn, [ACCOUNT.later]);
   const signedIn = (): string[] => [...d.mac.secrets.keys()].filter((name) => name.startsWith('connector.'));
-  await until(() => !signedIn().includes(`connector.${ACCOUNT.later}`), 'the sign-in that nobody has');
-  assert.deepEqual(signedIn(), [`connector.${ACCOUNT.telegram}`]);
-  await until(() => d.rows("SELECT 1 FROM meta WHERE key = 'connections_left'").length === 0, 'its order');
+  const isOrdered = (): boolean => d.rows("SELECT 1 FROM meta WHERE key = 'connections_left'").length === 1;
+  assert.ok(isOrdered(), 'nothing works before the owner goes on, and the order stands until then');
   assert.equal(readFileSync(join(mac.root, 'ledger', 'revocations.jsonl'), 'utf8'), ledger);
   // The snapshot is still there, so that a kill had something to go on with.
   assert.ok(readFileSync(snapshotOf(mac.root).database).length > 0);
@@ -145,6 +144,8 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE body LIKE '%restore_report%'"), []);
   await assert.rejects(phone.change('POST', '/restore/seen', { restore: said.epoch }), { code: 'not_found' });
   await d.mac.call('daemon.resume', {});
+  await until(() => !isOrdered(), 'the sign-in that nobody has goes');
+  assert.deepEqual(signedIn(), [`connector.${ACCOUNT.telegram}`]);
   await phone.change('POST', '/pause', {});
   assert.deepEqual(await resumeUnread(phone), { paused: false });
 
