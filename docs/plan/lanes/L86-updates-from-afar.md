@@ -40,7 +40,7 @@ together or say plainly which side to update.
 | Do not add | Owner |
 |---|---|
 | The restore drill, the soak, the release workflows' hardening, the kill-switch drill | L33 |
-| The update of a hosted installation's copy | L70b, L70c (R-254, R-342 point 3); they call this lane's steps |
+| The update of a hosted installation's copy | L70b, L70c (R-254); they call this lane's steps |
 | A download or an install that anything but the owner's signature starts | nobody (L33, rule 3) |
 | The phone's build | TestFlight and the registered build (R-090) |
 
