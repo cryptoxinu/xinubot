@@ -161,6 +161,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /update/back': 'refused',
   'POST /update/again': 'refused',
   'DELETE /update/tonight': 'refused',
+  'POST /try': 'refused',
+  'DELETE /try': 'refused',
   'POST /features/{id}': 'refused',
   'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.

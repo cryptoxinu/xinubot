@@ -2729,6 +2729,27 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
+/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. */
+export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed";
+
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. */
+export interface TryStart {
+  clientOpId: ClientOpId;
+  model: boolean;
+}
+
+/** at to spentMicro: while there is a copy. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+export interface TryStatus {
+  state: "none" | "making" | "on" | "stopped";
+  limitMicro: number;
+  at?: Millis;
+  endsAt?: Millis;
+  version?: string;
+  model?: boolean;
+  spentMicro?: number;
+  fault?: TryFault;
+}
+
 /** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
 export interface FeatureState {
   id: string;
@@ -6250,6 +6271,9 @@ export const ROUTES = {
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/tonight": {"method":"DELETE","path":"/update/tonight","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /try": {"method":"GET","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /try": {"method":"POST","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /try": {"method":"DELETE","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

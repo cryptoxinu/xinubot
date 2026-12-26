@@ -6,7 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { newKey } from '@xinu/proto/keys';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
 import { dataDir } from '../../src/store/datadir.ts';
-import { copyForTry } from '../../src/try/copy.ts';
+import { copyForTry, speaksAs } from '../../src/try/copy.ts';
 import { TRY_MS, TryFolder } from '../../src/try/folder.ts';
 import { GOES } from '../../src/try/strip.ts';
 import { says } from '../support/used-daemon.ts';
@@ -24,9 +24,8 @@ async function copied(t: TestContext, d: WholeDaemon): Promise<TryFolder> {
   const worker = new WorkerLink();
   t.after(() => worker.end());
   await copyForTry({
-    ...{ root, blobs: dataDir(root).blobs, store, worker, now: NOW, version: '1.0.0' },
+    ...{ root, blobs: dataDir(root).blobs, store, worker, now: NOW, version: '1.0.0', model: false },
     history: (commit) => host.port('homeRepo').exportAt(commit),
-    devicePub: newKey().publicKey,
   });
   return new TryFolder(root);
 }
@@ -65,17 +64,32 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
   });
   const folder = await copied(t, d);
 
-  assert.deepEqual(folder.note(), { v: 1, at: NOW, endsAt: NOW + TRY_MS, version: '1.0.0' });
+  assert.deepEqual(folder.note(), {
+    ...{ v: 1, at: NOW, endsAt: NOW + TRY_MS, version: '1.0.0' },
+    ...{ epoch: d.store.head().epoch, model: false, spentMicro: 0 },
+  });
   assert.deepEqual(readdirSync(folder.data).sort(), ['blobs', 'home', 'xinu.db']);
   assert.ok(existsSync(join(folder.data, 'home', 'bots')));
   const db = new DatabaseSync(dataDir(folder.data).database, { readOnly: true });
   const all = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
   assert.equal(all('SELECT id FROM threads').length, d.rows('SELECT id FROM threads').length);
   for (const table of Object.keys(GOES)) assert.deepEqual(all(`SELECT 1 FROM ${table} LIMIT 1`), [], table);
-  assert.deepEqual(all("SELECT id FROM accounts WHERE state = 'ok'"), [], 'an account is still signed in');
+  // The one of a model holds no key. It says which one a bot uses, and the real daemon asks it.
+  assert.deepEqual(all("SELECT id FROM accounts WHERE state = 'ok' AND kind <> 'provider'"), []);
   const [real] = d.rows('SELECT sign_pub FROM devices WHERE id = ?', d.phone.id);
   assert.notEqual(all('SELECT sign_pub FROM devices')[0]?.['sign_pub'], real?.['sign_pub']);
   db.close();
+  const own = newKey();
+  speaksAs(dataDir(folder.data).database, own.publicKey);
+  const after = new DatabaseSync(dataDir(folder.data).database, { readOnly: true });
+  assert.deepEqual(
+    after
+      .prepare('SELECT DISTINCT sign_pub FROM devices')
+      .all()
+      .map((r) => r['sign_pub']),
+    [own.publicKey],
+  );
+  after.close();
   // Not in a page that is free now either.
   const bytes = filesIn(folder.data);
   assert.ok(bytes.some((b) => b.includes('Lisbon')));
@@ -95,7 +109,7 @@ test('try.copy: one that came to nothing leaves nothing', async (t) => {
     copyForTry({
       ...{ root: d.root, blobs: dataDir(d.root).blobs, store: d.store, worker, now: NOW, version: '1.0.0' },
       history: () => Promise.reject(new Error('no history')),
-      devicePub: newKey().publicKey,
+      model: false,
     }),
   );
   assert.deepEqual(readdirSync(join(d.root, 'try')), []);

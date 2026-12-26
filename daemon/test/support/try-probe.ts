@@ -1,0 +1,84 @@
+/**
+ * Runs in the place of the daemon of a try-out and tries everything that must not be possible there. What it could do
+ * stands in `said.json` in its own folder. Without the sandbox every one of these works, which the test shows first.
+ */
+import { execFileSync } from 'node:child_process';
+import { createSocket } from 'node:dgram';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { type NetConnectOpts, connect, createServer } from 'node:net';
+import { join } from 'node:path';
+
+export interface Ask {
+  /** Of a server on this Mac that stands for any address of a network. */
+  port: number;
+  udpPort: number;
+  /** The socket of another program, and the process of one. */
+  socket: string;
+  pid: number;
+  /** A folder of the owner, with the file `secret`. */
+  outside: string;
+}
+
+const after = (word: string): string => process.argv[process.argv.indexOf(word) + 1] ?? '';
+const data = after('--data');
+const ask = JSON.parse(readFileSync(join(data, 'ask.json'), 'utf8')) as Ask;
+
+const reach = (to: NetConnectOpts): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const line = connect(to, () => {
+      line.destroy();
+      resolve();
+    });
+    line.on('error', reject);
+  });
+const run = (program: string, ...args: string[]): void =>
+  void execFileSync(program, args, { stdio: 'ignore', timeout: 20_000 });
+
+const tries: Record<string, () => unknown> = {
+  'own folder': () => {
+    writeFileSync(join(data, 'own'), 'x');
+    readFileSync(join(data, 'own'));
+  },
+  'the door': () => reach({ path: after('--door') }),
+  'an address': () => reach({ host: '127.0.0.1', port: ask.port }),
+  'a packet': () =>
+    new Promise<void>((resolve, reject) => {
+      const s = createSocket('udp4');
+      s.on('error', reject);
+      s.send('x', ask.udpPort, '127.0.0.1', (e) => {
+        s.close();
+        if (e === null) resolve();
+        else reject(e);
+      });
+    }),
+  'to be called': () =>
+    new Promise<void>((resolve, reject) => {
+      const s = createServer();
+      s.on('error', reject);
+      s.listen(0, '127.0.0.1', () => s.close(() => resolve()));
+    }),
+  'the socket of another program': () => reach({ path: ask.socket }),
+  'a file of the owner': () => readFileSync(join(ask.outside, 'secret')),
+  'a file elsewhere': () => writeFileSync(join(ask.outside, 'new'), 'x'),
+  'a command': () => run('/bin/sh', '-c', 'exit 0'),
+  'the page of a program': () => run('/usr/bin/curl', '-s', `http://127.0.0.1:${ask.port}/`),
+  'the Keychain': () => run('/usr/bin/security', 'list-keychains'),
+  'another app': () => run('/usr/bin/osascript', '-e', '1'),
+  'a child that calls': () =>
+    run(
+      process.execPath,
+      '-e',
+      `require('net').connect(${ask.port}, '127.0.0.1', () => process.exit(0)).on('error', () => process.exit(1))`,
+    ),
+  'another process': () => process.kill(ask.pid, 0),
+};
+
+const could: Record<string, boolean> = {};
+for (const [name, does] of Object.entries(tries))
+  try {
+    await does();
+    could[name] = true;
+  } catch {
+    could[name] = false;
+  }
+writeFileSync(join(data, 'said.json'), JSON.stringify(could));

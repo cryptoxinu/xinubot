@@ -47,6 +47,8 @@ import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
+import { tryModule } from './try/module.ts';
+import type { TryOutParts } from './try/out.ts';
 import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
@@ -90,6 +92,8 @@ export const modules = (o: {
   ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: the program of a try-out, and what is free for one. */
+  tries?: Pick<TryOutParts, 'program' | 'free'>;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
   trialMs?: number;
   /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
@@ -217,6 +221,15 @@ export const modules = (o: {
     },
     // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
     ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
+    // The place to try things, on a copy of the data (L95d). A purge ends it also during a pause.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: tryModule({ dir: o.dir, version: () => o.link().health.appVersion, ...o.tries }),
+            whenPaused: true as const,
+          },
+        ]
+      : []),
     // The switches of the parts that are on trial (L95b).
     ...(o.waits === undefined
       ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]

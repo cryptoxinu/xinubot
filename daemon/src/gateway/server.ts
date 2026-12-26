@@ -31,6 +31,7 @@ import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
+import { MAX_FILE, isInTry, noTry } from '../try/way.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
   CutOff,
@@ -60,7 +61,7 @@ import { LASTING, mayCall } from './permissions.ts';
 import { type Door, type Listener, requestChecks, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
-import { type Match, findRoute } from './router.ts';
+import { type Match, findAnywhere } from './router.ts';
 import { Upgrades } from './upgrade.ts';
 import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
@@ -192,8 +193,9 @@ export class GatewayServer {
       throw new XinuError('unauthenticated', 'not an address of this daemon');
     }
     if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
-    const match = findRoute(method, (req.url ?? '').split('?')[0] ?? '');
-    if (match === null) throw new XinuError('not_found', 'no such route');
+    const match = findAnywhere(method, req.url ?? '');
+    if (match === null || (match.inTry !== undefined && !isInTry(match.id)))
+      throw new XinuError('not_found', 'no such route');
     // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
     if (door?.pairingOnly === true && !PAIRING.has(match.id))
       throw new XinuError('unauthenticated', 'this way leads to pairing alone');
@@ -435,6 +437,7 @@ export class GatewayServer {
   async #serve(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { match, claims, device } = caller;
     const { id, route, params } = match;
+    if (match.inTry !== undefined) return this.#passOn(req, res, caller, match.inTry);
     if (id === 'POST /blobs') {
       this.#fits(req.socket);
       return this.#upload(req, res, caller);
@@ -472,6 +475,34 @@ export class GatewayServer {
     if (route.transient) send(await this.#transient(caller, q, c));
     else if (route.mutation) send(await this.#mutation(req, caller, q, c));
     else send(await this.#plain(res, caller, q, c));
+  }
+
+  /** To the try-out and back (L95). The app is known here, and it hears the real daemon in any case. */
+  async #passOn(req: IncomingMessage, res: ServerResponse, caller: Caller, path: string): Promise<void> {
+    this.#fits(req.socket);
+    const { claims, device, match } = caller;
+    const isFile = match.id === 'POST /blobs';
+    const maxBytes = isFile ? MAX_FILE : ROUTE_CHECKS[match.id].body === null ? 0 : MAX_JSON;
+    checkLength(req, maxBytes);
+    const way = this.#h.optional('tryOut')?.way() ?? null;
+    if (way === null) throw noTry();
+    this.#continue(req, res);
+    const limits = { maxBytes, digest: claims.body, quietMs: QUIET_MS, wholeMs: JSON_MS };
+    const body = await wholeBody(req, this.#h.clock, limits);
+    this.#mayStill(caller);
+    const answer = await way.ask({
+      ...{ deviceId: device.id, method: match.route.method, path, epoch: claims.epoch, body },
+      type: isFile ? req.headers['content-type'] : 'application/json',
+    });
+    // It can have taken a minute, and nothing goes on to a device that has ended.
+    this.#mayStill(caller);
+    if (isGone(res)) throw new CutOff();
+    res.writeHead(answer.status, {
+      ...{ 'content-type': answer.type, 'content-length': answer.body.length },
+      ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+      [HEADERS.daemonSignature]: this.#sign(claims.nonce, answer.status, hexDigest(answer.body)),
+    });
+    res.end(answer.body);
   }
 
   /** Waits until this device may load a page, and holds its place until the answer has been taken. */

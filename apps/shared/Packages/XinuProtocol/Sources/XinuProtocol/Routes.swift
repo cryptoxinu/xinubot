@@ -292,6 +292,104 @@ public struct UpdateUndoAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself.
+public enum TryFault: OpenEnum {
+  case noRoom
+  case purgeRunning
+  case notUp
+  case fell
+  case failed
+  case unknown(String)
+
+  public static let known: [Self] = [.noRoom, .purgeRunning, .notUp, .fell, .failed]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "no_room": self = .noRoom
+    case "purge_running": self = .purgeRunning
+    case "not_up": self = .notUp
+    case "fell": self = .fell
+    case "failed": self = .failed
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .noRoom: "no_room"
+    case .purgeRunning: "purge_running"
+    case .notUp: "not_up"
+    case .fell: "fell"
+    case .failed: "failed"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit.
+public struct TryStart: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var model: Bool
+
+  public init(clientOpId: ClientOpId, model: Bool) {
+    self.clientOpId = clientOpId
+    self.model = model
+  }
+}
+
+/// at to spentMicro: while there is a copy. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped.
+public struct TryStatus: Codable, Sendable, Equatable {
+  public var state: State
+  public var limitMicro: Int
+  public var at: Millis?
+  public var endsAt: Millis?
+  public var version: String?
+  public var model: Bool?
+  public var spentMicro: Int?
+  public var fault: TryFault?
+
+  public init(state: State, limitMicro: Int, at: Millis? = nil, endsAt: Millis? = nil, version: String? = nil, model: Bool? = nil, spentMicro: Int? = nil, fault: TryFault? = nil) {
+    self.state = state
+    self.limitMicro = limitMicro
+    self.at = at
+    self.endsAt = endsAt
+    self.version = version
+    self.model = model
+    self.spentMicro = spentMicro
+    self.fault = fault
+  }
+
+  public enum State: OpenEnum {
+    case none
+    case making
+    case on
+    case stopped
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .making, .on, .stopped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "making": self = .making
+      case "on": self = .on
+      case "stopped": self = .stopped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .making: "making"
+      case .on: "on"
+      case .stopped: "stopped"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes.
 public struct FeatureState: Codable, Sendable, Equatable {
   public var id: String
@@ -6825,6 +6923,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/update/back", auth: .device, approvalKey: ["rollback"], mutation: true, transient: false),
     Route(method: "POST", path: "/update/again", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/tonight", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/try", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "DELETE", path: "/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/features", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/features/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/update/aside/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

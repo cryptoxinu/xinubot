@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject, Snapshot } from '@xinu/proto';
+import { until } from '../support/model-lab.ts';
+import { typed } from '../support/temp-store.ts';
+import { TRIES, refused, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
+import { says } from '../support/used-daemon.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+
+/** The real daemon in the place of the try-out would answer these, and the values of the owner are in them. */
+const CLOSED: readonly (readonly [string, string])[] = [
+  ...['/devices', '/accounts', '/backup', '/restore', '/try', '/update', '/link', '/house'].map(
+    (path) => ['GET', path] as const,
+  ),
+  ...['/hello', '/pair/complete', '/push/register', '/secrets/provider.fake', '/accounts', '/try'].map(
+    (path) => ['POST', path] as const,
+  ),
+];
+
+test('try.on: an app talks to the bots of a try-out over the real daemon, and the real ones hear nothing of it', async (t) => {
+  const asked: string[] = [];
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const text = JSON.stringify(seen);
+      asked.push(text);
+      return says(text.includes('And by bus?') ? 'By bus it takes a night.' : 'By train then.');
+    },
+    { tries: TRIES },
+  );
+  const { phone } = d;
+  const thread = await d.thread();
+  await d.ask(thread, 'How do I get to Lisbon?');
+  assert.deepEqual(await tryStatus(phone), { state: 'none', limitMicro: 1_000_000 });
+  await refused(phone.call('GET', '/try/on/snapshot'), 'not_found', 'no_try');
+  await assert.rejects(phone.connect({ path: '/try/on/stream' }));
+
+  const on = await tryOut(d, true);
+  assert.ok(on.model === true && on.spentMicro === 0 && (on.endsAt ?? 0) > (on.at ?? 0));
+  const real = JSON.stringify(d.rows('SELECT * FROM messages ORDER BY id'));
+  const events = d.rows('SELECT count(*) AS n FROM events');
+
+  // A second mirror, as the app keeps one.
+  const copy = (await phone.call('GET', '/try/on/snapshot')) as unknown as Snapshot;
+  assert.ok(copy.threads.some((x) => x.id === thread));
+  assert.match(JSON.stringify(copy.messages), /By train then/);
+  phone.take(copy);
+  await phone.connect({ path: '/try/on/stream' });
+  await phone.change('POST', `/try/on/threads/${thread}/messages`, {
+    blocks: typed('And by bus?') as unknown as JsonObject[],
+  });
+  await until(
+    'the answer of the try-out',
+    () => JSON.stringify(phone.applied()).includes('By bus it takes a night.'),
+    30_000,
+  );
+  assert.equal(asked.filter((text) => text.includes('And by bus?')).length, 1);
+  assert.ok(((await tryStatus(phone)).spentMicro ?? 0) > 0);
+
+  assert.equal(JSON.stringify(d.rows('SELECT * FROM messages ORDER BY id')), real);
+  assert.deepEqual(d.rows('SELECT count(*) AS n FROM events'), events);
+  assert.doesNotMatch(d.lines.join(''), /by bus/i);
+
+  // What is secret, who may come in, and the real installation have no way into it.
+  for (const [method, path] of CLOSED) {
+    const { status, signed } = await phone.raw(method, `/try/on${path}`, method === 'GET' ? null : {});
+    assert.deepEqual([status, signed], [404, true], `${method} ${path}`);
+  }
+
+  // A device that came later is not in the copy. That must not sound as if it had been removed: an app wipes itself then.
+  const later = await d.device('mac').pair(d.host.port('pairing').begin().qr);
+  await refused(later.call('GET', '/try/on/snapshot'), 'conflict', 'not_in_try');
+
+  // With its end the stream of the app ends, in a way that it can try again.
+  await phone.change('DELETE', '/try');
+  await until('the stream ends', () => phone.closed !== null);
+  assert.equal(phone.closed?.code, 1001);
+  assert.equal((await tryStatus(phone)).state, 'none');
+});
+
+test('try.on: with "No model" the bot answers that none does, and the owner pays nothing', async (t) => {
+  let asked = 0;
+  const d = await wholeDaemon(t, () => ((asked += 1), says('Yes.')), { tries: TRIES });
+  const thread = await d.thread();
+  await d.ask(thread, 'Are you there?');
+  await tryOut(d);
+  const before = asked;
+  const { runId } = await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+    blocks: typed('And now?') as unknown as JsonObject[],
+  });
+  const state = async (): Promise<string> => {
+    const { runs = [] } = (await d.phone.call('GET', '/try/on/snapshot')) as unknown as Partial<Snapshot>;
+    return runs.find((r) => r.id === runId)?.state ?? 'over';
+  };
+  for (const end = performance.now() + 30_000; ['queued', 'running'].includes(await state());)
+    if (performance.now() > end) assert.fail('the run does not end');
+  assert.equal(asked, before);
+  assert.equal((await tryStatus(d.phone)).spentMicro, 0);
+});
+
+test('try.on: it goes on after a start of Xinu Bot, with what was said in it', async (t) => {
+  const d = await wholeDaemon(t, () => says('Yes.'), { tries: TRIES });
+  const { at } = await tryOut(d);
+  const { thread } = (await d.phone.change('POST', '/try/on/threads', {
+    ...{ bot: 'primary', space: 'personal' },
+  })) as { thread: { id: string } };
+  await d.stop();
+  const next = await wholeDaemon(t, () => says('Yes.'), {
+    ...{ tries: TRIES, again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) } },
+  });
+  const { id, sign, approve, epoch, daemonPub } = d.phone;
+  Object.assign(next.phone, { id, sign, approve, epoch, daemonPub });
+  assert.equal((await tryIsOn(next)).at, at);
+  const { threads } = (await next.phone.call('GET', '/try/on/snapshot')) as unknown as Snapshot;
+  assert.ok(threads.some((x) => x.id === thread.id));
+});

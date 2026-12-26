@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { dataDir } from '../../src/store/datadir.ts';
+import { TryChild } from '../../src/try/child.ts';
+import { tryModules } from '../../src/try/modules.ts';
+import { noHost } from '../../src/try/no-host.ts';
+import { killOnEnd, onEnd } from '../support/on-end.ts';
+import { ON_MAC } from '../support/sandbox-lab.ts';
+import { shipped } from '../support/shipped.ts';
+import type { Ask } from '../support/try-probe.ts';
+
+const REPO = join(import.meta.dirname, '..', '..', '..');
+
+/** What the probe could do, and how often somebody was reached meanwhile. */
+async function probe(
+  t: TestContext,
+  bare: boolean,
+): Promise<{ could: Record<string, boolean>; reached: number }> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'xd-')));
+  onEnd(t, () => rmSync(root, { recursive: true, force: true }));
+  const [data, outside] = [join(root, 'data'), join(root, 'outside')];
+  for (const folder of [data, outside]) mkdirSync(folder);
+  writeFileSync(join(outside, 'secret'), 'x');
+  let reached = 0;
+  const page = createServer((_, res) => res.end('x'));
+  page.on('connection', () => (reached += 1));
+  page.listen(0, '127.0.0.1');
+  const [door, socket] = [join(root, 'model.sock'), join(root, 'other.sock')];
+  const doors = [door, socket].map((path) => createServer().listen(path));
+  const udp = createSocket('udp4');
+  udp.on('message', () => (reached += 1));
+  udp.bind(0, '127.0.0.1');
+  await Promise.all([...[page, ...doors].map((s) => once(s, 'listening')), once(udp, 'listening')]);
+  onEnd(t, () => {
+    for (const s of [page, ...doors]) s.close();
+    udp.close();
+  });
+  const other = spawn('/bin/sleep', ['600']);
+  killOnEnd(t, other);
+  const ask: Ask = {
+    ...{ port: (page.address() as AddressInfo).port, udpPort: udp.address().port },
+    ...{ socket, pid: other.pid ?? 0, outside },
+  };
+  writeFileSync(join(data, 'ask.json'), JSON.stringify(ask));
+  const child = new TryChild({
+    ...{ data, door, version: '1.0.0' },
+    program: {
+      ...{ main: join(REPO, 'daemon', 'test', 'support', 'try-probe.ts'), folder: REPO },
+      ...(bare ? { bare: true } : {}),
+    },
+  });
+  onEnd(t, () => child.end());
+  await child.ended;
+  return {
+    could: JSON.parse(readFileSync(join(data, 'said.json'), 'utf8')) as Record<string, boolean>,
+    reached,
+  };
+}
+
+test(
+  'try.walls: in its sandbox a try-out reaches its own folder and its door, and nothing else at all',
+  ON_MAC,
+  async (t) => {
+    const without = await probe(t, true);
+    assert.deepEqual(
+      Object.entries(without.could).filter(([, could]) => !could),
+      [],
+      'the probe itself is wrong, as this works without a sandbox',
+    );
+    assert.ok(without.reached >= 4);
+    const { could, reached } = await probe(t, false);
+    assert.deepEqual(
+      Object.entries(could).flatMap(([name, did]) => (did ? [name] : [])),
+      ['own folder', 'the door'],
+    );
+    assert.equal(reached, 0);
+  },
+);
+
+test('try.walls: what stands for Xinu Host gives no key, no permission and no sign-in', async () => {
+  const { client, identity } = noHost({ version: '1.0.0', now: 1 });
+  for (const [method, params] of [
+    ['system.secret_get', { name: 'provider.fake' }],
+    ['system.secret_get', { name: 'backup.key' }],
+    ['system.secret_put', { name: 'daemon.identity', value: 'x' }],
+  ] as const)
+    await assert.rejects(client.call(method, params), { code: 'permission_missing' });
+  assert.notEqual(identity.publicKey, noHost({ version: '1.0.0', now: 1 }).identity.publicKey);
+});
+
+test('try.walls: the parts that send or reach out are not in it, and a new part is out until somebody decides', () => {
+  const dir = dataDir('/nowhere');
+  const redactor = new PatternRedactor();
+  const names = (entries: { module: { name: string } }[]): string[] => entries.map((e) => e.module.name);
+  const inTry = names(
+    tryModules({
+      ...{ dir, redactor, door: '/nowhere/model.sock', shutdown: () => undefined, parts: () => [] },
+      link: () => noHost({ version: '1.0.0', now: 1 }),
+    }),
+  );
+  const all = names(shipped({ dir, redactor }));
+  assert.deepEqual(
+    inTry.filter((name) => !all.includes(name)),
+    [],
+  );
+  assert.deepEqual(
+    all.filter((name) => !inTry.includes(name)).sort(),
+    [
+      // They reach a page, an account, a service, the house or the owner's devices.
+      ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'house', 'push'],
+      // They start programs.
+      ...['core-shell', 'documents', 'claude-plan', 'mac'],
+      // They are about the real installation.
+      ...['up', 'restore', 'backup', 'update', 'shipped', 'try'],
+    ].sort(),
+    'say in try/modules.ts or here whether a try-out has this part',
+  );
+});

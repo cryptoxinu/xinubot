@@ -2162,6 +2162,27 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
+/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. */
+export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed" | "unknown";
+
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. */
+export interface TryStart {
+  clientOpId: ClientOpId;
+  model: boolean;
+}
+
+/** at to spentMicro: while there is a copy. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+export interface TryStatus {
+  state: "none" | "making" | "on" | "stopped" | "unknown";
+  limitMicro: number;
+  at?: Millis;
+  endsAt?: Millis;
+  version?: string;
+  model?: boolean;
+  spentMicro?: number;
+  fault?: TryFault;
+}
+
 /** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
 export interface FeatureState {
   id: string;
@@ -5832,6 +5853,9 @@ export interface ReceivedTypes {
   "UpdateNews": UpdateNews;
   "UpdateOfBot": UpdateOfBot;
   "UpdateUndoAnswer": UpdateUndoAnswer;
+  "TryFault": TryFault;
+  "TryStart": TryStart;
+  "TryStatus": TryStatus;
   "FeatureState": FeatureState;
   "FeatureOfBot": FeatureOfBot;
   "FeaturesAnswer": FeaturesAnswer;

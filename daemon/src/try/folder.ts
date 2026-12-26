@@ -14,12 +14,20 @@ export interface TryNote {
   endsAt: number;
   /** The build that runs on it. */
   version: string;
+  /** Of the data that it was made from. After a restore that is another one, and the copy goes. */
+  epoch: number;
+  /** Whether its bots may ask a model, and what that has cost, in millionths of a dollar. */
+  model: boolean;
+  spentMicro: number;
 }
 
 const isNote = (v: unknown): v is TryNote => {
   const n = v as Partial<TryNote> | null;
   return (
-    n?.v === 1 && typeof n.version === 'string' && [n.at, n.endsAt].every((x) => Number.isSafeInteger(x))
+    n?.v === 1 &&
+    typeof n.version === 'string' &&
+    typeof n.model === 'boolean' &&
+    [n.at, n.endsAt, n.epoch, n.spentMicro].every((x) => Number.isSafeInteger(x))
   );
 };
 
@@ -28,11 +36,14 @@ export class TryFolder {
   readonly #root: string;
   /** Where the copy lies: a data folder of its own. */
   readonly data: string;
+  /** The socket behind which the real daemon asks a model for it. */
+  readonly door: string;
   readonly #note: string;
 
   constructor(root: string) {
     this.#root = join(root, 'try');
     this.data = join(this.#root, 'data');
+    this.door = join(this.#root, 'model.sock');
     this.#note = join(this.#root, 'note.json');
   }
 
@@ -49,7 +60,7 @@ export class TryFolder {
     this.remove();
     mkdirSync(this.data, { recursive: true, mode: 0o700 });
   }
-  isWhole(n: TryNote): void {
+  write(n: TryNote): void {
     writeFileSync(`${this.#note}.new`, JSON.stringify(n), { mode: 0o600, flush: true });
     renameSync(`${this.#note}.new`, this.#note);
     flushFolder(this.#root);

@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { keyIdOf } from '@xinu/proto/keys';
 import type { WorkerLink } from '../backup/worker-link.ts';
 import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
 import { XinuError, diskError } from '../errors.ts';
@@ -20,8 +21,8 @@ export interface CopyParts {
   now: number;
   /** The build that will run on it. */
   version: string;
-  /** The public half of the key that is made for this try-out alone. */
-  devicePub: string;
+  /** Whether its bots may ask a model. */
+  model: boolean;
 }
 
 /**
@@ -35,7 +36,7 @@ export async function copyForTry(o: CopyParts): Promise<DataDir> {
   folder.begin();
   try {
     await o.store.snapshotInto(to.database);
-    const { homeCommit, blobs, openPurges } = stripped(to.database, o.devicePub);
+    const { homeCommit, blobs, openPurges, epoch } = stripped(to.database);
     if (homeCommit === null) throw new XinuError('tool_failed', 'there is no history of the files');
     // It would hold what the owner is just having forgotten.
     if (openPurges.length > 0)
@@ -46,7 +47,8 @@ export async function copyForTry(o: CopyParts): Promise<DataDir> {
     rmSync(pack);
     mkdirSync(to.blobs, { recursive: true, mode: 0o700 });
     for (const { sha256 } of blobs) await cloneFile(join(o.blobs, sha256), join(to.blobs, sha256));
-    folder.isWhole({ v: 1, at: o.now, endsAt: o.now + TRY_MS, version: o.version });
+    const note = { at: o.now, endsAt: o.now + TRY_MS, version: o.version, model: o.model, epoch };
+    folder.write({ v: 1, ...note, spentMicro: 0 });
     return to;
   } catch (e) {
     folder.remove();
@@ -54,12 +56,22 @@ export async function copyForTry(o: CopyParts): Promise<DataDir> {
   }
 }
 
-function stripped(database: string, devicePub: string): CopyFacts {
+function stripped(database: string): CopyFacts {
   const db = openDatabase(database, { waitMs: 0 });
   try {
-    strip(db, { devicePub });
+    strip(db);
     db.exec('PRAGMA journal_mode = DELETE');
     return readFacts(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** Before each start of a try-out: the key by which the real daemon speaks to it is a new one, and it is kept nowhere. */
+export function speaksAs(database: string, pub: string): void {
+  const db = openDatabase(database, { waitMs: 0 });
+  try {
+    db.prepare('UPDATE devices SET sign_pub = ?, sign_key_id = ?').run([pub, keyIdOf(pub)]);
   } finally {
     db.close();
   }

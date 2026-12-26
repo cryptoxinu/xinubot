@@ -1,4 +1,4 @@
-import { keyIdOf } from '@xinu/proto/keys';
+import { randomBytes } from 'node:crypto';
 import type { SqlDriver } from '../store/driver.ts';
 
 /**
@@ -19,13 +19,20 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   cache: { why: 'fetched again, and here nothing is', blob: 'blob' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
+  folders: { why: 'folders of the owner, which are not in the copy' },
   doc_edits: { why: 'changes of files that are not in the copy', blob: 'earlier' },
 };
-/** Of `meta`: what this Mac has on its way, and by which it is known elsewhere. */
-const META = ['host_calls', 'ledger_synced', 'former_identity_keys', 'update_offer', 'update_night'];
+/**
+ * Of `meta`: what this Mac has on its way, and by which it is known elsewhere. The ledger stays where it is, and one that
+ * is not there is taken for lost while its numbers stand here.
+ */
+const META = [
+  ...['host_calls', 'former_identity_keys', 'update_offer', 'update_night', 'update_state'],
+  ...['ledger_synced', 'ledger_n', 'ledger_last', 'ledger_switches'],
+];
 
-/** `devicePub`: the key by which the real daemon speaks to the try-out for each device of the owner. */
-export function strip(db: SqlDriver, o: { devicePub: string }): void {
+/** The keys of the devices are nobody's afterwards. `speaksAs` puts the one of a start in their place. */
+export function strip(db: SqlDriver): void {
   // What is taken out is written over, and not only forgotten.
   db.exec('PRAGMA secure_delete = ON');
   db.exec('PRAGMA foreign_keys = OFF');
@@ -40,13 +47,14 @@ export function strip(db: SqlDriver, o: { devicePub: string }): void {
     }
     db.prepare('DELETE FROM blobs WHERE refs = 0').run();
     db.prepare('DELETE FROM meta WHERE key IN (SELECT value FROM json_each(?))').run([JSON.stringify(META)]);
-    db.prepare('UPDATE devices SET sign_pub = ?, sign_key_id = ?, link_pub = NULL, host_tag = NULL').run([
-      o.devicePub,
-      keyIdOf(o.devicePub),
+    const nobody = randomBytes(32).toString('hex');
+    db.prepare('UPDATE devices SET sign_pub = ?1, sign_key_id = ?1, link_pub = NULL, host_tag = NULL').run([
+      nobody,
     ]);
+    // The one of a model holds no key and says only which one a bot uses. It is asked through the door.
     db.prepare(
       `UPDATE accounts SET generation = generation + 1, identity_key = NULL,
-         state = CASE state WHEN 'ok' THEN 'needs_sign_in' ELSE state END`,
+         state = CASE WHEN state = 'ok' AND kind <> 'provider' THEN 'needs_sign_in' ELSE state END`,
     ).run();
   });
   db.exec('VACUUM');
