@@ -91,7 +91,7 @@ export class Guests {
     const [first = '', ...more] = (coming.length === 0 ? [job.bot] : coming).map((bot) =>
       this.#enters(t, m, job, { bot, budgetMicro: 0, beside: true }),
     );
-    this.#p.log().info('delegation.beside', { run: job.id, by: [first, ...more] });
+    this.#p.log().info('delegation.beside', { run: job.id, by: [first, ...more].join(' ') });
     return first;
   }
 
