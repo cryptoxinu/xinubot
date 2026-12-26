@@ -184,8 +184,12 @@ test('prepare.field_order: an answer goes out in whatever order an app writes it
   const target = turned(x.card(d).body.target) as JsonObject;
   assert.ok(target['replyTo'] !== undefined);
   assert.notEqual(JSON.stringify(target), JSON.stringify(x.card(d).body.target));
-  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE, target });
-  await x.send(e, { target });
+  // One reader more, who is taken off again: what may not change is compared field by field then.
+  const more = { ...target, cc: ['kim@other.example'] };
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE, target: more });
+  assert.deepEqual((x.card(e).body.target as unknown as JsonObject)['cc'], more.cc);
+  const f = await x.tap(e, { action: 'edit', rev: e.rev, text: MINE, target });
+  await x.send(f, { target });
   assert.deepEqual(x.service.texts(), [`${MINE}\n\n${x.channel.block}`]);
 });
 
