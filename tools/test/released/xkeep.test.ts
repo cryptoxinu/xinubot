@@ -64,6 +64,15 @@ test('released.words: an id and the column behind it are two words, and a key be
   assert.ok(textsIn(row(id, fakeKey()))[0]?.includes(fakeKey()));
 });
 
+test('released.words: an address for examples ends where the next column begins, and a real one stays whole', () => {
+  const row = (...columns: string[]): Buffer => Buffer.from(`\0${columns.join('')}\0`);
+  assert.deepEqual(textsIn(row('sam@acorn.example', 'connected')), ['sam@acorn.example\nconnected']);
+  for (const real of ['examplecorp.com', 'mail.examples.net']) {
+    const address = ['sam', real].join('@');
+    assert.deepEqual(textsIn(row(address)), [address]);
+  }
+});
+
 test('leaks.kept: a private word is found wherever it lies in a kept installation', (t) => {
   const repo = scratchRepo(t);
   repo.write(NAME, packed(t, { 'logs/a.log': 'all is well\n', 'home/bots/ada/a.md': 'Ada\n' }));

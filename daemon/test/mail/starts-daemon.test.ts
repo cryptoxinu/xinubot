@@ -71,7 +71,8 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   /** When the last look that came to its end began. No time may pass during one, or it is over. */
   const looked = (): number => {
     const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
-    return (JSON.parse(String(w?.['state'] ?? null)) as { at: number } | null)?.at ?? 0;
+    const state = w?.['state'];
+    return typeof state === 'string' ? (JSON.parse(state) as { at: number }).at : 0;
   };
   await until('it knows its place', () => looked() > 0);
   assert.deepEqual(x.states('dana'), []);

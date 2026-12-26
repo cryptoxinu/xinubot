@@ -229,7 +229,7 @@ function txOf(o: Open): Tx {
     live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
-    clean: (words) => o.redactor.redact(words, 'store').text,
+    clean: (words) => o.redactor.redact(words, 'store', { thread: null }).text,
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
     acceptViewTap: operation(acceptViewTap),

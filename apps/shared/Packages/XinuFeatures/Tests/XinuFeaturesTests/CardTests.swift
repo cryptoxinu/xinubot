@@ -269,7 +269,8 @@ private let makers: [String: [String]] = {
       }
       let red = try file("a", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
       let blue = try file("b", CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
-      let view = NSHostingView(rootView: AttachmentView(file: red, stage: stage))
+      let view = NSHostingView(
+        rootView: PictureStrip(files: [ShownFile(red)], stage: stage))
       let window = NSWindow(
         contentRect: NSRect(x: -9000, y: -9000, width: 300, height: 300),
         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -288,7 +289,7 @@ private let makers: [String: [String]] = {
         try (middle()?.redComponent ?? 0) > 0.8
           && (middle()?.blueComponent ?? 1) < 0.3
       }
-      view.rootView = AttachmentView(file: blue, stage: stage)
+      view.rootView = PictureStrip(files: [ShownFile(blue)], stage: stage)
       try await eventually("the second is drawn") {
         try (middle()?.blueComponent ?? 0) > 0.8
           && (middle()?.redComponent ?? 1) < 0.3

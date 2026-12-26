@@ -74,7 +74,6 @@ export const LOOKS: readonly Look[] = [
   { page: 'new-device', scene: work, place: 'device', trouble: 'new-device' },
   { page: 'set-up', scene: 'fresh', place: 'setup', sizes },
   { page: 'set-up-by-itself', scene: 'fresh' },
-  { page: 'key', scene: work, place: 'key' },
   { page: 'models', scene: work, place: 'models', sizes },
   { page: 'limits', scene: work, place: 'limits' },
   { page: 'access', scene: work, place: 'access' },

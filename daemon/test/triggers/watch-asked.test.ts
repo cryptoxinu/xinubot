@@ -123,7 +123,8 @@ test('daemon.triggers: "tell me when this drops under 400" is one card, one sign
     costs(euros);
     await nextLook();
   }
-  assert.equal(x.rows("SELECT id FROM cards WHERE body LIKE '%lamp costs%'").length, 1);
+  // The card that the owner has signed holds the task with the same words.
+  assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%lamp costs%'").length, 1);
   assert.deepEqual([fired(), x.script.seen.length], [1, 4]);
   x.script.check();
 });

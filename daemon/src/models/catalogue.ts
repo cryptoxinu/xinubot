@@ -10,6 +10,7 @@ import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
 import { planDoors } from './plan-door.ts';
+import { isRefusedInPlan } from './plan-refusals.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
 import type { ConfiguredModel, ModelEntry, ModelInfo } from './types.ts';
@@ -418,11 +419,16 @@ export class Catalogue {
       ? (set?.efforts ?? found?.efforts ?? known?.efforts ?? ['low', 'medium', 'high'])
       : [];
     const minTokens = known?.cacheMinTokens ?? 1024;
+    const { store, clock } = this.#o;
+    const isRefused =
+      set?.notInPlan === true ||
+      (plan &&
+        store().readTx((r) => isRefusedInPlan(r, { profile: p.profile, model: id, now: clock.now() })));
     const explicit = !plan && p.wire === 'anthropic';
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
       ...(set?.assumed === undefined ? {} : { assumed: set.assumed }),
-      ...(set?.notInPlan === undefined ? {} : { notInPlan: set.notInPlan }),
+      ...(isRefused ? { notInPlan: true as const } : {}),
       // A plan is paid already: its turns are counted and cost nothing more.
       priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),
       structured: found?.structured ?? (!plan && p.wire !== 'openai_compatible'),

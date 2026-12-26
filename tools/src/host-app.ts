@@ -41,7 +41,8 @@ import { ROOT, isMain } from './lib.ts';
  */
 
 export { sha256 };
-const run = (program: string, args: string[]): string => execFileSync(program, args, { encoding: 'utf8' });
+export const run = (program: string, args: string[]): string =>
+  execFileSync(program, args, { encoding: 'utf8' });
 
 export interface Identity {
   team: string;
@@ -64,7 +65,7 @@ export function readIdentity(file = join(ROOT, 'apps/mac/Config/Identity.local.x
 }
 
 /** The names in `Identity.xcconfig` that follow from these. The build leaves places for them, and signing fills them. */
-function names({ team, prefix, repository }: Identity): Record<string, string> {
+export function names({ team, prefix, repository }: Identity): Record<string, string> {
   const group = `${team}.${prefix}`;
   return {
     ...{ XINU_TEAM: team, XINU_PREFIX: prefix, XINU_GROUP: group, XINU_OFFER_SERVICE: `${group}.offer` },
@@ -75,7 +76,7 @@ function names({ team, prefix, repository }: Identity): Record<string, string> {
 }
 
 /** Fills the places `$(NAME)` or `@NAME@` of ours. A name that nobody knows here stops the signing. */
-const filled = (text: string, o: Identity): string =>
+export const filled = (text: string, o: Identity): string =>
   text.replace(/\$\((XINU_\w+)\)|@(XINU_\w+)@/g, (_, a?: string, b?: string) => {
     const [name, value] = [a ?? b ?? '', names(o)[a ?? b ?? '']];
     if (value === undefined) throw new Error(`host-app.ts does not know the name ${name}`);
@@ -92,10 +93,14 @@ export function namedKeys(o: Identity): Record<string, string> {
   };
 }
 
+export function putKeys(app: string, keys: Record<string, string>): void {
+  for (const [key, value] of Object.entries(keys))
+    run('/usr/bin/plutil', ['-replace', key, '-string', value, join(app, 'Contents/Info.plist')]);
+}
+
 /** Writes the names of the builder into the app and into the job of launchd. */
 export function nameApp(app: string, o: Identity): void {
-  for (const [key, value] of Object.entries(namedKeys(o)))
-    run('/usr/bin/plutil', ['-replace', key, '-string', value, join(app, 'Contents/Info.plist')]);
+  putKeys(app, namedKeys(o));
   const job = readFileSync(join(ROOT, 'apps/mac/LaunchAgents/agent.plist.in'), 'utf8');
   writeFileSync(join(app, 'Contents/Library/LaunchAgents/agent.plist'), filled(job, o));
 }
@@ -153,6 +158,7 @@ export function signApp(
     );
     writeManifest(app);
     sign(join(app, 'Contents/MacOS/xinu-stop'), `${o.prefix}.stop`);
+    sign(join(app, 'Contents/MacOS/xinu-media'), `${o.prefix}.media`);
     sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
     sign(app, `${o.prefix}.host`, o.profile === undefined ? undefined : 'XinuHost.entitlements');
