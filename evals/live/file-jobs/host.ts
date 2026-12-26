@@ -2,10 +2,11 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DocsStartParams, DocsStatus, ErrorCode } from '@xinu/proto';
-import { helperMethods } from '@xinu/proto/validators';
 import { XinuError } from '../../../daemon/src/errors.ts';
+import type { WordsLine } from '../../../daemon/src/documents/pdf/words.ts';
 import type { Helper } from '../../../daemon/src/helper/client.ts';
+import type { DocsStartParams, DocsStatus, ErrorCode } from '../../../proto/gen/ts/index.ts';
+import { helperMethods } from '../../../proto/gen/ts/validators.ts';
 import { ROOT } from '../../../tools/src/lib.ts';
 
 /** The rules of the sandbox as Xinu Host has them. They stand there and nowhere else. */
@@ -30,7 +31,7 @@ export interface Cost {
 interface Step {
   name: string;
   out: string;
-  child: ChildProcess;
+  child: ChildProcess | null;
   status?: number | null;
 }
 
@@ -44,8 +45,10 @@ export class RealWorker {
   readonly #tool: string;
   readonly #data: string;
   readonly #steps = new Map<string, Step>();
-  constructor(tool: string, data: string) {
-    [this.#tool, this.#data] = [realpathSync(tool), data];
+  readonly #words: readonly WordsLine[][] | undefined;
+  /** `words`: the lines of each page, for a Mac whose reader of pictures does not work, as a virtual one. */
+  constructor(tool: string, data: string, words?: readonly WordsLine[][]) {
+    [this.#tool, this.#data, this.#words] = [realpathSync(tool), data, words];
   }
 
   readonly helper: Helper = {
@@ -68,7 +71,7 @@ export class RealWorker {
       case 'docs.status':
         return this.#status(jobId);
       case 'docs.cancel':
-        this.#steps.get(jobId)?.child.kill('SIGKILL');
+        this.#steps.get(jobId)?.child?.kill('SIGKILL');
         this.#steps.delete(jobId);
         return { ended: true };
       default:
@@ -79,6 +82,11 @@ export class RealWorker {
     const job = realpathSync(join(this.#data, 'work/file-jobs', ask.jobId));
     const out = join(job, ask.step);
     mkdirSync(out, { mode: 0o700 });
+    if (ask.op === 'ocr' && this.#words !== undefined) {
+      writeFileSync(join(out, 'words.json'), JSON.stringify(this.#words));
+      this.#steps.set(ask.jobId, { name: ask.step, out, child: null, status: 0 });
+      return { started: true };
+    }
     const child = this.#run(ask, job, out);
     const step: Step = { name: ask.step, out, child };
     this.#steps.set(ask.jobId, step);
@@ -133,8 +141,8 @@ export class RealWorker {
       writeFileSync(join(folder, 'input-1'), bytes);
       const { helper } = new RealWorker(tool, data);
       const pages = Array.from({ length: count }, (_, i) => ({ file: 0, page: i + 1 }));
-      const what = { op: 'render', files: ['input-1'], pages, dpi: 200, form: 'png' } as const;
-      await helper.call('docs.start', { jobId, step: 'drawn', ...what });
+      const what = { files: ['input-1'], pages, dpi: 200 };
+      await helper.call('docs.start', { jobId, step: 'drawn', op: 'render', form: 'png', ...what });
       let now = await helper.call('docs.status', { jobId });
       for (; now.state === 'running'; now = await helper.call('docs.status', { jobId }))
         await new Promise((go) => setTimeout(go, 50));

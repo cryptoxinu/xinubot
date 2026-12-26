@@ -1,5 +1,8 @@
-import type { PDFDocument, PDFFont } from '@cantoo/pdf-lib';
 import { type Library, library } from '../../../daemon/src/documents/pdf/library.ts';
+import type { WordsLine } from '../../../daemon/src/documents/pdf/words.ts';
+
+type PDFDocument = Awaited<ReturnType<Library['PDFDocument']['create']>>;
+type PDFFont = ReturnType<PDFDocument['embedStandardFont']>;
 
 const A4: [number, number] = [595.28, 841.89];
 
@@ -42,10 +45,30 @@ export const sheets = (): Promise<Buffer> =>
   made((pdf, _, font) => {
     for (const { lines } of SHEETS) {
       const page = pdf.addPage(A4);
-      for (const [i, line] of lines.entries())
-        page.drawText(line, { x: 60, y: 740 - i * 40, size: i === 0 ? 20 : 13, font });
+      for (const [i, line] of lines.entries()) page.drawText(line, { ...placeOf(i), font });
     }
   });
+const placeOf = (i: number): { x: number; y: number; size: number } => ({
+  ...{ x: 60, y: 740 - i * 40, size: i === 0 ? 20 : 13 },
+});
+/** Where each line of a sheet stands, as somebody who reads its picture would say. */
+export const linesOf = (): WordsLine[][] =>
+  SHEETS.map(({ lines }) =>
+    lines.map((text, i) => {
+      const { x, y, size } = placeOf(i);
+      const [left, right] = [x / A4[0], Math.min(0.98, (x + text.length * size * 0.5) / A4[0])];
+      const [top, low] = [1 - (y + size * 0.8) / A4[1], 1 - (y - size * 0.2) / A4[1]];
+      return {
+        text,
+        corners: [
+          [left, top],
+          [right, top],
+          [right, low],
+          [left, low],
+        ],
+      };
+    }),
+  );
 
 /** Pictures of pages alone, as a scanner makes them. */
 export const scanOf = (pictures: readonly Buffer[]): Promise<Buffer> =>
