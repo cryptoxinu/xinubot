@@ -17,8 +17,29 @@ export const goesThrough = (maker: string): string =>
   `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
 export const ofAccount = (maker: string): string =>
   `This comes from your ${maker} account. Take it out there, or remove ${maker} in Connections.`;
+export const tryFirst = (name: string): string =>
+  `Nobody has tried ${name} yet. Switch it once yourself, and then I can do it too.`;
 export const stillAnswer = (names: readonly string[]): string =>
   names.length === 1 ? `${names[0] ?? ''} still answers.` : `${names.length} things still answer.`;
+// The helped way (R-467).
+export const hears = (maker: string, n: number): string =>
+  `I can hear ${n === 1 ? 'something' : `${n} things`} of ${maker} at home.`;
+export const cannotReach = (maker: string): string => `I cannot reach things of ${maker} yet.`;
+export const alsoByCode = (some: string): string =>
+  `${some} Those I can also add with their code, without the maker in between.`;
+export const isConnected = (maker: string, n: number): string =>
+  n === 0
+    ? `${maker} is connected, and has no thing that I can show.`
+    : `${maker} is connected, and ${n === 1 ? '1 of its things is' : `${n} of its things are`} in Rooms.`;
+export const IN_CONNECTIONS = (maker: string): string =>
+  `Open Connections in the app and choose ${maker}, for Personal.`;
+export const WHERE_THE_SERVER_IS = 'The server has to be at home when you add it.';
+export const readOn = (day: string): string => `I read this on ${day}, so it may be different by now.`;
+export const LOOK_FOR_THE_MARK =
+  'Look for the Matter mark on the device or on its box. If it is there, put the device in pairing mode, as its leaflet says.';
+export const ADD_IT = 'In Rooms, choose "Add a device", and scan or type the code.';
+export const stepOf = (n: number, of: number, words: string): string => `Step ${n} of ${of}. ${words}`;
+
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
 export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {

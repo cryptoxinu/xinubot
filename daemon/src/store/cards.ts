@@ -29,17 +29,40 @@ export type CardPatch = {
   actionId?: string;
 } & ({ state?: Exclude<CardState, 'resolved'> } | { state: 'resolved'; resolvedBy: string | null });
 
-const ENGINE_ONLY: readonly CardKind[] = [
-  'draft',
-  'approval',
-  'challenge',
-  'sign_in',
-  'proposal',
-  'grant_renewal',
-  'notice',
-  'mandate',
-  'reminder',
-];
+/**
+ * Who makes which kind (contracts, section 5). The apps show the card of any other maker as one that they do not know, so
+ * none is stored. `proto/fixtures/card-creators.json` holds both sides to the same list.
+ */
+export const CREATORS = {
+  text: ['bot', 'engine'],
+  question: ['bot', 'engine'],
+  file: ['bot', 'engine'],
+  table: ['bot', 'engine'],
+  digest: ['bot', 'engine'],
+  view: ['bot', 'engine'],
+  progress: ['bot'],
+  trip: ['bot'],
+  draft: ['engine'],
+  approval: ['engine'],
+  challenge: ['engine'],
+  sign_in: ['engine'],
+  proposal: ['engine'],
+  grant_renewal: ['engine'],
+  notice: ['engine'],
+  mandate: ['engine'],
+  reminder: ['engine'],
+  model_picker: ['engine'],
+  house: ['engine'],
+} as const satisfies Record<CardKind, readonly NewCard['createdBy'][]>;
+type EngineKind = {
+  [K in CardKind]: 'engine' extends (typeof CREATORS)[K][number] ? K : never;
+}[CardKind];
+/** What code may hand over by itself. */
+export type EngineContent = Extract<CardContent, { kind: EngineKind }>;
+export function isMaker(by: NewCard['createdBy'], kind: CardKind): boolean {
+  const makers: readonly NewCard['createdBy'][] = CREATORS[kind];
+  return makers.includes(by);
+}
 
 interface Check {
   (body: unknown): boolean;
@@ -118,8 +141,8 @@ function announce(o: Open, type: 'card.created' | 'card.updated', id: string): v
 
 export function putCard(o: Open, c: NewCard): string {
   requireLabels(c.labels);
-  if (c.createdBy !== 'engine' && ENGINE_ONLY.includes(c.kind)) {
-    fail('invalid_argument', `only the engine makes a card of kind ${c.kind}`);
+  if (!isMaker(c.createdBy, c.kind)) {
+    fail('invalid_argument', `only the ${CREATORS[c.kind].join(' or the ')} makes a card of kind ${c.kind}`);
   }
   const id = c.id ?? o.newId('crd');
   const words = wordsOf(o, c, c.threadId);

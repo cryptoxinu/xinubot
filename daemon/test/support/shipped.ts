@@ -26,6 +26,7 @@ interface Options {
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
   tries?: Pick<TryOutParts, 'program' | 'free'>;
+  hookPort?: number;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

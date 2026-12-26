@@ -1,0 +1,112 @@
+import type { Json, JsonObject } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { Registry } from '../../registry.ts';
+import type { Automation, AutomationId, Trigger } from '../automation.ts';
+import type { Firing } from '../occurrences.ts';
+import type { StillTrue } from '../registries.ts';
+
+/**
+ * Who looks for what may start an automation. A lane that brings a connection registers one for each kind of account:
+ * `message:slack`, `calendar:apple_calendar`. `registered:<name>` is the source that a trigger names itself.
+ */
+export type SourceName =
+  | `message:${string}`
+  | `calendar:${string}`
+  | `registered:${string}`
+  | `webhook:${string}`
+  | 'tracker'
+  | 'bot'
+  | 'time'
+  | 'file'
+  | 'event:web'
+  | 'event:file';
+
+/** One thing that one automation waits for. */
+export interface Watch<T extends Trigger = Trigger> extends AutomationId {
+  /** Its place in a group; 0 for a trigger alone. */
+  member: number;
+  trigger: T;
+  space: string;
+  a: Automation;
+}
+export interface FoundFiring extends Firing {
+  /**
+   * The run of ours that brought it about, as one that changed a row or did a task. What an automation has done itself,
+   * directly or through others, does not start it (rules 37 and 40).
+   */
+  byRun?: string;
+}
+export interface Look {
+  /** The key is unique for each automation: the same thing starts it once, however often it is found. */
+  firings: FoundFiring[];
+  /** Given back at the next look. It may hold content, and a purge takes it away. */
+  state: Json;
+  /** There is more: it is asked again at once. For a long backlog, about a hundred firings at a time. */
+  more?: true;
+}
+
+/**
+ * Looks at one place. The new state and the firings of a look are written in one transaction, so a crash leaves both or
+ * neither (rule 33). It is not asked while everything is paused, its space is closed or a hold stands, and goes on from its
+ * state after that.
+ */
+export interface TriggerSource<T extends Trigger = Trigger> {
+  /** So often it is asked. Null: only at `nextAt` and when `sourceChanged` says so, and once after each start. */
+  everyMinutes(w: Watch<T>): number | null;
+  /** Throws for what it cannot watch, with the field that is wrong. Asked when a version is saved, and before each look. */
+  check?(r: Reader, w: Watch<T>): void;
+  /**
+   * Where a watch begins, in the transaction that switches it on. Without it the first look is given null. What was there
+   * before that starts nothing.
+   */
+  begin?(r: Reader, w: Watch<T>): Json;
+  /** A time that is known, such as ten minutes before a meeting. */
+  nextAt?(w: Watch<T>, state: Json): number | null;
+  /** Outside any transaction, for a minute at most. When it throws, the state stays and it is asked again later. */
+  poll(w: Watch<T>, state: Json | null, signal: AbortSignal): Promise<Look>;
+  /**
+   * What still holds of these firings, right before the work and again before its result goes out. Nothing left: it ends
+   * without a word (rule 39).
+   */
+  recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  /**
+   * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
+   * most. When it throws or is late nobody knows, so nothing starts and it is asked again later, for a day.
+   */
+  confirm?(w: Watch<T>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+}
+/** What was found while a look was at work counts for the next one. In a transaction it is heeded after the commit. */
+export type SourceChanged = (name: SourceName) => void;
+declare module '../../host.ts' {
+  interface PortMap {
+    sourceChanged: SourceChanged;
+  }
+}
+
+const sources = new Registry<SourceName, TriggerSource>('source of a trigger');
+/** In `wire`. */
+export const registerTriggerSource = <T extends Trigger>(name: SourceName, source: TriggerSource<T>): void =>
+  sources.add(name, source);
+/** One source stands for the hooks of every name. */
+export const ANY_HOOK: SourceName = 'webhook:*';
+export const findSource = (name: SourceName): TriggerSource | null =>
+  sources.get(name.startsWith('webhook:') ? ANY_HOOK : name) ?? null;
+
+/** Who brings what is not here yet. */
+const LANES: Readonly<Record<string, string>> = {
+  ...{ 'message:mail': 'L20b', 'message:suite': 'L20b', 'message:slack': 'L22', 'message:telegram': 'L37' },
+  ...{ 'message:apple_messages': 'L23', 'calendar:calendar': 'L21', 'calendar:suite': 'L21' },
+  ...{ 'calendar:apple_calendar': 'L23', tracker: 'L24' },
+};
+export function sourceOf(name: SourceName): TriggerSource {
+  const found = findSource(name);
+  if (found !== null) return found;
+  const lane = LANES[name];
+  const details: JsonObject = {
+    kind: 'not_built',
+    field: 'trigger',
+    ...(lane === undefined ? {} : { lane }),
+  };
+  throw new XinuError('unsupported', `nothing here can watch "${name}" yet`, details);
+}

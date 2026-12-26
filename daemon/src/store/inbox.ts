@@ -3,7 +3,7 @@ import type { SqlDriver } from './driver.ts';
 import { append } from './events.ts';
 import { type Open, num, text } from './tx.ts';
 
-/** The kinds that wait for the owner. A digest does when one of its items asks for something. */
+/** The kinds that wait for the owner. A digest does while one of its items asks for something. */
 const WAITING = [
   'question',
   'draft',
@@ -27,7 +27,7 @@ const QUIET = [
 /** Whether an open card offers the owner an action. The query below says the same to the database. */
 export const cardWaits = (c: CardRecord): boolean =>
   (WAITING.includes(c.kind) && !(c.kind === 'notice' && QUIET.includes(c.body.code))) ||
-  (c.kind === 'digest' && c.body.items.some((i) => i.asksOwner));
+  (c.kind === 'digest' && c.body.items.some((i) => i.asksOwner && i.done !== true));
 
 export interface InboxCounts {
   counts: Record<string, number>;
@@ -53,7 +53,8 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
          OR ?1 IN (SELECT value FROM json_each(cards.body, '$.device.shownTo')))
          AND NOT (kind = 'notice' AND json_extract(cards.body, '$.code') IN (SELECT value FROM json_each(?3)))
          AND (kind IN (SELECT value FROM json_each(?2)) OR (kind = 'digest' AND EXISTS (
-         SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1)))
+         SELECT 1 FROM json_each(cards.body, '$.items') WHERE json_extract(value, '$.asksOwner') = 1
+           AND json_extract(value, '$.done') IS NOT 1)))
        GROUP BY kind ORDER BY kind`,
     )
     .all([deviceId, JSON.stringify(WAITING), JSON.stringify(QUIET)]);

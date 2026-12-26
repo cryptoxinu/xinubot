@@ -34,7 +34,7 @@ import { type Folders, StoredFolders } from './paths/folders.ts';
 import { mandateTool } from './mandate/mandate.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
 
-export { registerDigestGaps } from './cards/digest.ts';
+export { registerDigestCheck, registerDigestGaps } from './cards/digest.ts';
 export { registerCardKind } from './cards/kinds.ts';
 export { registerFilePreview } from './files/previews.ts';
 

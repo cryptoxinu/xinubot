@@ -412,10 +412,12 @@ export class McpCalls {
     data: Uint8Array,
     isPrivate = true,
   ): Promise<string> {
-    const relPath = `files/${name.replace('.', `-${this.#p.newId()}.`)}`;
+    const path = name.replace('.', `-${this.#p.newId()}.`);
     const labels = labelsOf(s, isPrivate);
-    await this.#p.workspace().write(ctx.runId, data, { relPath, origin: 'untrusted', labels });
-    return relPath;
+    await this.#p
+      .workspace()
+      .write(ctx.runId, data, { relPath: `files/${path}`, origin: 'untrusted', labels });
+    return path;
   }
 
   /** Just before an effect goes out: throws only when it is not what was signed. */

@@ -18,11 +18,11 @@ const ANSWER_MS = 60_000;
 const TOO_SLOW = 4 * 1024 * 1024;
 
 /**
- * What a try-out has no part in: who may speak to Xinu Bot, what is secret, and the real installation. A value that the
+ * What a try-out has no part in: who may speak to Xinu Bot, other programs too, what is secret, and the real installation. A value that the
  * owner types must not reach it, and an answer about a device could end the real pairing of an app.
  */
 const NOT_THERE =
-  /^\w+ \/(?:accounts|backup|computer|devices|folders|hooks|house|link|node|notices|pair|push|restore|runtime|secrets|sync\/ledger|try|update|vault)(?:\/|$)/;
+  /^\w+ \/(?:accounts|backup|computer|devices|folders|hooks|house|link|node|notices|pair|push|restore|runtime|secrets|sync\/ledger|try|update|vault|automations\/\{bot\}\/\{slug\}\/hooks)(?:\/|$)/;
 export const isInTry = (id: RouteId): boolean => ROUTES[id].auth === 'device' && !NOT_THERE.test(id);
 /** What the try-out says of the device that asks is said of the key that is made for it, and never of the app. */
 const OF_THE_KEY: readonly unknown[] = ['device_revoked', 'unauthenticated', 'bad_signature'];
