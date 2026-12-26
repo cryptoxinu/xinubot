@@ -5,6 +5,7 @@ import { type AddressInfo, createServer } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { FIRST_OWN, LAST_OWN, TRY_MS, ownLine } from '../../src/web/egress/own-line.ts';
 import { blockedPorts } from '../support/blocked-ports.ts';
+import { until } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { listener } from '../support/fake-network.ts';
 
@@ -41,7 +42,7 @@ test('line.own_numbers: each connection has a number of its own choice, so none 
   const lines = await Promise.all(
     Array.from({ length: 40 }, () => ownLine('127.0.0.1', server.port, free())),
   );
-  assert.equal(server.got(), 40);
+  await until('all of them to come in', () => server.got() === 40);
   assert.equal(blocked.hung.length, 0);
   assert.ok(blocked.asked.length >= 40);
   for (const s of lines) s.destroy();
@@ -114,7 +115,7 @@ test('line.stopped: a stop ends a try, and a connection that stands', async (t: 
   assert.deepEqual([hung[0]?.destroyed, clock.waiting, server.got()], [true, 0, 0]);
   await assert.rejects(ownLine('127.0.0.1', server.port, first.signal), { name: 'AbortError' });
   const s = await ownLine('127.0.0.1', server.port, second.signal);
-  const closed = once(s, 'close');
+  const closed = new Promise((resolve) => s.once('close', resolve));
   second.abort();
   await closed;
 });
