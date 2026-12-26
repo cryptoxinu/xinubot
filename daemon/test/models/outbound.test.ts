@@ -137,21 +137,33 @@ function everywhere(text: string): Partial<ModelRequest> {
 
 test('attempts.broken: a connection that breaks before any answer is asked once more where the caller wants it, and is paid for', async (t) => {
   const lab = await twoProviders(t, []);
-  await lab.ready();
   const { gate, script } = lab;
+  // The first model is one of a vendor, so `fetch` asks it, and the server of the test answers for that vendor.
+  const here = lab.server.baseUrl('anthropic');
+  const away = here.replace(new URL(here).origin, 'https://one.example');
+  lab.f.store?.tx((tx) =>
+    tx
+      .prepare("UPDATE accounts SET config = json_set(config, '$.provider.baseUrl', ?) WHERE id = ?")
+      .run([away, lab.first]),
+  );
   const real = globalThis.fetch;
+  let breaks = { code: '', left: 0 };
+  t.mock.method(globalThis, 'fetch', (...[to, init]: Parameters<typeof fetch>) => {
+    const { code } = breaks;
+    if (breaks.left-- > 0)
+      return Promise.reject(
+        new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }),
+      );
+    return real((to instanceof Request ? to.url : String(to)).replace(away, here), init);
+  });
+  await lab.ready();
   /** Asks one model, and lets the connection break so often. */
   const asked = async (code: string, times: number, repeats: number) => {
-    let left = times;
+    breaks = { code, left: times };
     let may = repeats;
-    const mock = t.mock.method(globalThis, 'fetch', (...a: Parameters<typeof fetch>) =>
-      left-- > 0
-        ? Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) }))
-        : real(...a),
-    );
     const from = gate.before_.length;
     const events = await lab.ask({ chain: [ONE], repeatsBroken: () => may-- > 0 });
-    mock.mock.restore();
+    breaks.left = 0;
     const bills = gate.after_.slice(from).map((x) => x.r);
     const held = gate.before_.slice(from).map((x) => x.worstCaseMicro);
     // What was learned of the provider does not reach into the next case.
@@ -189,13 +201,14 @@ test('attempts.broken: a connection that breaks before any answer is asked once 
     script.add(turn);
     assert.equal((await asked('', 0, 1)).held.length, 1, JSON.stringify(turn));
   }
-  // On a real socket, and the provider is not taken for one that is down.
-  for (const breaks of ['reset', 'closed'] as const) {
-    script.add({ events: [{ breaks }] }, says('ok'));
-    const events = await lab.ask({ chain: [ONE], repeatsBroken: () => true });
-    assert.equal(textOf(events), 'ok', breaks);
-    assert.ok(!cooling(), breaks);
-  }
+  // On a real socket, also to a model on this Mac, and the provider is not taken for one that is down.
+  for (const model of chain)
+    for (const how of ['reset', 'closed'] as const) {
+      script.add({ events: [{ breaks: how }] }, says('ok'));
+      const events = await lab.ask({ chain: [model], repeatsBroken: () => true });
+      assert.equal(textOf(events), 'ok', `${model.provider} ${how}`);
+      assert.ok(!cooling(), `${model.provider} ${how}`);
+    }
   script.check();
   gate.check();
 });
