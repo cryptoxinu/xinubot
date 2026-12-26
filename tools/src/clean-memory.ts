@@ -16,7 +16,9 @@ export interface Clean {
 export const blobId = (content: Buffer): string =>
   createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex');
 
-export const contentKey = (blob: string, path: string): string => `${blob} ${path}`;
+/** A digest, so that the memory holds no name of a file either: a name may be the very thing that must not be written down. */
+export const contentKey = (blob: string, path: string): string =>
+  createHash('sha256').update(`${blob} ${path}`).digest('hex').slice(0, 32);
 
 const sumOf = (text: string): string => createHash('sha256').update(text).digest('hex');
 

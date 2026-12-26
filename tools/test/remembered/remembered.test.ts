@@ -76,7 +76,9 @@ for (const { name, scan, bad, open } of CHECKS) {
     // The memory holds no place of a find and nothing of it.
     const kept = readFileSync(memoryFile(repo), 'utf8');
     assert.ok(!kept.includes(bad));
-    assert.ok(!kept.includes(blobId(Buffer.from(`nothing here\n${bad}\n`))));
+    assert.ok(!kept.includes(contentKey(blobId(Buffer.from(`nothing here\n${bad}\n`)), 'good.md')));
+    // Nor any name in words: the keys are digests.
+    assert.match(kept, /^[0-9a-f]{64}\n[0-9a-f]{32}(\0[0-9a-f]{32})*$/);
   });
 
   test(`remembered.${name}: a memory that is broken in any way counts as none`, (t) => {
@@ -93,7 +95,7 @@ for (const { name, scan, bad, open } of CHECKS) {
     const forged = contentKey(blobId(Buffer.from(bad)), 'bad.md');
     const broken = {
       'cut off': whole.slice(0, -9),
-      'one letter changed': whole.replace('good.md', 'food.md'),
+      'one letter changed': whole.replace(/.$/, (last) => (last === '0' ? '1' : '0')),
       'a line added': `${whole}\0${forged}`,
       'without a sum': whole.slice(whole.indexOf('\n') + 1),
       empty: '',
