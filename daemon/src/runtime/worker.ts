@@ -262,11 +262,11 @@ export class Worker implements RunWorker {
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
         // (BR8-1: a held model stood ahead of it), the choice bookkeeping would otherwise never learn which model
         // answered, so record it here once the turn has ended well.
-        const stoodIn = o.way !== null && !isFirst(o.way, o.talk.chain) && end.type === 'done';
-        if (stoodIn && end.reason === 'end')
+        const way = o.way;
+        if (way !== null && !isFirst(way, o.talk.chain) && end.type === 'done' && end.reason === 'end')
           await this.#answered(
             ctx,
-            { ...{ type: 'answered', ref: o.way.ref }, ...{ passed: [], seen: false } },
+            { ...{ type: 'answered', ref: way.ref }, ...{ passed: [], seen: false } },
             { talk: o.talk, vision: o.vision },
           );
         if (end.type === 'waiting')
