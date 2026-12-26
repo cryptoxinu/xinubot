@@ -14,24 +14,31 @@ export interface Went {
   last: number;
 }
 
+/** The states that this build knows. With another one nobody can say what it means. */
+const OF_ACTIONS = `'proposed', 'approved', 'dispatched', 'confirmed', 'unconfirmed', 'failed', 'refused', 'expired', 'superseded'`;
+const OF_HANDOFFS = `'open', 'reported', 'seen', 'not_sent', 'unknown'`;
+
 /** Null: the newer build keeps it in another way, and nobody can say. */
 export function wentSince(r: Pick<SqlDriver, 'prepare'>, since: number): Went | null {
   try {
     const row = r
       .prepare(
         `SELECT count(*) AS n, ifnull(sum(mail), 0) AS mails, ifnull(sum(unsure), 0) AS unsure,
-           ifnull(min(at), 0) AS first, ifnull(max(at), 0) AS last
+           ifnull(min(at), 0) AS first, ifnull(max(at), 0) AS last,
+           (SELECT count(*) FROM actions WHERE state NOT IN (${OF_ACTIONS}))
+             + (SELECT count(*) FROM handoffs WHERE state NOT IN (${OF_HANDOFFS})) AS strange
          FROM (
            SELECT ifnull(json_extract(target, '$.channel') = 'mail', 0) AS mail, state <> 'confirmed' AS unsure,
              dispatched_at AS at
            FROM actions
            WHERE target_key IS NOT NULL AND state IN ('dispatched', 'confirmed', 'unconfirmed') AND dispatched_at >= ?1
            UNION ALL
-           SELECT 0, state = 'unknown', at FROM handoffs WHERE state IN ('reported', 'seen', 'unknown') AND at >= ?1
+           SELECT 0, state IN ('open', 'unknown'), at FROM handoffs WHERE state <> 'not_sent' AND at >= ?1
          )`,
       )
       .get([since]);
     const of = (name: string): number => Number(row?.[name]);
+    if (of('strange') > 0) return null;
     const mails = of('mails');
     return {
       ...{ mails, messages: of('n') - mails, unsure: of('unsure') },

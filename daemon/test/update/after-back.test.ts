@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, UpdateStatus } from '@xinu/proto';
 import { parse, stringify } from 'yaml';
 import { asideOf, asidesIn } from '../../src/update/aside.ts';
+import { onEnd } from '../support/on-end.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 const PLANTED = "SELECT count(*) FROM sqlite_schema WHERE name = 'planted'";
@@ -154,4 +155,27 @@ test('R-542: what the owner changed by hand in home/ before and after an update 
   await mac.down();
   await mac.up();
   assert.equal((await open()).length, 2);
+});
+
+test('R-542: a folder in home/ that nobody may open holds up no way back, and the owner hears of it', async (t) => {
+  const mac = new UpdateMac(t, await Shelf.open(t));
+  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0'));
+  const closed = join('home', 'bots', 'primary', 'closed');
+  await mac.up();
+  await mac.pair();
+  const { entry } = mac.shelf.put('2.0.0');
+  await mac.offered('2.0.0');
+  await mac.sign(entry);
+  await mac.takes();
+  await mac.up();
+  await mac.rests('trial');
+  await mac.phone.call('GET', `/home/file?path=${encodeURIComponent('bots/primary/SOUL.md')}`);
+  mkdirSync(join(mac.root, closed));
+  chmodSync(join(mac.root, closed), 0o000);
+  onEnd(t, () => {
+    for (const root of [mac.root, ...asidesIn(mac.root).map(({ id }) => asideOf(mac.root, id))])
+      if (existsSync(join(root, closed))) chmodSync(join(root, closed), 0o700);
+  });
+  assert.equal((await goesBack(mac)).state?.state, 'went_back');
+  assert.match(await mac.told('update_hand_work'), /cannot be used, so it lies aside/);
 });

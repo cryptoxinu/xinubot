@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type HandWork, bringHandWork } from '../../src/bots/hand-work.ts';
 import { importInto } from '../../src/bots/home-repo.ts';
 import { type HomeTest, homeStart } from '../support/home-start.ts';
+import { onEnd } from '../support/on-end.ts';
 import { gitIn } from '../support/real-git.ts';
 
 const SOUL = 'bots/ada/SOUL.md';
@@ -140,4 +141,62 @@ test('home.hand_work: nothing is said of files that nobody touched, and a damage
   const head = gitIn(g.h.root, 'rev-parse', 'main');
   rmSync(join(g.h.root, '.git/objects', head.slice(0, 2)), { recursive: true });
   assert.deepEqual(g.brings([head]), { waits: [], unusable: [], git: [], unread: true });
+});
+
+/** Nobody may open it, and the end of the test may remove it all the same. */
+function closed(t: TestContext, folder: string): void {
+  chmodSync(folder, 0o000);
+  onEnd(t, () => {
+    chmodSync(folder, 0o700);
+  });
+}
+
+test('home.hand_work: a folder that this user may not open is named, and all else is asked again', async (t) => {
+  const g = await wentBack(t, { after: ({ h }) => h.edit({ path: SKILL, text: 'newer\n' }) });
+  const shown = [gitIn(g.h.root, 'rev-parse', 'main')];
+  g.write(SOUL, LINES.replace('one', 'ONE'));
+  for (const name of ['bots/ada/own', '.git/refs/tags']) mkdirSync(join(g.h.root, name), { recursive: true });
+  closed(t, join(g.h.root, 'bots/ada/own'));
+  closed(t, join(g.h.root, 'bots/ada/notes'));
+  const found = { waits: [SOUL], unusable: ['bots/ada/notes', 'bots/ada/own'], git: [] };
+  assert.deepEqual(g.brings(shown), found);
+  // A part of its history takes nothing away from what the files say.
+  closed(t, join(g.h.root, '.git/refs/tags'));
+  assert.deepEqual(g.brings(shown), { ...found, unread: true });
+  assert.deepEqual(
+    g.asked().map(([, texts]) => texts),
+    [{ [SOUL]: LINES.replace('one', 'ONE') }],
+  );
+});
+
+test('home.hand_work: a file whose name has other letters in the older data is asked about under that name', async (t) => {
+  const g = await wentBack(t, {
+    async after({ h, write }) {
+      await h.edit({ path: NOTE, text: null }, { path: TWO, text: null });
+      await h.edit({ path: 'bots/ada/notes/ONE.md', text: 'text\nmore\n' });
+      write('bots/ada/notes/ONE.md', 'text\nmore\nby hand\n');
+      mkdirSync(join(h.root, 'bots/ada/notes/two.md'));
+      write('bots/ada/notes/two.md/list.md', 'a folder now\n');
+    },
+  });
+  // Where the older data has a file nothing can lie below its name.
+  assert.deepEqual(g.brings(), { waits: [NOTE], unusable: ['bots/ada/notes/two.md/list.md'], git: [] });
+  assert.deepEqual(
+    g.asked().map(([, texts]) => Object.keys(texts)),
+    [[NOTE]],
+  );
+  assert.match(g.asked()[0]?.[1][NOTE] ?? '', /by hand/);
+});
+
+test('home.hand_work: a commit of ours that the owner has amended is theirs, also when the newer data says nothing', async (t) => {
+  const g = await wentBack(t, {
+    async after({ h, write }) {
+      await h.edit({ path: SOUL, text: 'newer\n' });
+      write(NOTE, 'amended\n');
+      gitIn(h.root, 'commit', '-qa', '--amend', '--no-edit');
+    },
+  });
+  const { waits, git } = g.brings([]);
+  assert.ok(waits.includes(NOTE), waits.join());
+  assert.deepEqual(git, ['commits']);
 });
