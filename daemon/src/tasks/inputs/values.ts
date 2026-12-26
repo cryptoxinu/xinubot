@@ -1,6 +1,6 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
+import { type Amount, COUNT, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 
@@ -17,9 +17,6 @@ const spelt = (words: string): string =>
     )
     .replace(new RegExp(`(?<!\\p{L})(${MONTH}) ${NTH}${TO}${NTH}(?![\\p{N}:.])`, 'giu'), '$1 $2 to $1 $3');
 const plus = (day: Day, days: number): Day => Temporal.PlainDate.from(day).add({ days }).toString();
-const COUNT = new Map(
-  'one two three four five six seven eight nine ten'.split(' ').map((w, i): [string, number] => [w, i + 1]),
-);
 const daysOf = (words: string, today: Day): Day[] =>
   [...withIsoDays(spelt(words), today).matchAll(/(?<![\d-])(\d{4}-\d{2}-\d{2})(?![\d-])/g)].flatMap(
     (m) => m[1] ?? [],

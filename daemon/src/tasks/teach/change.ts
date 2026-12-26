@@ -2,6 +2,7 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { RuleCheck, Span, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { XinuError } from '../../errors.ts';
+import { apartFromBounds, unclearIn } from './checks.ts';
 import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
 import { idFor } from './names.ts';
@@ -74,12 +75,16 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
   const fresh = namesIn(said, at).filter(
     (n) => !named.some((s) => letters(s.label).includes(letters(n.name))),
   );
-  if (named.length > 0 && LEAVES.test(plain) && isAboutPlaces(plain, named)) {
+  // "Never above 900 euros on Kestrel" leaves Kestrel where it is.
+  const rest = apartFromBounds(words);
+  const leaves = rest === words ? plain : spokenPlainly(rest);
+  const meantToGo = rest === words ? named : placesIn(task, rest);
+  if (meantToGo.length > 0 && LEAVES.test(leaves) && isAboutPlaces(leaves, meantToGo)) {
     const guarded = placesIn(task, keptIn(plain));
-    const going = named.filter((s) => !guarded.includes(s) && !isKept(plain, s));
+    const going = meantToGo.filter((s) => !guarded.includes(s) && !isKept(leaves, s));
     if (going.length > 0) {
       const now = withSources(withoutSources(task, going), fresh, places, words, said);
-      return guarded.length === 0 ? now : { ...now, task: ruled(now.task, said, at) };
+      return guarded.length === 0 && rest === words ? now : { ...now, task: ruled(now.task, said, at) };
     }
   }
   if (fresh.length > 0 && ADDS.test(plain) && !LEAVES.test(plain))
@@ -168,7 +173,7 @@ function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
   const id = idFor('r', new Set(task.rules.map((r) => r.id)));
   const rule = ruleAt(said, at, { fields, sources: task.sources, id });
   // The same thing said anew takes the place of the old rule, and is no second one.
-  const over = task.rules.filter((r) => isSameThing(r, rule));
+  const over = task.rules.filter((r) => isSameThing(r, rule) || isReadingOf(rule.check, r, task.sources));
   const ended = over.filter((r) => letters(r.words) !== letters(rule.words));
   const rules = [...task.rules.filter((r) => !over.includes(r)), rule];
   if (rules.length > LIMITS.rules)
@@ -180,6 +185,14 @@ function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
 }
 const holdNoMore = (rules: readonly TaskRule[]): string =>
   `This holds no more: "${rules.map((r) => voiced(r.words).replace(/[.!]+$/u, '')).join('", "')}".`;
+/** "At least 4 stars" says which way "hotels above 4 stars" was meant, so that one has done its work. */
+function isReadingOf(now: RuleCheck | undefined, old: TaskRule, sources: readonly TaskSource[]): boolean {
+  const unclear = unclearIn(old.words, sources);
+  if (now?.kind !== 'limit' || unclear?.isAll !== true) return false;
+  return unclear.readings.some(
+    ({ check: c }) => c.kind === 'limit' && c.field === now.field && c.op === now.op && c.value === now.value,
+  );
+}
 export function isSameThing(a: TaskRule, b: TaskRule): boolean {
   if (letters(a.words) === letters(b.words)) return true;
   const [x, y] = [a.check, b.check];

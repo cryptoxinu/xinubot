@@ -12,7 +12,7 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { checkFor, isBounding } from './checks.ts';
+import { boundIn, checkFor } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
@@ -44,9 +44,13 @@ export interface Made {
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
 }
-/** `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead. */
+/**
+ * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
+ * `isLine`: `what` is the whole line, and not only what is not sure.
+ */
 export interface Doubted {
   what: string;
+  isLine?: true;
   say?: string;
   isVault?: true;
 }
@@ -323,9 +327,10 @@ function provenCheck(
   }
   const c = v as RuleCheck;
   // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
+  const { isBounded, isRefused } = boundIn(words);
   const isOfBound =
     c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
-  if (isOfBound && isBounding(words)) return undefined;
+  if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
   const at = (origin: string): boolean =>
