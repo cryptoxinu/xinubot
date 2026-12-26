@@ -263,8 +263,10 @@ test('holds.own_cause, catch_up: a sign-in ends the hold of its own account and 
   assert.deepEqual([...x.holds.on], ['owner']);
   await until('it catches up', () => x.told.filter((y) => y.what === 'catch_up').length === before + 1);
   assert.equal((await x.view(v.id)).reason, 'catching_up');
+  // The end of it is told by a change of the row, after what was held has gone on.
+  const told = x.events('connection.changed').length;
   held.resolve();
-  await until('it has caught up', () => x.told.length > 0);
+  await until('it has caught up', () => x.events('connection.changed').length > told);
   await x.clock.advance(0);
   assert.equal((await x.view(v.id)).reason, undefined);
 });
