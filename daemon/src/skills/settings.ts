@@ -9,7 +9,7 @@ import type { ListedSkill, SkillOrigin } from './types.ts';
 /** What the owner has signed of one skill: a signed item of the kind `thing_setting` with the key `skill:<source>:<name>`. */
 export interface SkillSetting {
   enabled: boolean;
-  /** Of the skill that was on the sheet. Another one is not enabled by it. */
+  /** Of the skill that was on the sheet. Another one is not enabled by it, but for a newer version of one that ships. */
   digest: string;
   localSummary?: string;
   /** By path: the digest of the bytes that may be copied. */
@@ -90,13 +90,20 @@ export const settingsOf = (r: Reader): SkillSettings =>
 const IMPORTED: readonly SkillOrigin[] = ['external', 'plugin'];
 export const isImported = (s: Pick<ListedSkill, 'origin'>): boolean => IMPORTED.includes(s.origin);
 
+/**
+ * Whether the owner's word was about this text. For a skill that comes with the program it is about each of its versions:
+ * its words came with a release that the owner signed (L95, rule 24). For any other it ends when a byte changes.
+ */
+const isAbout = (s: Pick<ListedSkill, 'digest' | 'origin'>, set: SkillSetting): boolean =>
+  s.origin === 'builtin' || set.digest === s.digest;
+
 /** Why a skill is off, or null when it is on. What takes away counts without a signature; what gives needs one. */
 export function whyOff(s: ListedSkill, settings: SkillSettings): OffReason | null {
   const item = settings.get(s.key);
   const set = item?.value ?? null;
   if (item !== undefined && (set === null || !set.enabled)) return 'switched_off';
   const signed = set !== null && item?.trust === 'in_force';
-  if (signed && set.digest === s.digest) return null;
+  if (signed && isAbout(s, set)) return null;
   if (isImported(s)) return signed ? 'changed' : 'not_enabled';
   return s.off === true ? 'not_enabled' : null;
 }
@@ -121,7 +128,8 @@ export function isVouched(
 /** The line that the owner wrote for a skill of somebody else, while the setting that holds it counts. */
 export function lineOf(s: ListedSkill, settings: SkillSettings): string {
   const item = settings.get(s.key);
-  const line = item?.trust === 'in_force' && item.value?.digest === s.digest ? item.value.localSummary : '';
+  const set = item?.trust === 'in_force' ? item.value : undefined;
+  const line = set && isAbout(s, set) ? set.localSummary : undefined;
   return line === undefined || line === '' ? s.line : line;
 }
 
