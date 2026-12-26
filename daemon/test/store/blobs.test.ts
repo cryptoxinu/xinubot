@@ -200,3 +200,14 @@ test('blobs.lifecycle: a file whose last reference goes stays for one more day, 
   assert.equal(await s.blobs.sweep(SWEEP_AGE_MS), 1);
   assert.deepEqual(readdirSync(s.dir.blobs), []);
 });
+
+test('blobs.lifecycle: a file is never let go before it was written, also when the clock was put back in between', async (t) => {
+  const s = tempStore(t);
+  const { sha256 } = await s.blobs.put(chunks('used for a moment'), ABOUT);
+  s.store.tx((tx) => s.blobs.addRef(tx, sha256));
+  s.clock.set(-SWEEP_AGE_MS);
+  s.store.tx((tx) => s.blobs.dropRef(tx, sha256));
+  // A purge asks which files were let go since they were written.
+  const { created_at: made, let_go_at: gone } = row(s, sha256) ?? {};
+  assert.ok(Number(gone) >= Number(made), `${String(gone)} is before ${String(made)}`);
+});
