@@ -24,7 +24,7 @@ final class ComposerState {
   /// The task that is being changed. Its name goes in front of what is sent.
   private(set) var about: String?
   /// Files that are being read and copied, in the order they were picked.
-  var readings: [Reading] = []
+  var readings: [PickedReading] = []
   /// By the digest of either of the two.
   var originals: [Sha256: PickedOriginal] = [:]
   /// What does not go with the message, said once for it.
@@ -34,7 +34,8 @@ final class ComposerState {
   var lost = 0
 
   /// By the file that is on its way: where it comes from, and the try that goes on.
-  @ObservationIgnored var works: [Reading.ID: (item: PickedItem, work: Task<Void, Never>)] = [:]
+  @ObservationIgnored var works: [PickedReading.ID: (item: PickedItem, work: Task<Void, Never>)] =
+    [:]
   /// A file that takes longer than this no longer holds up the message.
   @ObservationIgnored var patience: @MainActor () async throws -> Void = {
     try await Task.sleep(for: .seconds(20))

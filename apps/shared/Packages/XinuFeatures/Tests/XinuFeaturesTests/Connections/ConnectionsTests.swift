@@ -597,6 +597,60 @@ private final class HeldClock: Clock {
     #expect(flow.spaces == ["work", "personal"])
   }
 
+  /// The same with a sign-in that has run out: its notice wakes the phone, the first reading fails, and the repair comes
+  /// with the line, once.
+  @Test func aRepairOpenedWithoutALineBeginsWhenThereIsOne() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com") {
+        ($0.words, $0.reason, $0.next) = (.needsYou, "expired", .signIn)
+      }
+    ])
+    await scene.demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !scene.workspace.link.isLive }
+    let model = ConnectionsModel(host: scene.workspace)
+    let flow = ConnectionFlow(
+      .detail, id: "acc_1", model: model, stage: scene.stage, ports: [0])
+    #expect(flow.notThere == nil)
+    let first = Task { await flow.follow(repairs: true) }
+    try await eventually("it says why") { flow.notThere != nil }
+    #expect(flow.notThere == model.problem && flow.page == .detail)
+    first.cancel()
+    await first.value
+
+    // The view follows anew when the line is back. Nobody taps anything, and the daemon says nothing by itself.
+    await scene.demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { scene.workspace.link.isLive }
+    let done = ConnectionFlow.Page.connected(account: "sam@example.com", item: "Lunch on Friday")
+    let second = Task { await flow.follow(repairs: true) }
+    try await eventually("it is repaired") { flow.page == done }
+    second.cancel()
+    await second.value
+    #expect(flow.notThere == nil)
+
+    // The line drops and comes back once more, and the owner is not sent to the service again.
+    let third = Task { await flow.follow(repairs: true) }
+    scene.demo.connections.turn { $0.rows[0].label = "Sam" }
+    try await eventually("it follows") {
+      await scene.demo.connections.say("acc_1")
+      return flow.row?.label == "Sam"
+    }
+    third.cancel()
+    await third.value
+    #expect(flow.page == done)
+    #expect(scene.demo.connections.turn { $0.pages } == 1)
+  }
+
+  @Test func aConnectionThatIsGoneIsSaid() async throws {
+    let scene = try await ConnectionsScene([
+      DemoConnections.connected("acc_1", "sam@example.com")
+    ])
+    #expect(scene.flow(.detail, id: "acc_1").notThere == nil)
+    #expect(scene.flow(.detail, id: "acc_gone").notThere == Words.notConnected)
+  }
+
   @Test func pauseIsAtOnceAndResumeIsSigned() async throws {
     let scene = try await ConnectionsScene([
       DemoConnections.connected("acc_1", "sam@example.com")

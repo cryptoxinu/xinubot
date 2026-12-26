@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Budget } from '../../src/engine/types.ts';
 import { readTurn } from '../../src/memory/pass/ask.ts';
-import { redactRequest } from '../../src/models/outbound.ts';
 import type { ModelClient, ModelRef, ModelRequest } from '../../src/models/types.ts';
 import { lookedAt } from '../../src/pictures/reader.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
@@ -100,7 +99,7 @@ test('requests.of_a_talk: a question about a picture goes out as the vault left 
     );
     const [req] = sent;
     assert.ok(req !== undefined);
-    const out = JSON.stringify(redactRequest(parts.redactor(), req).messages);
+    const out = JSON.stringify(req.messages);
     assert.ok(out.includes(`The question: They know me as ${stands}.`), out);
   }
 });
