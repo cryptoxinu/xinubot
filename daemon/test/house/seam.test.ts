@@ -38,7 +38,7 @@ test('house.ports.only: the module does not name the channel of the helper, an i
   // The core of the house takes nothing of the program but its forms.
   const core = files.filter((f) => !/^(?:local|near)\//.test(f) && f !== 'simulated-host.ts');
   assert.deepEqual(
-    core.filter((f) => /from '\.\/(?:local|near)\//.test(read(f))),
+    core.filter((f) => /from '\.\/(?:local\/|near\/(?!wire\.ts))/.test(read(f))),
     [],
   );
 });

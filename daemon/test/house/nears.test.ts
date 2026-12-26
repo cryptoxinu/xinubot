@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import { type Duplex, duplexPair } from 'node:stream';
+import { type TestContext, test } from 'node:test';
+import { XinuError } from '../../src/errors.ts';
+import { linesOf } from '../../src/house/lines.ts';
+import { type Answer, type Send, toNear } from '../../src/house/near/wire.ts';
+import { type Asked, Nears } from '../../src/house/nears.ts';
+import type { NearSide } from '../../src/house/ports.ts';
+import { FakeClock } from '../support/fake-clock.ts';
+import { until } from '../support/scripted-client.ts';
+
+/** One process as this test plays it. It keeps every key that it was ever given. */
+interface Played {
+  slot: number;
+  port: number;
+  keys: Set<string>;
+  asked: Send[];
+  answer: (a?: object) => void;
+  end: () => void;
+  hasEnded: boolean;
+}
+class PlayedHost implements NearSide {
+  readonly all: Played[] = [];
+  stops = 0;
+  /** Waited for before a process is there. */
+  before: Promise<void> = Promise.resolve();
+  isMute = false;
+  /** Answers by itself. */
+  isQuick = true;
+
+  get running(): Played[] {
+    return this.all.filter((p) => !p.hasEnded);
+  }
+  async start(slot: number, port: number): ReturnType<NearSide['start']> {
+    await this.before;
+    assert.ok(!this.running.some((p) => p.slot === slot), 'two processes in one place');
+    const [mine, its] = duplexPair();
+    const ended = Promise.withResolvers<void>();
+    const say = (m: object): void => void (its.writable && its.write(`${JSON.stringify(m)}\n`));
+    const p: Played = {
+      ...{ slot, port, keys: new Set(), asked: [], hasEnded: false },
+      answer: (a = { status: 200, type: 'text/plain', body: '' }) => say({ id: p.asked.at(-1)?.id, ...a }),
+      end: () => {
+        p.hasEnded = true;
+        its.destroy();
+        ended.resolve();
+      },
+    };
+    linesOf(its, (line) => {
+      const q = toNear(line);
+      p.asked.push(q);
+      for (const [, value] of q.headers) p.keys.add(value);
+      if (this.isQuick) p.answer();
+    });
+    its.once('close', p.end);
+    this.all.push(p);
+    if (!this.isMute) say({ event: 'ready' });
+    return { stream: mine as Duplex, onEnd: (fn) => void ended.promise.then(fn) };
+  }
+  stop(slot: number): Promise<void> {
+    this.stops += 1;
+    for (const p of this.running) if (p.slot === slot) p.end();
+    return Promise.resolve();
+  }
+}
+const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
+
+function made(t: TestContext): {
+  host: PlayedHost;
+  clock: FakeClock;
+  nears: Nears;
+  home: { isHere: boolean };
+  ask: (device: string, port?: number) => Promise<Answer>;
+} {
+  const [host, clock, home] = [new PlayedHost(), new FakeClock(), { isHere: true }];
+  const log = () => ({ info: () => undefined, error: () => undefined });
+  const needHome = (): void => {
+    if (!home.isHere) throw new XinuError('house_not_home', 'not at home');
+  };
+  const nears = new Nears({ host, clock, log, needHome });
+  t.after(() => nears.end());
+  const q = (device: string): Asked => ({
+    ...{ address: '192.0.2.20', interface: 'en0', method: 'GET', path: '/' },
+    ...{ headers: [['x-key', `key of ${device}`]], body: null },
+  });
+  return { host, clock, nears, home, ask: (device, port = 80) => nears.ask(device, port, q(device)) };
+}
+
+test('house.nears.ends: the process of a device starts with the first request and ends a minute after the last answer', async (t) => {
+  const { host, clock, ask } = made(t);
+  assert.equal(host.all.length, 0);
+  await ask('lamp');
+  await clock.advance(59_999);
+  await ask('lamp');
+  assert.equal(host.all.length, 1);
+  await clock.advance(59_999);
+  assert.equal(host.running.length, 1);
+  await clock.advance(1);
+  assert.equal(host.running.length, 0);
+  await ask('lamp');
+  assert.equal(host.all.length, 2, 'the next request starts it anew');
+});
+
+test('house.nears.one: no process is ever given the key of a second device, or reaches a second port', async (t) => {
+  const { host, ask } = made(t);
+  for (let i = 0; i < 3; i++) for (const n of [1, 2, 3, 4, 5, 6]) await ask(`lamp ${n}`, 8000 + n);
+  await ask('lamp 6', 9000);
+  assert.ok(host.all.length > 6, 'more devices than places, so places were given on');
+  for (const p of host.all) assert.equal(p.keys.size, 1);
+  assert.equal(host.running.length, 4);
+  assert.deepEqual(host.running.map((p) => p.port).sort(), [8004, 8005, 8006, 9000]);
+});
+
+test('house.nears.waits: with four at work a fifth device waits, and the longest idle one makes room', async (t) => {
+  const { host, clock, ask } = made(t);
+  host.isQuick = false;
+  const all = [1, 2, 3, 4].map((n) => ask(`lamp ${n}`));
+  await until(() => host.all.length === 4 && host.all.every((p) => p.asked.length === 1), 'four at work');
+  const fifth = ask('lamp 5');
+  await clock.advance(0);
+  assert.equal(host.all.length, 4);
+  host.all[1]?.answer();
+  await all[1];
+  await until(() => host.all[4]?.asked.length === 1, 'the fifth');
+  assert.equal(host.all[4]?.slot, host.all[1]?.slot);
+  for (const p of host.running) p.answer();
+  await Promise.all([...all, fifth]);
+});
+
+test('house.nears.ends: a request to the same device waits for the one before it, and its own time begins then', async (t) => {
+  const { host, clock, ask } = made(t);
+  host.isQuick = false;
+  const [one, two] = [ask('lamp'), ask('lamp')];
+  await until(() => host.all[0]?.asked.length === 1, 'the first');
+  await clock.advance(9_000);
+  host.all[0]?.answer({ failed: 'no_answer' });
+  assert.deepEqual(await one, { id: 1, failed: 'no_answer' });
+  await until(() => host.all[0]?.asked.length === 2, 'the second');
+  await clock.advance(9_000);
+  host.all[0]?.answer();
+  assert.ok('status' in (await two));
+  assert.equal(host.all.length, 1);
+});
+
+test('house.nears.ends: one that falls, says nothing or does not start fails who waits, and the next request starts another', async (t) => {
+  const { host, clock, ask } = made(t);
+  host.isQuick = false;
+  const fell = assert.rejects(ask('lamp'), isAway);
+  await until(() => host.all[0]?.asked.length === 1, 'the request');
+  host.all[0]?.end();
+  await fell;
+
+  const silent = assert.rejects(ask('lamp'), (e: XinuError) => e.code === 'house_no_answer');
+  await until(() => host.all[1]?.asked.length === 1, 'the request to the second');
+  await clock.advance(12_000);
+  await silent;
+  await until(() => host.running.length === 0, 'its end');
+
+  host.isMute = true;
+  const mute = assert.rejects(ask('lamp'), isAway);
+  await until(() => host.all.length === 3, 'the third');
+  await clock.advance(10_000);
+  await mute;
+  await until(() => host.running.length === 0, 'the end of one that never was ready');
+  host.isMute = false;
+  host.isQuick = true;
+  await ask('lamp');
+});
+
+test('house.nears.leaves: without its connector or away from home nothing runs, and what waited for a place is refused', async (t) => {
+  const { host, clock, nears, home, ask } = made(t);
+  await ask('lamp');
+  await ask('fan');
+  await nears.leave('lamp');
+  assert.deepEqual(
+    host.running.map((p) => [...p.keys]),
+    [['key of fan']],
+  );
+  await nears.leave('fan');
+  host.isQuick = false;
+  const all = [1, 2, 3, 4].map((n) => assert.rejects(ask(`lamp ${n}`), isAway));
+  const fifth = assert.rejects(ask('lamp 5'), (e: XinuError) => e.code === 'house_not_home');
+  await until(() => host.running.every((p) => p.asked.length === 1) && host.running.length === 4, 'four');
+  home.isHere = false;
+  await nears.leaveAll();
+  await Promise.all([...all, fifth]);
+  assert.equal(host.running.length, 0);
+  assert.equal(clock.waiting, 0);
+});
+
+test('house.nears.leaves: a start that is under way is given up at once, and leaves no process behind', async (t) => {
+  const { host, nears, ask } = made(t);
+  const go = Promise.withResolvers<void>();
+  host.before = go.promise;
+  const gone = assert.rejects(ask('lamp'), isAway);
+  const left = nears.leave('lamp');
+  await until(() => host.stops === 1, 'the word to give it up');
+  go.resolve();
+  await Promise.all([gone, left]);
+  assert.equal(host.running.length, 0);
+});
