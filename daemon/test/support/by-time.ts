@@ -4,9 +4,9 @@ import ts from 'typescript';
 const COLUMN = /(?:\b(\w+)\s*\.\s*)?\b(id|created_at|ended_at)\b(?!\s*[.(])/g;
 const TABLE =
   /\b(?:FROM|JOIN|UPDATE)\s+(\w+)(?:\s+INDEXED\s+BY\s+\w+)?(?:\s+(?:AS\s+)?(?!(?:WHERE|INNER|JOIN|CROSS|LEFT|ORDER|ON|SET|INDEXED|GROUP|LIMIT|UNION|USING)\b)([a-z]\w*))?/g;
-const isOurs = (table: string): boolean => table === 'messages' || table === 'runs';
+const isOurs = (table: string): boolean => ['messages', 'runs', 'cards'].includes(table);
 /** A part of a statement can leave out the tables. These are what they are called wherever such a part is used. */
-const CALLED = new Set(['m', 'r', 'messages', 'runs']);
+const CALLED = new Set(['m', 'r', 'messages', 'runs', 'cards']);
 
 /** What stands between two brackets, and in none that lie in it. The whole statement is one as well. */
 interface Group {
@@ -50,7 +50,7 @@ function isOfOurs(from: Group, table: string | undefined): boolean {
   return table !== undefined && CALLED.has(table);
 }
 
-/** Where a statement takes a message or a run by its time or its id: its order, the first or the last, and what is before. */
+/** Where a statement takes a message, a run or a card by its time or its id: its order, the first or the last, and what is before. */
 export function byTimeInSql(statement: string): string[] {
   const sql = bare(statement);
   const groupAt = groupsOf(sql);
@@ -110,7 +110,7 @@ function timeIn(e: ts.Expression): string | null {
   return e.name.text === 'id' && /run|message|msg/i.test(e.expression.getText()) ? 'id' : null;
 }
 
-/** Every place of a file that takes a message or a run by its time or its id, in a statement or in code. */
+/** Every place of a file that takes a message, a run or a card by its time or its id, in a statement or in code. */
 export function byTimeIn(file: string, source: string): string[] {
   const found: string[] = [];
   const visit = (x: ts.Node): void => {

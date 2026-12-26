@@ -34,6 +34,8 @@ const OPENS = word(
   'you|must|should|also|and|then|so|but|aber|i|always|important|note|remember|rule|wichtig|regel|from (?:now|today|here) on|in (?:the )?future|in general|generally|as a rule|ab (?:jetzt|sofort|heute)|generell|bitte|please|auch',
 );
 const OR = word('or|nor|oder|o');
+/** "Send me the list": what goes to the owner is no act that a rule is about. */
+const TO_OWNER = String.raw`(?! (?:me|us|mir|uns)(?!\p{L}))`;
 
 /** "Never book or buy anything", "book nothing". What stands before it is looked at by itself. */
 const WHOLE_ACT = new RegExp(
@@ -51,13 +53,47 @@ const FEES =
   /(?<!\p{L})(?:booking|order|purchase|payment) (?:fees?|costs?|charges?|codes?|numbers?|links?)(?!\p{L})/giu;
 
 /** What stands for the name of a place while a sentence is read. It is no letter, so a name narrows nothing. */
-const PLACE = '□';
+const SIGN = '□';
+/** Behind the sign, one letter of no alphabet for each place: which of them are named. */
+const FIRST = 0xe000;
+const PLACE = `${SIGN}[\\ue000-\\uefff]*`;
 const escaped = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
-export const nameless = (words: string, sources: readonly Pick<TaskSource, 'label' | 'origin'>[]): string =>
-  sources
-    .flatMap((s) => [s.label, ...(s.origin === undefined ? [] : [new URL(s.origin).host])])
-    .toSorted((a, b) => b.length - a.length)
-    .reduce((w, name) => w.replaceAll(new RegExp(escaped(name), 'giu'), PLACE), words);
+const AT = /^.*\s(?:at|on|from|in|with|via|through|bei|auf|en|chez|sur)\s+(?=\p{Lu}|\p{N})/u;
+type Named = Pick<TaskSource, 'label' | 'origin'>;
+/** What a place may be called: "cars at Rondo", "Rondo" and "rondo.example". */
+const namesOf = ({ label, origin }: Named): string[] => [
+  ...new Set([label, label.replace(AT, ''), ...(origin === undefined ? [] : [new URL(origin).host])]),
+];
+/** The words with a sign for each place that they name. */
+function signed(words: string, sites: readonly Named[], signOf: (sites: number[]) => string): string {
+  const by = Map.groupBy(
+    sites.flatMap((s, i) => namesOf(s).map((name) => ({ name: name.toLowerCase(), i }))),
+    ({ name }) => name,
+  );
+  return [...by]
+    .toSorted(([a], [b]) => b.length - a.length)
+    .reduce(
+      (w, [name, of]) => w.replaceAll(new RegExp(escaped(name), 'giu'), () => signOf(of.map(({ i }) => i))),
+      words,
+    );
+}
+export const nameless = (words: string, sources: readonly Named[]): string =>
+  signed(words, sources, () => SIGN);
+const signFor = (sites: readonly number[]): string =>
+  `${SIGN}${String.fromCodePoint(...sites.map((i) => FIRST + i))}`;
+/** The same, with a mark of which place it is. Several in a row are read as one. */
+function marked(words: string, sites: readonly Named[]): string {
+  const row = new RegExp(
+    `${PLACE}(?:(?:\\s*,)?\\s*(?:${word('and|or|nor|und|oder|o|y')}\\s*)?${PLACE})+`,
+    'giu',
+  );
+  return signed(words, sites, signFor).replaceAll(row, (all) => signFor(idsIn(all)));
+}
+const idsIn = (text: string): number[] =>
+  [...text].flatMap((c) => {
+    const at = (c.codePointAt(0) ?? 0) - FIRST;
+    return at >= 0 && at < 0x1000 ? [at] : [];
+  });
 const LOOK = word(
   'us(?:e|ing)|look(?:ing)?(?: at)?|go(?:ing)?(?: to)?|visit(?:ing)?|open(?:ing)?|check(?:ing)?|search(?:ing)?|try|take|include|show|the|on|at|to|from|with|nimm|nutze|schau|bei|auf',
 );
@@ -110,7 +146,7 @@ const isWide = (before: string): boolean => OPENING.test(before) || MEANT.test(b
 /** The parts of a sentence. "Never book, buy or send anything" is one of them. */
 function partsOf(sentence: string): string[] {
   const ends = new RegExp(`${ACT}$`, 'iu');
-  const goesOn = new RegExp(`^(?:${OR} )?${ACT}(?! (?:me|us|mir|uns)(?!\\p{L}))`, 'iu');
+  const goesOn = new RegExp(`^(?:${OR} )?${ACT}${TO_OWNER}`, 'iu');
   return sentence
     .split(PART)
     .map(tidy)
@@ -133,42 +169,86 @@ function standsAlone(parts: readonly string[], i: number, found: RegExpExecArray
   return next === undefined || !EXCEPTS.test(next);
 }
 
+/** For a reader of its own: one of the words that refuse. */
+export const NO = BAN;
 /** Whether some words refuse anything. */
 export const saysNo = (words: string): boolean => new RegExp(BAN, 'iu').test(words);
 
+/** The acts that some words name, in the order of the list. */
+export const actsNamed = (words: string): Act[] => {
+  const said = words.replace(FEES, ' ');
+  return ACTS.filter(([form]) => new RegExp(form.source + TO_OWNER, 'iu').test(said)).map(([, act]) => act);
+};
+export const inOrder = (acts: readonly Act[]): Act[] =>
+  ACTS.map(([, act]) => act).filter((act) => acts.includes(act));
+
 export interface ActBan {
-  act: Act;
+  acts: Act[];
   /** Code has read that everything is meant. Any other ban asks first. */
   isWhole: boolean;
 }
-/** The ban on an act in the words of a rule. One that means everything counts before one that does not. */
-export function actBanIn(words: string): ActBan | null {
-  const bans = words
+/** "Or pay", after the first act of a ban. */
+const NEXT_ACT = new RegExp(`${OR}${many(ALL, MID)}(?<act>${ACT})${TO_OWNER}`, 'giu');
+const STARTS = new RegExp(`^(?<act>${ACT})${TO_OWNER}`, 'iu');
+/** "Delete anything or submit anything", behind a ban that means everything. */
+const WHOLE_LIST = new RegExp(`^${ACT}${many(ALL)}(?:${OR}${many(ALL, MID)}${ACT}${many(ALL)})*$`, 'iu');
+const actOf = (said: string | undefined): Act[] => {
+  const act = ACTS.find(([form]) => form.test(said ?? ''))?.[1];
+  return act === undefined ? [] : [act];
+};
+/** The bans on acts in the words of a rule, each with all that it names. */
+export function actBansIn(words: string): ActBan[] {
+  return words
     .replace(FEES, ' ')
     .split(SENTENCE)
     .flatMap((sentence) => {
       const parts = partsOf(sentence);
+      let last: ActBan | null = null;
       return parts.flatMap((part, i): ActBan[] => {
+        const nexts = [...part.matchAll(NEXT_ACT)].flatMap((m) => actOf(m.groups?.['act']));
         const whole = WHOLE_ACT.exec(part);
         const found = whole ?? OF_ACT.exec(part);
-        const said = found?.groups?.['act'] ?? found?.groups?.['first'] ?? '';
-        const act = ACTS.find(([form]) => form.test(said))?.[1];
-        return act === undefined ? [] : [{ act, isWhole: whole !== null && standsAlone(parts, i, whole) }];
+        if (found !== null) {
+          const first = actOf(found.groups?.['act'] ?? found.groups?.['first']);
+          last =
+            whole === null
+              ? { acts: inOrder([...first, ...nexts]), isWhole: false }
+              : { acts: actsNamed(whole[0]), isWhole: standsAlone(parts, i, whole) };
+          return [last];
+        }
+        // "Never book hotels, buy wine or send mails": a list ends with an "or".
+        const goesOn = last !== null && nexts.length > 0 ? STARTS.exec(part) : null;
+        const isWhole = last?.isWhole === true && WHOLE_LIST.test(part);
+        last =
+          goesOn === null ? null : { acts: inOrder([...actOf(goesOn.groups?.['act']), ...nexts]), isWhole };
+        return last === null ? [] : [last];
       });
     });
-  return bans.find((b) => b.isWhole) ?? bans[0] ?? null;
 }
-/** The same for a ban on a place of the task. */
-export function siteBanIn(words: string, site: Pick<TaskSource, 'label'>): { isWhole: boolean } | null {
-  const bans = nameless(words, [site])
+/** The acts that some words forbid for good, and those that they forbid now and then. */
+export function bannedActs(words: string): { never: Act[]; narrow: Act[] } {
+  const bans = actBansIn(words);
+  const never = inOrder(bans.flatMap((b) => (b.isWhole ? b.acts : [])));
+  return { never, narrow: inOrder(bans.flatMap((b) => b.acts)).filter((act) => !never.includes(act)) };
+}
+
+/** The bans on places of the task, each with its place in the list. What bans an act there bans no place. */
+export function siteBansIn(words: string, sites: readonly Named[]): { site: number; isWhole: boolean }[] {
+  const bans = marked(words, sites)
     .split(SENTENCE)
     .flatMap((sentence) => {
       const parts = partsOf(sentence);
       return parts.flatMap((part, i) => {
-        if (!OF_SITE.test(part)) return [];
+        const found = OF_SITE.exec(part);
+        if (found === null || WHOLE_ACT.test(part) || OF_ACT.test(part)) return [];
         const whole = WHOLE_SITE.exec(part);
-        return [{ isWhole: whole !== null && standsAlone(parts, i, whole) }];
+        const isWhole = whole !== null && standsAlone(parts, i, whole);
+        const after = idsIn(part.slice(new RegExp(BAN, 'iu').exec(part)?.index ?? 0));
+        return (after.length > 0 ? after : idsIn(part)).map((site) => ({ site, isWhole }));
       });
     });
-  return bans.find((b) => b.isWhole) ?? bans[0] ?? null;
+  return sites.flatMap((_, site) => {
+    const of = bans.filter((b) => b.site === site);
+    return of.length === 0 ? [] : [{ site, isWhole: of.some((b) => b.isWhole) }];
+  });
 }

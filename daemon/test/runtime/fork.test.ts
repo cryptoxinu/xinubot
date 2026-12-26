@@ -234,6 +234,35 @@ test('fork.purge: what is removed from the old talk is gone from the new one, wi
   await assert.rejects(fork(d, said[3]), { code: 'not_found' });
 });
 
+test('fork.purge: a talk that goes on from an answer loses it too when the clock was put back before that answer', async (t) => {
+  const atlas = fakeTool('atlas', { find: {} });
+  const turns = [
+    ...[says('Hello.'), says('Have fun.'), calls('atlas', { op: 'find', text: 'hotel near the quokkas' })],
+    says('There is one.'),
+  ];
+  let asked = 0;
+  const d: WholeDaemon = await wholeDaemon(
+    t,
+    () => {
+      // The model has read the message by now, and its answer is written down an hour earlier.
+      if (asked === 1) d.setClock(-60 * MINUTE);
+      return turns[asked++];
+    },
+    { tools: [atlas] },
+  );
+  // No request may be older than the daemon.
+  d.setClock(3 * 60 * MINUTE);
+  const old = await d.thread();
+  await ask(d, old, 'Good morning');
+  await ask(d, old, 'I am off to see small marsupials.');
+  const said = messages(d, old);
+  const made = await fork(d, said[3]);
+  await ask(d, made.id, 'Find me a place to sleep');
+  assert.ok(inFiles(d, 'quokkas'));
+  await purge(d, said[2] ?? '');
+  assert.equal(inFiles(d, 'quokkas'), false);
+});
+
 test('fork.vault: a word that goes into the vault later goes out of the talks that went on from there', async (t) => {
   const d = await wholeDaemon(t, [says('Noted.'), says('Hello.'), says('Yes.')]);
   const old = await d.thread();

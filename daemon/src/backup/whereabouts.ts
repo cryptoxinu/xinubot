@@ -19,7 +19,7 @@ export function whereaboutsIn(db: Pick<SqlDriver, 'prepare'>, files: readonly st
   const onCard = db.prepare(
     `SELECT c.thread_id, c.created_at, t.title, json_extract(c.body, '$.name') AS name
      FROM cards c JOIN threads t ON t.id = c.thread_id
-     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ? ORDER BY c.created_at DESC LIMIT 1`,
+     WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ? ORDER BY c.rowid DESC LIMIT 1`,
   );
   const said = db.prepare(
     `SELECT m.thread_id, m.created_at, t.title,
