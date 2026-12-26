@@ -17,6 +17,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   commit_map: 'only after a purge has rewritten `home/`',
   ...{ contacts_sent: OWED, outward_text: OWED, told_facts: OWED },
   ...{ attention_rates: OWED, watches: OWED },
-  ...{ house_names: OWED, imports: OWED, outside_files: OWED, vault_kept: OWED, vault_files: OWED },
+  ...{ house_names: OWED, outside_files: OWED, vault_kept: OWED, vault_files: OWED },
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

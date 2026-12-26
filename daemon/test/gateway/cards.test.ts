@@ -118,7 +118,8 @@ test('cards.digest_done: every client hears which item is done, the others stay,
     // Nothing can be done with it, so it holds nothing open.
     { ...read, asksOwner: false, actions: ['open'] },
   ];
-  const card = putCard(g, g.thread(), { ...made, body: { ...made.body, items }, fallback: 'Your mail' });
+  const body = { ...made.body, items };
+  const card = putCard(g, g.thread(), { ...made, body }, { fallback: 'Your mail' });
   /** What the last event of it says to a client, and the row. */
   const seen = () => {
     const [event] = g.rows(

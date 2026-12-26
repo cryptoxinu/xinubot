@@ -446,7 +446,13 @@ test('hooks.isolated', async (t) => {
     x.events('health.changed').map((e) => [e['component'], e['state']]),
     [['engine.hook', 'degraded']],
   );
+  // The next one that comes so far ends it, and its first steps do not.
+  const reports = (): unknown[] => x.events('health.changed').map((e) => e['state']);
   fails = false;
+  const b = await allowed(x, w, { text: 'the next', intentId: 'msg:next' });
+  assert.deepEqual(reports(), ['degraded']);
+  assert.equal((await x.send(w.ctx, b.id)).state, 'confirmed');
+  assert.deepEqual(reports(), ['degraded', 'ok']);
   await w.end();
 });
 
