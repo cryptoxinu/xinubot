@@ -58,7 +58,11 @@ function keep(t: Tx, { clock }: Parts, id: string, stream: string, all: readonly
 const gapsOf = (r: Reader, id: string): (Gap & Owed)[] => keptIn(r, id, GAPS);
 const inDoubtOf = (r: Reader, id: string): Kept[] => keptIn(r, id, IN_DOUBT);
 const nameOf = (w: Watch): string => `${w.bot}/${w.slug}/${w.member}`;
-const told = <T extends Owed>({ owed: _, ...rest }: T): Omit<T, 'owed'> => rest;
+function told<T extends Owed>(x: T): Omit<T, 'owed'> {
+  const { owed: _, ...rest } = x;
+  void _;
+  return rest;
+}
 
 /**
  * Tells the owner what one automation has missed: each mail once, and a time that was not looked at once however many wait for

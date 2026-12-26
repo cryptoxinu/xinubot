@@ -71,9 +71,9 @@ export class MailWatch {
   }
   /** What is left of these right before the work, as the scheduler asks it. */
   confirm(keys = this.got.map((f) => f.key), signal = new AbortController().signal): Promise<StillTrue> {
-    const { confirm } = this.source;
-    if (confirm === undefined) throw new Error('it asks nobody before the work');
-    return inTime(this.#x, confirm.call(this.source, this.watch, keys, signal));
+    const still = this.source.confirm?.(this.watch, keys, signal);
+    if (still === undefined) throw new Error('it asks nobody before the work');
+    return inTime(this.#x, still);
   }
   /** The mails that it was told of, by their ids. */
   ids(): string[] {

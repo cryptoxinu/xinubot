@@ -124,7 +124,7 @@ both('source.positions: what came before one of them began is no news for it', a
   const since = w.state as JsonObject & { at: number };
   // A service that is asked from this moment on answers from the whole second on. The clocks can be five seconds apart.
   const second = Math.ceil(since.at / 1000) * 1000 + MINUTE;
-  const [before, after] = [5100, 12_100].map((ms) => box.put({ at: second + ms }).id);
+  const [before, after] = [5100, 17_100].map((ms) => box.put({ at: second + ms }).id);
   await x.clock.advance(3 * MINUTE);
   box.knownFrom = box.now;
   for (const isFirst of [true, false]) {
@@ -268,6 +268,8 @@ both(
     assert.deepEqual(where('mail_in_doubt'), [], 'there is no talk of the space of this mailbox yet');
     const state = w.state as JsonObject & { at: number };
     w.state = { ...state, at: state.at - 9 * DAY, began: state.at - 9 * DAY };
+    // Something has come since that is of no account, and what the watch knows is forgotten there.
+    x.box(sam).put({ at: state.at - 20 * DAY });
     x.box(sam).knownFrom = x.box(sam).now;
     await w.look();
     assert.deepEqual(where('mail_gap'), []);
@@ -286,8 +288,9 @@ both(
   },
 );
 
-both('source.told: in a talk of another space no word says which mailbox it is', async ({ x, id }) => {
+both('source.told: in a talk of another space no word says which mailbox it is', async ({ x, id, w }) => {
   x.thread('personal');
+  await w.look();
   const a = x.account(id);
   x.tx((tx) => endSwitches(tx, a, 'person'));
   const said = toldOf(x, 'mail_switched_off');

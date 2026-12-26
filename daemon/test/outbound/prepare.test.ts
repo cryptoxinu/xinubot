@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CanSend, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { XinuError, errorFields } from '../../src/errors.ts';
+import { XinuError } from '../../src/errors.ts';
 import { waysOf } from '../../src/outbound/senders.ts';
 import type { StoredDrafts } from '../../src/voices/drafts.ts';
 import { retarget } from '../../src/voices/retarget.ts';
@@ -373,9 +373,10 @@ test('prepare.files: how large a file is the store says, and no call of a model'
   }
   // One that this chat has never shown is refused by its place: a name can be a stranger's word, and this is logged.
   const strange = { name: 'the diagnosis.pdf', sha256: 'b'.repeat(64) };
-  const e = await errorOf(x.mail({ attachments: [{ name: 'plan.txt', sha256 }, strange] }, { thread }));
-  assert.match(String((e as unknown as Error).message), /no such file as attachments\[1\]/);
-  assert.ok(!JSON.stringify([errorFields(e), e.details]).includes('diagnosis'));
+  const attachments = [{ name: 'plan.txt', sha256 }, strange];
+  await assert.rejects(x.mail({ attachments }, { thread }), /no such file as attachments\[1\]/);
+  const logged = x.f.lines.join('');
+  assert.deepEqual([logged.includes('attachments[1]'), logged.includes('diagnosis')], [true, false]);
 });
 
 test('prepare.address_form: capitals and other letters are put right as they are saved, and "Send" asks nothing more', async (t) => {
@@ -385,8 +386,7 @@ test('prepare.address_form: capitals and other letters are put right as they are
   const plain = 'mira@xn--bcher-kva.example';
   const shown = (): unknown => [x.card(d).body.target].map((y) => (y as unknown as JsonObject)['to'])[0];
   await x.tap(d, {
-    action: 'edit',
-    rev: x.now(d).rev,
+    ...{ action: 'edit', rev: x.now(d).rev, text: x.shown(d) },
     target: { ...target, to: ['Mira@B\u00fccher.example'] },
   });
   assert.deepEqual(shown(), [plain]);
@@ -394,7 +394,7 @@ test('prepare.address_form: capitals and other letters are put right as they are
   const p = await x.prepare(x.now(d), {
     target: { ...target, to: ['Mira@B\u00fccher.example', 'MIRA@xn--bcher-kva.example'] },
   });
-  assert.deepEqual([shown(), (p.content.target as unknown as JsonObject)['to']], [[plain], [plain]]);
+  assert.deepEqual([shown(), p.content.target['to']], [[plain], [plain]]);
   x.sign(p);
   await x.wait(UNDO_MS);
   assert.equal(x.states(d)[0], 'sent');

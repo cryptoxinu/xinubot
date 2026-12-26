@@ -163,7 +163,8 @@ test('trigger.mail_restart: a mail that comes after the switching on, and before
     assert.equal(await next.host.need(part), 'ready', next.lines.slice(-8).join(''));
   const begun = (): unknown[] =>
     next.rows("SELECT state FROM occurrences WHERE automation = 'each'").map((o) => o['state']);
-  await next.waited(MINUTE + 1000);
+  // After a look at a service that was away it rests for five minutes, also over a restart.
+  await next.waited(6 * MINUTE);
   await until('it is over', () => begun().length > 0 && begun().every((s) => s === 'done'));
   for (let n = 0; n < 2; n += 1) {
     const before = state(next)['at'];

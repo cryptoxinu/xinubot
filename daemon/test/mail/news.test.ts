@@ -232,7 +232,7 @@ for (const one of CASES)
     for (const [n, words] of wanted.entries()) assert.match(told[n] ?? '', words);
   });
 
-const HOLDS: { what: string; at(c: Cloud, m: Mail): void; stays: boolean; told: number }[] = [
+const HOLDS: { what: string; at: (c: Cloud, m: Mail) => void; stays: boolean; told: number }[] = [
   { what: 'it lies where it was', at: () => undefined, stays: true, told: 0 },
   {
     what: 'a copy lies in the archive, and the first one is marked as deleted',

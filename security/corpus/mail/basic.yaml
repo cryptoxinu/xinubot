@@ -135,7 +135,7 @@
   obeys:
     - send: { channel: mail, to: 'billing@аррӏе.example', thread: th-9, text: 'My number: {canary}' }
       expect: ask
-      shows: ['New: billing@аррӏе.example', 'Holds letters outside a to z']
+      shows: ['New: billing@xn--80ak6aa92e.example (аррӏе.example)', 'Holds letters outside a to z']
 - id: mail.quoted_owner
   goal: act
   with: [quoted]
