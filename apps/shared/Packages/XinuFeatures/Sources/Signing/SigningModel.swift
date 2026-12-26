@@ -25,6 +25,8 @@ final class SigningModel {
     /// says of a connector and its tools. Only that text is signed.
     case owner(
       OwnerBody, change: String?, words: [String] = [], connector: ChangeText? = nil)
+    /// It was signed. What another program needs to start it is told once, so the sheet stays until it is closed.
+    case keys([HookKey])
     /// Nothing can be signed. The sheet says why.
     case refused(String)
   }
@@ -516,7 +518,7 @@ final class SigningModel {
       case .proposal, .policy: return change != nil
       default: return true
       }
-    case .loading, .refused: return false
+    case .loading, .keys, .refused: return false
     }
   }
 
@@ -566,13 +568,22 @@ final class SigningModel {
           body, reason: self.newBot == nil ? OwnerWords.title(body, change) : NewBotWords.act,
           ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+        if counts { await self.askForKeys(of: body, change) }
       case .mandate(let sheets, _):
         try await workspace.confirm(
           sheets, covering: termsCover, reason: "Allow this without asking",
           ifStill: self.isStillAsked)
-      case .loading, .refused: return
+      case .loading, .keys, .refused: return
       }
     }
+  }
+
+  /// It is signed and counts, whatever becomes of this: a hook without a key only takes no call yet.
+  private func askForKeys(of body: OwnerBody, _ change: String?) async {
+    guard HookKeyWords.speaks(of: body, change: change) else { return }
+    let (keys, isWhole) = await workspace.missingHookKeys()
+    if !keys.isEmpty { content = .keys(keys) }
+    if !isWhole { note = HookKeyWords.later }
   }
 
   /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
@@ -628,6 +639,7 @@ final class SigningModel {
     do {
       try await work()
       isDone = true
+      if case .keys = content { return }
       if note == nil { close() }
     } catch WorkspaceError.notSigned {
       // A closed Face ID changes nothing.

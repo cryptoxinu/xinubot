@@ -189,7 +189,7 @@ test('recipe.export_skills: a skill of the other space stays, and is counted', a
   await withSkills(b);
   const w = await b.atWork({ thread: b.thread('work', 'ada') });
   const said = await b.admin(w, 'export', { bot: 'ada' });
-  const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, said.path), 'utf8');
+  const text = readFileSync(join(b.f.dir.root, 'workspaces', w.run.id, 'files', said.path), 'utf8');
   const { recipe } = readRecipe(JSON.parse(text));
   assert.deepEqual(
     recipe.skills.map((s) => [s.name, s.files.length]),

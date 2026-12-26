@@ -178,7 +178,7 @@ export const AUTOMATION: JSONSchema = only(
     trigger: {
       type: 'object',
       description:
-        '{kind:"cron", expr, tz: IANA zone or "owner", window?: minutes} | {kind:"once", at: ms}. Others are not built yet.',
+        '{kind:"cron", expr, tz: IANA zone or "owner", window?: minutes} | {kind:"once", at: ms} | {kind:"bot", bot, event:"run_succeeded"|"run_failed"|"task_done"} | {kind:"event_source", source, extract, state, filter?, cooldown}, {kind:"file", path} and {kind:"webhook", hook}, all three as `guide` says | {kind:"group", any:[2 to 5 of these]}.',
     },
     gate: {
       type: 'object',
@@ -309,9 +309,16 @@ export function addressesOf(a: Automation): string[] {
   const reads = [a.script, isScript(a.gate) ? a.gate : undefined].flatMap((s) => s?.reads ?? []);
   return [...new Set([...reads, ...inTrigger(a.trigger)])];
 }
+/** The connection behind a trigger. A registered source is given it in its parameters, always as `account`. */
+export function accountOf(t: Trigger): string | null {
+  if ('account' in t) return t.account;
+  if (t.kind !== 'event_source' || t.source.type !== 'registered') return null;
+  const { account } = t.source.params;
+  // What is no id stays what it is, and is refused as an account that nobody has.
+  return account === undefined || typeof account === 'string' ? (account ?? null) : JSON.stringify(account);
+}
 /** The accounts that it names. */
 export function accountsOf(a: Automation): string[] {
-  const of = (t: Trigger): string[] =>
-    t.kind === 'group' ? t.any.flatMap(of) : 'account' in t ? [t.account] : [];
-  return [...new Set(of(a.trigger))];
+  const of = (t: Trigger): (string | null)[] => (t.kind === 'group' ? t.any.flatMap(of) : [accountOf(t)]);
+  return [...new Set(of(a.trigger))].filter((id) => id !== null);
 }
