@@ -90,12 +90,11 @@ export async function kitchen(
         inputKind: 'attached',
       };
       const blocks = [...typed(text), attached] as unknown as JsonObject[];
-      const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });
-      assert.equal(await d.settled(String(runId)), 'succeeded', latest(d));
+      const sent = await d.phone.change('POST', `/threads/${thread}/messages`, { blocks });
+      const run = sent['runId'] as string;
+      assert.equal(await d.settled(run), 'succeeded', latest(d));
       await until('the guest is done', () => active(d).length === 0);
-      return String(
-        d.rows("SELECT id FROM messages WHERE run_id = ? AND role = 'owner'", String(runId))[0]?.['id'],
-      );
+      return String(d.rows("SELECT id FROM messages WHERE run_id = ? AND role = 'owner'", run)[0]?.['id']);
     },
   };
 }

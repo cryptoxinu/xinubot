@@ -20,13 +20,15 @@ export const GUEST_WORDS = `(m.role = 'peer' AND m.source = 'bot' AND r.link = '
 /** SQL for a run `g`: a guest. */
 export const IS_GUEST = `g.link = 'consult' AND g.link_step GLOB '${GUEST}*'`;
 
-/** Whether this conversation has a file only from the message with which its bot was called into another one. */
+/** Whether a file is one of the talk that the bot of this conversation was called into, and of no talk of its own. */
 export const isLent = (db: Pick<SqlDriver, 'prepare'>, sha256: string, threadId: string): boolean =>
   db
     .prepare(
-      `SELECT 1 FROM runs g JOIN file_refs f ON f.sha256 = ?1 AND instr(g.link_step, f.message_id) > 0
-       WHERE g.thread_id = ?2 AND ${IS_GUEST}
-         AND NOT EXISTS (SELECT 1 FROM file_refs o WHERE o.sha256 = ?1 AND o.thread_id = ?2) LIMIT 1`,
+      `SELECT 1 FROM runs g JOIN runs h ON h.id = g.parent_id
+         JOIN file_refs f ON f.sha256 = ?1 AND f.thread_id = h.thread_id
+       WHERE g.thread_id = ?2 AND ${IS_GUEST} AND NOT EXISTS (
+         SELECT 1 FROM file_refs o JOIN threads x ON x.id = o.thread_id WHERE o.sha256 = ?1 AND x.bot = g.bot)
+       LIMIT 1`,
     )
     .get([sha256, threadId]) !== undefined;
 

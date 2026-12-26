@@ -58,7 +58,7 @@ test('guest.file_given: a guest reads the file that it was called with, for that
       ...[reads(digest(LIST)), says('It is gone.')],
     ],
   });
-  const { d, thread } = x;
+  const { d } = x;
   await x.callsWith('@Chef, what do I cook with this?', LIST);
   assert.deepEqual([x.hosts().length, x.chefs().length], [0, 2]);
   assert.ok(textOf(x.chefs()[0]).includes(`list.txt, text/plain, 17 bytes, at ${at(LIST)}`));
