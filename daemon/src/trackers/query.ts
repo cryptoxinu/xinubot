@@ -27,6 +27,8 @@ export interface Question {
   after?: string;
   /** Also what the owner has not approved yet, in a tracker that keeps the two apart. */
   includeDraft?: boolean;
+  /** These rows and no others. */
+  ids?: readonly string[];
 }
 export interface Found {
   rows: RowOf[];
@@ -35,6 +37,8 @@ export interface Found {
   /** Set when there are more: the last row of this page. */
   next?: string;
   labels: Labels;
+  /** Every row that was found, for whoever needs more than this page. */
+  every: () => RowOf[];
 }
 
 type Test = (data: Values) => boolean;
@@ -116,11 +120,15 @@ export function query(r: Reader, c: Collection, q: Question): Found {
     const f = c.schema.fields.find((x) => x.name === w.field);
     return f === undefined ? () => false : testOf(f, w);
   });
-  const all = r
+  const live = r
     .prepare('SELECT * FROM records WHERE space = ? AND collection = ? AND deleted_at IS NULL ORDER BY id')
     .all([c.space, c.slug])
-    .map((row): Light => ({ id: String(row['id']), data: dataOf(row), row }))
-    .filter(({ data }) => tests.every((test) => test(data)));
+    .map((row): Light => ({ id: String(row['id']), data: dataOf(row), row }));
+  const ids = q.ids === undefined ? null : new Set(q.ids);
+  // One that is not there would be missing in a sum without a word.
+  if (ids !== null && live.filter((x) => ids.has(x.id)).length < ids.size)
+    throw new XinuError('invalid_argument', 'ids names a row that is not there', { field: 'ids' });
+  const all = live.filter(({ id, data }) => (ids?.has(id) ?? true) && tests.every((test) => test(data)));
   const shows = q.includeDraft === true || !keepsDrafts(c) ? all : all.filter((x) => isApproved(x.data));
   if (q.sort.length > 0) shows.sort(comparer(c, q.sort));
   const from = q.after === undefined ? 0 : shows.findIndex((x) => x.id === q.after) + 1;
@@ -132,6 +140,7 @@ export function query(r: Reader, c: Collection, q: Question): Found {
     ...{ rows, total: shows.length, draftsLeftOut: all.length - shows.length },
     ...(next !== undefined && from + rows.length < shows.length ? { next } : {}),
     labels: labelsOfRows(r, c, rows),
+    every: () => shows.map((x) => rowOf(x.row)),
   };
 }
 function dataOf(row: Row): Values {

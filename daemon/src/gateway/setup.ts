@@ -95,6 +95,10 @@ export function watchSetup(h: Host, read: () => SetupRow[]): () => void {
 }
 const isOurs = (payload: unknown): boolean => (payload as { component?: unknown }).component === 'setup';
 
+/** A key that nobody has said yet what it may be used for, such as one that was typed at the Mac. */
+const KEY_THERE = `SELECT label FROM accounts WHERE kind = 'provider' AND state = 'ok' AND paused = 0
+  AND json_extract(config, '$.provider.kind') IS NOT 'plan_login' ORDER BY created_at DESC, id DESC LIMIT 1`;
+
 /**
  * Done when each space that the owner chose has a model that may talk there (rule 48): one that its entry names for it,
  * or any of the sign-ins, as Automatic takes those that no role was given (R-563).
@@ -118,7 +122,12 @@ function modelKey(h: Host): Read {
     }
     return bySpace;
   });
-  if (talks.size === 0) return next('Sign in to a model: with a plan, or with a key.');
+  if (talks.size === 0) {
+    const key = h.store.readTx((r) => r.prepare(KEY_THERE).get());
+    return key === undefined
+      ? next('Sign in to a model: with a plan, or with a key.')
+      : next(`“${String(key['label'])}” is on your Mac. Allow it among the sign-ins.`);
+  }
   const missing = [...talks].filter(([space, chain]) => {
     const dataClass = space === 'work' ? ('work' as const) : ('personal' as const);
     return allowed(chain, { spaces: [space], dataClass, private: false }).length === 0;

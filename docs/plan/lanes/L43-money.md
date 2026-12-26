@@ -57,8 +57,9 @@ Three things in rules 28 to 31 are read as the rulings have them, where the text
   lots, in a fourth tracker `holding-lots`, and the holding is their sum. A date with slashes is read as the file, the bank
   or the place shows it, and else asked once for each bank.
 
-What stays open after parts 1 and 2: a payment that the bank splits, or books in another currency than the owner said, stays
-two rows and nobody is asked; nothing yet says what of a lot was sold, only that it is gone.
+What stays open after parts 1 and 2: several payments that the owner said and the bank booked as one line stay rows of their own
+and nobody is asked; without a rate nothing says whether an amount in another currency fits; nothing yet says what of a lot was
+sold, only that it is gone.
 
 ## What is there already
 
@@ -259,6 +260,9 @@ All against a fake broker and a fake issuer that keep their own ledger.
 | `rows.file` | integration | Each fixture export: the rows and the one line with the file's own total; a wrong total, an amount that does not parse and an unknown column whose mapping fails write nothing and say which check; the same file twice changes nothing; a newer file replaces by key |
 | `days.file`, `days.place`, `days.asked` | unit | One day settles its file; what was kept, the zone or the language settle it else, and the line says so; what nothing settles is one question with both days, and the answer holds for that bank |
 | `pairs.*` | integration | One sure match is one row with both sources, and Undo makes two of it for good; a doubtful one is asked, marked in `query` until then and joined by the answer alone; a crash between the file and the match; no bot writes the marks; a purge |
+| `pairs.parts`, `pairs.split`, `pairs.split_back`, `pairs.abroad` | unit and integration | Two or three lines to the cent, and a line in another currency, are asked once with the rows written out and joined by the answer alone; a cut in the middle joins all or nothing; "None of them", Undo, a line brought back and a purge leave every line of the bank |
+| `sums.twice` | integration | The sums of a `query` are code's, over all rows, by currency; what is marked is in none and is told with its amount; so for chosen rows and for a view |
+| `daemon.money_sums` | journey, the whole daemon | A tracker from before gets its new fields and keeps what the owner wrote; a split payment is in no sum twice before and after the answer, in chat and in a view; the same file again changes nothing |
 | `lots.*` | unit | Lots with and without a line for all of them; a wrong sum names its line; lines that are alike; sold lots; an older file |
 | `daemon.money_everyday` | journey, the whole daemon | A file whose days read two ways waits for the answer on the phone and goes in; the next one of that bank asks nothing; a payment that was said is joined, and taken apart by Undo; lots |
 | `rows.which`, `rows.age` | integration | Of three rows for one key the newest `as_of` stands and the history holds all three; a balance of 31 days ago is shown and said with its day |

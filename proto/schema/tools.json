@@ -101,6 +101,12 @@
         "forget_request": { "effect": "internal_write" }
       }
     },
+    "find_file": {
+      "load": "deferred",
+      "lane": "L47a",
+      "labels": ["per_result", "private"],
+      "operations": { "search": { "effect": "read" }, "hand_over": { "effect": "internal_write" } }
+    },
     "session_search": {
       "load": "always",
       "lane": "L12",
@@ -333,6 +339,12 @@
         "show": { "effect": "read" },
         "propose": { "effect": "internal_write" }
       }
+    },
+    "wish": {
+      "load": "deferred",
+      "lane": "L87",
+      "labels": [],
+      "operations": { "list": { "effect": "read" } }
     },
     "computer": {
       "load": "deferred",

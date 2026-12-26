@@ -48,6 +48,8 @@ export type TaskId = string;
 
 export type TaskRunId = string;
 
+export type WishId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -71,6 +73,8 @@ export type DocFileId = string;
 export type PictureId = string;
 
 export type DocEditId = string;
+
+export type FindId = string;
 
 export type RoomId = string;
 
@@ -843,6 +847,7 @@ export interface TextBlock {
   text: string;
   inputKind?: "typed" | "spoken" | "pasted" | "quoted" | "unknown";
   ranges?: TextRange[];
+  checkpoint?: boolean;
 }
 
 export interface AttachmentBlock {
@@ -1333,6 +1338,19 @@ export interface RunStateChanged {
   state: RunState;
   reason?: string;
   needs?: Needs;
+  until?: Millis;
+}
+
+/** One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words. */
+export interface RunLeg {
+  runId: RunId;
+  leg: number;
+  line: string;
+  task: string;
+  spentMicro: number;
+  limitMicro: number;
+  startedAt: Millis;
+  deadlineAt?: Millis;
 }
 
 /** summary is written by code, never by a model. */
@@ -1581,7 +1599,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "files" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -1862,15 +1880,23 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on" | "stop_here" | "run_now" | "follow" | "unfollow" | "use_now" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
   device?: NoticeDevice;
+  raise?: NoticeRaise;
   opens?: NoticePlace;
   chips?: VaultChip[];
+}
+
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+export interface NoticeRaise {
+  limit: "run" | "day" | "month" | "unknown";
+  runId?: RunId;
+  ceilingMicro: number;
 }
 
 /** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
@@ -2035,6 +2061,52 @@ export interface ReminderCard {
   late?: boolean;
   every?: string;
   source?: string;
+}
+
+/** Why a file was meant. `picked_before`: the owner chose it for words like these. */
+export type FileWhy = "name" | "content" | "kind" | "date" | "who" | "picked_before" | "used_before" | "unknown";
+
+export interface FileVersion {
+  id: string;
+  name: string;
+  changedAt: Millis;
+  size: number;
+  place: string;
+}
+
+export interface FileCandidate {
+  id: string;
+  name: string;
+  kind: "pdf" | "document" | "sheet" | "slides" | "picture" | "scan" | "archive" | "other" | "unknown";
+  changedAt: Millis;
+  size: number;
+  place: string;
+  why: FileWhy[];
+  chosenAt?: Millis;
+  sharedBy?: string;
+  notDownloaded?: boolean;
+  versions: FileVersion[];
+}
+
+export interface LookedPlace {
+  label: string;
+  state: "searched" | "offline" | "no_permission" | "needs_sign_in" | "not_covered" | "timed_out" | "other_space" | "unknown";
+  found: number;
+  namesOnly?: boolean;
+  cut?: boolean;
+}
+
+/** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
+export interface FilesCard {
+  findId: FindId;
+  request: string;
+  for: "chat" | "work" | "draft" | "unknown";
+  candidates: FileCandidate[];
+  more: number;
+  looked: LookedPlace[];
+  waits?: boolean;
+  chosen?: string;
+  problem?: string;
 }
 
 /** A mutation that needs no more than its id. */
@@ -2596,6 +2668,21 @@ export interface TasksQuery {
 export interface TasksPage {
   tasks: TaskRecord[];
   next?: string;
+}
+
+/** What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's. */
+export interface WishRecord {
+  kind: "not_built" | "unknown";
+  tool: string;
+  operation: string;
+  what?: string;
+  lane?: string;
+  count: number;
+  day: string;
+}
+
+export interface WishesAnswer {
+  wishes: WishRecord[];
 }
 
 export interface TaskAnswer {
@@ -4264,6 +4351,32 @@ export interface FilePlace {
   othersRead: boolean;
 }
 
+/** Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it. */
+export interface FileFindParams {
+  path: string;
+  words: string[];
+  from?: Millis;
+  until?: Millis;
+  who?: string;
+  limit: number;
+  timeoutMs: number;
+}
+
+/** type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from. */
+export interface FileFound {
+  path: string;
+  type: string;
+  textless?: boolean;
+  from?: string;
+}
+
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+export interface FileFindResult {
+  hits: FileFound[];
+  covered: boolean;
+  truncated: boolean;
+}
+
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
 export interface FilePublishParams {
   path: string;
@@ -5410,6 +5523,7 @@ export type EventFrame =
   | (EventFields & { type: "message.created"; payload: MessageCreated })
   | (EventFields & { type: "message.block"; payload: MessageBlockDone })
   | (EventFields & { type: "run.state"; payload: RunStateChanged })
+  | (EventFields & { type: "run.leg"; payload: RunLeg })
   | (EventFields & { type: "step.progress"; payload: StepProgress })
   | (EventFields & { type: "card.created"; payload: CardChanged })
   | (EventFields & { type: "card.updated"; payload: CardChanged })
@@ -5477,6 +5591,7 @@ export type CardRecord =
   | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
+  | (CardFields & { kind: "files"; body: FilesCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -5499,6 +5614,7 @@ export interface ReceivedTypes {
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
   "TaskRunId": TaskRunId;
+  "WishId": WishId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
   "WikiPageId": WikiPageId;
@@ -5511,6 +5627,7 @@ export interface ReceivedTypes {
   "DocFileId": DocFileId;
   "PictureId": PictureId;
   "DocEditId": DocEditId;
+  "FindId": FindId;
   "RoomId": RoomId;
   "HouseLinkId": HouseLinkId;
   "PartId": PartId;
@@ -5735,6 +5852,7 @@ export interface ReceivedTypes {
   "MessageDelta": MessageDelta;
   "MessageBlockDone": MessageBlockDone;
   "RunStateChanged": RunStateChanged;
+  "RunLeg": RunLeg;
   "StepProgress": StepProgress;
   "CardChanged": CardChanged;
   "CardSeen": CardSeen;
@@ -5812,6 +5930,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "NoticeRaise": NoticeRaise;
   "NoticePlace": NoticePlace;
   "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
@@ -5833,6 +5952,11 @@ export interface ReceivedTypes {
   "HouseCard": HouseCard;
   "ViewCard": ViewCard;
   "ReminderCard": ReminderCard;
+  "FileWhy": FileWhy;
+  "FileVersion": FileVersion;
+  "FileCandidate": FileCandidate;
+  "LookedPlace": LookedPlace;
+  "FilesCard": FilesCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "LinkChoiceRequest": LinkChoiceRequest;
@@ -5914,6 +6038,8 @@ export interface ReceivedTypes {
   "SetupAnswer": SetupAnswer;
   "TasksQuery": TasksQuery;
   "TasksPage": TasksPage;
+  "WishRecord": WishRecord;
+  "WishesAnswer": WishesAnswer;
   "TaskAnswer": TaskAnswer;
   "BotsAnswer": BotsAnswer;
   "StarterBot": StarterBot;
@@ -6147,6 +6273,9 @@ export interface ReceivedTypes {
   "SessionState": SessionState;
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;
+  "FileFindParams": FileFindParams;
+  "FileFound": FileFound;
+  "FileFindResult": FileFindResult;
   "FilePublishParams": FilePublishParams;
   "MediaConvertParams": MediaConvertParams;
   "MediaPageParams": MediaPageParams;

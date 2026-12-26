@@ -249,7 +249,7 @@ test('capture.picture: the line of a bank joins a receipt as it joins a payment 
     data: { ...{ ref: '4711', account: 'Current', date: '2027-01-20' }, amount, text: 'CARD MORGENROT 0123' },
   };
   assert.deepEqual([isSaidAlone(paid.data), isOfBank(paid.data)], [true, false]);
-  assert.deepEqual(samePayments([paid], [line]).sure, [{ said: paid, line }]);
+  assert.deepEqual(samePayments([paid], [line]).sure, [{ said: paid, lines: [line] }]);
 
   const schema = shippedTemplates().find((x) => x.slug === 'money-transactions');
   assert.ok(schema);

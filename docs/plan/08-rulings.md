@@ -7309,14 +7309,17 @@ time it was taken in time, and the first one, the answer and the fact that memor
 
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
-   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
-   one.
+   events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
+   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
+   of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
    stands as this secret: marked, or behind a word that names it. The answer says how many other places were left.
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
+6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
+   them alone. The owner is told which of these still have the value, and can take them back.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 
@@ -7927,12 +7930,32 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
    word of the place stands in both, and nothing else could be meant on either side. Then code writes the bank's text, day
    and mark beside the owner's own words, takes the bank's row away, and says so with an Undo. After that Undo they are two for good.
 10. **What is not sure is asked and never joined in silence.** The row that the owner said has a mark (`maybe_same_as`) until they
-    choose a line on the card or "None of them", and `query` tells the bot with that row to leave it out of a sum and to say so. At most
-    five such questions are open at once. A row of the bank that the owner has changed by hand is only asked about.
-11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes.
+    choose a line on the card or "None of them". At most five such questions are open at once. A row of the bank that the owner
+    has changed by hand is only asked about.
+11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes. Of
+    a payment that was split, every line is.
+12. **Code adds up, not the bot** (CHANGES 1160). Each `query` of `money-transactions` and `money-accounts` answers with `sums` over all
+    rows that fit, not only its page, one for each currency. A row with the mark of point 10 is in none of them, and `leftOut` says how
+    many there were, their amounts and why. For a choice that no condition describes, such as "food", the bot gives the `ids` and
+    code adds those. `cost` of a holding is the price of one piece, so nothing of it is summed. In a view such a row has no amount
+    and says so beside it, so that the sum there reads "1 not known". A figure of over 30 days in a sum is told with it.
+13. **A payment that the bank booked in two or three lines is asked about and never sure** (CHANGES 1160). The lines are of one
+    account, go the same way, lie within the days of point 9 and make the amount to the cent. Among the lines of a week some do that by
+    chance, and a wrong mark would keep a real payment out of the sums. So one of them has to name the place, or all begin with
+    the same one; two that name nothing count only when they are of one day, the only such pair, nothing else could be
+    meant, and the owner has not said no to other lines of that payment. The answer on the card has every line with its day and
+    amount. The row then holds the marks of all of them, the same file again changes nothing, and one that the owner brings
+    back brings the others back as well.
+14. **So is a line in another currency** (CHANGES 1160), when a word of the place stands in both and the days fit. No part of the
+    train has a rate, so nothing says whether the amount fits, and the card shows it. The owner's amount stays the amount of the row
+    and is the one in the sums; what the bank booked is beside it as `bank_amount`.
+15. **An older tracker gets the fields that its template gained** at the next `fill` of one of the money trackers (CHANGES 1160). They
+    go as lines behind the last field, and no other sign of the file changes. A field that once stood in the file was taken
+    out by the owner and stays out, and one of theirs with that name stays theirs. A list of fields that is not written in lines is left
+    alone; then nobody is asked, as before.
 
 *Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `pairs.*` in
-`daemon/test/money/pairs.test.ts`; `daemon.money_views`, `daemon.money_everyday`.
+`daemon/test/money/pairs.test.ts`, with `sums.twice`; `daemon.money_views`, `daemon.money_everyday`, `daemon.money_sums`.
 
 **R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
 
@@ -8420,6 +8443,65 @@ end of the time, another account).
 
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
+
+**R-605. A file is found over a list of places, and what is built of L47 differs from its brief in these points.** The
+owner judges it by one sentence, such as "the lease from last spring": the right file first, with where it lies and why
+it is meant.
+
+1. **A place is a source with one port.** `search`, `check` and `fetch`, made anew at each search for the space of the
+   run: the chats and what bots have read, each mailbox, each account with cloud files, each folder that the owner
+   opened. Another place adds a source and changes nothing else. A place that is switched off, paused, signed out, late
+   or not there is named with that word. None is passed over, and the model cannot leave one out.
+2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
+   asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
+   without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
+   finds nothing would leave the owner with nothing.
+4. **The name goes before the text.** A file that has every word in its name stands before a newer one that only speaks
+   of it. When days were asked for, a file outside them gets nothing for being new. The version that is shown is the
+   newest of those that fit equally well.
+5. **The folders of this Mac are asked through `system.file_find`.** Spotlight gives paths and types. The daemon holds
+   each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
+   does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
+   "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
+   the inside of packages, keys and the files of password programs are never offered.
+6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
+   no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
+   A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
+   one in a folder of this Mac the bot is told the path at which its tools read it.
+7. **A file goes to the chat, to the work of a run or to a draft.** An errand comes with L46. The command line shows the
+   card and cannot answer it.
+
+*Tests:* `find.fifty`, `find.rank.*`, `find.sources.*`, `find.accounts.*`, `find.folders.*`, `find.scope`, `find.card.*`,
+`find.pick.*`, `find.load`, `daemon.find.*`, `FileFindTests` and `FoundFiles` in Swift, and the task K32.
+
+**R-606. The owner's rules for a task stand in the policy engine, and what code cannot tell asks.** R-376, point 4, and
+rules 28 and 29 of L89 want the rules of a task held before every action of its run.
+
+1. **One place.** The rules are asked for when the policy engine judges an action, and again when it is sent. So one
+   place covers what the bot does itself and through a child, an action that waited for its yes, an address that a page
+   leads on to, and an action that a restart takes up again. L89 had `before` as a call of its own in the executor, which
+   sees none of the last three.
+2. **What it can say.** Nothing, "the owner is asked" or "forbidden". A rule never allows what the engine would refuse or
+   ask for. No mode, no standing permission and no yes lifts a rule that forbids. The owner lifts it by changing the task.
+3. **What code cannot tell asks.** One press on a page can be the booking, the payment or neither. Where it may be the act
+   that a rule names, the owner is asked on a card that quotes the rule, also when the rule forbids that act.
+4. **`act` is a list,** so "never book or buy anything" is one rule with one check for both. A task on the disk with a
+   single act is read as a list of one.
+5. **A banned address need be no place of the task.** "Never open example.net" holds there, and on what lies under it.
+6. **After the task.** For a day, or until the chat is reset, what the owner asks for next in the same chat may be about
+   what the task found. There a rule that forbids asks instead, and a rule that keeps to certain places says nothing.
+7. **The rules as they are now.** A rule that was said during the run holds from the next action on, and one that was
+   taken back holds no longer. When the tasks cannot be read, nothing goes on.
+
+8. **Looking something up is no act.** What code knows as a lookup on a site (R-540), and what is filled into a field, is
+   none of booking, buying, sending, submitting and deleting, whatever the control is called. A ban on the place itself
+   still holds for it.
+
+*Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
+leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
+browser).
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test

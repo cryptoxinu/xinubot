@@ -81,12 +81,22 @@ export function putAdList(root: string, more: readonly string[]): void {
 /** The real tools, policy and engine on a real Chrome without a window, on an internet of the test. */
 export async function browserLab(
   given: TestContext | Ends,
-  { ads, headless, ...o }: Partial<BrowserOptions> & { ads?: readonly string[]; headless?: boolean } = {},
+  {
+    ads,
+    headless,
+    wire,
+    ...o
+  }: Partial<BrowserOptions> & {
+    ads?: readonly string[];
+    headless?: boolean;
+    wire?: () => void;
+  } = {},
 ): Promise<BrowserLab> {
   const connections = new FakeConnections();
   const x = (await webLab(given as TestContext, {
     wire: (h) => {
       h.provide('siteConnections', connections);
+      wire?.();
     },
     more: (root, web) => {
       if (ads !== undefined) putAdList(root, ads);

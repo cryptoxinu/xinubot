@@ -193,7 +193,7 @@ async function playDay(t: TestContext, more?: { sessions: string[]; requests: Sh
   return { used: rows(x, midnight), sessions, midnight };
 }
 
-test('cost.chat_share, cost.day_plus: the chat of the normal day, and what two edits of a workbook add to it', async (t) => {
+test('cost.chat_share, cost.day_plus: the chat of the normal day, and what an edit of a workbook and a search for a document add', async (t) => {
   const { used, sessions, midnight } = await playDay(t);
   const cost = dollars(used);
   const share = cacheShare(used);
@@ -210,14 +210,14 @@ test('cost.chat_share, cost.day_plus: the chat of the normal day, and what two e
   assert.equal(cold, bursts, `${cold} requests read nothing of what was kept, and ${bursts} should`);
 
   const { requests, short, long } = day.edits;
-  const editsIn = async (at: string[]) => {
-    const plus = await playDay(t, { sessions: at, requests });
+  const addedIn = async (at: string[], adds: Shape['requests']) => {
+    const plus = await playDay(t, { sessions: at, requests: adds });
     const compacted = plus.sessions.filter((s) => s['reason'] === 'compaction').length;
     const each = (dollars(plus.used) - cost) / at.length;
     return { each, more: plus.used.length - used.length, compacted };
   };
-  const inShort = await editsIn(short);
-  const inLong = await editsIn(long);
+  const inShort = await addedIn(short, requests);
+  const inLong = await addedIn(long, requests);
   console.log(`an edit adds $${inShort.each.toFixed(3)}, in a long session $${inLong.each.toFixed(3)}`);
   sayMetric(t, 'cost.day_plus.edit', inShort.each, short.length);
   sayMetric(t, 'cost.day_plus.edit_long', inLong.each, long.length);
@@ -228,4 +228,12 @@ test('cost.chat_share, cost.day_plus: the chat of the normal day, and what two e
     long.length,
     'the next turn of such a session is dear, whatever it is about',
   );
+
+  const { sessions: at, requests: looks } = day.searches;
+  const search = await addedIn(at, looks);
+  console.log(`a search for a document adds $${search.each.toFixed(4)}`);
+  sayMetric(t, 'cost.day_plus.search', search.each, at.length);
+  assert.ok(looks.length <= 3);
+  assert.deepEqual([search.more, search.compacted], [at.length * looks.length, 0]);
+  assert.ok(search.each > 0 && search.each <= 0.02, String(search.each));
 });
