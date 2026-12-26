@@ -59,7 +59,9 @@ with the manifests. A version must be at least seven days old; an exception name
 ## Native programs and model files
 
 The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
-platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+platform `host-app`, which no install fetches; `tools/src/host-app.ts` fetches them there and puts them into the app, and
+`tools/src/host-contents.ts` names every file that has to be in it and refuses any other. The licences of all that
+the app carries lie in it, in `daemon/licences/`. The rows of E22
 say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
@@ -70,6 +72,7 @@ say where they are pinned.
 | `iroh-relay`, stock, Linux musl for x86_64 and arm64 | 1.7.0 (2026-12-10), n0-computer/iroh; both archives by full digest in `relay/Dockerfile` | MIT or Apache-2.0 | about 10 MB | our relay, behind the door of `relay/src/`; in no app | no: only in the relay's container | E22, L88b |
 | `node`, Alpine image | 26.15.0-alpine3.25, by digest in `relay/Dockerfile` | MIT; the image also holds Alpine's own packages | not measured | the relay's door; it installs no package | no: only in the relay's container | E22, L88b |
 | `IrohLib`, a Swift package with a ready archive | iroh-ffi 2.0.0 (2026-12-21, iroh 1.7.0); archive SHA-256 `7efda4522c6a8b527a3a9f98520b0dedadde132f601947aa9c7d2bf16acf17ad`. **Takes effect on 2026-12-28,** when it is seven days old; 1.2.0 and older are never taken (GHSA-58v7-prvq-5462, GHSA-6c8f-xpqm-ff3v) | MIT or Apache-2.0 | 42 MB to fetch, 12 MB in an app | `Transport` and `Listener`, in the package `XinuLink` alone | yes, in both apps and Xinu Host | L88a |
+| `@anthropic-ai/claude-agent-sdk` with the packages this Mac needs | npm, 0.3.358 (read 2026-12-24); the exact version and sha512 of every package, and the one platform binary (`darwin-arm64`), are pinned in `daemon/src/runtime/claude-plan/sdk-pins.json` (93 packages for this Mac). **Fetched by the installation on the owner's order, not shipped by us**; no "latest" and no version the registry reports is ever accepted | © Anthropic PBC, all rights reserved; use under the Claude Code legal terms (code.claude.com/docs/en/legal-and-compliance) | about 356 MB on disk (the platform binary is most of it) | the Claude-on-subscription runtime (L39), unmodified vendor files, loaded only from `runtimes/claude/<version>/` | no: fetched by `xinu runtime install claude` through the one guarded egress, never in any app | L39 |
 
 Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
 its source changes nothing. `check:licences` gains these rows with L12.
