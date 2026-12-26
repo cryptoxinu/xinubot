@@ -108,6 +108,16 @@ export function laysForms(web: FixtureWeb): void {
   );
   at('/resets/sent', THANKS);
 
+  const deck = `${field('Full name', 'who', 'autocomplete=name')}<label>Deck <input type=file name=deck accept=".pdf" required></label>`;
+  at(
+    '/deck',
+    html(
+      'Apply with a deck',
+      `<form method=post enctype="multipart/form-data" action="/deck/sent">${deck}<button>Submit application</button></form>`,
+    ),
+  );
+  at('/deck/sent', THANKS);
+
   // Each is another page as soon as the name is typed, which is after the signature.
   for (const [name, then] of Object.entries(LATER)) {
     const script = `<script>const form = document.forms[0]; let done = false;

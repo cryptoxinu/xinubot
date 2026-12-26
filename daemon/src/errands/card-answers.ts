@@ -87,6 +87,8 @@ function classify(p: ErrandParts, t: Tx, e: Errand, a: Extract<ErrandAnswer, { k
 function keep(p: ErrandParts, t: Tx, e: Errand, names: readonly string[], deviceId: string): void {
   const fields = new Map(fieldsOf(e.plan).map((x) => [x.field.id, x.field]));
   const now = p.clock.now();
+  // Without a day it would count as old, and be asked for again each time (rule 9).
+  const as_of = new Date(now).toISOString().slice(0, 10);
   for (const name of names) {
     const [f, line] = [fields.get(name), e.record?.lines.find((l) => l.field === name)];
     if (f === undefined || line?.source.kind !== 'owner' || f.consent !== undefined || f.kind === 'check')
@@ -96,7 +98,7 @@ function keep(p: ErrandParts, t: Tx, e: Errand, names: readonly string[], device
     });
     p.trackers().writeRecord(t, {
       ...{ space: e.space, collection: 'answers', key: {}, recordId, origin: 'owner', deviceId },
-      ...{ labels: { ...NONE, spaces: [e.space] }, values: { status: 'approved', text: line.shown } },
+      ...{ labels: { ...NONE, spaces: [e.space] }, values: { status: 'approved', text: line.shown, as_of } },
       evidence: [{ kind: 'owner', ref: deviceId, digest: '', observedAt: now }],
     });
   }

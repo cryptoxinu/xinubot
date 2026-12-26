@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import type { Browser } from '../../src/browser/service.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { browser } from '../support/browser-turns.ts';
@@ -110,20 +109,16 @@ test(
       says('It is sent.'),
     ]);
     const thread = await d.thread();
-    await signsFor(d, thread, '/apply');
-    // What the owner has typed is kept as a draft, and is used without them only once they have approved it.
-    const page = '/trackers/personal/answers';
-    const { rows } = (await d.phone.call('GET', page)) as unknown as {
-      rows: { id: string; rev: number; data: JsonObject }[];
-    };
-    for (const topic of ['full name', 'email']) {
-      const row = rows.find((r) => r.data['topic'] === topic) ?? assert.fail(JSON.stringify(rows));
-      assert.notEqual(row.data['status'], 'approved');
-      const values = { status: 'approved', as_of: new Date().toISOString().slice(0, 10) };
-      await d.phone.change('POST', `${page}/records`, {
-        op: { type: 'upsert', recordId: row.id, rev: row.rev, values },
-      });
-    }
+    assert.equal(await d.ask(thread, `Apply at ${SITE}/apply for me`), 'needs_owner', d.story());
+    await d.fills(ANSWERS, true);
+    // What the owner types is a draft for the next form. "Keep" on the card makes it one that a later page may take.
+    const kept = ['Full name', 'Email'].map(
+      (label) => d.card().record?.lines.find((l) => l.label === label)?.field ?? assert.fail(label),
+    );
+    await d.answers({ kind: 'keep_answer', fields: kept });
+    const first = d.run();
+    await d.signs();
+    assert.equal(await d.ends(first), 'succeeded', d.story());
 
     assert.equal(await d.ask(thread, `Apply at ${SITE}/steps for me`), 'needs_owner', d.story());
     assert.deepEqual(d.card().gaps, []);
@@ -138,5 +133,43 @@ test(
     assert.deepEqual([d.errand()['state'], d.card().record?.rev], ['accepted', d.errand()['signed_rev']]);
     assert.deepEqual(posts(d), ['/steps/2', '/steps/3', '/steps/sent'], d.story());
     assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'approval'").length, 0);
+  },
+);
+
+test(
+  'release.file: a file goes out as a line of the sheet, and is written down as sent of its own',
+  skip,
+  async (t) => {
+    const d = await errandDay(t, (bot) => [
+      bot.open(`${SITE}/deck`),
+      bot.ask(),
+      bot.fill(),
+      bot.press('submit', 'Submit application'),
+      says('It is sent.'),
+    ]);
+    const thread = await d.thread();
+    const words = '%PDF-1.4 an invented deck';
+    const { body } = await d.phone.raw('POST', '/blobs', new TextEncoder().encode(words), {
+      headers: { 'content-type': 'application/pdf' },
+    });
+    const { sha256: blob } = body as { sha256: string };
+    const file = { type: 'attachment', blob, name: 'deck.pdf', mediaType: 'application/pdf' };
+    const text = { type: 'text', text: `Apply at ${SITE}/deck for me`, inputKind: 'typed' };
+    const sent = await d.phone.change('POST', `/threads/${thread}/messages`, {
+      blocks: [text, { ...file, size: words.length, inputKind: 'attached' }],
+    });
+    const run = String(sent['runId']);
+    assert.equal(await d.settled(run), 'needs_owner', d.story());
+    await d.fills({ 'Full name': { text: 'Robin Lark' }, Deck: { file: blob } }, true);
+    assert.deepEqual(d.card().record?.lines.at(-1)?.source, {
+      ...{ kind: 'file', name: 'deck.pdf', sha256: blob, bytes: words.length },
+    });
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+    assert.deepEqual(d.releases(), ['fill done', 'file done', 'final done'], d.story());
+    const [got, ...more] = d.web.asked.filter((a) => a.method === 'POST');
+    assert.equal(more.length, 0);
+    assert.match(got?.body ?? '', /filename="deck\.pdf"/);
+    assert.ok(got?.body.includes(words));
   },
 );
