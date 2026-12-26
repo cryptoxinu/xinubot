@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync, readdirSync, renameSync } from 'node:fs';
+import { type BigIntStats, constants, lstatSync, readdirSync, renameSync, unlinkSync } from 'node:fs';
 import { link, lstat, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
@@ -84,9 +84,9 @@ async function nameFile(from: string, to: string): Promise<boolean> {
 /**
  * Takes the first name away, now that the file has its new one at `to`. The owner can have saved another file under it
  * since, so whatever has it gets a name that nobody knows first, and it goes only when `isMoved` says that it is what was
- * moved. Anything else goes back.
+ * moved. Anything else goes back. All of that happens in one go, so that a kill leaves no file under the hidden name.
  */
-async function letGo(from: string, to: string, isMoved: (path: string) => Promise<boolean>): Promise<void> {
+async function letGo(from: string, to: string, isMoved: (now: BigIntStats) => boolean): Promise<void> {
   FAULT: await faultAt('move_after_name');
   const aside = join(dirname(from), `.${basename(from).slice(0, 60)}.${randomUUID()}.old`);
   try {
@@ -95,7 +95,7 @@ async function letGo(from: string, to: string, isMoved: (path: string) => Promis
     if (codeOf(e) === 'ENOENT') return;
     throw e;
   }
-  if (await isMoved(aside).catch(() => false)) return unlink(aside);
+  if (isMoved(lstatSync(aside, { bigint: true }))) return unlinkSync(aside);
   let now = from;
   try {
     if (await nameFile(aside, from)) await unlink(aside);
@@ -108,10 +108,10 @@ async function letGo(from: string, to: string, isMoved: (path: string) => Promis
     `${to} holds what was moved, and ${now} is another file, which was saved meanwhile. Look at both`,
   );
 }
-/** Whether two paths are names of one file. */
-async function isOneFile(a: string, b: string): Promise<boolean> {
-  const [one, other] = [await lstat(a, { bigint: true }), await lstat(b, { bigint: true })];
-  return one.ino === other.ino && one.dev === other.dev;
+/** Whether it is one more name of the file at `path`. */
+function isNameOf(path: string, now: BigIntStats): boolean {
+  const there = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  return there !== undefined && there.ino === now.ino && there.dev === now.dev;
 }
 
 /**
@@ -134,7 +134,7 @@ export async function moveTo(from: string, to: string, stop?: AbortSignal): Prom
     }
     if (lstatSync(to, { throwIfNoEntry: false }) !== undefined) throw taken(to);
     if (what.isDirectory()) await rename(from, to);
-    else if (await nameFile(from, to)) await letGo(from, to, (path) => isOneFile(path, to));
+    else if (await nameFile(from, to)) await letGo(from, to, (now) => isNameOf(to, now));
     await syncFolder(dirname(to));
   } catch (e) {
     if (codeOf(e) === 'EXDEV') return acrossVolumes(from, to, stop);
@@ -152,7 +152,7 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     );
   const temporary = join(dirname(to), `.${basename(to).slice(0, 60)}.${randomUUID()}.new`);
   let hasBoth: boolean;
-  let digest: string;
+  let read: BigIntStats;
   try {
     await copyTree(from, temporary, stop);
     const file = await openReal(temporary, constants.O_RDONLY);
@@ -161,8 +161,8 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
     } finally {
       await file.close();
     }
-    digest = await digestOf(temporary);
-    if (digest !== (await digestOf(from)))
+    read = await lstat(from, { bigint: true });
+    if ((await digestOf(temporary)) !== (await digestOf(from)))
       throw new XinuError('tool_failed', 'the copy is not the same; nothing was moved');
     hasBoth = await nameFile(temporary, to);
   } catch (e) {
@@ -172,5 +172,6 @@ export async function acrossVolumes(from: string, to: string, stop?: AbortSignal
   // From here on it is another name of the file that was moved.
   if (hasBoth) await unlink(temporary);
   await syncFolder(dirname(to));
-  await letGo(from, to, async (path) => (await digestOf(path)) === digest);
+  // To read it again would take long, and until then nobody would see it. A save since shows in its time.
+  await letGo(from, to, (now) => now.size === read.size && now.mtimeNs === read.mtimeNs);
 }

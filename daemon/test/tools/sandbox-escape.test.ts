@@ -325,6 +325,44 @@ test('profile.closed_in_a_root: what is closed stays closed in a folder of the j
   assert.equal(last('deny process-exec', '/other'), -Infinity);
 });
 
+test('profile.data_in_a_root: a folder around the data of the daemon opens none of it but what the job was given', () => {
+  const [root, data, home] = ['/me', '/me/data', '/me/data/jobs/1/home'];
+  const secrets = '/me/data/jobs/1/secrets.cjs';
+  const lines = profile(
+    {
+      ...{ readFiles: [secrets], readRoots: [root], writeRoots: [home], noStart: [], noRead: [] },
+      owner: { layers: [], data },
+    },
+    { developer: null },
+  ).split('\n');
+  const last = (what: string, filter: string): number =>
+    lines.findLastIndex((line) => line.startsWith(`(${what} `) && line.includes(filter));
+  const denied = last('deny file-read* file-write* file-link', `(subpath "${data}")`);
+  assert.ok(denied > last('allow file-read*', `(subpath "${root}")`), 'the root does not open it');
+  assert.ok(last('allow file-write*', `(subpath "${home}")`) > denied);
+  assert.ok(last('allow file-read*', `(literal "${secrets}")`) > denied);
+  assert.ok(last('allow process-exec', `(subpath "${home}")`) > last('deny process-exec', data));
+});
+
+test('sandbox.data_in_a_root', ON_MAC, async (t) => {
+  const lab = sandboxLab(t);
+  const data = join(lab.mount, 'data');
+  mkdirSync(data);
+  for (const at of [lab.mount, data]) writeFileSync(join(at, 'a.txt'), `in ${at}\n`);
+  const given = join(data, 'given.txt');
+  writeFileSync(given, 'given\n');
+  const r = await lab.run(`cat '${lab.mount}/a.txt' '${given}' '${data}/a.txt'; echo x > '${data}/b.txt'`, {
+    reach: {
+      readFiles: [given],
+      writeRoots: [lab.files, lab.tmp, lab.mount],
+      owner: { layers: [], data },
+    },
+  });
+  assert.ok(r.text.includes(`in ${lab.mount}\n`) && r.text.includes('given\n'), r.text);
+  assert.ok(!r.text.includes(`in ${data}\n`), r.text);
+  assert.ok(!existsSync(join(data, 'b.txt')));
+});
+
 test('sandbox.closed_in_a_root', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const [theirs, mine] = [join(lab.mount, 'theirs'), join(lab.mount, 'theirs/mine')];

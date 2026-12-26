@@ -137,13 +137,16 @@ function withAbove(r: Reader, run: Run): Run[] {
   }
   return all;
 }
+/** Whether a device that was removed since had a word in it: wrote to it, or answered what it asked. */
 const isOfGone = (r: Reader, run: Run): boolean =>
   withAbove(r, run).some(
     ({ id }) =>
       r
         .prepare(
           `SELECT 1 FROM messages m JOIN devices d ON d.id = m.device_id
-           WHERE m.run_id = ? AND m.role = 'owner' AND d.state = 'revoked' LIMIT 1`,
+           WHERE m.run_id = ?1 AND m.role = 'owner' AND d.state = 'revoked'
+           UNION ALL SELECT 1 FROM cards c JOIN devices d ON d.id = c.resolved_by
+           WHERE c.run_id = ?1 AND c.kind IN ('question', 'draft') AND d.state = 'revoked' LIMIT 1`,
         )
         .get([id]) !== undefined,
   );

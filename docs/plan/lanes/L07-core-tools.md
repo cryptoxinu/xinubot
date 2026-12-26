@@ -137,7 +137,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
    that key is `active`, and `revoked_at` is empty. When the key is retired the folder is off until the owner signs it
    again, as a grant is. The signed path is the real path. If it now resolves elsewhere the folder is off, with a
    `notice` card. One path has one row that counts in a space: a newer signature takes the place of the one before.
-   `POST /folders/{id}/close` takes a folder back without a signature. After the commit Xinu Host is told, and each
+   `POST /folders/{id}/close` takes a folder back without a signature. Inside another open folder it stays closed
+   until it is signed again. After the commit Xinu Host is told, and each
    command and each local server that has the folder is ended (`folders_close.*`).
 5. macOS may refuse `xinud` a protected folder such as Documents. The tool answers `permission_missing`, names it and
    tries no other route.

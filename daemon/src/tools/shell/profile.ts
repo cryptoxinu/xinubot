@@ -74,16 +74,17 @@ const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly st
 const rule = (says: string, filters: string): string => (filters === '' ? '' : `(${says} ${filters})`);
 
 /**
- * What the roots of a job must not open: a closed folder inside one of them. A root that lies inside of that folder is
- * open again. `says`: the rule for a closed folder, and the ones for such a root.
+ * What the roots of a job must not open: a closed folder inside one of them, and the data folder of the daemon. A root
+ * that lies inside of such a folder is open again. `says`: the rule for a closed folder, and the ones for such a root.
  */
 function closedWithin(
   { readRoots, writeRoots, owner }: Reach,
   says: { closed: string; open: (root: string) => readonly string[] },
 ): string[] {
   const roots = [...new Set([...readRoots, ...writeRoots])];
-  const closed = (owner?.layers ?? []).flatMap((l) =>
-    l.folder === null && roots.some((root) => isIn(l.path, root)) ? [l.path] : [],
+  const shut = (owner?.layers ?? []).flatMap((l) => (l.folder === null ? [l.path] : []));
+  const closed = [...shut, ...(owner === undefined ? [] : [owner.data])].filter((path) =>
+    roots.some((root) => isIn(path, root)),
   );
   const again = roots.filter((root) => closed.some((path) => root !== path && isIn(root, path)));
   return [
@@ -108,6 +109,7 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
   const libraries = runtime?.libraries ?? [];
   // The last rule that fits wins, so what lies deeper comes later: a closed folder in an open one stays closed.
   const { layers = [], data } = r.owner ?? {};
+  const ours = data === undefined ? [] : [...reading, ...r.readFiles].filter((path) => isIn(path, data));
   const owner = layers.map(({ path, folder }) =>
     folder === null
       ? rule('deny file-read* file-write* file-link', each('subpath', [path]))
@@ -163,6 +165,15 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
       closed: 'deny file-read* file-write* file-link',
       open: (root) => ['allow file-read*', ...(r.writeRoots.includes(root) ? ['allow file-write*'] : [])],
     }),
+    // What we give a job lies in the data folder. A closed folder of the owner is none of these places.
+    rule('allow file-read-metadata', each('path-ancestors', ours)),
+    rule(
+      'allow file-read*',
+      each(
+        'literal',
+        ours.filter((path) => r.readFiles.includes(path)),
+      ),
+    ),
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
     '(deny file-write-flags file-write-acl file-write-setugid file-mknod)',
     '',

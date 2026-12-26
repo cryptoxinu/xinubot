@@ -69,6 +69,33 @@ test('policy.device_gone: what a removed device began goes on, and asks the owne
   assert.equal((await p.judge(next.ctx, other())).answer, 'allow', 'a run of another device is as before');
 });
 
+test('policy.device_gone: an answer from a removed device counts as its word', async (t) => {
+  const { p, devices } = await changesStart(t);
+  p.item('bot_permission', MODE, 'run_everything');
+  const lost = p.device('The lost phone');
+  const answered = async (kind: string, n: number) => {
+    const w = await p.atWork({ mode: 'run_everything' });
+    p.tx((x) =>
+      x
+        .prepare(
+          `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, labels, resolved_by, resolved_at, created_at)
+           VALUES (?, ?, ?, ?, 'resolved', '{}', 'bot', '{}', ?, 0, 0)`,
+        )
+        .run([`crd_${String(n).padStart(26, '0')}`, w.run.threadId, w.run.id, kind, lost.deviceId]),
+    );
+    assert.equal((await p.judge(w.ctx, other())).answer, 'allow', kind);
+    return w;
+  };
+  // What it did to a card that asks nothing steers nothing.
+  const all = [await answered('question', 1), await answered('draft', 2), await answered('digest', 3)];
+  devices.revoke(lost.deviceId);
+  assert.deepEqual(await Promise.all(all.map(async (w) => (await p.judge(w.ctx, other())).answer)), [
+    'ask',
+    'ask',
+    'allow',
+  ]);
+});
+
 test('policy.host_approval: the keys of that Mac go also when the phone that signed the setting is gone', async (t) => {
   const { p, devices } = await changesStart(t);
   const mac = devices.enrol(p.phone, 'The host', { hostInstalled: true });

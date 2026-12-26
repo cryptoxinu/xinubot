@@ -11,7 +11,17 @@ import { addsOnlyGiven } from './given-addresses.ts';
 import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
-import { type FileParts, asNamed, bytes, facts, joined, nameOf, writable } from './parts.ts';
+import {
+  type FileParts,
+  asNamed,
+  bytes,
+  facts,
+  holdOf,
+  joined,
+  nameOf,
+  requireOpen,
+  writable,
+} from './parts.ts';
 import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
@@ -166,8 +176,6 @@ export async function makeChange(
   if (c.at.inWorkspace !== undefined)
     p.workspaces.note(ctx.runId, { relPath: c.at.inWorkspace, sha256: c.sha256, ...c.record });
   const { real: path, folderId } = c.at;
-  const mayGo = (): void => requireGoing(ctx);
-  const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
   if (folderId !== undefined && isFromOutside(c.record.labels))
     p.outside.note([{ path, folderId, sha256: c.sha256 }]);
   // What the owner said yes to is kept as well, for a yes can be a mistake. It is the one change that goes on without room.
@@ -175,11 +183,21 @@ export async function makeChange(
   const replaced = isChanged && c.at.inWorkspace === undefined ? c.before : null;
   const keeps =
     isChanged && (saysKept(allowed) || (replaced !== null && p.kept.hasRoomFor(replaced.data.length)));
-  requireGoing(ctx);
-  if (c.at.inWorkspace !== undefined || folderId === undefined)
-    await replaceFile(path, c.next, { old: c.old, folders: true });
-  else if (keeps) await p.kept.replace({ ...own, folderId });
-  else await p.kept.write({ ...own, folderId });
+  const hold = holdOf(p, [c.at], ctx);
+  const mayGo = (): void => {
+    requireGoing(ctx);
+    requireOpen(hold);
+  };
+  const own = { runId: ctx.runId, path, old: c.before, next: c.next, mayGo };
+  try {
+    mayGo();
+    if (c.at.inWorkspace !== undefined || folderId === undefined)
+      await replaceFile(path, c.next, { old: c.old, folders: true });
+    else if (keeps) await p.kept.replace({ ...own, folderId });
+    else await p.kept.write({ ...own, folderId });
+  } finally {
+    hold.release();
+  }
   const notes = [
     ...(c.removed === 0
       ? []

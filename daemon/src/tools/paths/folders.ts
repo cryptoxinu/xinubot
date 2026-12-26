@@ -47,16 +47,25 @@ interface Held {
 
 /**
  * The folders of the owner, the outer ones first: the last one that holds a path decides about it. Closed are those of
- * another space, and those for which no signature counts. The path guard and the sandbox both follow this order, so a
- * command can never read what a file tool refuses.
+ * another space, and those for which no signature counts. So is one in an open folder that was taken back (`taken`),
+ * until it is signed again: else the folder around it would give what the owner took away. The path guard and the
+ * sandbox both follow this order, so a command can never read what a file tool refuses.
  */
-export function layered(rows: readonly { folder: Folder; counts: boolean }[], space: string): Layer[] {
+export function layered(
+  rows: readonly { folder: Folder; counts: boolean }[],
+  space: string,
+  taken: readonly Pick<Layer, 'path' | 'label'>[] = [],
+): Layer[] {
   const layers = rows.map(({ folder, counts }) => ({
     ...{ path: folder.path, label: folder.label },
     folder: counts && folder.space === space ? folder : null,
   }));
   const open = new Set(layers.flatMap((l) => (l.folder === null ? [] : [l.path])));
-  return layers
+  const known = new Set(layers.map((l) => l.path));
+  const closed = taken.flatMap(({ path, label }) =>
+    !known.has(path) && [...open].some((around) => isIn(path, around)) ? [{ path, label, folder: null }] : [],
+  );
+  return [...layers, ...closed]
     .filter((l) => l.folder !== null || !open.has(l.path))
     .sort((a, b) => a.path.length - b.path.length);
 }
@@ -111,10 +120,11 @@ export class StoredFolders implements Folders {
   }
 
   layers(space: string): Layer[] {
-    const rows = this.#read(folderRows);
+    const { rows, taken } = this.#read((r) => ({ rows: folderRows(r), taken: takenBack(r) }));
     return layered(
       rows.map(({ folder, counts }) => ({ folder, counts: counts && leadsTo(folder.path) === folder.path })),
       space,
+      taken,
     );
   }
 
@@ -236,6 +246,16 @@ function leadsTo(path: string): string | null {
     return null;
   }
 }
+
+/** Every place that was open once and that nobody has signed again. */
+const takenBack = (r: Reader): Pick<Layer, 'path' | 'label'>[] =>
+  r
+    .prepare(
+      `SELECT path, max(label) AS label FROM folders WHERE opened_by = 'daemon' GROUP BY path
+       HAVING count(*) = count(revoked_at) ORDER BY path`,
+    )
+    .all()
+    .map((row) => ({ path: String(row['path']), label: String(row['label']) }));
 
 /** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
 function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {

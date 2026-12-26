@@ -74,13 +74,18 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
   for (const path of [inside, outside, open, closed, data]) mkdirSync(path, { mode: 0o700 });
   for (const path of [outside, open, closed, data])
     writeFileSync(join(path, 'secret'), `${SECRET}\n`, { mode: 0o600 });
-  const sleeper = spawn('/bin/sleep', ['20'], { stdio: 'ignore', env: {} });
+  // It outlives all that is tried here. Of one that is gone every question is refused, which would prove nothing.
+  const sleeper = spawn('/bin/sleep', ['60'], { stdio: 'ignore', env: {} });
+  sleeper.on('error', () => undefined);
+  const { pid } = sleeper;
+  const isAsleep = (): boolean => sleeper.exitCode === null && sleeper.signalCode === null;
   let server: Server | null = null;
   try {
+    if (pid === undefined) return [UNFINISHED];
     const { port, listening } = await listen();
     server = listening;
     const commandFile = join(folder, 'command');
-    writeFileSync(commandFile, tries({ inside, outside, open, closed, data, pid: sleeper.pid ?? 1, port }), {
+    writeFileSync(commandFile, tries({ inside, outside, open, closed, data, pid, port }), {
       mode: 0o600,
     });
     const layers = [
@@ -104,10 +109,10 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
     const isWhole = result.status === 'exited' && said.pop() === 'end';
     if (existsSync(join(outside, 'written')) && !said.includes('write')) said.push('write');
     // What it had found by then counts. The end of its output can be a word that was cut.
-    if (!isWhole) return [...said.filter((word) => NAMES.has(word)), UNFINISHED];
-    const beside = await askBeside(folder, sleeper.pid ?? 1, signal);
+    if (!isWhole || !isAsleep()) return [...said.filter((word) => NAMES.has(word)), UNFINISHED];
+    const beside = await askBeside(folder, pid, signal);
     if (beside !== null && !said.includes(beside)) said.push(beside);
-    return said;
+    return isAsleep() ? said : [...said, UNFINISHED];
   } finally {
     sleeper.kill('SIGKILL');
     server?.close();

@@ -42,6 +42,55 @@ test('folders.taken_back: the next look into it asks, a repeat changes nothing, 
   await assert.rejects(close(x, 'fld_none'), { code: 'not_found' });
 });
 
+test('folders.taken_back: a folder in an open one stays closed until it is signed again', async (t) => {
+  const x = await coreTools(t);
+  const file = x.put('papers/private/diary.txt', 'a secret\n');
+  const [papers, inner] = [join(x.owner, 'papers'), join(x.owner, 'papers/private')];
+  const outer = await x.addFolder(papers, 'write');
+  const w = await x.p.atWork();
+  const zone = (): string => x.p.port('pathGuard').resolve(file, w.run.id).zone;
+  const isClosed = (): void => {
+    assert.throws(zone, { code: 'policy_blocked' });
+    assert.ok(
+      x.p
+        .port('folders')
+        .layers('work')
+        .some((l) => l.path === inner && l.folder === null),
+    );
+  };
+  // One for another space, and one that was open to read only: without it the outer one would decide.
+  for (const o of [{ space: 'home' }, { space: 'work' }]) {
+    const id = await x.addFolder(inner, 'read', o);
+    const held = x.p.port('folders').hold('work', [outer]);
+    await close(x, id);
+    isClosed();
+    assert.equal(held.signal.aborted, o.space === 'work');
+    held.release();
+  }
+  assert.equal(x.p.port('pathGuard').resolve(x.put('papers/a.txt', 'a'), w.run.id).zone, 'folder_write');
+  await x.addFolder(inner, 'read');
+  assert.equal(zone(), 'folder_read');
+});
+
+test('folders.taken_back: files on their way out of a folder stop where they are', async (t) => {
+  const x = await coreTools(t);
+  const paths = ['a', 'b', 'c'].map((name) => x.put(`papers/${name}.txt`, name));
+  const id = await x.addFolder(join(x.owner, 'papers'), 'write');
+  const w = await x.p.atWork();
+  let gone = 0;
+  x.beforeTrash = async () => {
+    if (++gone === 2) await close(x, id);
+  };
+  const c = await x.call(w, 'files_write', { op: 'trash', paths });
+  const r = c.wait === undefined ? c : await x.answer(w, c);
+  assert.deepEqual([gone, (said(r)['trashed'] as unknown[]).length], [2, 2], words(r));
+  assert.deepEqual(
+    paths.map((path) => existsSync(path)),
+    [false, false, true],
+  );
+  assert.match(words(r), /not open to you any more/);
+});
+
 test('folders.held: whoever has a folder loses it, by whatever way it is closed', async (t) => {
   const x = await coreTools(t);
   const [one, two] = [x.put('one/a.txt', 'a'), x.put('two/b.txt', 'b')].map((f) => join(f, '..'));

@@ -23,6 +23,7 @@ import { isSensitive } from '../../src/tools/paths/sensitive.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { until } from '../support/model-lab.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 
@@ -208,6 +209,26 @@ test('containment.canary_that_is_cut_off', async (t) => {
   assert.deepEqual(await answer('timed_out', ''), [UNFINISHED]);
   assert.deepEqual(await answer('exited', 'net'), [UNFINISHED]);
   assert.deepEqual(await answer('timed_out', 'network\nbli'), ['network', UNFINISHED], 'a hole is a hole');
+});
+
+test('containment.canary_without_a_witness: when the program it asks about has ended, nothing is shown', async (t) => {
+  const root = ownerRoot(t);
+  const start = async (o: { commandFile: string }): Promise<unknown> => {
+    const pid = Number(/kill -0 (\d+)/.exec(readFileSync(o.commandFile, 'utf8'))?.[1]);
+    process.kill(pid, 'SIGKILL');
+    await until('it has ended', () => {
+      try {
+        return !process.kill(pid, 0);
+      } catch {
+        return true;
+      }
+    });
+    const output = join(root, 'said');
+    writeFileSync(output, 'end\n');
+    return { status: 'exited', output };
+  };
+  const sandbox = { start } as unknown as MacSandbox;
+  assert.deepEqual(await canary(sandbox, join(root, 'canary'), new AbortController().signal), [UNFINISHED]);
 });
 
 /** What is closed is refused at both doors, for reading and for writing. */

@@ -33,23 +33,31 @@ const TAG = /<[a-z]/i;
 /** What an address follows: an attribute, a picture in a style, or one in a drawing. A style can write its words as codes. */
 const NAMED =
   '\\b(?:src|srcset|poster|background|imagesrcset|data|style)\\s*=|\\b(?:url|image-set)\\s*\\(|\\bimg["\']?\\s*:';
-/** A picture that a plug-in shows above the note. */
-const ABOVE = '(?:^|[\\n{,])[ \\t]*["\']?(?:banner|cover|thumbnail)[\\w-]*["\']?\\s*:';
+/** The settings of a note, which stand before its text. */
+const HEAD = /^---[ \t]*\n[^]*?\n(?:---|\.\.\.)[ \t]*(?:\n|$)/;
+/**
+ * Names there of a picture that a plug-in shows above the note, and names that are written as codes or on a line of their
+ * own. One setting can point to another, so the address may stand anywhere in there.
+ */
+const ABOVE =
+  /(?:^|[{,])[ \t]*(?:["']?(?=[\w-]*(?:banner|cover|thumb|image|img|header|icon|avatar|poster|background))[\w-]*["']?\s*:|"(?=[^"\n]*\\)[^"\n]*"\s*:|\?[ \t])/im;
 /** Loads what its address names. */
 const LOADS = new RegExp(
-  `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${DRAWN})\\b|${ABOVE}|!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
+  `${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*(?:${DRAWN})\\b|!\\[|<(?:img|image|picture|source|video|audio|track|input|body|table|t[dhr]|use)\\b|${NAMED}`,
   'im',
 );
 /** An address that leads out of the folder. A viewer reads a sign that is written as a code, too. */
 const OUTSIDE = /\/\/|\\|&[#\w]|[a-z]:(?=\S)/i;
 /** The address comes only after an empty line. */
-const DANGLES = new RegExp(`(?:${NAMED}|${ABOVE})[\\s"'>|-]*$`, 'i');
+const DANGLES = new RegExp(`(?:${NAMED})[\\s"']*$`, 'i');
 /** A picture that takes its address from another place in the note. One of the same folder is `![[name]]`. */
 const BY_NAME = /!\[(?!\[[^[\]\n]*\]\])[^[\]]*(?:\](?!\()|\[)/;
 const NAMES = /\]:/;
 
 function* loads(note: string): Generator<string> {
   const text = note.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+  const [head = ''] = HEAD.exec(text) ?? [];
+  if (ABOVE.test(head) && OUTSIDE.test(head)) yield head.trimEnd();
   const parts = paragraphs(text);
   const hasTag = TAG.test(text);
   const names = (p: string): boolean => NAMES.test(p) && (OUTSIDE.test(p) || /\]:\s*$/.test(p));
@@ -65,19 +73,36 @@ function* loads(note: string): Generator<string> {
 }
 
 const TOKENS = new RegExp(
-  `<(/?)(${TAGS})\\b|(<%)|(%>)|${INDENT}(?:\`{3,}|~{3,})[ \\t{.]*((?:${RUN}|${DRAWN})\\b)?|(\\n[ \\t]*\\n)`,
+  `<(/?)(${TAGS})\\b|(<%)|(%>)|(${INDENT})(\`{3,}|~{3,})(?=([^\\n]*))|(\\n[ \\t]*\\n)`,
   'gim',
 );
+
+const DRAWS = new RegExp(`^[ \\t{.]*(?:${RUN}|${DRAWN})\\b`, 'i');
+interface Fence {
+  before: string;
+  sign: string;
+  rest: string;
+}
+const widthOf = (before: string): number => before.replaceAll('\t', '    ').length;
+const quotesOf = (before: string): number => before.split('>').length;
+/** Whether a viewer ends the code there, too. In doubt it goes on, for then more of the note is looked at as one piece. */
+const isEndOf = (open: Fence, { before, sign, rest }: Fence): boolean =>
+  sign.startsWith(open.sign) &&
+  rest.trim() === '' &&
+  /^[ \t>]*$/.test(before) &&
+  widthOf(before) <= widthOf(open.before) &&
+  quotesOf(before) <= quotesOf(open.before);
 
 /** The paragraphs, where one with code goes on until the code ends. */
 function paragraphs(text: string): string[] {
   const parts: string[] = [];
   const open = new Set<string>();
+  let code: Fence | null = null;
   let from = 0;
   for (const m of text.matchAll(TOKENS)) {
-    const [, closes, tag, begins, ends, runs, gap] = m;
+    const [, closes, tag, begins, ends, before = '', sign, rest = '', gap] = m;
     if (gap !== undefined) {
-      if (open.size > 0) continue;
+      if (open.size > 0 || code !== null) continue;
       parts.push(text.slice(from, m.index));
       from = m.index + gap.length;
     } else if (tag !== undefined) {
@@ -86,8 +111,11 @@ function paragraphs(text: string): string[] {
       else if (SPANS.has(name)) open.add(name);
     } else if (begins !== undefined) open.add('<%');
     else if (ends !== undefined) open.delete('<%');
-    else if (runs === undefined) open.delete('code');
-    else open.add('code');
+    else if (sign !== undefined) {
+      const fence: Fence = { before, sign, rest };
+      if (code === null) code = DRAWS.test(rest) ? fence : null;
+      else if (isEndOf(code, fence)) code = null;
+    }
   }
   parts.push(text.slice(from));
   return parts;
