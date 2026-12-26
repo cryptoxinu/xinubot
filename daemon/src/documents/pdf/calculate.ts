@@ -128,8 +128,9 @@ export function workOut(
     const seen = isGiven(name) ? [] : (pictures.get(name) ?? []);
     const [value, look] = [heldBy(name), lookAt(fields.get(name) as PDFField)];
     // What is given now for a share has its sign, or is less than all; anything else was refused.
+    if (value === null) return false;
     const isUnsure = !isGiven(name) && isDoubtful(value, look) && !seen.some((p) => p.includes('%'));
-    return value !== null && (showsOther(seen, value, look) || isUnsure);
+    return isUnsure || showsOther(seen, value, look);
   };
   const valueIn = (name: string): Decimal | null =>
     now.get(name) ?? (fields.has(name) && !isOther(name) ? heldBy(name) : null);
