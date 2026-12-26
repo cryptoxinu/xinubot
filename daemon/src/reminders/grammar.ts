@@ -115,7 +115,8 @@ function withText(text: string, whole: readonly Token[], s: Split, m: Moment): R
     if (!isText(words, at < end, s.isAbout)) return null;
     const said = text.slice(words[0]?.from, words.at(-1)?.to);
     const shown = said.slice(0, 1).toUpperCase() + said.slice(1);
-    return formOf(shown, combined([s.front, s.middle, back]), { ...s, isUntilDone }, m);
+    const before = combined([s.front, s.middle]);
+    return formOf(shown, withBack(before, back), { ...s, isUntilDone }, m);
   }
   return null;
 }
@@ -151,6 +152,11 @@ function isText(words: readonly Token[], hasTimeBehind: boolean, isAbout: boolea
   return !(EN.may_have_time.includes(last) && (isAbout || EN.goes.includes(first)));
 }
 
+/** "At 5 to call Ana tomorrow" has two meanings: an hour that stands before the text wants its day there, too. */
+const withBack = (before: readonly Said[], back: readonly Said[]): Said[] =>
+  before.flatMap((b) =>
+    combined([[b], back.filter((k) => b.clock === undefined || b.day !== undefined || k.day === undefined)]),
+  );
 function combined(sides: readonly Said[][]): Said[] {
   let all: Said[] = [{}];
   for (const side of sides)
@@ -166,11 +172,12 @@ function formOf(
   { kind, isUntilDone }: { kind: Kind; isUntilDone: boolean },
   m: Moment,
 ): Reading | null {
+  if (said.length === 0) return null;
   const every = said[0]?.interval;
   const isNag = kind === 'nag' || isUntilDone;
   if (every !== undefined && (!isNag || every < NAG.least || every > NAG.most)) return null;
   const everyMinutes = every ?? NAG.everyMinutes;
-  const whens = said.map(({ interval: _, ...rest }) => rest);
+  const whens = said.map(withoutInterval);
   const isBare = whens.every((w) => Object.keys(w).length === 0);
   // "Nag me to pay the rent" begins after the first distance.
   const found = isNag && isBare ? only([{ span: everyMinutes }], m) : only(whens, m);
@@ -184,6 +191,11 @@ function formOf(
     until: instantOf(when.at, m.zone) + NAG.days * DAY,
   };
   return { form: { text, when, nag, tz: 'owner' }, ...(bare === undefined ? {} : { bare }) };
+}
+function withoutInterval(said: Said): Said {
+  const rest = { ...said };
+  delete rest.interval;
+  return rest;
 }
 const instantOf = (at: string, zone: string): number =>
   at.endsWith('Z')

@@ -19,7 +19,7 @@ export interface Taught {
   learned?: Learned;
 }
 
-const countsOf = (parts: DayParts): Counts => parts.counts as Counts;
+const countsOf = (parts: DayParts): Counts => parts.counts;
 const withCounts = (parts: DayParts, counts: Counts): DayParts => ({
   ...parts,
   counts: counts as unknown as JsonObject,

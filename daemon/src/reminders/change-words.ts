@@ -67,7 +67,7 @@ class Changes {
   }
   #words(from: number, to: number): ReminderRef | null {
     const words = this.#all.slice(from, to).map((t) => t.word);
-    const isPlain = words.every((w) => !EN.never_text.includes(w) && !EN.numbers.hasOwnProperty(w));
+    const isPlain = words.every((w) => !EN.never_text.includes(w) && !Object.hasOwn(EN.numbers, w));
     return isPlain && words.length > 0 && words.length <= 8 ? { words } : null;
   }
   #dayRef(day: Day): ReminderRef | null {

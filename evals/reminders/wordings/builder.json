@@ -8,57 +8,227 @@
     { "say": "Tomorrow at 9am remind me to call Ana", "text": "Call Ana", "at": "2027-01-19T09:00" },
     { "say": "tomorrow remind me to call Ana at 14:30", "text": "Call Ana", "at": "2027-01-19T14:30" },
     { "say": "Could you please remind me to water the plants at 6pm? Thanks", "null": true },
-    { "say": "Could you please remind me to water the plants at 6pm, thanks", "text": "Water the plants", "at": "2027-01-18T18:00" },
-    { "say": "remind me in 20 minutes to check the oven", "text": "Check the oven", "at": "2027-01-18T13:20:00Z" },
-    { "say": "remind me to check the oven in half an hour", "text": "Check the oven", "at": "2027-01-18T13:30:00Z" },
+    {
+      "say": "Could you please remind me to water the plants at 6pm, thanks",
+      "text": "Water the plants",
+      "at": "2027-01-18T18:00"
+    },
+    {
+      "say": "remind me in 20 minutes to check the oven",
+      "text": "Check the oven",
+      "at": "2027-01-18T13:20:00Z"
+    },
+    {
+      "say": "remind me to check the oven in half an hour",
+      "text": "Check the oven",
+      "at": "2027-01-18T13:30:00Z"
+    },
     { "say": "remind me to stretch in an hour and a half", "text": "Stretch", "at": "2027-01-18T14:30:00Z" },
-    { "say": "remind me to stretch in two and a half hours", "text": "Stretch", "at": "2027-01-18T15:30:00Z" },
+    {
+      "say": "remind me to stretch in two and a half hours",
+      "text": "Stretch",
+      "at": "2027-01-18T15:30:00Z"
+    },
     { "say": "remind me to stretch in 2 hours 15 minutes", "text": "Stretch", "at": "2027-01-18T15:15:00Z" },
-    { "say": "Remind me to call Ana on Friday at 2", "text": "Call Ana", "at": "2027-01-22T14:00", "took": "pm", "why": "table" },
-    { "say": "Remind me to call Ana on Friday at 9", "text": "Call Ana", "at": "2027-01-22T09:00", "took": "am", "why": "table" },
-    { "say": "remind me at 8 to call Ana", "text": "Call Ana", "at": "2027-01-18T20:00", "took": "pm", "why": "table" },
-    { "say": "remind me at 8 to call Ana", "now": "2027-01-18T23:00", "text": "Call Ana", "at": "2027-01-19T08:00", "took": "am", "why": "table" },
-    { "say": "remind me at 2 to call Ana", "text": "Call Ana", "at": "2027-01-19T14:00", "took": "pm", "why": "table" },
-    { "say": "remind me at 12 to call Ana", "text": "Call Ana", "at": "2027-01-19T12:00", "took": "pm", "why": "table" },
-    { "say": "remind me to call Ana at half seven", "text": "Call Ana", "at": "2027-01-18T19:30", "took": "pm", "why": "table" },
-    { "say": "remind me to call Ana at quarter to six", "text": "Call Ana", "at": "2027-01-18T17:45", "took": "pm", "why": "table" },
-    { "say": "remind me to make dinner at 7", "text": "Make dinner", "at": "2027-01-18T19:00", "took": "pm", "why": "word" },
-    { "say": "remind me to set my alarm at 5", "text": "Set my alarm", "at": "2027-01-19T05:00", "took": "am", "why": "word" },
+    {
+      "say": "Remind me to call Ana on Friday at 2",
+      "text": "Call Ana",
+      "at": "2027-01-22T14:00",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "Remind me to call Ana on Friday at 9",
+      "text": "Call Ana",
+      "at": "2027-01-22T09:00",
+      "took": "am",
+      "why": "table"
+    },
+    {
+      "say": "remind me at 8 to call Ana",
+      "text": "Call Ana",
+      "at": "2027-01-18T20:00",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "remind me at 8 to call Ana",
+      "now": "2027-01-18T23:00",
+      "text": "Call Ana",
+      "at": "2027-01-19T08:00",
+      "took": "am",
+      "why": "table"
+    },
+    {
+      "say": "remind me at 2 to call Ana",
+      "text": "Call Ana",
+      "at": "2027-01-19T14:00",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "remind me at 12 to call Ana",
+      "text": "Call Ana",
+      "at": "2027-01-19T12:00",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "remind me to call Ana at half seven",
+      "text": "Call Ana",
+      "at": "2027-01-18T19:30",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "remind me to call Ana at quarter to six",
+      "text": "Call Ana",
+      "at": "2027-01-18T17:45",
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "remind me to make dinner at 7",
+      "text": "Make dinner",
+      "at": "2027-01-18T19:00",
+      "took": "pm",
+      "why": "word"
+    },
+    {
+      "say": "remind me to set my alarm at 5",
+      "text": "Set my alarm",
+      "at": "2027-01-19T05:00",
+      "took": "am",
+      "why": "word"
+    },
     { "say": "wake me up at 6", "text": "Wake up", "at": "2027-01-19T06:00", "took": "am", "why": "word" },
     { "say": "remind me to call Ana at 02:00", "text": "Call Ana", "at": "2027-01-19T02:00" },
-    { "say": "remind me tonight to take out the trash", "text": "Take out the trash", "at": "2027-01-18T20:00" },
-    { "say": "remind me tonight to take out the trash", "now": "2027-01-18T21:10", "text": "Take out the trash", "at": "2027-01-18T22:10" },
-    { "say": "remind me tonight to take out the trash", "now": "2027-01-18T23:43", "text": "Take out the trash", "at": "2027-01-18T23:48" },
-    { "say": "remind me tonight to take out the trash", "now": "2027-01-18T23:59", "text": "Take out the trash", "at": "2027-01-19T00:04" },
-    { "say": "remind me tonight to take out the trash", "now": "2027-01-19T01:00", "text": "Take out the trash", "at": "2027-01-19T20:00" },
+    {
+      "say": "remind me tonight to take out the trash",
+      "text": "Take out the trash",
+      "at": "2027-01-18T20:00"
+    },
+    {
+      "say": "remind me tonight to take out the trash",
+      "now": "2027-01-18T21:10",
+      "text": "Take out the trash",
+      "at": "2027-01-18T22:10"
+    },
+    {
+      "say": "remind me tonight to take out the trash",
+      "now": "2027-01-18T23:43",
+      "text": "Take out the trash",
+      "at": "2027-01-18T23:48"
+    },
+    {
+      "say": "remind me tonight to take out the trash",
+      "now": "2027-01-18T23:59",
+      "text": "Take out the trash",
+      "at": "2027-01-19T00:04"
+    },
+    {
+      "say": "remind me tonight to take out the trash",
+      "now": "2027-01-19T01:00",
+      "text": "Take out the trash",
+      "at": "2027-01-19T20:00"
+    },
     { "say": "remind me to take my pills at 9 tonight", "text": "Take my pills", "at": "2027-01-18T21:00" },
-    { "say": "remind me tomorrow morning to call the bank", "text": "Call the bank", "at": "2027-01-19T08:00" },
+    {
+      "say": "remind me tomorrow morning to call the bank",
+      "text": "Call the bank",
+      "at": "2027-01-19T08:00"
+    },
     { "say": "remind me tomorrow morning at 7 to run", "text": "Run", "at": "2027-01-19T07:00" },
     { "say": "remind me to call the bank in the morning", "text": "Call the bank", "at": "2027-01-19T08:00" },
-    { "say": "remind me this afternoon to send the files", "text": "Send the files", "at": "2027-01-18T15:00" },
+    {
+      "say": "remind me this afternoon to send the files",
+      "text": "Send the files",
+      "at": "2027-01-18T15:00"
+    },
     { "say": "remind me after work to buy milk", "text": "Buy milk", "at": "2027-01-18T17:30" },
     { "say": "remind me on the 14th to pay the rent", "text": "Pay the rent", "at": "2027-02-14T08:00" },
-    { "say": "remind me on March 3rd at 10am to renew the passport", "text": "Renew the passport", "at": "2027-03-03T10:00" },
-    { "say": "remind me to renew the passport on 3 March", "text": "Renew the passport", "at": "2027-03-03T08:00" },
+    {
+      "say": "remind me on March 3rd at 10am to renew the passport",
+      "text": "Renew the passport",
+      "at": "2027-03-03T10:00"
+    },
+    {
+      "say": "remind me to renew the passport on 3 March",
+      "text": "Renew the passport",
+      "at": "2027-03-03T08:00"
+    },
     { "say": "remind me next week to clean the car", "text": "Clean the car", "at": "2027-01-25T08:00" },
-    { "say": "remind me to clean the car the day after tomorrow at 17:00", "text": "Clean the car", "at": "2027-01-20T17:00" },
+    {
+      "say": "remind me to clean the car the day after tomorrow at 17:00",
+      "text": "Clean the car",
+      "at": "2027-01-20T17:00"
+    },
     { "say": "don't let me forget to feed the cat at 6pm", "text": "Feed the cat", "at": "2027-01-18T18:00" },
     { "say": "Reminder: feed the cat at 6pm", "text": "Feed the cat", "at": "2027-01-18T18:00" },
     { "say": "set a reminder for 6pm to feed the cat", "text": "Feed the cat", "at": "2027-01-18T18:00" },
     { "say": "remind me about the rent tomorrow", "text": "The rent", "at": "2027-01-19T08:00" },
-    { "say": "remind me to stretch every day at 10", "text": "Stretch", "every": "FREQ=DAILY;BYHOUR=10;BYMINUTE=0", "took": "am", "why": "table" },
-    { "say": "remind me every morning to take my pills", "text": "Take my pills", "every": "FREQ=DAILY;BYHOUR=8;BYMINUTE=0" },
-    { "say": "remind me every Friday evening to water the plants", "text": "Water the plants", "every": "FREQ=WEEKLY;BYDAY=FR;BYHOUR=19;BYMINUTE=0" },
-    { "say": "remind me on Mondays and Thursdays at 6pm to go to the gym", "text": "Go to the gym", "every": "FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=18;BYMINUTE=0" },
-    { "say": "remind me every other Tuesday at 9am to put out the bins except holidays", "text": "Put out the bins", "every": "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;BYHOUR=9;BYMINUTE=0", "except": ["holidays"] },
-    { "say": "remind me every day at 9am except on Sundays to take a walk", "text": "Take a walk", "every": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA;BYHOUR=9;BYMINUTE=0" },
-    { "say": "remind me on the last weekday of every month at 4pm to send the invoice", "text": "Send the invoice", "every": "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;BYHOUR=16;BYMINUTE=0" },
-    { "say": "remind me on the 1st of every month to pay the rent", "text": "Pay the rent", "every": "FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=8;BYMINUTE=0" },
-    { "say": "remind me every weekday at 8:30am until March 1 to log my hours", "text": "Log my hours", "every": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8;BYMINUTE=30;UNTIL=20270301T235959" },
+    {
+      "say": "remind me to stretch every day at 10",
+      "text": "Stretch",
+      "every": "FREQ=DAILY;BYHOUR=10;BYMINUTE=0",
+      "took": "am",
+      "why": "table"
+    },
+    {
+      "say": "remind me every morning to take my pills",
+      "text": "Take my pills",
+      "every": "FREQ=DAILY;BYHOUR=8;BYMINUTE=0"
+    },
+    {
+      "say": "remind me every Friday evening to water the plants",
+      "text": "Water the plants",
+      "every": "FREQ=WEEKLY;BYDAY=FR;BYHOUR=19;BYMINUTE=0"
+    },
+    {
+      "say": "remind me on Mondays and Thursdays at 6pm to go to the gym",
+      "text": "Go to the gym",
+      "every": "FREQ=WEEKLY;BYDAY=MO,TH;BYHOUR=18;BYMINUTE=0"
+    },
+    {
+      "say": "remind me every other Tuesday at 9am to put out the bins except holidays",
+      "text": "Put out the bins",
+      "every": "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU;BYHOUR=9;BYMINUTE=0",
+      "except": ["holidays"]
+    },
+    {
+      "say": "remind me every day at 9am except on Sundays to take a walk",
+      "text": "Take a walk",
+      "every": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR,SA;BYHOUR=9;BYMINUTE=0"
+    },
+    {
+      "say": "remind me on the last weekday of every month at 4pm to send the invoice",
+      "text": "Send the invoice",
+      "every": "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1;BYHOUR=16;BYMINUTE=0"
+    },
+    {
+      "say": "remind me on the 1st of every month to pay the rent",
+      "text": "Pay the rent",
+      "every": "FREQ=MONTHLY;BYMONTHDAY=1;BYHOUR=8;BYMINUTE=0"
+    },
+    {
+      "say": "remind me every weekday at 8:30am until March 1 to log my hours",
+      "text": "Log my hours",
+      "every": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=8;BYMINUTE=30;UNTIL=20270301T235959"
+    },
     { "say": "remind me when I get home to call Ana", "text": "Call Ana", "place": "home", "on": "arrive" },
     { "say": "remind me to buy milk when I leave work", "text": "Buy milk", "place": "work", "on": "leave" },
-    { "say": "nag me to call the bank at 3pm until it's done", "text": "Call the bank", "at": "2027-01-18T15:00", "nag": 30 },
-    { "say": "nag me every 15 minutes to call the bank at 3pm", "text": "Call the bank", "at": "2027-01-18T15:00", "nag": 15 },
+    {
+      "say": "nag me to call the bank at 3pm until it's done",
+      "text": "Call the bank",
+      "at": "2027-01-18T15:00",
+      "nag": 30
+    },
+    {
+      "say": "nag me every 15 minutes to call the bank at 3pm",
+      "text": "Call the bank",
+      "at": "2027-01-18T15:00",
+      "nag": 15
+    },
 
     { "say": "not now, after lunch", "now": "2027-01-18T10:00", "snooze": "2027-01-18T13:30" },
     { "say": "in 10 minutes", "snooze": "2027-01-18T13:10:00Z" },
@@ -67,29 +237,79 @@
     { "say": "when I'm home", "snoozePlace": "home" },
     { "say": "remind me again tomorrow morning", "snooze": "2027-01-19T08:00" },
 
-    { "say": "make that 5 instead", "change": { "when": { "at": "T17:00" } }, "ref": { "last": true }, "took": "pm", "why": "table" },
-    { "say": "no, 6", "change": { "when": { "at": "T18:00" } }, "ref": { "last": true }, "took": "pm", "why": "table" },
-    { "say": "not at 8, at 9", "change": { "when": { "at": "T09:00" } }, "ref": { "last": true }, "took": "am", "why": "table" },
+    {
+      "say": "make that 5 instead",
+      "change": { "when": { "at": "T17:00" } },
+      "ref": { "last": true },
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "no, 6",
+      "change": { "when": { "at": "T18:00" } },
+      "ref": { "last": true },
+      "took": "pm",
+      "why": "table"
+    },
+    {
+      "say": "not at 8, at 9",
+      "change": { "when": { "at": "T09:00" } },
+      "ref": { "last": true },
+      "took": "am",
+      "why": "table"
+    },
     { "say": "move it to Friday", "change": { "when": { "at": "2027-01-22" } }, "ref": { "last": true } },
     { "say": "push it to next week", "change": { "shiftMinutes": 10080 }, "ref": { "last": true } },
     { "say": "an hour later", "change": { "shiftMinutes": 60 }, "ref": { "last": true } },
     { "say": "push it back 30 minutes", "change": { "shiftMinutes": 30 }, "ref": { "last": true } },
     { "say": "30 minutes earlier", "change": { "shiftMinutes": -30 }, "ref": { "last": true } },
-    { "say": "move the gym reminder to 7pm", "change": { "when": { "at": "T19:00" } }, "ref": { "words": ["gym"] } },
-    { "say": "not next week", "change": { "skip": { "from": "2027-01-25", "to": "2027-01-31" } }, "ref": { "last": true } },
-    { "say": "skip Friday", "change": { "skip": { "from": "2027-01-22", "to": "2027-01-22" } }, "ref": { "last": true } },
-    { "say": "not today", "change": { "skip": { "from": "2027-01-18", "to": "2027-01-18" } }, "ref": { "last": true } },
+    {
+      "say": "move the gym reminder to 7pm",
+      "change": { "when": { "at": "T19:00" } },
+      "ref": { "words": ["gym"] }
+    },
+    {
+      "say": "not next week",
+      "change": { "skip": { "from": "2027-01-25", "to": "2027-01-31" } },
+      "ref": { "last": true }
+    },
+    {
+      "say": "skip Friday",
+      "change": { "skip": { "from": "2027-01-22", "to": "2027-01-22" } },
+      "ref": { "last": true }
+    },
+    {
+      "say": "not today",
+      "change": { "skip": { "from": "2027-01-18", "to": "2027-01-18" } },
+      "ref": { "last": true }
+    },
     { "say": "not on Fridays", "change": { "rule": "", "except": ["FR"] }, "ref": { "last": true } },
-    { "say": "only on weekdays", "change": { "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" }, "ref": { "last": true } },
-    { "say": "every other week instead", "change": { "rule": "FREQ=WEEKLY;INTERVAL=2" }, "ref": { "last": true } },
+    {
+      "say": "only on weekdays",
+      "change": { "rule": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR" },
+      "ref": { "last": true }
+    },
+    {
+      "say": "every other week instead",
+      "change": { "rule": "FREQ=WEEKLY;INTERVAL=2" },
+      "ref": { "last": true }
+    },
     { "say": "pause the gym reminder", "change": { "pause": {} }, "ref": { "words": ["gym"] } },
-    { "say": "pause it until March 1", "change": { "pause": { "until": "2027-03-01" } }, "ref": { "last": true } },
+    {
+      "say": "pause it until March 1",
+      "change": { "pause": { "until": "2027-03-01" } },
+      "ref": { "last": true }
+    },
     { "say": "stop that for now", "change": { "pause": {} }, "ref": { "last": true } },
     { "say": "go on with it", "change": { "resume": true }, "ref": { "last": true } },
     { "say": "cancel that", "change": { "end": "all" }, "ref": { "last": true } },
     { "say": "forget the dentist reminder", "change": { "end": "all" }, "ref": { "words": ["dentist"] } },
     { "say": "cancel the 5 o'clock one", "change": { "end": "all" }, "ref": { "at": "T05:00?" } },
-    { "say": "stop reminding me to call Ana", "change": { "end": "all" }, "ref": { "words": ["call", "ana"] } },
+    {
+      "say": "stop reminding me to call Ana",
+      "change": { "end": "all" },
+      "ref": { "words": ["call", "ana"] }
+    },
     { "say": "skip this one", "change": { "end": "occurrence" }, "ref": { "last": true } },
     { "say": "done", "change": { "done": true }, "ref": { "last": true } },
     { "say": "already paid", "change": { "done": true }, "ref": { "last": true } },
@@ -107,6 +327,7 @@
     "Remind me to book a table for Friday at 8",
     "Remind me to call Ana at 5 and Bob at 6",
     "Remind me at 5 to call Ana tomorrow",
+    "Nag me at 5 to call Ana tomorrow",
     "Remind me to tell Kim I'll be there at 5",
     "Remind me to call Ana around 5",
     "Remind me to call Ana on 3/4",
