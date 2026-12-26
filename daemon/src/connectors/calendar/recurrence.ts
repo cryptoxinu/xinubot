@@ -1,0 +1,436 @@
+import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import { type EventTime, type TimeRange, dayAfter, instantOf, midnightOf } from './time.ts';
+
+const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
+type Day = (typeof DAYS)[number];
+const NUMBER = new Map<string, number>(DAYS.map((d, i) => [d, i + 1]));
+const EVERY = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'] as const;
+
+/** A rule of RFC 5545, as far as people make them. Nothing that this cannot say is ever read as something else. */
+export interface Rule {
+  every: (typeof EVERY)[number];
+  interval: number;
+  count?: number;
+  /** A day, or an instant in UTC as `20270304T235959Z`, or a time on the clock of the event. */
+  until?: string;
+  /** `nth`: the second Monday is 2, the last Friday is -1. */
+  byDay: { day: Day; nth?: number }[];
+  byMonthDay: number[];
+  byMonth: number[];
+  bySetPos: number[];
+  weekStart: Day;
+}
+
+const notSaid = (what: string): never => {
+  throw new XinuError('unsupported', `this way of repeating cannot be kept: ${what}`, { reason: 'rule' });
+};
+const wrong = (what: string): never => {
+  throw new XinuError('invalid_argument', what, { field: 'recurrence' });
+};
+
+/** Reads `RRULE:FREQ=WEEKLY;BYDAY=MO`. */
+export function parseRule(text: string): Rule {
+  const lines = text.trim().split(/\r?\n/);
+  if (lines.length !== 1) return notSaid('more than one rule');
+  const given = new Map<string, string>();
+  for (const part of (lines[0] ?? '')
+    .replace(/^RRULE:/i, '')
+    .split(';')
+    .filter((x) => x !== '')) {
+    const [name = '', value] = part.split('=', 2);
+    if (value === undefined || value === '') return wrong('give a rule such as FREQ=WEEKLY;BYDAY=MO');
+    given.set(name.toUpperCase(), value.toUpperCase());
+  }
+  const take = (name: string): string | undefined => {
+    const v = given.get(name);
+    given.delete(name);
+    return v;
+  };
+  const whole = (name: string, text: string, least: number, most: number): number => {
+    const n = Number(text);
+    return /^[+-]?\d{1,4}$/.test(text) && n >= least && n <= most ? n : wrong(`${name} has no such value`);
+  };
+  const numbers = (name: string, least: number, most: number): number[] =>
+    (take(name)?.split(',') ?? []).map((x) => {
+      const n = whole(name, x, least, most);
+      return n === 0 ? wrong(`${name} has no such value`) : n;
+    });
+  const freq = take('FREQ') ?? '';
+  const every = EVERY.find((x) => x === freq);
+  if (every === undefined)
+    return /^(?:SECONDLY|MINUTELY|HOURLY)$/.test(freq) ? notSaid(freq) : wrong('the rule has no FREQ');
+  const count = take('COUNT');
+  const until = take('UNTIL');
+  if (count !== undefined && until !== undefined) return wrong('a rule has COUNT or UNTIL, not both');
+  if (until !== undefined && !/^\d{8}(?:T\d{6}Z?)?$/.test(until)) return wrong('UNTIL is no day or time');
+  const interval = take('INTERVAL');
+  const byDay = (take('BYDAY')?.split(',') ?? []).map((x) => {
+    const [, nth, day = ''] = /^([+-]?\d{1,2})?([A-Z]{2})$/.exec(x) ?? [];
+    const named = DAYS.find((d) => d === day);
+    if (named === undefined) return wrong(`BYDAY has no such day: ${x}`);
+    return { day: named, ...(nth === undefined ? {} : { nth: whole('BYDAY', nth, -53, 53) }) };
+  });
+  const rule: Rule = {
+    ...{ every, interval: interval === undefined ? 1 : whole('INTERVAL', interval, 1, 9999), byDay },
+    ...(count === undefined ? {} : { count: whole('COUNT', count, 1, 9999) }),
+    ...(until === undefined ? {} : { until }),
+    byMonthDay: numbers('BYMONTHDAY', -31, 31),
+    byMonth: numbers('BYMONTH', 1, 12),
+    bySetPos: numbers('BYSETPOS', -366, 366),
+    weekStart: DAYS.find((d) => d === take('WKST')) ?? 'MO',
+  };
+  const [left] = given.keys();
+  if (left !== undefined) return notSaid(left);
+  const counts = byDay.some((d) => d.nth !== undefined);
+  if (counts && every !== 'MONTHLY' && !(every === 'YEARLY' && rule.byMonth.length > 0))
+    return notSaid(`a counted day with ${every}`);
+  if (every === 'WEEKLY' && rule.byMonthDay.length > 0) return wrong('BYMONTHDAY does not go with WEEKLY');
+  return rule;
+}
+export function ruleText(r: Rule): string {
+  const list = (name: string, all: readonly (string | number)[]): string[] =>
+    all.length === 0 ? [] : [`${name}=${all.join(',')}`];
+  return `RRULE:${[
+    `FREQ=${r.every}`,
+    ...(r.interval === 1 ? [] : [`INTERVAL=${r.interval}`]),
+    ...(r.count === undefined ? [] : [`COUNT=${r.count}`]),
+    ...(r.until === undefined ? [] : [`UNTIL=${r.until}`]),
+    ...list('BYMONTH', r.byMonth),
+    ...list('BYMONTHDAY', r.byMonthDay),
+    ...list(
+      'BYDAY',
+      r.byDay.map((d) => `${d.nth ?? ''}${d.day}`),
+    ),
+    ...list('BYSETPOS', r.bySetPos),
+    ...(r.weekStart === 'MO' ? [] : [`WKST=${r.weekStart}`]),
+  ].join(';')}`;
+}
+
+// -- The days of a rule
+
+const dayOf = (d: Temporal.PlainDate): Day => DAYS[d.dayOfWeek - 1] ?? 'MO';
+const inMonth = (n: number, d: Temporal.PlainDate): boolean =>
+  n > 0 ? d.day === n : d.day === d.daysInMonth + n + 1;
+/** Whether this day is the nth of its weekday in the month. */
+function isNth(nth: number, d: Temporal.PlainDate): boolean {
+  return nth > 0 ? Math.ceil(d.day / 7) === nth : Math.ceil((d.daysInMonth - d.day + 1) / 7) === -nth;
+}
+const onDay = (r: Rule, d: Temporal.PlainDate): boolean =>
+  r.byDay.length === 0 || r.byDay.some((x) => x.day === dayOf(d) && (x.nth === undefined || isNth(x.nth, d)));
+const daysFrom = (d: Temporal.PlainDate, n: number): Temporal.PlainDate[] =>
+  Array.from({ length: n }, (_, i) => d.add({ days: i }));
+
+/** The days of the nth period of the rule, counted from that of the first day. */
+function daysOf(r: Rule, first: Temporal.PlainDate, n: number): Temporal.PlainDate[] {
+  const step = n * r.interval;
+  const isMonth = (d: Temporal.PlainDate): boolean => r.byMonth.length === 0 || r.byMonth.includes(d.month);
+  const ofMonth = (month: Temporal.PlainDate): Temporal.PlainDate[] => {
+    if (!isMonth(month)) return [];
+    const days = daysFrom(month.with({ day: 1 }), month.daysInMonth);
+    if (r.byMonthDay.length > 0)
+      return days.filter((d) => r.byMonthDay.some((x) => inMonth(x, d)) && onDay(r, d));
+    // A month that has no 31st has none of it, and not its last day.
+    return r.byDay.length > 0 ? days.filter((d) => onDay(r, d)) : days.filter((d) => d.day === first.day);
+  };
+  let days: Temporal.PlainDate[];
+  switch (r.every) {
+    case 'DAILY': {
+      const d = first.add({ days: step });
+      const isDay = r.byMonthDay.length === 0 || r.byMonthDay.some((x) => inMonth(x, d));
+      days = isMonth(d) && isDay && onDay(r, d) ? [d] : [];
+      break;
+    }
+    case 'WEEKLY': {
+      const start = NUMBER.get(r.weekStart) ?? 1;
+      const monday = first.subtract({ days: (first.dayOfWeek - start + 7) % 7 }).add({ weeks: step });
+      const isOn = (d: Temporal.PlainDate): boolean =>
+        r.byDay.length === 0 ? d.dayOfWeek === first.dayOfWeek : onDay(r, d);
+      days = daysFrom(monday, 7).filter((d) => isMonth(d) && isOn(d));
+      break;
+    }
+    case 'MONTHLY':
+      days = ofMonth(first.with({ day: 1 }).add({ months: step }));
+      break;
+    case 'YEARLY': {
+      const year = first.with({ month: 1, day: 1 }).add({ years: step });
+      const months =
+        r.byMonth.length > 0
+          ? r.byMonth
+          : r.byDay.length > 0 || r.byMonthDay.length > 0
+            ? Array.from({ length: 12 }, (_, i) => i + 1)
+            : [first.month];
+      days = [...months].sort((a, b) => a - b).flatMap((month) => ofMonth(year.with({ month })));
+      break;
+    }
+  }
+  if (r.bySetPos.length === 0) return days;
+  return days.filter((_, i) => r.bySetPos.includes(i + 1) || r.bySetPos.includes(i - days.length));
+}
+
+/** How many periods lie between two days, a few less rather than one too many. */
+function periodsTo(r: Rule, first: Temporal.PlainDate, to: Temporal.PlainDate): number {
+  if (Temporal.PlainDate.compare(to, first) <= 0) return 0;
+  const { days } = first.until(to, { largestUnit: 'day' });
+  const long = { DAILY: 1, WEEKLY: 7, MONTHLY: 31, YEARLY: 366 }[r.every];
+  return Math.max(0, Math.floor(days / (long * r.interval)) - 1);
+}
+/** Of one rule in one look. A daily event over two years, which is the longest look there is, has 731. */
+const MOST_PERIODS = 20_000;
+
+export interface Series {
+  start: EventTime;
+  end: EventTime;
+  rule: Rule;
+  /** Of the rule itself, left out: the start of each, as `keyOf` writes it. */
+  except: ReadonlySet<string>;
+  /** Added to the rule. */
+  also: readonly EventTime[];
+}
+export interface Instance {
+  /** What tells it from the others: its day, or its instant in UTC, by the rule and not by where it was moved. */
+  key: string;
+  start: EventTime;
+  end: EventTime;
+}
+const dateOf = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
+export const keyOf = (t: EventTime): string =>
+  t.kind === 'timed' ? String(instantOf(t.at, t.timeZone)) : t.date;
+
+/** An event that begins at `start` and lasts as long as this one: whole days by the calendar, else by the clock. */
+export function lasting(like: Pick<Series, 'start' | 'end'>, start: EventTime): EventTime {
+  if (start.kind === 'all_day') {
+    const { days } = Temporal.PlainDate.from(dateOf(like.start)).until(dateOf(like.end), {
+      largestUnit: 'day',
+    });
+    return { kind: 'all_day', date: dayAfter(start.date, Math.max(1, days)) };
+  }
+  const long =
+    like.start.kind === 'timed' && like.end.kind === 'timed'
+      ? instantOf(like.end.at, like.end.timeZone) - instantOf(like.start.at, like.start.timeZone)
+      : 0;
+  const zone = like.end.kind === 'timed' ? like.end.timeZone : start.timeZone;
+  const end = Temporal.Instant.fromEpochMilliseconds(instantOf(start.at, start.timeZone) + long);
+  const at = end.toZonedDateTimeISO(zone).toPlainDateTime().toString({ smallestUnit: 'minute' });
+  return { kind: 'timed', at, timeZone: zone };
+}
+
+/** Whether a start still lies within `UNTIL`, which counts itself in. */
+function isWithin(r: Rule, start: EventTime): boolean {
+  if (r.until === undefined) return true;
+  const day = `${r.until.slice(0, 4)}-${r.until.slice(4, 6)}-${r.until.slice(6, 8)}`;
+  if (start.kind === 'all_day' || r.until.length === 8) return dateOf(start) <= day;
+  const time = `${day}T${r.until.slice(9, 11)}:${r.until.slice(11, 13)}:${r.until.slice(13, 15)}`;
+  return (
+    instantOf(start.at, start.timeZone) <= instantOf(time, r.until.endsWith('Z') ? 'UTC' : start.timeZone)
+  );
+}
+
+/**
+ * The instances of a series that touch a range, by the rule alone: what was moved or cancelled is the caller's to apply.
+ * `days`: the zone in which a whole day begins. The first event counts, whether the rule names its day or not.
+ */
+export function instancesOf(s: Series, range: TimeRange, days: string): Instance[] {
+  const { rule, start } = s;
+  const first = Temporal.PlainDate.from(dateOf(start));
+  const startOn = (d: Temporal.PlainDate): EventTime =>
+    start.kind === 'timed'
+      ? { ...start, at: `${d.toString()}T${start.at.slice(11)}` }
+      : { kind: 'all_day', date: d.toString() };
+  const at = (t: EventTime): number =>
+    t.kind === 'timed' ? instantOf(t.at, t.timeZone) : midnightOf(t.date, days);
+  const long = at(lasting(s, start)) - at(start);
+  const out = new Map<string, Instance>();
+  const add = (t: EventTime): void => {
+    const [key, begins] = [keyOf(t), at(t)];
+    if (s.except.has(key)) return;
+    const end = lasting(s, t);
+    // One without a length is there at its own moment.
+    if (begins < range.end && (at(end) > range.start || begins >= range.start))
+      out.set(key, { key, start: t, end });
+  };
+  // With a count each one before has to be counted; else the look begins shortly before the range.
+  const from = Temporal.Instant.fromEpochMilliseconds(range.start - long)
+    .toZonedDateTimeISO(start.kind === 'timed' ? start.timeZone : days)
+    .toPlainDate()
+    .subtract({ days: 1 });
+  const begin = rule.count === undefined ? periodsTo(rule, first, from) : 0;
+  let made = 1;
+  add(start);
+  look: for (let n = begin; n < begin + MOST_PERIODS; n += 1) {
+    if (rule.count !== undefined && made >= rule.count) break;
+    for (const d of daysOf(rule, first, n)) {
+      if (Temporal.PlainDate.compare(d, first) <= 0) continue;
+      const t = startOn(d);
+      if (!isWithin(rule, t) || (rule.count !== undefined && made >= rule.count)) break look;
+      made += 1;
+      add(t);
+    }
+    const next = nextPeriod(rule, first, n + 1);
+    if (next.toZonedDateTime(days).epochMilliseconds > range.end + 2 * 86_400_000) break;
+  }
+  for (const t of s.also) add(t);
+  return [...out.values()].sort((a, b) => at(a.start) - at(b.start));
+}
+function nextPeriod(r: Rule, first: Temporal.PlainDate, n: number): Temporal.PlainDate {
+  const step = n * r.interval;
+  switch (r.every) {
+    case 'DAILY':
+      return first.add({ days: step });
+    case 'WEEKLY':
+      return first.subtract({ days: 6 }).add({ weeks: step });
+    case 'MONTHLY':
+      return first.with({ day: 1 }).add({ months: step });
+    case 'YEARLY':
+      return first.with({ month: 1, day: 1 }).add({ years: step });
+  }
+}
+
+/**
+ * The rule of a series whose first event moves from one time to another, so that it has as many events as before. Null:
+ * nobody can say what becomes of its days, and somebody has to write the rule anew.
+ */
+export function movedRule(rule: Rule, from: EventTime, to: EventTime): Rule | null {
+  const { days } = Temporal.PlainDate.from(dateOf(from)).until(dateOf(to), { largestUnit: 'day' });
+  const isPlain = rule.byDay.length === 0 && rule.byMonthDay.length === 0 && rule.byMonth.length === 0;
+  const isWeek = rule.every === 'WEEKLY' && rule.byMonth.length === 0;
+  if (days !== 0 && ((!isPlain && !isWeek) || rule.bySetPos.length > 0)) return null;
+  const shifted = (d: Day): Day => DAYS[((((NUMBER.get(d) ?? 1) - 1 + days) % 7) + 7) % 7] ?? d;
+  return {
+    ...rule,
+    byDay: days === 0 ? rule.byDay : rule.byDay.map((d) => ({ ...d, day: shifted(d.day) })),
+    ...(rule.until === undefined ? {} : { until: lastOf(rule.until, days, from, to) }),
+  };
+}
+/** To the end of the last day, for an end at the old hour would leave out a last event that is later now. */
+function lastOf(until: string, days: number, from: EventTime, to: EventTime): string {
+  const day = dayAfter(lastDay(until, from), days);
+  if (to.kind === 'all_day') return day.replaceAll('-', '');
+  const end = Temporal.Instant.fromEpochMilliseconds(midnightOf(dayAfter(day), to.timeZone) - 1000);
+  return end.toString({ smallestUnit: 'second' }).replaceAll(/[-:]/g, '');
+}
+
+// -- As Microsoft writes it
+
+const GRAPH_DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
+const NTH = ['first', 'second', 'third', 'fourth'] as const;
+
+/** The same rule in the words of Microsoft. What it has no words for is refused before anything is asked. */
+export function graphRule(r: Rule, start: EventTime): JsonObject {
+  const first = Temporal.PlainDate.from(dateOf(start));
+  const daysOfWeek = (r.byDay.length === 0 ? [{ day: dayOf(first) }] : r.byDay).map(
+    (d) => GRAPH_DAYS[(NUMBER.get(d.day) ?? 1) - 1] ?? 'monday',
+  );
+  const [month, monthDay] = [r.byMonth[0] ?? first.month, r.byMonthDay[0] ?? first.day];
+  if (r.byMonth.length > 1 || r.byMonthDay.length > 1 || monthDay < -1)
+    return notSaid('these days of a month');
+  if (r.byMonth.length > 0 && r.every !== 'YEARLY') return notSaid('single months');
+  const nth = r.byDay.flatMap((d) => d.nth ?? []);
+  const interval = r.interval;
+  let pattern: JsonObject;
+  if (r.every === 'DAILY' || r.every === 'WEEKLY') {
+    if (r.bySetPos.length > 0 || r.byMonthDay.length > 0) return notSaid('counted days of a week');
+    const isWeek = r.every === 'WEEKLY' || r.byDay.length > 0;
+    if (r.every === 'DAILY' && isWeek && interval !== 1) return notSaid('days of the week in steps');
+    pattern = isWeek
+      ? {
+          ...{ type: 'weekly', interval, daysOfWeek },
+          firstDayOfWeek: GRAPH_DAYS[(NUMBER.get(r.weekStart) ?? 1) - 1] ?? 'monday',
+        }
+      : { type: 'daily', interval };
+  } else {
+    const isYear = r.every === 'YEARLY';
+    if (r.byDay.length > 0) {
+      // "The first Monday and the first Tuesday" are two days, and Microsoft would make one of them.
+      if (nth.length > 0 && r.byDay.length > 1) return notSaid('several counted days');
+      const count = [...nth, ...r.bySetPos];
+      const [n] = count;
+      const index = n === -1 ? 'last' : NTH[(n ?? 0) - 1];
+      if (
+        count.length !== 1 ||
+        index === undefined ||
+        r.byMonthDay.length > 0 ||
+        (isYear && r.byMonth.length === 0)
+      )
+        return notSaid('these days of a month');
+      pattern = { type: isYear ? 'relativeYearly' : 'relativeMonthly', interval, daysOfWeek, index };
+    } else {
+      if (r.bySetPos.length > 0) return notSaid('a counted day of a month');
+      if (isYear && r.byMonthDay.length > 0 && r.byMonth.length === 0) return notSaid('a day of every month');
+      // Microsoft takes the last day of a month without a 31st, where the rule leaves that month out.
+      if (monthDay > 28 && !isYear) return notSaid('a day that not every month has');
+      pattern =
+        monthDay === -1
+          ? {
+              ...{ type: isYear ? 'relativeYearly' : 'relativeMonthly', interval, index: 'last' },
+              daysOfWeek: [...GRAPH_DAYS],
+            }
+          : { type: isYear ? 'absoluteYearly' : 'absoluteMonthly', interval, dayOfMonth: monthDay };
+    }
+    if (isYear) pattern['month'] = month;
+  }
+  const { until: u } = r;
+  return {
+    pattern,
+    range: {
+      startDate: dateOf(start),
+      ...(r.count !== undefined
+        ? { type: 'numbered', numberOfOccurrences: r.count }
+        : u === undefined
+          ? { type: 'noEnd' }
+          : { type: 'endDate', endDate: lastDay(u, start) }),
+      ...(start.kind === 'timed' ? { recurrenceTimeZone: start.timeZone } : {}),
+    },
+  };
+}
+/** The last day of the rule on the clock of the event: an end in UTC may fall on the day before or after. */
+function lastDay(until: string, start: EventTime): string {
+  const day = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}`;
+  if (!until.endsWith('Z') || start.kind === 'all_day') return day;
+  const at = instantOf(`${day}T${until.slice(9, 11)}:${until.slice(11, 13)}`, 'UTC');
+  const on = Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(start.timeZone).toPlainDateTime();
+  // The last one begins at the time of the event: an end before that time on its day leaves that day out.
+  const isIn = on.toPlainTime().toString({ smallestUnit: 'minute' }) >= start.at.slice(11);
+  return (isIn ? on.toPlainDate() : on.toPlainDate().subtract({ days: 1 })).toString();
+}
+
+/** What Microsoft wrote, as a rule. Null: words that nobody here knows. */
+export function ruleOfGraph(v: JsonObject): Rule | null {
+  const [p, range] = [v['pattern'] as JsonObject | undefined, v['range'] as JsonObject | undefined];
+  if (typeof p !== 'object' || typeof range !== 'object') return null;
+  const days = (Array.isArray(p['daysOfWeek']) ? p['daysOfWeek'] : []).flatMap((d) => {
+    const n = GRAPH_DAYS.findIndex((x) => x === d);
+    return DAYS[n] === undefined ? [] : [DAYS[n]];
+  });
+  const index = p['index'] === 'last' ? -1 : NTH.findIndex((x) => x === (p['index'] ?? 'first')) + 1;
+  const base = {
+    ...{ interval: Number(p['interval'] ?? 1), byDay: [], byMonthDay: [], byMonth: [], bySetPos: [] },
+    weekStart: DAYS[GRAPH_DAYS.findIndex((x) => x === p['firstDayOfWeek'])] ?? 'MO',
+    ...(range['type'] === 'numbered' ? { count: Number(range['numberOfOccurrences']) } : {}),
+    ...(range['type'] === 'endDate' && typeof range['endDate'] === 'string'
+      ? { until: range['endDate'].replaceAll('-', '') }
+      : {}),
+  } as const;
+  const [monthDay, month] = [Number(p['dayOfMonth']), Number(p['month'])];
+  // Several days with a number mean the nth of all of them together: the first weekday of a month.
+  const counted =
+    days.length > 1
+      ? { byDay: days.map((day) => ({ day })), bySetPos: [index] }
+      : { byDay: days.map((day) => ({ day, nth: index })) };
+  switch (p['type']) {
+    case 'daily':
+      return { ...base, every: 'DAILY' };
+    case 'weekly':
+      return { ...base, every: 'WEEKLY', byDay: days.map((day) => ({ day })) };
+    case 'absoluteMonthly':
+      return { ...base, every: 'MONTHLY', byMonthDay: [monthDay] };
+    case 'relativeMonthly':
+      return { ...base, ...counted, every: 'MONTHLY' };
+    case 'absoluteYearly':
+      return { ...base, every: 'YEARLY', byMonth: [month], byMonthDay: [monthDay] };
+    case 'relativeYearly':
+      return { ...base, ...counted, every: 'YEARLY', byMonth: [month] };
+    default:
+      return null;
+  }
+}
