@@ -1,9 +1,11 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { accessCovers } from '../policy/access.ts';
 import { spacesOf } from '../policy/settings.ts';
 import { type Automation, type Trigger, addressesOf, isTimed } from './automation.ts';
 import { type Rights, digestOf, rightsOf } from './digest.ts';
 import { formOf } from './forms.ts';
+import { LEARNING, LEARN_LOOP } from './offer.ts';
 import type { Parts } from './parts.ts';
 import { findJob } from './registries.ts';
 import type { Authority, Stored } from './rows.ts';
@@ -76,8 +78,10 @@ export function judge(p: Parts, r: Reader, s: Stored): Judged {
     case 'mandate':
       return p.mandates().inForce(s.authority.mandateId, r) ? { ok: true, a } : no('mandate');
     case 'full_access':
-      // Nobody can switch full access on before L42b, so nothing stands on it.
-      return no('full_access');
+      // Only the weekly look back stands on it, and as long as it is on.
+      return s.slug === LEARN_LOOP && accessCovers(r, s.bot, ...LEARNING)
+        ? { ok: true, a }
+        : no('full_access');
     case 'signed':
       return s.mandateId === null || p.mandates().inForce(s.mandateId, r) ? { ok: true, a } : no('mandate');
   }

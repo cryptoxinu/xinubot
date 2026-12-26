@@ -53,6 +53,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'skills.show': TOOLS,
   'skills.propose':
     'Show you a better way to do something it does for you, which it keeps only when you say so',
+  'skills.learn':
+    'Offer to look back once a week at what it could do better. Your yes turns that on, for the sum shown there',
   'files.read': FILES,
   'files.list': FILES,
   'files.search': FILES,

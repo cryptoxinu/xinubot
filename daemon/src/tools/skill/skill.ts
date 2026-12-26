@@ -1,6 +1,8 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
+import { loopRunOf } from '../../skills/learn/limits.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
 import { type ListedSkill, NONE } from '../../skills/types.ts';
@@ -84,9 +86,11 @@ export function skillTool(o: SkillToolParts): Tool {
     return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
   }
 
-  /** A skill that only the owner calls is loaded when their last message says so. */
+  /** A skill that only the owner calls is loaded when their last message says so, and ours by the work it is made for. */
   function requireCalled(ref: ListedSkill, ctx: ToolContext): void {
     if (ref.onlyByName !== true) return;
+    const isOurs = ref.origin === 'builtin' && ref.name === LEARN_LOOP;
+    if (isOurs && o.store().readTx((r) => loopRunOf(r, ctx.runId)) !== null) return;
     if (
       !isCalled(
         o.store().readTx((r) => lastWords(r, ctx.threadId)),

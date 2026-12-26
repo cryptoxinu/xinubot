@@ -1,12 +1,17 @@
 import { join } from 'node:path';
+import { registerTodayPart } from '../attention/today-parts.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
+import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule } from '../host.ts';
 import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
 import { putSkillSetting } from '../policy/skill-items.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { idMaker } from '../ids.ts';
+import { LEARN_LOOP } from '../scheduler/offer.ts';
+import { registerGate } from '../scheduler/registries.ts';
 import type { Store } from '../store/index.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { Tools } from '../tools/registry.ts';
@@ -17,6 +22,9 @@ import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts
 import { SKILL_FILE, scriptsIn } from './folder.ts';
 import { type News, hintText, lacksLine, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
 import { type Listed, readIndex } from './index-text.ts';
+import { type Sceptic, sceptic } from './learn/challenge.ts';
+import { Learning } from './learn/learning.ts';
+import { LEARN_GATE } from './learn/loop.ts';
 import { Library } from './library.ts';
 import { SkillProposals } from './proposing.ts';
 import { ALLOWED, allowedScripts, hasPlainName, scriptKey } from './scripts.ts';
@@ -36,6 +44,8 @@ export interface SkillsOptions {
   builtin?: DiskSkills;
   /** What tries a script of a proposal. A test gives another. */
   trials?: Trials;
+  /** What argues against a proposal of the weekly look back. A test gives another. */
+  sceptic?: Sceptic;
 }
 
 /** Written ways of doing things: found by the words of the owner, loaded when they fit, and giving no right to anything. */
@@ -91,6 +101,26 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       };
       h.provide('skills', made);
 
+      const newId = idMaker(h.clock);
+      const learning = new Learning({
+        ...{ store, clock: h.clock, log: () => h.log, newId, home: () => h.port('homeRepo') },
+        ...{ roster: () => h.port('roster'), automations: () => h.optional('automations') },
+        firstCost: () => h.optional('firstCost'),
+      });
+      h.provide('learning', learning);
+      h.provide('offerRefused', (t, id) => {
+        if (id.slug === LEARN_LOOP) learning.refusedOffer(t, id.bot);
+      });
+      registerGate(LEARN_GATE, async (i) => {
+        await h.need('bots');
+        return learning.gate(i);
+      });
+      registerSystemJob('learn.collect', 'weekly@sun@02:30', async () => {
+        await h.need('bots');
+        await learning.weekly();
+      });
+      registerTodayPart('learn.offer', 'prepared', (r, space) => learning.rows(r, space));
+
       const proposing = new SkillProposals({
         ...{ store, clock: h.clock, library: made, home: () => h.port('homeRepo') },
         ...{ roster: () => h.port('roster'), labels: () => h.port('labels') },
@@ -103,8 +133,10 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
               return h.optional('sandbox');
             },
             ...{ folder: join(o.folder, 'workspaces', '.trials'), developer: developerTools() },
-            newId: idMaker(h.clock),
+            newId,
           }),
+        sceptic: o.sceptic ?? sceptic(callParts(h, 'background'), (fn) => h.store.readTx(fn)),
+        refused: (t, p) => learning.refusedProposal(t, p),
       });
       h.provide('skillApplier', proposing);
 
@@ -114,7 +146,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
           tasks: () => h.optional('tasks'),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
-        skillAdminTool({ library: made, proposals: proposing }),
+        skillAdminTool({ library: made, proposals: proposing, learning }),
       ];
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
       for (const { name } of tools) registerFacts(name, '*', []);

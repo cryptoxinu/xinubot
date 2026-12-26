@@ -146,7 +146,7 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  'mandate.propose',
+  ...['mandate.propose', 'skill_admin.learn'],
 ]);
 
 /**

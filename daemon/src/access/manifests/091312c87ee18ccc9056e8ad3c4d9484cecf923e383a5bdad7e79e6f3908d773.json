@@ -398,6 +398,15 @@
       "lane": "L12"
     },
     {
+      "rowId": "skills.learn",
+      "kind": "operation",
+      "tool": "skill_admin",
+      "operation": "learn",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L27b"
+    },
+    {
       "rowId": "bots.read",
       "kind": "operation",
       "tool": "bot_admin",

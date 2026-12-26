@@ -18,7 +18,7 @@ import {
 } from '../../scheduler/automation.ts';
 import { digestFor } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
-import { type FirstCost, offeredBudget } from '../../scheduler/offer.ts';
+import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
 import { isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
@@ -84,6 +84,8 @@ const refuse = (what: string, field: string): never => {
 };
 const asksNow = (): XinuError =>
   new XinuError('conflict', 'this asks the owner now: make the same call again');
+const offered = (): XinuError =>
+  new XinuError('invalid_argument', 'the weekly look back is offered to the owner with `skill_admin.learn`');
 const OWN = { readsPrivate: false, returnsUntrusted: false };
 const CHANGES: readonly string[] = ['create', 'update', 'enable', 'remind'];
 
@@ -118,6 +120,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       refuse('an automation keeps its short name', 'automation.slug');
     if (w.slug.startsWith('r-'))
       refuse('names that begin with r- are for reminders: make one with `remind`', 'automation.slug');
+    if (w.slug === LEARN_LOOP) throw offered();
     if (w.job?.runner === 'reminder') refuse('make a reminder with `remind`', 'automation.job');
     return {
       ...{ delivery: { space: ctx.space, notify: 'push' }, tools: [], model: 'background' },
@@ -138,6 +141,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
   /** The version that starting it again takes: the one that waits, else the one in force. */
   function again(r: Reader, args: { slug: string; version?: number }, ctx: ToolContext) {
+    if (args.slug === LEARN_LOOP) throw offered();
     const s = own(r, args.slug, ctx);
     const waiting = p.versions.waitingSheet(r, s);
     const sheet = waiting?.sheet ?? p.versions.againSheet(r, s);

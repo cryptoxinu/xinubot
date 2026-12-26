@@ -4,7 +4,6 @@ import { XinuError } from '../errors.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { EventRow, Tx } from '../store/index.ts';
@@ -30,12 +29,12 @@ import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts'
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
+import { callParts } from './teach/call-parts.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
 import { isInQuestion } from './teach/said.ts';
 import { type Doubted, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
-import type { WriterParts } from './teach/writer.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownText } from '../engine/stop-words.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -83,22 +82,7 @@ export function tasksModule(): DaemonModule {
       const newId = idMaker(clock);
       const store = () => h.store;
       const home = () => h.port('homeRepo');
-      const chain = modelResolver(
-        modelPicker({
-          ...{ store, sources: () => h.port('promptSources') },
-          ...{ control: () => h.optional('modelControl'), choice: () => h.optional('modelChoice') },
-        }),
-      );
-      const writer: WriterParts = {
-        ...{
-          clock,
-          log: () => h.log,
-          redactor: () => h.port('redactor'),
-          client: () => h.port('modelClient'),
-        },
-        ...{ allowed: () => h.port('allowedChain'), budget: () => h.port('budget') },
-        chain: (of) => chain('talk', of),
-      };
+      const writer = callParts(h, 'talk');
       const keep = new Keep({
         ...{ clock, newId, home },
         takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),

@@ -90,7 +90,13 @@ const say = (
 /** The real store, engine, policy, bots and scheduler, a phone in Berlin at nine in the morning, and no model. */
 export async function schedulerLab(
   t: TestContext,
-  o: { wire?: (h: Host) => void; zone?: string; modules?: (dir: DataDir) => DaemonModule[] } = {},
+  o: {
+    wire?: (h: Host) => void;
+    zone?: string;
+    modules?: (dir: DataDir) => DaemonModule[];
+    /** The real tools, for a test that provides their registry in `wire`. */
+    tools?: (dir: DataDir) => DaemonModule[];
+  } = {},
 ): Promise<SchedulerLab> {
   const scripts = new FakeScripts();
   const pushes = new FakePushes();
@@ -98,7 +104,7 @@ export async function schedulerLab(
     pushes.wire(h);
     o.wire?.(h);
   };
-  const b = await botsStart(t, wire, undefined, (dir) => [
+  const b = await botsStart(t, wire, o.tools, (dir) => [
     ...(o.modules?.(dir) ?? []),
     schedulerModule({ dir, scripts }),
   ]);

@@ -34,6 +34,7 @@ export const FILES = [
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
+  ['daemon/src/skills/learn', 'challenge-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/voices', 'writing.md'],
   ['daemon/src/prompt', 'default-bot'],

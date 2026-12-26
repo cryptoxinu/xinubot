@@ -98,10 +98,11 @@ test('builtin-text: seven skills that parse, fit their limits, and hold no accou
     assert.deepEqual(readdirSync(join(SHIPPED, name)), ['SKILL.md'], name);
     const text = readFileSync(join(SHIPPED, name, 'SKILL.md'), 'utf8');
     const { body } = readSkill(text, name);
-    const { description, metadata, ...more } = frontOf(text);
-    assert.deepEqual(more, { name });
-    // What it is for and what not, and the loop waits until there is one (L27b).
-    const keys = name === 'learn-loop' ? ['xinu-enabled'] : ['xinu-when', 'xinu-not-for'];
+    const { description, metadata = {}, ...more } = frontOf(text);
+    // That of the weekly look back is loaded by its own runs alone, so nobody has to find it.
+    const isLoop = name === 'learn-loop';
+    assert.deepEqual(more, isLoop ? { name, 'disable-model-invocation': true } : { name });
+    const keys = isLoop ? [] : ['xinu-when', 'xinu-not-for'];
     assert.deepEqual(Object.keys(metadata as object), keys, name);
     assert.ok(String(description).length <= 110, `${name}: ${String(description).length} characters`);
     assert.ok(textTokens(body) <= 1500, `${name}: ${textTokens(body)} tokens`);

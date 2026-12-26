@@ -16,6 +16,8 @@ import type { LabelStore } from '../tools/types.ts';
 import { type PlannedChange, type SkillProposal, linesFor, planned, refused } from './change.ts';
 import { SKILL_FILE, digestOf, plainLine } from './folder.ts';
 import type { Library } from './library.ts';
+import type { Doubted, Sceptic } from './learn/challenge.ts';
+import { loopRunOf, requireNarrow } from './learn/limits.ts';
 import { lineFromName } from './listed.ts';
 import { allowing } from './scripts.ts';
 import { settingsOf } from './settings.ts';
@@ -44,12 +46,18 @@ export interface ProposingParts {
   proposals: () => Pick<Proposals, 'queue' | 'open' | 'lapse'>;
   library: Library;
   trials: Trials;
+  /** Of the weekly look back alone: argues against each change before the owner sees it. */
+  sceptic: Sceptic;
+  /** The owner said no. */
+  refused: (t: Tx, p: Proposal) => void;
 }
+/** `dropped`: the reason that was found against it. Nothing is on a card then. */
+export type Proposed = { proposalId: string; tried?: ProposedProgram[] } | { dropped: string };
 
 declare module '../host.ts' {
   interface PortMap {
     /** What the owner takes on the card of such a proposal. Null: its files are still to be written. */
-    skillApplier: Pick<SkillProposals, 'accept'>;
+    skillApplier: Pick<SkillProposals, 'accept' | 'refused'>;
   }
 }
 
@@ -74,7 +82,7 @@ export class SkillProposals {
   }
 
   /** Puts the change on a card. The scripts in it are tried first, and what they did stands there too. */
-  async propose(ask: SkillProposal, by: Asking): Promise<{ proposalId: string; tried?: ProposedProgram[] }> {
+  async propose(ask: SkillProposal, by: Asking): Promise<Proposed> {
     const { store, library } = this.#o;
     // A name that ships, or that came with an extension, is never taken over by one that a bot has written.
     const others = (await library.states(by.bot, by.space)).filter(
@@ -85,6 +93,10 @@ export class SkillProposals {
     const tried: ProposedProgram[] = [];
     for (const path of plan.scripts)
       tried.push(await this.#o.trials.run(plan.after, path, ask.example?.input ?? '', by.signal));
+    if (plan.loop !== null) {
+      const verdict = await this.#o.sceptic(this.#doubted(plan, ask, by), by.signal);
+      if (!verdict.keep) return { dropped: verdict.why };
+    }
     const proposalId = store().tx((t) => {
       // What it is made of may have changed while the scripts were tried.
       const now = this.#plan(t, ask, by, { isTaken: others.length > 0, isOthers });
@@ -99,7 +111,7 @@ export class SkillProposals {
     ask: SkillProposal,
     by: Asking,
     o: { isTaken: boolean; isOthers: boolean },
-  ): PlannedChange & { folder: string; key: string; labels: Labels } {
+  ): PlannedChange & { folder: string; key: string; labels: Labels; loop: string | null } {
     const { bot, space } = by;
     const { scope, name, change } = ask;
     const folder = scope === 'bot' ? `bots/${bot}/skills/${name}` : `skills/${name}`;
@@ -124,6 +136,8 @@ export class SkillProposals {
       if (ask.baseDigest !== digestOf(before)) throw changed();
     }
     const plan = planned(ask, { folder, key, before, space, tainted: labels.untrusted });
+    const loop = loopRunOf(r, by.runId);
+    if (loop !== null) requireNarrow(r, loop, ask, { plan, folder, bot, space, now: this.#o.clock.now() });
     const open = this.#o
       .proposals()
       .open(r, 'skill')
@@ -134,7 +148,23 @@ export class SkillProposals {
         `${MAX_OPEN} of your proposals wait for the owner already. Propose this one when some of them have their answer.`,
       );
     if (change === 'create' && scope === 'bot') this.#o.library.requireSpare(r, bot, this.#o.home().view(r));
-    return { ...plan, folder, key, labels };
+    return { ...plan, folder, key, labels, loop };
+  }
+
+  /** What the second opinion is given: the change, the example and the cases, and nothing of the talk about them. */
+  #doubted(plan: ReturnType<SkillProposals['#plan']>, ask: SkillProposal, by: Asking): Doubted {
+    const { bot, space, threadId, runId } = by;
+    const { text } = linesFor(plan);
+    const sign = { added: '+', gone: '-' } as const;
+    const diff =
+      ask.change === 'retire'
+        ? `The skill ${ask.name} is switched off.`
+        : text.map((l) => `${l.mark === undefined ? ' ' : sign[l.mark]} ${l.text}`).join('\n');
+    return {
+      ...{ of: { runId, bot, space, threadId }, diff, reason: ask.reason, evidence: ask.evidence ?? [] },
+      labels: plan.labels,
+      ...(ask.example === undefined ? {} : { example: ask.example }),
+    };
   }
 
   /** Of the chat, and of what is shown as the reason for it. */
@@ -252,6 +282,10 @@ export class SkillProposals {
       } as unknown as JsonObject & { enabled: false },
     });
     return {};
+  }
+
+  refused(t: Tx, p: Proposal): void {
+    if (skillIn(p) !== null) this.#o.refused(t, p);
   }
 
   /** After a change of these folders: what was proposed for another state of one can be accepted no more. */

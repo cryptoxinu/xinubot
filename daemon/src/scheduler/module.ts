@@ -97,6 +97,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           queueMicrotask(() => p.notify(turn.threadId));
           return turn.taken;
         },
+        refused(t, given) {
+          const id = versions.offerOf(given);
+          if (id !== null) h.optional('offerRefused')?.(t, id);
+        },
+        isCovered: (r, given) => versions.isCovered(r, given),
       });
       const offers = { ...p, proposals: () => h.port('proposals'), tools: () => h.port('toolRegistry') };
       registerSystemJob('automations.offers', 'daily@04:40', () =>

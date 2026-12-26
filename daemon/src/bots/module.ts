@@ -180,6 +180,7 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     // Whoever keeps the skills looks at the whole of one first, and switches one off without a file.
     apply: (t, p, accepted) =>
       h.optional('skillApplier')?.accept(t, p, accepted) ?? skills.apply(t, p, accepted),
+    refused: (t, p) => h.optional('skillApplier')?.refused(t, p),
   });
   const files = applierOfFiles('automation', { home: repo, edits });
   queue.addApplier({
@@ -187,6 +188,8 @@ function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
     // A version with its sheet is the scheduler's. Any other brings a file, which stays switched off.
     apply: (t, p, accepted) =>
       h.optional('automationApplier')?.accept(t, p, accepted) ?? files.apply(t, p, accepted),
+    refused: (t, p) => h.optional('automationApplier')?.refused(t, p),
+    isCovered: (r, p) => h.optional('automationApplier')?.isCovered(r, p) ?? false,
   });
   for (const kind of ['bot', 'recipe'] as const) queue.addApplier(applierOfBots(kind, makers));
   imports.register(recipeImporter({ ...makers, store, blobs, repo: home, proposals }));

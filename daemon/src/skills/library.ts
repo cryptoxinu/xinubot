@@ -324,7 +324,14 @@ export class Library implements SkillLibrary {
       ...{ root, files: copied, labels: skill.labels },
       origin: skill.trusted ? (skill.origin === 'builtin' ? 'system' : 'owner') : 'untrusted',
     });
-    this.#o.store().tx((t) => noteUse(t, skill.key, this.#o.clock.now()));
+    this.#o.store().tx((t) => {
+      const now = this.#o.clock.now();
+      noteUse(t, skill.key, now);
+      // What was loaded and then corrected is found by it (L27b).
+      t.prepare('INSERT OR IGNORE INTO skill_loads (run_id, skill, created_at) VALUES (?, ?, ?)').run([
+        ...[runId, skill.key, now],
+      ]);
+    });
     const { body, hidden } = readSkill(new TextDecoder().decode(files.get(SKILL_FILE)));
     return {
       ...{ body: cutBody(body), root, blockedScripts: blocked, truncated: body.length > MAX_BODY, hidden },

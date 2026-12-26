@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Library } from '../../skills/library.ts';
 import type { SkillProposal } from '../../skills/change.ts';
+import type { Learning } from '../../skills/learn/learning.ts';
 import type { SkillProposals } from '../../skills/proposing.ts';
 import { facts } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -12,10 +13,11 @@ const text = (maxLength: number): Json => ({ type: 'string', minLength: 1, maxLe
 export const skillAdminTool = (o: {
   library: Library;
   proposals: Pick<SkillProposals, 'propose'>;
+  learning: Pick<Learning, 'ask'>;
 }): Tool => ({
   name: 'skill_admin',
   description:
-    'List your skills with how often each was used and why some are off, show what one of them hides from the eye, or propose a new one or a change of one, which the owner accepts on a card. A change needs the digest that list gave, an example, and the whole new text of each file that changes.',
+    'List your skills with how often each was used and why some are off, show what one of them hides from the eye, or propose a new one or a change of one, which the owner accepts on a card. When the owner wants you to look back each week and propose changes by yourself, `learn` puts that question on a card. A change needs the digest that list gave, an example, and the whole new text of each file that changes.',
   load: 'deferred',
   operations: {
     list: {
@@ -36,6 +38,11 @@ export const skillAdminTool = (o: {
         required: ['name'],
         additionalProperties: false,
       },
+    },
+    learn: {
+      effect: 'internal_write',
+      labels: { readsPrivate: false, returnsUntrusted: false },
+      schema: { type: 'object', properties: {}, additionalProperties: false },
     },
     propose: {
       effect: 'internal_write',
@@ -80,16 +87,36 @@ export const skillAdminTool = (o: {
     if (op === 'propose') {
       const { bot, space, threadId, runId, signal } = ctx;
       const by = { bot, space, threadId, runId, signal };
-      const { proposalId, tried } = await o.proposals.propose(args as SkillProposal, by);
+      const done = await o.proposals.propose(args as SkillProposal, by);
+      if ('dropped' in done)
+        // One of a few sentences of ours: the second opinion has read the cases, and hands no word on.
+        return {
+          ...{ origin: 'system', labels: NONE },
+          content: facts({ status: 'dropped', reason: done.dropped }),
+        };
+      const { proposalId, tried } = done;
       const said = { status: 'queued', proposalId, ...(tried === undefined ? {} : { tried }) };
       // What a script of its own wrote in the trial is not told by the owner, and not by us.
       const origin = tried === undefined ? 'system' : 'agent';
       return { content: facts(said as unknown as Json), origin, labels: NONE };
+    }
+    if (op === 'learn') {
+      const status = await o.learning.ask(ctx);
+      const note =
+        status === 'on'
+          ? 'It looks back each week already.'
+          : 'The question is on a card. Only the owner turns it on.';
+      return { content: facts({ status, note }), origin: 'system', labels: NONE };
     }
     const { includeDisabled = false } = args as { includeDisabled?: boolean };
     const all = await o.library.states(ctx.bot, ctx.space);
     const skills = all.filter((s) => includeDisabled || s.enabled);
     return { content: facts({ skills: skills as unknown as Json }), origin: 'system', labels: NONE };
   },
-  summary: (op) => (op === 'propose' ? 'Writing down a better way to do it' : 'Looking at what it can do'),
+  summary: (op) =>
+    op === 'propose'
+      ? 'Writing down a better way to do it'
+      : op === 'learn'
+        ? 'Asking whether to look back each week'
+        : 'Looking at what it can do',
 });

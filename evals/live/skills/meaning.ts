@@ -88,7 +88,8 @@ const findable = (s: Omit<Unseen, 'says' | 'near'>): Findable => {
   const { name, title, description, when, notFor = [], body } = s;
   return { name, about: { title, description, when: [when], notFor, body } };
 };
-const shipped = async (): Promise<Findable[]> => (await builtinSkills().list()).filter((s) => s.off !== true);
+const shipped = async (): Promise<Findable[]> =>
+  (await builtinSkills().list()).filter((s) => s.off !== true && s.onlyByName !== true);
 
 /** The sentences that everybody sees. */
 export async function ownParts(): Promise<Part[]> {

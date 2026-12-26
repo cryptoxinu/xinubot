@@ -71,6 +71,10 @@ export interface Accepted {
 export interface ProposalApplier {
   kind: ProposalKind;
   apply(t: Tx, p: Proposal, o: Accepted): Taken;
+  /** In the transaction of the owner's no. */
+  refused?(t: Tx, p: Proposal): void;
+  /** Whether full access takes the place of the signature that this one would need. */
+  isCovered?(r: Reader, p: Proposal): boolean;
 }
 /** `pendingId`: what gives a bot more was split off, and does not hold before the owner signs that change too. */
 export interface Taken {
@@ -250,6 +254,7 @@ export class ProposalQueue implements Proposals {
     }
     if (q.decision === 'reject') {
       this.#settle(t, id, 'rejected', c.deviceId);
+      appliers.get(p.kind)?.refused?.(t, p);
       return { proposal: this.#record(t, id) };
     }
     requireTheirs(t, { id: c.deviceId, kind: c.kind });
@@ -257,7 +262,8 @@ export class ProposalQueue implements Proposals {
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version takes this yet');
     const { decision, authority, ...rest } = q;
     void decision;
-    if (needsKey(p.kind, p.change)) {
+    const isCovered = authority === undefined && applier.isCovered?.(t, p) === true;
+    if (needsKey(p.kind, p.change) && !isCovered) {
       const { automations = [] } = this.#o.authority().require(c, 'proposal', {
         ...{ proposalId: id, diffDigest: sha256Hex(p.diff), confirmReplace: q.confirmReplace ?? false },
       });
