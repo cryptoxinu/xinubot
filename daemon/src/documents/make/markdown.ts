@@ -130,10 +130,15 @@ export function blocksOf(markdown: string): Block[] {
       close();
       continue;
     }
-    const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+    // Signs at the end close the heading only behind a blank: `# About C#` keeps its own.
+    const heading = /^\s{0,3}(#{1,6})\s+(.*?)(?:(?<=\s)#+)?\s*$/.exec(line);
     if (heading !== null) {
       close();
-      blocks.push({ is: 'heading', level: heading[1]?.length ?? 1, pieces: piecesOf(heading[2] ?? '') });
+      blocks.push({
+        is: 'heading',
+        level: heading[1]?.length ?? 1,
+        pieces: piecesOf((heading[2] ?? '').trimEnd()),
+      });
       continue;
     }
     if (/^\s*(?:\\newpage|<!--\s*page\s*-->|\f)\s*$/i.test(line)) {

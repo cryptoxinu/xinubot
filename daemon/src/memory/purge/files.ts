@@ -136,11 +136,14 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
-/** Where a model has read the items, or was the one who wrote them, and since when. */
+/**
+ * Where a model has read the items, or was the one who wrote them, and since when: also in a talk that goes on from there,
+ * when it left after that.
+ */
 export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
   return r
     .prepare(
-      `SELECT thread_id, min(at) AS since FROM (
+      `WITH RECURSIVE had (thread_id, since) AS (SELECT thread_id, min(at) FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
            WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
@@ -151,7 +154,10 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
            FROM drafts d WHERE d.id IN ${REFS}
          UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
            WHERE s.id IN ${REFS})
-       GROUP BY thread_id`,
+       GROUP BY thread_id
+       UNION SELECT t.id, t.created_at FROM had JOIN threads t ON t.forked_from = had.thread_id
+         JOIN events e ON e.seq = t.forked_seq WHERE e.at >= had.since)
+       SELECT thread_id, min(since) AS since FROM had GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
     .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
@@ -335,7 +341,7 @@ export async function searchHome(
     short: readonly string[];
     taught?: TaughtBy;
     refs?: readonly string[];
-    along?: ReadonlyMap<string, readonly Said[]>;
+    along?: ReadonlyMap<string, { said: readonly Said[]; only: string | null }>;
   },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
@@ -394,8 +400,8 @@ export async function searchHome(
             .join(' '),
         );
       // Of a line that can only be of another space the owner is asked.
-      const ofFacts = (along?.get(path) ?? []).flatMap((v) => {
-        const isOf = ofSpace(path, text, v.space);
+      const ofFacts = (along?.get(path)?.said ?? []).flatMap((v) => {
+        const isOf = ofSpace(path, text, v.space, along?.get(path)?.only ?? null);
         return spansOf(lines, wordsIn([v.text])).filter(
           (s) => isOneLine(s) && isOf(lines[s.from]?.raw ?? ''),
         );
@@ -656,11 +662,13 @@ export const WHOLE = [
   'profiles/',
   'claude/logins/',
   'runtimes/',
-  'vm/',
   'backup/',
   'restore/',
   'house/',
 ];
+
+/** The disk of a bot's Mac: nobody can look into it, and it is deleted at the Mac alone (R-225, point 4). */
+export const LEFT_OUT = ['vm/'];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {

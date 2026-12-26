@@ -101,7 +101,11 @@ for (const [why, o] of two)
     await assert.rejects(x.open(id));
     assert.deepEqual(Object.keys(values(await x.sheet(id))), ['server']);
     await x.sign(id);
-    assert.equal(s.messages.length, 0);
+    // One question without a secret, which was refused, showed that the service is there.
+    assert.deepEqual(
+      s.messages.map((m) => [m.method, m.headers.authorization]),
+      [['server/discover', undefined]],
+    );
     await signIn(id);
     // What we know of it only fills in the second sheet.
     assert.equal(values(await x.sheet(id))['find_tasks']?.['localSummary'], 'Our words for find tasks');

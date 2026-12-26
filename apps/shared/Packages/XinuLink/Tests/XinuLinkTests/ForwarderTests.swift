@@ -126,6 +126,10 @@ struct ForwarderTests {
     try await second.send("still here")
     #expect(try await second.receive() == "still here")
     #expect(host.gateway.seen.connections == 3)
+    // Whom it was said is known for as long as the daemon names it (R-585).
+    try await eventually("known") { host.forwarder.told == [key(phone)] }
+    host.forwarder.allow(AllowList(devices: [key(other)]))
+    #expect(host.forwarder.told.isEmpty)
   }
 
   @Test("link.revoked: no new stream begins in the moment before the connection is closed")

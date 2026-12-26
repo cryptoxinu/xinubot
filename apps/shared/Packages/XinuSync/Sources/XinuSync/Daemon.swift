@@ -3,6 +3,7 @@ import XinuPlatform
 import XinuProtocol
 import XinuSecurity
 import XinuSigning
+import XinuStore
 import XinuVerify
 
 public enum DaemonError: Error, Equatable {
@@ -38,11 +39,11 @@ struct Daemon: Sendable {
   var spoken = Spoken()
   var now: @Sendable () -> Date = { Date() }
 
-  /// The same daemon by another way.
+  /// The same daemon by another way, with what is known of it: an older one is spared the same things there.
   func over(_ other: any Transport) -> Daemon {
     Daemon(
       transport: other, signer: signer, deviceId: deviceId, daemonPub: daemonPub, epoch: epoch,
-      now: now)
+      spoken: spoken, now: now)
   }
 
   static let prefix = "/v1"
@@ -145,9 +146,10 @@ struct Daemon: Sendable {
   }
 
   /// A file from the disk, named by the digest of its bytes.
-  func upload(_ file: URL, size: Int, digest: Sha256) async throws {
+  func upload(_ file: StoredFile, digest: Sha256) async throws {
+    let body: WireBody = file.isSealed ? .sealed(file) : .file(file.url, size: file.size)
     let (request, nonce) = try signed(
-      "POST", "/blobs", .file(file, size: size), digest: digest, type: "application/octet-stream",
+      "POST", "/blobs", body, digest: digest, type: "application/octet-stream",
       mutation: false)
     let answer = try await transport.send(request)
     try check(answer, digest: sha256Hex(answer.body), nonce)
@@ -232,11 +234,11 @@ struct Daemon: Sendable {
     return verifySignature(text, word, daemonPub)
   }
 
-  /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
+  /// Opens the stream, or another line: the daemon's challenge, then this device's signature over it and the cursor.
   func stream(
-    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+    _ path: String = "/stream", epoch: Int, after: Int, speaking range: ProtocolRange = .own
   ) async throws -> any Socket {
-    let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
+    let (request, nonce) = try signed("GET", path, Data(), mutation: false)
     let socket = try await transport.open(request)
     // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
     return try await withTaskCancellationHandler {

@@ -125,6 +125,14 @@ function lookAt(path: string, fn: KillCase['left']): void {
 
 type Row = Record<string, string | number | null>;
 
+/** The messages that another run has read than the one that the daemon named when it accepted them, or that none has. */
+export const notReadAsSaid = (messages: readonly Row[], said: readonly string[]): string[] => {
+  const named = said.filter((l) => l.startsWith('accepted ')).map((l) => l.split(' '));
+  return messages
+    .filter((m) => named.some(([, id, run]) => m['client_op_id'] === id && m['run_id'] !== run))
+    .map((m) => String(m['client_op_id']));
+};
+
 /** What the cases until now left behind, for the evals. Each of them must stay zero. */
 export const left = { cases: 0, doubled: 0, lost: 0 };
 
@@ -160,18 +168,19 @@ function check(path: string, done: { key: string; text: string }[], said: string
     // Every message that was accepted is there once, and was read by a run.
     const messages = all("SELECT client_op_id, run_id FROM messages WHERE role = 'owner'");
     const sent = ['four', 'one', 'three', 'two'];
-    left.lost += sent.filter((id) => !messages.some((m) => m['client_op_id'] === id)).length;
     assert.deepEqual(messages.map((m) => m['client_op_id']).sort(), sent);
     const runs = all('SELECT id, parent_id, state, needs, lease_owner FROM runs');
     assert.equal(runs.filter((r) => r['parent_id'] === null).length, 4, 'a message sent again makes no run');
-    for (const line of said.filter((l) => l.startsWith('accepted '))) {
-      const [, text, run] = line.split(' ');
+    for (const line of said.filter((l) => l.startsWith('accepted ')))
       assert.ok(
-        runs.some((r) => r['id'] === run),
+        runs.some((r) => r['id'] === line.split(' ')[2]),
         line,
       );
-      assert.notEqual(messages.find((m) => m['client_op_id'] === text)?.['run_id'], null, line);
-    }
+    const strays = notReadAsSaid(messages, said);
+    left.lost += sent.filter(
+      (id) => strays.includes(id) || !messages.some((m) => m['client_op_id'] === id),
+    ).length;
+    assert.deepEqual(strays, []);
     for (const r of runs) {
       const unknown = actions.some((a) => a['run_id'] === r['id'] && a['state'] === 'unconfirmed');
       const what = `${String(r['id'])} ${String(r['state'])}`;

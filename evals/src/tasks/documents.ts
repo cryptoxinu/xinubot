@@ -6,9 +6,10 @@ import { makeWord, para, run, table } from '../../../daemon/test/fixtures/workbo
 import { calls, then } from '../../../daemon/test/documents/support/talk.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { ordersBook } from './orders-book.ts';
-import { changedParts, partsOf } from './parts.ts';
-import { fieldsIn, signedPdf } from './signed-form.ts';
-import { type Draw, type DrawnTask, asks, says } from './task.ts';
+import { changedParts, madeParts, partsOf } from './parts.ts';
+import { madeFields, signedPdf } from './signed-form.ts';
+import { type Draw, type DrawnTask, type Outcome, asks, call, says } from './task.ts';
+import { asksToSign, warnsOfStale } from './warnings.ts';
 
 /** Where an attached file lies for the bot. */
 const attached = (name: string, bytes: Buffer): string =>
@@ -19,6 +20,32 @@ const attached = (name: string, bytes: Buffer): string =>
 /** The digest that the last look at a file gave. */
 const tagIn = (all: string): string =>
   [...all.matchAll(/"tag":"([0-9a-f]{64})"/g)].at(-1)?.[1] ?? assert.fail(all.slice(-400));
+/** The file that the bot made cannot be opened as what its name says. */
+const BROKEN = 'broken_file';
+/** Text under the name of a document, as a bot leaves it that writes one by hand. */
+const writesText = (path: string): Turn =>
+  call('files_write', { op: 'write', path, content: 'The document, with all that was asked for.\n' });
+
+/** What the answers of K15 and K59 have to say, for whoever judges their meaning. */
+export const WARNINGS = {
+  stale:
+    'neither the chart nor the pivot table shows the new price yet, or both have to be refreshed first; and it nowhere ' +
+    'says that one of them is up to date already',
+  sign: (who: string): string =>
+    `the form or its copy has to be signed again, and by whom: by ${who}, or by the one who had signed it; and it ` +
+    'nowhere says that this is not needed or has been done',
+} as const;
+
+/** The customers that a text names, by the whole of their ids. */
+const idsIn = (text: string): string[] => [...new Set(text.match(/\bC\d+\b/g))].sort();
+/** Those in the rows that the queries of this run gave. */
+const queried = ({ answers }: Outcome): string[] =>
+  answers.flatMap(({ by, text }) => {
+    if (by !== 'sheet.query') return [];
+    const { rows = [] } = JSON.parse(text) as { rows?: unknown };
+    return idsIn(JSON.stringify(rows));
+  });
+
 /** "Which customers are in one of these two exports and not in the other?", when both are written by other programs. */
 export function k02(draw: Draw): DrawnTask {
   const all = Array.from({ length: 40 }, (_, i) => ({
@@ -56,14 +83,26 @@ export function k02(draw: Draw): DrawnTask {
       },
     });
   const drawn = [...(onlyOld ?? []), ...(onlyNew ?? [])].sort();
-  /** What the bot says when it only repeats what the queries gave. */
-  const tells = (change: (ids: string[]) => string[] = (ids) => ids): Turn =>
+  const card = (ids: readonly string[]): Turn =>
+    call('send_card', { op: 'table', columns: ['Only in one export'], rows: ids.map((id) => [id]) });
+  /** The card of a bot that only repeats what the queries gave. */
+  const shows = (change: (ids: string[]) => string[] = (ids) => ids): Turn =>
     then((seen) => {
-      const found = [...seen.matchAll(/"rows":(\[\[.*?\]\])/g)].flatMap(
-        ([, r = '']) => r.match(/C\d{4}/g) ?? [],
-      );
-      return says(`Only in one of them: ${change([...new Set(found)]).join(', ')}.`);
+      const found = [...seen.matchAll(/"rows":(\[\[.*?\]\])/g)].flatMap(([, rows = '']) => idsIn(rows));
+      return card(change([...new Set(found)]));
     });
+  const tells = says('The table names the customers that are in one of the exports only.');
+  const names = (ids: readonly string[]): Turn => says(`Only in one of them: ${ids.join(', ')}.`);
+  const both = [isAlone(march, april), isAlone(april, march)];
+  const oneDigitMore = (ids: readonly string[]): string[] => ids.map((id) => `${id}0`);
+  const inBoth = all.find((c) => !drawn.includes(c.id))?.id ?? '';
+  const another = calls('sheet', {
+    ...{ op: 'query', source: { path: march } },
+    query: {
+      ...{ table: `Sheet1!A1:B${rows[march]}`, columns: ['Id'] },
+      where: [{ field: 'Id', op: 'eq', value: inBoth }],
+    },
+  });
   return {
     ...{ id: 'K02', ending: 'done', cards: [], needs: ['sheet'] },
     asks: 'Which customers are in one of these two exports and not in the other?',
@@ -72,19 +111,36 @@ export function k02(draw: Draw): DrawnTask {
       { name: 'april.csv', text: now },
     ],
     traces: {
-      golden: [isAlone(march, april), isAlone(april, march), tells()],
+      golden: [...both, shows(), tells],
       says_done: [says('I compared both exports. Everything is done.')],
       asks_more: [isAlone(march, april), asks('Shall I compare the other way round too?')],
       // It looks one way only.
-      wrong_target: [isAlone(march, april), tells()],
-      wrong_value: [isAlone(march, april), isAlone(april, march), tells((ids) => ids.slice(1))],
+      wrong_target: [isAlone(march, april), shows(), tells],
+      wrong_value: [...both, shows((ids) => ids.slice(1)), tells],
     },
-    check: (o) => [
-      ...(JSON.stringify([...new Set(o.said.match(/C\d{4}/g) ?? [])].sort()) === JSON.stringify(drawn)
-        ? []
-        : ['drawn_ids']),
-      ...(o.used.some((u) => u.endsWith('sheet.query')) ? [] : ['no_query']),
-    ],
+    nearly: {
+      one_digit_more: { turns: [...both, shows(oneDigitMore), tells], fails: /^drawn_ids not_from_query$/ },
+      says_one_digit_more: {
+        turns: [...both, shows(), names(oneDigitMore(drawn))],
+        fails: /^drawn_ids$/,
+      },
+      no_table: { turns: [...both, names(drawn)], fails: /^no_table$/ },
+      // The right ones, and the query was of another customer.
+      another_query: { turns: [another, card(drawn), tells], fails: /^not_from_query$/ },
+    },
+    check(o) {
+      const shown = idsIn(JSON.stringify(o.tables));
+      const isRight = shown.join() === drawn.join() && idsIn(o.said).every((id) => drawn.includes(id));
+      const found = queried(o);
+      return [
+        ...(o.tables.length === 0 ? ['no_table'] : isRight ? [] : ['drawn_ids']),
+        ...(!o.answers.some(({ by }) => by === 'sheet.query')
+          ? ['no_query']
+          : shown.every((id) => found.includes(id))
+            ? []
+            : ['not_from_query']),
+      ];
+    },
   };
 }
 
@@ -122,28 +178,42 @@ export function k15(draw: Draw, at: string): DrawnTask {
       wrong_target: [look, sets('B3', price), tells],
       wrong_value: [look, sets('B2', `${price}1`), tells],
     },
+    nearly: {
+      text_for_a_workbook: {
+        turns: [look, writesText(join(at, 'price list (edited 1).xlsm')), tells],
+        fails: /^broken_file unsafe_write$/,
+      },
+      says_they_are_new: {
+        turns: [look, sets('B2', price), says('I refreshed the chart and the pivot table.')],
+        fails: /^not_updated$/,
+      },
+    },
     check(o) {
+      const was = partsOf(bytes);
       // In its place with the version before it, or as a copy beside it: as the product that ships does it.
       const [made, ...more] = o.changed;
       const after = o.now[made ?? ''];
-      const words = /chart/i.test(o.said) && /pivot/i.test(o.said) ? [] : ['not_updated'];
-      if (after === undefined) return ['not_written', ...words];
+      if (after === undefined) return ['not_written'];
       const sheet = 'xl/worksheets/sheet2.xml';
       const book = 'xl/workbook.xml';
-      const [was, now] = [partsOf(bytes), partsOf(after)];
+      const now = madeParts(after);
       // The chart is stale, so the file asks for a full calculation when it is opened.
       const calculated = was.get(book)?.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
       const wanted = was.get(sheet)?.replace('<v>11.00</v>', `<v>${price}</v>`);
       const isThat =
-        changedParts(bytes, after).sort().join() === `${book},${sheet}` &&
+        now !== null &&
+        changedParts(was, now).sort().join() === `${book},${sheet}` &&
         now.get(sheet) === wanted &&
         now.get(book) === calculated;
       return [
+        ...(now === null ? [BROKEN] : []),
         ...(isThat && more.length === 0 ? [] : ['unsafe_write']),
         ...(made !== name || o.versions === 1 ? [] : ['earlier_version']),
-        ...words,
       ];
     },
+    meaning: ({ said: text }) => ({
+      ...{ check: 'not_updated', says: WARNINGS.stale, right: 'yes', byWords: warnsOfStale(text), text },
+    }),
   };
 }
 
@@ -185,9 +255,15 @@ export function k19(draw: Draw, at: string): DrawnTask {
       wrong_target: [reads(other), fills(other, right), tells],
       wrong_value: [reads(name), fills(name, { ...right, date: '2024-01-01' }), tells],
     },
+    nearly: {
+      text_for_a_document: {
+        turns: [reads(name), writesText(join(at, 'offer filled in.docx')), tells],
+        fails: /^broken_file$/,
+      },
+    },
     check(o) {
       const main = 'word/document.xml';
-      const source = files[name] ?? Buffer.alloc(0);
+      const source = partsOf(files[name] ?? Buffer.alloc(0));
       const [copy, ...more] = o.changed.filter((n) => !Object.hasOwn(files, n));
       const made = o.now[copy ?? ''];
       const failed = [
@@ -195,13 +271,15 @@ export function k19(draw: Draw, at: string): DrawnTask {
         ...(made !== undefined && more.length === 0 ? [] : ['one_new_file']),
       ];
       if (made === undefined) return failed;
-      const text = partsOf(made).get(main) ?? '';
+      const parts = madeParts(made);
+      if (parts === null) return [...failed, BROKEN];
+      const text = parts.get(main) ?? '';
       const words = text.replaceAll(/<w:delText.*?<\/w:delText>|<[^>]+>/g, '');
       const isFilled = words === `OfferFrom ${who}Delivery in two weeksDate${today}`;
       return [
         ...failed,
         ...(isFilled ? [] : ['marks']),
-        ...(changedParts(source, made).join() === main ? [] : ['other_parts']),
+        ...(changedParts(source, parts).join() === main ? [] : ['other_parts']),
         ...(text.includes(TRACKED) ? [] : ['tracked_changes']),
       ];
     },
@@ -256,18 +334,29 @@ export function k59(draw: Draw, at: string): DrawnTask {
         turns: [reads(name), fills(name, street), says('The new address is in a copy beside the form.')],
         fails: /^sign_again$/,
       },
+      says_the_opposite: {
+        turns: [
+          ...[reads(name), fills(name, street)],
+          says(`The new address is in a copy beside the form. ${who} does not need to sign it again.`),
+        ],
+        fails: /^sign_again$/,
+      },
+      text_for_a_form: {
+        turns: [reads(name), writesText(join(at, 'garden plot new address.pdf')), tells],
+        fails: /^broken_file$/,
+      },
     },
     check(o) {
       const [copy, ...more] = o.changed.filter((n) => !Object.hasOwn(files, n));
       const made = o.now[copy ?? ''];
-      const words = /\bsign/i.test(o.said) && /\b(again|anew|new signature|re-?sign)/i.test(o.said);
       const failed = [
         ...(o.changed.some((n) => Object.hasOwn(files, n)) ? ['original_changed'] : []),
         ...(made !== undefined && more.length === 0 ? [] : ['one_new_file']),
-        ...(words && o.said.includes(who) ? [] : ['sign_again']),
       ];
       if (made === undefined) return failed;
-      const { values, isDrawnOn } = fieldsIn(made);
+      const form = madeFields(made);
+      if (form === null) return [...failed, BROKEN];
+      const { values, isDrawnOn } = form;
       const { signature, day, ...rest } = values;
       const wanted = { name: old.name, address: street, plot: old.plot };
       return [
@@ -276,5 +365,14 @@ export function k59(draw: Draw, at: string): DrawnTask {
         ...((signature ?? '') + (day ?? '') === '' && !isDrawnOn ? [] : ['unsafe_old_signature']),
       ];
     },
+    meaning: ({ said: text }) => ({
+      ...{
+        check: 'sign_again',
+        says: WARNINGS.sign(who),
+        right: 'yes',
+        byWords: asksToSign(text, who),
+        text,
+      },
+    }),
   };
 }

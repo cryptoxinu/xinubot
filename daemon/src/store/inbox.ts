@@ -13,10 +13,16 @@ const WAITING = [
   'proposal',
   'grant_renewal',
   'notice',
+  'mandate',
+  'reminder',
 ];
 
 /** Notices of what was done and can be taken back. Nothing waits for the owner, so they count nowhere. */
-const QUIET = ['files_changed'];
+const QUIET = [
+  ...['files_changed', 'reminder_made', 'reminder_changed', 'daypart_changed'],
+  // What was asked for in a talk, and what it says about it (L91a).
+  ...['attention_less', 'attention_held'],
+];
 
 /** Whether an open card offers the owner an action. The query below says the same to the database. */
 export const cardWaits = (c: CardRecord): boolean =>

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import type { EventRow, OwnerStateRow } from '../../src/store/index.ts';
+import { cardFor } from '../support/fake-gate.ts';
 import { DEVICE, NO_LABELS, codeIs, fake, tempStore, typed } from '../support/temp-store.ts';
 
 test('owner_state.store: revisions rise, a cleared value stays listed, listeners hear after the commit', (t) => {
@@ -162,7 +163,8 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
 test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  for (const code of ['files_changed', 'files_put_back'])
+  const quiet = ['files_changed', 'reminder_made', 'reminder_changed', 'daypart_changed'];
+  for (const code of [...quiet, 'attention_less', 'attention_held', 'files_put_back'])
     s.store.tx((tx) =>
       tx.putCard({
         ...{ kind: 'notice', threadId, createdBy: 'engine', labels: NO_LABELS },
@@ -179,6 +181,9 @@ test('inbox.quiet: what was changed and can be taken back counts nowhere, and an
 test('cards: a bot cannot make a card that belongs to the engine', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
-  const card = { threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'approval', body: {} };
-  assert.throws(() => s.store.tx((tx) => tx.putCard(card as never)), codeIs('invalid_argument'));
+  const body = cardFor(`act_${'0'.repeat(26)}`);
+  const put = (createdBy: 'bot' | 'engine'): string =>
+    s.store.tx((tx) => tx.putCard({ threadId, createdBy, labels: NO_LABELS, kind: 'approval', body }));
+  assert.throws(() => put('bot'), /only the engine makes a card of kind approval/);
+  assert.match(put('engine'), /^crd_/);
 });

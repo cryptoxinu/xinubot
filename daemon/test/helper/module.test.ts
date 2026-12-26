@@ -270,6 +270,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
       done.push(`yes ${id} ${key ?? '-'}`);
       return Promise.resolve('active');
     },
+    answer: ({ signature }) => void done.push(`answer ${signature}`),
     confirmOffer: (id, tag) => {
       done.push(`offer ${id} ${tag ?? 'declined'}`);
       return Promise.resolve(tag === null ? 'declined' : 'active');
@@ -295,6 +296,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   });
   for (let i = 0; i < 3; i++) await helper.call('daemon.pairing_offer', { offer: OFFER });
   await helper.call('daemon.pairing_cancel', { pairingId: 'offer-1' });
+  await helper.call('daemon.pairing_answer', { answer: { body: '{}', signature: 'app' } });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-2', hostTag: 'tag' });
   await helper.call('daemon.pairing_confirm', { pairingId: 'offer-3' });
   await helper.call('daemon.pairing_cancel', { pairingId: 'code-1' });
@@ -302,7 +304,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
   await helper.call('daemon.pause', { expectedBackAt: 1000 });
   await helper.call('daemon.resume', {});
   assert.deepEqual(done, [
-    ...['yes code-1 k', 'cancel offer-1', 'offer offer-2 tag', 'offer offer-3 declined'],
+    ...['yes code-1 k', 'cancel offer-1', 'answer app', 'offer offer-2 tag', 'offer offer-3 declined'],
     ...['cancel code-1', 'pause host -', 'pause host 1000', 'resume host'],
   ]);
   await assert.rejects(helper.call('daemon.device_list', {}), codeIs('unsupported'));

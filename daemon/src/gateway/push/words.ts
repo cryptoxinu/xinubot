@@ -1,4 +1,5 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
@@ -26,6 +27,22 @@ export function endOf(card: CardRecord): number | null {
   return card.kind === 'challenge' ? card.body.pinnedUntil : null;
 }
 
+/**
+ * The id under which a phone shows a card. A reminder stands under its firing, as the phone may have set the same one
+ * itself, and then the later takes the place of the earlier. A firing's own id can be longer than the 64 bytes that
+ * Apple takes; the app makes this one in the same way.
+ */
+export const noticeOf = (card: CardRecord): string =>
+  card.kind === 'reminder' ? `rem_${sha256Hex(card.body.firingId).slice(0, 32)}` : card.id;
+
+/** Beside what a tap opens it names the firing, so that the notice itself can be answered. */
+function linkOf(card: CardRecord): string {
+  const link = `xinubot://thread/${card.threadId}/card/${card.id}`;
+  if (card.kind !== 'reminder') return link;
+  const { bot, slug, firingId } = card.body;
+  return `${link}?reminder=${bot}/${slug}&firing=${encodeURIComponent(firingId)}`;
+}
+
 function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'body'> {
   // Of every other kind it is enough that it is there.
   // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check
@@ -42,6 +59,13 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
     case 'notice':
       return { title: APP, body: card.body.text };
+    case 'reminder':
+      return { title: 'A reminder', body: card.body.text };
+    // Of work that began by itself, when code wrote what it found.
+    case 'text':
+      return { title: name, body: card.body.markdown };
+    case 'digest':
+      return { title: name, body: card.body.title };
     default:
       return { title: name, body: GENERIC };
   }
@@ -58,7 +82,7 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
     const actionId = card.kind === 'approval' ? card.body.actionId : undefined;
     return {
       ...{ kind: card.kind, title: cut(title, 80), body: cut(body), cardId: card.id },
-      url: `xinubot://thread/${card.threadId}/card/${card.id}`,
+      url: linkOf(card),
       ...(actionId === undefined ? {} : { actionId }),
     };
   }
@@ -104,8 +128,14 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     card.runId === undefined
       ? undefined
       : r.prepare('SELECT source FROM runs WHERE id = ?').get([card.runId]);
+  // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
+  const isResult =
+    card.runId === undefined &&
+    card.kind !== 'reminder' &&
+    card.kind !== 'notice' &&
+    r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
   return {
-    ...{ id: card.id, kind: card.kind, subject: `card:${card.id}` },
+    ...{ id: card.id, kind: isResult ? 'result' : card.kind, subject: `card:${card.id}` },
     ...{
       bot: row === undefined ? null : String(row['bot']),
       space: row === undefined ? null : String(row['space']),

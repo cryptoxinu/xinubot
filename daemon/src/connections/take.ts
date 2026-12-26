@@ -61,6 +61,7 @@ export class Taking {
     return this.done(attempt, x, back ?? []);
   }
   still(t: Tx, attempt: Attempt): Account {
+    this.#attempts.mustBeNewest(attempt);
     if (!stillHolds(t, attempt.stamp))
       throw new XinuError('conflict', 'something has changed meanwhile, so nothing was stored');
     return rowOf(t, attempt.rootId);
@@ -135,6 +136,7 @@ export class Taking {
         },
       });
     }
+    x.keep?.(t);
     this.#p.audit()?.append(t, {
       kind: 'sign_in',
       body: { account: root.id, service: c.service, by: attempt.by.deviceId },

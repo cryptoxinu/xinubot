@@ -69,6 +69,7 @@ interface SystemBlock { text: string; cacheMark?: true }
 // every space that contributed; the highest class; private: the label of anything in the context, derived text included
 interface ContextPolicy { spaces: string[]; dataClass: DataClass; private: boolean }
 interface ModelRequest {
+  threadId: string;                                     // the conversation: what is withheld there goes out of it (1034)
   chain: ModelRef[];                                    // in order of preference
   policy: ContextPolicy;                                // set by code from labels (L05), never by a model
   tools: ToolSchema[]; system: SystemBlock[]; messages: CanonicalMessage[];

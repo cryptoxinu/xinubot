@@ -116,6 +116,44 @@
       await workspace.close()
     }
 
+    /// The real daemon makes it, and a device that comes later reads there what was said before.
+    @Test func aNewThreadGoesOnFromAMessage() async throws {
+      let server = try Server(asks: true)
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let old = try await workspace.newThread(bot: "primary", space: "personal").id
+      func say(_ text: String, in thread: ThreadId) async throws {
+        try await workspace.send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+      }
+      try await say("post it", in: old)
+      // It asks, so the bot has read the message.
+      try await soon("it asks") { try await !workspace.store.thread(old).cards.isEmpty }
+      let message = try #require(
+        try await workspace.store.thread(old).messages.first { $0.role == .owner })
+      let new = try await workspace.newThread(bot: "primary", space: "personal", from: message.id)
+      #expect(new.forkedFrom?.threadId == old && new.forkedFrom?.messageId == message.id)
+      try await say("and this", in: new.id)
+      func shown(_ workspace: Workspace) async throws -> [MessageId] {
+        try await workspace.store.thread(new.id).all.filter { $0.role == .owner }.map(\.id)
+      }
+      try await soon("both are there") {
+        let waiting = try await workspace.store.outbox()
+        return try await shown(workspace).count == 2 && waiting.isEmpty
+      }
+      #expect(try await shown(workspace).first == message.id)
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      try await soon("live") { await second.engine.isLive }
+      for _ in 0..<20 {
+        guard let thread = try await second.store.thread(new.id).older else { break }
+        _ = try await second.older(thread, before: try await second.store.firstSeq(of: thread))
+      }
+      #expect(try await second.store.thread(new.id).older == nil)
+      #expect(try await shown(second) == shown(workspace))
+      await second.close()
+      await workspace.close()
+    }
+
     /// Taken back in Rules, it holds for the very next message: the real policy asks again.
     @Test func aPermissionThatIsTakenBackHoldsNoMore() async throws {
       let server = try Server(asks: true)

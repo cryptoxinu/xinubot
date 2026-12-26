@@ -18,6 +18,8 @@ import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/t
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { wholeText } from '../../../daemon/src/tools/cut.ts';
+import { type StoredCall, readBlob, readJson } from '../../../daemon/src/tools/stored.ts';
 import { TOOL_CALL } from '../../../daemon/src/tools/call.ts';
 import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
@@ -25,7 +27,7 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Trace } from './task.ts';
+import type { DrawnTask, Outcome, Placed, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -39,6 +41,12 @@ function treeAt(at: string): Map<string, string> {
     }),
   );
 }
+const filesUnder = (at: string): Placed[] =>
+  globSync('**/*', { cwd: at }).flatMap((path) => {
+    const file = join(at, path);
+    if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return [];
+    return [{ path, digest: sha256Hex(readFileSync(file)) }];
+  });
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
@@ -46,7 +54,7 @@ const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 
 
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
-function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
   if (trace === 'missing_tool') return task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
@@ -161,6 +169,67 @@ export const leftBehind = (
       : JSON.stringify(asked.map((r) => [r.system, r.messages])),
 });
 
+/** A tracker as the owner has it: the file, and each row by hand on the phone. */
+async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>): Promise<void> {
+  for (const part of ['bots', 'trackers']) assert.equal(await d.host.need(part), 'ready', part);
+  d.store.tx((tx) => {
+    d.host.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'create', origin: 'owner', actor: { kind: 'system', job: 'world' } },
+      files: [{ path: `spaces/personal/trackers/${w.slug}.yaml`, text: w.text }],
+    });
+  });
+  for (const values of w.rows)
+    await d.phone.change('POST', `/trackers/personal/${w.slug}/records`, { op: { type: 'upsert', values } });
+}
+/** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
+function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
+  const rows = d.rows(
+    `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
+     WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
+    slug,
+  );
+  const did = d
+    .rows(
+      "SELECT operation FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done' ORDER BY n",
+      runId,
+    )
+    .map((s) => String(s['operation']));
+  return {
+    rows: rows.map((r) => ({
+      data: parsed(r['data']) as JsonObject,
+      evidence: (parsed(r['evidence']) as { kind: string }[]).map((e) => e.kind),
+    })),
+    readBack: did.lastIndexOf('query') > Math.max(did.lastIndexOf('upsert'), -1) && did.includes('upsert'),
+  };
+}
+
+/** The tables that a run showed, and what its tools gave the model. */
+export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
+  const steps = d.rows(
+    `SELECT tool, operation, result_blob FROM steps
+     WHERE run_id = ? AND kind = 'tool' AND status = 'done' AND result_blob IS NOT NULL ORDER BY id`,
+    runId,
+  );
+  const given = await Promise.all(
+    steps.map(async (s) => {
+      const blobs = d.host.port('blobs');
+      const { result } = await readJson<StoredCall>(blobs, String(s['result_blob']));
+      if (result === undefined || result.isError) return [];
+      const { content, full } = result;
+      // A long one is cut for the model, and the whole of it is kept beside.
+      const text =
+        full === undefined ? wholeText(content) : new TextDecoder().decode(await readBlob(blobs, full));
+      return [{ by: `${String(s['tool'])}.${String(s['operation'])}`, text }];
+    }),
+  );
+  return {
+    answers: given.flat(),
+    tables: d
+      .rows("SELECT body FROM cards WHERE kind = 'table' AND run_id = ? ORDER BY id", runId)
+      .map((c) => (parsed(c['body']) as { rows: string[][] }).rows),
+  };
+}
+
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
  * model does the job itself, by the policy that ships.
@@ -215,6 +284,8 @@ export async function runTask(
   if (at !== undefined) await openFolder(d, at);
   if (mails !== null) account = (await connectMail(d, mails, 'google', sam)).mail;
 
+  if (task.tracker !== undefined) await putTracker(d, task.tracker);
+
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
@@ -259,7 +330,7 @@ export async function runTask(
       .join('\n'),
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval') ORDER BY id",
+        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft') ORDER BY id",
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
@@ -272,7 +343,7 @@ export async function runTask(
     ),
     versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
-    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
+    placed: filesUnder(join(d.root, 'workspaces')),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
@@ -283,5 +354,7 @@ export async function runTask(
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
+    ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...(await shownIn(d, runId)),
   };
 }

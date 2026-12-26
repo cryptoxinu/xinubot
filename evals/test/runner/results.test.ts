@@ -95,7 +95,8 @@ const allGood = (phase: number): Taken[] => {
   const due = BUDGETS.filter((b) => b.gate !== null && b.phase <= phase && b.missing === undefined);
   const all = Object.fromEntries(due.map((b) => [b.id, b.gate?.value ?? 0]));
   const tasks = MANIFEST.filter((r) => r.due <= phase).map(({ id }): TaskResult => ({
-    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1 },
+    ...{ failed: [], unclear: [] },
   }));
   return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: { ...results(all), tasks } }));
 };
@@ -167,7 +168,7 @@ test('live.results: what a live run found is a file for the gate, and one that d
   const prefix = (n: number | null, companies = ['anthropic', 'openai']): Results =>
     liveResults('prefix', prefixFound(companies.map((c) => count(c, n))), at);
   assert.deepEqual([prefix(6900).metrics[0]?.status, prefix(6900).failed], ['pass', []]);
-  assert.deepEqual([prefix(7001).metrics[0]?.status, prefix(7001).failed], ['fail', ['live.prefix']]);
+  assert.deepEqual([prefix(8101).metrics[0]?.status, prefix(8101).failed], ['fail', ['live.prefix']]);
   assert.deepEqual(prefix(null).failed, ['live.prefix'], 'silence is no pass');
   // The files together close the gaps, and a phase needs each of them.
   const base = allGood(1).filter((x) => x.place !== 'live');
@@ -316,8 +317,8 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
   assert.match(tableOf(r, null, null), /\| S10 \| S10\.undone \| part \|/);
   const s10 = JOURNEYS.filter((j) => j.id === 'S10');
   const whole: Journey[] = s10.map((j) => ({ ...j, whole: true }));
-  const tools = new Set(['draft_message', 'mail']);
-  assert.deepEqual(forgotten(new Set(['mail']), ROOT, s10), []);
+  const tools = new Set(['draft_message', 'mail.archive']);
+  assert.deepEqual(forgotten(new Set(['draft_message', 'mail']), ROOT, s10), []);
   assert.deepEqual(forgotten(tools, ROOT, s10), ['S10'], 'a part');
   assert.deepEqual(forgotten(tools, ROOT, whole), []);
   assert.deepEqual(forgotten(tools, tmpdir(), whole), ['S10'], 'called whole, and it has no case');

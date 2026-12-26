@@ -68,7 +68,9 @@ public struct CardFrame: View {
 
   /// On the full screen itself there is nothing left to open.
   private var actions: [CardAction] {
-    stage.catalog.actions(card, status).filter { action in
+    var status = status
+    status.fillsInMessages = stage.host.fillsInMessages
+    return stage.catalog.actions(card, status).filter { action in
       if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
     }
   }
@@ -94,6 +96,7 @@ extension CardRecord {
     case .approval(let body): body.expiresAt
     case .challenge(let body): body.pinnedUntil
     case .grantRenewal(let body): body.dueAt
+    case .mandate(let body): body.dueAt
     default: nil
     }
   }
@@ -284,6 +287,7 @@ struct ActionBar: View {
         ) { tap(action) }
       }
     }
+    .pickedByLetters(actions.count) { tap(actions[$0]) }
   }
 
   private var row: some View {
@@ -401,7 +405,10 @@ public struct CardScreen: View {
       .onPreferenceChange(PageTitle.self) { title = $0 }
       .safeAreaBar(edge: .top, spacing: 0) {
         HeaderBar {
-          RoundButton("Back", "chevron.left", id: "card.back", action: close)
+          // The window of the Mac has its own way back.
+          if Compat.isPhone {
+            RoundButton("Back", "chevron.left", id: "card.back", action: close)
+          }
         } middle: {
           TitlePill(frame.bot, title: title?.title ?? kind, note: title?.note)
         }

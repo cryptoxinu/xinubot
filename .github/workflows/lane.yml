@@ -1,6 +1,8 @@
 # The checks of a lane while it is being built, before there is a pull request. The hosted runners cost nothing for a
 # public repository, so a builder's own computer need not run the whole suite. No job here has the name of a required
 # check, and none has a secret. What is pushed is the lane joined with the branch it goes into: the second parent.
+# A red lane is no news to the owner, who gets a mail for every red run. So a red job stays red and the run is green all the
+# same: how a lane ended is what its jobs say, never the run.
 name: lane
 
 on:
@@ -26,6 +28,7 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    continue-on-error: true
     outputs:
       daemon: ${{ steps.compare.outputs.daemon }}
       host: ${{ steps.compare.outputs.host }}
@@ -68,6 +71,10 @@ jobs:
   static:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    continue-on-error: true
+    # Said when all of its steps have passed; `linux` asks for it.
+    outputs:
+      passed: ${{ steps.passed.outputs.passed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,11 +102,14 @@ jobs:
         run: pnpm check:seams
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm check:parity
+      - id: passed
+        run: echo 'passed=yes' >> "$GITHUB_OUTPUT"
 
   # What several finished lanes are joined in is waited for by all of them, so it takes twice as many machines.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -107,6 +117,16 @@ jobs:
           ${{ fromJSON(startsWith(github.ref, 'refs/heads/lane/desk-')
           && '["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]'
           || '["1/4", "2/4", "3/4", "4/4"]') }}
+    # Each part says so when its tests have passed; `linux` counts them.
+    outputs:
+      part_1: ${{ steps.passed.outputs.part_1 }}
+      part_2: ${{ steps.passed.outputs.part_2 }}
+      part_3: ${{ steps.passed.outputs.part_3 }}
+      part_4: ${{ steps.passed.outputs.part_4 }}
+      part_5: ${{ steps.passed.outputs.part_5 }}
+      part_6: ${{ steps.passed.outputs.part_6 }}
+      part_7: ${{ steps.passed.outputs.part_7 }}
+      part_8: ${{ steps.passed.outputs.part_8 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -115,13 +135,48 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm test --part "$PART"
+      - id: passed
+        run: echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
+
+  # To what needs it a job looks as if it had passed when its error does not count. So no Mac asks for `static` and `test`
+  # themselves, but for what they said at their end.
+  linux:
+    needs: [changes, static, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    outputs:
+      passed: ${{ steps.count.outputs.passed }}
+    steps:
+      - id: count
+        env:
+          STATIC: ${{ needs.static.outputs.passed }}
+          TESTS: >-
+            ${{ needs.test.outputs.part_1 }}
+            ${{ needs.test.outputs.part_2 }}
+            ${{ needs.test.outputs.part_3 }}
+            ${{ needs.test.outputs.part_4 }}
+            ${{ needs.test.outputs.part_5 }}
+            ${{ needs.test.outputs.part_6 }}
+            ${{ needs.test.outputs.part_7 }}
+            ${{ needs.test.outputs.part_8 }}
+        run: |
+          # shellcheck disable=SC2086
+          tests="$(echo $TESTS)"
+          echo "static: $STATIC; test: $tests"
+          [ "$STATIC" = yes ] || { echo '::error::static has not passed; no Mac is asked'; exit 1; }
+          case "$tests" in
+            '1/4 2/4 3/4 4/4' | '1/8 2/8 3/8 4/8 5/8 6/8 7/8 8/8') echo 'passed=yes' >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::not every part of the tests has passed: $tests; no Mac is asked"; exit 1 ;;
+          esac
 
   # Needs no Xcode, and there are far more machines of this kind. The pull request runs it on the newer system too.
   daemon:
-    needs: [changes, static, test]
-    if: needs.changes.outputs.daemon == 'true'
+    needs: [changes, linux]
+    if: needs.linux.outputs.passed == 'yes' && needs.changes.outputs.daemon == 'true'
     runs-on: macos-26
     timeout-minutes: 60
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,10 +185,11 @@ jobs:
       - run: pnpm --filter @xinu/daemon test
 
   host:
-    needs: [changes, static, test]
-    if: needs.changes.outputs.host == 'true'
+    needs: [changes, linux]
+    if: needs.linux.outputs.passed == 'yes' && needs.changes.outputs.host == 'true'
     runs-on: xcode-27
     timeout-minutes: 40
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -154,6 +210,9 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # The program that runs the bot's own Mac. No project lists this package, so nothing else runs its tests.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: swift test --package-path apps/mac/Packages/OwnMac --scratch-path "$RUNNER_TEMP/own-mac"
       # What signs, checks and installs the app, with the tools of macOS.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: pnpm test:area install
@@ -165,10 +224,11 @@ jobs:
         uses: ./.github/actions/host-app
 
   shared:
-    needs: [changes, static, test]
-    if: needs.changes.outputs.shared == 'true'
+    needs: [changes, linux]
+    if: needs.linux.outputs.passed == 'yes' && needs.changes.outputs.shared == 'true'
     runs-on: xcode-27
     timeout-minutes: 40
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -199,10 +259,11 @@ jobs:
           node tools/src/shared-tests.ts ran "$RUNNER_TEMP/server.json" AgainstAServer
 
   phone:
-    needs: [changes, static, test]
-    if: needs.changes.outputs.phone == 'true'
+    needs: [changes, linux]
+    if: needs.linux.outputs.passed == 'yes' && needs.changes.outputs.phone == 'true'
     runs-on: xcode-27
     timeout-minutes: 40
+    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -225,10 +286,11 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
 
   mac_client:
-    needs: [changes, static, test]
-    if: needs.changes.outputs.mac_client == 'true'
+    needs: [changes, linux]
+    if: needs.linux.outputs.passed == 'yes' && needs.changes.outputs.mac_client == 'true'
     runs-on: xcode-27
     timeout-minutes: 40
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

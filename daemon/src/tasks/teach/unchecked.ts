@@ -1,5 +1,6 @@
 import type { TaskJson } from '../schema/types.ts';
-import { type Unclear, openLimits, unclearIn } from './checks.ts';
+import { stricterThan } from './change.ts';
+import { type Unclear, asksForBan, openLimits, unclearIn, withLimitOf } from './checks.ts';
 import type { Doubted } from './proposal.ts';
 import { listed } from './receipt.ts';
 import { voiced } from './voice.ts';
@@ -12,6 +13,8 @@ export interface Unchecked {
   what: string;
   /** Where the limit can be read two ways: what each of them is. */
   readings?: Unclear['readings'];
+  /** A ban that is not for always: the owner is asked first. */
+  isAsked?: true;
 }
 const quoted = (words: string, max: number): string => {
   const said = voiced(words)
@@ -20,14 +23,20 @@ const quoted = (words: string, max: number): string => {
   return said.length <= max ? said : `${said.slice(0, max - 1)}…`;
 };
 
-/** The rules that came with a change and that hold a limit which no code checks. */
+/** The rules that came with a change and that hold a limit which no code checks, or a ban that makes the bot ask. */
 export const uncheckedIn = (was: TaskJson | null, is: TaskJson): Unchecked[] =>
   is.rules
     .filter((r) => was?.rules.some((x) => x.words === r.words) !== true)
     .flatMap((r): Unchecked[] => {
       const { limits, isOfPlace } = openLimits(r, is.sources);
-      if (limits.length === 0) return [];
       const rule = quoted(r.words, 120);
+      if (asksForBan(r)) {
+        const first = r.check?.kind === 'ask_before' ? `before I ${r.check.act}` : 'before I go there';
+        const what = `"${rule}" does not hold always and everywhere, so I ask you each time ${first}.`;
+        const beside = `In "${rule}" the limit of ${listed(limits)} is not checked automatically.`;
+        return [{ rule, what, isAsked: true }, ...(limits.length === 0 ? [] : [{ rule, what: beside }])];
+      }
+      if (limits.length === 0) return [];
       const readings = unclearIn(r.words, is.sources)?.readings;
       if (readings !== undefined)
         return [
@@ -50,6 +59,13 @@ const line = (what: string, say?: string): Doubted => ({
   ...{ what, isLine: true },
   ...(say === undefined ? {} : { say }),
 });
+/** The older rules that are stricter than what was said now, each with the words that change it in one step. */
+export const stricterIn = (was: TaskJson, is: TaskJson): Doubted[] =>
+  stricterThan(was, is).map(({ old, now }) => {
+    const next = withLimitOf(old, now, is.sources);
+    const what = `"${quoted(old.words, 90)}" is stricter and still stands.`;
+    return next === null ? line(what) : line(`${what} Change it to "${quoted(next, 90)}"?`, next);
+  });
 /** All of them in so many lines, however many they are: none goes without being said. */
 export function linesOf(unchecked: readonly Unchecked[], room: number): Doubted[] {
   if (unchecked.length === 0) return [];
@@ -71,11 +87,20 @@ export function linesOf(unchecked: readonly Unchecked[], room: number): Doubted[
     ];
   }
   if (unchecked.length <= room) return unchecked.map((x) => line(x.what));
-  const named = unchecked.slice(0, MOST_NAMED).map((x) => `"${quoted(x.rule, 60)}"`);
-  const rest = unchecked.length - named.length;
+  const together = (what: string, all: readonly Unchecked[]): Doubted[] => {
+    if (all.length === 0) return [];
+    const named = all.slice(0, MOST_NAMED).map((x) => `"${quoted(x.rule, 60)}"`);
+    const rest = all.length - named.length;
+    return [line(`${what}: ${listed(rest > 0 ? [...named, `${rest} more`] : named)}.`)];
+  };
   return [
-    line(
-      `These limits are not checked automatically: ${listed(rest > 0 ? [...named, `${rest} more`] : named)}.`,
+    ...together(
+      'These limits are not checked automatically',
+      unchecked.filter((x) => x.isAsked !== true),
+    ),
+    ...together(
+      'I ask you each time before I do what these rules are about',
+      unchecked.filter((x) => x.isAsked === true),
     ),
   ];
 }

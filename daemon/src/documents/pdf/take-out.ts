@@ -1,13 +1,13 @@
-import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
+import type { PDFDict, PDFDocument, PDFField, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { needsApp } from '../limits.ts';
 import { type OwnersWord, type Signed, placeName, quoted, requireWord } from '../signed.ts';
 import { isDayOfSigning } from '../signing.ts';
 import { isBeside, isInvitation, isOffice } from './owners-fields.ts';
-import { hasOwnWords, typedIs } from './over.ts';
+import { hasOwnWords, isOfOffice, typedIs } from './over.ts';
 import type { Doubt, PartOfPage } from './by-hand.ts';
 import type { Library } from './library.ts';
 import type { FormAround } from './read.ts';
-import { textIn } from './scripts.ts';
+import { scriptOf, textIn } from './scripts.ts';
 import { type Certified, type Signatures, drawsByHand, signedOn, signerOf } from './signatures.ts';
 
 /** A signature that stands in a form, or its day (R-548). */
@@ -24,6 +24,38 @@ export interface Standing extends Signed {
 const OF_SIGNATURE = ['V', 'RV', 'AP', 'AS', 'I', 'RI', 'IX'];
 
 /**
+ * The fields of the form, and those of which a page has only the place. So it is with every page that was taken from
+ * another file: what stood in its fields came along, and no form knows of it.
+ */
+function fieldsIn(l: Library, pdf: PDFDocument): PDFField[] {
+  const fields = pdf.getForm().getFields();
+  const known = new Set(fields.flatMap(({ acroField: f }) => [f.dict, ...f.getWidgets().map((w) => w.dict)]));
+  const loose = (d: PDFDict, ref: PDFRef): PDFField[] => {
+    switch (String(at(l, d, 'FT'))) {
+      case '/Tx':
+        return [l.PDFTextField.of(l.PDFAcroText.fromDict(d, ref), ref, pdf)];
+      case '/Sig':
+        return [l.PDFSignature.of(l.PDFAcroSignature.fromDict(d, ref), ref, pdf)];
+      case '/Btn': {
+        const button = l.PDFAcroPushButton.fromDict(d, ref);
+        return button.hasFlag(l.AcroButtonFlags.PushButton) ? [l.PDFButton.of(button, ref, pdf)] : [];
+      }
+      default:
+        return [];
+    }
+  };
+  const more = pdf.getPages().flatMap(({ node }) => {
+    const all = node.Annots();
+    return (all?.asArray() ?? []).flatMap((ref, i) => {
+      const d = all?.lookup(i);
+      const isPlace = d instanceof l.PDFDict && String(at(l, d, 'Subtype')) === '/Widget' && !known.has(d);
+      return isPlace && ref instanceof l.PDFRef ? loose(d, ref) : [];
+    });
+  });
+  return [...fields, ...more];
+}
+
+/**
  * Every signature of the form, by whichever way it was made. `keepsPublished`: a certification may stay in it, and does
  * so when there is no other one. Only what is surely one is given.
  */
@@ -34,7 +66,7 @@ export function standingIn(
   around: FormAround,
   { keepsPublished = false }: { keepsPublished?: boolean } = {},
 ): Standing[] {
-  const fields = pdf.getForm().getFields();
+  const fields = fieldsIn(l, pdf);
   const typed = fields.flatMap((f) => typedIn(l, f, around)).filter((s) => !s.isFree);
   const drawn = drawnIn(l, pdf, around).filter((s) => !s.isFree);
   const { certified } = signatures;
@@ -76,7 +108,7 @@ export function freeIn(
   around: FormAround,
   standing: readonly Standing[],
 ): Standing[] {
-  const fields = pdf.getForm().getFields();
+  const fields = fieldsIn(l, pdf);
   const all = [...fields.flatMap((f) => typedIn(l, f, around)), ...drawnIn(l, pdf, around)];
   const isGone = (s: Standing): boolean => standing.some((x) => s.holders.some((d) => x.holders.includes(d)));
   const isDay = (s: Standing): boolean => s.part === 'date' && (!s.isUnsure || s.as === 'drawn');
@@ -101,8 +133,9 @@ export function daysLeft(
   const isNear = (page: number, rect: readonly number[]): boolean =>
     signed.some((p) => p.page === page && around.isDayOf(page, rect, p.rect));
   const days = [...around.days, ...[...around.owners].filter(([, { part }]) => part === 'date')];
+  const fields = fieldsIn(l, pdf);
   const typed = days.flatMap(([name, { page, rect }]) => {
-    const field = pdf.getForm().getFieldMaybe(name);
+    const field = fields.find((f) => f.getName() === name);
     const text = field instanceof l.PDFTextField ? (textIn(l, field) ?? '').trim() : '';
     const isGone = standing.some((s) => s.name === name);
     return text === '' || isGone || !isNear(page, rect) ? [] : [`${quoted(text)} in ${quoted(name)}`];
@@ -193,18 +226,24 @@ function typedIn(l: Library, field: PDFField, around: FormAround): Standing[] {
   const held = field instanceof l.PDFTextField ? textIn(l, field) : '';
   const look = looks.get(name);
   const own = (held ?? '').trim();
-  const typed = own || (pictures.get(name) ?? []).join(' ').trim() || (look?.text ?? '');
+  const shown = (pictures.get(name) ?? []).join(' ').trim() || (look?.text ?? '');
+  const isForKey = field instanceof l.PDFSignature;
+  const signs = (text: string): boolean =>
+    typedIs(text, isForKey ? 'Signature' : (place?.at ?? ''))?.verdict === 'signed';
+  // It holds `Sign here` and shows a name: nobody can tell from here which of the two a viewer draws.
+  const isTwofold = own !== '' && place?.part === 'signature' && !signs(own) && signs(shown);
+  const typed = own === '' || isTwofold ? shown : own;
   // The look of a hidden field is drawn by nobody, so it is read as it is written.
   const isDrawn = look?.isDrawn ?? widgets.some((w) => drawsByHand(l, w));
   // The words of an office in an empty field are a caption.
   const isAsked = isInvitation(typed) || (own === '' && isOffice(typed));
   if (place === undefined || !(isDrawn || held === null || !isAsked)) return [];
-  const isForKey = field instanceof l.PDFSignature;
   const is = typed === '' ? null : typedIs(typed, isForKey ? 'Signature' : place.at);
   const isDay = place.part === 'date' && (is === null || is.who === null);
   if (isDay && !/\d/.test(typed) && !isDrawn) return [];
   // A name, or a pen line. A value that is no plain text, and words that name nobody, may be anything.
-  const isSure = isDay || is?.verdict === 'signed' || (isDrawn && (is === null || typed === look?.text));
+  const isSure =
+    !isTwofold && (isDay || is?.verdict === 'signed' || (isDrawn && (is === null || typed === look?.text)));
   if (!isSure && is === null && held !== null) return [];
   return [
     {
@@ -235,9 +274,10 @@ function drawnIn(l: Library, pdf: PDFDocument, { drawn }: FormAround): Standing[
       if (!(d instanceof l.PDFDict) || String(at(l, d, 'Subtype')) !== `/${subtype}`) return [];
       return isAt(l, d, rect) ? [d] : [];
     });
-    // Many programs write only into its name what a stamp says.
+    // Many programs write only into its name what a stamp says. On a place for a signature only the words of an office
+    // count, as some give a name of their own making to the picture of a signature.
     const stamped = holders.map((d) => String(at(l, d, 'Name') ?? '').slice(1));
-    if (isFree && text === '' && stamped.some(hasOwnWords)) return [];
+    if (text === '' && stamped.some(isFree ? hasOwnWords : isOfOffice)) return [];
     return [
       {
         ...{ as: subtype === 'FreeText' ? 'typed' : 'drawn', part, page, at: words, text },
@@ -308,7 +348,7 @@ export function isHeldAbove(l: Library, pdf: PDFDocument, { name }: Standing): b
 }
 
 /** Whether a signature that goes had closed this field. Whoever has made the form may have closed others. */
-export function closedBy(l: Library, signatures: Signatures, name: string): boolean {
+function closedBy(l: Library, signatures: Signatures, name: string): boolean {
   const all = [...signatures.persons.map((p) => p.signature), signatures.certified?.signature];
   const locks = [
     ...signatures.persons.map((p) => at(l, p.field, 'Lock')),
@@ -334,6 +374,27 @@ export function closedBy(l: Library, signatures: Signatures, name: string): bool
     const how = String(at(l, lock, 'Action'));
     return how === '/All' || (how === '/Include' && isNamed) || (how === '/Exclude' && !isNamed);
   });
+}
+
+/**
+ * The fields that are open again once the signatures are gone: all that these had closed. A total that the form works out
+ * stays closed, as whoever has made the form closes it, unless `asked` names it.
+ */
+export function openedIn(
+  l: Library,
+  pdf: PDFDocument,
+  signatures: Signatures,
+  asked: readonly string[],
+): PDFField[] {
+  return pdf
+    .getForm()
+    .getFields()
+    .filter(
+      (f) =>
+        f.isReadOnly() &&
+        closedBy(l, signatures, f.getName()) &&
+        (asked.includes(f.getName()) || scriptOf(l, f, 'C') === undefined),
+    );
 }
 
 export function partOf({ at: words, text, page }: PartOfPage): string {
