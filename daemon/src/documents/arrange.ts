@@ -211,16 +211,18 @@ export function* linesOf(plan: ArrangePlan): Generator<DiffLine> {
 export function staleAfter({ table, first, last, gone }: ArrangePlan): string[] {
   const { grid, range } = table;
   if (gone.length === 0) return [];
-  const isNumber = (cell: number): boolean => cell >= 0 && grid.value(cell).kind === 'number';
+  // A text file holds only texts, and its columns say which of them are numbers.
+  const isNumber = (cell: number, column: number): boolean =>
+    cell >= 0 && table.column(column - range.left).value(cell).kind === 'number';
   const columns = table.names.flatMap((_, i) =>
-    gone.some((row) => isNumber(grid.find(row, range.left + i))) ? [range.left + i] : [],
+    gone.some((row) => isNumber(grid.find(row, range.left + i), range.left + i)) ? [range.left + i] : [],
   );
-  return table.totalRows.flatMap((place) => {
+  return [...table.totalRows, ...table.maybeRows].flatMap((place) => {
     const row = grid.rowNumber(place);
     if (row >= first && row <= last) return [];
     return columns.flatMap((column) => {
       const cell = grid.findIn(place, column);
-      if (!isNumber(cell) || grid.formulas.has(cell)) return [];
+      if (!isNumber(cell, column) || grid.formulas.has(cell)) return [];
       const ref = `${letterOf(column)}${row > last ? row - gone.length : row}`;
       return [
         `${grid.name}!${ref} (${short(grid.shown(cell), 40)}) is a typed total and still counts the rows that go`,

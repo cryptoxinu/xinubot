@@ -16,10 +16,12 @@ interface Meant {
   /** The value of each formula that hangs on the edit, worked out by hand. */
   worked?: Worked;
 }
-/** What nobody can hold against a file: a pivot table, which is drawn anew, and the day and the chance of the moment. */
+/** What nobody can hold against a file: a pivot table, which is drawn anew, the day and the chance of the moment, and habits. */
 const WITHOUT: Record<string, RegExp> = {
   'pivot.xlsx': /^Pivot!/,
   'volatile.xlsx': /^Data!(?:B1|C1) value/,
+  // A sum over cells leaves out a truth value in Excel, and counts it as 1 in LibreOffice.
+  'boolean-blank-cell.xlsx': /^Data!E1 value/,
 };
 
 /** Opens each file in the second program, has it worked out and saved, and says what is no longer the same. */

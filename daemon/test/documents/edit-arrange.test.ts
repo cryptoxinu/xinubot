@@ -16,7 +16,8 @@ const day = (d: number): Content => ({ v: 46081 + d, z: 'yyyy-mm-dd' });
 const paid = (v: number): Content => ({ v, z: '#,##0.00' });
 const ORDERS: Content[][] = [
   ['Order', 'Status', 'Date', 'Amount'],
-  ['A-1', 'open', day(9), paid(40)],
+  // No amount is the sum of others: the reader would take its row for a total.
+  ['A-1', 'open', day(9), paid(40.25)],
   ['A-2', 'Cancelled', day(2), paid(15.5)],
   ['A-3', 'open', day(4), paid(7)],
   ['A-4', 'paid', day(1), paid(120)],
@@ -33,7 +34,7 @@ const CLEANED = [
   'A-4|paid|2026-03-01|120.00',
   'A-3|open|2026-03-04|7.00',
   'A-6|open|2026-03-04|33.00',
-  'A-1|open|2026-03-09|40.00',
+  'A-1|open|2026-03-09|40.25',
 ];
 const rowsIn = (x: Added, last: number, columns = 'ABCD'): Promise<string[]> =>
   Promise.all(
@@ -70,7 +71,7 @@ test('arrange.both: the cancelled ones go, the others stand by their date, and e
       'A5:D5: A-4 | paid | 2026-03-01 | 120.00 > goes to row 2',
       'A4:D4: A-3 | open | 2026-03-04 | 7.00 > goes to row 3',
       'A7:D7: A-6 | open | 2026-03-04 | 33.00 > goes to row 4',
-      'A2:D2: A-1 | open | 2026-03-09 | 40.00 > goes to row 5',
+      'A2:D2: A-1 | open | 2026-03-09 | 40.25 > goes to row 5',
     ],
   );
   assert.deepEqual([x.seen.counts, x.seen.stale], [{ removed: 2, moved: 4, derived: 0 }, []]);
@@ -383,8 +384,8 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
   ];
   for (const [says, old, how, reason] of cases)
     await t.test(says, async () => {
-      const table =
-        says === 'names written once' ? 'Data!A1:C5' : { sheet: 'Data', range: 'A1:D7', headerRows: 1 };
+      const range = says === 'names written once' ? 'A1:C5' : 'A1:D7';
+      const table = { sheet: 'Data', range, headerRows: 1 };
       await refuses(arranged(old, table, how), reason, 'needs_app');
     });
   await t.test('a picture below the rows goes up with the cells on which it stands', async () => {

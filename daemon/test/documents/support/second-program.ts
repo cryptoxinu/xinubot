@@ -13,8 +13,8 @@ const SETTINGS = `<?xml version="1.0" encoding="UTF-8"?>
 <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <item oor:path="/org.openoffice.Office.Calc/Formula/Load"><prop oor:name="OOXMLRecalcMode" oor:op="fuse"><value>0</value></prop></item>
 </oor:items>`;
-/** Fields parted by a comma, quotes, UTF-8, and each field read as the program would by itself. */
-const CSV = 'CSV:44,34,76,1';
+/** Fields parted by a comma, quotes, UTF-8, and each field kept as the text that it is (2), so that none is guessed at. */
+const CSV = `CSV:44,34,76,1,${Array.from({ length: 10 }, (_, i) => `${i + 1}/2`).join('/')}`;
 
 /**
  * Opens workbooks in the second program without a window, works them out anew and saves each one once as a workbook.

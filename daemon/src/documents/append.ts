@@ -149,7 +149,7 @@ function valuesOf(p: Place, rows: AppendRows['rows']): Pick<RowsPlan, 'cells' | 
 }
 
 /** Typed totals of the table that do not count the new rows (rule 18). */
-export function staleTotals({ table, cells, last, count, isMoved }: RowsPlan): string[] {
+export function staleTotals({ table, cells, last, left, count, isMoved }: RowsPlan): string[] {
   const { grid } = table;
   const numbers = new Set(
     cells.flatMap((c) =>
@@ -160,7 +160,9 @@ export function staleTotals({ table, cells, last, count, isMoved }: RowsPlan): s
     const row = grid.rowNumber(place);
     return [...numbers].flatMap((column) => {
       const cell = grid.findIn(place, column);
-      if (row <= last || cell < 0 || grid.formulas.has(cell) || grid.value(cell).kind !== 'number') return [];
+      if (row <= last || cell < 0 || grid.formulas.has(cell)) return [];
+      // A text file holds only texts, and its columns say which of them are numbers.
+      if (table.column(column - left).value(cell).kind !== 'number') return [];
       const ref = `${letterOf(column)}${row + (isMoved ? count : 0)}`;
       return [
         `${grid.name}!${ref} (${short(grid.shown(cell), 40)}) is a typed total and does not count the new rows`,

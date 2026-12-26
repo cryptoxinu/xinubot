@@ -158,7 +158,11 @@ export function differences(
     if (left === NOT_WORKED_OUT || left === undefined) wanted.set(`${at} value`, valueText(value));
     else if (!isSame(left, valueText(value))) return [`${at}: we left ${left}, and it is ${value}`];
   }
-  return [...new Set([...wanted.keys(), ...theirs.keys()])]
-    .filter((key) => o.without?.test(key) !== true && !isSame(wanted.get(key), theirs.get(key)))
-    .map((key) => `${key}: ${wanted.get(key) ?? 'nothing'} > ${theirs.get(key) ?? 'nothing'}`);
+  return (
+    [...new Set([...wanted.keys(), ...theirs.keys()])]
+      .filter((key) => o.without?.test(key) !== true && !isSame(wanted.get(key), theirs.get(key)))
+      // A cell that an array formula fills is not in our file until its value is worked out.
+      .filter((key) => ours.has(key) || theirs.get(key) !== '' || !/ (?:format|look)$/.test(key))
+      .map((key) => `${key}: ${wanted.get(key) ?? 'nothing'} > ${theirs.get(key) ?? 'nothing'}`)
+  );
 }
