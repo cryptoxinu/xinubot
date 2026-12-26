@@ -81,6 +81,8 @@ export class Bot {
 }
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
+/** More than one day of a test uses. */
+const NONCES = 1000;
 type Again = NonNullable<NonNullable<Parameters<typeof wholeDaemon>[2]>['again']>;
 /** The data folder and the Mac as they are at this moment, which is what a cut of the power would leave. */
 export function leftAt(t: TestContext, d: ErrandDay): Again {
@@ -105,7 +107,7 @@ export async function errandDay(
   t: TestContext,
   make: (bot: Bot) => Turn[],
   /** What a daemon that was killed has left, and the sites that it was at. */
-  after?: { web: FixtureWeb; again: Again },
+  after?: { web: FixtureWeb; again: Again; phone?: WholeDaemon['phone'] },
 ): Promise<ErrandDay> {
   const web = after?.web ?? (await startFixtureWeb(t));
   if (after === undefined) {
@@ -119,6 +121,12 @@ export async function errandDay(
   })) as ErrandDay;
   bot.now = d;
   d.web = web;
+  // To the phone it is the same daemon at another port. It never says a number twice.
+  if (after?.phone !== undefined) {
+    const { id, epoch, daemonPub, hostTag, sign, approve } = after.phone;
+    Object.assign(d.phone, { id, epoch, daemonPub, hostTag, sign, approve });
+    for (let i = 0; i < NONCES; i += 1) d.phone.nonce();
+  }
   for (const part of ['bots', 'browser', 'trackers', 'errands'])
     assert.equal(await d.host.need(part), 'ready', part);
   const app = mandateApp(d, d.phone);

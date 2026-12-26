@@ -80,7 +80,8 @@ export class ErrandTabs {
       .join('\n')
       .split('\n')
       .flatMap((row) => {
-        const [line] = parseOutline(row);
+        // An outline as it is shown has no sign before each line.
+        const [line] = parseOutline(`- ${row.trim()}`);
         return line !== undefined && line.ref !== null && CHOICES.has(line.role)
           ? [{ row, ref: line.ref }]
           : [];

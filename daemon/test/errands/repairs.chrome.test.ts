@@ -82,7 +82,7 @@ test(
     await d.stop();
 
     const again = left[0] ?? assert.fail('the site was never asked');
-    const next = await errandDay(t, () => [says('Nobody knows.')], { web: d.web, again });
+    const next = await errandDay(t, () => [says('Nobody knows.')], { web: d.web, again, phone: d.phone });
     await next.comes('that nobody knows', () => next.card().step === 'unconfirmed');
     assert.deepEqual(next.releases(), ['fill done', 'step unknown'], next.story());
     const actionId = next.card().actionId ?? assert.fail(`the card names no act\n${next.story()}`);
