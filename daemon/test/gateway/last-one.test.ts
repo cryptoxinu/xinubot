@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Roster } from '../../src/bots/roster.ts';
 import { XinuError } from '../../src/errors.ts';
 import {
   ACK,
@@ -230,4 +231,25 @@ test('last.mac_at_host: a phone in question is nobody who could let in the Mac, 
   assert.throws(() => pairing.openOffer(mac.offer()), { code: 'conflict' });
   g.host.port('devices').revoke(phone.id, 'host');
   assert.ok(pairing.openOffer(mac.offer()).pairingId);
+});
+
+test('last.key: the key that it gave counts from the answer on, also where the question is no card yet', async (t) => {
+  const kept: string[] = [];
+  const p = await paired(t, {
+    wire(h) {
+      h.provide('secretCarrier', { put: () => Promise.resolve(), aside: () => Promise.resolve() });
+      // No bot may open a talk yet, so there is none to ask in.
+      const require = (): never => {
+        throw new XinuError('not_found', 'no such bot');
+      };
+      h.provide('roster', { require } as unknown as Roster);
+      h.provide('keptSecret', { tried: () => Promise.resolve(), kept: (_, name) => void kept.push(name) });
+    },
+  });
+  const next = await letIn(p, p.phone, 'phone', 'N');
+  assert.equal(cardOf(p, next), 'undefined');
+  await next.change('POST', '/secrets/provider.fake', { value: 'a key' });
+  assert.deepEqual(kept, []);
+  await remove(p.phone, p.phone, { [next.id]: 'mine' });
+  assert.deepEqual(kept, ['provider.fake']);
 });

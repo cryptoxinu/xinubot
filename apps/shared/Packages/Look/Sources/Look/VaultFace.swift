@@ -51,10 +51,9 @@ public struct VaultFace: View {
 
   /// A service that is connected or could be: its first letter, on a ground that its name picks. White has 4.5 to 1 on
   /// each of them.
-  public init(service name: String, isSmall: Bool = false) {
+  public init(service name: String) {
     let sum = name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
-    self.init(
-      .letter(name.first ?? "?", Self.grounds[Int(sum) % Self.grounds.count]), isSmall: isSmall)
+    self.init(.letter(name.first ?? "?", Self.grounds[Int(sum) % Self.grounds.count]))
   }
 
   private static let grounds: [UInt32] = [

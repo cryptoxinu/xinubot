@@ -88,6 +88,9 @@ private final class Hurry: HostClock {
   private let isFast = Mutex(false)
   private let passed = Mutex(0.0)
   func now() -> Date { Date().addingTimeInterval(passed.withLock { $0 }) }
+  func sinceStart() -> SinceStart {
+    SinceStart(start: "test", seconds: Int(now().timeIntervalSinceReferenceDate))
+  }
   func sleep(seconds: Double) async throws {
     let isFast = isFast.withLock { $0 }
     try await Task.sleep(for: .seconds(isFast ? 0.01 : seconds))

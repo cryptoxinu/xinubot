@@ -137,7 +137,6 @@ test('store.whole_operations: one that fails half-way leaves nothing, also when 
     [
       [1, 'message.created'],
       [2, 'message.created'],
-      [3, 'inbox.changed'],
     ],
   );
   assert.deepEqual(readdirSync(s.dir.blobs), [createHash('sha256').update('first').digest('hex')]);

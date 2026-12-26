@@ -1,19 +1,20 @@
 import Foundation
 import Synchronization
 
+/// Where the push service of the system finds this app. The key that seals what is sent there is the pairing's.
 public struct PushRegistration: Sendable, Equatable {
   public let token: String
   public let environment: String
   public let topic: String
-  public let pushKey: String
 
-  public init(token: String, environment: String, topic: String, pushKey: String) {
+  public init(token: String, environment: String, topic: String) {
     self.token = token
     self.environment = environment
     self.topic = topic
-    self.pushKey = pushKey
   }
 }
+
+public enum NoticePermission: Sendable { case notAsked, allowed, refused }
 
 public struct Notice: Sendable, Equatable {
   public enum Level: Sendable { case passive, active, timeSensitive }
@@ -26,16 +27,25 @@ public struct Notice: Sendable, Equatable {
   /// The row of the table of categories, which has its actions.
   public let category: String?
   public let level: Level
+  /// Where a tap leads in the app.
+  public let url: URL?
 
   public init(
-    id: String, title: String, body: String, category: String? = nil, level: Level = .active
+    id: String, title: String, body: String, category: String? = nil, level: Level = .active,
+    url: URL? = nil
   ) {
     self.id = id
     self.title = title
     self.body = body
     self.category = category
     self.level = level
+    self.url = url
   }
+
+  /// All that a notice says while the owner has not switched its words on (S2). The daemon and a push that cannot be
+  /// opened have the same two lines.
+  public static let plainTitle = "Xinu Bot"
+  public static let plainBody = "Open the app to see it"
 }
 
 public enum NoticeError: Error { case placeNotAllowed }
@@ -75,22 +85,40 @@ public struct NoticeCategory: Sendable, Equatable {
 
 /// An action that the owner took on a notice.
 public struct NoticeReply: Sendable, Equatable {
+  /// The tap on the notice itself.
+  public static let open = "open"
+  /// What the notice says while the answer has not left this device. It names nothing, as it can stand on a locked one.
+  public static let waits = "Your answer has not reached your Mac. Open the app to send it."
+
   public let notice: String
   public let category: String
   public let action: String
   public let text: String?
+  /// What the notice led to. Of a push only what was in its box, which nobody but the daemon can fill.
+  public let url: URL?
+  public let actionId: String?
 
-  public init(notice: String, category: String, action: String, text: String? = nil) {
+  public init(
+    notice: String, category: String, action: String, text: String? = nil, url: URL? = nil,
+    actionId: String? = nil
+  ) {
     self.notice = notice
     self.category = category
     self.action = action
     self.text = text
+    self.url = url
+    self.actionId = actionId
   }
 }
 
 public protocol Notifier: Sendable {
-  /// Nil where notices are local.
+  /// Nil where notices are local, and before the owner allowed them.
   func register() async throws -> PushRegistration?
+  /// The pairing is over: no push shall find this device any more.
+  func unregister() async
+  func permission() async -> NoticePermission
+  /// The question of the system, which comes once. Returns whether notices are allowed.
+  func askPermission() async -> Bool
   /// Now. It takes the place of one with the same id, a scheduled one included.
   func show(_ notice: Notice) async
   /// The same at a time or a place. Throws when the system does not take it.
@@ -103,6 +131,15 @@ public protocol Notifier: Sendable {
   func set(categories: [NoticeCategory]) async
   /// What the owner answered on notices, also before anybody listened. One listener at a time.
   func replies() -> AsyncStream<NoticeReply>
+  /// All that a reply asked for is done, and the system may put the app to sleep again.
+  func finished(_ reply: NoticeReply)
+}
+
+extension Notifier {
+  public func unregister() async {}
+  public func permission() async -> NoticePermission { .allowed }
+  public func askPermission() async -> Bool { true }
+  public func finished(_ reply: NoticeReply) {}
 }
 
 /// Keeps the answers until somebody takes them, for the app can be locked when one comes.
@@ -111,10 +148,32 @@ public final class NoticeReplies: Sendable {
     var waiting: [NoticeReply] = []
     var listener: (id: Int, AsyncStream<NoticeReply>.Continuation)?
     var count = 0
+    var open: [(reply: NoticeReply, waiter: CheckedContinuation<Void, Never>)] = []
   }
   private let state = Mutex(State())
 
   public init() {}
+
+  /// Adds it and returns when it is finished, or at the limit: the system ends the app when this returns late.
+  public func carry(_ reply: NoticeReply, atMost limit: Duration) async {
+    let watch = Task {
+      try? await Task.sleep(for: limit)
+      finish(reply)
+    }
+    await withCheckedContinuation { waiter in
+      state.withLock { $0.open.append((reply, waiter)) }
+      add(reply)
+    }
+    watch.cancel()
+  }
+
+  public func finish(_ reply: NoticeReply) {
+    let done = state.withLock { state in
+      defer { state.open.removeAll { $0.reply == reply } }
+      return state.open.filter { $0.reply == reply }
+    }
+    for entry in done { entry.waiter.resume() }
+  }
 
   public func add(_ reply: NoticeReply) {
     state.withLock {

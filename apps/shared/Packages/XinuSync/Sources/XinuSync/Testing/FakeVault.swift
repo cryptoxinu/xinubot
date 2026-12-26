@@ -50,7 +50,6 @@
     var isLate = false
     /// Who was removed, with the owner's key that it had.
     var gone: [DeviceId: String?] = [:]
-    var names: [DeviceId: (name: String, kind: DeviceKind)] = [:]
     /// The backups that still hold whatever is removed.
     var backups: VaultInBackups?
     var words: [ItemId: [String]] = [:]
@@ -304,7 +303,7 @@
     }
 
     public func name(_ id: DeviceId, _ name: String, _ kind: DeviceKind = .phone) {
-      room.names[id] = (name, kind)
+      (names[id], kinds[id]) = (name, kind)
     }
     /// Another device of the owner, known by its keys alone. It asks to be let in, or it opens the vault already.
     public func addDevice(
@@ -324,20 +323,14 @@
         room.asks[id] = pub
       }
     }
-    func owned(_ ids: [DeviceId]) -> [DeviceRecord] {
-      let here = ids.map { id in
+    /// The devices that were removed, for the list of all.
+    var gone: [DeviceRecord] {
+      room.gone.sorted { $0.key < $1.key }.map { id, key in
         DeviceRecord(
-          id: id, name: room.names[id]?.name ?? "Phone", kind: room.names[id]?.kind ?? .phone,
-          state: .enrolled, canApprove: true, opensVault: room.wraps[id] == nil ? nil : true,
-          hostInstalled: false, presence: .active)
-      }
-      let gone = room.gone.sorted { $0.key < $1.key }.map { id, key in
-        DeviceRecord(
-          id: id, name: room.names[id]?.name ?? "Phone", kind: room.names[id]?.kind ?? .phone,
-          state: .revoked, revokedAt: Date().millis, canApprove: false,
+          id: id, name: names[id] ?? "Phone", kind: kinds[id] ?? .phone, state: .revoked,
+          revokedAt: now().millis, canApprove: false,
           openedVault: key == room.ownerPub ? true : nil, hostInstalled: false, presence: .offline)
       }
-      return here + gone
     }
 
     public func backUp(at: [Millis], goBy: Millis) {

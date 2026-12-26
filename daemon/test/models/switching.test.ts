@@ -343,8 +343,8 @@ test('models.per_profile: a suggestion works with the key that was asked for, an
   await assert.rejects(ask('acc_nobody'), codeIs('not_found'));
   // The key that is being set up does not work, and its sibling's does.
   lab.secrets.delete(`provider.fake.${bare}`);
-  await assert.rejects(ask(bare), codeIs('provider_error'));
-  await assert.rejects(ask(), codeIs('provider_error'));
+  await assert.rejects(ask(bare), codeIs('provider_auth'));
+  await assert.rejects(ask(), codeIs('provider_auth'));
   await ask(full);
 });
 

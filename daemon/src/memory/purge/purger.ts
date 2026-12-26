@@ -38,6 +38,7 @@ import {
   WHOLE,
   blobRef,
   blobsWith,
+  botsWithout,
   conversations,
   filesOfRuns,
   homeRef,
@@ -511,7 +512,12 @@ export class DataPurger implements Purger {
       const isThere = inHome && store().readTx((r) => home().view(r)) !== null;
       if (isThere) {
         // What is in force changes as every change does, by its checks and with its event; then the history follows.
-        const files = store().readTx((r) => filesUndone(r, home(), undo));
+        const files = store().readTx((r) => {
+          const { unitOf } = undoneBy(r, home(), undo);
+          const view = home().view(r);
+          const bots = view === null ? [] : botsWithout(view, { refs, lines, digest });
+          return [...filesUndone(r, home(), undo), ...bots.filter((f) => unitOf(f.path) === undefined)];
+        });
         if (files.length > 0) await home().commit({ verb: 'forget', files, actor: PURGE, origin: 'owner' });
       }
       FAULT: await faultAt('purge_after_undo');

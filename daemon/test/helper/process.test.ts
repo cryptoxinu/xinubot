@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -98,19 +98,37 @@ void test('clean-start: a release refuses options, arguments and an environment 
     argv: ['node', 'xinud.mjs'],
   };
   assert.doesNotThrow(() => checkRuntime(right));
-  const address = ['--port', '47615', '--name', 'mac.example.net', '--data', '/x/a b'];
-  assert.doesNotThrow(() => checkRuntime({ ...right, argv: [...right.argv, ...address] }));
   const wrong = [
     { ...right, env: { ...right.env, NODE_OPTIONS: '--require=/tmp/x.js' } },
     { ...right, env: { ...right.env, NODE_PATH: '/tmp' } },
     { ...right, env: { ...right.env, DYLD_INSERT_LIBRARIES: '/tmp/x.dylib' } },
     { ...right, execArgv: [...RUNTIME_OPTIONS, '--inspect'] },
     { ...right, execArgv: [] },
-    { ...right, argv: [...right.argv, '--data=/tmp'] },
-    { ...right, argv: [...right.argv, '--import', '/tmp/x.mjs'] },
-    { ...right, argv: [...right.argv, '--port'] },
   ];
   for (const w of wrong) assert.throws(() => checkRuntime(w), codeIs('policy_blocked'));
+});
+
+void test('clean-start: a release takes every start that Xinu Host makes, and no other', () => {
+  const path = join(import.meta.dirname, 'start-arguments.json');
+  const shared = JSON.parse(readFileSync(path, 'utf8')) as {
+    program: string;
+    runtime: string[];
+    environment: string[];
+    cases: { name: string; rescues: boolean; arguments: string[] }[];
+    refused: string[][];
+  };
+  const env = Object.fromEntries(shared.environment.map((name) => [name, '/v']));
+  const script = shared.cases[0]?.arguments[shared.runtime.length] ?? '';
+  const start = (given: string[]) => () =>
+    checkRuntime({ env, execArgv: shared.runtime, argv: [shared.program, script, ...given] });
+  assert.equal(shared.cases.filter((c) => c.rescues).length, 3);
+  for (const c of shared.cases) {
+    const head = [...shared.runtime, script];
+    assert.deepEqual(c.arguments.slice(0, head.length), head, c.name);
+    assert.doesNotThrow(start(c.arguments.slice(head.length)), c.name);
+  }
+  assert.ok(shared.refused.length > 10);
+  for (const given of shared.refused) assert.throws(start(given), codeIs('policy_blocked'), given.join(' '));
 });
 
 void test('clean-start: no child of the daemon has the channel', async (t) => {

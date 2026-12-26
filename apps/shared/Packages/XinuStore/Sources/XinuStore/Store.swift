@@ -18,20 +18,24 @@ public final class Store: Sendable {
   let db: DatabaseQueue
   let files: Files
 
-  /// The pairing that a store belonged to until the daemon came back from a backup, and who speaks for it now.
+  /// The pairing that a store belonged to until this device went on with a daemon that has another key, and who speaks for
+  /// it now.
   public struct Move: Sendable {
     let from: PairingId
     let device: DeviceId
     let epoch: Int
-    public init(from: PairingId, device: DeviceId, epoch: Int) {
+    let isProven: Bool
+    public init(from: PairingId, device: DeviceId, epoch: Int, isProven: Bool = true) {
       self.from = from
       self.device = device
       self.epoch = epoch
+      self.isProven = isProven
     }
   }
 
-  /// With a move the store of the earlier pairing goes on under this one: what the owner wrote and what was removed
-  /// stay, and the mirror of the earlier daemon goes.
+  /// With a move the store of the earlier pairing goes on under this one, and the mirror of the earlier daemon goes. When
+  /// the daemon proved that it is the same after a restore, what the owner wrote and what was removed stay. Otherwise
+  /// only the owner's own unsent words do, to be read and copied here.
   public init(_ location: StoreLocation, of pairing: PairingId, moving: Move? = nil) throws {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
     var configuration = Configuration()
@@ -136,7 +140,7 @@ public final class Store: Sendable {
       try db.execute(
         sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
     }
-    migrator.registerMigration("3") { db in
+    migrator.registerMigration("vault") { db in
       // No value is here. `vault_kept` holds the sealed items that the owner wants without a connection; only the face
       // opens one.
       try db.execute(
@@ -149,7 +153,7 @@ public final class Store: Sendable {
           INSERT INTO vault_state (id) VALUES (1);
           """)
     }
-    migrator.registerMigration("4") { db in
+    migrator.registerMigration("vault_said") { db in
       // What the list said beside the items: who asks, and what the Mac holds.
       try db.execute(sql: "ALTER TABLE vault_state ADD COLUMN said TEXT")
     }

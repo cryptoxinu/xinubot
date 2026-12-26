@@ -110,10 +110,11 @@
       return change
     }
 
-    /// What the app asks for, with the words that the daemon said of the same item before.
+    /// What the app asks for of a connection. Nil when it is about something else.
     static func rules(_ items: JSONValue) -> [DemoRule]? {
       guard let data = try? JSONEncoder().encode(items),
-        let items = try? JSONDecoder().decode([PolicyNow.Item].self, from: data), !items.isEmpty
+        let items = try? JSONDecoder().decode([PolicyNow.Item].self, from: data),
+        !items.isEmpty, items.allSatisfy({ $0.kind == "thing_setting" })
       else { return nil }
       return items.map { DemoRule($0.key, $0.value) }
     }

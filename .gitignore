@@ -24,6 +24,7 @@ dist/
 DerivedData/
 *.xcresult
 apps/*/*.xcodeproj/
+/apps/shared/All.xcworkspace/
 xcuserdata/
 **/.swiftpm/*
 # A package with two products needs a shared scheme, or `xcodebuild test -scheme` finds no tests
@@ -45,3 +46,7 @@ xcuserdata/
 
 # Who signs the Mac app: names of the builder, never published
 apps/*/Config/*.local.xcconfig
+
+# `pnpm xcode:generate` writes them from apps/ios/project.yml
+apps/ios/Config/*.plist
+apps/ios/Config/*.entitlements

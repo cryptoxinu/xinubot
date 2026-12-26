@@ -57,6 +57,20 @@ export async function talkBoth(pair: Pair, turns = 2): Promise<void> {
   );
 }
 
+/** An answer in each that its phone does not hear on its stream, so that it is told of it, both at the same moment. */
+export async function pushBoth(pair: Pair): Promise<void> {
+  await Promise.all(
+    [pair.a, pair.b].map(async (i) => {
+      const thread = await i.thread('While the app is closed');
+      i.phone.drop();
+      i.model.script.add(says(formOf(i.mark, 0)));
+      await i.phone.send(thread, 'Tell me later.');
+      await until(() => i.apple.alerts.length > 0, 'the phone is told');
+      await i.phone.resume();
+    }),
+  );
+}
+
 /** Each reads a page of a site that has its mark in the name, both at the same moment. */
 export async function fetchBoth(pair: Pair): Promise<Findings> {
   const read = async (i: Installation): Promise<Findings> => {

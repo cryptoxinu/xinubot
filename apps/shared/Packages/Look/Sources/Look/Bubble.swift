@@ -22,14 +22,64 @@ public struct Bubble<Words: View>: View {
 
 extension Bubble where Words == BubbleText {
   public init(_ text: String, from side: Side) {
-    self.init(from: side) { BubbleText(text: text) }
+    self.init(from: side) { BubbleText(text) }
   }
 }
 
 public struct BubbleText: View {
   let text: String
 
+  public init(_ text: String) { self.text = text }
+
   public var body: some View { Text(verbatim: text).textSelection(.enabled) }
+}
+
+/// What stands in a bubble or on a card in the place of a secret: an icon and its name, never the secret.
+public struct SavedMark: View {
+  private let symbol: String
+  private let title: Text
+  private let side: Bubble<BubbleText>.Side
+
+  public init(_ symbol: String, _ title: Text, on side: Bubble<BubbleText>.Side) {
+    self.symbol = symbol
+    self.title = title
+    self.side = side
+  }
+
+  public var body: some View {
+    HStack(spacing: Space.tight) {
+      Image(systemName: symbol).font(Letters.wordSymbol).accessibilityHidden(true)
+      title.font(Letters.second.medium).multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .foregroundStyle(side == .owner ? Tint.onInk : Tint.ink)
+    .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
+    .frame(minHeight: Size.saved)
+    .background(
+      side == .owner ? Tint.chip : Tint.fill, in: .rect(cornerRadius: Corner.saved))
+  }
+}
+
+/// The same with what can be done about it, one tap away.
+public struct SavedChip<Items: View>: View {
+  private let mark: SavedMark
+  private let id: String
+  private let items: Items
+
+  public init(_ mark: SavedMark, id: String, @ViewBuilder items: () -> Items) {
+    self.mark = mark
+    self.id = id
+    self.items = items()
+  }
+
+  public var body: some View {
+    Menu {
+      items
+    } label: {
+      mark.target(drawn: Size.saved)
+    }
+    .buttonStyle(.plain).accessibilityIdentifier(id)
+  }
 }
 
 /// Lets a bubble or a card take its share of the width and no more, and puts it on its side. At the largest text

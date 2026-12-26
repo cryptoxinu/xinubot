@@ -1,3 +1,6 @@
+# Gives the phone's app to TestFlight. It is started by hand, on main, and waits for the approval that the environment
+# `testflight` asks for. Nothing here prints a name, a team or an id: they are secrets, and Xcode's own words are not
+# shown.
 name: testflight
 
 on:
@@ -5,6 +8,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
 
 jobs:
   sentinel:
@@ -20,3 +27,127 @@ jobs:
       - env:
           XINU_SENTINEL: ${{ secrets.XINU_SENTINEL }}
         run: node tools/src/guard.ts sentinel
+
+  # Installs the packages of this repository and writes the Xcode project. No secret is here.
+  project:
+    if: github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SIM_OS: '27.2'
+      SIM_DEVICE: iPhone 17
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/xcode
+      - run: tar -cf "$RUNNER_TEMP/project.tar" apps/ios/XinuPhone.xcodeproj apps/ios/Config
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project
+          path: ${{ runner.temp }}/project.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  # Installs no package, so nothing but this repository, its pinned Swift packages and Apple's tools sees a secret:
+  # XINU_DISTRIBUTION (the certificate "Apple Distribution" with its key, as base64 of a .p12 file) and its password,
+  # XINU_PHONE_PROFILE and XINU_NOTICES_PROFILE (the two provisioning profiles, base64), XINU_TEAM and XINU_PREFIX, and
+  # the App Store Connect key: XINU_STORE_KEY (the text of the .p8 file), XINU_STORE_KEY_ID, XINU_STORE_ISSUER.
+  upload:
+    if: github.ref == 'refs/heads/main'
+    needs: [sentinel, project]
+    environment: testflight
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: project
+          path: ${{ runner.temp }}/in
+      - run: tar -xf "$RUNNER_TEMP/in/project.tar"
+      - name: Keychain
+        env:
+          CERTIFICATE: ${{ secrets.XINU_DISTRIBUTION }}
+          CERTIFICATE_PASSWORD: ${{ secrets.XINU_DISTRIBUTION_PASSWORD }}
+          PHONE_PROFILE: ${{ secrets.XINU_PHONE_PROFILE }}
+          NOTICES_PROFILE: ${{ secrets.XINU_NOTICES_PROFILE }}
+          TEAM: ${{ secrets.XINU_TEAM }}
+          PREFIX: ${{ secrets.XINU_PREFIX }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$RUNNER_TEMP/signing"
+          mkdir -p "$work"
+          printf %s "$CERTIFICATE" | base64 -d > "$work/certificate.p12"
+          password=$(openssl rand -hex 24)
+          keychain="$work/testflight.keychain-db"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -t 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$work/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign \
+            >/dev/null
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//' > "$work/before"
+          security list-keychains -d user -s "$keychain"
+          rm "$work/certificate.p12"
+
+          profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          mkdir -p "$profiles"
+          named() {
+            printf %s "$2" | base64 -d > "$work/$1.mobileprovision"
+            security cms -D -i "$work/$1.mobileprovision" -o "$work/$1.plist"
+            cp "$work/$1.mobileprovision" "$profiles/xinu-$1.mobileprovision"
+            plutil -extract Name raw -o - "$work/$1.plist"
+          }
+          {
+            printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$TEAM" "$PREFIX"
+            printf 'XINU_PHONE_PROFILE = %s\n' "$(named phone "$PHONE_PROFILE")"
+            printf 'XINU_NOTICES_PROFILE = %s\n' "$(named notices "$NOTICES_PROFILE")"
+          } > apps/ios/Config/Identity.local.xcconfig
+      - name: Archive and sign
+        run: |
+          XINU_BUILD="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
+            apps/ios/Tools/archive.sh app-store-connect "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload
+        env:
+          STORE_KEY: ${{ secrets.XINU_STORE_KEY }}
+          STORE_KEY_ID: ${{ secrets.XINU_STORE_KEY_ID }}
+          STORE_ISSUER: ${{ secrets.XINU_STORE_ISSUER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$STORE_KEY" > "$RUNNER_TEMP/signing/store.p8"
+          if ! xcrun altool --upload-app -f "$RUNNER_TEMP/out/Xinu Bot.ipa" --type ios \
+            --api-key "$STORE_KEY_ID" --api-issuer "$STORE_ISSUER" \
+            --p8-file-path "$RUNNER_TEMP/signing/store.p8" > "$RUNNER_TEMP/signing/upload.log" 2>&1; then
+            echo "App Store Connect did not take the build." >&2
+            grep -oE 'ITMS-[0-9]+' "$RUNNER_TEMP/signing/upload.log" | sort -u >&2 || true
+            exit 1
+          fi
+          echo "App Store Connect took the build." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/out/Xinu Bot.ipa
+      - name: Remove the keychain
+        if: always()
+        run: |
+          work="$RUNNER_TEMP/signing"
+          if [ -f "$work/before" ]; then
+            before=()
+            while IFS= read -r line; do before+=("$line"); done < "$work/before"
+            security list-keychains -d user -s ${before[@]+"${before[@]}"} || true
+          fi
+          security delete-keychain "$work/testflight.keychain-db" 2>/dev/null || true
+          rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"/xinu-*.mobileprovision
+          rm -rf "$work" apps/ios/Config/Identity.local.xcconfig

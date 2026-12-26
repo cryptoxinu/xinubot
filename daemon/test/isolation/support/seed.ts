@@ -115,7 +115,8 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
         if (c.values !== undefined) return [[name, c.values[0] ?? null]];
         if (name === 'id' && c.type === 'text') {
           const kind = /id GLOB '(\w+)_\*'/.exec(sql)?.[1] ?? table;
-          return [[name, `${kind}_${String(n).padStart(26, '0')}`]];
+          // Each owner has things of their own, so that one is never found under the name of the other's.
+          return [[name, `${kind}_${String(n).padStart(25, '0')}${mark.id}`]];
         }
         if (name === 'labels')
           return [[name, '{"spaces":[],"private":false,"untrusted":false,"privateSources":[]}']];

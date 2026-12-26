@@ -152,7 +152,7 @@ test('update.power: a stop at every step of a way back that keeps the data', asy
 test('update.power: a stop at every step of a way back over a schema change', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
-  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', true));
+  mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', { sick: true }));
   await signUp(mac, shelf, '2.0.0');
   const { previous, state } = await mac.status();
   assert.equal(state?.state, 'waits_for_owner');

@@ -1,0 +1,683 @@
+import { randomUUID } from 'node:crypto';
+import type { CardRecord, DeviceRecord, JsonObject, PushBody, RunStateChanged } from '@xinu/proto';
+import { mayPush } from '../../connections/cards.ts';
+import { XinuError } from '../../errors.ts';
+import type { Host } from '../../host.ts';
+import type { EventRow, OwnerStateRow, Row, SqlDriver, Tx } from '../../store/index.ts';
+import { cardRecord } from '../../store/index.ts';
+import { readMeta, writeMeta } from '../meta.ts';
+import type { NotifyPort } from '../ports.ts';
+import { Visibility } from '../private.ts';
+import { DEAD_MS } from '../stream.ts';
+import { type Apns, type ApnsAnswer, MAX_PAYLOAD } from './apns.ts';
+import type { Gate } from './gate.ts';
+import { seal } from './seal.ts';
+import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
+import { APP, GENERIC, cut, endOf, itemOfCard, messageOf } from './words.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+
+/** How long a push waits while the owner is in front of another device (contracts, section 11). */
+export const HOLD_MS = 20_000;
+/** How long the news is worth telling when the thing itself has no end. */
+const WORTH_MS = 24 * 60 * 60 * 1000;
+const KEEP_MS = 30 * WORTH_MS;
+/** What is taken back is gathered for so long, as Apple allows few pushes without a sound. */
+const GATHER_MS = 1000;
+/** Without a push key, or when nothing can be written: when it is tried again. */
+const NO_KEY_MS = 60_000;
+/** A stream that is dead still counts for so long. An answer waits until that is known. */
+const LIVE_MS = DEAD_MS + 5000;
+const BACKOFF_MS = 5000;
+const MOST_BACKOFF_MS = 10 * 60_000;
+const AT_ONCE = 8;
+const ENDED = new Set(['succeeded', 'failed', 'out_of_budget', 'outcome_unknown']);
+const SYSTEM_LEVEL: Readonly<Record<PushLevel, string>> = {
+  ...{ passive: 'passive', active: 'active', time_sensitive: 'time-sensitive' },
+};
+
+interface Address {
+  deviceId: string;
+  token: string;
+  environment: string;
+  topic: string;
+  pushKey: string;
+}
+/** What `cardAgain` keeps of one delivery: `at` is null while it goes out. */
+type Again = { from: number; to: { deviceId: string; at: number | null }[] };
+/** The newest event that has been looked at. */
+const SEEN = 'push_seen';
+const againKey = (id: string): `push_again:${string}` => `push_again:${id}`;
+
+/**
+ * Tells the phones what happens (rule 38). What goes out is a row before it goes out, one for each device and subject,
+ * so nothing is told twice and a start picks up what the last one left. It is noted as `sending` before Apple is asked,
+ * and whatever ends without a clear answer counts as sent: one notice too few is in the inbox, and one too many is told
+ * twice. A push is a hint: it changes no run and no card, and the inbox is right without it. So a failure here is logged
+ * and reaches nobody else.
+ */
+export class Sender implements PushSender, NotifyPort {
+  readonly #h: () => Host;
+  readonly #gate: Gate;
+  readonly #apns: Apns;
+  readonly #going = new Set<string>();
+  readonly #atWork = new Set<Promise<unknown>>();
+  /** For each device the notices to take away with the next push without a sound. */
+  readonly #back = new Map<string, Set<string>>();
+  #backTimer: { cancel(): void } | null = null;
+  #timer: { cancel(): void } | null = null;
+  #open = false;
+  /** When nothing can be written: nothing goes out before this time. */
+  #restUntil = 0;
+  /** Whether something was committed that this part could not look at yet. */
+  #isBehind = false;
+  #lookTimer: { cancel(): void } | null = null;
+  /** Why there is no key to go out with, and what Apple minds in the key or the build of the app. */
+  #noKey: string | null = null;
+  #minds: string | null = null;
+
+  constructor(o: { host: () => Host; gate: Gate; apns: Apns }) {
+    this.#h = o.host;
+    this.#gate = o.gate;
+    this.#apns = o.apns;
+  }
+
+  /** A sentence for the health page when nothing can go out, or null. */
+  get trouble(): string | null {
+    return this.#noKey ?? this.#minds;
+  }
+
+  /** Goes on where the last start left off: what was committed after the last row it wrote is looked at now. */
+  begin(): void {
+    this.#open = true;
+    this.#h().store.tx((t) => {
+      const now = this.#h().clock.now();
+      t.prepare("DELETE FROM pushes WHERE state <> 'waiting' AND created_at < ?").run([now - KEEP_MS]);
+      t.prepare("UPDATE pushes SET state = 'sent', reason = 'unclear' WHERE state = 'sending'").run([]);
+      t.prepare("DELETE FROM meta WHERE key LIKE 'push_again:%' AND created_at < ?").run([now - KEEP_MS]);
+      this.#catchUp(t);
+    });
+    this.#pump();
+    this.look();
+  }
+
+  /** Looks at all that was committed since the last time this part wrote down how far it is. */
+  #catchUp(t: Tx): void {
+    const now = this.#h().clock.now();
+    const newest = Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
+    const from = readMeta<number | null>(t, SEEN, null);
+    if (from !== null) {
+      const missed = t
+        .prepare(
+          `SELECT type, payload FROM events
+           WHERE seq > ? AND at > ? AND type IN (SELECT value FROM json_each(?)) ORDER BY seq`,
+        )
+        .all([from, now - WORTH_MS, JSON.stringify([...OF_INTEREST])]);
+      for (const r of missed)
+        this.#event(t, String(r['type']), JSON.parse(String(r['payload'])) as JsonObject);
+    }
+    writeMeta(t, SEEN, newest, now);
+  }
+
+  /** Whether there is a push key is known before the first notice needs it. It asks nobody but Xinu Host. */
+  look(): void {
+    this.#lookTimer?.cancel();
+    this.#lookTimer = null;
+    void this.#track(this.#look()).catch((e: unknown) => this.#h().log.error('push.look', e));
+  }
+
+  async #look(): Promise<void> {
+    // Without a phone that wants notices nothing is missing.
+    if (this.#h().store.readTx((r) => this.#phones(r)).length === 0) this.#noKey = null;
+    else if (!(await this.#hasKey()) && this.#open)
+      this.#lookTimer = this.#h().clock.setTimer(NO_KEY_MS, () => this.look());
+  }
+
+  async #hasKey(): Promise<boolean> {
+    try {
+      await this.#apns.ready();
+      this.#noKey = null;
+    } catch (e) {
+      this.#noKey = e instanceof XinuError ? e.message : 'the push key cannot be read';
+    }
+    return this.#noKey === null;
+  }
+
+  /** Lets go of Apple and waits for what was on its way. */
+  async close(): Promise<void> {
+    this.#open = false;
+    this.#timer?.cancel();
+    this.#backTimer?.cancel();
+    this.#lookTimer?.cancel();
+    this.#apns.close();
+    await Promise.allSettled(this.#atWork);
+  }
+
+  #track<T>(work: Promise<T>): Promise<T> {
+    this.#atWork.add(work);
+    const done = (): void => void this.#atWork.delete(work);
+    work.then(done, done);
+    return work;
+  }
+
+  /** What a commit of anybody asks of this part. It runs after the commit. What cannot be written now is made up for. */
+  saw(rows: readonly EventRow[]): void {
+    const newest = rows.at(-1)?.seq;
+    if (!this.#open || newest === undefined || !rows.some((e) => OF_INTEREST.has(e.type))) return;
+    try {
+      this.#h().store.tx((t) => {
+        if (this.#isBehind) return this.#catchUp(t);
+        for (const e of rows) this.#event(t, e.type, e.payload as JsonObject);
+        writeMeta(t, SEEN, newest, this.#h().clock.now());
+      });
+      this.#isBehind = false;
+    } catch (e) {
+      this.#isBehind = true;
+      this.#rest(e);
+    }
+    this.#pump();
+  }
+
+  /** Nothing can be written now. Then nothing goes out either, as nobody would know later that it did. */
+  #rest(e: unknown): void {
+    this.#h().log.error('push.store', e);
+    this.#restUntil = this.#h().clock.now() + NO_KEY_MS;
+  }
+
+  /** A read mark on any device takes the notice of an answer away on all of them. */
+  sawState(rows: readonly OwnerStateRow[]): void {
+    const read = rows.flatMap(({ key }) => (key.startsWith('read:') ? [key.slice('read:'.length)] : []));
+    if (!this.#open || read.length === 0) return;
+    this.#h().store.tx((t) => {
+      for (const thread of read) this.#end(t, "subject LIKE 'run:%' AND thread_id = ?", thread, 'read');
+    });
+  }
+
+  #event(t: Tx, type: string, p: JsonObject): void {
+    if (type === 'card.created') {
+      const card = p['card'] as unknown as CardRecord;
+      if (card.state === 'open') this.#offer(t, itemOfCard(t, card), card);
+    } else if (type === 'card.seen' || type === 'card.updated') {
+      const card = p['card'] as unknown as CardRecord;
+      if (type === 'card.seen') this.#end(t, 'subject = ?', `card:${card.id}`, 'seen');
+      else if (card.state !== 'open') this.#end(t, 'subject = ?', `card:${card.id}`, card.state);
+    } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
+    else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
+    else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
+    else if (type === 'purge.applied') this.#forgotten(t, p['refs'] as string[]);
+  }
+
+  /** What the owner had forgotten stands on no lock screen: the card, or the answer of the run it was said in. */
+  #forgotten(t: Tx, refs: string[]): void {
+    const runs = t
+      .prepare(
+        'SELECT DISTINCT run_id FROM messages WHERE run_id IS NOT NULL AND id IN (SELECT value FROM json_each(?))',
+      )
+      .all([JSON.stringify(refs)])
+      .map((r) => `run:${String(r['run_id'])}`);
+    const subjects = [...runs, ...refs.flatMap((id) => [`card:${id}`, `run:${id}`])];
+    this.#end(t, 'subject IN (SELECT value FROM json_each(?))', JSON.stringify(subjects), 'forgotten');
+  }
+
+  #run(t: Tx, p: RunStateChanged): void {
+    const { runId, state, needs } = p;
+    const run = runRow(t, runId);
+    const heard = run === undefined ? null : heardAs(t, run);
+    if (run === undefined || heard === null) return;
+    if (needs === 'draft_review') {
+      const card = t
+        .prepare(
+          "SELECT * FROM cards WHERE run_id = ? AND kind = 'draft' AND state = 'open' ORDER BY rowid DESC LIMIT 1",
+        )
+        .get([runId]);
+      if (card !== undefined) this.#offer(t, itemOfCard(t, cardRecord(card)), cardRecord(card));
+      return;
+    }
+    const isAsked = heard === 'answer';
+    // Of work nobody asked for just now, only a result speaks. One without anything to say is `nothing_to_do`.
+    if (isAsked ? !ENDED.has(state) : state !== 'succeeded') return;
+    const [bot, space, threadId] = [String(run['bot']), String(run['space']), String(run['thread_id'])];
+    const item = {
+      id: runId,
+      bot,
+      space,
+      kind: heard,
+      subject: `run:${runId}`,
+      asked: isAsked,
+    };
+    this.#put(t, item, { threadId, noticeId: threadId, expiresAt: null, but: null });
+  }
+
+  #device(t: Tx, p: JsonObject, how: 'enrolled' | 'revoked'): void {
+    const { id } = p['device'] as unknown as DeviceRecord;
+    const item = { id, bot: null, space: null, kind: 'device', subject: `device:${id}:${how}`, asked: false };
+    this.#put(t, item, { threadId: null, noticeId: `${id}:${how}`, expiresAt: null, but: id });
+  }
+
+  #offer(t: Tx, item: AttentionItem, card: CardRecord): void {
+    // A connection that is lost again and again rings once a day.
+    if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
+      return;
+    this.#put(t, item, { threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null });
+  }
+
+  /** One row for each phone that may know of it. One that is there already stays as it is. */
+  #put(
+    t: Tx,
+    item: AttentionItem,
+    o: { threadId: string | null; noticeId: string; expiresAt: number | null; but: string | null },
+  ): void {
+    const now = this.#h().clock.now();
+    const said = this.#gate.ask(item);
+    if (said.as === 'card') return;
+    // Held without a time: it stays for the one who holds it to send. L19a gives a time.
+    if (said.as === 'hold' && said.until === undefined) return;
+    const level = said.as === 'send' ? said.level : 'active';
+    const hold = this.#someoneIsThere(item.kind) ? HOLD_MS : 0;
+    const due = Math.max(now + hold, said.as === 'hold' ? (said.until ?? now) : now);
+    for (const deviceId of this.#phones(t)) {
+      if (deviceId === o.but) continue;
+      if (o.threadId !== null && !new Visibility(t, deviceId).thread(o.threadId)) continue;
+      t.prepare(
+        `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?) ON CONFLICT (device_id, subject) DO NOTHING`,
+      ).run([
+        ...[randomUUID(), deviceId, item.subject, o.noticeId, o.threadId, level],
+        ...[due, o.expiresAt ?? due + WORTH_MS, now],
+      ]);
+    }
+  }
+
+  /** Whether the owner is in front of a device now where they see it. An approval waits only for one that can approve. */
+  #someoneIsThere(kind: string): boolean {
+    return this.#h()
+      .port('presence')
+      .active()
+      .some((d) => kind !== 'approval' || d.canApprove);
+  }
+
+  #phones(r: Reader): string[] {
+    return r
+      .prepare(
+        `SELECT DISTINCT d.id FROM devices d JOIN push_tokens p ON p.device_id = d.id AND p.kind = 'alert'
+         WHERE d.kind = 'phone' AND d.state = 'enrolled' ORDER BY d.id`,
+      )
+      .all()
+      .map((r) => String(r['id']));
+  }
+
+  /** What waits is never sent, and what is on a screen goes. One that is going out now is taken back after it went. */
+  #end(t: Tx, where: string, key: string, reason: string): void {
+    const rows = t
+      .prepare(
+        `SELECT id, device_id, notice_id, state FROM pushes WHERE state IN ('waiting', 'sending', 'sent') AND ${where}`,
+      )
+      .all([key]);
+    for (const row of rows) {
+      const id = String(row['id']);
+      const isShown = row['state'] === 'sent' || (row['state'] === 'sending' && !this.#going.has(id));
+      t.prepare('UPDATE pushes SET state = ?, reason = ? WHERE id = ?').run([
+        ...[isShown ? 'taken_back' : 'ended', reason, id],
+      ]);
+      if (isShown) this.#takeBack(String(row['device_id']), String(row['notice_id']));
+    }
+  }
+
+  #takeBack(deviceId: string, noticeId: string): void {
+    // Its stream tells an open app the same, at once.
+    if (this.#h().port('presence').connected(deviceId)) return;
+    const ids = this.#back.get(deviceId) ?? new Set<string>();
+    this.#back.set(deviceId, ids.add(noticeId));
+    this.#backTimer ??= this.#h().clock.setTimer(GATHER_MS, () => {
+      this.#backTimer = null;
+      const all = [...this.#back];
+      this.#back.clear();
+      for (const [id, notices] of all)
+        void this.#track(this.#quietly(id, [...notices])).catch((e: unknown) =>
+          this.#h().log.error('push.take_back', e),
+        );
+    });
+  }
+
+  /** Once and without a retry: the app takes them away itself when it is opened. */
+  async #quietly(deviceId: string, ids: string[]): Promise<void> {
+    const to = this.#h().store.readTx((r) => addressOf(r, deviceId));
+    if (to === null) return;
+    const id = randomUUID();
+    const badge = this.#h().store.inbox(deviceId).badge;
+    const body: PushBody = { kind: 'withdraw', title: '', body: '', url: '', badge, ids: ids.slice(0, 40) };
+    const payload = { aps: { 'content-available': 1 }, x: seal(to, id, body) } as unknown as JsonObject;
+    const expiresAt = this.#h().clock.now() + WORTH_MS;
+    await this.#apns.send({ ...to, id, type: 'background', expiresAt, payload });
+  }
+
+  /** Sends all that is due, some at a time, and wakes again for the next. It throws nothing at a timer. */
+  #pump(): void {
+    if (!this.#open) return;
+    const { clock } = this.#h();
+    this.#timer?.cancel();
+    this.#timer = null;
+    try {
+      if (this.#restUntil <= clock.now()) this.#sendDue();
+    } catch (e) {
+      this.#rest(e);
+    }
+    const rest = this.#restUntil - clock.now();
+    if (rest > 0) this.#timer = clock.setTimer(rest, () => this.#pump());
+  }
+
+  #sendDue(): void {
+    const { store, clock } = this.#h();
+    const now = clock.now();
+    if (this.#isBehind) {
+      store.tx((t) => this.#catchUp(t));
+      this.#isBehind = false;
+    }
+    const rows = store.readTx((r) =>
+      r.prepare("SELECT * FROM pushes WHERE state = 'waiting' ORDER BY due_at, rowid LIMIT 200").all(),
+    );
+    const free = rows.filter((r) => !this.#going.has(String(r['id'])));
+    for (const row of free.filter((r) => Number(r['due_at']) <= now)) {
+      if (this.#going.size >= AT_ONCE) break;
+      const id = String(row['id']);
+      this.#going.add(id);
+      void this.#track(this.#deliver(row))
+        .catch((e: unknown) => {
+          this.#h().log.error('push.failed', e);
+          this.#later(id, NO_KEY_MS, 'failed', false);
+        })
+        .catch((e: unknown) => this.#rest(e))
+        .finally(() => {
+          this.#going.delete(id);
+          this.#pump();
+        });
+    }
+    const next = free.find((r) => Number(r['due_at']) > now);
+    if (next !== undefined) this.#timer = clock.setTimer(Number(next['due_at']) - now, () => this.#pump());
+  }
+
+  async #deliver(row: Row): Promise<void> {
+    const { store, clock } = this.#h();
+    const [id, deviceId, subject] = [String(row['id']), String(row['device_id']), String(row['subject'])];
+    const found = store.readTx((r) => ({ to: addressOf(r, deviceId), m: this.#message(r, subject) }));
+    const isLive = subject.startsWith('run:') && this.#h().port('presence').connected(deviceId);
+    const why =
+      found.to === null
+        ? 'no_address'
+        : found.m === null
+          ? 'gone'
+          : Number(row['expires_at']) <= clock.now()
+            ? 'expired'
+            : isLive && row['reason'] === 'live'
+              ? 'live'
+              : null;
+    if (why !== null || found.to === null || found.m === null)
+      return this.#settle(id, 'ended', why ?? 'gone');
+    // Perhaps nobody is at the other end of that stream any more.
+    if (isLive) return this.#wait(id, LIVE_MS);
+    const answer = await this.#out(
+      ...[found.to, id, found.m],
+      {
+        ...{ level: row['level'] as PushLevel, expiresAt: Number(row['expires_at']) },
+        replaces: String(row['notice_id']),
+      },
+      () => this.#begins(id),
+    );
+    if (answer === null) return;
+    if (answer.was === 'taken' || answer.was === 'unknown')
+      this.#settle(id, 'sent', answer.was === 'taken' ? null : 'unclear');
+    else if (answer.was === 'gone' || answer.was === 'refused')
+      this.#settle(id, 'refused', answer.was === 'gone' ? 'gone' : answer.reason);
+    else {
+      const wait = Math.min(MOST_BACKOFF_MS, BACKOFF_MS * 2 ** Math.min(Number(row['tries']), 10));
+      this.#later(id, Math.max(answer.after ?? 0, wait), answer.reason, true);
+    }
+  }
+
+  /** Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out. */
+  #begins(id: string): boolean {
+    return this.#h().store.tx((t) => {
+      const { changes } = t
+        .prepare(
+          "UPDATE pushes SET state = 'sending', reason = NULL, sent_at = ? WHERE id = ? AND state = 'waiting'",
+        )
+        .run([this.#h().clock.now(), id]);
+      return changes > 0;
+    });
+  }
+
+  #wait(id: string, ms: number): void {
+    this.#h().store.tx((t) =>
+      t
+        .prepare("UPDATE pushes SET due_at = ?, reason = 'live' WHERE id = ? AND state = 'waiting'")
+        .run([this.#h().clock.now() + ms, id]),
+    );
+  }
+
+  /** Whether the card was answered or seen while it went out is settled in the same transaction. */
+  #settle(id: string, state: 'sent' | 'ended' | 'refused', reason: string | null): void {
+    this.#h().store.tx((t) => {
+      const now = this.#h().clock.now();
+      const { changes } = t
+        .prepare(
+          "UPDATE pushes SET state = ?, reason = ?, sent_at = ? WHERE id = ? AND state IN ('waiting', 'sending')",
+        )
+        .run([state, reason, state === 'sent' ? now : null, id]);
+      if (changes > 0 || state !== 'sent') return;
+      const row = t.prepare('SELECT device_id, notice_id FROM pushes WHERE id = ?').get([id]);
+      if (row === undefined) return;
+      t.prepare("UPDATE pushes SET state = 'taken_back', sent_at = ? WHERE id = ?").run([now, id]);
+      this.#takeBack(String(row['device_id']), String(row['notice_id']));
+    });
+  }
+
+  /** `isCertain`: Apple was asked and has surely not taken it. Else only one for which that was not begun goes later. */
+  #later(id: string, ms: number, reason: string, isCertain: boolean): void {
+    const due = this.#h().clock.now() + ms;
+    this.#h().store.tx((t) => {
+      // There is no next time after its end.
+      t.prepare(
+        `UPDATE pushes SET tries = tries + 1, sent_at = NULL, due_at = ?1, reason = iif(?1 < expires_at, ?2, 'expired'),
+           state = iif(?1 < expires_at, 'waiting', 'ended') WHERE id = ?3 AND (state = 'waiting' OR (?4 AND state = 'sending'))`,
+      ).run([due, reason, id, Number(isCertain)]);
+    });
+  }
+
+  #message(r: Reader, subject: string): PushMessage | null {
+    return messageOf(r, subject, (bot) => {
+      const known = this.#h().optional('botList')?.list(r) ?? [];
+      return known.find((b) => b.slug === bot)?.name ?? APP;
+    });
+  }
+
+  /** `begins` is asked in the last moment before it goes out. On a no nothing does, and the answer is null. */
+  async #out(
+    to: Address,
+    id: string,
+    m: PushMessage,
+    o: PushOptions,
+    begins: () => boolean,
+  ): Promise<ApnsAnswer | null> {
+    const { store, log } = this.#h();
+    const body: PushBody = { ...m, badge: store.inbox(to.deviceId).badge };
+    const payload = payloadOf(to, id, body, o.level);
+    const hasKey = await this.#hasKey();
+    if (!hasKey) return { was: 'again', after: NO_KEY_MS, reason: 'no_key' };
+    if (!begins()) return null;
+    const answer = await this.#apns.send({
+      ...{ ...to, id, type: 'alert', expiresAt: o.expiresAt, payload },
+      ...(o.replaces === undefined ? {} : { collapse: o.replaces }),
+    });
+    if (answer.was === 'taken') this.#minds = null;
+    if ('about' in answer)
+      this.#minds =
+        answer.about === 'key'
+          ? 'Apple does not accept the push key'
+          : 'Apple takes no notices for this build of the app';
+    // Nothing of the words, and not the address, which names the phone at Apple.
+    log.info('push.sent', { id, deviceId: to.deviceId, was: answer.was });
+    if (answer.was === 'gone') this.#forget(to, answer.since);
+    return answer;
+  }
+
+  /** An address that Apple gave up. One that the phone registered since then is a new one and stays. */
+  #forget(to: Address, since?: number): void {
+    this.#note((t) =>
+      t
+        .prepare('DELETE FROM push_tokens WHERE token = ? AND (? IS NULL OR created_at <= ?)')
+        .run([to.token, since ?? null, since ?? null]),
+    );
+  }
+
+  /** What is written after Apple was asked. That it went out stays true when this fails. */
+  #note(fn: (t: Tx) => void): void {
+    try {
+      this.#h().store.tx(fn);
+    } catch (e) {
+      this.#h().log.error('push.store', e);
+    }
+  }
+
+  async send(deviceId: string, m: PushMessage, o: PushOptions): Promise<void> {
+    const to = this.#h().store.readTx((r) => addressOf(r, deviceId));
+    if (to === null) return;
+    const { clock } = this.#h();
+    const id = randomUUID();
+    for (let tries = 0; o.expiresAt > clock.now() && this.#open; tries++) {
+      const answer = await this.#out(to, id, m, o, () => true);
+      if (answer?.was !== 'again') return;
+      const ms = Math.max(answer.after ?? 0, Math.min(MOST_BACKOFF_MS, BACKOFF_MS * 2 ** tries));
+      await new Promise<void>((resolve) => clock.setTimer(ms, resolve));
+    }
+  }
+
+  /**
+   * CHANGES 35: under one delivery id it goes out once, whatever is asked again and when. What was on its way when the
+   * daemon stopped counts as sent at the time it was begun.
+   */
+  cardAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
+    return this.#track(this.#allAgain(cardId, deliveryId));
+  }
+
+  async #allAgain(cardId: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
+    const { store, clock } = this.#h();
+    const key = againKey(deliveryId);
+    const claim = store.tx((t) => {
+      const there = readMeta<Again | null>(t, key, null);
+      if (there !== null) return { list: there, isNew: false };
+      const row = t.prepare("SELECT * FROM cards WHERE id = ? AND state = 'open'").get([cardId]);
+      if (row === undefined) return { list: { from: clock.now(), to: [] }, isNew: false };
+      const card = cardRecord(row);
+      const able = new Set(
+        this.#h()
+          .port('devices')
+          .list()
+          .filter((d) => card.kind !== 'approval' || d.canApprove)
+          .map((d) => d.id),
+      );
+      const to = this.#phones(t).filter((id) => able.has(id) && new Visibility(t, id).thread(card.threadId));
+      const list: Again = { from: clock.now(), to: to.map((deviceId) => ({ deviceId, at: null })) };
+      writeMeta(t, key, list, clock.now());
+      return { list, isNew: true };
+    });
+    if (!claim.isNew)
+      return claim.list.to.map((x) => ({ deviceId: x.deviceId, at: x.at ?? claim.list.from }));
+    const out = await Promise.all(
+      claim.list.to.map((x) =>
+        this.#again(cardId, x.deviceId).catch((e: unknown) => {
+          this.#h().log.error('push.failed', e);
+          return null;
+        }),
+      ),
+    );
+    const sent = out.filter((x) => x !== null);
+    this.#note((t) => writeMeta(t, key, { from: claim.list.from, to: sent }, clock.now()));
+    return sent;
+  }
+
+  async #again(cardId: string, deviceId: string): Promise<{ deviceId: string; at: number } | null> {
+    const { store, clock } = this.#h();
+    const found = store.readTx((r) => ({
+      to: addressOf(r, deviceId),
+      m: this.#message(r, `card:${cardId}`),
+      card: r.prepare('SELECT * FROM cards WHERE id = ?').get([cardId]),
+    }));
+    if (found.to === null || found.m === null || found.card === undefined) return null;
+    const card = cardRecord(found.card);
+    const id = randomUUID();
+    const at = clock.now();
+    const expiresAt = endOf(card) ?? at + WORTH_MS;
+    const how = { level: 'time_sensitive' as const, expiresAt, replaces: cardId };
+    // Its claim is written already.
+    const answer = await this.#out(found.to, id, found.m, how, () => true);
+    if (answer?.was !== 'taken' && answer?.was !== 'unknown') return null;
+    // It has a row like any other, so that an answer takes it away again.
+    this.#note((t) =>
+      t
+        .prepare(
+          `INSERT INTO pushes (id, device_id, subject, notice_id, thread_id, level, state, due_at, expires_at, sent_at, created_at)
+           VALUES (?, ?, ?, ?, ?, 'time_sensitive', 'sent', ?, ?, ?, ?)
+           ON CONFLICT (device_id, subject) DO UPDATE SET state = 'sent', reason = NULL, sent_at = excluded.sent_at`,
+        )
+        .run([...[id, deviceId, `card:${cardId}`, cardId, card.threadId], ...[at, expiresAt, at, at]]),
+    );
+    return { deviceId, at };
+  }
+}
+
+const OF_INTEREST: ReadonlySet<string> = new Set([
+  ...['card.created', 'card.seen', 'card.updated', 'run.state', 'device.enrolled', 'device.changed'],
+  'purge.applied',
+]);
+
+const runRow = (r: Reader, id: string): Row | undefined =>
+  r.prepare('SELECT bot, space, source, link, parent_id, thread_id FROM runs WHERE id = ?').get([id]);
+
+/**
+ * What the end of a run is to the owner: the answer to them, a result that came later, or nothing. What bots say to each
+ * other calls nobody. The news of it goes on in the talk of the run that asked, and speaks there; a task in another
+ * space speaks for itself, as the one that asked may not tell of it (R-437).
+ */
+function heardAs(r: Reader, run: Row): 'answer' | 'result' | null {
+  let at = run;
+  while (at['link'] === 'result' || at['link'] === 'report') {
+    const before = runRow(r, String(at['parent_id']));
+    if (before === undefined) return null;
+    at = before;
+  }
+  if (at['parent_id'] !== null)
+    return at['link'] === 'handoff' && runRow(r, String(at['parent_id']))?.['space'] !== at['space']
+      ? 'result'
+      : null;
+  if (at['source'] === 'owner') return at === run ? 'answer' : 'result';
+  return at['source'] === 'automation' ? 'result' : null;
+}
+
+/** The newest address of the app on this phone. */
+function addressOf(r: Reader, deviceId: string): Address | null {
+  const row = r
+    .prepare(
+      `SELECT p.* FROM push_tokens p JOIN devices d ON d.id = p.device_id AND d.state = 'enrolled'
+       WHERE p.device_id = ? AND p.kind = 'alert' ORDER BY p.created_at DESC, p.rowid DESC LIMIT 1`,
+    )
+    .get([deviceId]);
+  return row === undefined
+    ? null
+    : {
+        ...{ deviceId, token: String(row['token']), environment: String(row['environment']) },
+        ...{ topic: String(row['topic']), pushKey: String(row['push_key']) },
+      };
+}
+
+/** In clear text a push says that something is there. All else is in the box, cut until the whole fits. */
+export function payloadOf(to: Address, id: string, body: PushBody, level: PushLevel): JsonObject {
+  const aps = {
+    ...{ alert: { title: APP, body: GENERIC }, 'mutable-content': 1, sound: 'default' },
+    'interruption-level': SYSTEM_LEVEL[level],
+  };
+  for (let most = body.body.length; ; most = Math.floor(most / 2)) {
+    const payload = { aps, x: seal(to, id, { ...body, body: cut(body.body, Math.max(most, 1)) }) };
+    if (Buffer.byteLength(JSON.stringify(payload)) <= MAX_PAYLOAD || most <= 1)
+      return payload as unknown as JsonObject;
+  }
+}

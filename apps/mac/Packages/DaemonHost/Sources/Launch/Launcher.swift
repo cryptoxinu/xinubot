@@ -11,7 +11,8 @@ public enum LaunchFault: Error, Equatable {
 
 /// What is started, whole: nothing of the caller's environment, folder or descriptors is added.
 public struct LaunchPlan: Sendable, Equatable {
-  /// Kept equal to `RUNTIME_OPTIONS` of the daemon, which refuses any other. No signal opens the inspector.
+  /// No signal opens the inspector. A release of the daemon refuses any start but those of `start-arguments.json`, which
+  /// the tests of both sides read.
   public static let runtimeOptions = ["--disable-sigusr1"]
 
   public let program: String

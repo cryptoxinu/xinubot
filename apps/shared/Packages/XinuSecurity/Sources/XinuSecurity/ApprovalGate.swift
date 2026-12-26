@@ -83,7 +83,7 @@ public struct ApprovalGate: Sendable {
   }
 
   public func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
-    OwnerSigned(try await sign([.owner(body)], reason: reason)[0])
+    try await sign([body], reason: reason)[0]
   }
 
   /// Under a face that was asked for already, for what is made only after something was opened with it.
@@ -93,6 +93,13 @@ public struct ApprovalGate: Sendable {
     guard signatures.count == 1 else { throw GateError.noApprovalKey }
     return OwnerSigned(
       body: try signed.canonicalText(), keyId: gesture.keyId, signature: signatures[0])
+  }
+
+  /// One prompt for all of them.
+  public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
+    try await sign(bodies.map(SignedBody.owner), reason: reason).map {
+      OwnerSigned(body: $0.body, keyId: $0.keyId, signature: $0.signature)
+    }
   }
 
   /// The device fills in who signs and when. The rest stays as the daemon made it.

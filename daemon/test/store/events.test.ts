@@ -143,7 +143,7 @@ test('events: a live event is refused, and what is stored has the form that clie
   const events = s.store.readEvents({ after: 0, limit: 100 });
   assert.deepEqual(
     events.map((e) => e.type),
-    ['message.created', 'run.state', 'message.created', 'card.created', 'card.updated', 'inbox.changed'],
+    ['message.created', 'run.state', 'message.created', 'card.created', 'card.updated'],
   );
   for (const e of events)
     assert.ok(validateEventFrame(e), `${e.type}: ${JSON.stringify(validateEventFrame.faults)}`);

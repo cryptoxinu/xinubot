@@ -178,7 +178,8 @@ enum ActionWords {
     var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     let known = names.compactMap { key, name in
-      target[key].flatMap { value($0) }.map { Field(id: key, name: name, value: $0) }
+      target[key].flatMap { time(key, $0) ?? value($0) }
+        .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
       .filter { key in !shownElsewhere.contains(key) && !names.contains { $0.key == key } }
@@ -188,6 +189,48 @@ enum ActionWords {
         }
       }
     return known + rest
+  }
+
+  /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.
+  private static func time(_ key: String, _ value: JSONValue) -> String? {
+    guard ["start", "end"].contains(key), case .object(let fields) = value,
+      Set(fields.keys).isSubset(of: ["kind", "local", "timeZone", "date"])
+    else { return nil }
+    return LocalTime.whole(value)
+  }
+
+  /// What it is about, when, with whom and where, in one line: "Dentist, Tue 6 Jan, 14:00 – 14:30, Personal".
+  static func about(_ content: ActionContent, payload: String?) -> String? {
+    let target = content.target
+    let named = ["title", "subject", "name", "command"].lazy.compactMap {
+      target[$0].flatMap(value)
+    }
+    .first
+    let when = LocalTime.range(target["start"] ?? .null, target["end"] ?? .null)
+    let guests = target["attendees"].flatMap(value).map {
+      "with " + $0.replacing("\n", with: ", ")
+    }
+    let place = place(target).map { $0.words.replacing("\n", with: ", ") }
+    // Whom a message reaches is said before what it is about.
+    let isSend = ["to", "participants", "conversation", "chat"].contains { target[$0] != nil }
+    let what = named ?? (when.isEmpty ? firstLine(payload) : nil)
+    let parts = isSend ? [place, what] : [what, when, guests, place]
+    let words = parts.compactMap(\.self).filter { !$0.isEmpty }
+    return words.isEmpty ? brief(target) : words.joined(separator: ", ")
+  }
+
+  /// The first line that says something: no "Hi Mara," and no mark of a change.
+  static func firstLine(_ text: String?) -> String? {
+    guard let text, !text.hasPrefix("--- "), !text.hasPrefix("@@") else { return nil }
+    return text.split(whereSeparator: \.isNewline).lazy
+      .map { $0.trimmingCharacters(in: .whitespaces) }
+      .first { !$0.isEmpty && !isGreeting($0) }
+  }
+
+  /// A short line that ends with a comma or a mark stands over a letter: "Hi Mara," or "Dear Dr Holt:".
+  static func isGreeting(_ line: String) -> Bool {
+    line.count <= 40 && [",", ":", "!"].contains(line.suffix(1))
+      && line.split(separator: " ").count <= 5
   }
 
   /// Nil for what is empty, so that no line says nothing.

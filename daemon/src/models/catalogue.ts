@@ -145,6 +145,23 @@ export class Catalogue {
     return run;
   }
 
+  /** What this key opens. Nothing of it is kept, and the health list is not told. */
+  async look(p: EndpointProfile, key: string): Promise<FoundModel[]> {
+    const abort = new AbortController();
+    try {
+      return await this.#read(p, Promise.resolve(key), AbortSignal.any([abort.signal, this.#signal]));
+    } finally {
+      abort.abort();
+    }
+  }
+
+  #read(p: EndpointProfile, key: Promise<string | null>, signal: AbortSignal): Promise<FoundModel[]> {
+    const { clock } = this.#o;
+    const work = (async () => fetchCatalogue(p, await key, signal, clock.now()))();
+    const late = (): XinuError => new XinuError('timeout', 'its catalogue took longer than 10 seconds');
+    return withDeadline(clock, FETCH_MS, work, late);
+  }
+
   async #fetch(p: EndpointProfile): Promise<void> {
     const key = profileKey(p);
     const { clock, health, breakers } = this.#o;
@@ -155,13 +172,7 @@ export class Catalogue {
     const stop = (): void => abort.abort();
     this.#signal.addEventListener('abort', stop, { once: true });
     try {
-      const work = (async () => fetchCatalogue(p, await this.#o.key(p), abort.signal, clock.now()))();
-      const found = await withDeadline(
-        clock,
-        FETCH_MS,
-        work,
-        () => new XinuError('timeout', 'its catalogue took longer than 10 seconds'),
-      );
+      const found = await this.#read(p, this.#o.key(p), abort.signal);
       this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
       this.#failures.delete(key);
       this.#o

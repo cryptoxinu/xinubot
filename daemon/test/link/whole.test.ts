@@ -32,6 +32,8 @@ void test('link.whole: a phone pairs and talks over the link alone, and is cut o
 
   // With the key of the code: pairing, and not one route more.
   at.port = (await way.dial(keyOfCode(code))).port;
+  const asked = await phone.raw('POST', '/pair/successor', { nonce: phone.nonce() }, { unsigned: true });
+  assert.deepEqual([asked.status, asked.body['proofs']], [200, []], 'nothing was restored here');
   const mine = newLinkKey();
   const claimed = await phone.raw('POST', '/pair/complete', phone.claim(qr, { linkPub: mine }), {
     unsigned: true,

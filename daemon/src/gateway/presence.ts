@@ -44,6 +44,10 @@ export class PresenceBook implements Presence {
     return this.#since(deviceId) === null ? 'idle' : 'active';
   }
 
+  connected(deviceId: string): boolean {
+    return this.#open.has(deviceId);
+  }
+
   #since(deviceId: string): number | null {
     for (const since of this.#open.get(deviceId)?.values() ?? []) if (since !== null) return since;
     return null;

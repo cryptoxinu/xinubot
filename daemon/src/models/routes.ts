@@ -41,7 +41,8 @@ export function mountRoutes({ clock, profiles, catalogue, prices, audit }: Parts
         await catalogue.refresh(p);
       } catch (e) {
         const why = e instanceof XinuError ? e.message : 'its catalogue could not be read';
-        throw new XinuError('provider_error', `${provider}: ${why}`);
+        const isRefused = e instanceof XinuError && e.code === 'provider_auth';
+        throw new XinuError(isRefused ? 'provider_auth' : 'provider_error', `${provider}: ${why}`);
       }
       return p;
     },

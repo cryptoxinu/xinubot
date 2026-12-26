@@ -60,7 +60,10 @@ export async function skillsStart(
       const { source, similar } = o;
       if (source !== undefined) h.extend('toolRegistry', (r) => r.addSource(source));
       if (similar !== undefined) h.provide('similar', similar);
-      h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] });
+      h.provide('presence', {
+        active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+        connected: () => true,
+      });
     },
     ({ root }) => [
       coreToolsModule({ folder: root, toTrash: () => Promise.resolve() }),

@@ -15,7 +15,10 @@ const rightsOf = (b: BotsTest, slug = 'primary') => {
 
 test('bot.permission_edit_pending', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   b.thread();
   await b.made('ada', { spaces: ['work', 'personal'] });

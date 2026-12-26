@@ -13,7 +13,10 @@ import { newSigner } from '../support/signer.ts';
 
 const withClient = (t: Parameters<typeof botsStart>[0]): Promise<BotsTest> =>
   botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
 const look = async (b: BotsTest): Promise<void> => {
   await b.clock.advance(61_000);

@@ -32,7 +32,12 @@ const HOUR = 60 * MINUTE;
 const GIVE_UP_MS = 24 * HOUR;
 const tryAt = (n: number): number => TRIES_MS[n] ?? (n - TRIES_MS.length + 1) * HOUR;
 
-type Ended = 'ended' | 'again' | 'left';
+/**
+ * How one attempt to end a connection settled. `local` and `held` both mean the service was not told (R-141), and part
+ * them by what may be cleaned up locally: `local` still runs the descriptor's own `forget` (a plan login's folder and
+ * holds, or a stored key), while `held` leaves even that, because another row still holds the same credential.
+ */
+type Ended = 'ended' | 'again' | 'local' | 'held';
 
 /** Takes a connection away, at the service too (rules 24 and 45). It goes on after a new start. */
 export class Removals {
@@ -150,7 +155,10 @@ export class Removals {
       const met = await this.#endAt(a, tokens, (x) => void (tokens = x));
       if (met === 'again' && !isLast) continue;
       try {
-        if (met !== 'left') for (const x of all) await (await descriptorOf(x))?.forget?.(x);
+        // Run the descriptor's own local cleanup whenever the row is actually going — a clean end at the service, a
+        // local-only removal, or a row that never came into force — so nothing of it is left on disk. Skip it only when
+        // another row still holds the same credential (`held`), which would still need the secret (audit, remove.ts).
+        if (met !== 'held') for (const x of all) await (await descriptorOf(x))?.forget?.(x);
         await this.#p.bundles.delete(id);
       } catch (e) {
         // The secrets go before the row does, so that no secret is left which nobody knows of.
@@ -161,7 +169,7 @@ export class Removals {
         n -= 1;
         continue;
       }
-      const isLocal = met === 'left';
+      const isLocal = met === 'local' || met === 'held';
       return this.#gone(id, all, met === 'ended' || isLocal ? null : forgotten(nameOf(a), removeByOf(a)));
     }
   }
@@ -202,9 +210,17 @@ export class Removals {
       const row = rowOf(r, a.id);
       const { held, localOnly, inForce } = stateOf(row);
       const isHeld = held !== undefined && holderOf(r, held) !== null;
-      return { isLeft: localOnly === true || isHeld, inForce };
+      return { isHeld, localOnly, inForce };
     });
-    if (now.isLeft || now.inForce === 0) return 'left';
+    // Another row still holds this access (a shared credential): leave both the service and the stored secret alone, or
+    // the holder loses what it still works with (the service hears nothing either way, R-141).
+    if (now.isHeld) return 'held';
+    // A local-only removal — a part that goes while its suite stays, or a row a restore brought back (R-141) — or a row
+    // that never came into force: the service must hear nothing, but the row's OWN local state still has to be cleaned
+    // up by the descriptor's `forget`, or a plan login's folder, its holds and its `meta` would stay on disk after the
+    // owner took it away (audit, remove.ts). `forget` is local only; the service call is `revoke`, below, never reached
+    // here.
+    if (now.localOnly === true || now.inForce === 0) return 'local';
     const suite = suiteOf(stateOf(a).service);
     const d = suite === undefined ? await descriptorOf(a) : null;
     if (suite === undefined ? d?.revoke === undefined : suite.revoke === undefined) return 'none';

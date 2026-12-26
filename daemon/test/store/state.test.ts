@@ -107,7 +107,7 @@ test('owner_state.store: a file in unsent text is held until the text goes', asy
   assert.equal(refs(), 0);
 });
 
-test('inbox.badge: it follows a card, a new message and a read mark, and is told only when it changes', (t) => {
+test('inbox.badge: it counts what waits for the owner, no unread answer, and is told only when it changes', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
   const heard: Json[] = [];
@@ -131,8 +131,6 @@ test('inbox.badge: it follows a card, a new message and a read mark, and is told
   s.store.tx((tx) => tx.updateCard(card, { state: 'resolved', resolvedBy: DEVICE }));
   assert.deepEqual(heard, [
     { counts: { question: 1 }, badge: 1 },
-    { counts: { question: 1 }, badge: 2 },
-    { counts: { question: 1 }, badge: 1 },
     { counts: {}, badge: 0 },
   ]);
   assert.throws(
@@ -145,7 +143,10 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();
   s.store.tx((tx) =>
-    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: typed('done') }),
+    tx.putCard({
+      ...{ threadId, createdBy: 'bot', labels: NO_LABELS },
+      ...{ kind: 'question', body: { prompt: 'Which one?', allowFreeText: true } },
+    }),
   );
   const archivedAt = s.clock.now();
   const id = { id: threadId, bot: 'main', space: 'work', title: 'A thread', sessionNo: 1 };

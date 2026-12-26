@@ -95,7 +95,36 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 | `restore.is_no_bad_build` (there already, from L34: `HostCoreTests.aStoppedRestoreIsNoBadBuild`) | Swift | Rule 4a. This lane adds the same with an update that watches a new build |
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
 | `update.again` | integration, macOS | "Stop", a quit and an orderly end are no fall. The newer build is tried again by a tap while the one before waits (R-542, points 15 to 19) |
+| `release` | integration | Trial, rescue, the build that waits and the way back with releases, by a port and over the link |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
+
+## What only a release does
+
+A build of this tree lets things pass that a release refuses, so each line that only a release takes was asked: do the trial, the
+rescue, the daemon that waits and the way back get past it? (CHANGES 830) Whoever adds such a line adds it here.
+"Run" names the test that shows it, "read" is by the code alone.
+
+| Line | Verdict |
+|---|---|
+| `runtime-check.ts`, called in the step `guard` of a start and of a rescue: environment, options of the runtime, arguments | The rescue did **not** pass, as `--rescue` was not known. It does now. The three others have the usual arguments. Run: `start-arguments.json` on both sides, `release.test.ts` |
+| `main.ts`: without a port and a name none is opened; the data folder needs its whole path | Passes. The rescue and the one that waits are then reached over `run/gateway.sock`. Run: `release.test.ts`, once with a port and once without |
+| `host.ts`: no stand-in takes the place of a part | Passes. The one that waits leaves parts out and puts none in their place, and the closed parts of a rescue are no stand-ins. Run: `release.test.ts` |
+| `host.ts`, `rehearse` | Only the test of a backup uses it. No start of an update does |
+| `gateway/pairing.ts`, `modules.ts` (twice `release`): an approval key comes from the Secure Enclave | Passes. Nobody pairs in a rescue or with one that waits, and what is paired is not asked again. Run: `release.test.ts` |
+| `modules.ts`: the connections take no address of a test | Passes in a trial. The part is left out in a rescue and while waiting |
+| `memory/embed/pinned.ts`: the embedder lies beside the daemon | Passes in a trial. Memory is left out in a rescue and while waiting |
+| `tools/src/build.ts`: files and workers beside the bundle, no `FAULT` and no `SIMULATED` | Passes. The copy for the one that waits is made by `backup-worker.mjs` beside the daemon. Run: `release.test.ts`. The stops of `update.power` exist only in a build of this tree |
+| `HostConfig.StartGate.refusal`, before the app begins | Passes with the names and the signature that `xinu-place` has checked. If it refuses all the same nobody judges the build, and its time runs out outside, so the one before comes back. Read |
+| `StartGate.isDaemonOurs`, before each start, also of a rescue | Passes. The daemon writes nothing into its own folder. A file that was changed ends in `notOurs`, which gives way to the build before. The digests and the check of a signature are run (`LaunchTests`), our own signature is read |
+| `LinkKeeper.isBuilt`: with the link no port is given | Passes, see `main.ts`. A program that gives no answer counts as built, so a rescue then has its sockets alone |
+| `KeychainVault`: the access group of the entitlements | Passes: every build of one team reads the same items. Read |
+| `PlacerClient`, `PlaceService`, `PlaceNames.ofThisProgram`: each side asks for the signature of the other | Passes: the rule names team and name, and no version, and the program of root is not a part of the app that changes. Read |
+| `SystemBuildCheck`: Developer ID, notarised, a higher number | Asked once, before a new build is put in place. A way back and "try again" move what was checked before. Read |
+| `SMAppService`, `LaunchdStarter`: the login item | Passes: the label stays the same. That launchd starts the changed app by it is to be seen on a real host |
+| `#if DEBUG` in `XinuHostApp` and `xinu-link` | Only tests use them |
+
+`evals/update/built-app.ts <app>` makes these starts with the daemon and the runtime of a built app: the trial, the rescue, a
+start after it, and the way back. The release job runs it before anything is signed.
 
 ## Gate
 

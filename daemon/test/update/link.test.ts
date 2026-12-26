@@ -4,7 +4,7 @@ import type { UpdateStatus } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { HOST_LINK, LinkWay, newLinkKey } from '../support/link-way.ts';
 import { ScriptedClients, until } from '../support/scripted-client.ts';
-import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
+import { ENCLAVE, Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 test('R-351, R-542: the owner far away reaches a build that waits, and one that only says what is wrong, over the link', async (t) => {
   const mac = new UpdateMac(t, await Shelf.open(t));
@@ -12,7 +12,7 @@ test('R-351, R-542: the owner far away reaches a build that waits, and one that 
   await mac.up();
   const mine = newLinkKey();
   const { qr } = await mac.daemon.helper.call('daemon.pairing_begin', { link: HOST_LINK });
-  await mac.phone.pair(qr, { linkPub: mine });
+  await mac.phone.pair(qr, { ...ENCLAVE, linkPub: mine });
   const { entry } = mac.shelf.put('2.0.0');
   await mac.offered('2.0.0');
   await mac.sign(entry);

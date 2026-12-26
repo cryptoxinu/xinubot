@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XinuSigning
 import XinuVaultBox
@@ -28,6 +29,13 @@ public protocol OwnerGesture: VaultKeyHolder, Sendable {
 
 /// What a gesture is wanted for.
 public enum GestureUse: Sendable { case open, openAndSign }
+
+/// Opens what the daemon sealed for a push to this device. It signs nothing.
+public protocol PushKey: Sendable {
+  /// The uncompressed point as base64url, as it travels.
+  var publicKey: String { get }
+  func key(with point: Data, salt: Data, info: Data) throws -> SymmetricKey
+}
 
 public enum Biometry: Sendable { case faceID, touchID, none }
 
@@ -86,6 +94,9 @@ public protocol KeyVault: Sendable {
   func vaultKey(_ ref: KeyRef) throws -> String
   /// Asks for the face or the finger once, with no way around it by a code.
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture
+  /// The key of the pushes, or nil before one was made. The notification extension reads this one and no other.
+  func pushKey(_ ref: KeyRef) throws -> (any PushKey)?
+  func makePushKey(_ ref: KeyRef) throws -> any PushKey
   func destroy(_ ref: KeyRef) throws
   /// Removes all keys but these. Nil removes all.
   func destroy(allBut ref: KeyRef?) throws

@@ -69,7 +69,9 @@ test('the started daemon: killed as a task is taken or as its end is written, it
         link,
         thread,
       ).length;
-    assert.deepEqual([count('handoff'), count('report'), told()], [1, 1, 1], point);
+    assert.deepEqual([count('handoff'), told()], [1, 1], point);
+    // The talk's own run hears of it itself when it still goes on as the part ends. Else one run is made to say it.
+    assert.ok(count('report') <= 1, point);
     assert.equal(d.rows("SELECT id FROM tasks WHERE state <> 'done'").length, 0, point);
   }
 

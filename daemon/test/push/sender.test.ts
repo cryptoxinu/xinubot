@@ -1,0 +1,292 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ApprovalCard } from '@xinu/proto';
+import type { CardContent } from '../../src/store/index.ts';
+import { verify } from 'node:crypto';
+import { putCard, question } from '../support/cards.ts';
+import { ACCOUNT_KEY } from '../support/fake-push.ts';
+import { type PushLab, pushLab } from '../support/push-lab.ts';
+import { sample } from '../support/routes.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
+
+const HOUR = 3_600_000;
+/** The phone has its app open, with its stream. */
+async function listening({ phone, g }: PushLab): Promise<void> {
+  await phone.sync();
+  await phone.resume();
+  await until(() => g.host.port('presence').connected(phone.id));
+}
+const approval = (expiresAt: number, summary = 'Send the letter to Ana'): CardContent => ({
+  kind: 'approval',
+  body: { ...sample<ApprovalCard>('ApprovalCard'), summary, expiresAt },
+});
+
+test('push: a question is told once, and in the clear only that something is there', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const card = putCard(x.g, thread, question('Which hotel in Porto?'));
+  const [said] = await x.told(1);
+  assert.deepEqual(
+    [said?.kind, said?.body, said?.cardId, said?.badge],
+    ['question', 'Which hotel in Porto?', card, 1],
+  );
+  assert.equal(said?.url, `xinubot://thread/${thread}/card/${card}`);
+  const [out] = x.apple.alerts;
+  assert.ok(out !== undefined);
+  assert.deepEqual(out.payload['aps'], {
+    alert: { title: 'Xinu Bot', body: 'Open the app to see it' },
+    ...{ 'mutable-content': 1, sound: 'default', 'interruption-level': 'time-sensitive' },
+  });
+  assert.doesNotMatch(JSON.stringify(out), /Porto|hotel/);
+  assert.equal(out.headers['apns-collapse-id'], card);
+  assert.equal(out.headers['apns-topic'], 'bot.xinu.test');
+  assert.equal(out.headers['apns-priority'], '10');
+  // The token of the account is right, and made by the owner's key.
+  const [head = '', body = '', signature = ''] = String(out.headers.authorization)
+    .replace('bearer ', '')
+    .split('.');
+  const isRight = verify(
+    'sha256',
+    Buffer.from(`${head}.${body}`),
+    { key: ACCOUNT_KEY, dsaEncoding: 'ieee-p1363' },
+    Buffer.from(signature, 'base64url'),
+  );
+  assert.ok(isRight);
+  assert.deepEqual(JSON.parse(Buffer.from(body, 'base64url').toString()), {
+    ...{ iss: 'TESTTEAM12', iat: Math.floor(x.g.clock.now() / 1000) },
+  });
+  await x.g.restart();
+  await x.g.host.need('push');
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1);
+  assert.doesNotMatch(x.g.f.lines.join('\n'), /Porto|token-of/);
+});
+
+test('push: it ends at the end of the card, and one whose end has passed is not sent', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const end = x.g.clock.now() + 2 * HOUR;
+  putCard(x.g, thread, approval(end));
+  await x.told(1);
+  assert.equal(x.apple.alerts[0]?.headers['apns-expiration'], String(end / 1000));
+  putCard(x.g, thread, approval(x.g.clock.now() - 1));
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1);
+});
+
+/** Another device with the owner in front of it. */
+async function there(x: PushLab, device: ScriptedDevice): Promise<void> {
+  await device.sync();
+  await device.resume();
+  device.presence('active');
+  await until(() => x.g.host.port('presence').active().length === 1);
+}
+
+test('PushHold: it waits 20 seconds while the owner is in front of another device', async (t) => {
+  const x = await pushLab(t);
+  const tablet = x.clients.device('phone');
+  tablet.approve = null;
+  await tablet.pair(x.g.host.port('pairing').begin().qr);
+  await x.told(1);
+  await there(x, tablet);
+  const thread = x.g.thread();
+  putCard(x.g, thread, question());
+  await x.calm();
+  await x.g.clock.advance(19_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1, 'held');
+  await x.g.clock.advance(1000);
+  await x.told(2);
+  // A device that cannot approve holds no approval back.
+  putCard(x.g, thread, approval(x.g.clock.now() + HOUR));
+  await x.told(3);
+  tablet.drop();
+  await until(() => x.g.host.port('presence').active().length === 0);
+  await there(x, await x.add('mac'));
+  await x.told(4);
+  putCard(x.g, thread, approval(x.g.clock.now() + HOUR));
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 4, 'held for the Mac, which can approve');
+});
+
+test('PushHold: what is seen or answered meanwhile is not sent', async (t) => {
+  const x = await pushLab(t);
+  const mac = await x.add('mac');
+  await x.told(1);
+  await there(x, mac);
+  const thread = x.g.thread();
+  const [seen, answered] = [putCard(x.g, thread, question('A?')), putCard(x.g, thread, question('B?'))];
+  await mac.change('POST', `/cards/${seen}/seen`);
+  await mac.answer(answered, { option: 'the red one' });
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1);
+  assert.deepEqual(
+    x.g.rows(
+      'SELECT state, reason FROM pushes WHERE subject IN (?, ?) ORDER BY reason',
+      `card:${seen}`,
+      `card:${answered}`,
+    ),
+    [
+      { state: 'ended', reason: 'resolved' },
+      { state: 'ended', reason: 'seen' },
+    ],
+  );
+});
+
+test('push: an answer on another device takes the notice away from a phone that is not there', async (t) => {
+  const x = await pushLab(t);
+  const cli = await x.add('cli');
+  const thread = x.g.thread();
+  const cards = [putCard(x.g, thread, question('A?')), putCard(x.g, thread, question('B?'))];
+  const open = putCard(x.g, thread, question('C?'));
+  await x.told(4);
+  for (const id of cards) await cli.answer(id, { option: 'the red one' });
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  const [quiet] = x.apple.quiet;
+  assert.ok(quiet !== undefined);
+  assert.deepEqual(quiet.payload['aps'], { 'content-available': 1 });
+  assert.equal(quiet.headers['apns-priority'], '5');
+  const said = await x.open(quiet);
+  // What still waits: the last question, and the one whose the command line is.
+  assert.deepEqual([said.kind, said.ids, said.badge], ['withdraw', cards, 2]);
+  // An open app hears it on its stream.
+  await listening(x);
+  await cli.answer(open, { option: 'the red one' });
+  await x.g.clock.advance(1000);
+  await x.calm();
+  assert.equal(x.apple.quiet.length, 1);
+});
+
+test('push: a finished answer is told when the phone is not listening, and only that of the owner', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const run = x.run(thread);
+  x.ends(x.run(x.g.thread(), { parent: run }), 'of a helper');
+  x.ends(x.run(x.g.thread(), { source: 'system' }), 'of the system');
+  x.ends(x.run(x.g.thread(), { source: 'automation' }), undefined, 'nothing_to_do');
+  x.ends(run, 'The train leaves at nine.');
+  const [said] = await x.told(1);
+  assert.deepEqual(
+    [said?.kind, said?.body, said?.url],
+    ['answer', 'The train leaves at nine.', `xinubot://thread/${thread}`],
+  );
+  assert.equal(x.apple.alerts[0]?.headers['apns-collapse-id'], thread);
+  x.ends(x.run(thread, { source: 'automation' }), 'Your weekly plan is ready.');
+  assert.deepEqual((await x.told(2))[1]?.kind, 'result');
+  await listening(x);
+  x.ends(x.run(thread), 'I heard it live.');
+  await x.calm();
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 2);
+});
+
+test('push: of bots that work together the owner hears the news once, where they asked', async (t) => {
+  const x = await pushLab(t);
+  const [talk, other, away] = [x.g.thread(), x.g.thread(), x.g.thread({ space: 'personal' })];
+  const bot = 'bot';
+  const asked = x.run(talk);
+  x.ends(asked, 'I gave it to Research.');
+  await x.told(1);
+  for (const link of ['consult', 'spawn', 'handoff'])
+    x.ends(x.run(other, { source: bot, parent: asked, link }), `of a ${link}`);
+  // The news of a child of that task goes on among the bots, too.
+  const task = x.run(other, { source: bot, parent: asked, link: 'handoff' });
+  x.ends(task, 'of the task');
+  x.ends(x.run(other, { source: bot, parent: task, link: 'result' }), 'of the news below');
+  const first = x.run(talk, { source: bot, parent: asked, link: 'report' });
+  x.ends(first, 'Research has found it.');
+  x.ends(x.run(talk, { source: bot, parent: first, link: 'result' }), 'And here is the rest.');
+  // Nobody may tell of this one in the talk.
+  x.ends(x.run(away, { source: bot, parent: asked, link: 'handoff', space: 'personal' }), 'It is booked.');
+  const said = await x.told(4);
+  assert.deepEqual(said.map((m) => [m.kind, m.body, m.url]).sort(), [
+    ['answer', 'I gave it to Research.', `xinubot://thread/${talk}`],
+    ['result', 'And here is the rest.', `xinubot://thread/${talk}`],
+    ['result', 'It is booked.', `xinubot://thread/${away}`],
+    ['result', 'Research has found it.', `xinubot://thread/${talk}`],
+  ]);
+  await x.g.clock.advance(60_000);
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 4);
+});
+
+test('push: an answer to a phone whose stream turns out to be dead is told after all', async (t) => {
+  const x = await pushLab(t);
+  await listening(x);
+  x.ends(x.run(x.g.thread()), 'Nobody was there.');
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0);
+  x.phone.drop();
+  await until(() => !x.g.host.port('presence').connected(x.phone.id));
+  await x.g.clock.advance(60_000);
+  assert.equal((await x.told(1))[0]?.body, 'Nobody was there.');
+});
+
+test('push: what was forgotten leaves the lock screen, and nothing else does', async (t) => {
+  const x = await pushLab(t);
+  const [thread, other] = [x.g.thread(), x.g.thread()];
+  const card = putCard(x.g, thread, question('Forget me?'));
+  const run = x.run(other);
+  x.ends(run, 'Forget this too.');
+  putCard(x.g, thread, question('Keep me?'));
+  await x.told(3);
+  const message = String(x.g.rows('SELECT id FROM messages WHERE run_id = ?', run)[0]?.['id']);
+  x.g.host.store.tx((t2) =>
+    t2.append({
+      type: 'purge.applied',
+      payload: { n: 1, tombstoneId: `tmb_${'0'.repeat(26)}`, refs: [card, message], seqs: [] },
+    }),
+  );
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  const [quiet] = x.apple.quiet;
+  assert.ok(quiet !== undefined);
+  assert.deepEqual((await x.open(quiet)).ids?.sort(), [card, other].sort());
+});
+
+test('push: a thread that is private to another device is not told here', async (t) => {
+  const x = await pushLab(t);
+  const cli = await x.add('cli');
+  await x.told(1);
+  putCard(x.g, x.g.thread({ privateTo: cli.id }), question());
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 1);
+});
+
+test('push: a new device is told to the others, and a removed one too', async (t) => {
+  const x = await pushLab(t);
+  const second = await x.add('phone');
+  await x.register(second);
+  const [joined] = await x.told(1);
+  assert.match(joined?.body ?? '', /can now use Xinu Bot. If this was not you/);
+  assert.equal(joined?.url, `xinubot://device/${second.id}`);
+  assert.equal(x.apple.alerts[0]?.token, `token-of-${x.phone.id}`);
+  await x.phone.change('POST', `/devices/${second.id}/revoke`);
+  const said = await x.told(2);
+  assert.match(said[1]?.body ?? '', /was removed/);
+  assert.deepEqual(x.g.rows('SELECT device_id FROM push_tokens'), [{ device_id: x.phone.id }]);
+});
+
+test('push: however long the words are, the whole fits what Apple takes', async (t) => {
+  const x = await pushLab(t);
+  putCard(x.g, x.g.thread(), approval(x.g.clock.now() + HOUR, '🙂 ünïcode '.repeat(2000)));
+  const [said] = await x.told(1);
+  assert.ok(Buffer.byteLength(JSON.stringify(x.apple.alerts[0]?.payload)) <= 4096);
+  assert.match(said?.body ?? '', /…$/);
+});
+
+test('push: a notice of the system speaks only when the owner has to know', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const notice = (code: string): CardContent => ({
+    kind: 'notice',
+    body: { code, text: `about ${code}`, actions: ['ack'] },
+  });
+  for (const code of ['date_near', 'vault_saved', 'audit_broken', 'budget_reached'])
+    putCard(x.g, thread, notice(code));
+  const said = await x.told(2);
+  assert.deepEqual(said.map((s) => s.body).sort(), ['about audit_broken', 'about budget_reached']);
+});

@@ -32,7 +32,10 @@ test('home.seed: one commit makes both spaces and one bot, once', async (t) => {
 
 test('home.outside_edit', async (t) => {
   const b = await botsStart(t, (h) =>
-    h.provide('presence', { active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }] }),
+    h.provide('presence', {
+      active: () => [{ deviceId: 'dev', canApprove: true, since: 0 }],
+      connected: () => true,
+    }),
   );
   // A card stands in a thread.
   b.thread();

@@ -25,12 +25,15 @@ import XinuProtocol
           card(1, question), card(2, .text(TextCard(markdown: "Good morning"))),
           card(3, question, .resolved), card(4, question, .expired), card(5, question),
           card(6, question, in: otherThread),
+          card(7, .notice(NoticeCard(code: "budget", text: "Half is spent", actions: [.ack]))),
+          card(8, .notice(NoticeCard(code: "files_changed", text: "Two files", actions: [.undo]))),
+          card(9, .proposal(ProposalCard(proposalId: "prp_1", diff: "+ tea"))),
         ]))
     var contents = store.observeRoster().makeAsyncIterator()
     let content = try #require(await contents.next())
-    #expect(content.waiting.map(\.id) == [ulid("crd", 1), ulid("crd", 5)])
+    #expect(content.waiting.map(\.id) == [1, 5, 7, 9].map { ulid("crd", $0) })
     #expect(content.earlier.map(\.id) == [ulid("crd", 4), ulid("crd", 3)])
-    #expect(content.threads.map(\.waiting) == [2])
+    #expect(content.threads.map(\.waiting) == [4])
   }
 
   /// An empty list means "no bots" only after the daemon has said so, never at the first start.

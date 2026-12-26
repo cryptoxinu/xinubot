@@ -44,6 +44,10 @@ export interface FakeTransportOptions {
   initFails?: boolean;
   /** Make `initializationResult()` never settle, as a login that neither answers nor errors (LN-24). */
   initHangs?: boolean;
+  /** End the message stream (the child exits) right after the first turn's frames, before awaiting the next push (LN-33). */
+  endsAfterTurn?: boolean;
+  /** Throw from the message stream (the stream breaks) right after the first turn's frames (LN-33). */
+  throwsAfterTurn?: boolean;
   /** When set, write a transcript into the settings folder (unless persistSession:false) and a scratch file into the work folder (LN-10). */
   persistToDisk?: boolean;
 }
@@ -63,6 +67,8 @@ export class FakeSession implements SubscriptionSession {
   readonly #account: SdkAccount | null;
   readonly #initFails: boolean;
   readonly #initHangs: boolean;
+  readonly #endsAfterTurn: boolean;
+  readonly #throwsAfterTurn: boolean;
   #waiting: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #inbox: (SdkUserMessage | null)[] = [];
 
@@ -74,6 +80,8 @@ export class FakeSession implements SubscriptionSession {
       account?: SdkAccount | null;
       initFails?: boolean;
       initHangs?: boolean;
+      endsAfterTurn?: boolean;
+      throwsAfterTurn?: boolean;
       options?: TransportOptions;
       persistToDisk?: boolean;
     } = {},
@@ -84,6 +92,8 @@ export class FakeSession implements SubscriptionSession {
     this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
     this.#initFails = o.initFails ?? false;
     this.#initHangs = o.initHangs ?? false;
+    this.#endsAfterTurn = o.endsAfterTurn ?? false;
+    this.#throwsAfterTurn = o.throwsAfterTurn ?? false;
     if (o.persistToDisk === true && o.options !== undefined) this.#persist(o.options);
   }
 
@@ -119,6 +129,10 @@ export class FakeSession implements SubscriptionSession {
     for (const m of this.#preInit) yield m;
     if (this.#init !== null) yield this.#init;
     for (const m of await this.#onTurn(first)) yield m;
+    // The child exits, or the stream breaks, right after the first turn's frames — so a limit seen just before it is
+    // not lost (LN-33). `throwsAfterTurn` wins when both are set.
+    if (this.#throwsAfterTurn) throw new Error('the subscription stream broke');
+    if (this.#endsAfterTurn) return;
     for (;;) {
       const user = await this.#nextPush();
       if (user === null) return;
@@ -176,6 +190,8 @@ export class FakeTransport implements SubscriptionTransport {
   readonly #accounts: (SdkAccount | null)[] | null;
   readonly #initFails: boolean;
   readonly #initHangs: boolean;
+  readonly #endsAfterTurn: boolean;
+  readonly #throwsAfterTurn: boolean;
   readonly #persistToDisk: boolean;
 
   constructor(o: FakeTransportOptions) {
@@ -186,6 +202,8 @@ export class FakeTransport implements SubscriptionTransport {
     this.#accounts = o.accounts ?? null;
     this.#initFails = o.initFails ?? false;
     this.#initHangs = o.initHangs ?? false;
+    this.#endsAfterTurn = o.endsAfterTurn ?? false;
+    this.#throwsAfterTurn = o.throwsAfterTurn ?? false;
     this.#persistToDisk = o.persistToDisk ?? false;
   }
 
@@ -201,6 +219,8 @@ export class FakeTransport implements SubscriptionTransport {
       account,
       initFails: this.#initFails,
       initHangs: this.#initHangs,
+      endsAfterTurn: this.#endsAfterTurn,
+      throwsAfterTurn: this.#throwsAfterTurn,
       options: o,
       persistToDisk: this.#persistToDisk,
     });

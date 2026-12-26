@@ -82,7 +82,7 @@ public enum SignInModule: CardModule {
     row(model, context)
   }
 
-  static func words(_ reason: String) -> LocalizedStringKey {
+  static func words(_ reason: String) -> String {
     switch reason {
     case "expired": "The sign-in expired."
     case "revoked": "The access was taken back at the service."
@@ -136,7 +136,7 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
-    let drop = CardAction(id: "drop", title: "Drop", effect: decide("reject"))
+    let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
     }
@@ -243,19 +243,25 @@ public enum NoticeModule: CardModule {
 
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
-    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
-      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: Space.xs) {
-        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
-        if page(model) != nil, let chips = model.chips, !chips.isEmpty {
-          Text(verbatim: chips.map(\.title).formatted(.list(type: .and))).exactly()
-            .font(Letters.second).foregroundStyle(Tint.text2)
+    return VStack(alignment: .leading, spacing: Space.ten) {
+      HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+        Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Space.xs) {
+          Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+          if page(model) != nil, let chips = model.chips, !chips.isEmpty {
+            Text(verbatim: chips.map(\.title).formatted(.list(type: .and))).exactly()
+              .font(Letters.second).foregroundStyle(Tint.text2)
+          }
+          if model.opens != nil, page(model) == nil {
+            Text("This app doesn’t know the page yet. Update it to open it.")
+              .font(Letters.small).foregroundStyle(Tint.text2)
+          }
         }
-        if model.opens != nil, page(model) == nil {
-          Text("This app doesn’t know the page yet. Update it to open it.")
-            .font(Letters.small).foregroundStyle(Tint.text2)
-        }
+      }
+      // What came from a file has its way back here. Of what a page is about, the names are enough.
+      if model.opens == nil, let chips = model.chips, !chips.isEmpty {
+        SavedFromFile(chips: chips, context: context)
       }
     }
   }
@@ -268,7 +274,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
-    if code == "vault_were_always" { return ("lock", false) }
+    if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

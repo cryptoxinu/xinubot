@@ -3,6 +3,7 @@ import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuStore
+import XinuSync
 
 /// A message to somebody else, before it goes. Lane L13b adds Send as a part.
 public enum DraftModule: CardModule {
@@ -14,7 +15,8 @@ public enum DraftModule: CardModule {
 
     /// It can still change.
     var isEditable: Bool {
-      draft.settles == nil && (draft.state == .open || draft.state == .prepared)
+      draft.settles == nil && draft.undoUntil == nil && draft.held != true
+        && (draft.state == .open || draft.state == .prepared)
     }
   }
 
@@ -27,8 +29,9 @@ public enum DraftModule: CardModule {
     let reopen = CardAction(
       id: "reopen", title: "Reopen", style: .main,
       effect: .answer(CardAnswerBody(action: "reopen")), afterExpiry: true)
+    if let after = AfterSend(model.draft, status) { return after.actions }
     let state = status.draft ?? model.draft.state
-    guard model.draft.settles == nil, state == .open || state == .prepared else {
+    guard state == .open || state == .prepared else {
       return state == .expired ? [reopen] : []
     }
     return [
@@ -106,6 +109,11 @@ private struct DraftView: View {
         Text(target.kind).font(Letters.second.medium)
       }
       .accessibilityElement(children: .combine)
+      if let after = AfterSend(model.draft, context.status) {
+        AfterSendLine(
+          state: after, thisDevice: (context.stage.host as? Workspace)?.deviceId,
+          now: context.status.now)
+      }
       VStack(alignment: .leading, spacing: 0) {
         if let subject = target.subject, !subject.isEmpty {
           Text(MarkedText.attributed(subject)).font(Letters.message.semibold).exactly()

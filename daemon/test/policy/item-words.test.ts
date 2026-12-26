@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { modelName } from '../../src/models/names.ts';
+import { itemWords } from '../../src/policy/item-words.ts';
+
+test('policy.words: a model is called as its maker calls it', () => {
+  const names = ['claude-opus-5-6', 'claude-haiku-5-5-20261001', 'models/gemini-4-pro', 'main'];
+  assert.deepEqual(names.map(modelName), [
+    ...['Claude Opus 5.6', 'Claude Haiku 5.5 20261001', 'Gemini 4 Pro', 'Main'],
+  ]);
+});
+
+test('policy.words: every kind of rule has a sentence, and an odd one still says what it is', () => {
+  const cases: [string, string, Parameters<typeof itemWords>[2], string][] = [
+    ['limit', 'month', { ceilingMicro: 100_000_000 }, 'In a month, all together: at most $100.00'],
+    [
+      'limit',
+      'automation:primary/morning-news',
+      { ceilingMicro: 500_000 },
+      'In a day, morning news: at most $0.50',
+    ],
+    ['limit', 'day', 'odd', 'In a day, all together: at most an amount that cannot be read'],
+    [
+      'thing_setting',
+      '*/work/mail.send',
+      'always_ask',
+      'Every bot needs your OK each time to use mail, send in Work',
+    ],
+    ['thing_setting', 'ada/*/shell.*', 'block', 'Ada may never run commands on your Mac'],
+    [
+      ...(['thing_setting', 'poppy/personal/calendar.create', 'allow'] as const),
+      'Poppy may create events in your personal calendar without asking',
+    ],
+    [
+      ...(['thing_setting', 'ada/work/web_search', 'always_ask'] as const),
+      'Ada needs your OK each time to search the web in Work',
+    ],
+    ['thing_setting', 'ada/work/mail.send', 7, 'Ada in work, mail.send: 7'],
+    ['thing_setting', 'mac_approval_on_host', 'allow', 'This Mac may approve too'],
+    ['thing_setting', 'mcp:tasks', { enabled: true }, 'Your bots may use the connector tasks'],
+    ['thing_setting', 'mcp:tasks', null, 'Your bots may no longer use the connector tasks'],
+    [
+      'thing_setting',
+      'mcp:tasks:add_task',
+      { toolDigest: 'x' },
+      'Your bots may use add_task of tasks, as your rules say',
+    ],
+    [
+      ...(['thing_setting', 'mcp:tasks:add_task', { setting: 'always_ask' }] as const),
+      'Your bots need your OK each time to use add_task of tasks',
+    ],
+    [
+      'thing_setting',
+      'mcp:tasks:add_task',
+      { setting: 'block' },
+      'Your bots may never use add_task of tasks',
+    ],
+    ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
+    [
+      'thing_setting',
+      'mcp:tasks:list',
+      { setting: 'allow' },
+      'Your bots may use list of tasks without asking',
+    ],
+    ['bot_permission', 'ada.mode', 'read_only', 'Ada only looks things up'],
+    ['bot_permission', 'ada.spaces', ['work', 'personal'], 'Ada works in work, personal'],
+    ['bot_permission', 'ada.tools.allow', [], 'Ada may use no tool'],
+    [
+      ...['provider_entry', 'work/openai'],
+      { trains: 'unknown', models: [{ model: 'gpt-6.3-astra' }] },
+      'OpenAI may answer in Work, with GPT 6.3 Astra. Nothing private goes to OpenAI.',
+    ] as unknown as [string, string, null, string],
+    [
+      ...['provider_entry', 'personal/anthropic'],
+      { trains: 'no', models: ['opus-5-6', 'opus-5-6', 'haiku-5-5'].map((m) => ({ model: `claude-${m}` })) },
+      'Anthropic may answer in Personal, with Claude Opus 5.6 and Claude Haiku 5.5. You confirm that Anthropic does not train on what you send.',
+    ] as unknown as [string, string, null, string],
+    ['text_rule', 'r1', 'Ask before a mail to a client', 'Ask before a mail to a client'],
+    ['of_a_later_lane', 'some_key', { a: 1 }, 'Some key'],
+  ];
+  for (const [kind, key, value, words] of cases) assert.equal(itemWords(kind, key, value), words);
+});

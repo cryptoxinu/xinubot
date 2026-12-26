@@ -1,0 +1,13 @@
+// Who signs this build and what its parts are called. The repository holds placeholders. A builder puts the real values
+// into Identity.local.xcconfig beside this file, which git ignores: the team, the prefix, the names of the two
+// provisioning profiles, and in XINU_DEVICES the phones that `pnpm ios:device-build --install` puts the build on.
+XINU_TEAM =
+XINU_PREFIX = dev.example.xinubot
+XINU_PHONE_PROFILE =
+XINU_NOTICES_PROFILE =
+#include? "Identity.local.xcconfig"
+
+XINU_PHONE_ID = $(XINU_PREFIX).phone
+XINU_NOTICES_ID = $(XINU_PREFIX).phone.notices
+// The app and its notification extension find the pairing and the key of the pushes here.
+XINU_SHARED_GROUP = $(XINU_TEAM).$(XINU_PREFIX).shared

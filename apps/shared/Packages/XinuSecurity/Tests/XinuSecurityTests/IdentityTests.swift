@@ -63,11 +63,29 @@ import XinuVerify
       keys: KeyRef(with: "other"))
     after.hostSignPub = "sign"
     after.gaveSecret = true
-    let moving = PairingRecord.moving(from: before, to: after)
+    let moving = PairingRecord.moving(from: before, to: after, isProven: true)
     let written = String(decoding: try JSONEncoder().encode(moving), as: UTF8.self)
     #expect(try read(written) == moving && moving.identity == after)
     after.auditN = 6
-    #expect(moving.with(after) == .moving(from: before, to: after))
+    #expect(moving.with(after) == .moving(from: before, to: after, isProven: true))
+  }
+
+  /// The Keychain is the only place that knows it at the next start, so every field has to come back.
+  @Test func nothingOfAPairingIsForgotten() throws {
+    var identity = try #require(try read(#"{"paired":{"_0":\#(Self.old)}}"#).identity)
+    identity.auditEpoch = 3
+    identity.auditNote = .restored(lost: 2)
+    identity.previews = true
+    identity.knownDevices = ["dev_2"]
+    identity.arrivals = ["dev_3": 7]
+    identity.hostSignPub = "sign"
+    identity.gaveSecret = true
+    for field in Mirror(reflecting: identity).children {
+      #expect("\(field.value)" != "nil", "fill in \(field.label ?? "") above")
+    }
+    let written = String(
+      decoding: try JSONEncoder().encode(PairingRecord.paired(identity)), as: UTF8.self)
+    #expect(try read(written) == .paired(identity))
   }
 
   @Test func aPairingThatNamesNoHostIsNone() {

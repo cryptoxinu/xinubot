@@ -186,8 +186,9 @@ public actor OwnerState: OwnerStateStore {
       uploaded.formUnion(files)
       let answer = try await engine.put(key, value, baseRev: composer.baseRev)
       refusals[key] = nil
-      try await store.typed(composer.text, took: answer.rev, in: thread)
-      try await store.applyState([entry(key, answer)])
+      let isKept = answer.localOnly != true
+      try await store.typed(composer.text, took: answer.rev, isKept: isKept, in: thread)
+      if isKept { try await store.applyState([entry(key, answer)]) }
     } catch DaemonError.refused(let body) where body.code == .conflict {
       // The refusal does not say who wrote what is stored. It can be a text of this device that was sent since, and
       // that one must not come back into the empty field. The list of changes names the device.
