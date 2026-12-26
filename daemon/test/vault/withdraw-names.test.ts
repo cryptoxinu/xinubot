@@ -49,14 +49,16 @@ test('the house is called by nothing that is in the vault, and no name of an ite
   const d = await wholeDaemon(t, [says('Kept.')], { spaces: ['personal', 'work'] });
   await d.thread();
   const at = { created_at: 1 };
+  const newId = idMaker(systemClock);
+  const [room, study, group] = [newId('rm'), newId('rm'), newId('grp')];
   d.store.tx((x) => openOf(x).db.prepare('DELETE FROM house').run([]));
   puts(d, [
     ['house', { id: 1, name: `Home ${VALUE}`, place_label: `By ${VALUE}`, marks: '{}', ...at }],
-    ['house_rooms', { id: 'rm_1', name: `Room ${VALUE}`, ord: 1, ...at }],
-    ['house_rooms', { id: 'rm_2', name: 'Study', ord: 2, ...at }],
-    ['house_groups', { id: 'grp_1', name: `Evening ${VALUE}`, kind: 'group', members: '[]', ...at }],
-    ['house_names', { alias: 'heron lamp', group_id: 'grp_1', uses: 1, ...at }],
-    ['house_names', { alias: 'tall one', group_id: 'grp_1', uses: 1, ...at }],
+    ['house_rooms', { id: room, name: `Room ${VALUE}`, ord: 1, ...at }],
+    ['house_rooms', { id: study, name: 'Study', ord: 2, ...at }],
+    ['house_groups', { id: group, name: `Evening ${VALUE}`, kind: 'group', members: '[]', ...at }],
+    ['house_names', { alias: 'heron lamp', group_id: group, uses: 1, ...at }],
+    ['house_names', { alias: 'tall one', group_id: group, uses: 1, ...at }],
   ]);
   await taken(d);
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);

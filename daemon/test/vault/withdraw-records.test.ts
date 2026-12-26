@@ -28,6 +28,8 @@ const PASSWORD = `my netflix password is ${VALUE}`;
 const WITH_PAGE = PIPELINE.replace('  - { name: notes', '  - { name: page, type: url }\n  - { name: notes');
 const edits = (d: TrackerDay, op: JsonObject): Promise<JsonObject> =>
   d.phone.change('POST', '/trackers/personal/pipeline/records', { op: { type: 'upsert', ...op } });
+const textOf = (v: unknown): string =>
+  typeof v === 'string' ? v : assert.fail(`no text: ${JSON.stringify(v)}`);
 const only = async (d: TrackerDay): Promise<Row> => {
   const { rows } = await d.page('pipeline');
   assert.equal(rows.length, 1);
@@ -45,7 +47,7 @@ test('a row, its history and what an Undo brought back lose it, and Undo goes on
     values: { firm: 'Birch', next_step: `Ask for ${VALUE}`, page: `https://club.example/${VALUE}` },
   });
   const undo = (rev: number): Promise<JsonObject> =>
-    d.phone.change('POST', `/records/${String(id)}/undo`, { rev });
+    d.phone.change('POST', `/records/${textOf(id)}/undo`, { rev });
   await edits(d, { recordId: id ?? '', rev: 1, values: { next_step: 'Call them' } });
   await undo(2);
   await edits(d, { recordId: id ?? '', rev: 3, values: { next_step: 'Wait' } });
@@ -56,11 +58,11 @@ test('a row, its history and what an Undo brought back lose it, and Undo goes on
   const row = await only(d);
   // An address with a stand-in in it is none.
   assert.deepEqual([row.rev, row.data], [4, { firm: 'Birch', next_step: 'Wait' }]);
-  const history = JSON.stringify(await d.phone.call('GET', `/records/${String(id)}/history`));
+  const history = JSON.stringify(await d.phone.call('GET', `/records/${textOf(id)}/history`));
   assert.match(history, GONE);
   assert.match(history, /\(deleted\)/);
   await undo(4);
-  assert.match(String((await only(d)).data['next_step']), /^Ask for \[vault: [^\]]+\]$/);
+  assert.match(textOf((await only(d)).data['next_step']), /^Ask for \[vault: [^\]]+\]$/);
 });
 
 test('what a bot wrote in a row loses it, with the digest of the words that it is from (R-545)', async (t) => {
@@ -73,7 +75,7 @@ test('what a bot wrote in a row loses it, with the digest of the words that it i
     says('Kept.'),
   ]);
   d.tracker('pipeline');
-  await d.ask(await d.thread(), `Birch, a lead: at the door I say ${VALUE}`);
+  await d.ask(await d.thread(), `Birch, a lead: the club knows me as ${VALUE}`);
   const digests = (): string[] =>
     d
       .rows('SELECT evidence FROM record_history')
@@ -85,7 +87,7 @@ test('what a bot wrote in a row loses it, with the digest of the words that it i
   );
   await taken(d);
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
-  assert.match(String((await only(d)).data['next_step']), /^Say \[vault: [^\]]+\]$/);
+  assert.match(textOf((await only(d)).data['next_step']), /^Say \[vault: [^\]]+\]$/);
   assert.ok(digests().every((x) => x === ''));
 });
 
@@ -135,7 +137,7 @@ for (const isFollowed of [true, false])
       assert.equal(rows.length, 2);
       return rows.find((r) => r.data['firm'] === 'Birch')?.data['next_step'];
     };
-    assert.match(String(await nextStep()), /^Say \[vault: [^\]]+\]$/);
+    assert.match(textOf(await nextStep()), /^Say \[vault: [^\]]+\]$/);
     assert.equal(d.rows('SELECT state FROM sheet_links')[0]?.['state'], 'ended');
     const held = d.notices('sheet_held');
     assert.equal(held.length, isFollowed ? 1 : 0);
