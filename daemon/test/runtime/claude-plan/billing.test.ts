@@ -207,9 +207,20 @@ test('billing.lapse_sticky: a lapse stands until a newer plan-only statement is 
   store = open();
   assert.equal(read().planOnly, false, 'the pause survives a restart');
 
-  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again.
+  // The owner signs a plan-only statement anew, after the lapse: only now is the login plan-safe again. A real new
+  // answer stamps its own billing time (`billing.at`), and only that time, not the entry signing time, is read as a
+  // fresh answer now (LN-41, point a), so the re-signed value carries it as the writer does.
   store.tx((tx) =>
-    signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value: PLAN_ONLY, at: 2_000 }),
+    signed(tx, {
+      kind: 'provider_entry',
+      key: 'personal/anthropic',
+      value: {
+        slug: 'anthropic',
+        kind: 'model',
+        billing: { plan: true, overage: false, account: ACCOUNT, at: 2_000 },
+      },
+      at: 2_000,
+    }),
   );
   assert.deepEqual(
     read(),
@@ -338,14 +349,17 @@ test('billing.ln39: answering the plan question anew after the lapse lifts the p
   );
 });
 
-test('billing.ln39: a legacy statement with no at still compares by the entry signing time', (t) => {
-  // Before the writer set `billing.at`, a statement had none: fall back to the entry's signing time so such a statement
-  // keeps the prior behaviour (re-signed at 30, after the lapse at 20, so it counts as answered anew).
+// LN-41 (sixth look, point a): a statement with no `billing.at` of its own is refused, not fallen back to the entry's
+// signing time. Without its own `at`, a model choice that re-signed the entry (a newer signing time) and copied the old
+// billing object cannot be told from a real new yes, so after a lapse or a restore such a statement would lift the pause
+// by accident and let the plan spend real dollars. Our own writer always sets `at`; only crafted text omits it. RED
+// before the fix: it fell back to the signing time (re-signed at 30, after the lapse at 20) and read as plan-safe.
+test('billing.ln41: a statement with no at does not count as a fresh answer, so it cannot lift a pause', (t) => {
   const store = storeAt(t, { billing: { plan: true, overage: false }, since: 30, lapse: 20 });
   assert.deepEqual(
     signedBilling(() => store)(ACCOUNT),
-    { planOnly: true, overageEnabled: false },
-    'with no at, the entry time is used as before',
+    { planOnly: false, overageEnabled: false },
+    'with no at of its own, the statement is refused and the paid-use pause stands',
   );
 });
 
