@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuStore
 
 /// One bot as `GET /bots/{slug}` answers for it, as far as its page needs it.
 public struct BotDetail: Decodable, Sendable, Equatable {

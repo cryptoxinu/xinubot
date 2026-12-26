@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What the app says about a thing that waits for the owner's yes.
 enum SuggestionWords {
