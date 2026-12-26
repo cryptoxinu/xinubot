@@ -1,4 +1,11 @@
-import type { CardRecord, DraftState, MessageBlock, ThreadFilePart, ThreadFileQuery } from '@xinu/proto';
+import type {
+  CardRecord,
+  DraftState,
+  ErrandStep,
+  MessageBlock,
+  ThreadFilePart,
+  ThreadFileQuery,
+} from '@xinu/proto';
 import { localWhen, ownerZone } from '../engine/zone.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { forkOf } from '../store/forks.ts';
@@ -85,6 +92,11 @@ const DRAFT = {
   ...{ sent: 'sent', discarded: 'thrown away', expired: 'not sent' },
 } as const satisfies Record<DraftState, string>;
 
+const FORM = {
+  ...{ accepted: 'sent', unconfirmed: 'perhaps sent, which nobody knows', refused: 'not taken by the site' },
+} as const satisfies Partial<Record<ErrandStep, string>>;
+const isFormSaid = (step: ErrandStep): step is keyof typeof FORM => Object.hasOwn(FORM, step);
+
 /** What a card said, without what only the app can do with it. Null: nothing that belongs into a file. */
 function cardWords(card: CardRecord): { title: string; words: string } | null {
   switch (card.kind) {
@@ -130,6 +142,12 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
       return { title: 'A trip', words: quoted(card.body.trip) };
     case 'reminder':
       return { title: 'A reminder', words: quoted(card.body.text) };
+    // Its lines are for the site that they went to, and stay in the app.
+    case 'errand': {
+      const { purpose, site, step } = card.body;
+      const sent = isFormSaid(step) ? FORM[step] : 'not sent';
+      return { title: `A form, ${sent}`, words: quoted(`${purpose}\n${site}`) };
+    }
     case 'house':
       return card.body.ask === undefined ? { title: 'At home', words: quoted(card.body.line) } : null;
     // About a device of the owner's, or about what was saved into the vault, it says nothing here.

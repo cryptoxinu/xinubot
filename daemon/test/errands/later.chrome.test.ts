@@ -65,25 +65,24 @@ test('term.binding: nothing goes out when the time of the signature is over', sk
 
 test('term.binding: one signature lets one press out, however often the bot asks', skip, async (t) => {
   const d = await errandDay(t, (bot) => [
-    bot.open(`${SITE}/quiet`),
+    bot.open(`${SITE}/refused`),
     bot.ask(),
     bot.fill(),
     bot.press('submit', 'Submit application'),
     bot.press('submit', 'Submit application'),
-    bot.fill(),
-    says('Nobody knows whether it arrived.'),
+    says('The site did not take it.'),
   ]);
   const thread = await d.thread();
-  await d.ask(thread, `Apply at ${SITE}/quiet for me`);
+  await d.ask(thread, `Apply at ${SITE}/refused for me`);
   await d.fills(ANSWERS, true);
   const run = d.run();
   await d.signs();
-  await d.ends(run);
-  assert.equal(d.errand()['state'], 'unconfirmed', d.story());
+  assert.equal(await d.ends(run), 'succeeded', d.story());
+  assert.equal(d.errand()['state'], 'refused_by_site', d.story());
   const presses = d.story().match(/"operation":"submit"/g) ?? [];
   assert.equal(presses.length, 2, d.story());
-  assert.deepEqual(posts(d), ['/quiet/sent'], d.story());
-  assert.deepEqual(d.releases(), ['fill done', 'final unknown'], d.story());
+  assert.deepEqual(posts(d), ['/refused/sent'], d.story());
+  assert.deepEqual(d.releases(), ['fill done', 'final done'], d.story());
 });
 
 test(

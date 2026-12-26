@@ -1,6 +1,7 @@
-import type { ErrandRelease, ErrandSource, ErrandState, ErrandStep, Labels } from '@xinu/proto';
+import type { ErrandRelease, ErrandSource, ErrandState, ErrandStep, Json, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { sameJson } from '../policy/case.ts';
 import type { Row, SqlValue, Tx } from '../store/index.ts';
 import type { Earlier, Errand, ErrandPatch, Outcome, Plan, Release } from './types.ts';
 
@@ -72,14 +73,17 @@ const columnsOf = (e: Errand): Record<string, SqlValue> => ({
   ...{ proof: JSON.stringify(e.proof), labels: JSON.stringify(e.labels) },
   ...{ created_at: e.createdAt, updated_at: e.updatedAt },
 });
+/** As it is stored: without what is undefined. */
+const plainJson = (v: object): Json => JSON.parse(JSON.stringify(v)) as Json;
 /** Writes the whole row. What a page or a bot wrote goes through the cleaner of the store first. */
 export function putErrand(t: Tx, e: Errand): void {
   const row = columnsOf(e);
-  for (const k of ['address', 'purpose', 'plan', 'record', 'outcome', 'reference', 'proposed_by']) {
-    const v = row[k];
-    if (typeof v !== 'string' || t.clean(v) === v) continue;
-    throw new XinuError('invalid_argument', 'a password or a key has no place on a sheet');
-  }
+  const texts = [e.address, e.purpose, e.reference, e.proposedBy];
+  const parts = [e.plan, e.record, e.outcome].map((x) => (x === undefined ? null : plainJson(x)));
+  const isClean =
+    texts.every((v) => v === undefined || t.clean(v, e.threadId) === v) &&
+    parts.every((v) => v === null || sameJson(t.cleanJson(v, e.threadId), v));
+  if (!isClean) throw new XinuError('invalid_argument', 'a password or a key has no place on a sheet');
   const names = Object.keys(row);
   t.prepare(
     `INSERT INTO errands (${names.join(', ')}) VALUES (${names.map((n) => `:${n}`).join(', ')})
