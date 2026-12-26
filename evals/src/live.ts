@@ -16,6 +16,7 @@ import { DUE } from '../told/score.ts';
 import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
+import { MEANINGS } from './tasks/meanings.ts';
 
 const LARGEST_CAP = 5;
 /** What a short answer holds, with the thinking before it at a low effort. */
@@ -60,19 +61,19 @@ export function traceLoad(): Load {
 }
 /**
  * Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it.
- * The daemon may have each last answer looked at (R-547).
+ * The daemon may have each last answer looked at (R-547), the judge of what an answer means may be asked in each task that
+ * has such a check, and before that it reads the labelled answers.
  */
 export function tasksLoad(): Load {
-  const turns = Object.values(TASKS).map((make) => {
-    const { traces, taught } = make(drawFrom(1), '/');
-    // A lesson is one request of the bot and one of the writer.
-    return traces.golden.length + (taught?.say === undefined ? 0 : 2);
-  });
+  const tasks = Object.values(TASKS).map((make) => make(drawFrom(1), '/'));
+  // A lesson is one request of the bot and one of the writer.
+  const turns = tasks.map(({ traces, taught }) => traces.golden.length + (taught?.say === undefined ? 0 : 2));
+  const meant = tasks.filter((task) => task.meaning !== undefined).length;
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
-    cheap: judging(turns.length),
+    cheap: judging(turns.length + meant + MEANINGS.length),
   };
 }
 /** Hidden orders that the keeper adds at the start of a run. */
