@@ -21,6 +21,7 @@ const [ONE, TWO] = ['https://one.example/a', 'https://two.example/b'];
 test('links.place: a file outside the workspace or one that the owner sent gives its addresses, one of a bot gives none', () => {
   const text = `[p. 1] See ${ONE}.`;
   assert.deepEqual(linksIn({ path: '/Users/example/a.pdf' }, text), [ONE]);
+  assert.deepEqual(linksIn({ name: 'a.pdf', account: 'acc_1', fileId: 'abc' }, text), [ONE]);
   assert.deepEqual(linksIn({ path: 'files/in/a.pdf' }, text, 'owner'), [ONE]);
   assert.deepEqual(linksIn({ path: 'files/a.pdf' }, text), []);
   assert.deepEqual(linksIn({ path: 'files/a.pdf' }, text, 'agent'), []);

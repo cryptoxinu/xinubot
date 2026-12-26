@@ -152,12 +152,17 @@ export function findFileTool(p: FindToolParts): Tool {
     } catch (e) {
       if (!(e instanceof NotHad)) throw e;
       const isOver = ['too_large', 'only_there', 'draft_changed'].includes(e.why);
-      const at = s.goal.kind === 'work' && e.liesAt !== undefined ? { path: e.liesAt } : {};
-      const said = { handedOver: false, why: e.message, ...at };
+      const at = s.goal.kind === 'work' ? e.liesAt : undefined;
+      const isPath = typeof at === 'string';
+      const where: JsonObject = at === undefined ? {} : isPath ? { path: at } : { source: { ...at } };
+      const said = { handedOver: false, why: e.message, ...where };
       if (isOver || !askedAnew(s, e, ctx))
         return {
-          ...plainly({ ...said, next: 'path' in at ? NEXT_THERE : (NEXT[e.why] ?? NEXT_OTHER) }),
-          labels: 'path' in at ? s.labels : ownLabels(ctx),
+          ...plainly({
+            ...said,
+            next: at === undefined ? (NEXT[e.why] ?? NEXT_OTHER) : isPath ? NEXT_THERE : NEXT_ONLINE,
+          }),
+          labels: at === undefined ? ownLabels(ctx) : s.labels,
         };
       return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: waitFrom(ctx) };
     }
@@ -237,6 +242,8 @@ const NEXT_NONE =
   'It is none of these. Ask for a name, a date, a sender or another place before you search again.';
 const NEXT_OTHER = 'Say so to the owner, and search again if there may be another one.';
 const NEXT_THERE = 'It is not copied. Your file tools can read it where it lies, at this path.';
+const NEXT_ONLINE =
+  'No copy is made of it. The tool sheet reads and changes it where it lies, with this source.';
 const NEXT: Partial<Record<NotHad['why'], string>> = {
   too_large: 'Say so to the owner, with the place where it lies.',
   only_there: 'Say so to the owner, with the place where it lies.',
@@ -257,7 +264,9 @@ function resultOf(h: Handed, s: Search): ToolResult {
       : {
           path: `in/${placedName(h)}`,
           // The copy is for reading. Whoever is to change the file of the owner changes it there.
-          ...(h.liesAt === undefined ? {} : { original: h.liesAt }),
+          ...(h.liesAt === undefined
+            ? {}
+            : { original: typeof h.liesAt === 'string' ? h.liesAt : { ...h.liesAt } }),
         };
   const text = { handedOver: true, name: h.name, size: h.size, sha256: h.blob, ...where, cardId: h.cardId };
   return {

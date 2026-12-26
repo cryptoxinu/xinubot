@@ -7,6 +7,7 @@ import { type Table, indexOf, unknown } from '../tables.ts';
 import type { ColumnInfo } from '../types.ts';
 import { type Blanks, type Use, blanksOf } from './blanks.ts';
 import { type Compared, PARTS, type Part } from './conditions.ts';
+import type { Direction } from './direction.ts';
 
 /** One row of the question: a row of the table, and the row of the other one that belongs to it. */
 export interface Row {
@@ -101,6 +102,8 @@ export class Fields {
   readonly #blanks = new Map<Table, Record<Use, Map<number, Blanks | null>>>();
   /** Whether an empty cell says what the one above it says, where that can be. Null: where it is likely. */
   isFilled: boolean | null = null;
+  /** Columns whose amounts are added with the sign that a letter beside them says, by their name in small letters. */
+  signed: ReadonlyMap<string, Direction> = new Map();
 
   constructor(table: Table) {
     this.table = table;
@@ -144,6 +147,20 @@ export class Fields {
         if (over === undefined || !(this.isFilled ?? blanks.isLikely)) return f.value(row);
         const v = f.column.value(over);
         return f.part === null ? v : partOf(f.part, v, f.column);
+      },
+    };
+  }
+
+  /** A field as an amount that is added or compared: with a minus where the letter beside it says that it went out. */
+  asAmount(name: string): Field {
+    const f = this.get(name);
+    const d = this.signed.get(name.trim().toLowerCase());
+    if (d === undefined) return f;
+    return {
+      ...f,
+      value: (row) => {
+        const v = f.value(row);
+        return v.kind === 'number' && d.out.has(row.at) ? { ...v, text: `-${v.text}` } : v;
       },
     };
   }

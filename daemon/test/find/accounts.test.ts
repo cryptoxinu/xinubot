@@ -193,6 +193,7 @@ test('find.sources.contract, cloud: facts and no content, the version that a tap
   const page = await fetch(doc);
   assert.deepEqual([await bytesOf(x, page.blob), page.name], ['the bytes of doc', 'Agreement.pdf']);
   await assert.rejects(fetch(sheet), codeIs('unsupported'));
+  assert.deepEqual(source.onlineOf?.(sheet.ref), { account: a.id, fileId: 'sheet' });
   x.google.mostPrinted = 3;
   await assert.rejects(fetch(doc), /too large/);
   assert.deepEqual(x.quarantined(), []);

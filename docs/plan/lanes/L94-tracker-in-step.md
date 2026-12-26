@@ -45,6 +45,7 @@ can look at the size and the time of change of each linked file and read only a 
 request and writes nothing on a still day. When L19b is built, its `file` trigger takes this over and the job goes; the
 step, the link and the tables stay as they are. What the job lacks beside the trigger: the link does not stand in the
 list of automations, so the line of rule 9 and "Stop following the sheet" are the only places where it is seen.
+(CHANGES 1188: it was so, and is over. See "As built".)
 
 **One thing the reader of files has to gain:** `Workbooks.rows` takes the context of a tool in a run. A step has none, so
 the reader needs a way in for code that names the folder and the space.
@@ -54,13 +55,14 @@ the reader needs a way in for code that names the folder and the space.
 - `tracker.link` takes no `source`: the sheet is the one that the last `fill` of this tracker read. So no path is typed, and
   none can be named that no list came from.
 - `sheet_base` has one row for each line and not for each cell, with the line before the last step beside it.
-- What starts a step is the job of the section above, in one function, `whenASheetChanges` in `sheet-links/starts.ts`. **L19b
-  swaps it there:** the trigger calls `look`, which finds by itself what changed, and the job goes.
-- A file that is being written is read again at the next look, a minute later, and not after 30 seconds.
+- What starts a step is an automation for each link (CHANGES 1188; R-594, points 9 to 11): the job `follow_sheet` behind the
+  source `registered:sheet`, both in `sheet-links/`, made and ended by the port `ownJobs` of the scheduler. An online sheet
+  (rule 11) can be told by the same source.
+- A file that is being written is read again after 30 seconds, and then left until its next change.
 - The history of the tracker's rows is the line of rule 9: a revision of a step says "Your sheet", its file and line, and
   "Undo all" takes the step back.
 
-**Owed:** the line of a link in the list of automations (L19b), an online sheet (L45c), both ways (L45b, after E20). Until then
+**Owed:** an online sheet (L45c), both ways (L45b, after E20). Until then
 "both ways" is answered with "I can only follow the sheet yet" by the bot: the answer of `link` says so (`goes`).
 
 ## Read first
@@ -105,8 +107,8 @@ function step(t: Tx, link: SheetLink, rows: SheetRow[]): StepResult;      // pur
   registered with L12's `Purger` by tracker and by file.
 - **Tool:** `tracker.link` (`collection`, `source`), `tracker.unlink` (`collection`): internal writes, free when the
   file lies in a folder the owner chose and the tracker is one the bot may write. No other operation.
-- **Automation:** one for each link, `provenance: system`, trigger `file` (or L45c's source), a code step, class
-  "a job that ships" (R-166). Its sentence, written by code: "Runs when the sheet changes. Uses no model."
+- **Automation:** one for each link, `provenance: system`, the source `registered:sheet` (R-594, point 9), a code step, class
+  "a job that ships" (R-166). Its sentence is written by code: "Pipeline follows its sheet", when pipeline.csv changes.
 - **Module** `sheet-links`, not core; requires the ports of L24, L19b and L45a. Off, links are held and say so.
 
 ## Behaviour
@@ -187,6 +189,6 @@ daemon/test/sheet-links/   evals/fixtures/sheet-links/ (invented workbooks and C
 
 | Point | Default |
 |---|---|
-| How soon a change is seen | The `file` trigger's own pace in L19b, every minute for a linked file |
+| How soon a change is seen | At once where the system tells of it, five seconds after the last write; else within five minutes |
 | A file with several sheets | The sheet of the first `fill` |
 | The share of rows that may go in one step | A fifth, and never more than 200 |

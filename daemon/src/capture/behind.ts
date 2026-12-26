@@ -29,7 +29,7 @@ export const settled = (r: Reader): string[] =>
   r
     .prepare(
       `SELECT c.id FROM cards c JOIN cursors x ON x.stream = 'card:' || c.id
-       WHERE x.account_id LIKE '${OURS}%' AND c.kind = 'question' AND c.state <> 'open' ORDER BY c.id`,
+       WHERE x.account_id LIKE '${OURS}%' AND c.kind = 'question' AND c.state <> 'open' ORDER BY c.rowid`,
     )
     .all()
     .map((row) => String(row['id']));

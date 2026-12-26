@@ -34,7 +34,7 @@ function cloudSource(
   about: { id: string; label: string; account: Account },
 ): FileSource {
   const { account } = about;
-  return accountSource(about, {
+  const source = accountSource(about, {
     isOn: p.isOn,
     async search(q, { limit, signal }) {
       const got = await asking(q, async (one) => {
@@ -52,6 +52,7 @@ function cloudSource(
       return p.cloud().keep(account, ref, o);
     },
   });
+  return { ...source, onlineOf: (fileId) => ({ account: account.id, fileId }) };
 }
 
 const TYPES: Partial<Record<FileKind, string[]>> = {

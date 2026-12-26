@@ -1,19 +1,24 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { Json, Labels, NoticeAction } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { FolderPlace, Looked } from '../../src/documents/files.ts';
 import { DocFault } from '../../src/documents/limits.ts';
 import type { WholeCell, WholeTable } from '../../src/documents/query/whole.ts';
 import type { Whole } from '../../src/documents/reader.ts';
-import { jobs } from '../../src/engine/registry.ts';
 import { type OnDisowned, noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import type { DaemonModule, PortMap } from '../../src/host.ts';
+import type { Automation } from '../../src/scheduler/automation.ts';
+import type { OwnJobs } from '../../src/scheduler/own-jobs.ts';
+import { type JobInput, jobOf } from '../../src/scheduler/registries.ts';
+import { sourceOf } from '../../src/scheduler/triggers/port.ts';
 import { type Link, linkOf } from '../../src/sheet-links/link.ts';
+import { FOLLOW, SOURCE } from '../../src/sheet-links/starts.ts';
 import { sheetLinksModule } from '../../src/sheet-links/module.ts';
 import type { Values } from '../../src/trackers/types.ts';
 import { DEVICE, NO_LABELS } from '../support/temp-store.ts';
+import { XinuError } from '../../src/errors.ts';
 import { type TrackerLab, trackerLab } from '../trackers/support/lab.ts';
 
 /** A cell of an invented sheet. `undefined` stands for one that nobody can read, as a formula with an error. */
@@ -99,7 +104,48 @@ const devices = (heard: OnDisowned[]): DaemonModule => ({
   },
 });
 
+/** The automations of the links, without a scheduler. They outlive the daemon, as the rows of the real ones do. */
+export class FakeJobs implements OwnJobs {
+  readonly made = new Map<string, { a: Automation; state: Json | null }>();
+  /** Why each of them stands still. */
+  readonly stopped = new Map<string, string>();
+  /** What `begin` was asked, one after the other. */
+  readonly begun: { isAsked: boolean; bot?: string; threadId?: string }[] = [];
+  fails: XinuError | null = null;
+  /** The start is cut at the nth of them. */
+  cutsAt = 0;
+
+  begin(...[t, runner, params, o]: Parameters<OwnJobs['begin']>): void {
+    this.begun.push(o);
+    if (this.fails !== null) throw this.fails;
+    if (this.cutsAt > 0 && --this.cutsAt === 0) throw new Error('cut');
+    const a = jobOf(runner).made?.(t, params) ?? assert.fail('nobody has asked for it');
+    if (this.made.has(a.slug) && !(o.isAsked && this.stopped.has(a.slug))) return;
+    this.stopped.delete(a.slug);
+    this.made.set(a.slug, { a, state: null });
+  }
+  end(_: unknown, slug: string): void {
+    this.made.delete(slug);
+    this.stopped.delete(slug);
+  }
+  why(_: unknown, slug: string): string | null {
+    return this.made.has(slug) ? (this.stopped.get(slug) ?? null) : 'Its automation is not there.';
+  }
+  slugs(): string[] {
+    return [...this.made.keys()];
+  }
+}
+/** Stand for the parts that start work by themselves. */
+const starters = (own: FakeJobs): DaemonModule[] => [
+  {
+    ...{ name: 'scheduler', core: false, requires: [] },
+    wire: (h) => h.provide('ownJobs', own),
+  },
+  { name: 'triggers', core: false, requires: [], wire: () => undefined },
+];
+
 export interface SheetLab extends TrackerLab {
+  own: FakeJobs;
   sheet: FakeSheet;
   /** The chat in which the owner has asked for the list. */
   talk: string;
@@ -113,24 +159,39 @@ export interface SheetLab extends TrackerLab {
   now(): Record<string, Values>;
   /** The open notices with this code. */
   notices(code: string): { id: string; text: string; actions: string[] }[];
-  taps(id: string, action: 'undo' | 'follow' | 'unfollow' | 'use_now'): Promise<void>;
+  taps(id: string, action: Exclude<NoticeAction, 'ack' | 'keep' | 'open'>): Promise<void>;
   /** The owner says that a device was never theirs. What is told of it. */
   disowns(d: { devices?: string[]; runs?: string[] }): string[];
   /** Somebody else than the sheet writes in a row. */
   hand(firm: string, values: Values): Promise<void>;
 }
 
+/** The system tells nothing of a folder that is not on a disk. */
+const quiet = (): { close(): void } => ({ close: () => undefined });
 export const HEAD = ['Company', 'Contact', 'Stage', 'Next step'];
 const MINUTE = 60_000;
+
+/** Something has changed in the automations, as the scheduler tells it. */
+export async function told(x: SheetLab): Promise<void> {
+  x.tx((t) =>
+    t.append({
+      type: 'bot.changed',
+      payload: { bot: 'primary', path: 'bots/primary/bot.yaml', commit: '0'.repeat(40) },
+    }),
+  );
+  await x.wait(1);
+}
 
 /** `text`: the tracker, when it is another one. In the usual one `stage` is protected. */
 export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab> {
   let sheet: FakeSheet | null = null;
   const heard: OnDisowned[] = [];
+  const own = new FakeJobs();
   const its = (): FakeSheet => sheet ?? assert.fail('there is no sheet yet');
   const x = (await trackerLab(t, {
-    modules: [documents(its), devices(heard), sheetLinksModule()],
+    modules: [documents(its), devices(heard), ...starters(own), sheetLinksModule({ watchFolder: quiet })],
   })) as SheetLab;
+  x.own = own;
   sheet = new FakeSheet(() => x.clock.now());
   x.sheet = sheet;
   const isReady = async (): Promise<void> => {
@@ -147,7 +208,16 @@ export async function sheetLab(t: TestContext, text?: string): Promise<SheetLab>
   x.look = async () => {
     // The time of day alone moves, so that no timer of the engine looks as well.
     x.clock.set(MINUTE);
-    await (jobs.get('sheet-links.look') ?? assert.fail('nobody looks')).fn();
+    // As the watcher and the scheduler do it: the source says whether there is news, and the job runs for it.
+    for (const [slug, now] of own.made) {
+      const { a } = now;
+      if (a.trigger.kind !== 'event_source' || own.stopped.has(slug)) continue;
+      const w = { bot: 'primary', slug, member: 0, trigger: a.trigger, space: a.delivery.space, a };
+      const { signal } = new AbortController();
+      const { firings, state } = await sourceOf(`registered:${SOURCE}`).poll(w, now.state, signal);
+      now.state = state;
+      if (firings.length > 0) await jobOf(FOLLOW).run({} as unknown as JobInput, a.job?.params ?? {}, signal);
+    }
   };
   x.steps = async (lines) => {
     if (lines !== undefined) its().write(lines);

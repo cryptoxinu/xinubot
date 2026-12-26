@@ -1,6 +1,8 @@
 import { short } from '../answer.ts';
 import { isPlaceholder, isUnit } from '../asides.ts';
+import { dateText } from '../dates.ts';
 import { currencyOf } from '../formats.ts';
+import type { Value } from '../grid.ts';
 import type { Table } from '../tables.ts';
 import { listed, plural } from '../telling.ts';
 import type { Measure } from '../types.ts';
@@ -12,7 +14,7 @@ const NAMED_CURRENCY =
 const NAMED_UNIT =
   /^(?:units?|uom|u\/m|units? of measure(?:ment)?|measure(?:ment)? units?|einheit(?:en)?|mengeneinheit|unités?|unidad(?:es)?|unità|unidades?|eenheid|enhed|enhet|jednostka|单位|單位|単位)$/iu;
 /** Columns that count things, so a currency beside them says nothing of them. */
-const QUANTITY =
+export const QUANTITY =
   /^(?:qty|quantit\p{L}*|menge|anzahl|stück(?:zahl)?|cantidad|quantità|pieces?|pcs|units?(?: sold)?|count|number of .*|no\.? of .*|hours?|stunden|days|tage|weight|gewicht|age|year|jahr|score|rating)(?:\s*[[(].*)?$/iu;
 /** Columns of money, so a measure beside them says nothing of them. */
 const MONEY =
@@ -21,6 +23,10 @@ const MONEY =
 const SIZES = new Set(['s', 'm', 'l']);
 /** With more different words than this a column says no currency and no measure. */
 const MOST = 60;
+
+/** `Valuta` is the currency in some languages, and in the file of a bank the day on which it counts a movement. */
+const isDay = (v: Value): boolean =>
+  v.kind === 'date' || v.kind === 'datetime' || (v.kind === 'text' && dateText(v.text) !== null);
 
 interface Says {
   table: Table;
@@ -106,7 +112,9 @@ export function unitsBeside(o: Counted): { doubts: string[]; notes: string[] } {
       for (const row of rows) {
         const at = isOwn ? row.at : row.other;
         if (at === null || !all.some((f) => f.value(row).kind === 'number')) continue;
-        const text = c.table.grid.shown(c.table.grid.findIn(at, c.column)).trim();
+        const cell = c.table.grid.findIn(at, c.column);
+        if (c.what === 'currency' && isDay(c.table.grid.value(cell))) continue;
+        const text = c.table.grid.shown(cell).trim();
         if (text === '' || isPlaceholder(text)) {
           bare++;
           continue;

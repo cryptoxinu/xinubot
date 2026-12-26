@@ -7,10 +7,12 @@ import { calls, sends } from '../documents/support/talk.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { mailDaemon } from '../support/mail-daemon.ts';
+import { startFixtureWeb } from '../support/fixture-web.ts';
+import { mailDaemon, mayConnect } from '../support/mail-daemon.ts';
 import { onOneDisk } from '../support/open-folder.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { connectSheets, sheetsWorld } from '../support/sheets-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const DANA = 'dana@firm.example';
@@ -76,6 +78,53 @@ test('daemon.find.work: the run waits for the tap, reads the file that was tappe
   assert.match(all, /"handedOver":true,"name":"Lease Harbour Street\.pdf"/);
   assert.match(heard(d.script.seen.at(-1)), /Rent for the harbour flat is 900 a month/);
   assert.equal(d.lines.join('').includes('Lease Harbour'), false, 'no name in the log');
+});
+
+test('daemon.find.online: a sheet of Google that was tapped stays there, and the run reads it where it lies', async (t) => {
+  const web = await startFixtureWeb(t);
+  const world = sheetsWorld(web);
+  world.sheets.add({ id: 'costs-2026', name: 'Harbour costs' }).page('Data', [
+    ['Item', 'Price'],
+    ['Paint', 40],
+    ['Lamp', 25],
+  ]);
+  const d = await wholeDaemon(
+    t,
+    script(
+      () =>
+        call('find_file', { op: 'search', query: { words: ['harbour', 'costs'] }, for: { kind: 'work' } }),
+      (seen) => call('find_file', { op: 'hand_over', pickId: last(seen, 'pickId') }),
+      (seen) =>
+        calls('sheet', {
+          op: 'describe',
+          source: { fileId: last(seen, 'fileId'), account: last(seen, 'account') },
+        }),
+      () => says('It has two items.'),
+    ),
+    {
+      web,
+      rules: mayConnect,
+      swap: (m, folder) =>
+        m.name === 'documents'
+          ? documentsModule({ folder, ...(ON_MAC.skip ? { sandbox: new PlainRunner() } : {}) })
+          : m,
+    },
+  );
+  await connectSheets(d, world);
+  const chat = await d.thread();
+  assert.equal(
+    await d.ask(chat, 'How many items are in the harbour costs?'),
+    'needs_owner',
+    d.lines.slice(-8).join(''),
+  );
+  const card = cardIn(d);
+  await d.phone.answer(card.id, { action: 'pick', candidate: card.body.candidates[0]?.id ?? '' });
+  const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC', chat);
+  assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  const all = d.script.seen.map(heard).join('\n');
+  assert.match(all, /"handedOver":false,"why":"That is no file but a sheet/);
+  assert.match(all, /"source":\{"account":"[^"]+","fileId":"costs-2026"\}/);
+  assert.match(heard(d.script.seen.at(-1)), /"name":"Price"/);
 });
 
 test('daemon.find.draft: the file that was tapped lies with the draft, whose card says so, and nothing was sent', async (t) => {
