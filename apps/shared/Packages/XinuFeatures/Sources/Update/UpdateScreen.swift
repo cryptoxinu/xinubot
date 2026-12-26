@@ -21,6 +21,7 @@ enum UpdateSurface: Surface {
 final class UpdateModel {
   private(set) var status: UpdateStatus?
   private(set) var features: [FeatureState] = []
+  private var tryStatus: TryStatus?
   private(set) var problem: String?
   @ObservationIgnored private let stage: Stage
 
@@ -42,6 +43,11 @@ final class UpdateModel {
     isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
   }
 
+  /// `end`: why this device could not go on in the last one.
+  func tryOut(_ end: TryOutEnd?) -> TryOutLook? {
+    isAtWork ? tryStatus.flatMap { .now($0, end: end) } : nil
+  }
+
   /// Where the newest Mac app lies. A build that was not told has no button for it.
   static let releases: URL? = {
     guard let place = Bundle.main.object(forInfoDictionaryKey: "XinuRepository") as? String,
@@ -54,6 +60,17 @@ final class UpdateModel {
   func read() async {
     if let now = try? await stage.host.updateStatus() { status = now }
     if isAtWork, let now = try? await stage.host.features() { features = now }
+    if isAtWork { await readTryOut() }
+  }
+
+  private func readTryOut() async {
+    do {
+      let answer = try await stage.host.read("/try")
+      tryStatus = try JSONDecoder().decode(JSONValue.self, from: answer).read(TryStatus.self)
+    } catch DaemonError.refused {
+      // An older Mac knows of none.
+      tryStatus = nil
+    } catch {}
   }
 
   /// Runs while the page is open.
@@ -105,6 +122,18 @@ final class UpdateModel {
     await ask("POST /features/\(feature)", body)
   }
 
+  /// Makes one, or starts the one that is there with what was chosen for it.
+  func makeTryOut(answering: Bool) async {
+    await ask("POST /try", ["model": .bool(tryStatus?.model ?? answering)])
+  }
+
+  func deleteTryOut() async { await ask("DELETE /try") }
+
+  func open(_ client: Client?) async {
+    problem = nil
+    do { try await client?.openTryOut() } catch { problem = Words.problem(error) }
+  }
+
   private func ask(_ route: String, _ body: JSONObject = [:]) async {
     problem = nil
     do {
@@ -121,6 +150,7 @@ final class UpdateModel {
 struct UpdateScreen: View {
   @State private var model: UpdateModel
   @State private var goes: UpdateLook.Aside?
+  @Environment(Client.self) private var client: Client?
   private let isSheet: Bool
 
   init(stage: Stage, isSheet: Bool = false) {
@@ -154,6 +184,15 @@ struct UpdateScreen: View {
           }
         }
         if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
+        if let tryOut = model.tryOut(client?.tryOutEnd) {
+          TryOutPart(look: tryOut) { answers in
+            Task { await model.makeTryOut(answering: answers) }
+          } open: {
+            Task { await model.open(client) }
+          } delete: {
+            Task { await model.deleteTryOut() }
+          }
+        }
         ForEach(look.asides) { aside in
           UpdateCard(title: aside.title, id: "update.aside") {
             Text(verbatim: aside.text)

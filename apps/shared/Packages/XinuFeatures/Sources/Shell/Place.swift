@@ -210,7 +210,9 @@ struct PlaceView: View {
   let replace: (Place) -> Void
   let back: () -> Void
 
-  var body: some View {
+  var body: some View { page.realOnly(place.isRealOnly) }
+
+  @ViewBuilder private var page: some View {
     switch place {
     case .thread(let id):
       ThreadScreen(

@@ -259,7 +259,7 @@ struct MacShell: View {
   }
 
   private func surface(_ route: SurfaceRoute) -> some View {
-    stage.catalog.screen(route, stage).id(route)
+    stage.screen(route).id(route)
       .accessibilityHidden(desk.isSigning)
   }
 }

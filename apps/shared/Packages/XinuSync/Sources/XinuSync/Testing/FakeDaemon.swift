@@ -265,7 +265,8 @@
     public func forgets(_ device: DeviceId) { devices[device] = nil }
 
     /// It is deleted, or stands still.
-    public func endTryOut(_ status: TryStatus = TryStatus(state: .none, limitMicro: 1_000_000)) async
+    public func endTryOut(_ status: TryStatus = TryStatus(state: .none, limitMicro: 1_000_000))
+      async
     {
       let ended = tryOut
       (tryOut, tryStatus) = (nil, status)
@@ -845,7 +846,8 @@
         return try json(link)
       case ("GET", "update", _): return try json(update)
       case ("GET", "try", 1): return try json(tryStatus)
-      case ("DELETE", "try", 1): await endTryOut()
+      case ("DELETE", "try", 1):
+        await endTryOut()
         return try json(JSONObject())
       case ("POST", "try", 1):
         let model = try read(TryStart.self, body).model
