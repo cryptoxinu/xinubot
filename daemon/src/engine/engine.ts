@@ -249,4 +249,6 @@ export class Engine implements EngineControl {
 
 const WAKING: ReadonlySet<string> = new Set([
   ...['run.state', 'action.state', 'message.created', 'card.updated', 'draft.changed', 'system.resumed'],
+  // Long work may wait for its standing order.
+  ...['mandate.changed', 'automation.changed'],
 ]);

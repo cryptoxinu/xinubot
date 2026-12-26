@@ -1,20 +1,39 @@
+import { createHash } from 'node:crypto';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { cardBody } from './card.ts';
 import type { StyleEvents } from './style-events.ts';
-import type { Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
+import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 
 /** Seven days from the last edit (contracts, section 11). */
 export const KEEPS_FOR = 7 * 86_400_000;
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
 export type Change = 'edit' | 'discard' | 'expire';
+/** A stored file with the name that it goes out under. */
+export type StoredFile = Required<Attachment>;
 export interface Drafts {
   get(id: string): Draft;
+  /**
+   * What binds a file to a draft before it is there: the draft as it is at this revision, and to whom it goes. Throws
+   * unless it is one of this conversation that can still be changed.
+   */
+  boundTo(
+    r: Reader,
+    q: { draftId: string; rev: number; space: string; threadId: string },
+  ): { audience: string };
+  /** Puts a file along with a draft that is still as it was bound. The draft is another one then, so nobody has approved it. */
+  attach(
+    t: Tx,
+    to: { draftId: string; rev: number; audience: string },
+    file: StoredFile,
+    labels: Labels,
+  ): { rev: number };
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -48,6 +67,17 @@ function draftOf(r: Row): Draft {
   };
 }
 /** Its words were purged, so nothing can be read from it or done with it. */
+/** To whom a draft goes and in which tone, as one word that changes with either. */
+const audienceOf = (d: Draft): string =>
+  createHash('sha256')
+    .update(JSON.stringify([d.accountId, d.target, d.threadAudience]))
+    .digest('hex');
+function filesOf(d: Draft): Attachment[] {
+  const { attachments } = d.target as { attachments?: Attachment[] };
+  if (attachments === undefined)
+    throw new XinuError('unsupported', 'no file can go with a draft of this kind');
+  return attachments;
+}
 const isBlank = (d: Draft): boolean => d.textBlob.startsWith('purged:');
 
 export interface DraftParts {
@@ -254,6 +284,35 @@ export class StoredDrafts implements Drafts {
       this.save(t, next);
     }
     return mine;
+  }
+
+  boundTo(
+    r: Reader,
+    q: { draftId: string; rev: number; space: string; threadId: string },
+  ): { audience: string } {
+    const d = this.read(r, q.draftId);
+    if (d.space !== q.space || d.threadId !== q.threadId)
+      throw new XinuError('not_found', 'there is no such draft in this chat');
+    this.mustBeAt(r, d, q.rev);
+    filesOf(d);
+    return { audience: audienceOf(d) };
+  }
+  attach(
+    t: Tx,
+    to: { draftId: string; rev: number; audience: string },
+    file: StoredFile,
+    labels: Labels,
+  ): { rev: number } {
+    const d = this.read(t, to.draftId);
+    this.mustBeAt(t, d, to.rev);
+    if (audienceOf(d) !== to.audience)
+      throw new XinuError('conflict', 'the draft goes to somebody else by now');
+    const files = filesOf(d);
+    if (files.some((f) => f.sha256 === file.sha256)) return { rev: d.rev };
+    this.changes(t, d, 'edit');
+    const target = { ...(d.target as JsonObject), attachments: [...files, file] as unknown as Json[] };
+    const next = { ...d, target, rev: d.rev + 1, editedAt: this.#o.clock.now() };
+    return { rev: this.save(t, next, { labels: unionLabels(this.labelsOf(t, d), labels) }).d.rev };
   }
 
   /** Tells the other parts first, which may refuse it. */

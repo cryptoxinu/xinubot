@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { crc32, createInflateRaw } from 'node:zlib';
-import { DocFault, LIMITS, broken, tooLarge } from './limits.ts';
+import { DocFault, LIMITS, broken, locked, tooLarge } from './limits.ts';
 import { type XmlReader, readXml } from './xml.ts';
 
 interface Entry {
@@ -24,9 +24,6 @@ export interface Relation {
 const [LOCAL, RECORD, END, END64, LOCATOR] = [0x04034b50, 0x02014b50, 0x06054b50, 0x06064b50, 0x07064b50];
 const FULL = 0xffffffff;
 const MB = 1024 * 1024;
-
-const locked = (): DocFault =>
-  new DocFault('unsupported', 'the file is protected with a password. Ask for a copy saved without one');
 
 /** The name under which two parts are the same one. */
 const keyOf = (name: string): string =>

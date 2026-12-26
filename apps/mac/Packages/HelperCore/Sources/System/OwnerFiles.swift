@@ -51,7 +51,7 @@ public struct OwnerFiles: Sendable {
 
   /// The path, or the nearest folder that is there, and every folder above it, the innermost first.
   private func way(to path: String) throws -> [String] {
-    var at = try absolute(path)
+    var at = try Self.absolute(path)
     var facts = stat()
     while lstat(at, &facts) != 0 {
       guard errno == ENOENT || errno == ENOTDIR else { throw said("this place cannot be read") }
@@ -136,7 +136,7 @@ public struct OwnerFiles: Sendable {
   /// Puts `temporary` in the place of `path`. With `replaces` the two change places, so what stood there at that very
   /// moment is in `temporary` afterwards, and nothing is lost. Tags and access rules go over first.
   func publish(_ p: FilePublishParams) throws {
-    let (path, temporary) = (try absolute(p.path), try absolute(p.temporary))
+    let (path, temporary) = (try Self.absolute(p.path), try Self.absolute(p.temporary))
     guard path != temporary, parent(path) == parent(temporary) else {
       throw HelperFailure(.invalidArgument, "the two files are not in one folder")
     }
@@ -181,7 +181,7 @@ public struct OwnerFiles: Sendable {
     }
   }
 
-  private func absolute(_ path: String) throws -> String {
+  static func absolute(_ path: String) throws -> String {
     let parts = path.split(separator: "/", omittingEmptySubsequences: false).dropFirst()
     guard path.hasPrefix("/"),
       path == "/" || !parts.contains(where: { ["", ".", ".."].contains($0) }),

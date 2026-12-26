@@ -60,6 +60,7 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'the documents (L45a and L45b, their own rows in the list of L12)': {
     ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+    find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
     ...{ sheet_links: 'rel_path place columns', sheet_base: 'key data was' },
@@ -78,6 +79,9 @@ const GOES: Record<string, Record<string, string>> = {
     {
       ...{ taught: 'wish', task_runs: 'plan' },
     },
+  'what was asked for and is not built, with the talk or the message (L87, in the list of rows of L12)': {
+    wishes: 'tool operation',
+  },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',

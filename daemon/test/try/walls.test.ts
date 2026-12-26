@@ -117,7 +117,7 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
     [
       // They reach a page, an account, a service, the house or the owner's devices.
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'house', 'push'],
-      ...['sheet-links', 'pictures'],
+      ...['sheet-links', 'pictures', 'find'],
       // They start programs.
       ...['core-shell', 'documents', 'claude-plan', 'codex-plan', 'mac'],
       // They are about the real installation.

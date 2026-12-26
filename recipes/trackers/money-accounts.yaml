@@ -13,7 +13,8 @@ when:
 about: >-
   Money the owner has. Write what the owner says and nothing you worked out: each figure and name has to stand in their
   own message, with its currency. Leave out institution or name when they do not say it, and source and dates always. as_of only
-  when they name a day. A file they export goes in with fill.
+  when they name a day. A file they export goes in with fill. Never add up balances yourself: each query has sums made
+  by code.
 kept_by: money
 fields:
   - { name: institution, type: text }

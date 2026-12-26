@@ -8,6 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
+import { legOf } from './limits.ts';
 import { isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
@@ -275,8 +276,12 @@ export class Budgets implements Budget {
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
+    return this.refusal(r, runId, amount) === null;
+  }
+  /** Which limit has no room for this much more, if one has none. */
+  refusal(r: Reader, runId: string, amount: number): Refused | null {
     const run = readRun(r, runId);
-    return this.#refusal(r, run, amount, this.#now(r, run)) === null;
+    return this.#refusal(r, run, amount, this.#now(r, run));
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -344,7 +349,8 @@ export class Budgets implements Budget {
     const no = this.#refusal(t, run, q.amountMicro, now, quiet);
     if (no !== null) {
       this.#reached(t, run, no);
-      if (run.attended && !quiet) {
+      // Long work waits with it, whoever began it.
+      if ((run.attended || legOf(run) > 1) && !quiet) {
         writeInputs(
           t,
           run.id,
@@ -531,26 +537,14 @@ export class Budgets implements Budget {
   #reached(t: Tx, run: Run, no: Refused): void {
     if (no.scope === CLOCK) return noteWrongClock(t, this.#e.clock.now());
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
-    const what = WORDS[no.limit];
-    const ofMandate = no.limit === 'mandate_day' || no.limit === 'mandate_month';
-    // More of a mandate is a sheet to sign, which comes with this (rule 28).
-    if (ofMandate && run.mandate !== undefined && no.unsure === undefined)
-      for (const fn of limitHooks()) fn(t, run.mandate, no.limit);
-    const isAckOnly = ofMandate || no.unsure !== undefined || no.scope.startsWith(UNREAD);
+    offerMore(t, run, no);
+    const isAckOnly = isOfMandate(no) || no.unsure !== undefined || isUnread(no);
     const actions: NoticeAction[] = isAckOnly ? ['ack'] : ['raise', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
-      text: no.scope.startsWith(OVER)
-        ? 'The mandate of this work does not count any more, so the work has stopped.'
-        : no.ceiling === 0 && no.scope === no.limit
-          ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'
-          : no.scope.startsWith(UNREAD)
-            ? 'Xinu Host is not answering, so nobody can check your spending limits. Work goes on when it answers.'
-            : no.unsure !== undefined
-              ? `${SINCE[no.unsure]} nobody knows what was spent, so work that goes on without you waits${no.unsure === 'clock' ? ' until tomorrow' : ''}.`
-              : no.mark === undefined
-                ? `${what} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
-                : `${what} stands at ${no.mark} percent, where work of this priority stops.`,
+      text:
+        whyClosed(no) ??
+        `${LIMIT_WORDS[no.limit]} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`,
     });
   }
 
@@ -607,21 +601,47 @@ export function credit(
   };
 }
 
-type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure' | 'isPart'>;
+/** A refusal with the limit that made it. */
+export type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure' | 'isPart'>;
 /** What a refusal is about when the clock is behind the latest time that was written down. */
-const CLOCK = 'clock';
+export const CLOCK = 'clock';
 const UNSURE = 'spend_unsure';
 const SINCE: Readonly<Record<Doubt, string>> = {
   restore: 'Since the restore',
   clock: 'Since the clock of this Mac was wrong',
 };
+const isUnread = (no: Refused): boolean => no.scope.startsWith(UNREAD);
+const isOfMandate = (no: Refused): boolean => no.limit === 'mandate_day' || no.limit === 'mandate_month';
+/** The owner has never set this limit, and nothing that costs money goes out before they do. */
+export const isUnset = (no: Refused): boolean => no.ceiling === 0 && no.scope === no.limit;
+/** More of a mandate is a sheet to sign, which comes with the refusal (rule 28). There is one at a time. */
+export function offerMore(t: Tx, run: Run, no: Refused): void {
+  if (!isOfMandate(no) || run.mandate === undefined || no.unsure !== undefined) return;
+  for (const fn of limitHooks()) fn(t, run.mandate, no.limit);
+}
+/** Why a limit lets nothing through for another reason than its amount; null when it is only used up. */
+export function whyClosed(no: Refused): string | null {
+  if (no.scope === CLOCK)
+    return 'The clock of this Mac was wrong, or it is wrong now, so work that goes on without you waits.';
+  if (no.scope.startsWith(OVER))
+    return 'The mandate of this work does not count any more, so the work has stopped.';
+  if (isUnset(no))
+    return 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.';
+  if (isUnread(no))
+    return 'Xinu Host is not answering, so nobody can check your spending limits. Work goes on when it answers.';
+  if (no.unsure !== undefined)
+    return `${SINCE[no.unsure]} nobody knows what was spent, so work that goes on without you waits${no.unsure === 'clock' ? ' until tomorrow' : ''}.`;
+  return no.mark === undefined
+    ? null
+    : `${LIMIT_WORDS[no.limit]} stands at ${no.mark} percent, where work of this priority stops.`;
+}
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 /** What a refusal is about when the mandate itself no longer holds. */
 const OVER = 'mandate_over';
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
-const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
-const WORDS: Readonly<Record<LimitName, string>> = {
+export const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
+export const LIMIT_WORDS: Readonly<Record<LimitName, string>> = {
   run: 'The spending limit of this task',
   automation: 'The daily limit of this automation',
   mandate_day: 'The daily balance of this mandate',

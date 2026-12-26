@@ -51,6 +51,8 @@ export interface Trackers {
       sort?: SortBy[];
       limit: number;
       after?: string;
+      /** For whoever adds the rows up: an amount that another row may have already is not there. */
+      forSums?: true;
     },
   ): { rows: RowOf[]; total: number; next?: string; labels: Labels };
 }
@@ -120,15 +122,17 @@ function build(h: Host, templates: readonly Template[]): () => void {
     onUndone: (fn) => undo.onChange(fn),
     sheet: sheetWriter(() => store),
     keep: (name, keeper) => keepers.add(name, keeper),
-    rows(r, { space, collection, bot, view: name, where = [], sort, limit, after }) {
+    rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
       const view = viewIn(c, name);
       const got = query(r, c, {
         ...{ where: [...(view?.where ?? []), ...where], sort: sort ?? view?.sort ?? [], limit },
         ...{ includeDraft: true, ...(after === undefined ? {} : { after }) },
       });
+      const keeper = forSums === true ? keepers.ifThere(collection) : null;
+      const rows = keeper === null ? got.rows : got.rows.map((x) => ({ ...x, data: keeper.counted(x.data) }));
       return {
-        ...{ rows: got.rows, total: got.total, labels: got.labels },
+        ...{ rows, total: got.total, labels: got.labels },
         ...(got.next === undefined ? {} : { next: got.next }),
       };
     },

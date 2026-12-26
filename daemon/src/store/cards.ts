@@ -44,6 +44,7 @@ export const CREATORS = {
   view: ['bot', 'engine'],
   progress: ['bot'],
   trip: ['bot'],
+  files: ['bot'],
   draft: ['engine'],
   approval: ['engine'],
   challenge: ['engine'],
@@ -90,6 +91,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   reminder: valid.validateReminderCard,
   house: valid.validateHouseCard,
   view: valid.validateViewCard,
+  files: valid.validateFilesCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */
