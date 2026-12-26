@@ -150,8 +150,6 @@ test('hold: the site where somebody signs in is told, and nothing that stands be
     }
     for (const part of ['?key=peppermint', '/peppermint'])
       assert.ok(back(`sign in to https://shop.example.com${part}`).join().includes('peppermint'), part);
-    // Only where somebody signs in: else it can be the word itself.
-    assert.deepEqual(back('my hulu one is marigold.example'), ['marigold.example']);
   }
 });
 

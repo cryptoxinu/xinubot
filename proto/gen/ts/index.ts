@@ -6495,7 +6495,7 @@ export const ROUTES = {
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
-  "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /secrets/stage/{stageId}": {"method":"DELETE","path":"/secrets/stage/{stageId}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/fill": {"method":"POST","path":"/accounts/{id}/fill","auth":"device","approvalKey":["site_fill"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

@@ -89,9 +89,7 @@ const PAIRING: ReadonlySet<string> = new Set([
 ]);
 
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
-const TAKES_A_SECRET: ReadonlySet<string> = new Set([
-  ...['POST /secrets/{name}', 'POST /secrets/stage/{stageId}/{field}'],
-]);
+const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}']);
 
 /** A request whose signature was checked. */
 export interface Caller {

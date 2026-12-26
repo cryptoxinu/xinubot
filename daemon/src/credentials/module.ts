@@ -1,14 +1,15 @@
 import type {
   FillAnswer,
+  Json,
   Operation,
   SignedOperation,
   StageAnswer,
-  StageFieldAnswer,
   StageFieldRequest,
   StageRequest,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule } from '../host.ts';
+import { mountTransient } from '../gateway/mount.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { Fill } from './fill.ts';
 import { SignIns } from './sign-ins.ts';
@@ -47,10 +48,17 @@ export function credentialsModule(): DaemonModule {
         prepare: ({ params, body }, c) => all().begin(params['id'] ?? '', body.card, body.from, c.deviceId),
         handle: (_t, _q, _c, made) => ok(made),
       });
-      mount<RouteInput<StageFieldRequest>, StageFieldAnswer>('POST /secrets/stage/{stageId}/{field}', {
-        prepare: ({ params, body }, c) =>
-          all().put(params['stageId'] ?? '', params['field'] ?? '', body.value, c.deviceId),
-        handle: (_t, _q, _c, made) => ({ ...ok<StageFieldAnswer>(made), blind: true }),
+      // The token that the owner signs goes to their device and is kept nowhere, so no repeat can be told it again.
+      mountTransient<RouteInput<StageFieldRequest>>('POST /secrets/stage/{stageId}/{field}', {
+        async run({ params, body }, c) {
+          const { deviceId } = c;
+          return ok<Json>(
+            await all().put(params['stageId'] ?? '', params['field'] ?? '', body.value, deviceId),
+          );
+        },
+        present: () => {
+          throw new XinuError('conflict', 'this field was taken already', { reason: 'told_once' });
+        },
       });
       mount<RouteInput<Operation>, object>('DELETE /secrets/stage/{stageId}', {
         prepare: ({ params }, c) => all().cancel(params['stageId'] ?? '', c.deviceId),

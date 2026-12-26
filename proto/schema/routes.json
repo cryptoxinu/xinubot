@@ -4589,6 +4589,7 @@
     "POST /secrets/stage/{stageId}/{field}": {
       "auth": "device",
       "mutation": true,
+      "transient": true,
       "request": { "$ref": "#/$defs/StageFieldRequest" },
       "response": { "$ref": "#/$defs/StageFieldAnswer" }
     },
