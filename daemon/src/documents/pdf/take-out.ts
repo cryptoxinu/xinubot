@@ -348,7 +348,7 @@ export function isHeldAbove(l: Library, pdf: PDFDocument, { name }: Standing): b
 }
 
 /** Whether a signature that goes had closed this field. Whoever has made the form may have closed others. */
-export function closedBy(l: Library, signatures: Signatures, name: string): boolean {
+function closedBy(l: Library, signatures: Signatures, name: string): boolean {
   const all = [...signatures.persons.map((p) => p.signature), signatures.certified?.signature];
   const locks = [
     ...signatures.persons.map((p) => at(l, p.field, 'Lock')),
