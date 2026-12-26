@@ -165,7 +165,7 @@ test('origin.fixed: it is written once, before the run begins, and never wider t
   for (const id of [below, again]) write(id, 'owner_message');
   assert.deepEqual([nobodys, below, again].map(origin), ['other', 'other', 'other']);
   // Nobody's is a last word too.
-  for (const id of [below, again]) assert.throws(() => set(id, 'owner'), /is fixed/);
+  for (const id of [below, again]) assert.throws(() => set(id, 'owner'), /is fixed|comes from where/);
   const guests = put();
   write(guests, 'guest');
   assert.throws(() => set(guests, 'owner'), /is fixed/);

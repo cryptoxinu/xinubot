@@ -20,7 +20,7 @@ import { FakeStage } from '../support/fake-stage.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { said, words } from '../support/core-tools.ts';
-import { type AtWork, until } from '../support/engine-start.ts';
+import type { AtWork } from '../support/engine-start.ts';
 import type { Answer, Asked } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.org';
@@ -373,6 +373,16 @@ describe('typing a login', { skip: noChrome }, () => {
     const done = await run(tab);
     assert.equal(reasonOf(done), 'ok');
     assert.equal((done as { flow: FlowStep[] }).flow.length, 2);
+    // The same on a page of its own.
+    await nextRun();
+    isIn = false;
+    x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
+    x.web.set(`${HOST}/login`, { body: form(field('who'), 'method=post action=/password') });
+    const late = `setTimeout(() => document.querySelector('button').insertAdjacentHTML('beforebegin', ${JSON.stringify(field('pw'))}), 3500)`;
+    const hidden = `<input type=hidden name=mail value="${NAME}">`;
+    x.web.set(`${HOST}/password`, { body: `${form(hidden)}<script>${late}</script>` });
+    const second = await waiting();
+    assert.equal(reasonOf(await run(second.tab)), 'ok');
   });
 
   test('fill.password_alone: a page that knows the name already asks for the password alone', async () => {
@@ -586,15 +596,13 @@ describe('typing a login', { skip: noChrome }, () => {
   test('fill.covered_page: the bot gets the page that was looked at, and not the one that took its place', async () => {
     let loads = 0;
     x.web.set(`${HOST}/`, () => ({
-      body:
-        loads++ === 0
-          ? '<h1>Hello</h1><script>setTimeout(() => location.reload(), 400)</script>'
-          : `<h1>Your password is ${PASSWORD.replace('&', '&amp;')}</h1>`,
+      body: loads++ === 0 ? '<h1>Hello</h1>' : `<h1>Your password is ${PASSWORD.replace('&', '&amp;')}</h1>`,
     }));
     const { call, tab } = await waiting();
     assert.equal(reasonOf(await run(tab)), 'ok');
-    await until('the page was loaded anew', () => loads > 1);
-    await tab.page?.pause(300);
+    assert.deepEqual([loads, tab.page?.url], [1, `${SITE}/`]);
+    await tab.page?.page.reload();
+    assert.equal(loads, 2);
     const next = await x.goOn(w, call, 'answer');
     assert.equal(tab.page?.url, 'about:blank');
     isClean(words(next) + kept());
