@@ -3101,6 +3101,21 @@ export interface RevokeRequest {
   about?: WhoseDevice[];
 }
 
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
+}
+
 export interface WhoseDevice {
   deviceId: DeviceId;
   is: "mine" | "not_me" | "later" | "unknown";
@@ -4770,6 +4785,9 @@ export interface ReceivedTypes {
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
   "RevokeRequest": RevokeRequest;
+  "DeviceWorkAnswer": DeviceWorkAnswer;
+  "DeviceWork": DeviceWork;
+  "DeviceStopAnswer": DeviceStopAnswer;
   "WhoseDevice": WhoseDevice;
   "HouseActRequest": HouseActRequest;
   "HouseActOutcome": HouseActOutcome;

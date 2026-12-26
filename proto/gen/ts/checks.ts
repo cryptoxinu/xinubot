@@ -143,6 +143,8 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /devices": { body: null, query: null, whole: [] },
   "POST /devices/enrol": { body: validateEnrolRequest, query: null, whole: [] },
   "POST /devices/{id}/revoke": { body: validateRevokeRequest, query: null, whole: [] },
+  "GET /devices/{id}/work": { body: null, query: null, whole: [] },
+  "POST /devices/{id}/stop": { body: validateOperation, query: null, whole: [] },
   "POST /devices/{id}/drop-approval": { body: validateDropApprovalRequest, query: null, whole: [] },
   "GET /house": { body: null, query: null, whole: [] },
   "POST /house/act": { body: validateHouseActRequest, query: null, whole: [] },

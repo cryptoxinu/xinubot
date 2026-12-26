@@ -145,6 +145,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',
+  'GET /devices/{id}/work': 'read',
+  'POST /devices/{id}/stop': 'less',
   'POST /devices/{id}/drop-approval': 'less',
   'GET /house': 'read',
   'POST /house/act': 'write',

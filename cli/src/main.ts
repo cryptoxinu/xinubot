@@ -8,7 +8,16 @@ import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
 import { inspect, restoreStatus, restoreTest } from './commands/restore.ts';
 import { runtime } from './commands/runtime.ts';
-import { cancel, devices, diagnose, pause, revoke, stop, usage as costs } from './commands/system.ts';
+import {
+  cancel,
+  devices,
+  diagnose,
+  pause,
+  revoke,
+  stop,
+  stopWork,
+  usage as costs,
+} from './commands/system.ts';
 import { inbox, newThread, read, send, threads } from './commands/talk.ts';
 import { Failure, failed, usage } from './failure.ts';
 import { Output } from './io.ts';
@@ -58,6 +67,10 @@ const COMMANDS: Record<string, Command> = {
   revoke: {
     ...{ args: ['device'], does: 'end the trust in a device', changes: true },
     run: (c, out, [id = ''], op) => revoke(c, out, id, op),
+  },
+  'devices stop': {
+    ...{ args: ['device'], does: 'stop what a removed device began', changes: true },
+    run: (c, out, [id = ''], op) => stopWork(c, out, id, op),
   },
   model: {
     ...{ args: [], optional: 'thread', does: 'which model answers, why, and what is left' },

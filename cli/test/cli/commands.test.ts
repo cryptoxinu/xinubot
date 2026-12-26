@@ -170,6 +170,31 @@ test('cli.commands: the last phone goes at once, and who is left in question is 
   );
 });
 
+test('cli.commands: a lost phone goes, what it began is named, and one more command stops that', async (t) => {
+  const p = await paired(t);
+  const xinu = new Xinu(t, { now: p.g.clock.now() });
+  await xinu.pair(qr(p.g));
+  const lost = await letIn(p, p.phone, 'phone', 'Lost phone');
+  const thread = p.g.thread({ title: '' });
+  await lost.send(thread, 'Tell the club\nof the party');
+  const early = await xinu.run(['devices', 'stop', lost.id]);
+  assert.deepEqual([early.exit, early.err.includes('remove the device first')], [1, true], early.err);
+  const { exit, out } = await xinu.run(['revoke', lost.id]);
+  assert.equal(exit, 0);
+  assert.equal(
+    out,
+    [
+      `revoked ${lost.id}`,
+      'What it began goes on, but asks you from now on, also under “run everything” and full access:',
+      '  primary  Tell the club of the party',
+      `To stop that as well: xinu devices stop ${lost.id}`,
+      '',
+    ].join('\n'),
+  );
+  assert.equal((await xinu.run(['devices', 'stop', lost.id])).exit, 0);
+  assert.ok(p.g.engine.told.some((line) => line.startsWith('stop runs ')));
+});
+
 test('cli.commands: approve, resume and policy are not offered, and a wrong use ends with 2', async (t) => {
   const xinu = new Xinu(t);
   for (const name of ['approve', 'resume', 'policy']) {

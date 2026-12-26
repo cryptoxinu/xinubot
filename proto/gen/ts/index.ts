@@ -3477,6 +3477,21 @@ export interface RevokeRequest {
   about?: WhoseDevice[];
 }
 
+export interface DeviceWorkAnswer {
+  work: DeviceWork[];
+}
+
+/** A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks. */
+export interface DeviceWork {
+  bot: Slug;
+  threadId?: ThreadId;
+  title?: string;
+}
+
+export interface DeviceStopAnswer {
+  stopped: number;
+}
+
 export interface WhoseDevice {
   deviceId: DeviceId;
   is: "mine" | "not_me" | "later";
@@ -4851,6 +4866,8 @@ export const ROUTES = {
   "GET /devices": {"method":"GET","path":"/devices","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/enrol": {"method":"POST","path":"/devices/enrol","auth":"device","approvalKey":["device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /devices/{id}/revoke": {"method":"POST","path":"/devices/{id}/revoke","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /devices/{id}/work": {"method":"GET","path":"/devices/{id}/work","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/{id}/stop": {"method":"POST","path":"/devices/{id}/stop","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /devices/{id}/drop-approval": {"method":"POST","path":"/devices/{id}/drop-approval","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /house": {"method":"GET","path":"/house","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /house/act": {"method":"POST","path":"/house/act","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

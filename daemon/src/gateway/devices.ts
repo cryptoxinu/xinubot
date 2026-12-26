@@ -72,6 +72,13 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
 
+/** Those runs, by their ids. */
+export const runsOf = (r: Reader, devices: readonly string[]): string[] =>
+  r
+    .prepare(RUNS_OF)
+    .all([JSON.stringify(devices)])
+    .map((x) => String(x['id']));
+
 /** What ended, with what each part took back, in words. */
 export type Gone = Disowned & { lines: string[] };
 
@@ -320,11 +327,7 @@ export class Devices implements DeviceService {
       // Nobody goes on under the name of a device that was never the owner's.
       if (d !== null) this.#settleFormer(t, d);
     }
-    const runs = t
-      .prepare(RUNS_OF)
-      .all([all])
-      .map((x) => String(x['id']));
-    const gone = { devices, runs, by, deeds };
+    const gone = { devices, runs: runsOf(t, devices), by, deeds };
     return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 

@@ -82,6 +82,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
   'POST /devices/{id}/revoke': 'own',
+  'POST /devices/{id}/stop': 'own',
   'POST /devices/{id}/drop-approval': 'own',
   'POST /devices/continuity': 'own',
   'POST /push/register': 'own',
