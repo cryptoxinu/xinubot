@@ -17,7 +17,6 @@ const NOT_YET = 'runs nowhere yet';
  */
 export const COMMANDS: Readonly<Record<string, { run: string; step?: string }>> = {
   'daemon/test/backup-long/size.test.ts': { run: 'pnpm test:area backup-long' },
-  'daemon/test/documents-long/speed.test.ts': { run: 'pnpm test:area documents-long' },
   'daemon/test/house-long/rest.test.ts': { run: 'pnpm test:area house-long' },
   'daemon/test/documents/second-program.test.ts': {
     run: 'SECOND_PROGRAM=$(sh daemon/test/documents/support/second-program.sh <folder>) pnpm test:area documents',

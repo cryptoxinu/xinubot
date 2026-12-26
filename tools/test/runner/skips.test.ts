@@ -65,7 +65,7 @@ test('skips.mac: what the lines of the workflow are taken for is what they run',
   const runs = runsOf(MAC);
   const all = globSync('*/test/**/*.test.ts', { cwd: ROOT }).filter((f) => f.startsWith('daemon/'));
   const usual = selectTests(ROOT, { package: 'daemon' });
-  const long = selectTests(ROOT, { area: 'isolation-long' });
+  const long = ['isolation-long', 'documents-long'].flatMap((area) => selectTests(ROOT, { area }));
   assert.deepEqual(all.filter((f) => runs(f, 'a')).sort(), [...usual, ...long].sort());
 });
 

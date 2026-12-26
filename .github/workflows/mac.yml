@@ -322,6 +322,9 @@ jobs:
         env:
           XINU_SWIFT_SCRATCH: ${{ runner.temp }}/composition
         run: pnpm test:area composition-long
+      # How fast a large workbook is read, in the real sandbox. Its limits count on this Mac.
+      - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '2/3' }}
+        run: pnpm test:area documents-long
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
       - if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.part == '3/3' }}
         run: pnpm evals --suite composition

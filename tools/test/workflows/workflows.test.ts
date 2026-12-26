@@ -790,6 +790,7 @@ test('workflows.draft: every part of the daemon is counted, and together they ru
   for (const long of [
     'pnpm test:area isolation-long',
     'pnpm test:area composition-long',
+    'pnpm test:area documents-long',
     'pnpm evals --suite composition',
     'pnpm evals --suite tasks',
   ])
