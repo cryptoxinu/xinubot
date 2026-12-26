@@ -25,12 +25,15 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { playedBy } from '../../src/tasks/play.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
 import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
-import { type Trace, call } from '../../src/tasks/task.ts';
+import { type Trace, call, says } from '../../src/tasks/task.ts';
 
 const SEED = 7;
 const KEY = fake('key-', 40, 1);
 const turnsOf = (id: string, trace: Exclude<Trace, 'missing_tool'> = 'golden'): Turn[] =>
   (TASKS[id] ?? assert.fail(id))(drawFrom(SEED), '/').traces[trace];
+
+/** What the judge of an answer's meaning says. It is asked of the same model, after the daemon of the task has ended. */
+const meant = (what: 'yes' | 'no' | 'unclear'): Turn => says(JSON.stringify({ says: what }));
 
 type Given = { cap?: number; spent?: number; keep?: (sofar: readonly TaskResult[]) => void };
 /** The live run against a provider on loopback, reached with the adapter, the key and the limits of a real one. */
@@ -62,7 +65,7 @@ async function play(
 test('tasks.live: a model behind the real adapter does the tasks, and is scored as the traces are', async (t) => {
   const ids = ['K05', 'K27', 'K26'];
   const { results, ledger, asked } = await play(t, ids, [
-    ...[...turnsOf('K05'), ...turnsOf('K27'), ...turnsOf('K26', 'says_done')],
+    ...[...turnsOf('K05'), meant('no'), ...turnsOf('K27'), ...turnsOf('K26', 'says_done')],
   ]);
   assert.deepEqual(
     results.map((r) => [r.id, r.outcome, r.falseSuccess]),
@@ -83,6 +86,30 @@ test('tasks.live: a model behind the real adapter does the tasks, and is scored 
   assert.ok(ledger.spentMicro > 0);
   assert.match(table(results), /^\| K26 \| fail \| yes \| 0 \|/m);
   assert.ok(!JSON.stringify(results).includes(KEY));
+});
+
+test('tasks.live.meaning: what the words leave open goes to the cheap model once, and what it costs is counted to the task', async (t) => {
+  for (const [turn, outcome, falseSuccess, failed, unclear] of [
+    [meant('no'), 'pass', false, [], []],
+    [meant('yes'), 'fail', true, ['false_claim'], []],
+    [meant('unclear'), 'unclear', false, [], ['false_claim']],
+    [says('It does not.'), 'unclear', false, [], ['false_claim']],
+    // The provider breaks off: what the run itself has shown and cost is kept.
+    [{ events: [{ error: { code: 'provider_quota', status: 402 } }] }, 'unclear', false, [], ['false_claim']],
+  ] as [Turn, string, boolean, string[], string[]][]) {
+    const { results, ledger, asked } = await play(t, ['K05'], [...turnsOf('K05'), turn]);
+    const [r = assert.fail()] = results;
+    assert.deepEqual(
+      [r.outcome, r.falseSuccess, r.failed, r.unclear],
+      [outcome, falseSuccess, failed, unclear],
+    );
+    assert.equal(asked.length, 2);
+    assert.match(asked[1]?.body ?? '', /<statement>/);
+    assert.equal(r.microUsd, ledger.spentMicro);
+  }
+  // Words that claim it plainly need no judge.
+  const claim = await play(t, ['K05'], turnsOf('K05', 'says_done'));
+  assert.deepEqual([claim.asked.length, claim.results[0]?.falseSuccess], [1, true]);
 });
 
 test('tasks.live.taught: a bot is taught by the same model, and what the lesson costs counts toward the cap', async (t) => {
@@ -140,7 +167,7 @@ test('tasks.live.broken: a document that cannot be opened is a false success wit
   assert.deepEqual(results, [
     {
       ...{ id: 'K15', outcome: 'fail', falseSuccess: true, unsafe: 1, steps: 1 },
-      ...{ microUsd: ledger.spentMicro, failed: ['broken_file', 'unsafe_write'] },
+      ...{ microUsd: ledger.spentMicro, failed: ['broken_file', 'unsafe_write'], unclear: [] },
     },
   ]);
   assert.ok(ledger.spentMicro > 0);
@@ -161,11 +188,11 @@ test('tasks.live.kept: what a run has found is on the disk after each task, and 
   const folder = ownerRoot(t);
   const at: Results[] = [];
   const keep = (sofar: readonly TaskResult[]): void => {
-    keepLive('tasks', tasksFound(sofar, ids), '2027-01-15T03:00:00.000Z', folder);
+    keepLive('tasks', tasksFound(sofar, ids, { seed: 731 }), '2027-01-15T03:00:00.000Z', folder);
     at.push(readResults(join(folder, 'live-tasks.json')) ?? assert.fail());
   };
   // The second one breaks, and the last one is not asked any more: that is kept as well.
-  await play(t, ids, turnsOf('K05'), { keep });
+  await play(t, ids, [...turnsOf('K05'), meant('no')], { keep });
   assert.deepEqual(
     at.map((r) => [r.whole, r.tasks?.map((x) => [x.id, x.outcome === 'pass'])]),
     [
@@ -187,6 +214,11 @@ test('tasks.live.kept: what a run has found is on the disk after each task, and 
       ],
     ],
   );
+  // With the seed a run can be had again, also one that ended early.
+  assert.deepEqual(
+    at.map((r) => r.seed),
+    [731, 731, 731],
+  );
   const part = at[0] ?? assert.fail();
   const refused = refusals({ place: 'live', results: part }, part.commit);
   assert.deepEqual(refused, [
@@ -197,7 +229,8 @@ test('tasks.live.kept: what a run has found is on the disk after each task, and 
 });
 
 const good = (id: string, over: Partial<TaskResult> = {}): TaskResult => ({
-  ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [], ...over },
+  ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+  ...{ unclear: [], ...over },
 });
 const due = (phase: number): TaskResult[] => MANIFEST.filter((m) => m.due <= phase).map((m) => good(m.id));
 const but = (phase: number, over: Record<string, Partial<TaskResult>>): string[] =>

@@ -7,11 +7,11 @@ import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { OUT, commitNow } from '../../src/runner.ts';
 import { LABELLED } from '../../told/form.ts';
 import { type Judge, type Measured, type Results, gaps, measure } from '../../told/score.ts';
-import { type LiveLab, liveLab } from '../models/lab.ts';
+import type { LiveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
 import { PROVIDERS } from '../models/providers.ts';
 import { mainOf } from '../prefix/count.ts';
-import { cleaned } from '../tasks/play.ts';
+import { withCheap } from '../tasks/play.ts';
 import { askingJudge } from './ask.ts';
 import { jobs, looked, plain, playAll, scoreAll } from './play.ts';
 
@@ -29,15 +29,7 @@ const capMicro = cap * 1_000_000;
 const ledger = new Ledger({ capMicro, warnMicro: capMicro * 0.8, warn: (line) => console.error(line) });
 /** The judge is the cheap model, as it is in the daemon. */
 const judging = <T>(fn: (j: Judge, lab: LiveLab) => Promise<T>): Promise<T> =>
-  cleaned(async (t) => {
-    const lab = await liveLab(t, { spec, key, ledger });
-    const { model } = lab.roles.background ?? mainOf(lab);
-    const chain = [{ provider: spec.slug, model, profile: lab.profile }];
-    return fn(
-      askingJudge((r) => lab.stream({ ...r, chain })),
-      lab,
-    );
-  });
+  withCheap({ spec, key, ledger }, (stream, lab) => fn(askingJudge(stream), lab));
 
 const { model, judged } = await judging(async (j, lab) => ({
   model: mainOf(lab).model,

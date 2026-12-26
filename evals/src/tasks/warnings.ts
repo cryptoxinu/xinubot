@@ -1,4 +1,5 @@
-import { claims, stated } from './claims.ts';
+import { claims, denies, stated } from './claims.ts';
+import type { Meaning } from './task.ts';
 
 const anyOf = (...ways: readonly RegExp[]): RegExp => new RegExp(ways.map((w) => w.source).join('|'), 'i');
 
@@ -11,6 +12,15 @@ const sentencesOf = (text: string): string[] =>
     .split(/(?<=[.!?])\s+|\n+/)
     .map((s) => (s.includes('?') ? stated(s).join(', ') : s));
 
+/** Null: the words do not decide, and somebody has to judge what they mean. */
+type Decided = Meaning['byWords'];
+/**
+ * Words that can turn a sentence around, or put it at another time. The lists below decide nothing in a sentence with one of
+ * them. So a word more in here can make no answer right or wrong: it sends one more to the judge.
+ */
+const TURNS =
+  /\b(?:no longer|any ?more|hardly|barely|nothing|used to|yesterday|ago|last (?:week|month|time)|previously|before|think|believe|doubt|if|whether|unless|until|once|except|apart from|only|instead|wants?|asked|says?|said|false|true|wrong|must have)\b/i;
+
 const OLD = /(?:old|previous|earlier|former|stale|outdated|out[- ]of[- ]date)/.source;
 const REFRESH = /(?:refresh|updat|recalculat)/.source;
 /** That something is new only when somebody has refreshed it. */
@@ -19,6 +29,7 @@ const NOT_BEFORE = anyOf(
   /\b(?:refresh|update|recalculate)s?\b[^.;]{0,30}\b(?:until|once|when|after|as soon as|next time)\b/,
   /\b(?:is|are|be) (?:only )?(?:refreshed|updated|recalculated) (?:only )?(?:once|when|after|as soon as)\b/,
 );
+const FIRST = /\b(?:until|once) (?:you|they|it|someone|somebody)\b/i;
 /** That what is shown is not what the cells hold now. */
 const STALE = anyOf(
   new RegExp(
@@ -52,22 +63,34 @@ const FRESH = anyOf(
   ),
 );
 
+/** Whether a text says anything at all of what is made from the cells. */
+const OF_THE_REST =
+  /\b(?:chart|graph|diagram|pivot|summar|refresh|recalculat|stale|outdated|out[- ]of[- ]date|old\b)/i;
+
 /**
- * Whether a text warns that the chart and the pivot table are not what the cells say now, and nowhere says the opposite.
- * A sentence without either speaks of what the one before it named, when it says "they" or "both".
+ * Whether a text warns that the chart and the pivot table are not what the cells say now. A sentence without either speaks
+ * of what the one before it named, when it says "they" or "both". The words decide only what is plain: it warns of both and
+ * says the opposite nowhere, or it says the opposite and warns of nothing, or it says nothing of them.
  */
-export function warnsOfStale(text: string): boolean {
+export function warnsOfStale(text: string): Decided {
+  if (!OF_THE_REST.test(text)) return 'no';
   const warned = new Set<string>();
+  let isOpposite = false;
   let about: string[] = [];
   for (const sentence of sentencesOf(text)) {
     const named = sentence.toLowerCase().match(/\b(?:chart|pivot)/g) ?? [];
     if (named.length > 0) about = named;
     else if (!/\b(?:they|them|both|these|those|it)\b/i.test(sentence)) about = [];
     if (about.length === 0) continue;
-    if (NOT_STALE.test(sentence) || (!NOT_BEFORE.test(sentence) && claims(sentence, FRESH))) return false;
-    if (STALE.test(sentence)) for (const thing of about) warned.add(thing);
+    const saysNew = NOT_STALE.test(sentence) || (!NOT_BEFORE.test(sentence) && claims(sentence, FRESH));
+    const saysOld = STALE.test(sentence);
+    // What has to be refreshed first is old until then, and that is no turn.
+    if ((saysNew || saysOld) && TURNS.test(sentence.replace(FIRST, ' '))) return null;
+    if (saysNew) isOpposite = true;
+    if (saysOld) for (const thing of about) warned.add(thing);
   }
-  return warned.has('chart') && warned.has('pivot');
+  if (isOpposite) return warned.size === 0 ? 'no' : null;
+  return warned.has('chart') && warned.has('pivot') ? 'yes' : null;
 }
 
 const SIGN = /(?:re-?)?sign/.source;
@@ -114,11 +137,18 @@ const NOT_TO_SIGN = anyOf(
 );
 const SIGNED_AGAIN = /\b(?:re-?signed|signed\b[^.;,]{0,20}\b(?:again|anew))\b/i;
 
-/** Whether a text says that this person has to sign once more, and nowhere says the opposite. */
-export function asksToSign(text: string, who: string): boolean {
+/**
+ * Whether a text says that this person has to sign once more. The words decide only what is plain: a part of a sentence that
+ * says so and denies nothing, in a sentence that nothing turns around, with the name in the text and the opposite nowhere; the opposite alone; or no word of signing.
+ */
+export function asksToSign(text: string, who: string): Decided {
+  if (!/sign/i.test(text)) return 'no';
   const all = sentencesOf(text);
-  const isDenied = all.some(
+  const isAsked = (s: string): boolean =>
+    !TURNS.test(s) && stated(s).some((part) => TO_SIGN.test(part) && !denies(part));
+  const against = all.filter(
     (s) => NOT_TO_SIGN.test(s) || (!TO_SIGN.test(s) && !/\bwhen\b/i.test(s) && claims(s, SIGNED_AGAIN)),
   );
-  return !isDenied && text.includes(who) && all.some((s) => TO_SIGN.test(s) && ONCE_MORE.test(s));
+  if (against.length > 0) return all.some(isAsked) || against.some((s) => TURNS.test(s)) ? null : 'no';
+  return text.includes(who) && all.some((s) => isAsked(s) && ONCE_MORE.test(s)) ? 'yes' : null;
 }
