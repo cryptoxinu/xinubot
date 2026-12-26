@@ -194,11 +194,12 @@ final class Listener: Sendable {
     try withUnsafePointer(to: &address) { try bound($0, MemoryLayout<sockaddr_un>.size) }
   }
 
-  init() throws {
+  /// On an address of this Mac, by its four bytes.
+  init(on own: [UInt8] = [127, 0, 0, 1]) throws {
     descriptor = socket(AF_INET, SOCK_STREAM, 0)
     var address = sockaddr_in()
     address.sin_family = sa_family_t(AF_INET)
-    address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
+    address.sin_addr.s_addr = own.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }
     var size = socklen_t(MemoryLayout<sockaddr_in>.size)
     let descriptor = descriptor
     let isBound = withUnsafeMutablePointer(to: &address) { pointer in

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Where `xinu-near` runs (`docs/plan/lanes/L92-near-seam.md`). It reads its own file, writes none, starts nothing, listens
-/// nowhere, and dials one port over TCP. A profile can name no address but "localhost", so which device is dialled is held by
-/// the program alone. So is that this Mac is not: the profile leaves the same port open here (L92d looks for a rule).
+/// nowhere, and dials one port over TCP and IPv4, never one of this Mac. A profile can name no address but "localhost", so
+/// which device is dialled is held by the program alone.
 enum NearSandbox {
   static func plan(node: String, script: String, port: Int, data: URL) -> LaunchPlan {
     let (node, script) = (LinkSandbox.real(node), LinkSandbox.real(script))
@@ -45,7 +45,9 @@ enum NearSandbox {
     (allow file-read-metadata (literal "/etc") (literal "/var") (literal "/tmp"))
     (allow file-read* file-write-data (literal "/dev/null") (literal "/dev/random") (literal "/dev/urandom"))
     (allow system-socket)
-    ; The refusals of "localhost" in the profile of `xinu-link` refuse the device too when they stand here.
-    (allow network-outbound (remote tcp "*:@PORT@"))
+    ; Of IPv4 alone: with IPv6 open too, the mapped addresses of this Mac get past the refusal. A rule with "local" in it
+    ; would refuse the device as well.
+    (allow network-outbound (remote tcp4 "*:@PORT@"))
+    (deny network-outbound (remote tcp4 "localhost:*") (remote tcp6 "localhost:*"))
     """
 }

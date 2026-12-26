@@ -12,34 +12,59 @@ import Testing
     scratch.url.appending(path: name).path(percentEncoded: false)
   }
 
-  private func inside(_ port: Int, _ program: String, _ arguments: [String]) async throws
-    -> CommandResult
-  {
-    let profile = NearSandbox.profile(program: program, script: program, port: port)
+  private func inside(
+    _ port: Int, _ program: String, _ arguments: [String], isThisMacOpen: Bool = false
+  ) async throws -> CommandResult {
+    var profile = NearSandbox.profile(program: program, script: program, port: port)
+    if isThisMacOpen {
+      let lines = profile.split(separator: "\n").filter { !$0.contains("(deny network-outbound") }
+      profile = lines.joined(separator: "\n")
+    }
     let plan = LaunchPlan(near: [program], profile: profile, data: scratch.url)
     return try #require(await SystemCommands().run(plan.program, plan.arguments + arguments))
   }
   /// Whether it succeeds inside, and outside as the control.
-  private func tries(_ program: String, _ arguments: [String], port: Int = 9) async throws -> [Bool]
-  {
-    let first = try await inside(port, program, arguments).status == 0
+  private func tries(
+    _ program: String, _ arguments: [String], port: Int = 9, isThisMacOpen: Bool = false
+  ) async throws -> [Bool] {
+    let first = try await inside(port, program, arguments, isThisMacOpen: isThisMacOpen).status == 0
     let control = try #require(await SystemCommands().run(program, arguments))
     return [first, control.status == 0]
   }
 
-  /// This Mac stands for the device here. That the same port of this Mac is open is no aim of the profile: see `NearSandbox`.
+  /// This Mac stands for the device, so the line that refuses this Mac is left out here.
   @Test func onePortIsOpenAndNoOther() async throws {
     let (device, other) = (try Listener(), try Listener())
-    func dials(_ listener: Listener) async throws -> [Bool] {
-      let nc = ["-z", "-w", "5", "127.0.0.1", String(listener.port)]
-      return try await tries("/usr/bin/nc", nc, port: Int(device.port))
-    }
-    #expect(try await dials(device) == [true, true])
-    #expect(try await dials(other) == [false, true])
+    #expect(
+      try await dials("127.0.0.1", device, port: device.port, isThisMacOpen: true) == [true, true])
+    #expect(
+      try await dials("127.0.0.1", other, port: device.port, isThisMacOpen: true) == [false, true])
     let socket = path("gateway.sock")
     let unix = try Listener(unix: socket)
     #expect(try await tries("/usr/bin/nc", ["-w", "1", "-U", socket]) == [false, true])
     withExtendedLifetime([device, other, unix]) {}
+  }
+
+  /// The same port on this Mac, by each address it has. Nothing leaves it: the system hands these over inside.
+  @Test func thisMacIsNoDevice() async throws {
+    let all = try #require(SystemNetwork.interfaces()).values.flatMap(\.own).map(\.address)
+    let own = try #require(all.first { $0.isV4 && !$0.isLoopback }, "this Mac stands in no network")
+    for address in [NetworkAddress([127, 0, 0, 1]), own] {
+      let here = try Listener(on: address.bytes)
+      let isOpen = try await dials(address.text, here, port: here.port, isThisMacOpen: true)
+      #expect(isOpen == [true, true], "without the refusal")
+      #expect(try await dials(address.text, here, port: here.port) == [false, true])
+      #expect(try await dials("::ffff:\(address.text)", here, port: here.port) == [false, true])
+      withExtendedLifetime(here) {}
+    }
+  }
+
+  /// Inside with one port open, and outside as the control. `isThisMacOpen`: without the line that refuses this Mac.
+  private func dials(_ address: String, _ to: Listener, port: UInt16, isThisMacOpen: Bool = false)
+    async throws -> [Bool]
+  {
+    let nc = ["-z", "-w", "5", address, String(to.port)]
+    return try await tries("/usr/bin/nc", nc, port: Int(port), isThisMacOpen: isThisMacOpen)
   }
 
   @Test func noFileAndNoProgramIsOpen() async throws {
