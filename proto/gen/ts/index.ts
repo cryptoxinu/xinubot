@@ -3037,6 +3037,7 @@ export interface ConnectionView {
   on?: string;
   note?: string;
   noteWhere?: string;
+  stays?: string;
 }
 
 export interface ServicePart {

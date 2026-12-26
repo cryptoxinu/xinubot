@@ -15,6 +15,7 @@ import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import type { Digest } from './rows.ts';
+import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
@@ -134,7 +135,9 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
       `SELECT thread_id, min(at) AS since FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
-           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS}))
+           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
+         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS})
        GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
@@ -284,7 +287,14 @@ export async function searchHome(
 /** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
-  o: { refs: readonly string[]; objects: readonly string[]; lines: readonly string[]; digest: Digest },
+  o: {
+    refs: readonly string[];
+    objects: readonly string[];
+    lines: readonly string[];
+    digest: Digest;
+    /** What a version of a file with fields says now; undefined for every other file. */
+    says?: (path: string, text: string) => string | null | undefined;
+  },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
   const [refs, objects, lines] = [new Set(o.refs), new Set(o.objects), new Set(o.lines)];
@@ -296,12 +306,14 @@ export async function removeFromHome(
         paths.add(path);
         return null;
       }
+      const says = o.says?.(path, text);
+      if (says !== undefined) return says;
       if (!objects.has(blobId) && !refs.has(homeRef(o.digest, path))) return text;
       const left = text
         .split('\n')
         .filter((line) => !lines.has(o.digest(line)))
         .join('\n');
-      return left === text && objects.has(blobId) ? null : left;
+      return left === text && objects.has(blobId) ? null : stillASkill(path, text, left);
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
@@ -358,11 +370,14 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
-/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
-export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+/**
+ * The files of these runs, as `removeFiles` knows them, or those in one folder of each. What is closed is told by the
+ * search of the folders.
+ */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest, below = ''): string[] {
   const told = { closed: () => undefined };
   return runs.flatMap((run) =>
-    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
+    filesIn(root, { name: join('workspaces', run, below), jobs: true }, told).map((path) =>
       fileRef(digest, root, path),
     ),
   );

@@ -2,8 +2,10 @@ import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Attempts } from './attempt.ts';
+import type { Bundles } from './bundle.ts';
 import { openGuide } from './guides.ts';
 import type { Health } from './health.ts';
+import { endWithOthers } from './programs.ts';
 import {
   allGuards,
   allSuites,
@@ -17,7 +19,7 @@ import {
 } from './registry.ts';
 import { allRows, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
-import { leftAtService, lineOf, nameOf, removeByOf, whereToEnd } from './words.ts';
+import { leftAtService, lineOf, nameOf, removeByOf, staysAtService, whereToEnd } from './words.ts';
 
 /** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
 const LEFT_MS = 30 * 24 * 60 * 60_000;
@@ -43,6 +45,14 @@ export function wordOf(a: Account, root: Account): Word {
   return stateOf(a).inForce > 0 || stateOf(root).inForce > 0 ? 'needs_you' : 'not_finished';
 }
 
+/** What is looked up before the rows are read. */
+export interface Known {
+  descriptors: ReadonlyMap<string, ConnectionDescriptor | null>;
+  /** The connections whose access stays at the service when they are removed. */
+  staying: ReadonlySet<string>;
+}
+export const NOTHING_KNOWN: Known = { descriptors: new Map(), staying: new Set() };
+
 /** What both apps show, and nothing in it is a secret. */
 export class Views {
   readonly #attempts: Attempts;
@@ -50,6 +60,7 @@ export class Views {
   readonly #bots: (r: Reader) => { slug: string; spaces: string[] }[];
   readonly #device: (r: Reader, id: string) => string | undefined;
   readonly #clock: Clock;
+  readonly #bundles: Pick<Bundles, 'read'>;
 
   constructor(o: {
     attempts: Attempts;
@@ -58,36 +69,33 @@ export class Views {
     /** The name of a device of the owner. */
     device: (r: Reader, id: string) => string | undefined;
     clock: Clock;
+    bundles: Pick<Bundles, 'read'>;
   }) {
-    this.#clock = o.clock;
+    [this.#clock, this.#bundles] = [o.clock, o.bundles];
     [this.#attempts, this.#health, this.#bots, this.#device] = [o.attempts, o.health, o.bots, o.device];
   }
 
   /** The descriptors of the rows that exist; a source may have to read them. */
-  async describe(rows: readonly Account[]): Promise<Map<string, ConnectionDescriptor | null>> {
-    return new Map(await Promise.all(rows.map(async (a) => [a.id, await descriptorOf(a)] as const)));
+  async describe(rows: readonly Account[]): Promise<Known> {
+    const descriptors = new Map(
+      await Promise.all(rows.map(async (a) => [a.id, await descriptorOf(a)] as const)),
+    );
+    // The page is shown without the key store too. The removal looks again, and tells the owner what it left.
+    const staying = await endWithOthers(this.#bundles, rows).catch(() => NOTHING_KNOWN.staying);
+    return { descriptors, staying };
   }
 
   /** One for each connection. The parts of a suite stand inside it. `deviceId`: whoever reads. */
-  accounts(
-    r: Reader,
-    known: ReadonlyMap<string, ConnectionDescriptor | null>,
-    deviceId: string,
-  ): ConnectionView[] {
+  accounts(r: Reader, known: Known, deviceId: string): ConnectionView[] {
     return allRows(r)
       .filter((a) => a.connection !== null && isRoot(a))
       .map((a) => this.one(r, a, known, deviceId));
   }
 
-  one(
-    r: Reader,
-    a: Account,
-    known: ReadonlyMap<string, ConnectionDescriptor | null>,
-    deviceId: string,
-  ): ConnectionView {
+  one(r: Reader, a: Account, known: Known, deviceId: string): ConnectionView {
     const c = stateOf(a);
     const suite = suiteOf(c.service);
-    const d = known.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
+    const d = known.descriptors.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
     const parts = suite === undefined ? [] : partRows(r, a.id);
     const words = wordOf(a, a);
     const under = this.#attempts.shown(a.id);
@@ -130,6 +138,9 @@ export class Views {
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}
         : noteOf(a)),
+      ...(words === 'removing' || !known.staying.has(a.id)
+        ? {}
+        : { stays: staysAtService(nameOf(a), removeByOf(a)) }),
       ...(suite === undefined
         ? {}
         : {
