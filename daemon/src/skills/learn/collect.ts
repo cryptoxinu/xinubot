@@ -78,13 +78,14 @@ const ids = (refs: readonly string[]): string => refs.slice(-MOST_REFS).join(', 
 
 function corrected(r: Reader, all: readonly Correction[], digest: (s: string) => string): Finding[] {
   const before = r.prepare(
-    `SELECT id FROM runs WHERE thread_id = ?1 AND parent_id IS NULL AND created_at < ?2 AND created_at >= ?3
-     ORDER BY rowid DESC LIMIT 1`,
+    `SELECT r.id FROM messages m JOIN runs r ON r.id = m.run_id
+     WHERE m.thread_id = ?1 AND m.n < (SELECT n FROM messages WHERE id = ?2)
+       AND r.parent_id IS NULL AND r.created_at >= ?3 ORDER BY m.n DESC LIMIT 1`,
   );
   const loaded = r.prepare('SELECT skill FROM skill_loads WHERE run_id = ? ORDER BY skill');
   const bySkill = new Map<string, { runId: string; c: Correction }[]>();
   for (const c of all) {
-    const runId = before.get([c.threadId, c.at, c.at - HOUR_MS])?.['id'];
+    const runId = before.get([c.threadId, c.messageId, c.at - HOUR_MS])?.['id'];
     if (typeof runId !== 'string') continue;
     for (const { skill } of loaded.all([runId])) {
       const key = String(skill);

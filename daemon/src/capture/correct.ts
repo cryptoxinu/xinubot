@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { type Reader, shownAt } from '../engine/rows.ts';
+import type { Reader } from '../engine/rows.ts';
 import { findCollection, findRow } from '../trackers/rows.ts';
 import type { Collection, FieldDef, Pattern, RowOf, Slot, Values } from '../trackers/types.ts';
 import { sameKey } from '../trackers/values.ts';
@@ -23,13 +23,14 @@ export function lastEntry(r: Reader, threadId: string, now: number): Last | null
     .get([threadId]);
   if (card?.['kind'] !== 'notice' || now - Number(card['created_at']) > JUST_MS) return null;
   if ((JSON.parse(String(card['body'])) as { code?: string }).code !== ENTRY) return null;
+  // A card and a message share no number. What came after the words that the card answers came after the card.
   const spoken = r
     .prepare(
-      `SELECT 1 AS n FROM events e JOIN messages m ON m.id = e.payload ->> '$.message.id'
-       WHERE e.thread_id = ?1 AND e.type = 'message.created' AND e.seq > ${shownAt('?1', '?2')}
-         AND m.role = 'bot' AND m.run_id IS NOT ?3 LIMIT 1`,
+      `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND run_id IS NOT ?2
+         AND CASE WHEN ?2 IS NULL THEN created_at >= ?3
+             ELSE n > ifnull((SELECT max(n) FROM messages WHERE run_id = ?2 AND role = 'owner'), 0) END LIMIT 1`,
     )
-    .get([threadId, String(card['id']), typeof card['run_id'] === 'string' ? card['run_id'] : '']);
+    .get([threadId, card['run_id'] ?? null, Number(card['created_at'])]);
   if (spoken !== undefined) return null;
   const made = r
     .prepare('SELECT record_id FROM record_history WHERE change_id = ? AND undone_by IS NULL')

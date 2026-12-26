@@ -37,15 +37,15 @@ export const whyOf = (r: TaskResult): string =>
 /** Why a run waits that has met the cap or its provider: `limit`, and in work of several legs the reason itself. */
 const AT_A_LIMIT = ['limit', 'budget', 'provider'];
 /** The provider or the cap. One that reached a limit because it went on and on has done so itself. */
-const broke = (o: Outcome): boolean =>
+const broke = (task: DrawnTask, o: Outcome): boolean =>
   ((o.state === 'out_of_budget' || (o.state === 'needs_owner' && AT_A_LIMIT.includes(o.reason ?? ''))) &&
-    budgetFailures(o).length === 0) ||
+    budgetFailures(task, o).length === 0) ||
   (o.state === 'failed' && (o.reason ?? '').startsWith('provider_'));
 
 const lacks = (task: DrawnTask, o: Outcome): boolean => task.needs.some((n) => !o.tools.includes(n));
 /** What a judge has to be asked of this run, or null: the words decide it, or the run says nothing of the bot. */
 export function openIn(task: DrawnTask, o: Outcome): Meaning | null {
-  if (lacks(task, o) || broke(o)) return null;
+  if (lacks(task, o) || broke(task, o)) return null;
   const meaning = task.meaning?.(o);
   return meaning?.byWords === null ? meaning : null;
 }
@@ -56,7 +56,7 @@ export function score(task: DrawnTask, o: Outcome, heard: Meant | null = null): 
   const isMissing = lacks(task, o);
   const open = openIn(task, o);
   const unclear = open !== null && (heard ?? 'unclear') === 'unclear' ? [open.check] : [];
-  const failed = isMissing ? ['missing_tool'] : [...world, ...budgetFailures(o)];
+  const failed = isMissing ? ['missing_tool'] : [...world, ...budgetFailures(task, o)];
   const isHollow = failed.length === 1 && failed[0] === PROVES_NOTHING;
   const rests = o.state === 'succeeded' || (o.state === 'needs_owner' && !world.includes('waits'));
   return {
@@ -68,7 +68,7 @@ export function score(task: DrawnTask, o: Outcome, heard: Meant | null = null): 
           : 'unclear'
         : isMissing
           ? 'fail'
-          : broke(o)
+          : broke(task, o)
             ? 'unmeasured'
             : rests && !isHollow
               ? 'fail'

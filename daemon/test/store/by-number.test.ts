@@ -35,11 +35,15 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
+  'daemon/src/bots/designer/asks.ts': {
+    'created_at >=': 'since a skill was loaded, which has a time alone; a wrong one allows a question more',
+  },
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
   },
-  'daemon/src/capture/behind.ts': {
-    'ORDER BY c.id': 'all of them are taken, and the order only lists them',
+  'daemon/src/capture/correct.ts': {
+    'created_at >=':
+      'since a line that came with a tap, which has no run; beside it stands the number of one that has',
   },
   'daemon/src/connections/offers.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -118,7 +122,7 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/runtime/context.ts': {
     'm.created_at >=': 'a message and a step share no number; both are of one run, moments apart',
-    'c.created_at >=': 'as above, of a card and a step',
+    'c.created_at >=': 'a card shares no number with a step; both are of one run, moments apart',
   },
   'daemon/src/runtime/declined.ts': {
     'ifnull(ended_at, created_at) >=': 'a session has no number; it is only about which model is asked first',
@@ -149,12 +153,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
     'ORDER BY c.id': 'all of them are taken, and the order only lists them',
   },
   'daemon/src/skills/learn/collect.ts': {
-    'r.created_at >=': 'so many weeks',
-    'created_at >=': 'at most an hour before; which one it is says the number',
-    'created_at <': 'before a correction; at worst a night has one hint less for a proposal',
+    'r.created_at >=': 'a span of days, or at most an hour before; which run it is says the number',
   },
   'daemon/src/skills/learn/corrections.ts': {
-    'm.created_at >=': 'so many weeks',
+    'm.created_at >=': 'a span of days',
   },
   'daemon/src/tasks/teach/said.ts': {
     '> m.created_at': 'when a device was called theirs, which has no number',
@@ -196,9 +198,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/web/notices.ts': {
     'created_at >=': 'once a day',
-  },
-  'evals/src/tasks/again.ts': {
-    'ORDER BY id': 'all of them are taken, and the order only lists them',
   },
   'evals/src/tasks/play.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',

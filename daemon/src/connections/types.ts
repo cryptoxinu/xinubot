@@ -219,6 +219,8 @@ export interface ConnectionDescriptor {
    * whose config names what was signed of this one row. Without it the second row begins with the config of the first.
    */
   another?(t: Tx): Pick<Begun, 'config' | 'made'>;
+  /** It reads, and changes something only once the owner has switched that on for this account (`use`). */
+  isWrittenOnlyIfAllowed?: true;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
