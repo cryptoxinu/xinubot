@@ -201,6 +201,7 @@
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
+    private var records = FakeRecords()
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -277,7 +278,9 @@
       }
       guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
       guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
-      let id = id("dev")
+      // One that is known by its key stays the device that it is.
+      let id = devices.first { $0.value == offer.signPub }?.key ?? id("dev")
+      if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
       offered[id] = (asked.hostTag, Self.place)
@@ -287,6 +290,9 @@
       return try json(EnrolAnswer(deviceId: id))
     }
     private var spentOffers: Set<String> = []
+    /// Devices on which Xinu Host is too, as they said themselves.
+    public private(set) var besideHost: Set<DeviceId> = []
+    func approvalKey(of device: DeviceId) -> String? { policy.keyId(of: device) }
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -441,6 +447,9 @@
     public func keep(_ task: TaskNote, _ what: String, at: Date? = nil) -> String {
       tasks.keep(task, what, at: (at ?? now()).millis)
     }
+
+    /// A row of a tracker, by what was changed in it.
+    public func keep(_ history: RecordHistoryAnswer) { records.keep(history) }
 
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
@@ -734,6 +743,11 @@
       case ("GET", "tasks", 3):
         guard let note = tasks.note(words[1], words[2]) else { throw refusal(.notFound) }
         return try json(note)
+      case ("GET", "records", 3):
+        guard let page = records.page(words[1], after: number("after")) else {
+          throw refusal(.notFound)
+        }
+        return try json(page)
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -794,6 +808,12 @@
         return try json(answer)
       }
       switch (words[0], words.last ?? "") {
+      case ("records", "undo"):
+        let request = try read(RecordUndoRequest.self, body)
+        let written = records.undo(
+          words[1], rev: request.rev, by: "You, on this device", at: now().millis)
+        guard let written else { throw refusal(.conflict) }
+        return try json(written)
       case ("pause", _):
         if !settings.isPaused { pauses += 1 }
         _ = try change(words, fields, by: device)
@@ -870,6 +890,14 @@
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)
         try answered(card, fields["answer"], device)
+      case ("cards", "notify"):
+        guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        try requireOpen(card)
+        let to = devices.keys.sorted().filter {
+          $0 != device && !settings.silent.contains($0) && !settings.cannotApprove.contains($0)
+        }
+        return try json(
+          CardNotifyAnswer(sent: to.map { DeviceTime(deviceId: $0, at: now().millis) }))
       case ("cards", "seen"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         append(.cardSeen(CardSeen(card: card, deviceId: device)), in: card.threadId)
@@ -945,6 +973,14 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+      case ("devices", "drop-approval"):
+        let request = try read(DropApprovalRequest.self, body)
+        guard words[1] == device, policy.keyId(of: device) == request.keyId else {
+          throw refusal(.notFound)
+        }
+        _ = policy.drop(device)
+        if request.hostInstalled == true { besideHost.insert(device) }
+        return try json(["deviceId": device])
       case ("mandates", "pending"):
         return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):

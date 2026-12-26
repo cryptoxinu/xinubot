@@ -144,6 +144,18 @@ public enum ProposalModule: CardModule {
   }
 
   public static func actions(_ model: ProposalCard, _ status: CardStatus) -> [CardAction] {
+    // Values of the owner's own tables, each of which stays as it is unless it is taken. No signature is asked for.
+    if model.items != nil {
+      return [
+        CardAction(id: "take_all", title: "Take all", style: .main, effect: take(model, but: [])),
+        CardAction(
+          id: "take_none", title: "Take none",
+          effect: .now(
+            Mutation(
+              kind: .other, route: "POST /proposals/\(model.proposalId)/resolve",
+              body: ["decision": .string("reject")]))),
+      ]
+    }
     func decide(_ decision: String, _ more: JSONObject = [:]) -> ActionEffect {
       .now(
         Mutation(
@@ -179,6 +191,16 @@ public enum ProposalModule: CardModule {
     ]
   }
 
+  /// Takes what is offered without the lines of these ids.
+  static func take(_ model: ProposalCard, but left: Set<String>) -> ActionEffect {
+    let drop = (model.items ?? []).map(\.id).filter(left.contains)
+    var body: JSONObject = ["decision": .string("accept")]
+    if !drop.isEmpty { body["drop"] = .array(drop.map { .string($0) }) }
+    return .now(
+      Mutation(
+        kind: .other, route: "POST /proposals/\(model.proposalId)/resolve", body: body))
+  }
+
   public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
@@ -186,6 +208,10 @@ public enum ProposalModule: CardModule {
       } else {
         content(model)
       }
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
+      }
+      changes(model, context)
       if let old = model.contradicts {
         NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
       }
@@ -195,13 +221,69 @@ public enum ProposalModule: CardModule {
   public static func detail(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty { Text(MarkedText.attributed(line)) }
-      content(model)
+      if let items = model.items {
+        ProposalTicks(model: model, items: items, limit: nil, context: context)
+      } else {
+        content(model)
+      }
+      changes(model, context)
       if let old = model.contradicts { FieldLine("Now believed", old) }
     }
   }
 
   @MainActor
   private static func content(_ model: ProposalCard) -> some View { ProposalText(model.diff) }
+
+  private static let ticksInThread = 5
+
+  /// The way to what was changed in the row that it is about.
+  @MainActor @ViewBuilder
+  private static func changes(_ model: ProposalCard, _ context: CardContext) -> some View {
+    if let record = model.recordId, context.stage.catalog.hasSurface(RecordChangesSurface.id) {
+      QuietAction(to: Text(RecordWords.title), id: "proposal.changes") {
+        context.perform(RecordChangesSurface.open([(record, "")]))
+      }
+    }
+  }
+}
+
+/// The lines that the owner may leave out. Once one is, a button takes the others.
+private struct ProposalTicks: View {
+  let model: ProposalCard
+  let items: [ProposalItem]
+  /// More than this are chosen on the full screen, where all of them stand.
+  let limit: Int?
+  let context: CardContext
+  @State private var left: Set<String> = []
+
+  private var isWhole: Bool { items.count <= limit ?? items.count }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(items.prefix(limit ?? items.count), id: \.id) { item in
+        if isWhole, context.isOpen {
+          AnswerRow(
+            Text(MarkedText.attributed(item.text)).exactly(), isPicked: !left.contains(item.id),
+            id: "tick.\(item.id)"
+          ) {
+            if left.remove(item.id) == nil { left.insert(item.id) }
+          }
+        } else {
+          Text(MarkedText.attributed(item.text)).exactly().font(Letters.second)
+            .padding(.vertical, Space.tight)
+        }
+      }
+      if !isWhole {
+        QuietAction(
+          to: Text("All \(items.count) changes"), id: "proposal.all", action: context.open)
+      } else if context.isOpen, !left.isEmpty, left.count < items.count {
+        Pill("Take \(items.count - left.count) of \(items.count)", .pale, id: "proposal.take") {
+          context.perform(ProposalModule.take(model, but: left))
+        }
+        .padding(.top, Space.s)
+      }
+    }
+  }
 }
 
 public enum NoticeModule: CardModule {

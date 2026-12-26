@@ -52,6 +52,22 @@ public final class Desk {
 
   public init() {}
 
+  // MARK: Behind the lock
+
+  /// The app closed itself. The place stays for the way back. The names in the menus do not.
+  func rest() {
+    (stage, roster, rooms) = (nil, nil, nil)
+    (isSigning, isSearching, sidebarFloats) = (false, false, false)
+  }
+
+  /// This pairing is over, and the next one begins at its own start.
+  func forget() {
+    rest()
+    (spot, panel, isFull, showsItem) = (nil, nil, false, false)
+    trail = []
+    isAsOpened = true
+  }
+
   // MARK: Going there
 
   public func go(_ spot: Spot) {

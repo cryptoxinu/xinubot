@@ -132,7 +132,7 @@ const textFits = (build: (n: number) => ReturnType<typeof assemble>, n: number, 
   }
 };
 
-test('prefix.limits: 7,000 tokens pass and 7,001 fail; with a vendor tool 11,500 and 11,501', () => {
+test('prefix.limits: 8,100 tokens pass and 8,101 fail; with a vendor tool 12,600 and 12,601', () => {
   const computer = fakeTool('computer', { look: {}, act: {} });
   const vendor = fakeTool(
     'computer',
