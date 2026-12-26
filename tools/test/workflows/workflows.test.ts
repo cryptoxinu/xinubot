@@ -855,7 +855,7 @@ test(
       }
     }
     assert.deepEqual(several, [
-      ...['ci.yml/static', 'ci.yml/supply'],
+      ...['ci.yml/static', 'ci.yml/supply', 'ci.yml/relay'],
       ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared', 'lane.yml/phone', 'lane.yml/mac_client'],
       ...['mac.yml/host', 'mac.yml/phone', 'mac.yml/shared', 'mac.yml/pictures'],
       ...['mac.yml/mac_client', 'mac.yml/daemon'],

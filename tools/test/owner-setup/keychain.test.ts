@@ -9,9 +9,10 @@ import { KEPT_AS, Keychain, Replaceable } from '../../src/owner-setup/kept.ts';
 import { sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
 import { lab } from './lab.ts';
+import { onMac } from '../../src/skips.ts';
 
 /** Needs the `security` of a Mac. The jobs of the Mac app run these each time (`pnpm test:area owner-setup`). */
-const mac = { skip: process.platform !== 'darwin' };
+const mac = { skip: process.platform !== 'darwin' && onMac('needs a keychain') };
 const security = (...args: string[]): string =>
   execFileSync('/usr/bin/security', args, { encoding: 'utf8', stdio: 'pipe' });
 
