@@ -96,6 +96,10 @@ public final class Workspace {
   var arrivals: [DeviceId: Millis]
   /// The last notice that the owner asked for here, by card.
   public internal(set) var notified: [CardId: CardNotice] = [:]
+  /// The owner touched the app in the last minute, and it is in front.
+  @ObservationIgnored private(set) var isAttended = false
+  /// The way to the host. Whoever else needs one uses this, as the host knows this device by one key.
+  @ObservationIgnored let way: any Transport
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   /// The last entry of the log that this device had seen when it was paired or started.
@@ -120,6 +124,7 @@ public final class Workspace {
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
+    way = transport
     self.earlier = earlier
     self.now = now
     vault = platform.keys
@@ -407,9 +412,12 @@ public final class Workspace {
     // The lid is open again.
     if approving == .resting { lookAtApproving() }
     idling?.cancel()
-    idling = Task { [engine, clock] in
+    isAttended = true
+    idling = Task { [weak self, engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
-      if !Task.isCancelled { await engine.set(presence: .idle) }
+      guard !Task.isCancelled else { return }
+      self?.isAttended = false
+      await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
   }
@@ -417,6 +425,7 @@ public final class Workspace {
   /// The app is no longer in front.
   func left() async {
     idling?.cancel()
+    isAttended = false
     await engine.set(presence: .idle)
   }
 

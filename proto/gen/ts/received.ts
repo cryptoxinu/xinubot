@@ -2288,6 +2288,33 @@ export interface StreamPing {
   at: Millis;
 }
 
+/** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
+export interface NoticeShow {
+  type: "show";
+  id: string;
+  notice: string;
+  level: "passive" | "active" | "time_sensitive" | "unknown";
+  body: PushBody;
+}
+
+/** These are not worth reading any more: answered, seen or forgotten. */
+export interface NoticeGone {
+  type: "gone";
+  notices: string[];
+}
+
+/** The number on the icon of the app. */
+export interface NoticeBadge {
+  type: "badge";
+  badge: number;
+}
+
+/** The app has given the one with this id to the system. */
+export interface NoticeGot {
+  type: "got";
+  id: string;
+}
+
 export interface ThreadRequest {
   clientOpId: ClientOpId;
   bot: Slug;
@@ -5751,6 +5778,10 @@ export interface ReceivedTypes {
   "StreamHello": StreamHello;
   "StreamPresence": StreamPresence;
   "StreamPing": StreamPing;
+  "NoticeShow": NoticeShow;
+  "NoticeGone": NoticeGone;
+  "NoticeBadge": NoticeBadge;
+  "NoticeGot": NoticeGot;
   "ThreadRequest": ThreadRequest;
   "ThreadAnswer": ThreadAnswer;
   "ThreadEventsQuery": ThreadEventsQuery;
