@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, MessageBlock, NoticeCard } from '@xinu/proto';
 import { captureModule } from '../../src/capture/module.ts';
+import { textOf } from '../../src/trackers/types.ts';
 import { calls } from '../documents/support/talk.ts';
 import { until } from '../support/model-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -38,7 +39,7 @@ async function sendsPhoto(d: WholeDaemon, threadId: string): Promise<string> {
   };
   const body = { blocks: [photo] as unknown as Json };
   const { runId } = await d.phone.change('POST', `/threads/${threadId}/messages`, body);
-  return d.settled(String(runId));
+  return d.settled(textOf(runId));
 }
 
 test('daemon.capture: "Ran 5k" three times, a receipt, "no, 6" and weeks of silence, with one request to a model in all', async (t) => {

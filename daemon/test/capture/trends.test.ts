@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { type Entry, dayFrom, dayNumber } from '../../src/capture/series.ts';
 import { lineOf, weeklyLines } from '../../src/capture/trends.ts';
 import type { Collection } from '../../src/trackers/types.ts';
@@ -17,7 +16,7 @@ const runs = tracker(RUNS);
 const withUnit = (unit: string): Collection => tracker(RUNS.replace('unit: km', `unit: ${unit}`));
 /** Entries by how many days before the Sunday they are. */
 const entries = (...of: (readonly [ago: number, distance: number])[]): Entry[] =>
-  of.map(([ago, distance]) => ({ day: TO - ago, at: 0, data: { distance } as JsonObject }));
+  of.map(([ago, distance]) => ({ day: TO - ago, at: 0, data: { distance } }));
 /** Four weeks of two entries each, and one that is older. */
 const usual = (n: number): (readonly [number, number])[] =>
   [36, 34, 32, 27, 25, 20, 18, 13, 11].map((ago) => [ago, n] as const);

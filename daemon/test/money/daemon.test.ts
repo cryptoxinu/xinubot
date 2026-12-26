@@ -19,8 +19,6 @@ const fill = (name: string, collection = 'holdings'): Turn =>
 
 test('daemon.money_views: the owner says one holding and sends exports, and the rows are theirs, the files’ and no one else’s', async (t) => {
   const d = await trackerDay(t, [
-    upsert({ instrument: 'Wren Foods' }, { quantity: 30 }),
-    says('Noted.'),
     fill('first'),
     says('They are in.'),
     calls('tracker', { op: 'query', collection: 'holdings' }),

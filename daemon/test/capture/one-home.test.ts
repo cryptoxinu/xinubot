@@ -68,10 +68,12 @@ test('capture.one_home: of 40 sentences none is answered by two readers, and eac
   const at = x.clock.now();
   const homesOf = (words: string): Home[] => {
     const said = grammar.read(words, at, 'Europe/Berlin', usualParts(), 'work');
+    // "No, 6" is about a reminder only while the line of one stands right above, and here there is none.
+    const isOfLast = said !== null && 'ref' in said && 'last' in said.ref;
     const fits = x.store.readTx((r) => fitting(r, { words, space: 'work', at, templates }));
     const isEntry = !hasOtherHome(words) && fits !== null && fits.length > 0;
     return [
-      ...(said !== null && !('held' in said) ? (['reminder'] as const) : []),
+      ...(said !== null && !('held' in said) && !isOfLast ? (['reminder'] as const) : []),
       ...(readModel(words) !== null ? (['model'] as const) : []),
       ...(isEntry || wishOf(words) !== null ? (['tracker'] as const) : []),
     ];

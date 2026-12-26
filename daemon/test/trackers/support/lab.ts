@@ -197,6 +197,8 @@ export async function trackerLab(
       ),
       says('Done.'),
     );
+    // When code has told the owner what came of it, nobody asks for the last words.
+    x.script.drop();
     const steps = read((r) =>
       r
         .prepare("SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n")

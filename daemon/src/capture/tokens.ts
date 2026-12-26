@@ -10,7 +10,7 @@ export interface Token {
 const TOKEN =
   /(?<number>\d+(?:[.,:'’]\d+)*)|(?<word>\p{L}+(?:['’-]\p{L}+)*)|(?<sign>[^\s\p{L}\p{N},.!;:"“”„()'’…])/gu;
 /** Pictures that people put behind a sentence. Those that say no stay, as what they say is not read. */
-const DECORATION = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f]/u;
+const DECORATION = /\p{Extended_Pictographic}|\p{Emoji_Modifier}|\u200d|\ufe0f/u;
 const SAYS_NO = /[❌🚫⛔👎✖❓❔]/u;
 
 export const tokensOf = (text: string): Token[] =>

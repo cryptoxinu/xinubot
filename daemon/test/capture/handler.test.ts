@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { textOf } from '../../src/trackers/types.ts';
 import { RUNS, captureLab, today } from './support/lab.ts';
 
 const COFFEES = `
@@ -13,6 +14,14 @@ writers: [primary]
 capture:
   - { words: ['coffee|coffees'], slots: [{ field: price, type: money, unit: EUR }] }
 `;
+
+const PRICES = RUNS.replace(
+  '{ name: distance, type: number }',
+  '{ name: what, type: text }\n  - { name: price, type: money }',
+).replace(
+  "{ words: ['ran|run|jogged'], slots: [{ field: distance, type: number, unit: km }] }",
+  "{ words: ['{what}', 'cost', '{price}'], slots: [{ field: what, type: text }, { field: price, type: money }] }",
+);
 
 test('capture.handler: a sentence that is an entry is a row of the owner with no request, in the thread of any bot', async (t) => {
   const x = await captureLab(t);
@@ -61,6 +70,16 @@ test('capture.handler: whatever is left over, asks, belongs elsewhere or was wri
   // The tracker of another space is not asked.
   await x.tell(x.chat({ space: 'personal' }), 'Ran 5k');
   assert.deepEqual(x.data(), []);
+});
+
+test('capture.handler: what is to be remembered or told is no entry, although a tracker would take all of it', async (t) => {
+  const x = await captureLab(t);
+  x.tracker('prices', PRICES);
+  const thread = x.chat();
+  assert.equal(await x.hears(thread, 'the plumber cost 240 euros'), 0);
+  assert.equal(x.data('prices').length, 1);
+  await x.tell(thread, 'Remember: the plumber cost 240 euros');
+  assert.equal(x.data('prices').length, 1, 'that is a memory');
 });
 
 test('capture.handler: when two trackers fit, code asks one short question, and its answer writes the row', async (t) => {
@@ -169,6 +188,6 @@ test('capture.words: "stop tracking runs" and "start it again" end and bring bac
   assert.equal(x.count(resting), 0, 'the newest or the oldest of these lines, its Undo keeps it');
   await x.tell(thread, 'stop tracking my parcel');
   assert.equal(x.count(resting), 0, 'no tracker has this name, so the model hears it');
-  const said = x.openCards('notice').map((c) => String(c.body['text']));
+  const said = x.openCards('notice').map((c) => textOf(c.body['text']));
   for (const line of said) assert.doesNotMatch(line, /distance|field|setting|tracker|\/|_/u, line);
 });

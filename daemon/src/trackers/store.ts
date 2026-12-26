@@ -176,8 +176,8 @@ export class RecordStore {
   /** Whose write it is. The owner's word needs a message of theirs or a device in their hand. */
   #by(t: Tx, w: WriteRequest): By {
     if (w.said !== undefined) {
-      const on = w.photo === true ? this.#p.givenOn : this.#p.saidOn;
-      const deviceId = on(t, w.said, w.space);
+      const deviceId =
+        w.photo === true ? this.#p.givenOn(t, w.said, w.space) : this.#p.saidOn(t, w.said, w.space);
       if (deviceId === null || w.origin !== 'owner' || w.deviceId !== undefined)
         throw new XinuError('policy_blocked', 'these are not the words of the owner', { reason: 'not_said' });
       return { deviceId };

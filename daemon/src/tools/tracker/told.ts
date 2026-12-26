@@ -9,7 +9,14 @@ import { XinuError } from '../../errors.ts';
 import { patternOf } from '../../trackers/capture-form.ts';
 import type { Wanted } from '../../trackers/define.ts';
 import { askedBy, saidOn } from '../../trackers/said.ts';
-import type { Collection, FieldDef, Pattern, Schema, Values } from '../../trackers/types.ts';
+import {
+  type Collection,
+  type FieldDef,
+  type Pattern,
+  type Schema,
+  type Values,
+  textOf,
+} from '../../trackers/types.ts';
 
 /** The one message of the owner that a run answers, with nothing of another hand in it. */
 export interface Told {
@@ -41,7 +48,7 @@ export function withRow(a: Wanted, now: Schema | null, words: string): Wanted {
     return { ...a, fields: [...fields, ...(back as unknown as Json[])], key: a.key ?? now.key };
   }
   const secret = isPrivate(
-    [words, a.collection, ...fields.map((f) => String(nameIn(f)))].join(' '),
+    [words, a.collection, ...fields.map((f) => textOf(nameIn(f)))].join(' '),
     fields.map((f) => ({ type: typeIn(f) as FieldDef['type'] })),
   );
   const more = secret ? { private: true } : {};
@@ -49,10 +56,10 @@ export function withRow(a: Wanted, now: Schema | null, words: string): Wanted {
   if (key.some((k) => NAMES.has(typeIn(fields.find((f) => nameIn(f) === k) ?? null))))
     return { ...a, ...more };
   const own = fields.filter((f) => nameIn(f) !== MARK);
-  const isDated = own.some((f) => ['date', 'datetime'].includes(String(typeIn(f))));
+  const isDated = own.some((f) => ['date', 'datetime'].includes(textOf(typeIn(f))));
   const day = isDated || own.some((f) => nameIn(f) === 'date') ? [] : [{ name: 'date', type: 'date' }];
   const all = [...day, ...own];
-  const by = all.find((f) => ['date', 'datetime'].includes(String(typeIn(f))));
+  const by = all.find((f) => ['date', 'datetime'].includes(textOf(typeIn(f))));
   const newest = {
     ...{ name: 'newest', columns: all.map((f) => nameIn(f) ?? null) },
     ...(by === undefined ? {} : { sort: [{ field: nameIn(by) ?? null, dir: 'desc' }] }),

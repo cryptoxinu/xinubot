@@ -4,6 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { todayOf } from '../../../src/capture/entry.ts';
 import { type CaptureOptions, captureModule } from '../../../src/capture/module.ts';
 import { moneyModule } from '../../../src/money/module.ts';
+import { textOf } from '../../../src/trackers/types.ts';
 import { DEVICE } from '../../support/temp-store.ts';
 import { asksJudge } from '../../support/loop-lab.ts';
 import { type TrackerLab, trackerLab } from '../../trackers/support/lab.ts';
@@ -52,7 +53,7 @@ export async function captureLab(t: TestContext, o: CaptureOptions = {}): Promis
     return x.requests() - from;
   };
   x.lines = (code = 'tracker_entry') =>
-    x.openCards('notice').flatMap(({ body }) => (body['code'] === code ? [String(body['text'])] : []));
+    x.openCards('notice').flatMap(({ body }) => (body['code'] === code ? [textOf(body['text'])] : []));
   x.data = (collection = 'runs') =>
     x
       .records(collection)

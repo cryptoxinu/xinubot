@@ -84,7 +84,7 @@ test('capture.patterns: an amount is read as people write and say it', () => {
     'I paid Beta Garden Works 1,200.50 € yesterday': {
       ...{ what: 'Beta Garden Works', amount: eur(120_050), day: '2027-03-09' },
     },
-    'paid rent 5k eur': null,
+    'paid rent 5k eur': { what: 'rent', amount: eur(500_000), day: TODAY },
     'paid rent 1.200 eur': { what: 'rent', amount: eur(120_000), day: TODAY },
     // No currency is said, and none is known.
     'paid the plumber 240': null,

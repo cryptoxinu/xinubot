@@ -29,7 +29,6 @@ test('capture.first_sentence: the second and the third entry ask no model, and t
   const x = await captureLab(t);
   const thread = x.chat();
   await x.does(thread, 'Ran 5k', ['tracker', FIRST]);
-  // The answer that nobody asked for is still in the script: the next request would get it.
   assert.equal(await x.hears(thread, 'ran 5k'), 0);
   assert.equal(await x.hears(thread, 'Jogged 7.5 km yesterday'), 0);
   assert.deepEqual(
@@ -43,7 +42,11 @@ test('capture.first_sentence: the second and the third entry ask no model, and t
 test('capture.first_sentence: a pattern that reads the sentence into another row is not kept, and the row is', async (t) => {
   const x = await captureLab(t);
   const thread = x.chat();
-  const wrong = [{ words: ['ran'], slots: [{ field: 'distance', type: 'number', unit: 'm' }] }, { words: 5 }];
+  const wrong = [
+    { words: ['ran'], slots: [{ field: 'distance', type: 'number', unit: 'm' }] },
+    // It has no right form, as it says no word of its own.
+    { words: ['{distance}'], slots: [{ field: 'distance', type: 'number' }] },
+  ];
   const from = x.requests();
   await x.does(thread, 'Ran 5k', ['tracker', { ...FIRST, capture: wrong }]);
   assert.equal(x.requests() - from, 2, 'nothing says that this was all, so the model has the last word');

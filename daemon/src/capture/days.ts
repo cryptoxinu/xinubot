@@ -44,12 +44,11 @@ export function daysAt(all: readonly Token[], i: number, today: string): Read<st
 
   const ago = daysAgo(all, i);
   if (ago !== null) return at(ago.to, now.subtract({ days: ago.value }));
-  const iso = all[i]?.kind === 'number' && all[i + 1]?.word === '-' ? isoDay(all, i) : null;
-  if (iso !== null) return at(iso.to, iso.value);
-
   const lead = ['on', 'last', 'am', 'letzten', 'the'].includes(all[i]?.word ?? '') ? 1 : 0;
   const more = lead === 1 && all[i + 1]?.word === 'the' ? 1 : 0;
   const from = i + lead + more;
+  const iso = all[from]?.kind === 'number' && all[from + 1]?.word === '-' ? isoDay(all, from) : null;
+  if (iso !== null) return at(iso.to, iso.value);
   const weekday = WEEKDAYS[all[from]?.word ?? ''];
   if (weekday !== undefined) {
     const back = (now.dayOfWeek - weekday + 7) % 7;

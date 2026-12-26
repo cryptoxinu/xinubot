@@ -6,7 +6,7 @@ import { type Eyes, type PictureWords, READ_MS } from '../../src/capture/photo.t
 import { type Receipt, receiptOf } from '../../src/capture/receipt.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { readSchema } from '../../src/trackers/schema.ts';
-import type { Collection } from '../../src/trackers/types.ts';
+import { type Collection, textOf } from '../../src/trackers/types.ts';
 import { type CaptureLab, RUNS, captureLab, today } from './support/lab.ts';
 
 const TODAY = '2027-01-20';
@@ -165,7 +165,7 @@ test('capture.picture: a photographed receipt is a row with its picture as evide
   assert.ok(row);
   assert.deepEqual(more, []);
   const { ref, account, ...data } = row.data;
-  assert.match(String(ref), /^photo-/);
+  assert.match(textOf(ref), /^photo-/);
   assert.equal(account ?? null, null);
   assert.deepEqual(data, {
     ...{ amount: { minor: -1120, currency: 'EUR' }, date: today(x), source: 'file', text: 'Café Morgenrot' },

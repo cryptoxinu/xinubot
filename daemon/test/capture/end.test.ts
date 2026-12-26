@@ -4,12 +4,13 @@ import { ownersWord } from '../../src/attention/less.ts';
 import { dayFrom, dayNumber } from '../../src/capture/series.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
+import { textOf } from '../../src/trackers/types.ts';
 import { DEVICE } from '../support/temp-store.ts';
 import { type CaptureLab, RUNS, captureLab, today } from './support/lab.ts';
 
 const DAY = 24 * 60 * 60_000;
 const RESTING = 'SELECT count(*) AS n FROM collections WHERE put_away_at IS NOT NULL';
-const asked = (x: CaptureLab): string[] => x.openCards('question').map((c) => String(c.body['prompt']));
+const asked = (x: CaptureLab): string[] => x.openCards('question').map((c) => textOf(c.body['prompt']));
 
 test('capture.end: after two weeks of silence one row asks, "Keep" waits longer, and with no answer it is put away', async (t) => {
   const x = await captureLab(t);
@@ -56,7 +57,8 @@ test('capture.end: "Close" puts it away with one line and Undo, and an entry ans
   assert.equal(asked(x).length, 1);
   assert.equal(await x.hears(thread, 'ran 6k'), 0);
   assert.deepEqual(asked(x), [], 'they go on, so nothing is asked');
-  await x.away(14 * DAY);
+  // Two entries that were 14 days apart: three times that is a silence.
+  await x.away(42 * DAY);
   await x.picks('Close');
   assert.equal(x.count(RESTING), 1);
   assert.deepEqual(x.lines('tracker_stopped'), ['Stopped: Runs. What is there stays.']);
