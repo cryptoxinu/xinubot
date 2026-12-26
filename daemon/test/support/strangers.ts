@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, PolicyPendingAnswer } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -70,11 +71,12 @@ export async function withPaired(
 }
 
 /** The card about this device, by which the phone says "This was not me". */
-export const cardAbout = (d: WholeDaemon, about: ScriptedDevice): string =>
+export const cardAbout = (d: WholeDaemon, about: ScriptedDevice, state = '%'): string =>
   String(
     d.rows(
-      "SELECT id FROM cards WHERE json_extract(body, '$.code') = 'device_enrolled' AND json_extract(body, '$.device.id') = ?",
+      "SELECT id FROM cards WHERE json_extract(body, '$.code') = 'device_enrolled' AND json_extract(body, '$.device.id') = ? AND state LIKE ?",
       about.id,
+      state,
     )[0]?.['id'],
   );
 export const notMe = (d: WholeDaemon, about: ScriptedDevice): Promise<JsonObject> =>
@@ -136,3 +138,28 @@ function signedBy(d: WholeDaemon, by: ScriptedDevice, says: JsonObject): JsonObj
 }
 export const setting = (key: string, value: Json): JsonObject => ({ kind: 'thing_setting', key, value });
 export const right = (key: string, value: Json): JsonObject => ({ kind: 'bot_permission', key, value });
+
+/** Each device that is paired, as the daemon sees it and as Xinu Host does. */
+export const sides = (d: WholeDaemon): { daemon: Json; host: Json } => {
+  const all = d.rows("SELECT id, is_owners FROM devices WHERE state = 'enrolled' ORDER BY id");
+  return {
+    daemon: Object.fromEntries(all.map((x) => [String(x['id']), x['is_owners'] === 1])),
+    host: Object.fromEntries(all.map((x) => [String(x['id']), !d.mac.memory.isAsked(String(x['id']))])),
+  };
+};
+/** Xinu Host hears of an answer a moment after it was given. */
+export async function agree(d: WholeDaemon, after: string): Promise<void> {
+  const same = (): boolean => {
+    const { daemon, host } = sides(d);
+    return JSON.stringify(daemon) === JSON.stringify(host);
+  };
+  const end = Date.now() + 5_000;
+  while (!same() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+  const { daemon, host } = sides(d);
+  assert.deepEqual(host, daemon, after);
+}
+/** A device that is there already gets another approval key through this one. */
+export async function newKey(by: ScriptedDevice, it: ScriptedDevice): Promise<void> {
+  await by.enrol(it.offer({ approve: true }));
+  await it.call('GET', '/inbox');
+}

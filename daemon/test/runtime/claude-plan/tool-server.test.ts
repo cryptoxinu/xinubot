@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
+import { LeaseLost } from '../../../src/engine/types.ts';
 import {
   type ToolDescriptor,
   type ToolHost,
@@ -29,6 +30,7 @@ const descriptors = (names: string[]): ToolDescriptor[] =>
 function wire(onCall: (c: unknown, stepId: string) => Called, over: Partial<ToolHost> = {}) {
   const started: { callId: string; name: string; summary: string }[] = [];
   const finished: ToolReport[] = [];
+  const fatals: unknown[] = [];
   const executor = new FakeExecutor(onCall);
   const redactor = new MarkingRedactor();
   const { ctx } = fakeRunContext({});
@@ -38,13 +40,19 @@ function wire(onCall: (c: unknown, stepId: string) => Called, over: Partial<Tool
     executor,
     redactor,
     mayTrain: false,
+    maySee: () => true,
     nextCallId: () => `c-${(n += 1)}`,
     onStarted: (callId, name, summary) => started.push({ callId, name, summary }),
     onFinished: (r) => finished.push(r),
+    fatal: (e) => fatals.push(e),
     ...over,
   };
   const { server, expected } = buildToolServer(descriptors(['files', 'tool_search']), host);
-  return { server, expected, started, finished, redactor, executor };
+  // buildToolServer redacts each tool's description and parameters at the provider
+  // boundary (N6); forget those build-time marks so per-call assertions below count
+  // only the redaction of the call's own result.
+  redactor.places.length = 0;
+  return { server, expected, started, finished, fatals, redactor, executor };
 }
 
 test('tool-server exposes exactly the Xinu tools under mcp__xinu__ names, marked destructive', () => {
@@ -79,6 +87,22 @@ test('the operation and args are routed to the one executor, op last', async () 
   assert.equal(executor.calls[0]?.id, 'c-1');
 });
 
+test('a call in the native flat form is routed with its operation, not op "" (N5)', async () => {
+  const { server, executor } = wire((_, stepId) => okCalled(stepId, 'x'));
+  await server.tools[0]!.handler({ op: 'read', path: '/x' });
+  assert.deepEqual(executor.calls[0]?.args, { path: '/x', op: 'read' });
+});
+
+test('an op field inside the wrapper args cannot shadow the real operation (§5.2)', async () => {
+  const { server, executor } = wire((_, stepId) => okCalled(stepId, 'x'));
+  await server.tools[0]!.handler({ operation: 'read', args: { path: '/x', op: 'delete' } });
+  assert.deepEqual(
+    executor.calls[0]?.args,
+    { path: '/x', op: 'read' },
+    'the wrapper operation wins over an op in the args',
+  );
+});
+
 test('a private result is withheld when the provider may train (R-114)', async () => {
   const { server, finished, redactor } = wire((_, stepId) => okCalled(stepId, 'secret', PRIVATE), {
     mayTrain: true,
@@ -96,6 +120,17 @@ test('a private result is allowed through when the provider does not train', asy
   const out = await server.tools[0]!.handler({ operation: 'read', args: {} });
   assert.deepEqual(out, { content: [{ type: 'text', text: '[provider]secret' }] });
   assert.equal(finished[0]?.outcome, 'ok');
+});
+
+test('a result the space policy forbids this provider is withheld, not returned (N6)', async () => {
+  const { server, finished, redactor } = wire((_, stepId) => okCalled(stepId, 'secret'), {
+    maySee: () => false,
+  });
+  const out = await server.tools[0]!.handler({ operation: 'read', args: {} });
+  assert.equal(out.isError, true);
+  assert.deepEqual(out.content, [{ type: 'text', text: 'provider_not_allowed' }]);
+  assert.equal(finished[0]?.privateWithheld, true);
+  assert.deepEqual(redactor.places, [], 'a withheld result is never redacted and returned');
 });
 
 test('a policy block is returned as an error, not thrown', async () => {
@@ -149,4 +184,18 @@ test('an executor error returns its content; an executor throw is a tool failure
   const outThrown = await thrown.server.tools[0]!.handler({ operation: 'read', args: {} });
   assert.deepEqual(outThrown, { content: [{ type: 'text', text: 'tool_failed' }], isError: true });
   assert.equal(thrown.finished[0]?.outcome, 'error');
+});
+
+test('a lost lease is rethrown and the turn is ended, not reported as a tool error (N16)', async () => {
+  const lease = new LeaseLost();
+  const w = wire(() => {
+    throw lease;
+  });
+  await assert.rejects(
+    () => w.server.tools[0]!.handler({ operation: 'read', args: {} }),
+    (e) => e === lease,
+    'the lost lease propagates instead of becoming a tool_failed result the child could call past',
+  );
+  assert.deepEqual(w.fatals, [lease], 'the runtime is told to end the turn and close the child');
+  assert.equal(w.finished.length, 0, 'a lost lease is not a finished call');
 });

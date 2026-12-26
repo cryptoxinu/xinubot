@@ -337,6 +337,13 @@ extension HelperService {
     try parts.state.change { $0.membershipEnds = date.millis }
   }
 
+  public var lossPagePrinted: Date? {
+    parts.state.now.lossPagePrinted.map { Date(timeIntervalSince1970: Double($0) / 1000) }
+  }
+  public func lossPageWasPrinted(_ date: Date) throws {
+    try parts.state.change { $0.lossPagePrinted = date.millis }
+  }
+
   /// Keeps the list the owner was shown, not what the Mac says by the time of the answer.
   public func confirmAdministrators(_ names: Set<String>) async throws -> Bool {
     guard try await confirm(.administrators(names)) else { return false }
