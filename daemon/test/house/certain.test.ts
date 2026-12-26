@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { toldBy } from '../../src/house/local/matter/map.ts';
 import { sentence } from '../../src/house/sentence.ts';
 import { chatHouse, jsonOf } from './support/chat.ts';
@@ -71,10 +72,10 @@ test('house.certain: after a restart no door is of now before the program has sa
 });
 
 test('house.certain: a sensor that sleeps through a start is waited for, and its window is not called shut', async (t) => {
-  const contact = (name: string, value: object): FakePart => ({
+  const contact = (name: string, sensor: JsonObject): FakePart => ({
     name,
     kind: 'sensor',
-    told: { sensor: value },
+    told: { sensor },
   });
   const h = await fakeHouse(t, {
     named: true,

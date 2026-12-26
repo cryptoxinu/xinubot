@@ -41,7 +41,7 @@ test('house.turns: a few at a time, what was used last first, and nobody before 
   assert.deepEqual(began.slice(5), ['g', 'd'], 'a sleeper comes last');
 });
 
-test('house.turns: one that is silent keeps its place for ten seconds, and one that is given up keeps none', async () => {
+test('house.turns: one that is silent keeps its place for three seconds, and one that is given up keeps none', async () => {
   const { clock, turns, began, asks } = made({ a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 });
   turns.open();
   for (const id of ['a', 'b', 'c', 'd']) void asks(id);

@@ -4,8 +4,11 @@ import type { Clock } from '../../../ports.ts';
 
 /** So many devices begin a conversation at one time. */
 export const AT_ONCE = 4;
-/** One that has not answered by then goes on trying beside the others, and the next one has its turn. */
-export const TURN_MS = 10_000;
+/**
+ * One that has not answered by then goes on trying beside the others, and the next one has its turn. A device that is there
+ * needs less, over Thread too, and each that is not there keeps the others waiting for as long.
+ */
+export const TURN_MS = 3_000;
 
 interface Waiting {
   id: string;

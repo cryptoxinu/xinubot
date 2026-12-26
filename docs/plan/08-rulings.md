@@ -8806,7 +8806,7 @@ keeps on a web server of its own.
    MEASURED_SIZE
 6. **They come back a few at a time.** Four begin at once, over all kinds of network. What was told last to do something comes
    first (noted to the hour, whoever told it), then the others, and at the end the sensors that sleep. One that has not
-   answered after 10 seconds goes on trying, and the next one has its turn. A tap, a reading, a removal and an adding wait
+   answered after 3 seconds goes on trying, and the next one has its turn. A tap, a reading, a removal and an adding wait
    for nobody.
    MEASURED_TIME
 7. **A sensor that sleeps through a start is waited for.** It is `sleeping` for twice its hour and not "no answer". What it
