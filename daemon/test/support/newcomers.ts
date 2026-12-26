@@ -19,7 +19,7 @@ export const inbox = async (d: ScriptedDevice): Promise<{ cards: NoticeRecord[];
 /** The devices that this one is asked about. */
 export const asked = async (d: ScriptedDevice): Promise<(string | undefined)[]> =>
   (await inbox(d)).cards.map((c) => c.body.device?.id);
-export const cardOf = (p: Pick<Paired, 'g'>, about: ScriptedDevice): string => {
+export const cardOf = (p: Pick<Paired, 'g'>, about: Pick<ScriptedDevice, 'id'>): string => {
   const [row] = p.g.rows(
     "SELECT id FROM cards WHERE json_extract(body, '$.device.id') = ? ORDER BY rowid DESC LIMIT 1",
     about.id,

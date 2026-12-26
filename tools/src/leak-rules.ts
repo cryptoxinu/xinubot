@@ -135,19 +135,18 @@ const CONTENT_RULES: readonly ContentRule[] = [
   },
 ];
 
-/** The rules that a line of text hits. */
-export function textHits(line: string): string[] {
-  const hit = new Set<string>();
+/** The rules that a line of text hits, each with every piece of the line that hit it. */
+export function textMatches(line: string): Map<string, string[]> {
+  const hits = new Map<string, string[]>();
   for (const rule of CONTENT_RULES) {
-    if (hit.has(rule.id)) continue;
     for (const m of line.matchAll(rule.pattern)) {
-      if (rule.spared?.(m) === true) continue;
-      hit.add(rule.id);
-      break;
+      if (rule.spared?.(m) !== true) hits.set(rule.id, [...(hits.get(rule.id) ?? []), m[0]]);
     }
   }
-  return [...hit];
+  return hits;
 }
+
+export const textHits = (line: string): string[] => [...textMatches(line).keys()];
 
 const KEY_NAMES =
   /^(id_(rsa|dsa|ecdsa|ed25519)(_sk)?(\.(bak|old|orig))?|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.git-credentials|\.envrc|(.+)?\.env(\..+)?|known_hosts|credentials(\.json)?|auth\.json|service[-_]account.*\.json|client_secret.*\.json|cookies\.(txt|json|sqlite)|wg\d*\.conf)$/i;

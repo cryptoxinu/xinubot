@@ -1158,7 +1158,7 @@ owner interventions.
   no automatic login and other workloads under another account, which may include another installation (section
   16). `xinud` lowers the priority of its own background work
   when the machine is loaded, admits fewer runs, and never assumes it has the machine to itself.
-- **Staying up and coming back** (R-332, D108). The host is a laptop with its lid closed. Xinu Host checks the
+- **Staying up and coming back** (R-332, D108). The host may be a laptop with its lid closed. Xinu Host checks the
   settings that keep it awake and bring it back after a power failure and shows each as a row of Health. On battery
   the daemon goes on, says so under 20 percent and pauses under 10. "Restart the Mac" is the owner's signed act that
   pauses, tells every device when the Mac is expected back, and leaves the restart to the administrator's hand. The
@@ -1243,8 +1243,8 @@ the host
 - **Its own copy of the app.** Each installation runs from its own folder that root owns and moves to a new build by
   itself: its owner agrees on the phone, the helper makes a backup, and only then does the operator place the build.
   Nothing switches two installations at once, and a bad build takes one down (R-254, D88).
-- **The warden and the budget.** The first host was measured: it holds two installations, the operator's own and one
-  hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
+- **The warden and the budget.** A host is measured before it hosts. The first delivery allows two installations, the
+  operator's own and one hosted, and no third. Each keeps to one budget, which needs a small browser for everybody, one heavy job on the
   host at a time and no virtual machine out of the reserve. One small root service measures the hosted account and
   the host every few seconds and writes a level: `green`, `amber` or `red`. The hosted installation gives way by
   that level: first background work and heavy jobs, then the browser, never chat. Over its budget the warden stops
@@ -1295,7 +1295,7 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
   devices on the loopback interface before it meets his network (lane L92a, then L92j).
 - **One interface; one driver first.** `HouseDriver` has `matter` (our own controller on the library
   `matter.js`, joined to a device beside Apple Home or the Alexa app as one more controller, by the code that
-  app shows). It is the only driver of the first slice, because that is what his home holds (E24). `hue`,
+  app shows). It is the only driver of the first slice (E24). `hue`,
   `shelly` and `hass`, for a Home Assistant that is already in a house, are built when a house needs them. A
   bridge is a row of the house; where it has a key of its own, the key goes from its button into the helper's
   secret store: no account and no form. A maker without one of these gets a connector described as data, or one
