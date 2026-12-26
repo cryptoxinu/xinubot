@@ -461,6 +461,7 @@ private struct TimelineRowView: View {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)
           .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
+    case .work(let work): LongWorkRow(work: work, model: model)
     case .pictures(let cards):
       TalkSide(isOwner: false) {
         PictureStrip(files: cards.compactMap(Self.file), stage: stage)

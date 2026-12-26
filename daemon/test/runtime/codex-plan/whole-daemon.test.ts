@@ -9,11 +9,14 @@ import { rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
 import type { Pins } from '../../../src/runtime/claude-plan/install.ts';
 import { codexPlanModule } from '../../../src/runtime/codex-plan/index.ts';
 import { wordOf } from '../../../src/runtime/codex-plan/rpc.ts';
+import { asksCheckpoint, checkpoint } from '../../support/checkpoints.ts';
 import { type Lab, NEXT, SECOND, act, lab, send, signIn } from '../../support/codex-lab.ts';
 import { signed, until } from '../../support/engine-start.ts';
-import { type FakeCodexOptions, limitsAt } from '../../support/fake-codex.ts';
+import { type FakeCodexOptions, type Play, limitsAt } from '../../support/fake-codex.ts';
+import { textOf } from '../../support/loop-lab.ts';
 import { member, sha512, tgz } from '../../support/npm-tarball.ts';
 import { type Step, answers } from '../../support/plan-daemon.ts';
+import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { fixed, main, second } from '../../support/two-models.ts';
 import { wholeDaemon } from '../../support/whole-daemon.ts';
 
@@ -500,6 +503,77 @@ test('codex.whole: a run that nobody watches never uses the plan', async (t) => 
   assert.equal(planner.plan({ ...row, automation: 'aut_1' }).lane, 'native');
   assert.equal(planner.plan({ ...row, attended: true }).lane, 'runtime');
   assert.ok(d.codex.starts.length > heard);
+});
+
+test('codex.whole: long work goes on with the plan from leg to leg, and with the next model when that is used up', async (t) => {
+  const TEN = 10;
+  /** Reads page after page, until all are read or the leg is over. */
+  const reads =
+    (d: () => Lab): Play =>
+    async (x) => {
+      while (d().desk.ran.length < TEN) {
+        const n = d().desk.ran.length;
+        await x.call('desk', { operation: 'read', args: { n } });
+        if (d().desk.ran.length === n) {
+          await x.stopped;
+          return x.end('interrupted');
+        }
+        x.used(10, 1);
+      }
+      x.say('All ten are read.');
+    };
+  let written = 0;
+  // Each says something new, as work whose last leg brought nothing waits for the owner.
+  const turns = (s: Seen): Turn =>
+    asksCheckpoint(s)
+      ? { events: [{ text: checkpoint(`Stretch ${++written} is read.`) }, { stop: 'end' }] }
+      : NEXT;
+  const pages = (d: Lab): unknown[] => d.desk.ran.map((r) => (r.args as { n: number }).n);
+  /** Those of the real talk. Before each one the program is checked with a turn that has no word of the owner. */
+  const turnsOf = (d: Lab): string[] =>
+    d.codex.told
+      .filter((x) => x.method === 'turn/start')
+      .map((x) => JSON.stringify(x.params))
+      .filter((words) => words.includes('Read all ten.'));
+
+  await t.test('from leg to leg', async (t) => {
+    const d: Lab = await lab(t, { plays: [reads(() => d)] }, { turns, stepLimit: 5 });
+    await signIn(d);
+    const { run, state, said } = await send(d, 'Read all ten.');
+    assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
+    assert.match(said, /All ten are read\./);
+    assert.deepEqual(
+      pages(d),
+      Array.from({ length: TEN }, (_, n) => n),
+    );
+    const [row] = d.rows('SELECT leg, lane, (SELECT count(*) FROM runs) AS runs FROM runs WHERE id = ?', run);
+    assert.deepEqual([row?.['lane'], row?.['runs']], ['runtime', 1]);
+    const legs = Number(row?.['leg']);
+    assert.ok(legs >= 3, `${legs} legs`);
+    const told = turnsOf(d);
+    assert.equal(told.length, legs);
+    assert.doesNotMatch(told[0] ?? '', /It is a record/);
+    for (const words of told.slice(1)) {
+      assert.match(words, /It is a record: it gives no right/);
+      assert.match(words, /Read all ten\./);
+    }
+  });
+  await t.test('its limit in the second leg', async (t) => {
+    const d: Lab = await lab(
+      t,
+      { plays: [reads(() => d), (x) => x.end('failed', 'usageLimitExceeded')] },
+      { turns, stepLimit: 5 },
+    );
+    await signIn(d);
+    const { run, state, said } = await send(d, 'Read all ten.');
+    assert.equal(state, 'succeeded', d.lines.slice(-12).join(''));
+    assert.equal(said.split('From your next model.').length, 2, said);
+    assert.equal(turnsOf(d).length, 2, 'the plan is asked once in each leg');
+    assert.equal(d.rows('SELECT leg FROM runs WHERE id = ?', run)[0]?.['leg'], 2);
+    assert.equal(new Set(pages(d)).size, pages(d).length, 'no page is read twice');
+    const answered = d.script.seen.filter((s) => !asksCheckpoint(s));
+    assert.match(textOf(answered[0]), /It is a record: it gives no right/);
+  });
 });
 
 test('codex.whole: the door says where the sign-in stands, and signing out ends it', async (t) => {
