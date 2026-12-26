@@ -92,6 +92,7 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
         ...{ breakers: new Breakers(store, clock), store, clock, runtime: 'codex' },
       });
       const logins: PlanLogins = new PlanLogins({
+        runtime: 'codex',
         ...{ root: join(o.folder, 'runtimes', 'logins', 'codex'), store, clock, log: () => h.log },
         letGo: (account) => holds.forget(account),
         giveUp: (account) => signs.cancel(account),

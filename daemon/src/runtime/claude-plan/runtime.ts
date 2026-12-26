@@ -283,6 +283,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #plan: PlanSpec | null = null;
   #expected = new Set<string>();
   #session: SubscriptionSession | null = null;
+  #closing: Promise<void> | null = null;
   #identity: SessionState | null = null;
   #reader: Promise<void> | null = null;
   #alive = false;
@@ -411,19 +412,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // Clear any pending limit-wait timer, so a limit seen on a turn that then stopped is never reported late against a
     // run that has already ended (LN-33).
     this.#clearLimitWait();
-    const session = this.#session;
-    this.#session = null;
-    this.#alive = false;
     this.#queue.finish();
-    await session?.close().catch(() => undefined);
-    await this.#reader?.catch(() => undefined);
+    await this.#closeSession();
     this.#over?.();
-    this.#reader = null;
-    // The normal end of a run comes through here (the worker's `finally`), so the child's working folder must be
-    // removed here too, not only on a mid-run close — otherwise every finished turn leaves its scratch on disk
-    // (LN-10, LN-16). Best-effort: a failure to remove must not break the stop.
-    if (this.#plan !== null)
-      await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
   /**
@@ -839,17 +830,24 @@ export class ClaudePlanRuntime implements AgentRuntime {
     };
   }
 
-  async #closeSession(): Promise<void> {
+  #closeSession(): Promise<void> {
+    // A sign-out deadline ends the wait, not the close. Keep the writer until it has actually stopped.
+    return (this.#closing ??= this.#finishSession().finally(() => {
+      this.#closing = null;
+    }));
+  }
+
+  async #finishSession(): Promise<void> {
     this.#grace?.cancel();
     this.#grace = null;
     const session = this.#session;
-    this.#session = null;
     this.#iterator = null;
     this.#alive = false;
     this.#verified = false;
     if (session !== null) {
-      await session.close().catch(() => undefined);
+      await session.close();
       await this.#reader?.catch(() => undefined);
+      this.#session = null;
     }
     this.#reader = null;
     // Remove the child's working folder so no conversation scratch is left on disk outside a purge (LN-10, LN-16). The
@@ -1197,8 +1195,12 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#grace?.cancel();
     this.#grace = this.#deps.clock.setTimer(grace, () => {
       this.#grace = null;
-      if (this.#session !== null) void this.#closeSession();
+      if (this.#session !== null) this.#closeInBackground();
     });
+  }
+
+  #closeInBackground(): void {
+    void this.#closeSession().catch((e: unknown) => this.#deps.log.error(`${this.#log}.close`, e));
   }
 
   async #readLoop(iterator: AsyncIterator<SdkMessage>): Promise<void> {
@@ -1219,11 +1221,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
         this.#onMessage(step.value);
         if (this.#broken) {
-          const session = this.#session;
-          this.#session = null;
-          this.#alive = false;
           this.#queue.finish();
-          await session?.close().catch(() => undefined);
+          // The close joins this reader, so the reader must not wait for it.
+          this.#closeInBackground();
           return;
         }
       }

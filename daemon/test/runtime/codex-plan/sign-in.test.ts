@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -29,7 +38,12 @@ interface Lab extends TempStore {
   /** As Connections marks a row before it takes it away. */
   leaving(): void;
 }
-function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise.resolve()): Lab {
+function lab(
+  t: TestContext,
+  o: FakeCodexOptions = {},
+  installed = () => Promise.resolve(),
+  afterEnd?: () => void,
+): Lab {
   const s = tempStore(t);
   const { clock, log } = s;
   const store = () => s.store;
@@ -48,6 +62,7 @@ function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise
       ]),
   );
   const plans: PlanLogins = new PlanLogins({
+    runtime: 'codex',
     ...{ root: logins, store, clock, log: () => log },
     letGo: (account) => holds.forget(account),
     giveUp: (account) => signs.cancel(account),
@@ -57,7 +72,21 @@ function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise
   });
   const signs: SignIns = new SignIns({
     ...{ store, clock, log: () => log, holds, logins: plans, installed },
-    program: { start: codex.start, clock, log, version: VERSION },
+    program: {
+      clock,
+      log,
+      version: VERSION,
+      start: async (options) => {
+        const started = await codex.start(options);
+        return {
+          ...started,
+          end: async () => {
+            await started.end();
+            afterEnd?.();
+          },
+        };
+      },
+    },
     providerOf: (id) => planSignInOf(s.store, id)?.provider ?? null,
   });
   onEnd(t, () => signs.stop());
@@ -479,6 +508,75 @@ test('codex.sign_out: a start that is under way ends too, once, and makes no fol
   await again;
 });
 
+test('codex.sign_out: child exit alone cannot release a writer whose shutdown failed', async (t) => {
+  let confirmed = false;
+  const x = lab(t, {}, undefined, () => {
+    if (!confirmed) throw new Error('shutdown unconfirmed');
+  });
+  const up = await x.signs.start(start());
+  await assert.rejects(up.end(), /shutdown unconfirmed/);
+  await up.child.exited;
+  await assert.rejects(x.plans.signOut(ACCOUNT), /shutdown unconfirmed/);
+  assert.equal(x.plans.isLeaving(ACCOUNT), true);
+  assert.equal(existsSync(join(x.logins, ACCOUNT)), true);
+  confirmed = true;
+  await x.plans.signOut(ACCOUNT);
+  assert.equal(x.plans.isLeaving(ACCOUNT), false);
+  assert.deepEqual(readdirSync(x.logins), []);
+});
+
+test('codex.sign_out: only plain files in the account folder enter the transition', async (t) => {
+  for (const name of ['auth.json', 'auth.leaving', 'folder']) {
+    const x = lab(t);
+    const folder = join(x.logins, ACCOUNT);
+    const other = join(x.dir.root, 'other');
+    mkdirSync(other);
+    writeFileSync(join(other, 'auth.json'), '{}');
+    mkdirSync(x.logins, { recursive: true });
+    if (name === 'folder') symlinkSync(other, folder);
+    else {
+      mkdirSync(folder);
+      symlinkSync(join(other, 'auth.json'), join(folder, name));
+    }
+    await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
+    assert.equal(x.codex.starts.length, 0);
+    assert.deepEqual(readdirSync(other), ['auth.json']);
+    assert.ok(lstatSync(name === 'folder' ? folder : join(folder, name)).isSymbolicLink());
+  }
+});
+
+test('codex.sign_out: only the two names of an interrupted logout may share a file', async (t) => {
+  const x = lab(t);
+  const folder = join(x.logins, ACCOUNT);
+  mkdirSync(folder, { recursive: true });
+  const login = join(folder, 'auth.json');
+  const other = join(x.dir.root, 'extra');
+  writeFileSync(login, '{}');
+  linkSync(login, other);
+  await assert.rejects(x.plans.signOut(ACCOUNT), { code: 'provider_error' });
+  assert.equal(x.codex.starts.length, 0);
+  rmSync(other);
+  linkSync(login, join(folder, 'auth.leaving'));
+  await x.plans.signOut(ACCOUNT);
+  assert.equal(count(x, 'account/logout'), 1);
+  assert.ok(!existsSync(folder));
+});
+
+test('codex.sign_out: the retry file is in place before the program starts', async (t) => {
+  const x = lab(t);
+  const folder = join(x.logins, ACCOUNT);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'auth.json'), '{}');
+  let ready = false;
+  x.codex.o.before = (method) => {
+    if (method === 'start') ready = existsSync(join(folder, 'auth.leaving'));
+    return undefined;
+  };
+  await x.plans.signOut(ACCOUNT);
+  assert.ok(ready);
+  assert.equal(count(x, 'account/logout'), 1);
+});
+
 test('codex.sign_out: when OpenAI did not hear of it nothing uses the login, and it is told again until it has', async (t) => {
   const x = lab(t, { notTold: 'error sending request' });
   await x.signs.begin(ACCOUNT);
@@ -494,6 +592,17 @@ test('codex.sign_out: when OpenAI did not hear of it nothing uses the login, and
   // Nobody signs in over it, or the first login would be good for ever.
   await assert.rejects(x.signs.begin(ACCOUNT), /could not be signed out at OpenAI yet/);
   assert.equal(count(x, 'account/login/start'), 1);
+  // The other plan sweeps the same store first at startup.
+  const other = new PlanLogins({
+    runtime: 'claude',
+    root: join(x.dir.root, 'claude', 'logins'),
+    store: () => x.store,
+    clock: x.clock,
+    log: () => x.log,
+    letGo: () => undefined,
+  });
+  await other.sweep();
+  assert.equal(x.plans.isLeaving(ACCOUNT), true);
   // A daemon that starts anew goes on with it.
   delete x.codex.o.notTold;
   await x.signs.sweep();

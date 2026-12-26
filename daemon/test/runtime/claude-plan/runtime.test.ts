@@ -6,7 +6,7 @@
  */
 import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -22,7 +22,7 @@ import { accountDiffers } from '../../../src/runtime/claude-plan/billing.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
-import { signedOut } from '../../../src/runtime/plan-logins.ts';
+import { PlanLogins, signedOut } from '../../../src/runtime/plan-logins.ts';
 import type { Called, Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkAccount,
@@ -42,6 +42,7 @@ import type { StoredStep } from '../../../src/runtime/context.ts';
 import { fileLine } from '../../../src/runtime/pictures.ts';
 import type { RuntimeEvent, SessionSpec } from '../../../src/runtime/types.ts';
 import { FakeClock, settle } from '../../support/fake-clock.ts';
+import { tempStore } from '../../support/temp-store.ts';
 import { openEyes } from '../../support/open-eyes.ts';
 import { FakeTransport, type TurnScript, defaultInit } from '../../support/fake-subscription-transport.ts';
 import {
@@ -1894,6 +1895,61 @@ test('LN-24: an owner stop during initializationResult ends the turn at once', a
   await started.catch(() => undefined);
   assert.equal(done(events).reason, 'interrupted', 'the stop unblocks the init wait without the deadline');
   assert.equal(m.transport.sessions[0]?.closed, true, 'the child was closed on the stop');
+});
+
+test('LN-42: sign-out joins a timed-out Claude close and retries only after failure', async (t) => {
+  const s = tempStore(t);
+  const account = 'acc_00000000000000000000000001';
+  s.store.tx((x) => {
+    x.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+       VALUES (?, 'personal', 'provider', 'A plan', 'ok', 0, 1, 1, 1, '{}', 0)`,
+    ).run([account]);
+  });
+  let told = 0;
+  const logins = new PlanLogins({
+    runtime: 'claude',
+    root: join(s.dir.root, 'logins'),
+    store: () => s.store,
+    clock: s.clock,
+    log: () => s.log,
+    letGo: () => undefined,
+    tell: () => Promise.resolve(void (told += 1)),
+  });
+  mkdirSync(logins.folder(account), { recursive: true });
+  const m = makeRuntime({
+    onTurn: () => [resultOk()],
+    begins: (_, end) => logins.begins(account, end),
+  });
+  await turn(m);
+  const session = m.transport.sessions[0];
+  assert.ok(session);
+  const close = session.close.bind(session);
+  const held = Promise.withResolvers<void>();
+  let attempts = 0;
+  session.close = () => (++attempts === 1 ? held.promise : close());
+
+  const timeout = assert.rejects(logins.signOut(account), { code: 'timeout' });
+  await settle();
+  await s.clock.advance(15_000);
+  await timeout;
+  const retry = assert.rejects(logins.signOut(account), /close failed/);
+  const stop = assert.rejects(m.rt.stop(), /close failed/);
+  await settle();
+  assert.equal(attempts, 1);
+  held.reject(new Error('close failed'));
+  await Promise.all([retry, stop]);
+  assert.equal(told, 0);
+  assert.ok(logins.isLeaving(account));
+  assert.ok(existsSync(logins.folder(account)));
+
+  await logins.signOut(account);
+  assert.equal(attempts, 2);
+  assert.equal(told, 1);
+  assert.ok(session.closed);
+  assert.ok(!logins.isLeaving(account));
+  assert.ok(!existsSync(logins.folder(account)));
+  await m.rt.stop();
 });
 
 /** A turn whose sign-in the owner takes away while the child is where `at` keeps it. */

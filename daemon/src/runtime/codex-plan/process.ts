@@ -6,8 +6,8 @@
  * from the folder of the sign-in, which is there for the next start too.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, writeFileSync } from 'node:fs';
-import { lstat, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { chmodSync, lstatSync, writeFileSync } from 'node:fs';
+import { mkdir, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -56,17 +56,26 @@ export function sandboxed(p: ProcessParts): StartProgram {
         'sandbox_unavailable',
         'there is no sandbox on this Mac to run the program of the plan in',
       );
-    const login = await loginAt(p.loginDir(account));
     const made = await folderAt(join(p.jobs, randomBytes(9).toString('hex')));
     let credential: string | null = null;
+    let handedOff = false;
     const clear = async (): Promise<void> => {
       if (credential !== null) p.proxy().revoke(credential);
       credential = null;
       // While something of it may live, its folder is the note by which it is found, and the sandbox sees to the rest.
-      if (sandbox.isAlive(made)) sandbox.leave(made);
-      else await rm(made, { recursive: true, force: true });
+      // leave removes the job from the sandbox's tracking set. Its absence then proves nothing on retry.
+      if (!handedOff && sandbox.isAlive(made)) {
+        handedOff = true;
+        sandbox.leave(made);
+      }
+      if (handedOff) {
+        // The keeper takes over at shutdown. This start cannot certify that the login is idle.
+        throw new XinuError('provider_error', 'the program of the plan could not be stopped');
+      }
+      await rm(made, { recursive: true, force: true });
     };
     try {
+      const login = await loginAt(p.loginDir(account), made, isFarewell);
       const [home, cwd, state] = [join(made, 'home'), join(made, 'work'), join(made, 'state')];
       for (const dir of [home, cwd, state]) await mkdir(dir, { mode: 0o700 });
       // Put in its place whole: another start may read it at this moment.
@@ -95,13 +104,21 @@ export function sandboxed(p: ProcessParts): StartProgram {
               writeRoots: [home, cwd, state, login],
             },
             ...{ startRoots: [dirname(program)], noStart: [], noStartRoots: [login], noRead: [] },
+            fixedNames: [login, join(login, 'auth.leaving')],
             owner: { layers: [], data: await realpath(p.data) },
           },
         },
         signal,
       );
       let ending: Promise<void> | null = null;
-      const end = (): Promise<void> => (ending ??= child.kill().then(clear));
+      const end = (): Promise<void> =>
+        (ending ??= child
+          .kill()
+          .then(clear)
+          .catch((e: unknown) => {
+            ending = null;
+            throw e;
+          }));
       // One that went by itself leaves nothing behind either.
       child.exited.then(end, end).catch((e: unknown) => p.log.error('codex_plan.clear', e));
       return { child, cwd, end };
@@ -116,14 +133,23 @@ export function sandboxed(p: ProcessParts): StartProgram {
  * The folder of a sign-in, in which the program may write, so nothing in it is taken on trust. It is a real one in its
  * real place, or it is made anew and nobody is signed in; and what a start before has left there beside the sign-in goes.
  */
-async function loginAt(path: string): Promise<string> {
+async function loginAt(path: string, made: string, isFarewell: boolean): Promise<string> {
   const login = join(await folderAt(dirname(path)), basename(path));
-  const there = await lstat(login).catch(() => null);
-  if (there !== null && !there.isDirectory()) await rm(login);
+  const there = lstatSync(login, { throwIfNoEntry: false });
+  if (there !== undefined && !there.isDirectory()) await unlink(login);
   await mkdir(login, { recursive: true, mode: 0o700 });
-  for (const e of await readdir(login, { withFileTypes: true }))
-    if (!e.isFile() || !STAY.includes(e.name))
-      await rm(join(login, e.name), { recursive: true, force: true });
+  if (!lstatSync(login).isDirectory()) throw notStarted('the sign-in folder is unavailable');
+  // Move each extra as a unit into the private job folder. No walk through a tree another start can change.
+  let next = 0;
+  for (const e of await readdir(login, { withFileTypes: true })) {
+    if (e.isFile() && (STAY.includes(e.name) || (isFarewell && e.name === 'auth.leaving'))) continue;
+    try {
+      await rename(join(login, e.name), join(made, `extra-${next++}`));
+    } catch (e) {
+      // Another start can have put it aside first.
+      if (!(e instanceof Error && 'code' in e && e.code === 'ENOENT')) throw e;
+    }
+  }
   return login;
 }
 /** The rules of the sandbox know a file by its real path alone. */

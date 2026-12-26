@@ -2,10 +2,12 @@
  * The folders in which the programs of the vendors keep the owner's sign-ins at their plans, and what works with them.
  * A sign-in has a folder of its own, named after its account. Nothing here looks into one: it goes as a whole (LN-42).
  */
-import { readdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
+import { planSignInOf } from '../models/profiles.ts';
+import type { PlanRuntime } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { forgetAccount, lastAccount, loginEnded } from './claude-plan/billing.ts';
@@ -17,6 +19,7 @@ const PATIENCE_MS = 15_000;
 const TRIES_FOR_MS = 24 * 60 * 60_000;
 
 export interface PlanLoginParts {
+  runtime: PlanRuntime;
   /** The folder with one folder for each sign-in. */
   root: string;
   store: () => Store;
@@ -46,6 +49,7 @@ export const signedOut = (): XinuError =>
 /** Since when a sign-in is on its way out. The note goes with the last of what is kept of it. */
 const leavingKey = (account: string): string => `${LEAVING}${account}`;
 const LEAVING = 'plan_leaving:';
+const CLEARING = '.clearing-';
 
 type Ending = { kind: 'stop' | 'sign_out' | 'forget'; done: Promise<void> };
 
@@ -112,10 +116,7 @@ export class PlanLogins {
     return this.#end(account, 'sign_out', async () => {
       this.#leaves(account);
       await this.#stop(account);
-      await this.#tell(account).catch((e: unknown) => {
-        this.#failed(account, e);
-        throw e;
-      });
+      await this.#tell(account, 'sign_out');
       await this.#clear(account);
     });
   }
@@ -126,7 +127,7 @@ export class PlanLogins {
       const wasTold = this.isLeaving(account);
       this.#leaves(account);
       await this.#stop(account);
-      if (!wasTold) await this.#tell(account).catch((e: unknown) => this.#failed(account, e));
+      if (!wasTold) await this.#tell(account, 'forget');
       await this.#clear(account);
     });
   }
@@ -156,21 +157,36 @@ export class PlanLogins {
   }
 
   async #stop(account: string): Promise<void> {
-    await this.#p.giveUp?.(account);
-    await this.#endAll(account);
-  }
-  /** Neither a failure nor silence of what runs keeps a sign-in from going. */
-  async #endAll(account: string): Promise<void> {
-    const ends = [...(this.#up.get(account) ?? [])];
-    await Promise.all(ends.map((end) => this.#inTime(end()).catch((e: unknown) => this.#failed(account, e))));
+    const { giveUp } = this.#p;
+    try {
+      if (giveUp) await this.#inTime(giveUp(account));
+    } finally {
+      await this.#endAll(account);
+    }
   }
 
-  async #tell(account: string): Promise<void> {
+  /** Give every writer its chance to stop. A retry must wait for any still outstanding. */
+  async #endAll(account: string): Promise<void> {
+    const ends = [...(this.#up.get(account) ?? [])];
+    const results = await Promise.allSettled(ends.map((end) => this.#inTime(Promise.try(end))));
+    const failure = results.find((r) => r.status === 'rejected');
+    if (failure) {
+      this.#failed(account, failure.reason);
+      if (failure.reason instanceof Error) throw failure.reason;
+      throw new XinuError('provider_error', 'the program of the plan could not be stopped');
+    }
+  }
+
+  async #tell(account: string, kind: 'sign_out' | 'forget'): Promise<void> {
     const { tell } = this.#p;
     if (tell === undefined) return;
     this.#telling.add(account);
     try {
       await this.#inTime(tell(account));
+    } catch (e) {
+      this.#failed(account, e);
+      // Forget can give up on the vendor. It still needs the farewell writer to stop.
+      if (kind === 'sign_out') throw e;
     } finally {
       this.#telling.delete(account);
       await this.#endAll(account);
@@ -179,7 +195,7 @@ export class PlanLogins {
 
   async #clear(account: string): Promise<void> {
     const { drop, store, clock, letGo } = this.#p;
-    await rm(this.folder(account), { recursive: true, force: true });
+    await this.#removeFolder(account);
     letGo(account);
     store().tx((t) => {
       const had = drop?.(t, account) ?? false;
@@ -187,6 +203,23 @@ export class PlanLogins {
       else forgetAccount(t, account);
       t.prepare('DELETE FROM meta WHERE key = ?').run([leavingKey(account)]);
     });
+  }
+
+  /**
+   * The helper can write inside its account folder only. Move the whole entry before walking it.
+   * The leaving note outlasts the move, so a retry or startup sweep clears the same private folder.
+   */
+  async #removeFolder(account: string): Promise<void> {
+    const stage = join(this.#p.root, CLEARING + account);
+    await rm(stage, { recursive: true, force: true });
+    try {
+      await mkdir(stage, { mode: 0o700 });
+      await rename(this.folder(account), join(stage, 'login'));
+    } catch (e) {
+      // No login root yet, or an account with no folder left.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    }
+    await rm(stage, { recursive: true, force: true });
   }
 
   async #inTime(work: Promise<void>): Promise<void> {
@@ -212,7 +245,10 @@ export class PlanLogins {
   async sweep(): Promise<void> {
     const { root, known, store, clock, takeAway } = this.#p;
     // The folders first, then the rows: a sign-in that is made meanwhile has its row before it has a folder.
-    const folders = [...(await foldersIn(root)), ...(known?.() ?? [])];
+    const folders = (await foldersIn(root)).map((name) =>
+      name.startsWith(CLEARING) ? name.slice(CLEARING.length) : name,
+    );
+    folders.push(...(known?.() ?? []));
     const { rows, leaving } = store().readTx((r) => ({
       rows: new Set(
         r
@@ -232,6 +268,9 @@ export class PlanLogins {
         since: leavingSince(r, account),
       }));
       if (rows.has(account) && (!isOpen || since === null)) continue;
+      // Both runtimes see the same leaving notes. Only the account's own runtime can finish its sign-out.
+      const owner = isOpen ? planSignInOf(store(), account) : null;
+      if (owner && owner.runtime !== this.#p.runtime) continue;
       try {
         if (!isOpen && since !== null && clock.now() - since >= TRIES_FOR_MS) await this.forget(account);
         else await this.signOut(account);
