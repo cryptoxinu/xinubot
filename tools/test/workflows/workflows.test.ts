@@ -9,7 +9,7 @@ import { ROOT } from '../../src/lib.ts';
 import { selectTests } from '../../src/run-tests.ts';
 import { partOf } from '../../src/test-parts.ts';
 import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
-import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
+import { NO_LANE_FILE, cleanEnv, isSmallTrial, runAsync, runTool, scratchDir } from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
 const CHECKOUT = `
@@ -618,39 +618,56 @@ test('workflows.draft: both halves of the daemon are counted, and together they 
   assert.equal(green(' '), false, 'none');
 });
 
-test('workflows.checks: a red check hides none that comes after it, and nothing runs without the set-up', () => {
-  interface Step {
-    id?: string;
-    if?: string;
-    uses?: string;
-    run?: string;
-  }
-  const several: string[] = [];
-  for (const file of ['ci.yml', 'lane.yml', 'mac.yml']) {
-    const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
-      jobs: Record<string, { steps: Step[] }>;
-    };
-    for (const [name, { steps }] of Object.entries(jobs)) {
-      const isSetUp = (s: Step): boolean => /^\.\/\.github\/actions\/(setup|xcode)$/.test(s.uses ?? '');
-      const ready = steps.findLastIndex(isSetUp);
-      const checks = steps.slice(ready + 1).filter((s) => s.id !== 'passed');
-      // `check:workflows` holds `history` to a form that knows no condition at all.
-      if (ready < 0 || checks.length < 2 || name === 'history') continue;
-      several.push(`${file}/${name}`);
-      assert.equal(steps[ready]?.id, 'ready', `${file}/${name}`);
-      for (const { if: condition = '', run, uses } of checks)
-        assert.match(
-          condition,
-          /^\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success'( && matrix\.\w+ == '[^']+')? \}\}$/,
-          `${file}/${name}: ${run ?? uses ?? ''}`,
-        );
+test(
+  'workflows.checks: a red check hides none that comes after it, and nothing runs without the set-up',
+  { skip: NO_LANE_FILE },
+  () => {
+    interface Step {
+      id?: string;
+      if?: string;
+      uses?: string;
+      run?: string;
     }
-  }
-  assert.deepEqual(several, [
-    ...['ci.yml/static', 'ci.yml/supply'],
-    ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
-    ...['mac.yml/host', 'mac.yml/shared', 'mac.yml/daemon'],
-  ]);
+    const several: string[] = [];
+    for (const file of ['ci.yml', 'lane.yml', 'mac.yml']) {
+      const { jobs } = parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+        jobs: Record<string, { steps: Step[] }>;
+      };
+      for (const [name, { steps }] of Object.entries(jobs)) {
+        const isSetUp = (s: Step): boolean => /^\.\/\.github\/actions\/(setup|xcode)$/.test(s.uses ?? '');
+        const ready = steps.findLastIndex(isSetUp);
+        const checks = steps.slice(ready + 1).filter((s) => s.id !== 'passed');
+        // `check:workflows` holds `history` to a form that knows no condition at all.
+        if (ready < 0 || checks.length < 2 || name === 'history') continue;
+        several.push(`${file}/${name}`);
+        assert.equal(steps[ready]?.id, 'ready', `${file}/${name}`);
+        for (const { if: condition = '', run, uses } of checks)
+          assert.match(
+            condition,
+            /^\$\{\{ !cancelled\(\) && steps\.ready\.outcome == 'success'( && matrix\.\w+ == '[^']+')? \}\}$/,
+            `${file}/${name}: ${run ?? uses ?? ''}`,
+          );
+      }
+    }
+    assert.deepEqual(several, [
+      ...['ci.yml/static', 'ci.yml/supply'],
+      ...['lane.yml/static', 'lane.yml/host', 'lane.yml/shared'],
+      ...['mac.yml/host', 'mac.yml/shared', 'mac.yml/daemon'],
+    ]);
+  },
+);
+
+test('workflows.trial: only a small trial, which has a lane.yml of its own, leaves out the tests about that file', () => {
+  const real = 'jobs:\n  static: {}\n  test: {}\n';
+  const own = 'jobs:\n  try: {}\n';
+  assert.equal(isSmallTrial('refs/heads/lane/try-some-lane', own), true);
+  assert.equal(
+    isSmallTrial('refs/heads/lane/try-some-lane', real),
+    false,
+    'one that brought the committed file',
+  );
+  for (const ref of ['refs/heads/lane/some-lane', 'refs/heads/main', 'refs/pull/5/merge', undefined])
+    assert.equal(isSmallTrial(ref, own), false, `${ref ?? 'no branch'}: the committed file is a wrong one`);
 });
 
 test('workflows.checks: what only a Mac can answer has a step on one', () => {
@@ -667,26 +684,30 @@ test('workflows.checks: what only a Mac can answer has a step on one', () => {
   assert.equal(long?.env?.['XINU_SWIFT_SCRATCH'], '${{ runner.temp }}/composition');
 });
 
-test('workflows.parts: every test file is in one part, and only what the desk joins takes eight machines', () => {
-  const partsOf = (file: string): unknown =>
-    (
-      parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
-        jobs: { test: { strategy: { matrix: { part: unknown } } } };
-      }
-    ).jobs.test.strategy.matrix.part;
-  const [, desk = '', others = ''] =
-    /^\$\{\{ fromJSON\(startsWith\(github\.ref, 'refs\/heads\/lane\/desk-'\) && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
-      String(partsOf('lane.yml')),
-    ) ?? [];
-  const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
-  assert.deepEqual(
-    lists.map((list) => list.length),
-    [8, 4],
-  );
-  const files = selectTests(ROOT, {});
-  for (const list of [...lists, partsOf('ci.yml') as string[]])
-    assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
-});
+test(
+  'workflows.parts: every test file is in one part, and only what the desk joins takes eight machines',
+  { skip: NO_LANE_FILE },
+  () => {
+    const partsOf = (file: string): unknown =>
+      (
+        parsed(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
+          jobs: { test: { strategy: { matrix: { part: unknown } } } };
+        }
+      ).jobs.test.strategy.matrix.part;
+    const [, desk = '', others = ''] =
+      /^\$\{\{ fromJSON\(startsWith\(github\.ref, 'refs\/heads\/lane\/desk-'\) && '([^']+)' \|\| '([^']+)'\) \}\}$/.exec(
+        String(partsOf('lane.yml')),
+      ) ?? [];
+    const lists = [desk, others].map((list) => JSON.parse(list) as string[]);
+    assert.deepEqual(
+      lists.map((list) => list.length),
+      [8, 4],
+    );
+    const files = selectTests(ROOT, {});
+    for (const list of [...lists, partsOf('ci.yml') as string[]])
+      assert.deepEqual(list.flatMap((part) => partOf(files, part)).sort(), files, list.join(' '));
+  },
+);
 
 test('workflows.suite: a branch of its own takes the Mac jobs, tries all of them and is no way to main', () => {
   const { on, concurrency, jobs } = parsed(MAC) as {
