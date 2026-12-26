@@ -184,7 +184,7 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
 test('rows.once: a payment that is written again out of the same message is no second one, a day later either', async (t) => {
   const x = await moneyLab(t);
   await x.tell(x.talk, 'Paid 24.50 euros for lunch');
-  const lunch = { collection: 'money-transactions', values: { amount: eur(2_450), text: 'lunch' } };
+  const lunch = { collection: 'money-transactions', key: {}, values: { amount: eur(2_450), text: 'lunch' } };
   await x.use(x.talk, 'upsert', lunch);
   const held = x.held('money-transactions');
   assert.equal(held[0]?.['date'], x.today());
