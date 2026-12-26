@@ -79,6 +79,8 @@ const NEVER: NeverRow[] = [
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
   { what: 'connect', rule: 'R-154' },
+  // The tools of outside services: each has its own setting, which the owner signs with the service.
+  { what: 'mcp:*.*', rule: 'R-539' },
   { what: 'delete_for_good', rule: 'R-154' },
   { what: 'starts_itself', rule: 'R-535' },
   { what: 'other_space', rule: 'R-154' },

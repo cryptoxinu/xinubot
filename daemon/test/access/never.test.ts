@@ -8,8 +8,10 @@ import type { ActionFacts } from '../../src/tools/types.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
 import { chatHouse } from '../house/support/chat.ts';
 import { prt } from '../house/support/fake-house.ts';
+import { fakeServer } from '../fakes/mcp-server.ts';
 import { botsStart } from '../support/bots-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
+import { mcpStart } from '../support/mcp-start.ts';
 import { changesStart } from '../support/policy-changes.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -64,4 +66,28 @@ test('manifest.never_real: what moves at home asks, and a lock is refused by the
   const w = await p.atWork();
   const d = await p.judge(w.ctx, call ?? assert.fail());
   assert.deepEqual([d.answer, ruleIds(d)], ['ask', ['mode.ask']], 'as without full access');
+});
+
+test('manifest.never_real: a tool of an outside service asks until the owner has said "Always" to it', async (t) => {
+  const x = await mcpStart(t, {
+    wire(h) {
+      wireAccess(h, LISTS);
+      h.provide('egressProxy', {} as never);
+    },
+  });
+  const server = fakeServer(x.web, {
+    tools: [{ name: 'make_task', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }],
+  });
+  await x.ready(server);
+  turnOn(x, RECIPIENT_KINDS, PRESENT);
+  const make = 'mcp:tasks:make_task';
+  const w = await x.atWork();
+  const asked = await x.call(w, make, { q: 'a' });
+  assert.ok(x.card(x.actionOf(asked).id).body.choices.includes('always'));
+  assert.equal(server.calls.length, 0);
+  assert.equal((await x.answer(w, asked, 'always')).isError, false);
+  await w.end();
+  const next = await x.atWork({ thread: x.thread() });
+  assert.equal((await x.call(next, make, { q: 'b' })).isError, false);
+  assert.equal(server.calls.length, 2, 'its own "Always" holds beside full access');
 });

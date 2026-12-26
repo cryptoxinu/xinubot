@@ -497,6 +497,10 @@
       "rule": "R-154"
     },
     {
+      "what": "mcp:*.*",
+      "rule": "R-539"
+    },
+    {
       "what": "delete_for_good",
       "rule": "R-154"
     },

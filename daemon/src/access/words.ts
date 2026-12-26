@@ -82,6 +82,8 @@ const NEVER: Readonly<Record<string, string>> = {
   vault: 'Using a login, card or paper in your vault that is set to "Ask me" or "Never"',
   backup: 'Choosing where the backups go, showing their key, or turning them off',
   connect: 'Installing something new, or connecting an account',
+  'mcp:*.*':
+    'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
   starts_itself:
     'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
