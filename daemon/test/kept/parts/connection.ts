@@ -27,7 +27,7 @@ export const connection: Part = {
     assert.equal(said['status'], 'connected');
     // No tool that ships writes to anybody yet, so this is what the first one will do.
     w.d.host.store.tx((t) => {
-      w.d.host.port('contactsSent').confirm(t, id, FRIEND);
+      w.d.host.port('correspondents').confirm(t, id, FRIEND);
     });
     return { id };
   },

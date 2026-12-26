@@ -103,6 +103,13 @@ test('leaks.kept: what is packed in another way is read, and what nobody can rea
   const small = brotliCompressSync(Buffer.from(`Write to ${PRIVATE_ADDRESS}\n`.repeat(40)));
   for (const content of [randomBytes(8192), small, writeZip([['a', small]]), book('North').subarray(0, -9)])
     assert.deepEqual(found({ 'data/blobs/c': content }), ['opaque-file data/blobs/c']);
+  // The head of a journal in which nothing stands yet, and one with something behind it.
+  const journal = Buffer.alloc(512);
+  journal.writeUInt32BE(0xc6f353e4, 12);
+  journal.writeUInt32BE(512, 20);
+  assert.deepEqual(found({ 'data/run/a-journal': journal }), []);
+  journal[40] = 1;
+  assert.deepEqual(found({ 'data/run/a-journal': journal }), ['opaque-file data/run/a-journal']);
   const sealed = Buffer.concat([
     Buffer.from('age-encryption.org/v1\n-> X25519 a\nb\n--- c\n'),
     randomBytes(8192),
