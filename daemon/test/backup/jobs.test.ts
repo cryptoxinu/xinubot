@@ -387,6 +387,8 @@ test('loss.list: accounts, devices and the names of secrets, a suite once, and n
   row(3, 'telegram', 'A bot', {});
   row(4, 'provider', 'A model', { provider: { keyName: 'provider.fake' }, note: 'canary-value' });
   row(5, 'apple_notes', 'Notes', {});
+  // A public service: the owner has no login there that could be ended.
+  row(6, 'site', 'Weather', { connection: {} });
   const list = new LossList();
   list.source(() => ownLosses(lab.store));
   list.source(() => [{ step: 8, kind: 'vendor', name: 'A vendor', where: 'its console' }]);

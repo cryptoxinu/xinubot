@@ -49,7 +49,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
   return {
     name: 'house',
     core: false,
-    requires: ['toolRegistry', 'labels'],
+    requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
       let host = given ?? NO_HOST;
       let isSimulated = false;
@@ -99,7 +99,9 @@ function build(h: Host, host: HostSide): House {
     newId: idMaker(clock),
     onRooms: (t) => rooms(h, t),
     live: (key, make) => h.optional('deltas')?.house(key, make),
+    connections: () => h.port('connections'),
   });
+  house.accounts?.register();
   const talk = new HouseTalk({ house, clock, log, store });
 
   h.provide('house', house);
@@ -142,17 +144,34 @@ async function goesAgain(house: House, store: Store, ref: string): Promise<void>
 
 /** The names of the rooms and their order in `home/`, where he can read them and see what they were. */
 function rooms(h: Host, t: Tx): void {
+  const home = h.optional('homeRepo');
+  if (home === null) return;
+  if (home.view(t) === null) return void afterFirstFiles(h);
   const all = readRooms(t).map(({ name, order }) => ({ name, order }));
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
   try {
     t.savepoint(() =>
-      h.optional('homeRepo')?.commitIn(t, {
+      home.commitIn(t, {
         ...{ verb: text === null ? 'remove' : 'edit', files: [{ path: ROOMS, text }], origin: 'system' },
         actor: { kind: 'system', job: 'house' },
       }),
     );
   } catch (e) {
     // The rooms are in the database. With a full disk, say, their copy waits for the next change.
+    h.log.error('house.rooms', e);
+  }
+}
+/** The first commit is that of the first files, and the first bot is in it. A room that is there sooner waits for it. */
+async function afterFirstFiles(h: Host): Promise<void> {
+  try {
+    // Not inside of the transaction that made the room: the bots begin with one of their own.
+    await Promise.resolve();
+    if ((await h.need('bots')) === 'off') return;
+    h.store.tx((t) => {
+      const isThere = (h.optional('homeRepo')?.view(t) ?? null) !== null;
+      if (isThere && readRooms(t).length > 0) rooms(h, t);
+    });
+  } catch (e) {
     h.log.error('house.rooms', e);
   }
 }

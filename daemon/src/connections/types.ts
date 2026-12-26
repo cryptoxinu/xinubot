@@ -227,6 +227,11 @@ export interface ConnectionDescriptor {
   isUntried?: true;
   /** Not one service but the way to any: the owner enters its address himself, and no bot offers it (rule 57). */
   byAddress?: true;
+  /**
+   * A public service that answers everybody (R-590). It has no account and holds nothing of the owner, so there is
+   * nothing to lose with it: no guard holds it back, and it does not count as an account of the owner.
+   */
+  isOpen?: true;
 }
 
 export interface Suite {
@@ -345,11 +350,13 @@ export interface Tokens {
 /** One request to a service. It goes through the guarded way out and follows no redirect. */
 export interface ServiceAsk {
   url: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   form?: Record<string, string>;
   json?: Json;
   signal?: AbortSignal;
+  /** Less than what is read of an answer anyway. */
+  maxBytes?: number;
 }
 export interface ServiceSaid {
   status: number;

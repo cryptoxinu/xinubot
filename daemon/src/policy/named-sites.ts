@@ -113,7 +113,7 @@ function keyOf(address: string | null): string | null {
 }
 
 /** A site where the owner signed in for the bots of this space. */
-function isConnected(c: Case, origin: string): boolean {
+export function isConnected(c: Case, origin: string): boolean {
   return c.t
     .prepare("SELECT origin_url FROM accounts WHERE kind = 'site' AND space = ? AND state = 'ok'")
     .all([c.run.space])

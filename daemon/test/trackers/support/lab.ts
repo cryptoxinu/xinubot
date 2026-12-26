@@ -74,6 +74,12 @@ owner_only: [status, as_of]
 `,
 );
 
+/** The templates that ship, with those of a test in their place or beside them. */
+export const withShipped = (own: readonly Template[] = []): Template[] => [
+  ...own,
+  ...shippedTemplates().filter((x) => !own.some((y) => y.slug === x.slug)),
+];
+
 export interface Said {
   value: JsonObject & {
     records?: (JsonObject & { id: string; rev: number; change: string; data: Values })[];
@@ -113,7 +119,7 @@ export async function trackerLab(
   t: TestContext,
   o: { templates?: Template[]; tools?: Tool[]; modules?: DaemonModule[] } = {},
 ): Promise<TrackerLab> {
-  const templates = [...shippedTemplates(), ...(o.templates ?? [])];
+  const templates = withShipped(o.templates);
   const x = (await memoryStart(t, {
     modules: () => [trackersModule({ templates }), ...(o.modules ?? [])],
     ...(o.tools === undefined ? {} : { tools: o.tools }),

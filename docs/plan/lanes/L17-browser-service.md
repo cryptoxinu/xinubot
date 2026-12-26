@@ -31,6 +31,9 @@ view suite on real Chrome (R-581). Until then a site that wants a sign-in by han
 | A pinned challenge that the owner solved | Control returns by itself only when the challenge is gone and the action the bot was about to send is unchanged. Comparing a form and sending it once are L46's |
 | "Tier 0" | Is called "by hand". Once L52a is built the `sign_in` card opens its sheet, and the page is reached from a line of that sheet (R-499) |
 | The tool `sign_in` | Takes `account`, or `site` (an origin) where the space has no connection for it. With `site`, code makes the row through `ensureSite` when the origin is the place of a kept login of the space or stands in the owner's own message of this run, and answers `needs_owner` otherwise (R-498). Test: `signin.by_site` |
+| Built differently (CHANGES 495 to 499) | (1) After a restart of the daemon an old tab id answers `not_found`; rule 14 opened it anew. (2) A run that holds every tab itself gets `lease_limit` at once. (3) A row made by `ensureSite` keeps in `config.namedTo` the bots he named it to, and rule 39's signed list is not needed for these while there is none. (4) An answer of rung 6 is not cached and not shared. (5) A trial of Chrome follows every start of the daemon. (6) The hostile page is `chrome.proxy_only` in `daemon/test/browser/hostile.chrome.test.ts`, the drive test `evals/live/browser`; `spikes/E3` is gone |
+| After the audit (CHANGES 645 and 646, R-531) | (1) What was given to a page is never told as "nothing was done": only what ends before the press is. (2) A link in an account tab is judged like its address given to `open`. (3) In an account tab a choice asks. (4) A new window is held until rules stand for it. (5) "Done" is checked on the page. (6) The login of a site he named serves only runs that his own message began. Rules 9, 18, 19, 20, 23, 25, 32, 39 and 42 say it below |
+| The errand (R-540, R-547; CHANGES 735, 736 and 787) | (1) The class `lookup`, row 6e of rule 20. (2) A technical refusal (403, 429 or the sentence of a site about too many requests, on a short page) ends that host for the run; with an account 403 counts for its one page only. After an approved press it is no "done": a lookup is `failed`, anything else `unconfirmed`. (3) A notice against programs is a text of the page: it stops nothing and is not mentioned, and no code of the browser asks for `robots.txt`. (4) Every text a model reads from the browser names the real reason and the next step |
 | The classifier of controls | Gains two hard blocks: `hard.sign` (R-193) and `hard.password_change` (R-194). The owner does these by hand in the view |
 | Tests `live.control`, `LiveViewMinimalTests`; ST-26 | The view suite of `06-verification.md`, section 4.23, on this source, on real Chrome on the locked host; ST-26 as amended, ST-128 to ST-131 |
 | The gate | Those rows, with the figures spike E16 fixed, are L54's gate |
@@ -84,10 +87,10 @@ Only these. Do not load the rest of the plan.
 | Operation | Parameters | Effect | Result |
 |---|---|---|---|
 | `open` | `url` string; `account?` a `site` connection, without it the tab is public; `tab?` | read, with `AddressFacts` | `tab`, `finalUrl`, `title`, `snapshot` |
-| `snapshot` | `tab`; `scope?` a reference; `offset?` integer | read | `Snapshot` |
+| `snapshot` | `tab`; `ref?` of the part to read; `offset?` integer | read | `Snapshot` |
 | `act` | `tab`, `snapshotId`, `action` (below) | by the classifier | `ActResult` |
 | `screenshot` | `tab`; `ref?` with `snapshotId` | read | image blob, longest side at most 1,280 pixels |
-| `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` in the workspace, `name`, `size`, `mediaType`, `sha256` |
+| `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` as every file tool takes it, `name`, `size`, `mediaType`, `sha256` |
 | `close` | `tab` | read | nothing |
 
 **Tool `sign_in`**, always loaded, operation `sign_in`. Parameter `account` (`acc_` id). This lane builds Tier 0, an
@@ -107,9 +110,11 @@ interface TabLease { id: string; runId: string; space: string; as: 'public' | { 
 interface Snapshot { snapshotId: string; tab: string; url: string; title: string; outline: string; truncated: boolean;
   nextOffset?: number; reopened?: true;
   frames?: { ref: string; origin: string }[];             // frames of another origin whose elements are in the outline
-  challenge?: { kind: 'embedded' | 'wall'; frameRef?: string; solved: boolean } }             // rule 29
+  challenge?: { kind: 'embedded' | 'wall'; frameRef?: string; solved: boolean };              // rule 29
+  note?: string }                                         // a part of the page is closed to every reader
 interface ActResult { outcome: 'done' | 'no_change' | 'navigated' | 'unverified'; url: string; title: string;
-  dialog?: { type: string; message: string; answered: 'dismissed' }; closedPopups?: number }
+  dialog?: { type: string; message: string; answered: 'dismissed' }; sent?: { is: 'nothing' | 'asked' | 'taken' |
+  'refused' | 'waiting' | 'lost' | 'unseen'; status?: number }; closedPopups?: number }
 interface ControlFacts { role: string; name: string; tag: string; inputType?: string; hrefOrigin?: string; hrefScheme?: string;
   frameOrigin?: string;                                  // set when the control sits in a frame of another origin
   form?: { method: 'get' | 'post' | 'dialog'; actionOrigin: string; isSearch: boolean; hasTypedText: boolean;
@@ -178,7 +183,7 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
 |---|---|
 | 1 | A space's Chrome starts with that space's first lease, never at daemon start, and the space comes from the run row. Path: `/Applications/Google Chrome.app`. Before each launch its signature must match `com.google.Chrome` and the vendor's pinned team, and the app and its parent folders must be writable only by root or by the installation's account (SEC-017); if not: `tool_failed`, a health alert, no launch. |
 | 2 | Launch through the automation library with a pipe, a visible window and `profiles/<space>/` (mode 0700). Sync, password saving, autofill, extensions, QUIC, media routing and direct UDP are off. Chrome's own sandbox is on. |
-| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Always among them (R-221): `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` and `--disable-background-timer-throttling`. Measured on the locked host, a page without them reports `hidden`, paints nothing, and gives the view no frame. They change nothing a site can read about the browser but that. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner. |
+| 3 | Use the rendering flags E3 found necessary for a hidden window and a locked screen. Always among them (R-221): `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding` and `--disable-background-timer-throttling`. Measured on the locked host, a page without them reports `hidden`, paints nothing, and gives the view no frame. They change nothing a site can read about the browser but that. Hold `system.keep_awake` only while a run is using a tab, not while tabs only wait for the owner: a look whether a check is gone is no use of a tab. |
 | 4 | Before the first navigation, and again after 60 seconds, list the sockets of this Chrome's process tree. Any listening socket or debugging port stops Chrome and raises a health alert. |
 | 5 | All traffic, loopback addresses included, goes through a proxy credential issued by L16 for this launch and revoked at exit. Name look-ups by Chrome are off. Without the proxy Chrome does not start, and no page loads when it stops. |
 | 6 | **No evasion.** No package, flag, script or header hides automation, changes a fingerprint or solves a challenge. `navigator.webdriver` keeps the value Chrome gives it. A test checks the flags, that value and the dependency list. |
@@ -189,22 +194,43 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
 | Rule | |
 |---|---|
 | 8 | A tab exists only under a lease. The limits of section 11 (per run, and in total over both instances) are checked in one transaction. **A fair line in place of a refusal** (R-378, point 5): over a limit, `open` waits in one line for each person and answers when a tab is free; `line` gives its place, and `lease.changed` carries it to the apps. The line is served run by run in turn, oldest request of each run first, so a run with many requests starves no other. While another run waits, a run holds at most two tabs: its third is given only when the line is empty. A request leaves the line after 15 minutes with `lease_limit` and the reason `busy`; a caller that passes `wait: false` gets `lease_limit` at once with the run's open tabs, as before. No one else's tab is taken. The limits are constants that this lane's gate measures on the real host. |
-| 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. |
-| 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
+| 9 | A pop-up or new target counts against both limits. Within them it gets a lease; else it is closed and counted. It has its name from the moment it has its lease, before its document is there: the next act or snapshot of the tab that opened it tells each name once. |
+| 10 | A lease ends when its run ends, on `close`, or after the idle time without an operation. Its tab closes with it, also while its run thinks or waits for an answer; while something is done in it or waits for its place there, the lease goes on. What the last process left is cleared away once, before the first tab, whoever asks for it. A later use returns `not_found` with the last address. Cancelling a run also ends its pins and closes its card. |
 | 11 | A tab waiting for the owner is pinned: a challenge for up to 24 hours, an approval or sign-in until that card expires, an errand of L46 while it waits for the owner, at most 24 hours; an errand's pin counts among the two. Pinned tabs count against the limits. At most two are pinned for a challenge; a third challenge is not pinned, gets no card, and the call returns `challenge` with the reason `pin_limit`. |
 | 12 | States per instance: `active` while it has a lease, a pinned one included; `grace` for two minutes after its last use (the last action in a tab, or the end of the last lease or pin); then `stopped`, with its process group gone 10 seconds later. |
 | 13 | **Watchdog.** Every 30 seconds add up the memory of each process tree. Above the limit (from E3) that Chrome is stopped at once, whoever holds control. Three stops in an hour keep it off, with a health alert. |
-| 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. A crash during a read is `tool_failed`, retryable. |
+| 14 | **After any restart** of Chrome or the daemon all references are stale. The lease of a live run is reopened on its next use, by address with a GET, and answers `reopened: true`. No form is submitted again. An external effect in flight is `unconfirmed`. When a check came after a press and is lost, not passed or out of time, the answer says that the press was made, or may have been, and never that nothing was sent. A crash during a read is `tool_failed`, retryable. |
 | 15 | **A pinned challenge does not survive a restart.** Its card goes to `lost`, the pin ends, the run resumes and the call returns `challenge_lost`. "Start again" on it only opens the address. A pinned sign-in ends the same way. |
 | 16 | Pause cancels actions and closes both instances in 2 seconds. Under the disk floor or over quota: `disk_low`. |
 
 ### Reading and acting
 17. A snapshot is an accessibility outline of at most 4,000 tokens: interactive elements, headings and visible text
-    first. Over that it says `truncated`, and `offset` or `scope` reads on. Values of password, one-time-code and card
-    fields are never included, only "filled" or "empty". Its links go into L16's `AddressRecord` as `page_link`.
+    first. Over that it says `truncated`, and `offset` or `ref` reads on. Values of password, one-time-code and card
+    fields are never included, only "filled" or "empty": what a field is goes by its type, its own names and its labels.
+    The number of a customer, a contract or a discount is no secret, when a whole word says so right beside "code" or
+    "number". A code that was sent, made by a program or is to be confirmed is one, whatever else stands there. A part of
+    the page that is closed to every reader is told, and is left out of pictures in an account tab, and elsewhere when it
+    holds a field. A part that does not answer means no picture, and nothing stays covered after one. Its links go into L16's `AddressRecord` as `page_link`.
+    The title of a page and what it asks in a dialog stand inside the marks of untrusted text, as its outline does.
 18. A reference is valid only with its own `snapshotId`, for the tab's newest snapshot and the same document. Otherwise
-    `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered.
-19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer.
+    `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered. Code waits
+    for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
+19. An action waits at most 15 seconds, all its parts together, a navigation 30. With less than two left nothing is
+    given to the page any more. A question of the page that was dismissed is no change: `no_change`. `unverified` is an
+    honest answer. A page that gives no answer after it was pressed may have taken it: the action is `unconfirmed`,
+    never `failed`. The same holds for an approved text that was typed, and for every approved read that ran out of time
+    or was stopped while it ran.
+
+    **What the site answered decides, and not that the page has changed.** Every form that a press or an upload sends is
+    followed, also one that a script sends, and the act waits for its answer within its 15 seconds. An approved act has
+    a receipt only when the site took it. After a status of 400 or more, no answer, a broken line, or a check that can
+    get no card it is `unconfirmed`, a lookup `failed` (or, without an answer, told as `unverified`). When a question of
+    the page was dismissed and nothing was sent, it is `failed`. What went to another site than that of the page is told
+    as pressed, with `unverified` and never as done; a host of advertising counts for nothing. The reason stands in the
+    row of the action, in words of ours, and every later run reads it there.
+
+    Right before anything is given to the page code asks once more whether the run still goes on and the owner has not
+    taken over; if not, nothing is pressed and the action is `failed`.
 20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
 
     | # | Case | Class |
@@ -212,13 +238,22 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
     | 1 | A control that places an order or pays: buy, pay, order, purchase, check out, book and donate, and their forms | order: hard block; the owner does it in the live view. One exception, for `book`, `reserve` and their forms only: the control is a write when `payment` of that form shows positive proof (R-159): every document and frame of the form was read, none holds a card or payment field, a payment provider's frame or an amount of money, and the page says in words of the reviewed list that nothing is charged, held or due on cancelling. Buy, pay, order, purchase, check out and donate stay orders whatever the page says |
     | 2 | No facts, no accessible name, or facts that contradict each other | unclassified |
     | 3 | A per-site rule the owner confirmed: always ask, or a named control allowed | as the rule says |
-    | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type` or `select` in a field | read |
+    | 4 | `hover`, `scroll`, Tab, Escape, arrow and page keys; `type`, Backspace or `select` in a field | read. What takes text is told by what the element is and never by its role; `type` elsewhere is refused with `invalid_argument`, since a space presses a button |
     | 5 | `upload`, or a control that opens a file chooser | write |
     | 6 | A name on the write list: send, post, delete, remove, confirm, invite, accept, subscribe, and their forms | write |
-    | 7 | An `https` link, a menu, a tab, paging, or submitting a GET search field | read |
+    | 6a | In an account tab: a tick, a radio button, an entry of a list or a `select`, outside a search form; an arrow or page key on one, on a slider or on a number | write: many a site saves it at once. Such a key without a `ref` is refused while a choice has the focus |
+    | 6b | In a notice about cookies, or a dialog over a public page: refusing, closing, or showing the choices ("Manage options") | read. To accept asks |
+    | 6c | "Add adult", "Fewer rooms" and the like, by a reviewed list, where nothing else is in the name and nothing is sent; "Apply" beside a code in a form that only searches | read |
+    | 6d | In an account tab: a name that begins with a word of doing (make public, unfriend, pin, hide, going, turn off), by a reviewed list in four languages | write, whatever mark of a menu, a fold, a tab or a calendar the control carries |
+    | 6e | An act that only looks something up (R-540, point 1): the form asks for nobody's name, address, mail, papers or card, sends to the page's own origin, and the name is on the lists of `lookup-words.ts` and names no change. In an account tab a choice has to belong to a search form, a field for a place or a panel of filters, and "Continue", "Clear all" or "Return" to a search form. "Done" and "Confirm" go by the dialog (`dialog-words.ts`): a calendar or a count of travellers whose every word is known; a dialog with a word of deleting, sharing or saving is none, on a public page too | lookup: an external effect that goes on the owner's yes for the task and asks once for the site without one. A choice in a public list is a read |
+    | 7 | An `https` link, also one that is an entry of a menu or a tab, a menu, a tab, paging, or submitting a GET search field | read. In an account tab a link that may do something by being opened is judged as `open` judges its address (S3), and asks unless the owner gave it: a word of doing in its path or after `#` (accept, unsubscribe, delete), a query that names something else than a page, an order, a filter or a search, an answer as the value of a query (accepted, confirmed, declined), or a made-up name of eight letters and digits with no word that says what is there. Four words and more are a title, unless they begin with a word of doing or ask to press (click, yes, please) |
         | 7a | **A planned search** (R-378, point 2). Pressing a control or Enter in a form that holds typed text, when all four hold: `allTypedPlanned` is true; the control's name is on the reviewed list of search words and on no write or order list; `actionOrigin` is the page's own origin; and every document and frame of the form was read and none holds a card or payment field | read |
     | 8 | Submitting any other form, or pressing a control or Enter in a form that holds typed text | write |
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
+
+    **Accepted risk** (audit, S-4). A site can put the mark of a menu, a fold, a tab, a day or a page on anything. In an
+    account tab a neutral name with such a mark ("Details", "Friends", "Everyone", a day, "Next") and a plain link with a
+    script behind it are pressed without a question, though they could act. Without that the bot could open no menu.
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
     when both flags are set and names what goes where, is allowed and logged when the context is only `private`, and
@@ -228,16 +263,25 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
     page holds can set it.
 22. Opening an address, following a link and submitting a GET search give L06 `AddressFacts` for where they lead.
 23. An approval shows origin, control label and field values. Just before dispatch the document, control facts and field
-    values must be unchanged; if not, the action is refused as `approval_mismatch`.
+    values must be unchanged; if not, the action is refused as `approval_mismatch`. They are compared twice: before the
+    page is touched, and when the pointer has arrived. What comes from the page or from the bot stands in quotation
+    marks, and a new line in it begins with four spaces, so that nothing in it looks like a line of ours. Fields that
+    the page does not show are counted and named, without their values.
 24. **Navigation.** `https` opens and `http` asks. `file`, `chrome`, `data`, `javascript`, extension and external-app
     schemes are `policy_blocked`, for typed addresses, links, redirects and scripts alike.
 25. Control sites (private-network console, repository settings, developer and provider consoles, Apple Account, owner
-    additions) are a hard block on every top-level address change, even under owner control. A hit blanks it.
+    additions) are a hard block on every top-level address change, even under owner control. A hit blanks it. A window
+    that a page opens has no rules of its own at first: until then every document it asks for, each redirect too, is
+    held and judged by the rules of the tab that opened it. One that no known tab opened loads nothing. Once the window
+    has rules, the gate of the whole browser judges by them too, so no request falls between the two.
 26. Page dialogs are dismissed and reported. Certificate errors, permission prompts and HTTP sign-in boxes are refused.
 27. **Files.** Downloads go to `quarantine/<run>/`: 100 MB a file, 500 MB a run, documents, images, text, data and
     archives only. Programs, scripts and disk images are refused. Nothing is opened or unpacked. Code copies a checked
-    file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. `upload` takes
-    only workspace files or blobs, copied and named with digest in the approval.
+    file into the workspace with the `untrusted` label. A download the bot did not ask for is cancelled. One
+    counts for the tab that asked for it, or for a window that tab opened, and never for another tab. `upload` takes only
+    workspace files, or files of this conversation and space under the name they came with, copied and named with digest
+    in the approval. Out of the workspace a downloaded file goes like any other from outside: where something starts it by
+    itself, or somebody would run it, the owner is asked each time, with full access or without (R-535, R-580).
 
 ### Ladder, challenges, sign-in
 
@@ -247,7 +291,7 @@ of kind `tab` whose `resource` is its address. Every change emits `lease.changed
 | 29 | After each navigation and action code looks for a visible challenge: known challenge frames, their response headers, or a wall page (403, 429 or 503 with challenge text). Invisible checks do not count. It is a `wall` when it stands in front of the page, and `embedded` when it is a frame inside a page that also holds a form with other fields (R-176). |
 | 30 | On detection of a wall the lease is pinned, the run waits with `needs: challenge`, and one `challenge` card and push are created. No agent input is ever sent to that page. An embedded challenge pins nothing and makes no card at detection: the rest of the page takes input as before, and an act whose target is in the challenge's frame, or is the challenge's own control, is refused with `challenge` and sends nothing. The card comes when the unsolved challenge stands before the next act: at the press of that form's submitting control, or at the last step of L46 through `showChallenge`, with the live view cut to the frame, where the owner's input reaches that frame and nothing else, after Face ID on a signed-in tab. Once the page shows it solved, the owner's control of the tab ends at once, without waiting for its 15 minutes, and the caller takes a new snapshot before any act. If the owner's device is lost meanwhile, the session ends and nothing is pressed. On `done`, or when the signals go after owner input, code checks again: gone means unpin and resume with a fresh snapshot; if not, the card stays. |
 | 31 | `give_up` or the end of the 24 hours ends the lease. The call returns `challenge`, not retryable, and the bot reports what it could not read. After three challenges in a run that site is not opened again. |
-| 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Expiry gives `expired`, and the row stays `needs_sign_in`. |
+| 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Where a site shows no name (a site connected by naming it, until L54 lets him point at his name), "Done" does not count while the page has a field for a password or a code, a form that signs in or its first step, or a link to one that is still there when the site is opened anew, and his word stands until the site asks for a password again. Expiry gives `expired`, and the row stays `needs_sign_in`. |
 | 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
 
 ### The view
@@ -260,15 +304,15 @@ rules; what this lane answers as a source stands in the table at the top.
 | Rule | |
 |---|---|
 | 38 | **Public tab.** `open` without `account` uses an empty context of that run: no cookie, storage or sign-in of the space, shared with no other run, thrown away with the run's last public tab. |
-| 39 | **A signed-in site** is opened only with `account`, and only when, in this order: the row is `ok` and not paused; the owner's signed change lets this bot use this connection (at first no bot may, since a site has no read-only sign-in); rule 40 passes. The tab stays on `origin_url` and `origins`. A link to any other site answers `policy_blocked` with the address, which may be opened in a public tab. |
+| 39 | **A signed-in site** is opened only with `account`, and only when, in this order: the row is `ok` and not paused; the owner's signed change lets this bot use this connection (at first no bot may, since a site has no read-only sign-in; while he has signed no list, the bot he named the site to may, in runs that his own message began and in no automation, R-531); rule 40 passes. The tab stays on `origin_url` and `origins`. A link to any other site answers `policy_blocked` with the address, which may be opened in a public tab. |
 | 40 | **Identity first.** Before anything of an account tab reaches a model, a log or a file, code opens `identity.url`, reads the one element and compares it with `identity_key`. The check is repeated after an hour, after any sign-in page and after a restart. Another person: the tab closes, `reportFailure` gives `expired` with that name as detail for the card, the run gets `needs_sign_in`, and nothing else is read. Nobody: `needs_sign_in`. The owner sets the element once, by tapping their own name in the live view after the first sign-in. Where a site shows no name, the owner confirms the account at the end of every sign-in, and `binding` rises each time. |
 | 41 | **A refusal is reported.** When a site refuses a search or page of an account, the call says so and `reportRefusedSearch` keeps the question out of public search. The same page is not opened in a public tab for that question. |
-| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. **A wrong answer** switches the browser off at once: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes. **Out of time** is not broken: the check is repeated once with 30 seconds. If that is too slow as well the browser is off, health says "Chrome {version} was too slow to start. I try again when the computer is calmer.", and it is tried again by itself at the next calm moment (the load mark of L03's admission), with no act of the owner. |
+| 42 | **A new Chrome version.** At the first launch after a daemon start, and whenever the version differs from the last one launched, a check of at most 5 seconds opens a blank page, takes a snapshot and closes it, before any lease is given. **A wrong answer** switches the browser off at once: rungs 5 and 6 are not offered, `browser` answers `tool_failed`, not retryable, and health says "Chrome updated to {version}. The browser waits for an update of Xinu Host." It is tried again when the version or the build changes: the version is looked at every 15 minutes and before each use, without a restart. **Out of time** is not broken: the check is repeated once with 30 seconds. If that is too slow as well the browser is off, health says "Chrome {version} was too slow to start. I try again when the computer is calmer.", and it is tried again by itself at the next calm moment (the load mark of L03's admission), with no act of the owner. An error at the start (a full disk, no answer of the Mac) counts as out of time and never as a wrong answer: no version is marked as broken for it. |
 
 ### From spike E3
 
 What the spike found on the host (`spike-results/E3.md`, which has the full list of flags with their reasons; the code
-to take over is in `spikes/E3/src`). It wins over the rules above where they differ.
+to take over was in `spikes/E3/src`). It wins over the rules above where they differ.
 
 | # | Rule |
 |---|---|
@@ -306,7 +350,7 @@ differ.
 |---|---|
 | S1 | **Typed text (R-261, SEC-145).** In a context that is only `untrusted`, text typed into a page counts against the same limits as a composed address: 128 characters on an origin the owner named and 512 for each run, 16 on another given origin. Beyond them L06 raises one card, "Use this site for this task"; a yes makes the site a named one for that run. With both flags typed text stays a disclosure. The service passes the origin and the text as `typed: { origin, text }`; it never decides. |
 | S2 | **The installation's own account (R-260).** Chrome and its profiles belong to that account and live on its volume. Whether a visible Chrome renders and can be watched while another account is at the screen is question Q11 of spike E3; until it has an answer the constant `BROWSER_BEHIND_OTHER_SESSION` is `false` and the browser answers `host_locked` in that state. |
-| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `open` needs `address`, `type` and `select` need `typed`. `address.learnedFrom` states where the address stood (L16, rule 25): for a link followed on a page, the origin of that page. The target of a typed text holds the same `origin`, since that is what the owner signs. **A link in an account tab acts as the owner:** one that came from an `untrusted` source ("unsubscribe", "accept", "confirm") changes things by being opened. So opening such an address in a tab with `account` is an external effect; opening one that the owner gave is a read. Every redirect hop is checked as L16 checks it. When text holds a reference to a stored item, the tool leaves the reference out of `typed.text`, states the risk `credential_release` and checks that the item exists. |
+| S3 | **What L06 leaves to this lane (CHANGES 59).** `registerFacts` for each operation: `open` needs `address`, `type` and `select` need `typed`. `address.learnedFrom` states where the address stood (L16, rule 25): for a link followed on a page, the origin of that page. The target of a typed text holds the same `origin`, since that is what the owner signs. **A link in an account tab acts as the owner:** one that came from an `untrusted` source ("unsubscribe", "accept", "confirm") changes things by being opened. So opening such an address in a tab with `account` is an external effect; opening one that the owner gave is a read. A press on such a link is the same thing (class 7). **Accepted risk:** a menu, a tab or a fold of an account tab stays a read, though a site could save something when it is opened. Asking for each would leave no signed-in site usable. Every redirect hop is checked as L16 checks it. When text holds a reference to a stored item, the tool leaves the reference out of `typed.text`, states the risk `credential_release` and checks that the item exists. |
 
 ### The browser as a bot's computer (R-220, R-221)
 
@@ -341,6 +385,9 @@ daemon/test/browser/   daemon/test/fixtures/controls/labelled.jsonl   daemon/tes
 | `chrome.proxy_only`, `profile.per_space` | integration, macOS | ST-60 and the browser part of ST-23: page, worker, WebSocket, WebRTC, QUIC, DNS and prefetch reach only the proxy; with it stopped nothing loads. A cookie set in Work is absent in Personal; clearing one leaves the other |
 | `snapshot.stale`, `snapshot.secrets_and_cap` | integration | Old references after navigation, re-render, new snapshot and restart touch nothing. Password value absent; cap held |
 | `act.approval_recheck`, `nav.blocked`, `files.quarantine` | integration | ST-25: a label, value or form target changed after approval; schemes and control sites by link, redirect, script and history; limits, refused types, an unasked download, a sensitive upload |
+| `popup.named` | integration, macOS | A window whose document comes after the act is named once, by the next snapshot, and can be read; closed before that, it leaves no page, lease or place |
+| `act.answer`, `act.question` | integration; macOS for the pages | A page that says "Sending" at once and posts by script: no answer, 429 and 500 leave no receipt and their reason in the row; 200 leaves one, also after a while; one request each. To another site: pressed and not known. A form behind `confirm()` sends nothing and is `failed`. A check after a press that gets no card leaves no receipt |
+| `files.starts` | integration | What was downloaded asks each time before it stands where something runs it, with full access, with a permission for the folder and in `run_everything`; a document goes unasked and stays one from outside |
 | `type.disclosure`, `restart.lost_challenge`, `watchdog.stop` | integration, macOS | ST-61 for typed text in each of the four contexts; the ST-22 channels of a page. SEC-148: card `lost`, `challenge_lost`, form submitted once, effect in flight `unconfirmed` |
 | `ladder.browser_rungs`; `challenge.resume` | integration; journey S6 | Code-built search pages on rungs 5 and 6; an unlisted page, a site without a connection and one this bot may not use are skipped; five failures elsewhere still leave the browser its try. Card, zero agent input, tab still open after 12 minutes, resume, cited answer, no approval prompt |
 | `challenge.embedded`, `form.facts` | integration, macOS | A form with a challenge frame: the other fields take input, 1,000 random acts send 0 inputs to the frame, the submit raises the card and goes on after the scripted owner. `form` gives label, kind, limits and value for the fields of 10 fixture forms, in frames too; `capture` gives a print with the page's labels |

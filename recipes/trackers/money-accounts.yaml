@@ -1,0 +1,27 @@
+# The accounts of the owner and what is on them, from their words or from a file they exported (R-507).
+when:
+  - my accounts
+  - bank account
+  - bank accounts
+  - savings account
+  - current account
+  - account balance
+  - bank balance
+  - kontostand
+  - sparkonto
+  - girokonto
+about: >-
+  Money the owner has. Write what the owner says and nothing you worked out: each figure and name has to stand in their
+  own message, with its currency. Leave out institution or name when they do not say it, and source always. as_of only
+  when they name a day. A file they export goes in with fill.
+kept_by: money
+fields:
+  - { name: institution, type: text }
+  - { name: name, type: text }
+  - { name: kind, type: select, options: [broker, bank, card, other] }
+  - { name: balance, type: money }
+  - { name: as_of, type: date }
+  - { name: source, type: select, options: [owner, file, connection] }
+key: [institution, name]
+writers: [primary]
+private: true

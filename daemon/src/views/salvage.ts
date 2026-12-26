@@ -42,7 +42,7 @@ const reasonOf = ({ code }: Fault): LeftOutReason =>
 /** Faults that may come from what was taken out before. */
 const OF_PLACES: ReadonlySet<FaultCode> = new Set([
   ...(['no_such_rows', 'no_such_field', 'no_such_value', 'no_such_block', 'no_such_action'] as const),
-  ...(['no_numbers', 'nothing_reads', 'missing'] as const),
+  ...(['no_numbers', 'nothing_reads', 'missing', 'no_such_source'] as const),
 ]);
 
 export const NO_TITLE = 'An answer';
@@ -200,6 +200,13 @@ export class Salvage {
         return true;
       },
       no_such_file: () => withoutPicture(b, Number(at)),
+      no_such_source: () => {
+        if (typeof at === 'number') this.#rowAt(b, at)[String(steps[2])] = GONE;
+        // Rows that the bot sent stand as its own.
+        else if (key === 'source' ? (this.#listOf(b) ?? []).length > 0 : key !== 'value') b[key] = GONE;
+        else this.#leave(id, f);
+        return true;
+      },
       no_such_action: () => {
         if (type === 'button') this.#drop(id);
         else if (typeof at === 'number') this.#rowAt(b, at)['action'] = GONE;

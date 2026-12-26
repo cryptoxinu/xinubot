@@ -4,6 +4,9 @@
 let helperSchemaText = #"""
   {"methods":{
   "system.health":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/HealthParams"},"result":{"$ref":"#/$defs/HealthResult"}},
+  "media.convert":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/MediaConvertParams"},"result":{"$ref":"#/$defs/MediaCopy"}},
+  "media.text":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/MediaTextParams"},"result":{"$ref":"#/$defs/MediaText"}},
+  "media.page":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/MediaPageParams"},"result":{"$ref":"#/$defs/MediaCopy"}},
   "system.session_state":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/SessionState"}},
   "system.file_place":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/FilePlaceParams"},"result":{"$ref":"#/$defs/FilePlace"}},
   "system.file_publish":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/FilePublishParams"},"result":{"$ref":"#/$defs/Done"}},
@@ -235,6 +238,11 @@ let helperSchemaText = #"""
   "MacLookParams":{"type":"object","additionalProperties":false,"required":["space","op"],"properties":{"space":{"type":"string","maxLength":64},"op":{"type":"string","enum":["create","start"]}}},
   "MacSeen":{"type":"object","additionalProperties":false,"required":["state","ok","checks"],"properties":{"state":{"type":"string","enum":["not_configured","off","starting","awake","stopping","failed"]},"ok":{"type":"boolean"},"checks":{"type":"array","items":{"$ref":"#/$defs/MacCheckRow"}}}},
   "MacStopParams":{"type":"object","additionalProperties":false,"required":["force"],"properties":{"force":{"type":"boolean"}}},
+  "MediaConvertParams":{"type":"object","additionalProperties":false,"required":["blob"],"properties":{"blob":{"$ref":"#/$defs/Sha256"}}},
+  "MediaCopy":{"type":"object","additionalProperties":false,"required":["blob","size","width","height"],"properties":{"blob":{"$ref":"#/$defs/Sha256"},"size":{"type":"integer","minimum":1,"maximum":9007199254740991},"width":{"type":"integer","minimum":1,"maximum":9007199254740991},"height":{"type":"integer","minimum":1,"maximum":9007199254740991},"takenAt":{"type":"string","maxLength":19},"pages":{"type":"integer","minimum":1,"maximum":9007199254740991}}},
+  "MediaPageParams":{"type":"object","additionalProperties":false,"required":["blob","page"],"properties":{"blob":{"$ref":"#/$defs/Sha256"},"page":{"type":"integer","minimum":1,"maximum":100000}}},
+  "MediaText":{"type":"object","additionalProperties":false,"required":["text","confidence","coverage","careful"],"properties":{"text":{"type":"string"},"confidence":{"type":"integer","minimum":0,"maximum":100},"coverage":{"type":"integer","minimum":0,"maximum":100},"careful":{"type":"boolean"},"pages":{"type":"integer","minimum":1,"maximum":9007199254740991}}},
+  "MediaTextParams":{"type":"object","additionalProperties":false,"required":["blob"],"properties":{"blob":{"$ref":"#/$defs/Sha256"},"page":{"type":"integer","minimum":1,"maximum":100000}}},
   "Millis":{"type":"integer","minimum":0,"maximum":9007199254740991},
   "Month":{"type":"string","pattern":"^[0-9]{4}-(0[1-9]|1[0-2])$","maxLength":7},
   "NodeApprover":{"type":"object","additionalProperties":false,"required":["deviceId","name","keyId","approvePub"],"properties":{"deviceId":{"$ref":"#/$defs/DeviceId"},"name":{"type":"string"},"keyId":{"type":"string"},"approvePub":{"type":"string"}}},

@@ -5,7 +5,7 @@ import { type CheckContext, checkView } from '../../src/views/check.ts';
 import { rowsOf, textOf } from '../../src/views/rows.ts';
 import { MADE, madeView } from './made.ts';
 import { planted, wordsOn } from './planted.ts';
-import { bareView, context, fixtures, sorted, viewOf } from './support.ts';
+import { bareView, context, fixtures, sorted, sourceOf, viewOf } from './support.ts';
 
 const plainJson = (v: unknown): Json => JSON.parse(JSON.stringify(v)) as Json;
 
@@ -15,7 +15,7 @@ describe('view.check', () => {
     it(`leaves the drawn view ${f.file} as it is`, () => {
       const { id, rev, asOf = 0 } = f.view;
       const by = f.by ?? 'bot';
-      const ctx = context({ id, rev, by, now: asOf, today: f.now.slice(0, 10), rows: () => [] });
+      const ctx = context({ id, rev, by, now: asOf, today: f.now.slice(0, 10), rows: () => sourceOf([]) });
       const found = checkView(plainJson(bareView(f.view)), ctx);
       assert.deepEqual(found.faults, []);
       assert.deepEqual(plainJson(found.view), plainJson(f.view));
@@ -118,7 +118,7 @@ describe('view.check on views with one thing wrong', () => {
     const wrong = all.filter((p) => p.own === undefined && p.asks !== true);
     assert.ok(wrong.length >= 55, `${wrong.length} planted`);
     const missed = wrong.flatMap((p, i): object[] => {
-      const rows: CheckContext['rows'] = () => p.rows ?? null;
+      const rows: CheckContext['rows'] = () => (p.rows === undefined ? null : sourceOf(p.rows));
       const first = checkView(plainJson(p.view), context({ rows }));
       const found = first.faults.length > 0 || first.mended.length > 0;
       const last = checkView(plainJson(p.view), context({ rows, last: true }));
@@ -135,7 +135,7 @@ describe('view.check on views with one thing wrong', () => {
     const seen = all.flatMap((p) => {
       const { view, faults } = checkView(
         plainJson(p.view),
-        context({ rows: () => p.rows ?? null, last: true }),
+        context({ rows: () => (p.rows === undefined ? null : sourceOf(p.rows)), last: true }),
       );
       const words = view === undefined ? '' : wordsOn(view);
       const told = faults.filter(

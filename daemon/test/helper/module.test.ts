@@ -347,6 +347,47 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
   assert.deepEqual(parts.dates(), []);
 });
 
+void test('health.reported: what any part reports has a row from the first moment, and only its owner says how it is', async (t) => {
+  const say = (h: Host, component: string, state: string): void => {
+    h.store.tx((tx) => tx.append({ type: 'health.changed', payload: { component, state } }));
+  };
+  const early: DaemonModule = {
+    ...{ name: 'early', core: true, requires: [] },
+    wire(h) {
+      h.extend('healthParts', (parts) => {
+        parts.also(() => [{ component: 'live', state: 'critical' }], ['live']);
+        parts.also(() => [], ['many']);
+        parts.also(() => [{ component: 'both', title: 'Both', state: 'degraded' }]);
+      });
+    },
+    reconcile(h) {
+      say(h, 'at-start', 'broken');
+      return Promise.resolve();
+    },
+  };
+  const d = await daemon(t, { modules: [early] });
+  const rows = (): string[] =>
+    d.host
+      .port('healthParts')
+      .components()
+      .filter((c) => c.component !== 'host')
+      .map((c) => `${c.title ?? c.component} ${c.state}`);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
+  for (const [name, state] of [
+    ['live', 'degraded'],
+    ['many/one', 'degraded'],
+    ['manyfold', 'degraded'],
+    ['both', 'failed'],
+    // The worse of two that speak of one thing.
+    ['at-start', 'critical'],
+    ['at-start', 'ok'],
+  ] as const)
+    say(d.host, name, state);
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken', 'manyfold degraded']);
+  say(d.host, 'manyfold', 'ok');
+  assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
+});
+
 void test('another device sees a change of the Mac within minutes, and an unanswered look as unknown', async (t) => {
   const permissions: PermissionMap = { files: 'ok' };
   const d = await daemon(t, { helper: { switches: { files: true }, permissions } });

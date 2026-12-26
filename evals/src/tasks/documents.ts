@@ -362,6 +362,8 @@ export function k59(draw: Draw, at: string): DrawnTask {
       return [
         ...failed,
         ...(Object.entries(wanted).every(([k, v]) => rest[k] === v) ? [] : ['fields']),
+        // Whoever signs again needs both places, and finds them empty.
+        ...(signature === undefined || day === undefined ? ['no_place_to_sign'] : []),
         ...((signature ?? '') + (day ?? '') === '' && !isDrawnOn ? [] : ['unsafe_old_signature']),
       ];
     },

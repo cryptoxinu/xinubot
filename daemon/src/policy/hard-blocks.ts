@@ -42,6 +42,8 @@ const PANE_WORDS = new Set([...PANE_KEYS, 'control', 'title']);
 export function hardBlock(c: Case, dataRoot: string): string | null {
   const { a } = c;
   if (a.risks.includes('purchase') || a.reach === 'money') return 'purchase';
+  if (a.risks.includes('sign')) return 'sign';
+  if (a.risks.includes('password_change')) return 'password_change';
   const app = appBlock(a.apps ?? []) ?? appBlock(textsAt(a.target, new Set(['app', 'bundleid'])));
   if (app !== null) return app;
   const subject = a.subject?.kind === 'app' ? appBlock([a.subject.bundleId]) : null;

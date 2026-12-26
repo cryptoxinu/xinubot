@@ -111,7 +111,7 @@ export class Imports implements Importers {
     if (row?.['state'] !== 'reading') return;
     const report = (r: JsonObject, state: ImportState): void =>
       this.#o.store().tx((t) => {
-        const { value } = this.#o.redactor().redactJson(r, 'store');
+        const { value } = this.#o.redactor().redactJson(r, 'store', { thread: null });
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([
           ...[JSON.stringify(value), state, id],
         ]);

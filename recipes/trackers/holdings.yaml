@@ -1,0 +1,26 @@
+# What the owner holds in their accounts, from their words or from a file they exported (R-507).
+when:
+  - i hold
+  - holdings
+  - my shares
+  - shares of
+  - my stocks
+  - my portfolio
+  - my depot
+  - meine aktien
+about: >-
+  What the owner holds. Write what the owner says and nothing you worked out: each figure and name has to stand in their
+  own message, with its currency. cost is for one piece: leave it out when they only say what all of it cost. Leave out
+  account when they do not say it, and source always. as_of only when they name a day. A file they export goes in with
+  fill.
+kept_by: money
+fields:
+  - { name: account, type: text }
+  - { name: instrument, type: text }
+  - { name: quantity, type: number }
+  - { name: cost, type: money }
+  - { name: as_of, type: date }
+  - { name: source, type: select, options: [owner, file, connection] }
+key: [account, instrument]
+writers: [primary]
+private: true

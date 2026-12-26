@@ -1,8 +1,10 @@
 import type { Socket } from 'node:net';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
+import { ownLine } from '../web/egress/own-line.ts';
 import type { HttpFailure } from './errors.ts';
 import { askOn, openSocket } from './local-socket.ts';
+import { isLoopback } from './profiles.ts';
 import type { QuotaSeen } from './types.ts';
 
 export const FIRST_BYTE_MS = 120_000;
@@ -34,6 +36,20 @@ export const connectionCode = (e: unknown): string | null => brokenOff(e)?.code 
 function neverArrived(e: unknown): boolean {
   const { code, during } = brokenOff(e) ?? { code: '', during: null };
   return NEVER_ARRIVED.has(code) || (code === 'ETIMEDOUT' && during === 'connect');
+}
+
+/**
+ * The connection to a model on this Mac, before anything is sent on it. Null for a model elsewhere, and for `https`:
+ * `fetch` asks those.
+ */
+export async function lineTo(
+  model: { baseUrl: string; socket?: string },
+  signal: AbortSignal,
+): Promise<Socket | null> {
+  if (model.socket !== undefined) return openSocket(model.socket, signal);
+  const { protocol, hostname, port } = new URL(model.baseUrl);
+  if (protocol !== 'http:' || !isLoopback(model.baseUrl)) return null;
+  return ownLine(hostname.replace(/^\[|\]$/g, ''), Number(port || 80), signal);
 }
 
 function durationMs(text: string): number | null {
@@ -137,15 +153,15 @@ export class Transport {
     this.sent = true;
   }
 
-  /** The connection to a model on a socket, before anything is sent on it. Null for one at an address. */
   async #open(): Promise<Socket | null> {
-    const { socket } = this.#o;
-    if (socket === undefined) return null;
     try {
-      return await openSocket(socket, this.#abort.signal);
+      return await lineTo(this.#o, this.#abort.signal);
     } catch (e) {
       if (e instanceof XinuError) this.misplaced = e;
-      else this.unreachable = true;
+      else {
+        this.unreachable = true;
+        this.broken = BROKEN.has(connectionCode(e) ?? '');
+      }
       throw e;
     }
   }

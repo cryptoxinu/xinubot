@@ -10,6 +10,14 @@ export class Bots {
     this.#list = list;
   }
 
+  nameOf(t: Tx, bot: string): string | null {
+    return (
+      this.#list()
+        ?.list(t)
+        .find((b) => b.slug === bot)?.name ?? null
+    );
+  }
+
   /** Whether a grant for this bot may come into force: it exists, is not archived, and has this space. */
   canHold(t: Tx, bot: string, space: string): boolean {
     const all = this.#list()?.list(t) ?? [];

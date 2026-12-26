@@ -440,6 +440,43 @@
       "required": ["type", "at"],
       "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
     },
+    "NoticeShow": {
+      "description": "One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "notice", "level", "body"],
+      "properties": {
+        "type": { "const": "show" },
+        "id": { "type": "string" },
+        "notice": { "description": "The card, or the talk of an answer.", "type": "string" },
+        "level": { "type": "string", "enum": ["passive", "active", "time_sensitive"] },
+        "body": { "$ref": "#/$defs/PushBody" }
+      }
+    },
+    "NoticeGone": {
+      "description": "These are not worth reading any more: answered, seen or forgotten.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "notices"],
+      "properties": {
+        "type": { "const": "gone" },
+        "notices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "NoticeBadge": {
+      "description": "The number on the icon of the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "badge"],
+      "properties": { "type": { "const": "badge" }, "badge": { "type": "integer", "minimum": 0 } }
+    },
+    "NoticeGot": {
+      "description": "The app has given the one with this id to the system.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "got" }, "id": { "type": "string", "maxLength": 64 } }
+    },
     "ThreadRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -627,6 +664,17 @@
       "additionalProperties": false,
       "required": ["sent"],
       "properties": { "sent": { "type": "array", "items": { "$ref": "#/$defs/DeviceTime" } } }
+    },
+    "HandoffAnswer": {
+      "description": "What `POST /cards/{id}/answer` says to `handoff` on a draft: Messages is opened with exactly this. `id` is the hand-off that `reported_sent` and `not_sent` name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "participants", "text"],
+      "properties": {
+        "id": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "text": { "type": "string" }
+      }
     },
     "PrepareRequest": {
       "type": "object",
@@ -2885,6 +2933,17 @@
         "size": { "type": "integer", "minimum": 0 }
       }
     },
+    "JoinBlobs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "size", "parts", "mediaType"],
+      "properties": {
+        "sha256": { "$ref": "common.json#/$defs/Sha256" },
+        "size": { "type": "integer", "minimum": 0 },
+        "parts": { "type": "array", "maxItems": 100, "items": { "$ref": "common.json#/$defs/Sha256" } },
+        "mediaType": { "type": "string", "maxLength": 128 }
+      }
+    },
     "PushRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -3547,6 +3606,19 @@
         { "$ref": "#/$defs/StreamChallenge" },
         { "$ref": "events.json#/$defs/EventFrame" },
         { "$ref": "events.json#/$defs/LiveFrame" },
+        { "$ref": "#/$defs/StreamPing" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
+    "WS /notices": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/NoticeGot" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "#/$defs/NoticeShow" },
+        { "$ref": "#/$defs/NoticeGone" },
+        { "$ref": "#/$defs/NoticeBadge" },
         { "$ref": "#/$defs/StreamPing" },
         { "$ref": "common.json#/$defs/ErrorBody" }
       ]
@@ -4279,6 +4351,18 @@
       "auth": "device",
       "mutation": false,
       "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
+    },
+    "POST /blobs/parts": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "x-bytes": true },
+      "response": { "$ref": "#/$defs/BlobAnswer" }
+    },
+    "POST /blobs/join": {
+      "auth": "device",
+      "mutation": false,
+      "request": { "$ref": "#/$defs/JoinBlobs" },
       "response": { "$ref": "#/$defs/BlobAnswer" }
     },
     "GET /blobs/{sha}": { "auth": "device", "mutation": false, "response": { "x-bytes": true } },

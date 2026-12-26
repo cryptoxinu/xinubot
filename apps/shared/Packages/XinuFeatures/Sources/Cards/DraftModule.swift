@@ -110,9 +110,7 @@ private struct DraftView: View {
       }
       .accessibilityElement(children: .combine)
       if let after = AfterSend(model.draft, context.status) {
-        AfterSendLine(
-          state: after, thisDevice: (context.stage.host as? Workspace)?.deviceId,
-          now: context.status.now)
+        AfterSendLine(state: after, stage: context.stage, now: context.status.now)
       }
       VStack(alignment: .leading, spacing: 0) {
         if let subject = target.subject, !subject.isEmpty {

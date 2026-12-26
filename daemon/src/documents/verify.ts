@@ -33,7 +33,6 @@ export const plainSide = (bytes: Buffer): Side => ({
   },
 });
 
-/** The first thing in which the new file is not what was asked for. Nothing is then published (rule 18). */
 /** What a part holds outside the places that may differ, as a digest for each stretch between them, and the places. */
 async function outside(
   chunks: AsyncIterable<Buffer>,
@@ -127,11 +126,18 @@ const attributesOf = (cell: string): string =>
     .trimEnd();
 
 /** Each changed place holds what its kind may hold, and nothing beside it. */
-function checkPlaces(places: readonly { span: StatedSpan; was: string; now: string }[], main: string): void {
-  for (const { span, was, now } of places) {
+export function checkPlaces(
+  places: readonly { span: StatedSpan; was: string; now: string }[],
+  main: string,
+  /** What an edit may write beside values. */
+  isOwn: (place: { span: StatedSpan; was: string; now: string }) => boolean = () => false,
+): void {
+  for (const place of places) {
+    const { span, was, now } = place;
     const { kind, part } = span;
     const isSound =
-      kind === 'signature'
+      isOwn(place) ||
+      (kind === 'signature'
         ? now === ''
         : kind === 'cell'
           ? was === ''
@@ -141,28 +147,31 @@ function checkPlaces(places: readonly { span: StatedSpan; was: string; now: stri
             ? now === '' && /^(?:\s+t\s*=\s*["'][a-z]+["']|<(?:[\w.-]+:)?v[\s/>][^]*)$/i.test(was)
             : kind === 'calc_flag' &&
               part === main &&
-              /^(?: fullCalcOnLoad="1"|<(?:[\w.-]+:)?calcPr fullCalcOnLoad="1"\/>)$/.test(now);
+              /^(?: fullCalcOnLoad="1"|<(?:[\w.-]+:)?calcPr fullCalcOnLoad="1"\/>)$/.test(now));
     if (!isSound) throw failed(`a place in ${part} was changed that is no value (${kind})`);
   }
 }
 
-interface Seen {
+export interface Seen {
   row: number;
   column: number;
   cell: number;
 }
-function* cellsOf(grid: Grid): Generator<Seen> {
+export function* cellsOf(grid: Grid): Generator<Seen> {
   for (let i = 0; i < grid.rows; i++) {
     const [from, to] = grid.bounds(i);
     const row = grid.rowNumber(i);
     for (let cell = from; cell < to; cell++) yield { row, column: grid.columnOf(cell), cell };
   }
 }
-const textOf = (grid: Grid, cell: number): string => {
+const textOf = (grid: Grid, cell: number): string =>
+  JSON.stringify([valueOf(grid, cell), grid.formulas.get(cell)]);
+/** All that a cell shows, without the formula behind it. */
+export const valueOf = (grid: Grid, cell: number): string => {
   const v = grid.value(cell);
   // The flag that asks for a full calculation is ours, so a value that was right is right still.
   const status = v.status === 'unverified' ? 'cached' : v.status;
-  return JSON.stringify([v.kind, v.text, status, v.unit, grid.format(cell).code, grid.formulas.get(cell)]);
+  return JSON.stringify([v.kind, v.text, status, v.unit, grid.format(cell).code]);
 };
 
 /** No cell differs but the named ones and those whose stored value was taken away. */
@@ -196,7 +205,7 @@ function checkCells(old: Grid, next: Grid, named: ReadonlySet<string>, derived: 
 }
 
 /** `was`: what stood there. A time keeps its zone, since nobody has asked for another one. */
-const isAsked = (v: Value, given: OneCell['value'], isText: boolean, was: Value): boolean => {
+export const isAsked = (v: Value, given: OneCell['value'], isText: boolean, was: Value): boolean => {
   const now = plain(v);
   if (given === null) return now === null && v.kind === 'empty';
   if (typeof given === 'string') return now === given || (isText && now === `'${given}`);
@@ -299,7 +308,12 @@ function lineOf(
 }
 
 /** A plain sum that was right and is not any more would be a number that nobody marked. */
-async function checkSums(old: Book, next: Book): Promise<void> {
+export async function checkSums(
+  old: Book,
+  next: Book,
+  /** Where a cell of the old file stands in the new one. */
+  now: (sheet: string, ref: string) => string = (_, ref) => ref,
+): Promise<void> {
   const [before, after] = [new SumCheck(old), new SumCheck(next)];
   for (const { name, part } of next.entries) {
     if (part === null) continue;
@@ -310,7 +324,7 @@ async function checkSums(old: Book, next: Book): Promise<void> {
     const was = await old.sheet(name);
     if (was === null) throw failed(`the sheet "${name}" is gone`);
     await before.check(was.grid);
-    const wrong = new Set([...was.grid.differs.keys()].map((cell) => was.grid.refOf(cell)));
+    const wrong = new Set([...was.grid.differs.keys()].map((cell) => now(name, was.grid.refOf(cell))));
     for (const cell of sheet.grid.differs.keys()) {
       const ref = sheet.grid.refOf(cell);
       if (!wrong.has(ref)) throw failed(`${name}!${ref} would show a sum that is old`);
