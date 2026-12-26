@@ -96,7 +96,8 @@ private struct Spy: NamespaceHandling {
     #expect(try await wire.call("system.network_mark", .object([:]))["result"]?.fields == [:])
     now.withLock { $0 = NetworkSeen(unknown: true) }
     let locked = try await wire.call("system.network_mark", .object([:]))
-    #expect(locked["result"]?.fields == ["unknown": .bool(true)])
+    let unknown: JSONObject = ["unknown": .bool(true)]
+    #expect(locked["result"]?.fields == unknown)
     now.withLock { $0 = NetworkSeen(mark: mark) }
     let answer = try await wire.call("system.network_mark", .object([:]))
     #expect(answer["result"]?.fields == ["mark": try jsonValue(mark)])

@@ -1,4 +1,5 @@
 import Darwin
+import HelperCore
 
 /// What is left of a recorded process and its group.
 struct Remains: Sendable, Equatable {

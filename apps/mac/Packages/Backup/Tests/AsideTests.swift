@@ -286,7 +286,9 @@ private let new = "home/new.md"
     try isHalfPlaced(bench)
     try bench.parts.aside.giveUp(at: bench.clock.now())
     #expect(stays())
-    #expect(try AtRestore("house.link") == .stays)
+    for name in ["house.fabric", "house.link.lost"] {
+      #expect(AtRestore(name) == .stays, "\(name)")
+    }
   }
   @Test func whatMacOSKeepsOnAVolumeIsNoDataAndStays() throws {
     let its = [

@@ -76,7 +76,8 @@ import Testing
     let mode = try manager.attributesOfItem(atPath: path(house))[.posixPermissions] as? Int
     #expect(mode == 0o700)
     try manager.removeItem(at: house)
-    let elsewhere = try scratch.folder("elsewhere")
+    let elsewhere = scratch.url.appending(path: "elsewhere")
+    try manager.createDirectory(at: elsewhere, withIntermediateDirectories: true)
     try manager.createSymbolicLink(at: house, withDestinationURL: elsewhere)
     #expect(throws: HelperFailure.self) { try profile() }
     try manager.removeItem(at: house)

@@ -16,10 +16,10 @@ struct NetworkAddress: Hashable, Sendable {
   }
 
   var isV4: Bool { bytes.count == 4 }
-  /// fe80::/10
   var isLoopback: Bool {
     isV4 ? bytes[0] == 127 : bytes.dropLast().allSatisfy { $0 == 0 } && bytes.last == 1
   }
+  /// fe80::/10
   var isLinkLocal: Bool { bytes.count == 16 && bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80 }
 
   /// The address of its network of this size.
