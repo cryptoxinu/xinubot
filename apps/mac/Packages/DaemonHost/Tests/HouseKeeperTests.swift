@@ -52,20 +52,23 @@ private struct Bench {
   let door: Door
   let keeper: HouseKeeper
   let isOurs = Allowed()
+  let home = Home()
   final class Allowed: Sendable { let now = Mutex(true) }
+  final class Home: Sendable { let now = Mutex<HomeFacts?>(nil) }
 
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL], hasProfile: Bool = true) throws {
     launcher = StubLauncher(obeys: obeys)
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     door = try Door(run)
-    let (data, isOurs) = (scratch.url, isOurs)
+    let (data, isOurs, home) = (scratch.url, isOurs, home)
     var parts = HouseKeeper.Parts(
       plan: {
         hasProfile
           ? LaunchPlan(house: ["/bin/x", "house"], profile: "(version 1)", data: data) : nil
       }, isOurs: { isOurs.now.withLock { $0 } }, secrets: Secrets(vault: memory), run: run,
-      table: launcher.table, clock: clock, log: { _ in })
+      table: launcher.table, clock: clock,
+      home: { home.now.withLock { $0 } }, log: { _ in })
     parts.launcher = launcher
     keeper = HouseKeeper(parts)
   }
@@ -75,6 +78,17 @@ private struct Bench {
   }
   func stop() async throws { _ = try await keeper.handle(.houseStop, .object([:])) }
   var roles: [String] { run.records().all.map(\.role) }
+}
+
+/// The next line that says something of this name. What it says of anything else is passed over.
+private func said<Lines: AsyncIteratorProtocol>(
+  _ name: String, _ lines: inout Lines
+) async throws -> JSONValue where Lines.Element == Data {
+  while true {
+    let line = try #require(await lines.next())
+    let fields = try JSONDecoder().decode(JSONValue.self, from: line).fields
+    if let value = fields[name] { return value }
+  }
 }
 
 private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as: UTF8.self) } }
@@ -162,28 +176,66 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
 
   @Test func theProgramAloneHearsHowOneLeavesThisNetwork() async throws {
     let b = try Bench()
-    func ways(_ line: Data?) throws -> JSONObject {
-      try JSONDecoder().decode(JSONValue.self, from: try #require(line)).fields
-    }
     // Before anybody has looked it is not known, and that is said as such.
     try await b.start()
-    var said = b.launcher.last.far.lines.makeAsyncIterator()
-    #expect(try ways(await said.next()) == ["waysOut": .null])
+    var first = b.launcher.last.far.lines.makeAsyncIterator()
+    #expect(try await said("waysOut", &first) == .null)
     let all = ["192.0.2.1", "fe80::1%en0"]
     await b.keeper.leaves(by: all)
     // The same again is no news.
     await b.keeper.leaves(by: all)
     await b.keeper.leaves(by: [])
     let known = JSONValue.array(all.map { .string($0) })
-    #expect(try ways(await said.next()) == ["waysOut": known])
-    #expect(try ways(await said.next()) == ["waysOut": .array([])])
+    #expect(try await said("waysOut", &first) == known)
+    #expect(try await said("waysOut", &first) == .array([]))
     await b.keeper.leaves(by: all)
     try await b.stop()
     // The next one knows it from its first line on.
     try await b.start()
     var next = b.launcher.last.far.lines.makeAsyncIterator()
-    #expect(try ways(await next.next()) == ["waysOut": known])
+    #expect(try await said("waysOut", &next) == known)
     try await b.stop()
+  }
+
+  @Test(
+    "house.home: the program hears what it may reach at its start, at each change and every 30 seconds"
+  )
+  func itHearsOfTheHomeForAsLongAsItRuns() async throws {
+    let b = try Bench()
+    try await b.start()
+    var lines = b.launcher.last.far.lines.makeAsyncIterator()
+    #expect(try await said("home", &lines) == .null)
+    // The ways out are the same, and the home is another one all the same.
+    b.home.now.withLock {
+      $0 = HomeFacts(
+        interface: "en7", v4: nil, v6: "fe80::9%en7", prefixes: ["fd00:1::/64"],
+        routes: [.init(prefix: "fd00:2::/64", router: "fe80::1%en7")])
+    }
+    await b.keeper.leaves(by: nil)
+    func known() -> JSONValue {
+      let route: JSONObject = [
+        "prefix": .string("fd00:2::/64"), "router": .string("fe80::1%en7"),
+      ]
+      return .object([
+        "interface": .string("en7"), "v4": .null, "v6": .string("fe80::9%en7"),
+        "prefixes": .array([.string("fd00:1::/64")]), "routes": .array([.object(route)]),
+        "until": .integer(Int64(b.clock.now().millis) + 45_000),
+      ])
+    }
+    #expect(try await said("home", &lines) == known())
+    // Each word holds until after the next one.
+    #expect(HouseKeeper.sayHome < HouseKeeper.homeHolds)
+    for _ in 0..<2 {
+      await until { b.clock.waits(HouseKeeper.sayHome) }
+      b.clock.advance(HouseKeeper.sayHome)
+      #expect(try await said("home", &lines) == known())
+    }
+    b.home.now.withLock { $0 = nil }
+    await b.keeper.leaves(by: nil)
+    #expect(try await said("home", &lines) == .null)
+    await until { b.clock.waits(HouseKeeper.sayHome) }
+    try await b.stop()
+    await until { b.clock.sleepers == 0 }
   }
 
   @Test func itReadsAndStoresTheKeysOfTheHouseAndNoOther() async throws {
@@ -192,7 +244,8 @@ private func text(_ line: Data?) -> String? { line.map { String(decoding: $0, as
     try await b.start()
     let program = b.launcher.last.far
     var answers = program.lines.makeAsyncIterator()
-    _ = await answers.next()  // the ways out
+    // The ways out and the home.
+    for _ in 0..<2 { _ = await answers.next() }
     func ask(_ line: String) async throws -> JSONObject {
       program.send(Data(line.utf8))
       let answer = try #require(await answers.next())

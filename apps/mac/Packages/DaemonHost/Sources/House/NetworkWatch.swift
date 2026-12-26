@@ -17,9 +17,10 @@ public struct NetworkFacts: Sendable, Equatable {
   /// The address of every router that a default route names, on any interface and of both families. A link-local one has its
   /// interface behind it: `fe80::1%en0`. Nil when that could not be read whole.
   public var waysOut: [String]?
+  public var home: HomeFacts?
   public init(
     router: String, subnet: String?, prefixes: [String], link: NetworkMark.Link, since: Date,
-    waysOut: [String]?
+    waysOut: [String]?, home: HomeFacts? = nil
   ) {
     self.router = router
     self.subnet = subnet
@@ -27,7 +28,27 @@ public struct NetworkFacts: Sendable, Equatable {
     self.link = link
     self.since = since
     self.waysOut = waysOut
+    self.home = home
   }
+}
+
+/// What `xinu-house` may reach of this network: private networks alone, on the interface that stands in it. It goes to that
+/// program over the private channel and to nobody else, and into no log.
+public struct HomeFacts: Sendable, Equatable {
+  /// More of either than any home has.
+  static let most = 16
+  public struct Route: Sendable, Hashable {
+    public var prefix: String
+    /// A neighbour, with the interface behind it.
+    public var router: String
+  }
+  public var interface: String
+  /// The addresses of this Mac there: the private one of IPv4, and the link-local one with its interface.
+  public var v4: String?
+  public var v6: String?
+  public var prefixes: [String]
+  /// The networks behind a router of the home, as one of Thread announces them.
+  public var routes: [Route]
 }
 
 /// How this Mac is connected, as the system knows it.
@@ -38,7 +59,7 @@ public protocol NetworkReading: Sendable {
   func changes() -> AsyncStream<Void>
 }
 
-/// Stands there until L92j reads the network of the server.
+/// For a build that cannot start the house: there is no network then that somebody could call home.
 public struct NoNetwork: NetworkReading {
   public init() {}
   public func facts() -> NetworkFacts? { nil }

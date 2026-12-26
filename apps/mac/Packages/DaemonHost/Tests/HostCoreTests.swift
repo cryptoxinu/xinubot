@@ -369,7 +369,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         var parts = HouseKeeper.Parts(
           plan: { LaunchPlan(house: ["/bin/x"], profile: "(version 1)", data: data) },
           isOurs: { true }, secrets: Secrets(vault: HostMemory()), run: run, table: houses.table,
-          clock: clock, log: { _ in })
+          clock: clock, home: { nil }, log: { _ in })
         parts.launcher = houses
         let made = HouseKeeper(parts)
         keeper.withLock { $0 = made }

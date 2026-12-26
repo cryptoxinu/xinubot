@@ -8671,3 +8671,36 @@ connection opened; of a flood of names no more than the limit are held), `house.
 *Tests:* `house.host` (start, fall, another network and stop with nothing lost; the word; a start that is given up; nothing
 started before the house is on; the text and the Bonjour types), `house.ways_out`, and in `DaemonHost` `house.keeper` and
 `house.mark`.
+
+**R-628. What the house may reach, and who says so.** On top of R-614, R-624 and R-626.
+
+1. **Xinu Host reads the home, and `xinu-house` judges it again.** Xinu Host reads the system's own table of routes. The
+   home is the interface with the default route of Wi-Fi or Ethernet, whatever a VPN lays over it. It says this home in one
+   line, `home`, on the private pair of descriptors of `waysOut`: the interface, this Mac's addresses there, its private
+   networks, the networks behind a router of it (R-614), and until when all of that holds. The line comes at each start, at
+   each change and every 30 seconds, and holds for 45.
+2. **Not known means nobody.** Before the first word, after `null`, after a word that is over, and once Xinu Host has gone,
+   no address is reached, and at the start no socket is opened either. The time that a word holds is counted by the time of
+   day and by the clock that nobody can set, whichever ends first. A real home never falls back to the loopback interface:
+   that one belongs to the simulated house alone.
+3. **One bad part makes all of it unknown.** The program takes 10/8, 172.16/12 and 192.168/16 or a part of one, and of IPv6
+   a network of 64 bits in fc00::/7. A global network, a wider one, a tunnel, an address of this Mac that is not private, a
+   router that is no neighbour on this interface: each empties the whole word. Xinu Host leaves such networks out before.
+4. **Who is believed.** Xinu Host makes the pair of descriptors for this one start and keeps the other end. Nothing else has
+   a way to it: not `xinud`, whose channel is another one, no file and no address. A line `home` on the channel of `xinud`
+   says nothing.
+5. **The dialer sends datagrams alone** (R-624): there is nothing in it that opens a TCP connection. It asks for the home
+   anew for each datagram, out and in, so an open socket ends with its home. The groups are joined and sent on this one
+   interface. The socket of IPv4 is bound to the address there. The one of IPv6 is bound to no address, since a device
+   behind a border router cannot answer a link-local one and the system has to choose; what comes from outside the home is
+   dropped before Matter reads it. When the interface or an address of this Mac is another one, the program ends and `xinud`
+   starts it again.
+6. **An address that cannot be reached is not offered to Matter.** matter.js waits about 10 seconds at an address that is
+   refused. So of one name the addresses outside the home are left out of an announcement when it has one inside.
+7. **Without the profile nothing of it runs.** The app reads the network from the day on which it can start the program.
+   Until then it says, as before, that it knows no network. Reading asks macOS for no permission: it sends nothing.
+
+*Tests:* `house.home`, `house.home_dialer`, `house.host` (nothing before the home is known), `house.network`, and in
+`DaemonHost` `house.routes` (invented tables, and the one of the Mac that runs the test) and `house.home`. `spikes/E25/lan.ts`
+runs the program of a release on a real interface with simulated lamps. *At the server:* whether macOS takes the route of a
+border router, and what a VPN does there (E25, Q9).

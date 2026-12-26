@@ -9,6 +9,7 @@ import { XinuError } from '../../../src/errors.ts';
 import type { HelperClient } from '../../../src/helper/client.ts';
 import { HOUSE } from '../../../src/helper/house-host.ts';
 import { serveSecrets } from '../../../src/house/local/secrets.ts';
+import { type SaidHome, sayHome } from '../../../src/house/local/home-news.ts';
 import { sayWaysOut } from '../../../src/house/local/ways-out.ts';
 import type { SecretSide } from '../../../src/house/ports.ts';
 import { onEnd } from '../../support/on-end.ts';
@@ -27,6 +28,10 @@ export class XinuHost {
   /** The programs that it started, in their order. */
   readonly programs: ChildProcess[] = [];
   readonly calls: string[] = [];
+  /** Set: the program is that of a real home, which is this one, or not known. */
+  home: SaidHome | null | undefined;
+  /** The way on which it says it. */
+  own: Duplex | null = null;
   /** It came to a daemon that no longer waited. */
   late = false;
   /** What it does in place of saying the word, when a test wants that. */
@@ -78,15 +83,21 @@ export class XinuHost {
     }
     await new Promise<void>((resolve) => socket.write(`${word}\n`, () => resolve()));
     const main = join(import.meta.dirname, '../../../src/house/local/main.ts');
-    const child = spawn(process.execPath, [main, '--dir', dir, '--hub', String(hub)], {
-      ...{ stdio: ['ignore', 'ignore', 'ignore', socket, 'pipe'], env: {} },
-    });
+    const child = spawn(
+      process.execPath,
+      [main, '--dir', dir, ...(this.home === undefined ? ['--hub', String(hub)] : [])],
+      {
+        ...{ stdio: ['ignore', 'ignore', 'ignore', socket, 'pipe'], env: {} },
+      },
+    );
     this.programs.push(child);
     // The program has the connection now, and nobody else.
     socket.destroy();
     const own = child.stdio[4] as unknown as Duplex;
     serveSecrets(own, secrets);
     sayWaysOut(own, ['192.0.2.1', 'fe80::1%en0']);
+    this.own = own;
+    if (this.home !== undefined) sayHome(own, this.home);
   }
 
   async #stop(): Promise<void> {

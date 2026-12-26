@@ -6,7 +6,7 @@ import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import type { Datagram, DatagramSocket, IsGiven, MatterDialer } from '../ports.ts';
-import { type Home, LOOPBACK, isBehindHome, isOfHome, readAddress } from './address.ts';
+import { type Home, LOOPBACK, isBehindHome, isNear, isOfHome, readAddress } from './address.ts';
 import { JOIN, LEAVE, senderOf } from './hub.ts';
 
 const isPort = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 65_535;
@@ -15,7 +15,7 @@ const isPort = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 65_
  * One line for each refusal, without the address: that it was refused is ours to know, where it lay is not. `given` is there
  * for a socket of the Matter driver.
  */
-function check(
+export function check(
   home: Home,
   log: Logger,
   { address, port }: { address: string; port: number },
@@ -29,10 +29,10 @@ function check(
   throw new XinuError('house_refused', 'this address is not in the home');
 }
 
-const bound = (s: UdpSocket, port: number, address: string): Promise<void> =>
+const bound = (s: UdpSocket, port: number, address: string, exclusive = true): Promise<void> =>
   new Promise((resolve, reject) => {
     s.once('error', reject);
-    s.bind({ port, address, exclusive: true }, () => {
+    s.bind({ port, address, exclusive }, () => {
       s.off('error', reject);
       // A datagram to a device that has gone comes back as an error here. The device is known to be silent by then.
       s.on('error', () => undefined);
@@ -50,8 +50,31 @@ async function ready(s: UdpSocket, work: () => Promise<void>): Promise<void> {
   }
 }
 
+/** A socket of the home itself. In a `group` it hears what is said to all there, on the interface of the home alone. */
+export async function openSocket(
+  family: 4 | 6,
+  o: { port: number; address: string; group?: { address: string; on: string } },
+): Promise<UdpSocket> {
+  const { port, address, group } = o;
+  const isShared = group !== undefined;
+  const socket = createSocket(
+    family === 4
+      ? { type: 'udp4', reuseAddr: isShared }
+      : { type: 'udp6', ipv6Only: true, reuseAddr: isShared },
+  );
+  await ready(socket, async () => {
+    // Several programs of a Mac listen at the port of Bonjour, the system's own first.
+    await bound(socket, port, address, !isShared);
+    if (group === undefined) return;
+    socket.addMembership(group.address, group.on);
+    socket.setMulticastInterface(group.on);
+    socket.setMulticastTTL(255);
+  });
+  return socket;
+}
+
 /** A socket whose every datagram is checked on its way out. */
-class CheckedSocket implements DatagramSocket {
+export class CheckedSocket implements DatagramSocket {
   readonly port: number;
   readonly family: 4 | 6;
   readonly #s: UdpSocket;
@@ -113,9 +136,9 @@ class CheckedSocket implements DatagramSocket {
 const sent = (s: UdpSocket, data: Uint8Array, port: number, address: string): Promise<void> =>
   new Promise((resolve, reject) => s.send(data, port, address, (e) => (e === null ? resolve() : reject(e))));
 
-/** A group that nobody is in: the loopback form of the second address family, so that nothing is heard twice. */
-const emptyGroup = (): DatagramSocket => ({
-  ...{ port: 5353, family: 6 as const },
+/** A group that nobody is in: for a family that the home does not have, and so that the loopback form hears nothing twice. */
+export const emptyGroup = (family: 4 | 6 = 6): DatagramSocket => ({
+  ...{ port: 5353, family },
   send: () => Promise.resolve(),
   onDatagram: () => () => undefined,
   close: () => Promise.resolve(),
@@ -193,6 +216,7 @@ export function loopbackDialer({
     },
     own: () => ['127.0.0.1', '::1'],
     interface: () => plays.home().interface,
+    isNear: (address) => isNear(address, plays.home(), clock.elapsed()),
   };
 }
 

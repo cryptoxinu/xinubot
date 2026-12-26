@@ -5,15 +5,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
-import { memorySecrets, pause, round, say, startHouse, until } from './start.ts';
+import { placeHere } from './place.ts';
+import { memorySecrets, pause, programIn, round, say, startHouse, until } from './start.ts';
 
 /**
- * The house process on a real interface of this computer, with simulated lamps in a program beside it: found by Bonjour's
- * own group, added, switched, and back after a kill. With --sandbox the process is in its profile, without any loopback.
+ * The house process as a release starts it, on a real interface of this computer, with simulated lamps in a program
+ * beside it: found by Bonjour's own group, added, switched, and back after a kill. With --sandbox the process is in its profile, without any loopback.
  */
 const { values } = parseArgs({
   options: { sandbox: { type: 'boolean', default: false }, families: { type: 'string', default: '4,6' } },
 });
+const families = values.families.split(',').map(Number) as (4 | 6)[];
 const here = import.meta.dirname;
 const repo = join(here, '..', '..');
 const { build } = createRequire(join(repo, 'tools/package.json'))('esbuild') as typeof import('esbuild');
@@ -24,7 +26,10 @@ process.once('exit', () => {
   rmSync(root, { recursive: true, force: true });
 });
 await build({
-  entryPoints: [join(here, 'lan-program.ts'), join(here, 'lan-devices.ts')],
+  entryPoints: {
+    'xinu-house': join(repo, 'daemon/src/house/local/main.ts'),
+    'lan-devices': join(here, 'lan-devices.ts'),
+  },
   ...{ outdir: root, outExtension: { '.js': '.mjs' }, bundle: true, platform: 'node', format: 'esm' },
   ...{ target: 'node26', logLevel: 'warning', nodePaths: [join(repo, 'daemon/node_modules')] },
   banner: {
@@ -35,7 +40,7 @@ await build({
 const dir = join(root, 'house');
 mkdirSync(dir, { mode: 0o700 });
 
-lamps = spawn(process.execPath, [join(root, 'lan-devices.mjs')], {
+lamps = spawn(process.execPath, [join(root, 'lan-devices.mjs'), values.families], {
   stdio: ['pipe', 'pipe', 'inherit'],
 });
 const codes: string[] = [];
@@ -43,7 +48,8 @@ createInterface({ input: lamps.stdout as never }).on('line', (l) => void codes.p
 
 const start = () =>
   startHouse({
-    ...{ program: join(root, 'lan-program.mjs'), dir, args: ['--families', values.families], secrets },
+    ...{ program: programIn(root), dir, args: [], secrets },
+    home: () => placeHere(undefined, families),
     ...(values.sandbox ? { sandbox: { loopback: false } } : {}),
   });
 const secrets = memorySecrets();

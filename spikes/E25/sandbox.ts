@@ -6,7 +6,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, re
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { placeHere } from './home-dialer.ts';
+import { placeHere } from './place.ts';
 import { SANDBOX, houseProfile, nodeHere } from './profile.ts';
 import { FLAGS, pause, say } from './start.ts';
 

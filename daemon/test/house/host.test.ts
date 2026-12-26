@@ -10,6 +10,7 @@ import { XinuError } from '../../src/errors.ts';
 import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { Keeper } from '../../src/house/keeper.ts';
 import { xinuHost } from '../../src/house/module.ts';
+import { sayHome } from '../../src/house/local/home-news.ts';
 import { linesOf } from '../../src/house/lines.ts';
 import { FABRIC_SECRET, type HostSide } from '../../src/house/ports.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -221,6 +222,28 @@ test('house.host: Xinu Host starts nothing, so macOS asks nothing, before the ow
   xinu.moveTo(HOME);
   await keeper.settle();
   assert.equal(xinu.programs.length, 1);
+});
+
+test('house.host: without a home the program of a release opens nothing and says nothing, and with an address that is not there it ends', async (t) => {
+  const { xinu, side } = await host(t);
+  xinu.home = null;
+  const channel = await side.start();
+  const said: string[] = [];
+  linesOf(channel.stream, (line) => void said.push(line));
+  let isOver = false;
+  channel.onEnd(() => (isOver = true));
+  // What the daemon says does not count: there it is no word of the house at all.
+  const home = {
+    ...{ interface: 'en0', v4: null, v6: 'fe80::9%en0', prefixes: [], routes: [] },
+    until: Date.now() + 40_000,
+  };
+  channel.stream.write(`${JSON.stringify({ home })}\n`);
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
+  assert.deepEqual([said, isOver], [[], false]);
+  // An address of documentation is none of this computer. The daemon starts the program again, when it has another.
+  assert.ok(xinu.own !== null);
+  sayHome(xinu.own, { ...home, v4: '192.168.255.254', until: Date.now() + 40_000 });
+  await until(() => isOver, 'its end');
 });
 
 test('house.host: the house of a release asks the Xinu Host that the daemon has, and without one it is nowhere', async (t) => {

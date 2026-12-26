@@ -10,6 +10,9 @@ public actor HouseKeeper: NamespaceHandling {
   /// How long it has to tell its devices that it goes, and then after the last signal.
   static let orderly: Double = 6
   static let afterKill: Double = 2
+  /// How often the program hears of the home while nothing changes, and how long one word holds (`home-news.ts`).
+  static let sayHome: Double = 30
+  static let homeHolds: Double = 45
 
   public struct Parts: Sendable {
     /// How it is started. Nil in a build that has no profile for it.
@@ -20,13 +23,15 @@ public actor HouseKeeper: NamespaceHandling {
     var run: RunFolder
     var table: any ProcessTable
     var clock: any HostClock
+    /// The home as it is now. Nil when it is not known.
+    var home: @Sendable () -> HomeFacts?
     /// Another one in tests only.
     var launcher: any HouseLaunching
 
     public init(
       plan: @escaping @Sendable () -> LaunchPlan?, isOurs: @escaping @Sendable () -> Bool,
       secrets: Secrets, run: RunFolder, table: any ProcessTable, clock: any HostClock,
-      log: @escaping @Sendable (Data) -> Void
+      home: @escaping @Sendable () -> HomeFacts?, log: @escaping @Sendable (Data) -> Void
     ) {
       self.plan = plan
       self.isOurs = isOurs
@@ -34,6 +39,7 @@ public actor HouseKeeper: NamespaceHandling {
       self.run = run
       self.table = table
       self.clock = clock
+      self.home = home
       launcher = HouseLauncher(log: log)
     }
 
@@ -64,14 +70,39 @@ public actor HouseKeeper: NamespaceHandling {
 
   /// From now on these are the ways out of this network. Only the program hears of it: no log and no daemon.
   func leaves(by waysOut: [String]?) {
-    guard waysOut != self.waysOut else { return }
+    let isNew = waysOut != self.waysOut
     self.waysOut = waysOut
-    if let process { sayWaysOut(process) }
+    guard let process else { return }
+    if isNew { sayWaysOut(process) }
+    // This comes at each change of the network, and what may be reached is another one then.
+    sayHome(process)
   }
   private func sayWaysOut(_ process: any RunningDaemon) {
     let all = waysOut.map { JSONValue.array($0.map { .string($0) }) } ?? .null
     guard let line = try? JSONEncoder().encode(JSONValue.object(["waysOut": all])) else { return }
     process.channel.send(line)
+  }
+  /// What the program may reach, for the next 45 seconds. It believes no older word, so one that hears nothing more reaches
+  /// nothing.
+  private func sayHome(_ process: any RunningDaemon) {
+    func text(_ one: String?) -> JSONValue { one.map { .string($0) } ?? .null }
+    let home = parts.home().map { home in
+      JSONValue.object([
+        "interface": .string(home.interface), "v4": text(home.v4), "v6": text(home.v6),
+        "prefixes": .array(home.prefixes.map { .string($0) }),
+        "routes": .array(
+          home.routes.map {
+            .object(["prefix": .string($0.prefix), "router": .string($0.router)])
+          }),
+        "until": .integer(Int64((parts.clock.now() + Self.homeHolds).millis)),
+      ])
+    }
+    let line = JSONValue.object(["home": home ?? .null])
+    guard let line = try? JSONEncoder().encode(line) else { return }
+    process.channel.send(line)
+  }
+  private func keepsSayingHome(_ process: any RunningDaemon) async {
+    while (try? await parts.clock.sleep(seconds: Self.sayHome)) != nil { sayHome(process) }
   }
 
   /// With the daemon, or because there is none any more.
@@ -107,6 +138,7 @@ public actor HouseKeeper: NamespaceHandling {
     if record == nil { process.signal(SIGKILL) }
     self.process = process
     sayWaysOut(process)
+    sayHome(process)
     Task { await self.serve(process, record) }
     if record == nil {
       throw HelperFailure(.toolFailed, "Xinu Host could not write down what it runs")
@@ -115,10 +147,12 @@ public actor HouseKeeper: NamespaceHandling {
 
   /// Until it has ended: it reads and stores its keys, and nothing else is asked of this app.
   private func serve(_ process: any RunningDaemon, _ record: ProcessRecord?) async {
+    let saying = Task { await self.keepsSayingHome(process) }
     for await line in process.channel.lines {
       if let answer = HouseSecrets.answer(line, parts.secrets) { process.channel.send(answer) }
     }
     _ = await process.ended()
+    saying.cancel()
     if let record { parts.run.settle(record, parts.table) }
     if self.process?.pid == process.pid { self.process = nil }
   }

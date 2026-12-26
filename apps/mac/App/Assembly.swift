@@ -86,13 +86,16 @@ struct Assembly {
     let isOurs = { @Sendable in
       StartGate.isDaemonOurs(path: path(bundle.bundleURL), files: files, config: config, code: code)
     }
-    // Both wait for what is measured at the server (L92j): the profile, without which the program is never started, and
-    // the way to read the network. Until then this Mac says that it knows no network, so the daemon asks for nothing.
+    // The profile waits for what is measured at the server (L92j), and without one the program is never started. The network
+    // is read from the same day on: until then this Mac says that it knows none, so nobody can turn on a house that would
+    // not start.
+    let housePlan: LaunchPlan? = nil
+    let reader: any NetworkReading = housePlan == nil ? NoNetwork() : SystemNetwork()
     let house = HouseKeeper(
       .init(
-        plan: { nil }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
-        clock: clock, log: { log.write($0) }))
-    let network = NetworkWatch(NoNetwork(), key: { try secrets.networkKey() }, clock: clock)
+        plan: { housePlan }, isOurs: isOurs, secrets: secrets, run: run, table: SystemProcesses(),
+        clock: clock, home: { reader.facts()?.home }, log: { log.write($0) }))
+    let network = NetworkWatch(reader, key: { try secrets.networkKey() }, clock: clock)
     let handlers: [String: any NamespaceHandling] = [
       "house": house,
       "backup": BackupNamespace(memory: outside.place, data: data),
