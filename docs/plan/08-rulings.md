@@ -7772,17 +7772,19 @@ Tests: `offer.one_tap`, `offer.no_row`, `offer.existing`, `daemon.connect_by_sen
 1. **An undo is final.** Each forget has an id of its own. Once its undo is done, no copy of the database and no second
    reading of the ledger hides the thing again.
 2. **A fact changes files of its own space only.** The space is the one that the folder, the first lines of a note or the
-   line itself names. A line that names none can be of any space. The owner's own two files hold for every space.
+   line itself names. A line of a journal or a correction that names none is of the only space that the bot has, and of
+   none when it has two; no bot reads it then. The owner's own two files hold for every space.
 3. **What was forgotten is not said again by a tool.** The bot's answer to those words is left out with them, though it may
-   hold something else too; the undo brings both back. The words stay in the thread, where the owner reads them.
+   hold something else too, and so is each message of that space that says them; the undo brings all of it back. The words
+   stay in the thread, where the owner reads them.
 4. **A quotation is of whoever said it,** and a thing that is not settled is never given as certain, by a tool as little as
    in a block.
 5. **A yes is for what stood on the card.** When something else holds by then, nothing is replaced, and the owner is shown
-   the new pair on a new card.
+   the new pair on a new card. The same holds when they choose another place for it. The card says it in words.
 6. **"This was not me" also covers questions.** What a bot came to know through a question of that device, it does not know.
 
 Tests: `forget.undone_copy`, `forget.undone_stays`, `forget.space`, `notes.*`, `session_search.forgotten`,
-`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, and `restore.replay_order` with an undo from before the set.
+`session_search.whose`, `tools.days`, `disowned.asked`, `proposal.pair`, `proposal.place`, and `restore.replay_order` with an undo from before the set.
 
 **R-578. A removed device takes its powers with it, at once.** From the moment a device is removed, nothing that rested on
 it alone allows anything.
@@ -7867,7 +7869,7 @@ or a link at that name does not count: it says nothing about the file, so the co
 its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
 
 1. **The words that count** are those that the owner typed or spoke in the messages that the run answers, and for a row
-   that code reads out of a sentence, those of this sentence. A run that answers nobody writes nothing here
+   that code reads out of a sentence, those of the message that it stands in. A run that answers nobody writes nothing here
    (`policy_blocked`, `not_said`), and neither does a system (`reads_only`).
 2. **What has to stand there:** every quantity and amount, the name of the account and of the instrument, and the remark. A
    number said as "12.4k", "three thousand" or "2 Mio" is that number. What a write leaves as it was is not looked at
@@ -7879,8 +7881,8 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
    (`which_row`). A row that had only a part of its name gets the rest and does not become two.
 5. **The sign is code's as well.** Paid, bought and spent are less than zero, and refunded, received and earned more. "Got" says
    neither: people get a lunch as they get a refund. A balance is less than zero only with a word for it, such as overdrawn.
-6. **A payment has a mark** made of its message, account, day, amount and remark, so that a run that writes it again after a
-   crash writes nothing new.
+6. **A payment has a mark** made of its message, account, amount, remark and the day that was said, so that a run that writes
+   it again after a crash writes nothing new. The day that code adds is no part of it: midnight may lie between the two.
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
    reads it.
 8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.

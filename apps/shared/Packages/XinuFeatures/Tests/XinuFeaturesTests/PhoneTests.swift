@@ -91,6 +91,12 @@ import XinuVerify
     #expect(line(.signIn(lost)) == "Google signed Xinu Bot out. Sign in to carry on.")
     #expect(
       line(.signIn(SignInCard(accountId: "acc_1", reason: "expired"))) == "The sign-in expired.")
+    // What is believed now stands there in words, and its id nowhere.
+    let old = ProposalCard(proposalId: "prp_1", diff: "Beta", contradicts: "fct_1")
+    #expect(line(.proposal(old)) == nil)
+    let new = ProposalCard(
+      proposalId: "prp_1", diff: "Beta", contradicts: "fct_1", known: "Fennel Capital")
+    #expect(line(.proposal(new)) == "Now believed: Fennel Capital")
     for greeting in ["Hi Mara,", "Dear Dr Holt:", "Hello!"] {
       #expect(ActionWords.isGreeting(greeting), "\(greeting)")
     }

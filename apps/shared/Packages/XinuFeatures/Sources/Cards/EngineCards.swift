@@ -212,7 +212,7 @@ public enum ProposalModule: CardModule {
         ProposalTicks(model: model, items: items, limit: ticksInThread, context: context)
       }
       changes(model, context)
-      if let old = model.contradicts {
+      if let old = model.known {
         NoteLine(symbol: "arrow.triangle.swap", text: Text("Now believed: \(old)"))
       }
     }
@@ -227,7 +227,7 @@ public enum ProposalModule: CardModule {
         content(model)
       }
       changes(model, context)
-      if let old = model.contradicts { FieldLine("Now believed", old) }
+      if let old = model.known { FieldLine("Now believed", old) }
     }
   }
 

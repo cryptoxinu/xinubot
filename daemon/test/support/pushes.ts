@@ -1,6 +1,6 @@
 import type { CardRecord, RunStateChanged } from '@xinu/proto';
 import { levelOf } from '../../src/gateway/push/gate.ts';
-import type { AttentionItem, PushGate, PushLevel } from '../../src/gateway/push/types.ts';
+import type { AttentionItem, Lowers, PushGate, PushLevel } from '../../src/gateway/push/types.ts';
 import { itemOfCard } from '../../src/gateway/push/words.ts';
 import type { Host } from '../../src/host.ts';
 import type { EventRow } from '../../src/store/index.ts';
@@ -10,13 +10,16 @@ export class FakePushes {
   readonly sent: { kind: string; subject: string }[] = [];
   readonly held: string[] = [];
   #gate: PushGate | null = null;
+  #lowers: Lowers | null = null;
   #host: Host | null = null;
 
   wire(h: Host): void {
     this.#gate = null;
+    this.#lowers = null;
     h.provide('attention', {
       offer: () => ({ channel: 'card' }),
       install: (gate) => void (this.#gate = gate),
+      lower: (by) => void (this.#lowers = by),
     });
   }
   /** Of each daemon that is started, once. */
@@ -54,6 +57,8 @@ export class FakePushes {
   #offer(h: Host, item: AttentionItem, kind: string): void {
     const wanted = levelOf(item);
     if (wanted === null || this.#gate === null) return;
+    const asked = wanted === 'time_sensitive' ? 'urgent' : 'notify';
+    if (this.#lowers?.(item, asked, h.clock.now()) === true) return;
     const said = this.#gate(item, wanted, h.clock.now());
     if (said.as === 'send') this.sent.push({ kind, subject: item.subject });
     if (said.as === 'hold') this.held.push(item.subject);
