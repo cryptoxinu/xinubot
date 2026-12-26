@@ -32,7 +32,11 @@ import XinuVerify
   @Test func eachStateSaysWhatIsThereAndWhatCanBeDone() throws {
     let none = try look(.none)
     #expect(none.step == .make && !none.canDelete && !none.warns)
-    #expect(none.limit?.contains("2") == true && none.lines.count == 1)
+    #expect(none.limit?.contains("2") == true && none.lines.count == 2)
+    // Before anybody starts one, so that no work is lost by surprise.
+    #expect(
+      none.lines.last
+        == "What you write in it is gone when you end it, and after 7 days at the latest.")
     #expect(try look(.none, end: .gone).lines.first == "The try-out is over.")
 
     let making = try look(.making)
