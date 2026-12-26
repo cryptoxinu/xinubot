@@ -64,6 +64,8 @@ export interface Mandates {
   /** Before a sheet about groups of contacts is drawn, so that it says who is in them now (R-630). It never throws. */
   readGroups(draft: Pick<MandateDraft, 'add'>): Promise<void>;
   stage(t: Tx, draft: MandateDraft, from: { labels: Labels }): MandateOffer;
+  /** Takes an offer back that nobody has answered, once what it was made for is over. */
+  withdraw(t: Tx, pendingId: string): void;
   propose(t: Tx, draft: MandateDraft, from: Proposer): { pendingId: string; cardId: string };
   /** The one way a mandate comes or grows. */
   commit(t: Tx, s: MandateSelection, deviceId: string): MandateChangeAnswer;
@@ -322,6 +324,9 @@ export class StoredMandates implements Mandates, OfMandates {
   }
   refresh(t: Tx): void {
     refresh(this.#p, t);
+  }
+  withdraw(t: Tx, pendingId: string): void {
+    this.#lapse(t, draftsWhere(t, "state = 'open' AND id = ?", [pendingId]));
   }
   #lapse(t: Tx, drafts: readonly Draft[]): void {
     for (const d of drafts) closeDraft(t, d.id, 'lapsed', { by: null, at: this.#p.clock.now() });

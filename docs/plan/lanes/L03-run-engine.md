@@ -93,7 +93,7 @@ interface NewAction { runId: string; stepId: string; tool: string; operation: st
   binding: number; epoch: number;    // as read BEFORE the target and facts were; 0 without an account
   intentId?: string }                // required for a send: `intentOf`, or `errand:<id>:<n>` and `errand:<id>:final`
                                      // (L46a), compared whole. Bot, space and policy version are read here
-interface SiteTarget { kind: 'site'; origin: string; formKey: string }
+interface SiteTarget { kind: 'site'; origin: string; formDigest: string }
 type Frozen = { readonly action: NewAction; digest: string; targetKey?: string; textDigest?: string }  // in memory only
 interface EffectSpec {                                   // registerEffect(spec), in `wire` only; `tool` and `operation`
   tool: string; operation: string; timeoutMs: number;    // may end in `*` (`mcp:*`); the longest match wins

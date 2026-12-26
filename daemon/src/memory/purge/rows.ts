@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
@@ -183,6 +184,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR ${TELLS_OF_LINK}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
+             OR (kind = 'errand' AND body ->> 'errandId' IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -295,6 +297,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'actions.target actions.payload_blob actions.facts actions.receipt', table: 'actions' },
     ...{ kind: 'action', ids: 'act_', key: 'x.id', at: 'x.created_at', blobs: ['payload_blob'] },
+    // What was typed into a form stands in them, and digests of it.
+    goes: `SELECT id AS ref FROM actions WHERE target ->> 'errandId' IN ${REFS}`,
     remove: (t, keys, id) => keys.forEach((k) => o.action(t, k, id)),
   },
   {
@@ -400,6 +404,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   ...houseRows,
   ...documentRows,
+  ...errandRows,
   ...fileJobRows,
   ...foundRows,
   ...pictureRows,

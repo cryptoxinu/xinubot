@@ -63,14 +63,19 @@ export async function usedDaemon(
     /** Once the set is there, before the second phone is revoked. */
     made?: (d: WholeDaemon, disk: string, key: KeyBundle) => Promise<void>;
     after?: (d: WholeDaemon) => Promise<void>;
+    /** What the model does beyond that, for what is asked in `before`. */
+    turns?: Turn[];
+    forms?: true;
   } = {},
 ): Promise<UsedDaemon> {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
   const post = postTool();
-  const d = await wholeDaemon(t, [says('It is noted.'), posts('one'), says('It is sent.'), posts('two')], {
+  const turns = [says('It is noted.'), posts('one'), says('It is sent.'), posts('two'), ...(o.turns ?? [])];
+  const d = await wholeDaemon(t, turns, {
     ...{ tools: [post], backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0' },
+    ...(o.forms === undefined ? {} : { forms: o.forms }),
   });
   const thread = await d.thread();
   const text = 'a list that the owner has sent\n';

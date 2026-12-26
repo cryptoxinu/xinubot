@@ -10,6 +10,7 @@ import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
+import { errandsModule } from './errands/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { featuresModule } from './features/module.ts';
@@ -101,6 +102,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: a Chrome without a window. */
   browser?: Omit<BrowserOptions, 'folder'>;
+  /** Only a test gives it: whether bots fill in forms on the web, in the place of the switch in `errands/open.ts`. */
+  forms?: boolean;
   /** Only a test gives it: its stand-in for Apple's push service. */
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
@@ -164,6 +167,10 @@ export const modules = (o: {
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
     ...(o.waits === undefined
       ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      : []),
+    // Forms on the web that a bot fills in and sends by one signed sheet (L46a).
+    ...(o.waits === undefined
+      ? [{ module: errandsModule(o.forms === undefined ? {} : { isOpen: o.forms }) }]
       : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),

@@ -197,6 +197,8 @@ export async function wholeDaemon(
     secrets?: Record<string, string>;
     /** How Chrome starts for a test: without a window, and with the certificate of the invented sites. */
     browser?: Omit<BrowserOptions, 'folder'>;
+    /** Bots fill in forms on the web, whatever the switch of the build says. */
+    forms?: true;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
@@ -361,6 +363,7 @@ export async function wholeDaemon(
             ...(web === undefined ? {} : { web }),
           },
           ...browser,
+          ...(o.forms === undefined ? {} : { forms: o.forms }),
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.ages === undefined ? {} : { ages: o.ages }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
