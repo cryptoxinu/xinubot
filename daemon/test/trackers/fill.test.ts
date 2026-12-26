@@ -108,6 +108,9 @@ test('fill.file: pasted lines go the same way, and the columns that code cannot 
   assert.deepEqual([told['written'], told['unmapped']], [200, ['Mood']], JSON.stringify(told));
   assert.deepEqual(sorted(rowsOf(d).map((r) => r.data)), sorted(expected));
   assert.match(d.notice('tracker_filled').text, /^200 rows into Pipeline from the list\./);
+  // The lines stay in the message alone: no file is made of them, and the search of files knows nothing of them.
+  assert.deepEqual(d.rows("SELECT 1 FROM blobs WHERE media_type = 'text/csv'"), []);
+  assert.deepEqual(d.rows('SELECT 1 FROM doc_files'), []);
   // Pasted again it changes nothing, and there is nothing to undo.
   await d.pastes(thread, 'Again.', lines.replace('Person', 'Contact'));
   const again = d.told();
@@ -115,7 +118,10 @@ test('fill.file: pasted lines go the same way, and the columns that code cannot 
 });
 
 test('fill.checks: what is no value of its field is left empty and counted, and nothing is guessed', async (t) => {
-  const many = oneSheet([['Company'], ...Array.from({ length: 2_001 }, (_, i) => [`Firm ${i}`])]);
+  const many = oneSheet([
+    ['Company', 'Amount'],
+    ...Array.from({ length: 2_001 }, (_, i) => [`Firm ${i}`, { v: i + 1, z: EURO }]),
+  ]);
   const d = await trackerDay(t, [
     fills(),
     fine,

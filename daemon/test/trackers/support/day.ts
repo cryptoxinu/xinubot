@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
-import { coreToolsModule } from '../../../src/tools/core-tools.ts';
 import { trackersModule } from '../../../src/trackers/module.ts';
 import { shippedTemplates } from '../../../src/trackers/templates.ts';
 import type { Template } from '../../../src/trackers/types.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
 import { sends, watch } from '../../documents/support/talk.ts';
-import { oneDisk } from '../../support/mac-disk.ts';
+import { onOneDisk } from '../../support/open-folder.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
 import { typed } from '../../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../../support/whole-daemon.ts';
@@ -47,11 +46,9 @@ export async function trackerDay(
     swap: (m, folder) =>
       m.name === 'documents'
         ? documentsModule({ folder, sandbox: new PlainRunner() })
-        : m.name === 'core-tools'
-          ? coreToolsModule({ folder, volumes: oneDisk() })
-          : m.name === 'trackers'
-            ? trackersModule({ templates: [...shippedTemplates(), ...templates] })
-            : m,
+        : m.name === 'trackers'
+          ? trackersModule({ templates: [...shippedTemplates(), ...templates] })
+          : onOneDisk(m, folder),
   })) as TrackerDay;
   watch(d.script);
   // The first files of `home/` are those of the bots: a tracker before them would keep the first bot from being made.

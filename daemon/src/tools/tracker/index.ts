@@ -223,7 +223,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const got =
       pasted === null
         ? await (await o.workbooks()).rows(source, ask, ctx)
-        : await readPasted(Buffer.from(pasted), unionLabels(before, { ...NONE, untrusted: true }), ask, ctx);
+        : await readPasted(Buffer.from(pasted), before, ask, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
       return { ...got.known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
@@ -279,14 +279,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
     ask: { most: number; table?: TableRef },
     ctx: ToolContext,
   ): ReturnType<Workbooks['rows']> {
-    // eslint-disable-next-line @typescript-eslint/require-await
-    async function* whole(): AsyncGenerator<Uint8Array> {
-      yield text;
-    }
-    const { sha256 } = await o
-      .blobs()
-      .put(whole(), { mediaType: 'text/csv', origin: 'imported', labels, maxBytes: text.length });
-    return (await o.workbooks()).rows(sha256, { ...ask, separator: separatorOf(text) }, ctx);
+    const known = { origin: 'imported', labels: unionLabels(labels, { ...NONE, untrusted: true }) } as const;
+    return (await o.workbooks()).rows({ text, known }, { ...ask, separator: separatorOf(text) }, ctx);
   }
   /** The line of the owner with its Undo. From then on the change goes by the name of that card. */
   function tell(
