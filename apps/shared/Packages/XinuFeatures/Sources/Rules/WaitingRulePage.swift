@@ -67,10 +67,9 @@ private struct ChangeCard: View {
           }
         }
       } main: {
-        if let ask = OwnerAsk.request(change, version: version) {
-          Pill("Look at it", id: "change.sign") {
-            Task { await stage.perform(.sign(ask), card: nil) }
-          }
+        Pill("Look at it", id: "change.sign") {
+          let ask = OwnerAsk.confirm(change, version: version)
+          Task { await stage.perform(.sign(.owner(ask)), card: nil) }
         }
       }
     }
@@ -154,13 +153,13 @@ struct FolderPage: View {
     let path = path.trimmingCharacters(in: .whitespaces)
     let name = path.split(separator: "/").last.map(String.init) ?? path
     do {
-      let ask = try await OwnerAsk.share(
+      let ask = try await OwnerAsk.folder(
         [
           "kind": .string("folder"), "path": .string(path), "label": .string(name),
           "access": .string(mayWrite ? "write" : "read"), "space": .string(space),
         ], workspace)
       staged = ask.change
-      await stage.perform(.sign(ask.request), card: nil)
+      await stage.perform(.sign(.owner(ask.body)), card: nil)
     } catch { stage.problem = Words.problem(error) }
   }
 }

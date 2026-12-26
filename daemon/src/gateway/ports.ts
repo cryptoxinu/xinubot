@@ -12,9 +12,11 @@ import type {
   HealthResult,
   HouseNow,
   Json,
+  JsonObject,
   LinkChoice,
   LinkPlace,
   LinkView,
+  MandateSelection,
   MissedEntry,
   OwnerBody,
   OwnerSigned,
@@ -25,6 +27,7 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { LateWords } from './late-words.ts';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { LinkOwn, LinkSeen } from '../link/choice.ts';
@@ -32,6 +35,7 @@ import type { Device } from './devices.ts';
 import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
+import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
 /** The daemon's own key, loaded at the start. */
@@ -173,6 +177,8 @@ export interface DecisionPort {
       decision: ApprovalBody['decision'];
       authority: SignedAuthority;
       grant?: SignedAuthority;
+      /** Of `always`: the everyday mandate with the new term (R-162). */
+      selection?: MandateSelection;
     },
   ): DecidedAction;
   deny(t: Tx, d: { deviceId: string; actionId: string }): DecidedAction;
@@ -243,7 +249,12 @@ export interface DeviceService {
    */
   endAgain(
     t: Tx,
-    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+    o: {
+      deviceId: string;
+      at: number;
+      notMe?: readonly string[];
+      key?: { id: string; why: 'dropped' | 'replaced' };
+    },
   ): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
@@ -367,7 +378,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now' | 'not_me' | 'run_now',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -396,6 +407,9 @@ export interface OpenStreams {
   askAgain(): void;
 }
 
+/** Those that this device may see. */
+export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -413,6 +427,8 @@ declare module '../host.ts' {
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;
     nextDelivery: NextDelivery;
+    /** What waits for the owner and has no open card: for `GET /inbox`. */
+    inboxItems: InboxItems;
     notify: NotifyPort;
     botList: BotList;
     healthParts: HealthParts;

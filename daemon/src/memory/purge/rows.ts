@@ -44,10 +44,11 @@ export interface Others {
   action(t: Tx, id: string, tombstoneId: string): void;
   audit(t: Tx, rows: number[], tombstoneId: string): void;
   contact(t: Tx, account: string, handle: string): void;
-  grant(t: Tx, id: string): void;
+  grant(t: Tx, id: string, tombstoneId: string): void;
   denial(t: Tx, id: string): void;
   rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
+  mandate(t: Tx, what: 'mandate' | 'draft', id: string, tombstoneId: string): void;
 }
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -139,6 +140,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
@@ -265,17 +267,37 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...trackerRows,
   // What the owner has allowed, and who is known.
   {
-    ...{ name: 'grants.subject grants.body', table: 'grants', kind: 'permission', ids: 'grt_' },
+    ...{ name: 'grants.subject grants.body grants.errand', table: 'grants', kind: 'permission', ids: 'grt_' },
     ...{ key: 'x.id', at: 'x.created_at' },
     remove: (t, keys, id) => {
       const blank = t.prepare(
-        "UPDATE grants SET subject = json_object('purged', ?1), body = json_object('purged', ?1) WHERE id = ?2",
+        "UPDATE grants SET subject = json_object('purged', ?1), body = json_object('purged', ?1), errand = NULL WHERE id = ?2",
       );
       for (const k of keys) {
-        o.grant(t, k);
+        o.grant(t, k, id);
         blank.run([id, k]);
       }
     },
+  },
+  {
+    // It ends with its text: the owner signed those words. Its numbers stay, as what was spent is counted by them.
+    name: 'mandates.purpose mandates.source mandates.reach mandates.body',
+    ...{ table: 'mandates', kind: 'permission', ids: 'mnd_', key: 'x.id', at: 'x.created_at' },
+    remove: (t, keys, id) => keys.forEach((k) => o.mandate(t, 'mandate', k, id)),
+  },
+  {
+    ...{ name: 'mandate_drafts.draft mandate_drafts.source', table: 'mandate_drafts' },
+    ...{ kind: 'permission', ids: 'mdr:', key: 'x.id', at: 'x.created_at' },
+    goes: `SELECT 'mdr:' || id AS ref FROM mandate_drafts WHERE mandate_id IN ${REFS} OR card_id IN ${REFS}`,
+    remove: (t, keys, id) => keys.forEach((k) => o.mandate(t, 'draft', k, id)),
+  },
+  // Without the address that somebody gave, an automation that reads it asks again.
+  {
+    ...{ name: 'automations.addresses', table: 'automations', kind: 'automation', ids: 'aut:' },
+    ...{ key: "x.bot || '/' || x.slug", at: 'x.created_at' },
+    goes: `SELECT 'aut:' || bot || '/' || slug AS ref FROM automations a WHERE EXISTS (
+             SELECT 1 FROM json_each(a.addresses) j WHERE j.value ->> 'from' IN ${REFS})`,
+    remove: "UPDATE automations SET addresses = '[]' WHERE bot || '/' || slug = :key",
   },
   {
     ...{ name: 'denials.subject denials.reason', table: 'denials', kind: 'permission', ids: 'den:' },

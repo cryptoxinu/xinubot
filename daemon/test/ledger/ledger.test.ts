@@ -516,20 +516,20 @@ test('ledger.not_me: a tap has a line of its own with every device that it ended
 
 test('ledger.stopped: what the owner stopped stays stopped with an old copy, and what is signed again later stands', async (t) => {
   const x = await ledgerLab(t);
-  const mandate = (state: string): void =>
+  const lamp = (state: string): void =>
     x.p.tx((tx) => {
-      putMeta(tx, 'fake_mandate:man_1', state, 1);
-      if (state === 'stopped') x.ledger.stopped(tx, 'mandate', 'man_1');
+      putMeta(tx, 'fake_lamp:lmp_1', state, 1);
+      if (state === 'stopped') x.ledger.stopped(tx, 'lamp', 'lmp_1');
     });
-  mandate('runs');
+  lamp('runs');
   const back = await x.snapshot();
-  mandate('stopped');
+  lamp('stopped');
   await back();
-  assert.equal(x.meta('fake_mandate:man_1'), 'stopped');
-  mandate('runs');
+  assert.equal(x.meta('fake_lamp:lmp_1'), 'stopped');
+  lamp('runs');
   await x.p.crash();
-  assert.equal(x.meta('fake_mandate:man_1'), 'runs');
-  mandate('stopped');
+  assert.equal(x.meta('fake_lamp:lmp_1'), 'runs');
+  lamp('stopped');
   assert.deepEqual(
     x.lines().map((l) => [l.kind, l.proof]),
     [

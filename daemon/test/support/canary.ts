@@ -45,6 +45,9 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   drafts: { channel: 'mail', state: 'open', action_id: null, card_id: ulid('crd', 9) },
   actions: { state: 'confirmed', receipt_level: 'submitted', decision: '{}' },
   grants: { scope: 'standing', state: 'in_force', signature: 'x' },
+  mandates: { state: 'stopped', purpose_by: 'owner', report: 'each', away_days: 3, version: 1, revision: 1 },
+  mandate_drafts: { why: 'new', state: 'open' },
+  automations: { priority: 'normal', provenance: 'user' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
   rule_changes: { kind: 'text_rule', key: 'k' },
   devices: { kind: 'phone', state: 'revoked' },
@@ -105,6 +108,8 @@ const PREFIX: Readonly<Record<string, string>> = {
     drafts: 'drf',
     actions: 'act',
     grants: 'grt',
+    mandates: 'mnd',
+    mandate_drafts: 'prp',
     devices: 'dev',
   },
   ...{

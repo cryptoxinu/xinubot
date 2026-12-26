@@ -83,6 +83,8 @@ export interface Proposals {
   queue(t: Tx, d: ProposalDraft): string;
   /** Nobody wants it any more. */
   lapse(t: Tx, id: string): void;
+  /** What it asked for is in force: the owner signed it with others, on a sheet. */
+  accepted(t: Tx, id: string, deviceId: string): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -263,6 +265,9 @@ export class ProposalQueue implements Proposals {
 
   lapse(t: Tx, id: string): void {
     if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'lapsed', null);
+  }
+  accepted(t: Tx, id: string, deviceId: string): void {
+    if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'accepted', deviceId);
   }
   /** What was proposed to a bot, or by it, when it is gone. */
   lapseBot(t: Tx, bot: string): void {
