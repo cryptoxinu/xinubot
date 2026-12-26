@@ -4108,6 +4108,7 @@ export interface ConnectionPart {
   words: string;
   paused: boolean;
   reason?: string;
+  edits?: "on" | "off";
 }
 
 export interface ConnectionView {

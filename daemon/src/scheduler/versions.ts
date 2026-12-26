@@ -34,7 +34,7 @@ import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { digestFor, isFree } from './right.ts';
+import { digestFor, isFree, isOurs, isWanted } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import { REMINDER } from './reminder-job.ts';
@@ -63,6 +63,8 @@ export interface Asked {
   threadId?: string;
   deviceId?: string;
   provenance?: Provenance;
+  /** Set in `own-jobs.ts` alone. */
+  isCode?: true;
   /**
    * Code offers it, in words of ours that go before the sheet and stand in the place of its cost line. One without a chat
    * waits in the list alone, and nothing rings.
@@ -149,9 +151,19 @@ export class Versions implements Automations, AutomationDigests {
     return costLine(a, formOf(a, bot, this.#p.taskForm()));
   }
 
+  /** Of a job of ours code alone makes one, and nobody puts another in its place. */
+  #requireOwn(r: Reader, a: Automation, from: Asked): void {
+    if (from.isCode === true) return;
+    if (isOurs(a) || isOurs(inForce(this.#p, r, { bot: from.bot, slug: a.slug })))
+      refuse(
+        'this one comes and goes with what it was made for, and nobody makes or changes it by hand',
+        'job',
+      );
+  }
   /** Refuses what cannot run here, with the field that is wrong (rules 2, 53 and 60). */
   check(r: Reader, a: Automation, from: Asked): void {
     const { bot } = from;
+    this.#requireOwn(r, a, from);
     if (this.#p.roster().find(r, bot)?.state !== 'active')
       throw new XinuError('not_found', 'there is no such bot at work', { bot });
     if (!spacesOf(r, bot).includes(a.delivery.space))
@@ -201,6 +213,7 @@ export class Versions implements Automations, AutomationDigests {
 
   /** Whether it needs nobody's yes. One that is bound to a mandate is never judged so again (rule 2). */
   free(r: Reader, a: Automation, from: Asked): boolean {
+    if (isOurs(a)) return from.isCode === true && isWanted(r, a);
     const s = findAutomation(r, { bot: from.bot, slug: a.slug });
     if (!isFree(a, from.bot, from.given) || (s?.mandateId ?? null) !== null) return false;
     if (from.by === 'bot' && s !== null && isOwners(s)) return false;
@@ -305,6 +318,7 @@ export class Versions implements Automations, AutomationDigests {
     o: { version?: number; proposalId?: string } = {},
   ): Proposed {
     const wanted = this.#own(given, from);
+    this.#requireOwn(t, wanted, from);
     // Nobody signed that it goes before others.
     const isCapped = why.by === 'free' && from.by === 'bot' && wanted.priority === 'high';
     const a: Automation = isCapped ? { ...wanted, priority: 'normal' } : wanted;
@@ -468,6 +482,12 @@ export class Versions implements Automations, AutomationDigests {
     const a = isWaiting ? textIn(p) : inForce(this.#p, t, s);
     if (a === null || (!isWaiting && ref.version !== (s.approvedVersion ?? s.version))) throw mismatch(ref);
     if (this.#ref(t, s, ref.version, a, 'signed').digest !== ref.digest) throw mismatch(ref);
+    if (isOurs(a)) {
+      // The signature starts it again and gives it no right: that is what the owner asked for elsewhere.
+      if (s.approvedDigest === null || s.authority?.by !== 'free') throw mismatch(ref);
+      this.#endHolds(t, s);
+      return this.enableAgain(t, s, s.approvedDigest);
+    }
     const from: Asked = {
       ...{ bot: s.bot, by: 'owner', deviceId: o.deviceId, provenance: a.provenance },
       labels: isWaiting ? w.labels : s.labels,

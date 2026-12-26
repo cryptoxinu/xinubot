@@ -163,10 +163,14 @@ export class Views {
             canAdd: canAdd.map((x) => x.id),
             parts: parts.map((x) => {
               const said = stateOf(x);
-              const name = descriptorNamed(said.service)?.name ?? x.label;
+              const by = descriptorNamed(said.service);
+              const name = by?.name ?? x.label;
               return {
                 ...{ id: x.id, service: said.service, name, words: wordOf(x, a), paused: x.paused },
                 ...(said.reason === undefined ? {} : { reason: said.reason }),
+                ...(by?.isWrittenOnlyIfAllowed === true
+                  ? { edits: said.use === 'read_write' ? 'on' : 'off' }
+                  : {}),
               };
             }),
           }),
