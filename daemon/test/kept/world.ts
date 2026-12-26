@@ -76,14 +76,14 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
   const talk = Object.assign({}, ...PARTS.map((p) => p.talk ?? {})) as Talk;
   const answers = answersOf({ writes: () => TRIP, chat: plays(talk) });
   const d = await wholeDaemon(t, (seen) => writes(seen) ?? remembers(seen) ?? answers(seen), {
-    // The made-up services bring both suites, and a mail of their own.
-    without: ['cloud-files', 'mail'],
+    // The made-up services have files of their own. The mail is the one that ships.
+    without: ['cloud-files'],
     ...{ background: true, spaces: ['personal', 'work'], tools: [post], appVersion: version },
     ...{ fixtures: eyes.fixtures, sees: true, ...o, web },
     rules() {
       registerSubjectRule('post', 'pin', null, () => [{ kind: 'site', origin: SITE }]);
       registerFakes((q) => port().ask(q), {
-        told: [],
+        ...{ told: [], mail: 'ships' },
         waits: { stop: nothing, catchUp: nothing, proof: nothing },
       });
       registerConnectGuard('test', () => null);
@@ -120,6 +120,8 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'pictures',
     'memory',
     'connections',
+    'mail',
+    'voices',
     'delegation',
     'web',
     'views',
@@ -128,7 +130,6 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'push',
     'scheduler',
     'attention',
-    'voices',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);
 }

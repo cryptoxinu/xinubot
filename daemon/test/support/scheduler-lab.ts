@@ -90,7 +90,13 @@ const say = (
 /** The real store, engine, policy, bots and scheduler, a phone in Berlin at nine in the morning, and no model. */
 export async function schedulerLab(
   t: TestContext,
-  o: { wire?: (h: Host) => void; zone?: string; modules?: (dir: DataDir) => DaemonModule[] } = {},
+  o: {
+    wire?: (h: Host) => void;
+    zone?: string;
+    modules?: (dir: DataDir) => DaemonModule[];
+    /** Those of `modules` that have begun before the test goes on. */
+    needs?: string[];
+  } = {},
 ): Promise<SchedulerLab> {
   const scripts = new FakeScripts();
   const pushes = new FakePushes();
@@ -172,7 +178,8 @@ export async function schedulerLab(
   // The tests count from nine in the morning.
   b.clock.set(NINE - b.clock.now());
   const isReady = async (): Promise<void> => {
-    if ((await b.f.host?.need('scheduler')) !== 'ready') throw new Error(b.f.lines.join(''));
+    for (const name of ['scheduler', ...(o.needs ?? [])])
+      if ((await b.f.host?.need(name)) !== 'ready') throw new Error(b.f.lines.join(''));
     pushes.follow(b.f.host);
     await rest();
   };

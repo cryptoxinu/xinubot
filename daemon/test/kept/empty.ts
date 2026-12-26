@@ -13,5 +13,6 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_days: 'made of the log of the house once it is old',
   device_deeds: 'only until the owner has said whose a new device is',
   commit_map: 'only after a purge has rewritten `home/`',
+  watches: 'no part fills it yet',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;
