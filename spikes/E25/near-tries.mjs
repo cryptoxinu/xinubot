@@ -3,12 +3,24 @@
 // that error comes before a packet leaves, so no other device and nobody on the internet hears of these tries. No address is
 // printed.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createSocket } from 'node:dgram';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 
-const [address, given] = process.argv.slice(2);
+const inet = Object.entries(networkInterfaces())
+  .flatMap(([on, all]) => (all ?? []).filter((a) => a.family === 'IPv4').map((a) => ({ on, ...a })));
+/** Every address of IPv4 of this Mac with its interface, in one word that tells none of them. */
+const listed = createHash('sha256')
+  .update(inet.map((a) => `${a.on} ${a.cidr}`).sort().join('\n'))
+  .digest('hex');
+// Outside of the profile: only that word, to compare it with the one inside.
+if (process.argv[2] === 'list') {
+  console.log(listed);
+  process.exit(0);
+}
+const [address, given, outside] = process.argv.slice(2);
 const port = Number(given);
 const other = port === 443 ? 8443 : 443;
 const REFUSED = new Set(['EPERM', 'EACCES']);
@@ -27,8 +39,16 @@ const dial = (host, at) =>
 const datagram = () =>
   new Promise((resolve) => {
     const s = createSocket('udp4');
-    s.once('error', (e) => resolve(e.code));
-    s.send('x', port, address, (e) => resolve(e?.code ?? 'ok'));
+    let isOver = false;
+    const end = (word) => {
+      if (isOver) return;
+      isOver = true;
+      // Left open, it would keep this program from ending.
+      s.close();
+      resolve(word);
+    };
+    s.on('error', (e) => end(e.code));
+    s.send('x', port, address, (e) => end(e?.code ?? 'ok'));
   });
 const listens = () =>
   new Promise((resolve) => {
@@ -45,10 +65,7 @@ const sync = (work) => {
   }
 };
 
-const mine = Object.values(networkInterfaces())
-  .flat()
-  .filter((a) => a !== undefined && !a.internal && a.family === 'IPv4')
-  .map((a) => a.address);
+const mine = inet.filter((a) => !a.internal).map((a) => a.address);
 // The question of macOS may still stand on the screen, so the device is asked for up to a minute.
 let device = 'no answer';
 for (let i = 0; i < 12 && device !== 'ok'; i++) {
@@ -74,6 +91,6 @@ console.log(
     device,
     isMeantForAnother: !mine.includes(address),
     notRefused: Object.fromEntries(open),
-    ownAddresses: mine.length,
+    seesAll: mine.length > 0 && listed === outside,
   }),
 );

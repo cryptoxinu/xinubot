@@ -85,20 +85,24 @@ One JSON object a line, one request at a time.
 - From the program, once: `{"event":"ready"}`, after the first line on descriptor 4. Without one it never comes, and `xinud` gives
   the start up after 10 s.
 - `{"id":1,"op":"send","address":"…","interface":"en0","method":"GET","path":"/…","headers":[["name","value"]],"body":null}`.
-  `body` is base64 or null. The address is the one that `xinu-house` hears the device announce now (its new question `where`,
+  `body` is base64 or null. `ms`, a number up to 10 000, may stand beside them: so long at most, from the dial to the last byte.
+  `xinud` gives a question 3 000, so that a second one has room. The address is the one that `xinu-house` hears the device announce now (its new question `where`,
   which L92d adds). `interface` is the one on which it was heard.
 - `{"id":1,"status":200,"type":"application/json","body":"…"}`, or `{"id":1,"failed":"<why>"}` with one of `ways_unknown`, `router`,
-  `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`.
+  `this_mac`, `not_home`, `no_answer`, `redirect`, `too_large`, `not_http`. The status is one from 100 to 599 and the type has 200
+  characters at most. `xinud` ends a program that says anything else, or a line of more than 512 KB.
 
 `--simulated` is for the simulated house of a development build. A release is built without what it does.
 
 Before the dial the program refuses an address that is not on the network of that interface, that is one of the ways out, for
 which the ways out are not known, or that is one of this Mac's, whose list it asks the system for each time. It judges the
-address of the open connection by the same rules, and writes the first byte only then. No name is looked up, no redirect is
+address of the open connection by the same rules, and the connection's own end must have an address of that interface, so that it
+has not left through a VPN with the same numbers. It writes the first byte only then. No name is looked up, no redirect is
 followed, 256 KB and 10 s are the most, and `Host` is written by the program.
 
-`xinud` asks for `near.stop` 60 s after the last answer, at once when the server leaves the home or the connector goes, and for
-the longest idle one when a fifth device is asked for.
+`xinud` asks for `near.stop` 60 s after the last answer, at once when the server leaves the home, the account is paused or the
+connector goes, and for the longest idle one when a fifth device is asked for. For a start it gives 10 s in all, from `near.start`
+to `ready`. When it gives a start up it asks for `near.stop` at once, and again when the start has ended.
 
 ## Off until three proofs are there
 
@@ -107,7 +111,7 @@ has said yes three times (`spikes/E25/near-sitting.sh`):
 
 1. macOS asks no second question "Local Network" for this program.
 2. The profile holds: the one port of the home answers, and every other try from inside fails.
-3. Inside the profile it can list the addresses of this Mac.
+3. Inside the profile it can list the addresses of this Mac: every one of IPv4 that is there outside of it.
 
 ## What remains
 

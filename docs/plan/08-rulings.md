@@ -8885,7 +8885,9 @@ program of its own does it, `xinu-near`.
 1. **It is bound to one thing by what that thing says of itself.** The `origin` of the description is `near:` and the key of the
    thing as the house hears it, type and name or number. It stands in the text that the owner signs, so text and thing are
    signed together, and one connector is for one thing. Code lets nobody sign for a thing that is not heard at that moment.
-2. **The text names no place.** No address, port or host stands in a path, a body, a slot or a key, in whatever form. Where the
+2. **The text names no place.** Code refuses an address, a port or a host in a path, a body, a slot or a key, in the forms in
+   which they are usually written, and once more in the finished request. It cannot know them all: a bare name such as "hub" is
+   a word like any other. So everything that is sent stands in the text that the owner signs. Where the
    thing is, the house hears at each request anew. When two things say the same of themselves, neither is asked anything, and
    the owner hears it.
 3. **One process for one thing.** Its port is a part of its profile, and it gets the key of that thing alone. Another thing, or
@@ -8898,9 +8900,9 @@ program of its own does it, `xinu-near`.
    followed. The owner hears a refusal once, in a sentence that names no address.
 5. **What the sheet says before the owner signs:** the key and all else cross the home network unprotected, and another program
    there can pretend to be this thing. A key of an account, or one that is good anywhere else, is never asked for. When a thing
-   with a key has another address than before, the owner gets one line. Of the address only a hash is kept, to tell that.
-6. **Only a question is asked twice.** After a silence the thing is looked for again and asked once more, when the request was a
-   GET. An act may have arrived.
+   has another address than before, point 12 holds. Of the address only a hash is kept, to tell that.
+6. **Only a question is asked twice.** After a silence the thing is looked for again and asked once more, when the request was
+   the one that reads the thing. An act may have arrived, whatever its method is: some things are switched with a GET.
 7. **What the sandbox holds** was tried on GitHub's Mac with macOS 27.0.1: its rule for one port holds. Another port, a
    datagram, listening, other files and a child are refused, and so is that same port on this Mac itself. That last one holds
    for IPv4 alone: with IPv6 allowed, two spellings of this Mac's own address get through. So a thing with only an IPv6 address
@@ -8912,7 +8914,30 @@ program of its own does it, `xinu-near`.
 9. **What stays open.** Whoever is on the home network can read and pretend. A router can have an address that is no way out,
    such as one for guests, and such a one is not known as a router.
 
-*Tests:* `house.near.*` (judge, wire, answers, text, way, host), `house.nears.*`, `house.find.where`, `daemon.house_near`.
+**Amended 2026-12-26,** after two readers had looked at what was built:
+
+10. **What has not gone out does not go out any more** after a pause, a removal, the end of the time that whoever asked gives, or
+    a change of the network, wherever the request waits. The network is asked for once more right before the line is written, and
+    again when the answer comes. A pause ends the process, which has the key.
+11. **The connection has left through the home.** Before the first byte the open connection's own end must have an address of the
+    interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
+12. **A key goes to another address only after a yes.** The first address needs none. At any other than the last one that has
+    answered, nothing is sent and a card asks the owner, once for each address; after a no the same address is not asked about for
+    a day. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
+    owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
+    count only when one answer has both.
+13. **What gets no connector:** a hub that passes on what it is told (Hue, Home Assistant, Lutron, each bridge), a lock, a garage,
+    an alarm, a camera, what heats without a thermostat, and what the owner has marked as not theirs. One thing has one connector.
+14. **It is there when the owner signs.** The thing is asked for before the text is made and again when the signed one is kept:
+    not there, or there twice, keeps nothing. The text has what the thing calls itself beside the name that the bot gave, and the
+    words over the field for the key come from code.
+15. **What a thing says of itself stands in no error.** Whoever asks, a bot too, gets a fixed sentence. The name stands on the
+    owner's card and line alone.
+16. **While it is off,** no bot is taught to write one, and one that is there from before is not offered and can only be removed.
+    Of the three proofs the last one compares the whole list of the IPv4 addresses inside the profile with the one outside.
+
+*Tests:* `house.near.*` (judge, wire, sends, refuses, answers, text, may, way, moves, host), `house.nears.*`, `house.find.where`,
+`daemon.house_near`.
 
 **R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
 that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on

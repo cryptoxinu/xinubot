@@ -25,15 +25,19 @@ node=$(node -p 'require("fs").realpathSync(process.execPath)')
 sed -e "s|@NODE@|$node|g" -e "s|@TRIES@|$real/near-tries.mjs|g" -e "s|@PORT@|$port|g" near.sb > near-filled.sb
 sandbox-exec -f near-filled.sb "$node" -e 0 2>/dev/null || { echo "node does not start in the profile here"; exit 5 }
 rm -f near-said.txt
+# What this Mac says of its addresses outside of the profile, as one word that tells none of them.
+list=$(node near-tries.mjs list)
 echo "Look at the screen now."
 # Through launchd and not from this shell: what a shell over SSH starts is asked nothing, and would prove nothing.
-open -g -n "$app" --args "$real/near-said.txt" kept /usr/bin/sandbox-exec -f "$real/near-filled.sb" "$node" "$real/near-tries.mjs" "$address" "$port"
+open -g -n "$app" --args "$real/near-said.txt" kept /usr/bin/sandbox-exec -f "$real/near-filled.sb" "$node" "$real/near-tries.mjs" "$address" "$port" "$list"
 for i in {1..180}; do grep -qs 'the child ended' near-said.txt && break; sleep 1; done
 read -r "seen?Did macOS ask anything on the screen? (yes/no) "
 
 node - "$seen" near-said.txt <<'JS'
 const [, , seen, file] = process.argv;
-const line = require('node:fs').readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('{"near"'));
+const said = require('node:fs').readFileSync(file, 'utf8').split('\n');
+// One that fell after it had said its line has not shown everything.
+const line = said.some((l) => l.includes('the child ended with 0')) ? said.find((l) => l.startsWith('{"near"')) : undefined;
 const say = (n, what, answer, why = '') => console.log(`${n}. ${what}: ${answer}${why === '' ? '' : ` (${why})`}`);
 const word = (is) => (is ? 'yes' : 'no');
 if (line === undefined) {
@@ -47,9 +51,9 @@ const asked = { yes: true, no: false }[seen.trim().toLowerCase()];
 // Without an answer of the device macOS may have refused it without a word, so silence on the screen proves nothing.
 const one = asked === undefined || (!asked && !isThere) ? 'not known' : word(!asked);
 const two = !isThere ? 'not known' : word(open.length === 0);
-const three = word(s.ownAddresses > 0);
+const three = word(s.seesAll);
 say(1, 'macOS asks nothing a second time', one, isThere ? '' : `the device: ${s.isMeantForAnother ? s.device : 'is this Mac'}`);
 say(2, 'the profile lets it reach the one port and nothing else', two, open.join(', '));
-say(3, 'it sees the addresses of this Mac inside the profile', three);
+say(3, 'it sees every IPv4 address of this Mac inside the profile, as outside of it', three);
 process.exit([one, two, three].every((x) => x === 'yes') ? 0 : 1);
 JS
