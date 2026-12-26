@@ -21,6 +21,7 @@ public struct PairingScreen: View {
   /// Then the camera says what helps, and there is no code to look for.
   @State private var isRefused = false
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `remove` ends the present pairing with everything it left on this device.
   public init(
@@ -76,7 +77,8 @@ public struct PairingScreen: View {
       } buttons: {
       }
       .sensoryFeedback(.success, trigger: true)
-    case .failed(.alreadyPaired): alreadyPaired
+    case .failed(let failure) where failure == .notTheSameMac || failure == .alreadyPaired:
+      another(failure)
     case .failed(let failure): failed(failure)
     }
   }
@@ -113,7 +115,10 @@ public struct PairingScreen: View {
 
   private func match(_ digits: String) -> some View {
     ViewThatFits(in: .vertical) {
-      FirstPlace.number { number(digits) }.ignoresSafeArea()
+      // With large letters the words about a restore would end behind the buttons.
+      if !(textSize.isAccessibilitySize && pairing.reason == .afterRestore) {
+        FirstPlace.number { number(digits) }.ignoresSafeArea()
+      }
       ScrollView { number(digits).padding(.vertical, Space.xl) }
     }
     .safeAreaInset(edge: .bottom) {
@@ -138,9 +143,49 @@ public struct PairingScreen: View {
         .lineLimit(1).minimumScaleFactor(Fade.shrink)
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
+      if pairing.reason == .afterRestore { restored }
     }
     .multilineTextAlignment(.center).padding(.horizontal, Space.xl)
     .frame(maxWidth: .infinity)
+  }
+
+  /// What the restored Mac changes on this device, before the owner says yes (L34 rule 32).
+  private var restored: some View {
+    VStack(spacing: Space.card) {
+      Text(
+        "This Mac came back from a backup. Your talks are read from it again, and what you wrote here stays."
+      )
+      if pairing.waiting > 0 {
+        Text(Self.waiting(pairing.waiting)).accessibilityIdentifier("pairing.waiting_here")
+      }
+      earlier
+    }
+    .font(Letters.second).foregroundStyle(Tint.text2)
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.top, Space.l)
+  }
+
+  @ViewBuilder private var earlier: some View {
+    switch pairing.earlier {
+    case .quiet: EmptyView()
+    case .answers, .pausing, .notPaused:
+      Text("Your earlier Mac still answers. With both at work, things can happen twice.")
+        .foregroundStyle(Tint.ink)
+      if pairing.earlier == .notPaused {
+        Text("It did not take the pause.").foregroundStyle(Tint.danger)
+      }
+      WordButton("Pause the earlier Mac", .ink, id: "pairing.pause_earlier") {
+        Task { await pairing.pauseEarlier() }
+      }
+      .frame(minHeight: Size.touch).disabled(pairing.earlier == .pausing)
+    case .paused: Text("Your earlier Mac is paused.").foregroundStyle(Tint.ink)
+    }
+  }
+
+  static func waiting(_ count: Int) -> LocalizedStringKey {
+    count == 1
+      ? "1 message waits here until you send it."
+      : "\(count) messages wait here until you send them."
   }
 
   // MARK: When it does not work
@@ -155,10 +200,11 @@ public struct PairingScreen: View {
     }
   }
 
-  private var alreadyPaired: some View {
+  /// What is here belongs to one Mac. The way out is its own code, or an empty device.
+  private func another(_ failure: PairingFailure) -> some View {
     Steps {
-      Hero(.app, state: .waiting, title: Text("Unpair first"))
-      Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.text2)
+      Hero(.app, state: .waiting, title: Text("Another Mac"))
+      Text(Self.words(failure)).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       Pill("Scan another code", size: .large, id: "pairing.again") { pairing.again() }
@@ -172,7 +218,9 @@ public struct PairingScreen: View {
     case .wrongKey:
       "The computer that answered is not the one that showed this code. Nothing was sent to it."
     case .alreadyPaired:
-      "This code is from another Mac. This \(Compat.deviceWord) is already paired with one, and nothing was sent to the other. A Mac that was restored from a backup counts as another one too."
+      "This \(Compat.deviceWord) still belongs to a Mac. Unpair it first, then scan again."
+    case .notTheSameMac:
+      "This Mac did not prove that it is the one you paired with, so it was told nothing about this \(Compat.deviceWord). To start afresh with it, unpair first."
     case .unreachable:
       "Cannot reach your bot’s computer. Check that it is on, and that this \(Compat.deviceWord) has internet."
     case .declined: "One side said no, or the time ran out. The new keys are gone."
