@@ -337,7 +337,7 @@ struct OpenedCard: View {
             labels: model.content.thread?.labels, thisDevice: workspace.deviceId,
             fullScreen: true),
           kind: Words.kind(card.kind), isPage: isPage, close: close)
-      } else if isGone {
+      } else if isGone || model?.isLoaded == true {
         VStack {
           Hero(
             .app, state: .idle, title: Text("This item is no longer here"),
@@ -361,7 +361,7 @@ struct OpenedCard: View {
         isGone = true
         return
       }
-      let model = ThreadModel(card.threadId, workspace: workspace)
+      let model = ThreadModel(card.threadId, workspace: workspace, card: id)
       self.model = model
       await model.follow()
     }

@@ -123,6 +123,16 @@
     public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
 
+    private static let relays = LinkView(
+      choice: .auto, rev: 1,
+      relays: [
+        LinkRelay(kind: .free, url: "https://free.example.net/"),
+        LinkRelay(kind: .own, url: "https://relay.example.net/"),
+      ], freeOn: true, ownOn: true, spent: false,
+      spend: LinkSpend(
+        month: "2026-12", bytes: 3_200_000_000, limit: 20_000_000_000, most: 40_000_000_000,
+        cents: 108, moreCents: 50), billDay: 12)
+
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
     public init(
@@ -186,6 +196,7 @@
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
+      await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
       if case .scene(let name) = scenario { connections.fill(name) }
@@ -216,7 +227,13 @@
         }
         if trouble.contains(.whose) {
           daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
-          daemon.set { $0.inQuestion = ["dev_kitchen"] }
+          daemon.set {
+            $0.inQuestion = ["dev_kitchen"]
+            $0.work["dev_kitchen"] = [
+              DeviceWork(
+                bot: "poppy", threadId: "thr_dinner", title: "Dinner for the club on Friday")
+            ]
+          }
         }
         if trouble.contains(.newDevice) {
           Task {
@@ -277,7 +294,7 @@
       all.waiting = [
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
-      all.grants = Samples.permissions(now: Date())
+      (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
       all.dates = [

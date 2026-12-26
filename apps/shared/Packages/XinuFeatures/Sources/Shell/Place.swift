@@ -17,6 +17,8 @@ public enum Place: Hashable, Sendable {
   case rooms
   case you
   case mac
+  case connection
+  case ownRelay
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
@@ -158,6 +160,8 @@ struct PhoneShell: View {
       case "rooms": return .rooms
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
+      case "connection": return .connection
+      case "relay": return .ownRelay
       case "device": return .device
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
@@ -182,10 +186,10 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
-    /// "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>", "new_bot", "access",
-    /// "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
-    /// "sign.rules" is that of a change of the rules.
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "connection",
+    /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "memory", "memory.<slug>",
+    /// "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the
+    /// signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -232,7 +236,9 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
-    case .device: DevicePage(workspace: workspace, stage: stage)
+    case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
+    case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
+    case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .key: ModelKeyPage(workspace: workspace, roster: roster, stage: stage)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)

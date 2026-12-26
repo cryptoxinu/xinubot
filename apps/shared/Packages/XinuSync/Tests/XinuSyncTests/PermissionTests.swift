@@ -14,9 +14,8 @@ import XinuVerify
 
   private func open() async throws -> (FakeDaemon, Workspace) {
     let daemon = FakeDaemon()
-    let later = Date().addingTimeInterval(90 * 86_400).millis
     await daemon.set { [one, two] settings in
-      settings.grants = [one, two].map { StandingGrants.Grant(id: $0, notAfter: later) }
+      settings.grants = [one, two].map { Rules.Grant(id: $0, counts: true, body: nil) }
     }
     let workspace = try await Device(daemon, id: "dev_1").open()
     try await eventually("read") { workspace.permissions?.grants.count == 2 }

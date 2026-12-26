@@ -5,7 +5,9 @@
 
   /// Compares a view with the picture of it that lies beside the tests, one for each platform and mode. Movement is off
   /// and glass is solid, because neither can be drawn twice alike. `XINU_RECORD_LOOK=1` (for `xcodebuild` with the
-  /// prefix `TEST_RUNNER_`) takes the pictures anew; look at them before you commit them.
+  /// prefix `TEST_RUNNER_`) takes the pictures anew; look at them before you commit them. `XINU_PICTURES=<folder>` leaves
+  /// the result as it is and also lays there what has no picture yet or differs from it, so the run that tests shows it
+  /// too; with `XINU_PICTURES_ALL=1` all of them.
   @MainActor
   public enum LookPicture {
     /// How far one part of a pixel may lie from the picture, of 255, after its neighbours were mixed in.
@@ -13,10 +15,30 @@
     /// How many of a thousand pixels may lie further. Letters differ a little from one system to the next.
     private static let share = 12
 
+    /// Where the pictures of a run are laid for somebody to look at.
+    struct Shelf {
+      let folder: URL
+      var takesAll = false
+
+      static var asked: Shelf? {
+        let environment = ProcessInfo.processInfo.environment
+        guard let folder = environment["XINU_PICTURES"], !folder.isEmpty else { return nil }
+        return Shelf(
+          folder: URL(filePath: folder), takesAll: environment["XINU_PICTURES_ALL"] == "1")
+      }
+    }
+
     /// Says what differs. Empty when all is well.
     public static func check(
       _ view: some View, _ name: String, width: CGFloat? = 393, size: DynamicTypeSize = .large,
       beside file: String = #filePath
+    ) -> [String] {
+      check(view, name, width: width, size: size, beside: file, shelf: Shelf.asked)
+    }
+
+    static func check(
+      _ view: some View, _ name: String, width: CGFloat?, size: DynamicTypeSize,
+      beside file: String, shelf: Shelf?
     ) -> [String] {
       let folder = URL(filePath: file).deletingLastPathComponent().appending(path: "Pictures")
         .appending(path: Size.target == Size.touch ? "phone" : "mac")
@@ -30,10 +52,23 @@
         }
         guard let source = CGImageSourceCreateWithURL(place as CFURL, nil),
           let kept = CGImageSourceCreateImageAtIndex(source, 0, nil).flatMap(Pixels.init)
-        else { return "\(name): \(place.lastPathComponent) is missing" }
-        return drawn.difference(from: kept, distance: distance, share: share)
-          .map { "\(place.lastPathComponent): \($0)" }
+        else {
+          lay(image, of: place, as: "missing", on: shelf)
+          return "\(name): \(place.lastPathComponent) is missing"
+        }
+        let difference = drawn.difference(from: kept, distance: distance, share: share)
+        if difference != nil || shelf?.takesAll == true {
+          lay(image, of: place, as: difference == nil ? "alike" : "differs", on: shelf)
+        }
+        return difference.map { "\(place.lastPathComponent): \($0)" }
       }
+    }
+
+    /// Below the state stands the whole path of the reference; `tools/src/pictures.ts` reads both.
+    private static func lay(_ image: CGImage, of place: URL, as state: String, on shelf: Shelf?) {
+      guard let shelf else { return }
+      let copy = shelf.folder.appending(path: state).appending(path: String(place.path.dropFirst()))
+      if !save(image, to: copy) { print("\(copy.path) could not be written") }
     }
 
     private static func draw(

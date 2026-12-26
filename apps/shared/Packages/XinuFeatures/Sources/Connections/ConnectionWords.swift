@@ -43,6 +43,7 @@ enum ConnectionWords {
   }
 
   static func connect(to space: Slug) -> String { "Connect for \(Words.space(space))" }
+  static let notOffered = "Your bot’s computer has no such service to connect any more."
 
   // MARK: Set-up
 
@@ -193,7 +194,7 @@ enum ConnectionWords {
     case "interrupted":
       "Xinu Bot stopped while it was connecting \(s), so it did not try again by itself."
     case "folder_closed":
-      "\(s) needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+      "\(s) needs a folder that is not open to it. If you took it back or shared it again, remove \(s) and add it again. If not, try again."
     case "files_changed":
       "The files of \(s) on your Mac are not those that you signed, so it is off. Remove it and add it again."
     default: "\(s) needs a new sign-in."

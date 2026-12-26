@@ -1,0 +1,22 @@
+import { needsApp } from '../limits.ts';
+import type { NewFile } from '../make/spec.ts';
+import { makeWord } from '../make/word.ts';
+import { Parts } from '../patch/zip.ts';
+import { type Signed, outOf } from '../signed.ts';
+import { namesIn, signedOffice } from './office.ts';
+
+/** The names that would stand as signatures in a file that is made here. A table in letters alone is signed by nobody. */
+export function signedMade(file: NewFile, made: Buffer): Signed[] {
+  if (file.kind === 'csv') return [];
+  // The same words in a form that is looked through line by line.
+  const parts = new Parts(file.kind === 'pdf' ? makeWord(file.markdown) : made);
+  return namesIn(parts, signedOffice(parts));
+}
+/** What is new is signed by nobody. */
+export function requireUnsigned(file: NewFile, made: Buffer): void {
+  const all = signedMade(file, made);
+  if (all.length > 0)
+    throw needsApp(
+      `${outOf(all).slice(0, 3).join('; ')} would stand in the new file as a signature, which only the owner does. Leave its place empty; who has signed another document is said in a sentence`,
+    );
+}

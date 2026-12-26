@@ -171,14 +171,22 @@
         "describe": { "effect": "read" },
         "sample": { "effect": "read" },
         "query": { "effect": "read" },
-        "find": { "effect": "read" }
+        "find": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "undo": { "effect": "by_zone" }
       }
     },
     "doc": {
       "load": "deferred",
       "lane": "L45a",
       "labels": ["per_result"],
-      "operations": { "read": { "effect": "read" } }
+      "operations": {
+        "read": { "effect": "read" },
+        "edit": { "effect": "by_zone" },
+        "create": { "effect": "by_zone" },
+        "pdf": { "effect": "by_zone" }
+      }
     },
     "tracker": {
       "load": "deferred",
@@ -335,6 +343,12 @@
       "labels": ["untrusted"],
       "operations": {},
       "privateWhen": "set by the owner"
+    },
+    "connections": {
+      "load": "deferred",
+      "lane": "L36d",
+      "labels": ["per_result"],
+      "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
     },
     "house": {
       "load": "deferred",

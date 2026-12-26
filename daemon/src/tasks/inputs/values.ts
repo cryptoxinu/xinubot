@@ -1,6 +1,6 @@
 import { type Day, withIsoDays } from '../../memory/dates.ts';
 import type { TaskInput } from '../schema/types.ts';
-import { type Amount, amountsIn, decimalOf } from '../teach/checks.ts';
+import { type Amount, COUNTS, amountsIn, decimalOf } from '../teach/checks.ts';
 import { meant } from '../teach/words.ts';
 import { airportIn } from './airports.ts';
 
@@ -92,9 +92,6 @@ const withoutDays = (words: string, today: Day): string =>
   withIsoDays(spelt(words), today)
     .replace(/\d{4}-\d{2}-\d{2}/g, ' ')
     .replace(new RegExp(`(?<!\\p{L})(?:${MONTH}|in) 20[2-4]\\d(?!\\d)`, 'giu'), ' ');
-/** "2 passengers", and not "900 in total": what comes after the number says what it counts. */
-const COUNTS =
-  /^[ -](?!(?:max(?:imum|imal)?|tops|budget|limit|most|or|in|total|altogether|overall|all|each|per|a|an|and|at|for|from|to|on|is|would|with|please|the|if|but|as|und|oder|für|pro|insgesamt)(?!\p{L}))\p{L}/iu;
 const BOUNDED =
   /(?<!\p{L})(?:(?:under|below|up to|at most|max(?:imum)?|(?:less|more) than|over|above|budget|höchstens|unter|bis zu)(?: (?:is|of|about|around|roughly))*)[\s:]*$/iu;
 const BOUNDED_AFTER = /^ (?:max(?:imum|imal)?|tops|budget|limit|at most)(?!\p{L})/iu;

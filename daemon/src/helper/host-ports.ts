@@ -247,6 +247,8 @@ export function helperModule(o: {
         known: () => client.call('system.policy_known', {}),
         seen: async (rule) => (await client.call('system.policy_seen', rule)).verdict,
         closed: async (what) => (await client.call('system.policy_closed', what)).verdict,
+        told: async (all) =>
+          (await client.call('system.policy_told', { told: [...all] })).verdicts.map((v) => v.verdict),
       };
       h.provide('policyHost', policyHost);
       h.provide('secretCarrier', secretCarrier);
@@ -320,7 +322,7 @@ function answer(
   },
 ): void {
   const by = 'host';
-  const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
+  const need = <K extends 'engine' | 'pairing' | 'devices' | 'linkSwitch'>(k: K) => {
     const port = h.optional(k);
     if (port === null) throw new XinuError('unsupported', `this build has no ${k} yet`);
     return port;
@@ -380,6 +382,8 @@ function answer(
     await need('engine').resume(by);
     return { ok: true };
   });
+  client.handle('daemon.link_seen', (seen) => need('linkSwitch').seen(seen));
+  client.handle('daemon.link_choose', ({ choice, rev }) => need('linkSwitch').choose(choice, rev));
   client.handle('daemon.device_list', () => ({ devices: need('devices').list() }));
   client.handle('daemon.device_revoke', ({ deviceId }) => {
     need('devices').revoke(deviceId, by);

@@ -17,6 +17,7 @@ final class SigningModel {
     case renewal([GrantRenewal], leftOut: Int = 0)
     /// Amounts of money that are signed together.
     case limits([OwnerLimit])
+    case grant(GrantBody, change: ProposalId)
     /// `words` says in sentences what the exact text of the change says. `connector` is the same text, cut into what it
     /// says of a connector and its tools. Only that text is signed.
     case owner(
@@ -112,6 +113,7 @@ final class SigningModel {
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): showGrant(grant, change)
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
@@ -135,8 +137,8 @@ final class SigningModel {
     case .decision(let approval, _):
       StrangeAddress.all(in: approval.content, payload: approval.payloadText)
     case .owner(_, let change, _, _): change.map(StrangeAddress.all(in:)) ?? []
-    // Those of a renewal are left out before it is shown.
-    case .loading, .renewal, .limits, .refused: []
+    // Those of a renewal are left out before it is shown, and a permission for one is not shown at all.
+    case .loading, .renewal, .limits, .grant, .refused: []
     }
   }
 
@@ -165,6 +167,16 @@ final class SigningModel {
     show(.renewal(plain, leftOut: body.grants.count - plain.count))
   }
 
+  /// It would last, so a look at the address is not enough.
+  private func showGrant(_ grant: GrantBody, _ change: ProposalId) {
+    guard StrangeAddress.all(in: grant.subject).isEmpty else {
+      return refuse(
+        "The address of this permission has letters that can pass for others. Such a permission is never given for good."
+      )
+    }
+    show(.grant(grant, change: change))
+  }
+
   func load() async {
     guard case .loading = content else { return }
     switch item.request {
@@ -173,6 +185,7 @@ final class SigningModel {
       choice = strange.isEmpty && approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
     case .limits(let limits): show(.limits(limits))
+    case .grant(let grant, let change): showGrant(grant, change)
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
@@ -330,6 +343,7 @@ final class SigningModel {
         && approval.expiresAt > workspace.now()
     case .renewal(let grants, _): return !grants.isEmpty
     case .limits(let limits): return !limits.isEmpty
+    case .grant: return true
     case .owner(let body, let change, _, _):
       // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
@@ -373,6 +387,9 @@ final class SigningModel {
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+      case .grant(let grant, _):
+        try await workspace.sign(
+          [grant], reason: "Allow this without asking", ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
           body, reason: self.newBot == nil ? OwnerWords.title(body, change) : NewBotWords.act,
@@ -410,7 +427,11 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _, _, _) = content { policy.pendingId } else { nil }
+    switch content {
+    case .owner(.policy(let policy), _, _, _): policy.pendingId
+    case .grant(_, let change): change
+    default: nil
+    }
   }
 
   func decline() async {

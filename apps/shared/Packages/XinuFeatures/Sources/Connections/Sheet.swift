@@ -70,11 +70,11 @@ private struct ServicePage: View {
       }
       ForEach(before, id: \.self) { Say($0, font: Letters.second) }
     } buttons: {
-      BigPill(ConnectionWords.connect(to: "personal"), id: "connect.personal") {
-        await flow.connect(to: "personal")
-      }
-      BigPill(ConnectionWords.connect(to: "work"), .pale, id: "connect.work") {
-        await flow.connect(to: "work")
+      ForEach(flow.spaces, id: \.self) { space in
+        BigPill(
+          ConnectionWords.connect(to: space), space == flow.spaces.first ? .main : .pale,
+          id: "connect.\(space)"
+        ) { await flow.connect(to: space) }
       }
     }
   }

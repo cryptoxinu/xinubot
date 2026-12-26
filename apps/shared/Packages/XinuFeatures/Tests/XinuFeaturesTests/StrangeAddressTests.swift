@@ -169,6 +169,29 @@ import XinuVerify
     }
   }
 
+  /// One that is asked for or changed on a page lasts, so it is refused there too.
+  @Test func aPermissionIsNeverGivenForOne() async throws {
+    let (_, workspace) = try await open(.empty)
+    func content(_ address: String) async -> SigningModel.Content {
+      let grant = samples.grant(
+        samples.action(tool: "browser", operation: "act"),
+        .site(SiteSubject(origin: "https://\(address)")))
+      let model = SigningModel(
+        SigningItem(request: .grant(grant, change: "prp_1"), card: nil), workspace: workspace
+      ) {}
+      await model.load()
+      return model.content
+    }
+    guard case .refused = await content(Self.fake) else {
+      Issue.record("it can be given")
+      return
+    }
+    guard case .grant = await content("shop.example") else {
+      Issue.record("a plain one is refused")
+      return
+    }
+  }
+
   // MARK: Pictures
 
   nonisolated private static let sizes: [DynamicTypeSize] =

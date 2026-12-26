@@ -66,13 +66,13 @@ import XinuSync
 
   @Test func oneTapEndsItOnTheMac() async throws {
     let (demo, workspace) = try await open()
-    try await eventually("read") { workspace.permissions?.grants.count == 3 }
+    try await eventually("read") { workspace.permissions?.grants.count == 2 }
     let first = try #require(workspace.permissions?.grants.first?.id)
     try await workspace.takeBack(first)
     try await eventually("ended") {
       await !demo.daemon.settings.grants.contains { $0.id == first }
     }
-    try await eventually("gone here") { workspace.permissions?.grants.count == 2 }
+    try await eventually("gone here") { workspace.permissions?.grants.count == 1 }
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
   }
 

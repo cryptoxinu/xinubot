@@ -340,15 +340,19 @@ export async function start(o: StartOptions): Promise<Running> {
     };
     works.close();
     const turns = stopTurns(modules);
-    // Each turn gets an even part of what is left, so one that hangs takes nothing from those after it.
-    const share = (left: number, least = 0): number => {
-      const rest = Math.max(0, deadline - CLOSE_MS - clock.now());
-      return clock.now() + Math.min(rest, Math.max(least, Math.floor(rest / left)));
-    };
     const leastOf = new Map(o.entries.map((e) => [e.module, e.stopMs ?? 0]));
-    await end('serve', share(turns.length + 1), () => stopServing?.());
+    const leasts = [0, ...turns.map((turn) => Math.max(...turn.map((m) => leastOf.get(m) ?? 0)))];
+    // What a turn has as its least is set aside for it, and the rest that is left is shared evenly, so one that hangs takes
+    // nothing from those after it, however many there are.
+    const share = (turn: number): number => {
+      const [least = 0, ...later] = leasts.slice(turn);
+      const rest = Math.max(0, deadline - CLOSE_MS - clock.now());
+      const free = Math.max(0, rest - least - later.reduce((sum, ms) => sum + ms, 0));
+      return clock.now() + Math.min(rest, least + Math.floor(free / (later.length + 1)));
+    };
+    await end('serve', share(0), () => stopServing?.());
     for (const [i, turn] of turns.entries()) {
-      const until = share(turns.length - i, Math.max(...turn.map((m) => leastOf.get(m) ?? 0)));
+      const until = share(i + 1);
       await Promise.all(turn.map((m) => end(m.name, until, () => m.stop?.(until))));
     }
     for (const back of undo.reverse()) await end('store', deadline, back);

@@ -19,6 +19,28 @@
         "authority": { "$ref": "signing.json#/$defs/OwnerSigned" }
       }
     },
+    "LinkChoiceRequest": {
+      "description": "rev is the one that the owner saw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "choice", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "LinkMoreRequest": {
+      "description": "10 GB more over our relay, for this month alone (R-363).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "month", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "month": { "$ref": "common.json#/$defs/Month" },
+        "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
     "SignedPairing": {
       "description": "body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key.",
       "type": "object",
@@ -203,6 +225,7 @@
       }
     },
     "Snapshot": {
+      "description": "paused: whether everything stands still at seq, since the event that said so may lie before it. A daemon that does not know the field leaves it out, and a client then keeps what it knew.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -228,6 +251,7 @@
         "ledgerN": { "type": "integer", "minimum": 0 },
         "missed": { "type": "array", "items": { "$ref": "#/$defs/MissedEntry" } },
         "nextExpectedAt": { "$ref": "common.json#/$defs/Millis", "x-nullable": true },
+        "paused": { "type": "boolean" },
         "threads": { "type": "array", "items": { "$ref": "entities.json#/$defs/ThreadRecord" } },
         "messages": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageRecord" } },
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
@@ -2148,6 +2172,29 @@
         "about": { "type": "array", "items": { "$ref": "#/$defs/WhoseDevice" }, "maxItems": 64 }
       }
     },
+    "DeviceWorkAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["work"],
+      "properties": { "work": { "type": "array", "items": { "$ref": "#/$defs/DeviceWork" } } }
+    },
+    "DeviceWork": {
+      "description": "A piece of work that is not over and that this device had a part in. `title`: of its talk, or the first words of what the device wrote there last. Without `threadId` and `title` it is in a talk that is private to another device than the one that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "title": { "type": "string" }
+      }
+    },
+    "DeviceStopAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stopped"],
+      "properties": { "stopped": { "type": "integer", "minimum": 0 } }
+    },
     "WhoseDevice": {
       "type": "object",
       "additionalProperties": false,
@@ -2529,6 +2576,12 @@
       "response": { "x-json": true }
     },
     "POST /grants/{id}/revoke": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
+    },
+    "POST /folders/{id}/close": {
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
@@ -2950,6 +3003,30 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
+    "GET /link": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "PUT /link/choice": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/LinkChoiceRequest" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "PUT /link/relay": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["link_relay"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
+    "POST /link/more": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/LinkMoreRequest" },
+      "response": { "$ref": "common.json#/$defs/LinkView" }
+    },
     "POST /resume": {
       "auth": "device",
       "mutation": true,
@@ -3047,6 +3124,17 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/RevokeRequest" },
       "response": { "x-json": true }
+    },
+    "GET /devices/{id}/work": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/DeviceWorkAnswer" }
+    },
+    "POST /devices/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/DeviceStopAnswer" }
     },
     "POST /devices/{id}/drop-approval": {
       "auth": "device",

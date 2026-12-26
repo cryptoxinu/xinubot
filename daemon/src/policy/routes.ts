@@ -27,7 +27,7 @@ import type { Row, Tx } from '../store/index.ts';
 import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
-import { accountOf, checkGrant, readGrant } from './grants.ts';
+import { accountOf, checkGrant, closedFolderOf, readGrant } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
 import { hostRule, isWidening } from './host-view.ts';
@@ -291,8 +291,9 @@ const WHY: Readonly<Record<string, string>> = {
   ...{ false: 'unsigned', old: 'not_the_newest', unheard: 'not_confirmed' },
 };
 /** What was signed, and beside it the owner's name for the account or folder, whose id alone says nothing to them. */
-function withPlace(r: Reader, body: GrantBody): { body: Json; place?: string } {
+function withPlace(r: Reader, body: Partial<GrantBody>): { body: Json; place?: string } {
   const { subject } = body;
+  if (subject === undefined) return { body: body as unknown as Json };
   const account = accountOf(subject);
   const row =
     subject.kind === 'folder'
@@ -318,20 +319,23 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
   const grants = r
     .prepare("SELECT * FROM grants WHERE state <> 'revoked' ORDER BY created_at, id")
     .all()
-    .map((g): Json => ({
-      ...{
-        id: String(g['id']),
-        state: String(g['state']),
-        uses: Number(g['uses']),
-        notAfter: Number(g['not_after']),
-      },
-      ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
-      ...countsNow(r, g, now),
+    .map((g): Json => {
       // One for a task of a talk that is private to another device can be seen and ended here, and says nothing of it.
-      ...(g['run_id'] === null || seen.shows('runId', String(g['run_id']))
-        ? withPlace(r, JSON.parse(String(g['body'])) as GrantBody)
-        : { words: ELSEWHERE }),
-    }));
+      const isShown = g['run_id'] === null || seen.shows('runId', String(g['run_id']));
+      const body: unknown = JSON.parse(String(g['body']));
+      const folder = isShown ? closedFolderOf(r, body as Partial<GrantBody>) : null;
+      return {
+        ...{
+          id: String(g['id']),
+          state: String(g['state']),
+          uses: Number(g['uses']),
+          notAfter: Number(g['not_after']),
+        },
+        ...(g['state_reason'] === null ? {} : { reason: String(g['state_reason']) }),
+        ...(folder === null ? countsNow(r, g, now) : { counts: false, why: 'folder_closed', folder }),
+        ...(isShown ? withPlace(r, body as Partial<GrantBody>) : { words: ELSEWHERE }),
+      };
+    });
   const denials = r
     .prepare('SELECT id, tool, operation, subject, bot, created_at FROM denials ORDER BY created_at, id')
     .all()

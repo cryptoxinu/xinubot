@@ -66,6 +66,8 @@ export interface BotsOptions {
   dir: DataDir;
   /** The bytes that are free where a folder is. A test says another number. */
   free?: (folder: string) => number;
+  /** The version of this program, as Xinu Host says it. */
+  version: () => string;
 }
 
 /** The bots, the spaces they work in, and `home/`, where the owner reads and changes both. */
@@ -90,7 +92,7 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
 }
 
-function build(h: Host, { dir, free = freeAt }: BotsOptions) {
+function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
   const { clock } = h;
   const store = (): Store => h.store;
   const newId = idMaker(clock);
@@ -111,7 +113,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     inForce: (r, path) => home.view(r)?.read(path) ?? null,
   });
   const proposals = () => h.port('proposals');
-  const makers: Makers = { home: repo, roster, clock, newId };
+  const makers: Makers = { home: repo, roster, clock, newId, version };
   const ends = new Ends({
     ...{ home: repo, roster, edits, policy, clock, newId },
     ...{ grants: () => h.port('grants'), lapse: (t, bot) => queue.lapseBot(t, bot) },
@@ -284,7 +286,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       follows = true;
       home.show();
       s.tx((t: Tx) => {
-        seed(t, home);
+        seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);
       });
