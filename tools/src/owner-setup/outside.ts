@@ -1,6 +1,6 @@
 import { AppleAway } from './apple.ts';
 import type { Gh } from './github.ts';
-import type { Keep } from './kept.ts';
+import type { Keep, Replaceable } from './kept.ts';
 
 /** All that this program touches, so that a test can put something else in its place. */
 export interface Outside {
@@ -9,7 +9,7 @@ export interface Outside {
   repository: string;
   keep: Keep;
   /** Keys of the models that came after the sitting. The large copy is never written again: nobody has another. */
-  newer: Keep;
+  newer: Replaceable;
   say(line: string): void;
   /** What is typed is shown. */
   ask(question: string): Promise<string>;

@@ -5,11 +5,12 @@ import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { RULESETS } from '../../src/owner-setup/github.ts';
+import { type Keep, Replaceable } from '../../src/owner-setup/kept.ts';
 import { models } from '../../src/owner-setup/models.ts';
-import { move, prefixOf, sitting } from '../../src/owner-setup/sitting.ts';
+import { move, prefixOf, renew, sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
 import { MODEL_KEYS, PREFIX, REQUEST, lab, strict } from './lab.ts';
-import { DEVELOPER_ID, GitHubStandIn, ISSUER, OTHER_ISSUER, TEAM } from './stand-ins.ts';
+import { DEVELOPER_ID, GitHubStandIn, ISSUER, KeepStandIn, OTHER_ISSUER, TEAM } from './stand-ins.ts';
 
 test('owner-setup: one sitting makes all that the workflows ask for, and leaves no file behind', async (t) => {
   const x = await lab(t);
@@ -461,7 +462,16 @@ test('owner-setup: moving puts the same into another repository, and deletes the
   assert.equal(next.rulesets.length, 2);
   assert.ok(x.keep.has(), 'nor without the word');
 
+  const asked = x.said.length;
   await move({ ...outside, ask: () => Promise.resolve(' delete ') });
+  const words = x.said.slice(asked).join('\n');
+  // Each of these reads secrets that the others do not.
+  for (const proof of [
+    /phone build is in TestFlight/,
+    /signed Mac build opens/,
+    /"models" asked both\s+model companies/,
+  ])
+    assert.match(words, proof);
   assert.equal(x.keep.has(), false);
   assert.equal(x.apple.requests.length, requests, 'Apple is not asked for anything');
   // A room that is not locked gets nothing.
@@ -470,6 +480,86 @@ test('owner-setup: moving puts the same into another repository, and deletes the
   x.keep.keep('{}');
   await assert.rejects(move({ ...outside, gh: open.gh }), /not locked/);
   assert.equal(x.keep.asked, 4);
+});
+
+test('owner-setup: after the copy is deleted only another word makes everything again', async (t) => {
+  const x = await lab(t);
+  const posts = (): number => x.apple.requests.filter((r) => r.startsWith('POST ')).length;
+  await sitting(x.outside);
+  await assert.rejects(renew(x.outside), /of the last time is still in the login keychain/);
+  await move({ ...x.outside, ask: () => Promise.resolve('delete') });
+
+  const [made, secrets, opened] = [posts(), new Map(x.github.secrets), x.opened.length];
+  await sitting(x.outside);
+  assert.match(
+    x.said.at(-1) ?? '',
+    /done already, and nothing was made now\. Tell us if you want to renew it/,
+  );
+  assert.deepEqual([posts(), x.github.secrets, x.opened.length], [made, secrets, opened]);
+  assert.equal(existsSync(x.outside.folder), false, 'or the next start would pass for one that goes on');
+
+  // Stopped half way, the renewal goes on with either line.
+  x.github.loses = 'XINU_TEAM';
+  await assert.rejects(renew(x.outside), /does not have XINU_TEAM/);
+  x.github.loses = undefined;
+  const anew = posts();
+  assert.ok(anew > made);
+  await sitting(x.outside);
+  assert.equal(posts(), anew);
+  assert.equal(x.said.at(-1), 'Done.');
+  assert.notEqual(x.github.secrets.get('live/XINU_SENTINEL'), secrets.get('live/XINU_SENTINEL'));
+});
+
+test('owner-setup: a newer model key can be read at every moment while another takes its place', () => {
+  /** Replaces what is there, and ends before the step of this number. True: it came to its end. */
+  const replaced = (places: [KeepStandIn, KeepStandIn], text: string, stop: number): boolean => {
+    let left = stop;
+    const step = (): void => {
+      if (left-- === 0) throw new Error('it ended');
+    };
+    const [place, second] = places.map((one): Keep => ({
+      has: () => one.has(),
+      read: () => one.read(),
+      keep: (value) => {
+        step();
+        assert.equal(one.has(), false, 'the keychain takes nothing over something');
+        one.keep(value);
+      },
+      drop: () => {
+        step();
+        one.drop();
+      },
+    })) as [Keep, Keep];
+    try {
+      new Replaceable(place, second).keep(text);
+      return true;
+    } catch (e) {
+      assert.match(String(e), /it ended/);
+      return false;
+    }
+  };
+  // Ended before each step, and the next try before each of its steps again.
+  for (let first = 0, isOver = false; !isOver; first++)
+    for (let next = 0, isDone = false; !isDone; next++) {
+      const places: [KeepStandIn, KeepStandIn] = [new KeepStandIn(), new KeepStandIn()];
+      places[0].keep('older');
+      const now = new Replaceable(...places);
+      isOver = replaced(places, 'newer', first);
+      const before = now.read();
+      assert.equal(before, first === 0 ? 'older' : 'newer', `ended before step ${first + 1}`);
+      isDone = replaced(places, 'newest', next);
+      const isThere = places.some((one) => one.text === 'newest');
+      assert.equal(
+        now.read(),
+        isThere ? 'newest' : before,
+        `ended before step ${first + 1}, then ${next + 1}`,
+      );
+      if (isDone)
+        assert.deepEqual(
+          places.map((one) => one.text),
+          ['newest', undefined],
+        );
+    }
 });
 
 test('owner-setup: a tick that is missing is asked for again, and leaves one profile more at the most', async (t) => {

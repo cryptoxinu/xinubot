@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { KEPT_AS, Keychain } from '../../src/owner-setup/kept.ts';
+import { KEPT_AS, Keychain, Replaceable } from '../../src/owner-setup/kept.ts';
 import { sitting } from '../../src/owner-setup/sitting.ts';
 import { scratchDir } from '../helpers.ts';
 import { lab } from './lab.ts';
@@ -78,6 +78,24 @@ test('owner-setup.keychain: half a copy is never taken for a whole one', mac, (t
   kept.keep(text);
   assert.equal(kept.read(), text);
 });
+
+test(
+  'owner-setup.keychain: a newer key takes the place of the older in a real keychain, and leaves nothing',
+  mac,
+  (t) => {
+    const chain = chainOf(t);
+    const places = ['place', 'on the way'].map((name) => new Keychain(chain, { asks: false, name })) as [
+      Keychain,
+      Keychain,
+    ];
+    const newer = new Replaceable(...places);
+    newer.keep('one');
+    newer.keep('two');
+    assert.deepEqual([newer.read(), places[1].has()], ['two', false]);
+    newer.drop();
+    assert.ok(!security('dump-keychain', chain).includes('part 01'));
+  },
+);
 
 test('owner-setup.keychain: no program may read the key before macOS has asked', mac, (t) => {
   /** Who may decrypt each item, as macOS lists it. */

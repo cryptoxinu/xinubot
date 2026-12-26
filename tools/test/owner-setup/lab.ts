@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { Replaceable } from '../../src/owner-setup/kept.ts';
 import { KEYS, type Which } from '../../src/owner-setup/keys.ts';
 import type { Outside } from '../../src/owner-setup/outside.ts';
 import { scratchDir } from '../helpers.ts';
@@ -18,7 +19,7 @@ export async function lab(t: TestContext) {
     await AppleStandIn.start(t),
     new GitHubStandIn(),
     new KeepStandIn(),
-    new KeepStandIn(),
+    new Replaceable(new KeepStandIn(), new KeepStandIn()),
     scratchDir(t),
   ];
   /** The keys that the companies take. */
@@ -70,7 +71,7 @@ export async function lab(t: TestContext) {
   writeFileSync(fileOf('ANOTHER001'), apple.key('ANOTHER001', false));
   writeFileSync(fileOf('NOTICES001'), readFileSync(fileOf('ANOTHER001')));
 
-  const answered = { keys: 0, requests: 0 };
+  const answered = { keys: 0, requests: 0, ends: 0 };
   const act = (): void => {
     const wanted = said.flatMap((line) =>
       (['setup', 'upload'] as const).filter((w) => line.includes(`name "${KEYS[w].name}"`)),
@@ -85,8 +86,11 @@ export async function lab(t: TestContext) {
       answered.requests++;
       apple.sign(readFileSync(file, 'utf8'), person.choices.shift() ?? DEVELOPER_ID);
     }
-    if (person.revokes && said.some((line) => line.includes('Now end the key')))
+    const ends = said.filter((line) => line.includes('Now end the key')).length;
+    if (person.revokes && ends > answered.ends) {
+      answered.ends = ends;
       for (const { id, which } of person.made) if (which === 'setup') apple.keys.delete(id);
+    }
   };
 
   const outside: Outside = {

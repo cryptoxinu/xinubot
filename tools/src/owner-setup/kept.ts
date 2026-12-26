@@ -120,4 +120,46 @@ export class Keychain implements Keep {
     }
   }
 }
+
+/**
+ * A copy that a later one may replace. The later one is whole in a second place before the older one goes, so whatever
+ * fails on the way, one of them can still be read. Where the second place holds something it is the latest.
+ */
+export class Replaceable implements Keep {
+  readonly #place: Keep;
+  readonly #second: Keep;
+  constructor(place: Keep, second: Keep) {
+    this.#place = place;
+    this.#second = second;
+  }
+
+  has(): boolean {
+    return this.#second.has() || this.#place.has();
+  }
+
+  keep(text: string): void {
+    // A try before this one ended half way. Both places are to hold the same before the second one goes.
+    if (this.#second.has()) this.#settle(this.#second.read());
+    if (this.#place.has()) {
+      this.#second.keep(text);
+      this.#settle(text);
+    } else this.#place.keep(text);
+  }
+
+  /** `text` is what the second place holds. */
+  #settle(text: string): void {
+    if (this.#place.has()) this.#place.drop();
+    this.#place.keep(text);
+    this.#second.drop();
+  }
+
+  read(): string {
+    return (this.#second.has() ? this.#second : this.#place).read();
+  }
+
+  drop(): void {
+    for (const one of [this.#place, this.#second]) if (one.has()) one.drop();
+  }
+}
+
 const partName = (i: number): string => `part ${String(i + 1).padStart(2, '0')}`;

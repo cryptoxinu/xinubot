@@ -3,9 +3,9 @@ import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
 import type { Outside } from './outside.ts';
 
-const ROOM = 'live';
+export const ROOM = 'live';
 /** What the sitting puts into that room beside the keys, so its presence says that there was a sitting. */
-const SENTINEL = 'XINU_SENTINEL';
+export const SENTINEL = 'XINU_SENTINEL';
 const KEY = 'xinu-live-tests';
 
 export const MODELS = [
@@ -92,10 +92,7 @@ export async function models(o: Outside): Promise<void> {
     return;
   }
   // Kept first, because a company shows a key only once. Without the copy of the sitting there is nothing to complete.
-  if (o.keep.has() && names.length > 0) {
-    if (o.newer.has()) o.newer.drop();
-    o.newer.keep(JSON.stringify(all));
-  }
+  if (o.keep.has() && names.length > 0) o.newer.keep(JSON.stringify(all));
   o.say(`  ${github.fill({ [ROOM]: all })} secrets are in place`);
   for (const { company } of MODELS.filter((m) => names.includes(m.name)))
     o.say(`  At ${company}, delete the older key "${KEY}" if it is still there. Only that one.`);

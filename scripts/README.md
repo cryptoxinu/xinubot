@@ -26,6 +26,8 @@ Once, by the person whose accounts at Apple and GitHub are used, on their own Ma
   package. It runs the program as it was at that commit, with the Node of this repository. It creates and never changes or
   removes anything at Apple, and says what Apple lets only a person do. One copy of what it made stays in the login
   keychain.
+- `owner-setup.sh <commit> renew <owner/name>` is the same once more, before the profiles end after a year. Without this word a
+  repository that has its secrets gets no new ones.
 - `owner-setup.sh <commit> move <owner/name>` puts that copy into another repository, should there ever be one, and deletes it
   when its owner says so.
 - `owner-setup.sh <commit> models <owner/name>` puts another key of a model company in the place of one that was lost, ended or

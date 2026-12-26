@@ -5,7 +5,7 @@ import { Apple, AppleAway, AppleRefused, type Item } from './apple.ts';
 import { GitHub, type Rooms } from './github.ts';
 import { KEPT_AS } from './kept.ts';
 import { KEYS, Keys, PAGE } from './keys.ts';
-import { modelKey, MODELS, readKept } from './models.ts';
+import { modelKey, MODELS, ROOM, SENTINEL, readKept } from './models.ts';
 import { type Outside, appears, wait } from './outside.ts';
 import { type Request, type Wanted, belongsTo, faultOf, packed, requestIn, teamOf } from './signing.ts';
 
@@ -362,7 +362,7 @@ async function make(o: Outside, keys: Keys, prefix: string): Promise<Rooms> {
  * One sitting: what no program may do is asked for in between, the rest is done here. It can be started again. What was
  * made stays in the login keychain, because GitHub gives no secret back.
  */
-export async function sitting(o: Outside): Promise<void> {
+export async function sitting(o: Outside, { isRenewal = false } = {}): Promise<void> {
   const github = new GitHub(o.gh, o.repository);
   const prefix = prefixOf(github.repository);
   if (o.keep.has() && !existsSync(o.folder)) {
@@ -372,11 +372,16 @@ export async function sitting(o: Outside): Promise<void> {
     o.say(`If the key "${KEYS.setup.name}" still stands on the page ${PAGE}, revoke it.`);
     return;
   }
-  mkdirSync(o.folder, { recursive: true, mode: 0o700 });
-  o.leaveOut(o.folder);
   o.say('You can stop with Control-C at any time and start the same line again: what is done stays done.');
   o.say(`1 of 6  GitHub: locks for ${github.repository}`);
   github.lock();
+  // After the word "delete" nothing on this Mac knows of it, and another certificate would take a place for years.
+  if (!isRenewal && !existsSync(o.folder) && github.has(ROOM, SENTINEL)) {
+    o.say('This was done already, and nothing was made now. Tell us if you want to renew it.');
+    return;
+  }
+  mkdirSync(o.folder, { recursive: true, mode: 0o700 });
+  o.leaveOut(o.folder);
 
   const keys = new Keys(o);
   while (!o.keep.has())
@@ -408,6 +413,16 @@ export async function sitting(o: Outside): Promise<void> {
   o.say(open === undefined ? 'Done.' : `ONE THING IS LEFT: ${open}`);
 }
 
+/** The sitting where one has ended before: the profiles last a year. Once begun, the line of the sitting goes on with it. */
+export async function renew(o: Outside): Promise<void> {
+  // It holds what GitHub has now, and a new one would need its place.
+  if (o.keep.has() && !existsSync(o.folder))
+    throw new Error(
+      `"${KEPT_AS}" of the last time is still in the login keychain. It goes first, with "move"`,
+    );
+  await sitting(o, { isRenewal: true });
+}
+
 /** Puts what is kept into the repository that stays, and then lets the owner delete the copy. */
 export async function move(o: Outside): Promise<void> {
   if (!o.keep.has()) throw new Error(`There is no "${KEPT_AS}" in the login keychain`);
@@ -417,14 +432,19 @@ export async function move(o: Outside): Promise<void> {
   o.say('2 of 3  From the login keychain into the locked rooms');
   const rooms = readKept(o);
   const count = github.fill(rooms);
-  o.say(
-    `  ${count} secrets are in place. GitHub never shows them, so only a first run in each room proves them.`,
-  );
+  o.say(`  ${count} secrets are in place. GitHub never shows them, so only their first use proves them.`);
   o.say('3 of 3  The copy in the login keychain');
-  const answer = await o.ask('  Has a run gone well in each room? Then type delete. Return keeps the copy: ');
+  o.say(
+    '  Only three things show that every one of them is good, and we tell you when we have seen all three:',
+  );
+  o.say(
+    '  a phone build is in TestFlight, a signed Mac build opens, and the run "live" with "models" asked both',
+  );
+  o.say('  model companies.');
+  const answer = await o.ask('  All three? Then type delete. Return keeps the copy: ');
   if (answer.trim().toLowerCase() === 'delete') {
     o.keep.drop();
     if (o.newer.has()) o.newer.drop();
     o.say('Done. The copy is deleted.');
-  } else o.say('Done. The copy stays. Start the same line again when the runs have gone well.');
+  } else o.say('Done. The copy stays. Start the same line again when we have seen all three.');
 }

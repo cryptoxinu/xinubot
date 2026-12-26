@@ -3,6 +3,7 @@
  * accounts these are, on their own Mac, through `scripts/owner-setup.sh`:
  *
  *   main.ts <owner/name>        the sitting
+ *   main.ts renew <owner/name>  the sitting once more, where one has ended: all is made anew
  *   main.ts move <owner/name>   puts what it made into another repository
  *   main.ts models <owner/name> puts another key of a model company in the place of one that was handed in
  *
@@ -13,10 +14,10 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { KEPT_AS, Keychain } from './kept.ts';
+import { KEPT_AS, Keychain, Replaceable } from './kept.ts';
 import { models } from './models.ts';
 import type { Outside } from './outside.ts';
-import { move, sitting } from './sitting.ts';
+import { move, renew, sitting } from './sitting.ts';
 import { ask, hidden, lastWords, speakWhenStopped } from './terminal.ts';
 
 /** Its own words go to the person; what goes in is never among them. */
@@ -38,8 +39,13 @@ function gh(args: readonly string[], input = ''): string {
 const { stdin, stdout } = process;
 const library = join(homedir(), 'Library');
 const folder = join(library, 'Application Support', 'Xinu Setup');
+const NEWER = `${KEPT_AS}, newer model keys`;
 const [first = '', second = ''] = process.argv.slice(2);
-const other = first === 'move' ? move : first === 'models' ? models : undefined;
+const other = new Map([
+  ['renew', renew],
+  ['move', move],
+  ['models', models],
+]).get(first);
 try {
   if (process.platform !== 'darwin' || !stdin.isTTY || !stdout.isTTY)
     throw new Error('Start this in Terminal, on your own Mac');
@@ -50,7 +56,10 @@ try {
     ...{ gh, ask, hidden, sleep: (ms) => setTimeout(ms) },
     repository: other === undefined ? first : second,
     keep: new Keychain(chain, { asks: true }),
-    newer: new Keychain(chain, { asks: true, name: `${KEPT_AS}, newer model keys` }),
+    newer: new Replaceable(
+      new Keychain(chain, { asks: true, name: NEWER }),
+      new Keychain(chain, { asks: true, name: `${NEWER}, on the way` }),
+    ),
     say: (line) => console.log(line),
     open: (what) => void execFileSync('/usr/bin/open', 'page' in what ? [what.page] : ['-R', what.file]),
     leaveOut: (path) => {
