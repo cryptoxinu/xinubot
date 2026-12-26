@@ -11,9 +11,18 @@ import type { Run, TakenUp } from './types.ts';
  * when that was found out after the owner had the answer.
  */
 export const DECLINED = 'declined';
-/** The reason of a run whose connection to the model broke after the request had left; also the code of its notice. */
+/** The reason of a run whose connection to the model broke after the request had left; also the code of the notice. */
 export const BROKE = 'connection_broke';
-const MAY_BE_TAKEN_UP: ReadonlySet<string | undefined> = new Set([DECLINED, BROKE]);
+/** The reason of a run whose model got the request and did not answer in time. It has the same notice. */
+export const SILENT = 'model_silent';
+const LOST = {
+  [BROKE]: 'The connection to the model broke before the answer was complete, so this is not finished.',
+  [SILENT]: 'The model did not answer in time, so this is not finished.',
+};
+export const isLost = (reason: unknown): reason is keyof typeof LOST => reason === BROKE || reason === SILENT;
+/** What the owner reads of such a run. */
+export const lostText = (reason: unknown): string => LOST[isLost(reason) ? reason : BROKE];
+const MAY_BE_TAKEN_UP: ReadonlySet<string | undefined> = new Set([DECLINED, BROKE, SILENT]);
 /** Why the order was not sent again. */
 export const NOT_SENT: Readonly<Record<Extract<TakenUp, { not: string }>['not'], string>> = {
   gone_on: ' Your order was not sent again, because the talk has gone on since.',
@@ -52,13 +61,11 @@ export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
 const isOwnersOrder = (run: Run): boolean =>
   run.source === 'owner' && run.attended && run.parentId === undefined;
 
-export const BROKE_TEXT =
-  'The connection to the model broke before the answer was complete, so this is not finished.';
 /**
- * What the owner reads when the connection to the model broke, with one button that sends the same order again. That is
- * never done unasked, as a provider may bill the request that broke too. False: the order is not one of theirs.
+ * What the owner reads when a model gave no whole answer, with one button that sends the same order again. That is never
+ * done unasked, as a provider may bill the first request too. False: the order is not one of theirs.
  */
-export function offerAgain(t: Tx, run: Run): boolean {
+export function offerAgain(t: Tx, run: Run, reason: keyof typeof LOST): boolean {
   if (run.automation !== undefined || !isOwnersOrder(run)) return false;
   // A crash between this notice and the end of the run comes here once more.
   const isSaid = t
@@ -71,7 +78,7 @@ export function offerAgain(t: Tx, run: Run): boolean {
     ...{ kind: 'notice', threadId: run.threadId, runId: run.id, createdBy: 'engine', labels: NONE },
     body: {
       ...{ code: BROKE, actions: ['go_on', 'ack'] },
-      text: `${BROKE_TEXT} Do you want to try again? The provider may bill the request that broke as well.`,
+      text: `${lostText(reason)} Do you want to try again? The provider may bill the first request as well.`,
     },
   });
   return true;

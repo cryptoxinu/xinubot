@@ -932,7 +932,7 @@ export interface Receipt {
   at: Millis;
 }
 
-export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "unknown";
+export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only" | "switched_off" | "unknown";
 
 /** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
 export interface ThreadFork {

@@ -11,6 +11,7 @@ const WHY: Readonly<Record<string, string>> = {
     'Who gets it, what it says or the address it goes from has changed since. Read it again before you send it.',
   superseded: 'The account was connected again since. Send it again.',
   stale_policy: 'Your rules do not allow it any more.',
+  policy_blocked: 'Sending is switched off for this account, or a rule of yours does not allow it.',
   stricter: 'A rule asks you again. Read it and send it once more.',
   duplicate_unresolved: 'An earlier copy may have gone. Look there before you send it again.',
   device_revoked: 'The device that you sent it from has been removed.',
