@@ -1,4 +1,4 @@
-import type { PDFDict, PDFDocument, PDFPage, PDFRef } from '@cantoo/pdf-lib';
+import type { PDFDict, PDFDocument, PDFPage, PDFRef, PDFString } from '@cantoo/pdf-lib';
 import { needsApp } from '../limits.ts';
 import { type Library, library, loaded } from './library.ts';
 import { signaturesIn } from './signatures.ts';
@@ -18,11 +18,15 @@ export interface WordsOnPage {
 export const RECOGNISED = 'XinuWords';
 /** Every letter is as wide, in thousandths of its height, and a line is stretched to the width that it has on the page. */
 const WIDTH = 500;
-const EACH = 255;
-const byte = (n: number): string => n.toString(16).padStart(2, '0');
+/** The letters of one font, each with a code of two bytes. */
+const EACH = 65_000;
+const hex = (n: number): string => n.toString(16).padStart(4, '0');
 const utf16 = (letter: string): string => Buffer.from(letter, 'utf16le').swap16().toString('hex');
 
-/** Letters that nothing draws, and whose meaning a reader finds in the file. */
+/**
+ * Letters that nothing draws, and whose meaning a reader finds in the file. They stand in a font of the kind Type0 without
+ * a file: the readers of the Mac find no word at all in one of the kind Type3 (E10).
+ */
 class Letters {
   readonly #pdf: PDFDocument;
   readonly #l: Library;
@@ -47,14 +51,25 @@ class Letters {
     const all = [...this.#codes.keys()];
     for (const [i, ref] of this.#refs.entries()) {
       const letters = all.slice(i * EACH, (i + 1) * EACH);
-      const names = letters.map((_, k) => `g${k + 1}`);
-      const nothing = context.register(context.stream(`${WIDTH} 0 d0`));
+      const FontDescriptor = context.register(
+        context.obj({
+          ...{ Type: 'FontDescriptor', FontName: RECOGNISED, Flags: 4, FontBBox: [0, -200, WIDTH, 800] },
+          ...{ ItalicAngle: 0, Ascent: 800, Descent: -200, CapHeight: 700, StemV: 80 },
+        }),
+      );
+      const said = (text: string): PDFString => this.#l.PDFString.of(text);
+      const below = context.register(
+        context.obj({
+          ...{ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: RECOGNISED, DW: WIDTH, FontDescriptor },
+          ...{
+            CIDSystemInfo: { Registry: said('Adobe'), Ordering: said('Identity'), Supplement: 0 },
+            CIDToGIDMap: 'Identity',
+          },
+        }),
+      );
       const font = {
-        ...{ Type: 'Font', Subtype: 'Type3', Name: RECOGNISED, FontBBox: [0, -200, WIDTH, 800] },
-        ...{ FontMatrix: [0.001, 0, 0, 0.001, 0, 0], Resources: {} },
-        CharProcs: Object.fromEntries(names.map((n) => [n, nothing])),
-        Encoding: { Type: 'Encoding', Differences: [1, ...names.map((n) => this.#l.PDFName.of(n))] },
-        ...{ FirstChar: 1, LastChar: letters.length, Widths: letters.map(() => WIDTH) },
+        ...{ Type: 'Font', Subtype: 'Type0', BaseFont: RECOGNISED, Encoding: 'Identity-H' },
+        DescendantFonts: [below],
         ToUnicode: context.register(context.flateStream(meaningOf(letters))),
       };
       context.assign(ref, context.obj(font));
@@ -66,13 +81,13 @@ function meaningOf(letters: readonly string[]): string {
   for (let n = 0; n < letters.length; n += 100) {
     const part = letters.slice(n, n + 100);
     maps.push(`${part.length} beginbfchar`);
-    maps.push(...part.map((x, k) => `<${byte(n + k + 1)}> <${utf16(x)}>`), 'endbfchar');
+    maps.push(...part.map((x, k) => `<${hex(n + k + 1)}> <${utf16(x)}>`), 'endbfchar');
   }
   return [
     '/CIDInit /ProcSet findresource begin 12 dict begin begincmap',
     '/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def',
     '/CMapName /Adobe-Identity-UCS def /CMapType 2 def',
-    '1 begincodespacerange <00> <ff> endcodespacerange',
+    '1 begincodespacerange <0000> <ffff> endcodespacerange',
     ...maps,
     'endcmap CMapName currentdict /CMap defineresource pop end end',
   ].join('\n');
@@ -165,7 +180,7 @@ function stepsOf(page: PDFPage, lines: readonly WordsLine[], letters: Letters): 
         steps.push(`${name} ${n3(high)} Tf`);
         open = font;
       }
-      run += byte(code);
+      run += hex(code);
     }
     close();
   }
@@ -178,7 +193,7 @@ export async function recognisedIn(bytes: Buffer): Promise<number[]> {
   const l = await library();
   const pdf = await loaded(l, bytes, false).catch(() => null);
   const isOurs = (font: unknown): boolean =>
-    font instanceof l.PDFDict && String(font.lookup(l.PDFName.of('Name'))) === `/${RECOGNISED}`;
+    font instanceof l.PDFDict && String(font.lookup(l.PDFName.of('BaseFont'))) === `/${RECOGNISED}`;
   return (pdf?.getPages() ?? []).flatMap(({ node }, i) => {
     const fonts = node.Resources()?.lookup(l.PDFName.of('Font'));
     return fonts instanceof l.PDFDict && fonts.keys().some((k) => isOurs(fonts.lookup(k))) ? [i] : [];
