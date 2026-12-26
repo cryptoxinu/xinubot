@@ -333,7 +333,11 @@ export function helperModule(o: {
   };
 }
 
-const TO_HOST: ReadonlySet<string> = new Set(['disk', 'link', 'update']);
+/** What Xinu Host has a sentence of its own for, or judges. */
+const TO_HOST: ReadonlySet<string> = new Set([
+  ...['disk', 'link', 'update'],
+  ...['backup', 'ledger', 'restore_test', 'restore'],
+]);
 
 /** The calls that Xinu Host makes for what the owner does at the Mac. None carries content of a thread or card. */
 function answer(
@@ -358,10 +362,10 @@ function answer(
     const { epoch } = h.store.head();
     const read = h.store.readTx((r) => ({
       paused: r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1',
-      cards: r.prepare("SELECT kind, count(*) AS n FROM cards WHERE state = 'open' GROUP BY kind").all(),
       atWork: Number(r.prepare("SELECT count(*) AS n FROM runs WHERE state = 'running'").get()?.['n']),
     }));
-    const counts = Object.fromEntries(read.cards.map((c) => [String(c['kind']), Number(c['n'])]));
+    // What waits for the owner, as `inbox.changed` says it to every client: a notice that only tells counts nowhere.
+    const { counts } = h.store.inbox(null);
     const components = o.parts().map(({ module, state, reason }) => ({
       component: `module.${module}`,
       state: state === 'ready' ? 'ok' : state,
