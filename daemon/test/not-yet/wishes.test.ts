@@ -95,7 +95,7 @@ test('wishes.purge: what the owner has purged of a talk takes its wishes along',
   );
   const purger = x.port('purger');
   const g = await purger.gather([String(said?.['id'])]);
-  await purger.written(x.tx((tx) => purger.begin(tx, g)));
+  await purger.written(x.tx((tx) => purger.begin(tx, g, false)));
   await purger.idle();
   assert.equal(count(), 1);
 });
