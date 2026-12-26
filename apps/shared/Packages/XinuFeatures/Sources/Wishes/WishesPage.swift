@@ -52,7 +52,9 @@ enum WishWords {
   static func title(_ wish: WishRecord) -> String { wish.what ?? names(wish) }
 
   static func names(_ wish: WishRecord) -> String {
-    "\(Words.space(wish.tool.replacing("_", with: "-"))): \(wish.operation)"
+    // The daemon keeps no name of what a connected server offers.
+    if wish.tool == "connector" { return "Something in a connected app" }
+    return "\(Words.space(wish.tool.replacing("_", with: "-"))): \(wish.operation)"
   }
 
   static func times(_ count: Int) -> String { count == 1 ? "Once" : "\(count) times" }

@@ -88,7 +88,7 @@ import XinuSync
     defer { task.cancel() }
     try await eventually("it waits") { works(model).first?.state == .waits }
     let run = try #require(model.content.run)
-    #expect(WorkingLine.words(run) == "Stopped at a spending limit")
+    #expect(WorkingLine.words(run) == "A spending limit is reached. It waits for you")
     await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: "provider", in: model.id)
     try await eventually("it waits for its model") {
       model.content.run.map { WorkingLine.words($0) } == "Waits for its model and goes on by itself"
@@ -116,6 +116,6 @@ import XinuSync
         not_built calendar.move ×6: Moving an event
         not_built connector.call ×1
         """)
-    #expect(WishWords.title(wishes[1]) == "Connector: call")
+    #expect(WishWords.title(wishes[1]) == "Something in a connected app")
   }
 }

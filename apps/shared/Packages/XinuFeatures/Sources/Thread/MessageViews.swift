@@ -256,7 +256,7 @@ struct WorkingLine: View {
     case "no_progress": return "Got no further. It waits for you"
     case "paused": return "Waits until its standing order goes on"
     case "mandate": return "Its standing order has ended. It waits for you"
-    default: return "Stopped at a spending limit"
+    default: return "A spending limit is reached. It waits for you"
     }
   }
 
