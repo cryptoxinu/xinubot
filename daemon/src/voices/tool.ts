@@ -80,38 +80,48 @@ const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
   /** What the owner has already said in this run of a name that means more than one. */
-  const saidOf = (runId: string): Map<string, string> =>
+  const saidOf = (runId: string): Map<string, { answer: string; isTap: boolean }> =>
     new Map(
       o
         .store()
         .readTx((r) =>
           r
             .prepare(
-              `SELECT body ->> 'prompt' AS prompt, body ->> 'answer' AS answer FROM cards
-               WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY rowid`,
+              `SELECT c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer,
+                 d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
+               FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
+               WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' ORDER BY c.rowid`,
             )
             .all([runId]),
         )
-        .map((c) => [String(c['prompt']), String(c['answer'])]),
+        .map((c) => [String(c['prompt']), { answer: String(c['answer']), isTap: c['is_tap'] === 1 }]),
     );
 
   async function draft(given: DraftArgs, ctx: ToolContext): Promise<ToolResult> {
     let args = given;
+    const tapped: string[] = [];
     for (;;) {
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
-        const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal });
+        const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
         return args.intent === 'send_if_allowed' ? waits(made, ctx) : told(made);
       } catch (e) {
         if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row };
         if (!(e instanceof Ambiguous) || e.options.length > MOST_OPTIONS) throw e;
         const chosen = saidOf(ctx.runId).get(questionFor(e.asked));
-        const one = e.options.find((x) => x.label === chosen);
+        const one = e.options.find((x) => x.label === chosen?.answer);
         if (one === undefined) return ask(e, ctx);
+        // A bot can have a command line in its hand.
+        if (one.isOld === true && chosen?.isTap !== true)
+          throw new XinuError(
+            'policy_blocked',
+            'an address that the address book has no more is chosen in the app, and not on a command line',
+          );
+        if (one.isOld === true) tapped.push(one.handle);
         args = {
           ...args,
           recipients: args.recipients.map((r) =>
-            r.handle === undefined && (r.entity === e.asked || r.entity?.startsWith('ent_') === true)
+            r.entity === e.of.entity && r.handle === e.of.handle
               ? { handle: one.handle, ...(r.kind === undefined ? {} : { kind: r.kind }) }
               : r,
           ),

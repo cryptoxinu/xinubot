@@ -123,8 +123,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L27b | Skills: proposals from elsewhere, the designer, the learn loop | in_audit | | t3/learned-skills | | | | | | Entries 1121 to 1126, R-613: proposals with their card, packages by digest, the learn loop, the designer, seven more starter skills, K46 and K47. Open: the pages of the apps tried by hand, and what a real model does with them |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
-| L21 | Calendar and contacts | todo | | | | | | | | The Mac's own store is not built; its eight helper methods leave the schema in the first commit (R-520) |
-| L21b | Calendars and address books over DAV | todo | | | | | | | | After L21 and E5's question Q18. His iCloud calendar and people (R-520) |
+| L21 | Calendar and contacts | open | | t3/calendar-contacts | | | | | | In work against stand-ins of Google and Microsoft. Calendars, people, the morning card, the trigger and task K23 are written (R-608, R-609; entries 1099 to 1103). Open: the owner's real accounts (E5) |
+| L21b | Calendars and address books over DAV | open | | t3/calendar-contacts | | | | | | In work on one branch with L21, against a stand-in server (R-520; entry 1102). Open: whether iCloud lets the app password in (E5, Q18) |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
 | L24 | Trackers: rows | in_audit | | t3/trackers | | | | | | First in the phase, after L12 and L45a (R-508). Rows, history, undo, the tool with `fill`, routes, `Answers`, the list of changes in both apps. L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |

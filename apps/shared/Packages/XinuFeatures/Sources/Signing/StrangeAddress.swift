@@ -126,6 +126,7 @@ extension StrangeAddress {
     case .people(let people): unique(people.handles.flatMap(named))
     case .recipients(let set): unique(set.handles.flatMap(named))
     case .domain(let domain): unique(named(in: domain.domain))
+    case .calendar(let place): unique(place.readers.flatMap(named))
     case .folder, .account, .app, .job, .packages, .errand, .contactsGroup, .wroteFirst: []
     }
   }

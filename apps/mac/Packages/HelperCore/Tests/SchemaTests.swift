@@ -15,12 +15,6 @@ import XinuProtocol
   }
 
   static let limits = [
-    Limit(method: .appleCalendarUpdate, most: 100_000, beside: 6) {
-      .object([
-        "id": .string("a"), "version": .string("1"), "scope": .string("this"),
-        "changes": .object(["title": .string($0)]),
-      ])
-    },
     Limit(method: .appleRemindersUpdate, most: 100_000, beside: 6) {
       .object([
         "id": .string("a"), "version": .string("1"), "changes": .object(["title": .string($0)]),

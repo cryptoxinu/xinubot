@@ -1518,6 +1518,17 @@ public struct MandateChange: Codable, Sendable, Equatable {
   }
 }
 
+/// Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone.
+public struct GroupCount: Codable, Sendable, Equatable {
+  public var people: Int
+  public var unreached: Int?
+
+  public init(people: Int, unreached: Int? = nil) {
+    self.people = people
+    self.unreached = unreached
+  }
+}
+
 /// digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.
 public struct MandateTerm: Codable, Sendable, Equatable {
   public var grant: GrantBody
@@ -1526,14 +1537,16 @@ public struct MandateTerm: Codable, Sendable, Equatable {
   public var replaces: String?
   public var usedToday: Int?
   public var helperChecks: Bool?
+  public var group: GroupCount?
 
-  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil) {
+  public init(grant: GrantBody, digest: String? = nil, switches: [GrantSwitch]? = nil, replaces: String? = nil, usedToday: Int? = nil, helperChecks: Bool? = nil, group: GroupCount? = nil) {
     self.grant = grant
     self.digest = digest
     self.switches = switches
     self.replaces = replaces
     self.usedToday = usedToday
     self.helperChecks = helperChecks
+    self.group = group
   }
 }
 

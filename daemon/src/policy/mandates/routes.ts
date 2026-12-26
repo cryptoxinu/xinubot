@@ -26,7 +26,7 @@ const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, 
 export function mountMandates(o: {
   mandates: StoredMandates;
   now: () => number;
-  confirmed: () => void;
+  confirmed: () => Promise<void> | void;
 }): void {
   const { mandates } = o;
 
@@ -41,6 +41,7 @@ export function mountMandates(o: {
   });
 
   mount<RouteInput<MandatePendingRequest>, MandateOffer>('POST /mandates/pending', {
+    prepare: ({ body: { draft } }) => mandates.readGroups(draft),
     handle(t, { body: { draft } }, c) {
       // What a device is not told of, it cannot edit either.
       const run = draft.pendingId === undefined ? undefined : mandates.runOf(t, draft.pendingId);

@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Case } from './case.ts';
+import { changesCalendar, isOfFew } from './calendar-limits.ts';
 import { mcpServer } from './settings.ts';
 import type { ProposedAction } from './types.ts';
 
@@ -13,6 +14,8 @@ interface Item {
   item: string;
   /** What must hold beside the store being the owner's own. */
   holds?: (a: ProposedAction) => boolean;
+  /** What must hold of the moment and of what was done before it. Only then nobody is asked. */
+  now?: (c: Case) => boolean;
 }
 
 const isEmpty = (v: unknown): boolean =>
@@ -20,6 +23,11 @@ const isEmpty = (v: unknown): boolean =>
 /** An event that names anybody else tells them of it. */
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
+/** The change can be taken back whole. */
+const comesBack = (a: ProposedAction): boolean => a.keepsEarlier === true && namesNobody(a);
+/** The owner is there, or has signed a sheet that names the place, and it is one of the few that go unasked (R-608). */
+const isOneOfFew = (c: Case): boolean => (c.run.attended || c.run.mandate !== undefined) && isOfFew(c);
+const EVENT: Item = { item: 'event', holds: comesBack, now: isOneOfFew };
 /** A file at a service, by an account that the owner has let edit. The tool names it only then. */
 const isOnline = ({ target }: ProposedAction): boolean => target['online'] === true;
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
@@ -34,7 +42,9 @@ const keepsPlain = (a: ProposedAction): boolean => a.keepsEarlier === true && a.
 const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['mail.label', { item: 'label' }],
   ['mail.archive', { item: 'archive' }],
-  ['calendar.create', { item: 'event', holds: namesNobody }],
+  ['calendar.create', EVENT],
+  ['calendar.update', EVENT],
+  ['calendar.delete', EVENT],
   ['reminders.create', { item: 'reminder' }],
   ['notes.create', { item: 'note' }],
   ['notes.append', { item: 'note' }],
@@ -73,13 +83,17 @@ export const claimsOwn = (a: Call): boolean =>
   a.effect !== 'internal_write' &&
   (rowOf(a) !== undefined || WITH_ACCESS.has(`${a.tool}.${a.operation}`));
 
+/** The effects before which it is read who sees their place: those, and every change of a calendar, whoever is invited. */
+export const readsStore = (a: Call): boolean =>
+  claimsOwn(a) || (changesCalendar(a) && a.effect !== 'read' && a.effect !== 'internal_write');
+
 /** The rule that lets this effect go unasked at step 5, or null. Steps 1 to 4 come first and win. */
 export function freeRule(c: Case): string | null {
   const { a } = c;
   const row = rowOf(a);
   if (row === undefined || !c.external || c.sends || !claimsOwn(a)) return null;
   if (a.store?.access !== 'only_owner' || a.risks.length > 0 || c.recipients.length > 0) return null;
-  return row.holds?.(a) === false ? null : `free.${row.item}`;
+  return row.holds?.(a) === false || row.now?.(c) === false ? null : `free.${row.item}`;
 }
 
 /** Of an effect that would be free, were it known that nobody else reads the place. Its ask says so. */
