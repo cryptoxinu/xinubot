@@ -12,6 +12,7 @@
   /// A card on a page of its own, as a notice opens it.
   @MainActor @Suite struct OpenedCardTests {
     /// A question that waits, and more said after it than a page of the talk holds.
+    /// The Mac hears that it was looked at, once.
     @Test func anOlderCardOpensAndSaysWhenItGoes() async throws {
       let (demo, workspace) = try await open()
       let thread = try #require(
@@ -40,16 +41,55 @@
         OpenedCard(
           id: id, thread: thread, stage: stage, workspace: workspace,
           roster: RosterModel(workspace: workspace)
-        ) {})
+        ) {}
+        .environment(\.scenePhase, .active))
       try await eventually("the page shows the card") {
         heard.words.contains { $0.contains("The boat leaves at noon") }
       }
+      func told() async -> Int {
+        await demo.daemon.log.filter {
+          if case .cardSeen(let seen) = $0.payload { seen.card.id == id } else { false }
+        }.count
+      }
+      try await eventually("the Mac hears that it was looked at") { await told() == 1 }
+      // The owner scrolls up to it in the talk behind the page.
+      let card = try #require(try await workspace.store.card(id))
+      await ThreadModel(thread, workspace: workspace).saw(card)
+      #expect(await told() == 1, "that is one look")
       await demo.daemon.append(
         .purgeApplied(
           XinuProtocol.PurgeApplied(
             n: 1, tombstoneId: "tmb_1", refs: [id], seqs: [], proof: Proof(keyId: "k", sig: "s"))),
         in: nil)
       try await eventually("the page says that it is gone") {
+        heard.words.contains { $0.contains("no longer here") }
+      }
+    }
+
+    /// The part of the talk that holds the card does not come. The page looks again when the Mac is back.
+    @Test func aCardThatWasNotFoundYetIsLookedForAgain() async throws {
+      let (demo, workspace) = try await open()
+      let thread = try #require(
+        await demo.daemon.threads.first { $0.bot == "poppy" && $0.archivedAt == nil }?.id)
+      let id = await demo.daemon.id("crd")
+      await demo.daemon.turn {
+        $0.refusals["/threads"] = ErrorBody(code: .toolFailed, message: "", retryable: true)
+      }
+      let heard = Heard(
+        OpenedCard(
+          id: id, thread: thread, stage: Stage(host: workspace, catalog: Catalog(registrations)),
+          workspace: workspace, roster: RosterModel(workspace: workspace)
+        ) {})
+      try await eventually("it was not found yet") {
+        heard.words.contains { $0.contains("Not found yet") }
+      }
+      #expect(!heard.words.contains { $0.contains("no longer here") })
+      #expect(heard.words.contains { $0.contains("Look again") })
+      await demo.daemon.turn {
+        $0.refusals = [:]
+        $0.cut()
+      }
+      try await eventually("all was read, and it is nowhere") {
         heard.words.contains { $0.contains("no longer here") }
       }
     }

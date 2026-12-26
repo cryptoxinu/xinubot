@@ -40,7 +40,7 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'claude/logins/<account>/': {
     out: 'a plan sign-in of this Mac; a way back signs the account out and the owner signs in again',
   },
-  'runtimes/': { out: 'installed again' },
+  'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the copy itself, and what was put aside' },
