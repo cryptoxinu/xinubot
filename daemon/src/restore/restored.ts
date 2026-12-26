@@ -65,7 +65,7 @@ export const restoreToRead = (r: Reader): Restored | undefined => {
   return last?.seen === undefined ? last : undefined;
 };
 /** Why nothing goes on until then. The apps open the page `put-back` for the reason. */
-export const UNREAD = {
+export const RESTORE_UNREAD = {
   reason: 'restore_unread',
   text: 'this Mac came back from a backup. First read what that changed, on your phone or in Xinu Host',
 };

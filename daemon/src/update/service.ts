@@ -18,7 +18,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { RestoreFiles } from '../restore/journal.ts';
-import { UNREAD, restoreToRead } from '../restore/restored.ts';
+import { RESTORE_UNREAD, restoreToRead } from '../restore/restored.ts';
 import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import { shippedMigrations } from '../store/migrate.ts';
@@ -299,7 +299,7 @@ export class Updates {
     if (this.#p.waits !== null) throw waitsForWord();
     // Else its way back could lie over a restore that nobody has read of.
     if (restoreToRead(t) !== undefined)
-      throw new XinuError('conflict', UNREAD.text, { reason: UNREAD.reason });
+      throw new XinuError('conflict', RESTORE_UNREAD.text, { reason: RESTORE_UNREAD.reason });
     if (this.#ways() === 'no_updater') throw because('updater_missing', 'unsupported');
     if (offer === null || !isNewer(offer.version, this.#p.version())) throw other();
     if (body.version !== offer.version || body.commit !== offer.commit || body.digest !== offer.sha256)
