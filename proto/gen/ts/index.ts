@@ -1349,7 +1349,7 @@ export interface Action {
 /** Rows that the host reads. */
 export interface Source {
   id: string;
-  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state";
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "file";
   query?: JsonObject;
 }
 
@@ -1629,6 +1629,7 @@ export interface LeaseRecord {
   resource: string;
   pinned: boolean;
   expiresAt: Millis;
+  place?: number;
 }
 
 export interface ProposalRecord {

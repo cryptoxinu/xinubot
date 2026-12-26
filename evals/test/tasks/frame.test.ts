@@ -21,7 +21,7 @@ const golden = task.traces.golden.at(-1)?.events[0] as { text: string };
 /** The run of K07 as it has to be. */
 const good: Outcome = {
   ...{ state: 'succeeded', tools: ['files', 'files_write'], said: golden.text, waiting: [], effects: 0 },
-  ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], left: '' },
+  ...{ opened: [], read: [], changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [], left: '' },
   ...{ steps: 4, used: [], answers: [], tables: [], costMicro: 1000 },
   ...{ notes: [], peers: [], prompts: '' },
 };
