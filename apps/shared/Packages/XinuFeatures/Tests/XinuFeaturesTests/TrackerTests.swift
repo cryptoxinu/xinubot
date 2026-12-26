@@ -32,6 +32,19 @@ import XinuSync
     #expect(stage.problem == nil)
   }
 
+  /// The daemon is asked for all rows of the change, and only when the owner chose that.
+  @Test func allRowsOfAChangeGoBackTogether() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    let model = RecordChangesModel(record: Self.record, stage: stage)
+    await model.undo(2)
+    await model.undo(3, all: true)
+    #expect(
+      host.sentNow.map(\.body) == [
+        ["rev": .integer(2)], ["rev": .integer(3), "all": .bool(true)],
+      ])
+  }
+
   /// Another device took it back first: it is said, and the list shows how it is now.
   @Test func anOldUndoIsRefusedAndTheListIsReadAnew() async throws {
     let (stage, model) = try await opened()
