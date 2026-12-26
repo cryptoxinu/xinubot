@@ -17,8 +17,8 @@ import { moved, tooLate } from './missed.ts';
 import { advance, begin, foldedIn, move, setNext, takeBack } from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
-import { isImmediate, isOnTime } from './registries.ts';
-import { REFUSED, type Refusal, isBotThere, judge } from './right.ts';
+import { isByHand, isImmediate, isOnTime } from './registries.ts';
+import { type Refusal, isBotThere, judge } from './right.ts';
 import {
   type Occurrence,
   type Stored,
@@ -255,7 +255,7 @@ export class Scheduler {
     if (a === null || !isTimed(a.trigger)) {
       // Its file cannot be read any more. A version that can be puts it in order.
       patchStored(t, id, { nextDueAt: null, nextKey: null, zone: null });
-      return this.#refused(t, s, 'digest', 'unreadable');
+      return this.#outcomes.refused(t, s, 'digest', 'unreadable');
     }
     if (s.zone !== null && s.zone !== owner) {
       const waits = { at: s.nextDueAt, key: s.nextKey ?? `t:${s.nextDueAt}` };
@@ -337,7 +337,7 @@ export class Scheduler {
   }
 
   readonly #isCatchUp = (all: readonly Occurrence[]): boolean =>
-    all.every((o) => o.dueAt < this.#since && !o.key.startsWith('n:'));
+    all.every((o) => o.dueAt < this.#since && !isByHand(o.key));
   readonly #startable = (all: readonly Occurrence[]): number =>
     this.#isCatchUp(all) ? this.#since + CATCH_UP_MS : 0;
 
@@ -356,7 +356,7 @@ export class Scheduler {
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
     if (isClosedSpace(a.delivery.space)) return { go: false };
-    const isManual = all.some((x) => x.key.startsWith('n:'));
+    const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
       if (now - dueAt > IMMEDIATE_MS) return skip('missed');
@@ -413,16 +413,8 @@ export class Scheduler {
     // What fired it is kept until the hold ends, or its bot is back (rule 14).
     if (why === 'held' || why === 'archived') return { go: false };
     move(this.#p, t, o.id, 'skipped', { reason: why });
-    if (why === 'expired') this.#versions.disable(t, s, why);
-    else if (why !== 'disabled' && why !== 'unsigned') this.#refused(t, s, why, digest);
+    this.#outcomes.refused(t, s, why, digest);
     return { go: false };
-  }
-  /** One notice for each thing that has changed (rule 4). */
-  #refused(t: Tx, s: Stored, why: Refusal, digest: string = why): void {
-    if (s.toldDigest === digest) return;
-    patchStored(t, s, { toldDigest: digest });
-    const name = inForce(this.#p, t, s)?.name ?? s.slug;
-    this.#outcomes.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
   }
 
   // -- The work

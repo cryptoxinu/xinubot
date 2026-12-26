@@ -1,7 +1,8 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
-import type { FetchPage } from '../tools/web/fetch-tool.ts';
+import { unionLabels } from '../store/tx.ts';
+import { type FetchPage, fairly, pieceOf } from '../tools/web/fetch-tool.ts';
 import { NONE } from '../tools/labels.ts';
 import { readJson } from '../tools/stored.ts';
 import type { Automation, Script } from './automation.ts';
@@ -9,7 +10,7 @@ import { isScript } from './automation.ts';
 import { stateOf } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
-import { type GateInput, type JobInput, type JobOutput, gateOf, jobOf } from './registries.ts';
+import { type GateInput, type JobInput, type JobOutput, gateOf, jobOf, recheck } from './registries.ts';
 import type { Occurrence, Stored } from './rows.ts';
 import { type ReadPage, type Scripts, checkState, gateOutput, scriptOutput } from './scripts.ts';
 
@@ -38,6 +39,8 @@ declare module '../host.ts' {
 
 /** What the code of a firing found. Without code before it a prompt is always wanted. */
 export type Found =
+  // Nothing of what fired it holds any more.
+  | { is: 'gone' }
   | {
       is: 'gate';
       wake: boolean;
@@ -62,15 +65,37 @@ export async function doWork(
 ): Promise<Found> {
   const [o] = all;
   if (o === undefined) throw failed('nothing fired it', 'none');
-  const events: JsonObject[] = [];
-  for (const { eventBlob } of all)
-    if (eventBlob !== undefined) events.push(await readJson<JsonObject>(p.blobs(), eventBlob));
-  const state = p.store().readTx((r) => stateOf(r, s)) as GateInput['state'];
+  const kept: { key: string; event: JsonObject }[] = [];
+  for (const { key, eventBlob } of all)
+    if (eventBlob !== undefined) kept.push({ key, event: await readJson<JsonObject>(p.blobs(), eventBlob) });
+  const { still, state } = p.store().readTx((r) => ({
+    still: recheck(r, s, a, keysOf(all), 'start'),
+    state: stateOf(r, s) as GateInput['state'],
+  }));
+  if (still.isGone) return { is: 'gone' };
+  const events = [
+    ...kept.filter((k) => still.keys.includes(k.key)).map((k) => k.event),
+    ...(still.events ?? []),
+  ];
   const input: GateInput = {
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
     ...{ state, events },
   };
   const forJob: JobInput = { ...input, missed: all.length - 1, key: o.key };
+  const found = await answerOf(p, s, a, { input, forJob }, signal);
+  if (still.labels === undefined || found.is === 'gone') return found;
+  return { ...found, labels: unionLabels(found.labels ?? NONE, still.labels) };
+}
+const keysOf = (all: readonly Occurrence[]): string[] => all.map((o) => o.key);
+
+async function answerOf(
+  p: WorkParts,
+  s: Stored,
+  a: Automation,
+  { input, forJob }: { input: GateInput; forJob: JobInput },
+  signal: AbortSignal,
+): Promise<Found> {
+  const { events } = input;
   const told = events.length === 0 ? {} : { context: shortened(events) };
   if (a.prompt !== undefined) {
     const gate = a.brief === true ? { builtin: BRIEF_GATE, params: {} } : a.gate;
@@ -99,10 +124,18 @@ export async function doWork(
 const madeFrom = (script: Script, i: GateInput): Labels =>
   (script.reads ?? []).length > 0 || i.events.length > 0 || i.state !== null ? FROM_OUTSIDE : NONE;
 
-const shortened = (events: readonly JsonObject[]): string => {
-  const all = events.map((e) => JSON.stringify(e)).join('\n');
-  return all.length <= CONTEXT_CHARS ? all : `${all.slice(0, CONTEXT_CHARS)}\n(shortened)`;
-};
+/** Each of them has its share, so that a long one leaves none out. */
+function shortened(events: readonly JsonObject[]): string {
+  const all = events.map((e) => JSON.stringify(e));
+  const shares = fairly(
+    all.map((x) => x.length),
+    CONTEXT_CHARS,
+    CONTEXT_CHARS,
+  );
+  return all
+    .map((x, i) => (x.length <= (shares[i] ?? 0) ? x : `${pieceOf(x, 0, shares[i] ?? 0).piece} (shortened)`))
+    .join('\n');
+}
 
 function jobFor(p: WorkParts, a: Automation): (i: JobInput, signal: AbortSignal) => Promise<JobOutput> {
   if (a.job !== undefined) {

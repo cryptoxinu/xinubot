@@ -1424,6 +1424,21 @@
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
     },
+    "watches": {
+      "columns": {
+        "bot": { "type": "text", "mark": "metadata" },
+        "automation": { "type": "text", "mark": "metadata" },
+        "member": { "type": "integer", "mark": "metadata" },
+        "source": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "arming": { "type": "text", "mark": "metadata" },
+        "state": { "type": "json", "optional": true, "mark": "content" },
+        "next_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "failures": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["bot", "automation", "member"]
+    },
     "deliveries": {
       "columns": {
         "occurrence_id": { "type": "text", "mark": "metadata" },

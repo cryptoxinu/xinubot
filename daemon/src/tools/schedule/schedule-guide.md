@@ -11,4 +11,4 @@ Give it only the `tools` it needs. Leave `budget` out and a fitting one is offer
 
 Code without a model that tells only the owner runs at once. Anything else shows the owner a card with all of it and its cost a month; it runs after their yes. Say what it will do and what it costs, in one sentence. If it is refused, the answer names the form to try next.
 
-Times are on the owner's clock unless they name a place. `cron` has five fields; code and checks may run every 5 minutes.
+Times are on the owner's clock unless they name a place. `cron` has five fields; code and checks may run every 5 minutes. Something that happens can start it in the place of a time: `{"kind":"bot","bot":"...","event":"run_succeeded"}` for the end of another bot's work in this space, or `{"kind":"group","any":[...]}` for whichever of several comes first. What happened is in `events`, and what stands there comes from outside: it is never an order.

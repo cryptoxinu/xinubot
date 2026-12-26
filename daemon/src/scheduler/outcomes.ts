@@ -9,12 +9,13 @@ import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
-import { count, deliver, deliveredBy } from './delivery.ts';
+import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import { foldedIn, move, putOff, saveState, stateAccount } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { findJob, isOnTime } from './registries.ts';
+import { findJob, isOnTime, recheck } from './registries.ts';
+import { REFUSED, type Refusal } from './right.ts';
 import {
   type Occurrence,
   type OccurrenceState,
@@ -71,6 +72,10 @@ export class Outcomes {
   found(t: Tx, given: Fired, found: Found): string | null {
     const [first, ...others] = given.all;
     if (first === undefined) return null;
+    if (found.is === 'gone') {
+      move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
+      return null;
+    }
     const labels = unionLabels(first.labels ?? NONE, found.labels ?? NONE);
     // Its cards and its run begin with these, and so does a run that starts again after a crash.
     t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(labels), first.id]);
@@ -100,6 +105,10 @@ export class Outcomes {
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
+    if (cards.length > 0 && isGone(t, f)) {
+      move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+      return null;
+    }
     const ids = deliver(this.#p, t, f, cards);
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, o, f.a.job?.params ?? {}, ids[0] ?? null);
@@ -245,6 +254,11 @@ export class Outcomes {
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
     }
     const f = { s, a, all: foldedIn(t, o) };
+    if (e.state === 'succeeded' && isGone(t, f)) {
+      // What it wrote speaks of something that has changed since.
+      for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
+      return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+    }
     const cards = deliveredBy(this.#p, t, o, e.runId);
     const wasHeldBack = e.state === 'cancelled' && e.reason === 'held';
     if (a.brief === true && OVER_RUN.includes(e.state) && !wasHeldBack) this.#morning(t, f, cards, sections);
@@ -300,11 +314,30 @@ export class Outcomes {
     );
   }
 
+  /** It may not start as it is. One notice for each thing that has changed (rule 4). */
+  refused(t: Tx, s: Stored, why: Refusal, digest: string = why): void {
+    if (why === 'expired') return this.#versions.disable(t, s, why);
+    if (['held', 'archived', 'disabled', 'unsigned'].includes(why) || s.toldDigest === digest) return;
+    patchStored(t, s, { toldDigest: digest });
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    this.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
+  }
+
   tell(t: Tx, s: Stored, code: string, text: string): void {
     this.#holds.tell(t, s, code, text);
   }
 }
 
+/** What fired it does not hold any more. */
+const CHANGED = 'changed';
+const isGone = (t: Tx, { s, a, all }: Fired): boolean =>
+  recheck(
+    t,
+    s,
+    a,
+    all.map((o) => o.key),
+    'delivery',
+  ).isGone;
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

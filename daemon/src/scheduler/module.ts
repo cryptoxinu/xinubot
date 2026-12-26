@@ -26,6 +26,7 @@ import type { TaskForm } from './forms.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
+import type { Parts } from './parts.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
@@ -45,10 +46,18 @@ declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
     holds: Holds;
+    /** For the module that watches what starts an automation (L19b). */
+    triggerHost: TriggerHost;
     reminders: Reminders;
     /** L89c: which form a taught task has. */
     taskForm: TaskForm;
   }
+}
+
+export interface TriggerHost {
+  p: Parts;
+  holds: StoredHolds;
+  outcomes: Pick<Outcomes, 'refused'>;
 }
 
 export interface SchedulerOptions {
@@ -105,6 +114,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerSystemJob('automations.log', 'daily@04:45', () => p.runLog.renew());
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
+      h.provide('triggerHost', { p, holds, outcomes });
       h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
@@ -135,7 +145,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);
         const alone = a !== null && isImmediate(a.trigger);
-        const how = fire(p, t, id, f, { alone });
+        const how = fire(p, t, id, f, { alone, inGroup: a?.trigger.kind === 'group' });
         // It looks after this transaction, and finds nothing when that is rolled back.
         if (alone) scheduler?.startNow(id);
         pulse();

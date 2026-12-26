@@ -135,7 +135,7 @@ export class Versions implements Automations, AutomationDigests {
     const own = toolsOf(r, bot);
     const more = a.tools.find((x) => own !== null && !names(own, ...toolName(x)));
     if (more !== undefined) refuse(`this bot does not have ${more}`, 'tools');
-    if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug });
+    if (!isTimed(a.trigger)) triggerOf(a.trigger.kind).check(a.trigger, { bot, slug: a.slug }, { r, a });
     else if (nextFiring(a.trigger, ownerZone(r), this.#p.clock.now()) === null)
       refuse('that time is over, or never comes', 'trigger');
     if (a.gate !== undefined && !isScript(a.gate)) gateOf(a.gate.builtin);
@@ -232,7 +232,7 @@ export class Versions implements Automations, AutomationDigests {
     return {
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
       automation: a as unknown as AutomationSheet['automation'],
-      ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner), addresses: addressesOf(a) },
+      ...{ cost: this.costLine(a, bot), when: whenWords(a.trigger, owner, r), addresses: addressesOf(a) },
       next: isTimed(a.trigger) ? nextTimes(a.trigger, owner, this.#p.clock.now()) : [],
       text: '',
     };
@@ -331,7 +331,7 @@ export class Versions implements Automations, AutomationDigests {
       setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
     } else {
       setNext(t, id, a, null);
-      triggerOf(a.trigger.kind).arm(t, readStored(t, id), a.trigger);
+      triggerOf(a.trigger.kind).arm(t, readStored(t, id), a.trigger, a);
     }
   }
   #endHolds(t: Tx, id: AutomationId): void {

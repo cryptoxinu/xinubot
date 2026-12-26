@@ -157,7 +157,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`. `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
 | `kept_files` | `id`, `run_id`, `folder_id`, `kind` (`change`, `move`, `made`: it came out of a workspace, `trash`), `path`, `moved_to?` (of a move), `temporary?` (the file beside it, while the two change places; of `trash` the copy beside its old place while Undo brings it back, under a name of which half is by chance, so that nothing else is ever taken for it), `old_blob?` (none: the bot made the file), `new_digest` (of everything that was moved, for the other kinds), `made_folders` (the folders that a move made, with the number of each on the disk: Undo takes them away again when they are still the same and empty), `put_aside?` (where Undo has put a folder that stood in the place of this one), `bytes` (what the copy of something in the Trash takes), `card_id?` (the `notice` with Undo), `not_after` (30 days, and a night that counted since), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. A change that the owner said yes to has a row too, unless the file is new or there is no room. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a). A copy of what went to the Trash lies in `kept/<id>-<created_at>/` of the data folder, a name that never comes twice (no id does either), and one act of up to 1 GB keeps one (L42b) |
 | `outside_files` | `place` (the digest of the path), `folder_id`, `within` (json: the digests of the folders it lies in, for a folder that is opened again has another id), `sha256` (of the bytes), `created_at`. Files in folders of the owner that a bot saved out of the web, a mail or an attachment: they stay text from outside for whoever reads them later (R-535). Digests only (L42b) |
-| `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for a watcher's saved state, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
+| `watches` | `bot`, `automation`, `member` (the place in a group, 0 for one alone); these three are the primary key, and the row goes with its automation. `source` (who looks: `message:mail`, `tracker`, `bot`), `account_id?`, `arming` (another one each time it is switched on, so that an answer from before counts no more), `state?` (json: what its source wants back at the next look), `next_at?` (none: its source says when), `failures`, `created_at` (L19b) |
+| `cursors` | `account_id` (an account id, `aut:<bot>/<slug>` for what a script saved, or `kept_back`), `stream`, `position` (where "new item" detection has reached) |
 | `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
@@ -234,7 +235,7 @@ content stays until it has.
 | Conversation | `threads.title`, `events.payload`, `messages.blocks`, `client_ops.response`, `cards.body`, `.fallback`, `drafts.target`, `.text_blob`, `.claims`, `.lint`, `owner_state.value`, `sessions.prefix_blob`, `.observation_blob`, the bytes behind `blobs` |
 | Devices | `devices.continuity` |
 | Channels | `telegram_messages.sender`, `.chat_title`, `.text`, `.attachment` |
-| Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position` |
+| Runs and effects | `steps.result_blob`, `leases.resource`, `actions.target`, `.payload_blob`, `.facts`, `.receipt`, `audit_log.body`, `.salt`, `cache.blob`, `cursors.position`, `watches.state` |
 | Policy and access | `grants.subject`, `.body`, `.errand`, `mandates.purpose`, `.source`, `.reach`, `.body`, `mandate_drafts.draft`, `.source`, `denials.subject`, `.reason`, `policy_items.value`, `.signature`, `rule_changes.before`, `.after`, `outward_text.origin`, `.learned_from`, `accounts.label`, `.config`, `folders.label`, `.path`, `.body`, `kept_files.path`, `.moved_to`, `.temporary`, `.old_blob`, `.made_folders`, `.put_aside` |
 | Memory and voices | `entities.name`, `.handles`, `contacts_sent.handle`, `facts.subject`, `.predicate`, `.value`, `.reason`, `.search_terms`, `vectors.v`, `chunks.path`, `.heading`, `.text`, `proposals.target`, `.diff`, `.diff_blob`, `.source`, `.change`, `home_paths.path`, `imports.source_blob`, `.report`, `memory_audit.target`, `.before`, `.after`, `tombstones.reason`, `style_events.draft_blob`, `.final_blob`, `.diff`, `.lint`, `recall_log.query`, `.items`, `taught.wish`, `task_runs.plan` |
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
@@ -977,8 +978,25 @@ registerJob(name: string, run: (i: JobInput, params: JsonObject, signal: AbortSi
   before?(t: Tx, o: Occurrence, params): 'fire' | 'skip' | { moveTo: number };              // in the transaction that tells
   ended?(t: Tx, o: Occurrence, params, cardId: string | null): void; onTime?: true; endsItself?: true }): void;
 registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
-registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId): void; arm(t: Tx, s: Stored, trigger): void;
-  disarm(t: Tx, s: Stored, trigger): void; describe(trigger): string; firedBy: string; immediate?: true }): void;
+registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId, at: { r: Reader; a: Automation }): void;
+  arm(t: Tx, s: Stored, trigger, a: Automation): void; disarm(t: Tx, s: Stored, trigger): void;
+  describe(trigger, at: { owner: string; r?: Reader }): string; firedBy: string; immediate?: true;
+  recheck?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[], when: 'start' | 'delivery'): StillTrue }): void;
+interface StillTrue { keys: readonly string[]; events?: JsonObject[]; labels?: Labels }     // `events` in the place of the rest
+// scheduler/triggers/   who looks for what starts one (L19b). A connection registers one source in `wire` for each kind of
+//              account: message:<accounts.kind>, calendar:<accounts.kind>, registered:<name>, tracker, event:web, event:file,
+//              file, bot, time. Everything else is one engine: when to look, one transaction for state and firings, holds,
+//              failures, labels, groups and circles.
+registerTriggerSource(name: SourceName, source: TriggerSource): void;
+interface TriggerSource { everyMinutes(w: Watch): number | null;            // null: only at nextAt and after sourceChanged
+  check?(r: Reader, w: Watch): void; begin?(r: Reader, w: Watch): Json;     // begin: what was there before starts nothing
+  nextAt?(w: Watch, state: Json): number | null;
+  poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
+  recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue }
+interface Watch extends AutomationId { member: number; trigger: Trigger; space: string; a: Automation }
+interface Look { firings: FoundFiring[]; state: Json; more?: true }         // more: asked again at once
+type FoundFiring = Parameters<Fire>[2] & { byRun?: string };                // the run of ours behind it, against circles
+port sourceChanged: (name: SourceName) => void;                             // look now; also from inside a transaction
 interface JobOutput { result: 'nothing' | 'report'; text?: string; card?: CardContent; cards?: CardContent[];
   state?: Json; wake?: { context: string }; labels?: Labels }      // wake: one run of a model, inside its budget
 type Fire = (t: Tx, id: AutomationId, f: { key: string; event?: JsonObject; labels: Labels; dueAt?: number })

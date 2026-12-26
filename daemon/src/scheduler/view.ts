@@ -46,7 +46,7 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
     ...{ enabled: s.enabled, holds: s.holds, provenance: s.provenance, priority: s.priority },
     ...(s.holds.length === 0 ? {} : { holdWords: s.holds.map((h) => holdWords(h.cause)) }),
     ...{ notify: shown.delivery.notify, form: cost.form, cost, unread: s.unread },
-    ...{ when: whenOf(shown, owner), next: isOn ? nextOf(p, s, a, owner) : [] },
+    ...{ when: whenOf(r, shown, owner), next: isOn ? nextOf(p, s, a, owner) : [] },
     ...(s.authority === null ? {} : { why: s.authority.by }),
     ...(limit === null ? {} : { waitsFor: LIMITS[limit] }),
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
@@ -64,9 +64,9 @@ const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {
     throw e;
   }
 };
-const whenOf = (a: Automation, owner: string): string => {
+const whenOf = (r: Reader, a: Automation, owner: string): string => {
   try {
-    return whenWords(a.trigger, owner);
+    return whenWords(a.trigger, owner, r);
   } catch (e) {
     if (e instanceof XinuError) return 'when something happens that this version does not know';
     throw e;

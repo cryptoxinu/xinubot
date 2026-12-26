@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, Tx } from '../store/index.ts';
@@ -73,14 +74,32 @@ export interface Job extends JobParts {
 }
 type Gate = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
 
-/** L19b. A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
+/** What still holds of what fired it. */
+export interface StillTrue {
+  /** The keys of which the events go on as they are. */
+  keys: readonly string[];
+  /** What is handed over in the place of the others, as it is now. */
+  events?: JsonObject[];
+  /** Of these events. */
+  labels?: Labels;
+}
+/** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
 export interface TriggerParts {
   /** Throws for one that cannot be armed here. */
-  check(trigger: Trigger, a: AutomationId): void;
-  /** In the transaction that puts a version in force, and in the one that takes it out. */
-  arm(t: Tx, s: Stored, trigger: Trigger): void;
+  check(trigger: Trigger, id: AutomationId, at: { r: Reader; a: Automation }): void;
+  /** In the transaction that puts a version in force, and in the one that takes it out. It begins with what comes now. */
+  arm(t: Tx, s: Stored, trigger: Trigger, a: Automation): void;
   disarm(t: Tx, s: Stored, trigger: Trigger): void;
-  describe(trigger: Trigger): string;
+  /** `r`: for the names of what it speaks of. */
+  describe(trigger: Trigger, at: { owner: string; r?: Reader }): string;
+  /** Right before the work, and again before its result goes out. Without it all of them hold. */
+  recheck?(
+    r: Reader,
+    id: AutomationId,
+    a: Automation,
+    keys: readonly string[],
+    when: 'start' | 'delivery',
+  ): StillTrue;
   /** Who fires it, as `runs.origin` names it. */
   firedBy: string;
   /** It starts right after the commit that fired it, and folds nothing. */
@@ -115,5 +134,26 @@ export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
+export const findTrigger = (kind: TriggerKind): TriggerParts | null => triggers.get(kind) ?? null;
 export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
+/** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
+export const isByHand = (key: string): boolean => key.startsWith('n:');
+/** What still holds of these firings; `isGone`: nothing does, so there is nothing to do or to say. */
+export function recheck(
+  r: Reader,
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  when: 'start' | 'delivery',
+): StillTrue & { isGone: boolean } {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.recheck === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = parts.recheck(r, id, a, fired, when);
+  return {
+    ...now,
+    keys: [...own, ...now.keys],
+    isGone: own.length + now.keys.length + (now.events?.length ?? 0) === 0,
+  };
+}
