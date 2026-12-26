@@ -27,13 +27,14 @@ const withoutShortened = (text: string): string =>
 
 /**
  * The addresses in the documents that `sheet` and `doc` have read. A file counts that the owner sent, or that lies
- * outside the workspace; in the workspace a bot writes what it likes.
+ * outside the workspace, here or online; in the workspace a bot writes what it likes.
  */
 export function documentLinks({ result }: ReadStep): Link[] {
   const [first = '{}', text = ''] = result.content.map((b) => (b.type === 'text' ? b.text : ''));
   const said = JSON.parse(first) as JsonObject;
-  const { path, nextOffset } = said;
-  if (result.origin !== 'owner' && !(typeof path === 'string' && path.startsWith('/'))) return [];
+  const { path, fileId, nextOffset } = said;
+  const isOutside = (typeof path === 'string' && path.startsWith('/')) || typeof fileId === 'string';
+  if (result.origin !== 'owner' && !isOutside) return [];
   const texts = FROM_FILE.flatMap((name) => [...textsIn(said[name])]);
   // The word at a cut is half an address at most.
   return [...texts.map((t) => t.replace(CUT, '')), nextOffset === undefined ? text : withoutCut(text)]
