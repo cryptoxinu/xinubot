@@ -10,12 +10,14 @@ import {
   type EventDraft,
   type EventTime,
   type Found,
+  type FoundEvent,
   type Response,
+  type Seen,
   configOf,
   eventId as idOf,
   ownId,
 } from '../../connectors/calendar/index.ts';
-import { lasting, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
+import { countOf, lasting, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
 import { checkedTime, dayAfter, instantOf, localIn, utcOf } from '../../connectors/calendar/time.ts';
 import { ChangedMeanwhile } from '../../connectors/shared/api-writer.ts';
 import { parseHandle } from '../../connectors/shared/handles.ts';
@@ -24,16 +26,14 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { handleOf } from '../../policy/case.ts';
 import { isKnown, writtenLast } from '../../policy/correspondents.ts';
+import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
 import { cardText } from './card.ts';
+import { shapeAfter } from './shape.ts';
 
-/** More instances of a series than this go only with a signature on just that, as with files (rule 9). */
+/** More events than this at once go only with a signature on just that, as with files (rule 9). */
 export const MOST_AT_ONCE = 20;
-/** Of changes and deletions that go without asking, so that no run can empty a calendar one by one. */
-const FREE_A_RUN = 5;
-const FREE_A_DAY = 20;
-const DAY_MS = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 
 export type Scope = 'this' | 'all';
@@ -76,6 +76,19 @@ export interface Told extends JsonObject {
   handle: string;
   isNew: boolean;
 }
+/** Who sees the calendar beside the owner, in the words of the policy. */
+export interface AimSeen extends JsonObject {
+  audience: StoreAccess['access'];
+  readers: string[];
+}
+const ACCESS = { own: 'only_owner', others: 'shared', unknown: 'unknown' } as const;
+const AUDIENCE = { only_owner: 'own', shared: 'others', unknown: 'unknown' } as const;
+export const aimSeen = ({ audience, readers }: Seen): AimSeen => ({ audience: ACCESS[audience], readers });
+/** As the connector asks for it, right before it writes. */
+export const seenIn = ({ audience, readers }: AimSeen): Seen => ({ audience: AUDIENCE[audience], readers });
+
+/** What of an event whoever is added gets, and no card can show. */
+export type Unseen = 'title' | 'location' | 'notes' | 'files';
 /** What is done, as the owner allows it. It is signed, and carried out from this alone. */
 export interface Aim {
   act: 'create' | 'update' | 'delete' | 'respond';
@@ -97,9 +110,22 @@ export interface Aim {
   /** The service does not say who else is invited. */
   hidesPeople: boolean;
   told: Told[];
-  /** How many of a series still come, counted no further than one more than go without a signature. */
+  /** Rooms and things that are booked with it. Whoever keeps them hears of it. */
+  rooms: string[];
+  /** Null for an answer, which writes nothing that anybody did not see before. */
+  seen: AimSeen | null;
+  /** Of an event to which somebody is added: the whole of it as they get it. */
+  asInvited: (EventChanges & { isOnline?: true }) | null;
+  /** What is in that and stands on no card. */
+  hidden: Unseen[];
+  /** How many events are changed or made, counted no further than one more than go without a signature. */
   ahead: number;
+  /** It can be put back as it was. */
+  comesBack: boolean;
+  /** It can, and nobody else sees or hears of that. */
   canUndo: boolean;
+  /** Of the event once this is done, see `shape.ts`. */
+  expected: string | null;
 }
 
 export const SPACE_OF_TEXT = { title: 500, location: 500, notes: 8000 } as const;
@@ -222,9 +248,12 @@ interface Look {
   found: Found;
   /** The event that is written to: this one, or the one that the series is made of. */
   aimed: CalendarEvent;
+  /** The same as the service has it. */
+  whole: FoundEvent;
   scope: Scope;
   own: string;
   ahead: number;
+  seen: AimSeen;
 }
 
 export interface Planned {
@@ -245,13 +274,14 @@ export class Planner {
     const { account } = args as { account?: string };
     const a = store().readTx((r) => accountFor(this.#p, r, ctx.space, account));
     const aim = await this.#aimOf(op, args, a, ctx);
-    const own = aim.told.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
+    const isOwn =
+      aim.told.length === 0 && aim.rooms.length === 0 && !aim.hidesPeople && aim.act !== 'respond';
     const target = aim as unknown as JsonObject;
     return {
       ...{ subject: subjectsOf(target)[0] ?? null, account: a.id, machine: 'host', target },
       risks: this.#isForGood(aim, a) ? ['permanent_delete'] : [],
-      reach: own ? 'own' : 'others',
-      keepsEarlier: own && this.#mayGoUnasked(aim, ctx),
+      reach: isOwn ? 'own' : 'others',
+      keepsEarlier: isOwn && aim.canUndo,
       ...(aim.told.length === 0
         ? {}
         : { recipients: aim.told.map(({ account: by, handle }) => ({ account: by, handle })) }),
@@ -260,23 +290,7 @@ export class Planner {
   }
 
   #isForGood(aim: Aim, a: Account): boolean {
-    if (aim.act !== 'delete') return false;
-    return !this.#p.calendar.backend(a).keepsDeleted || aim.ahead > MOST_AT_ONCE;
-  }
-  /** A change that can be taken back, of one event, while the owner is there, and only so many of them (R-608). */
-  #mayGoUnasked(aim: Aim, ctx: ToolContext): boolean {
-    if (aim.act === 'create') return true;
-    if (!aim.canUndo || aim.scope === 'all' || !ctx.attended) return false;
-    const row = this.#p.store().readTx((r) =>
-      r
-        .prepare(
-          `SELECT count(*) FILTER (WHERE run_id = ?) AS run, count(*) AS day FROM actions
-           WHERE tool = 'calendar' AND operation IN ('update', 'delete') AND authorised_by = 'policy'
-             AND dispatched_at > ?`,
-        )
-        .get([ctx.runId, ctx.clock.now() - DAY_MS]),
-    );
-    return Number(row?.['run']) < FREE_A_RUN && Number(row?.['day']) < FREE_A_DAY;
+    return aim.act === 'delete' && !this.#p.calendar.backend(a).keepsDeleted;
   }
 
   #aimOf(op: string, args: unknown, a: Account, ctx: ToolContext): Promise<Aim> {
@@ -294,12 +308,12 @@ export class Planner {
     const start = timeOf(args.start, 'start', owners).time;
     const end = args.end === undefined ? usualEnd(start) : timeOf(args.end, 'end', owners).time;
     checkOrder(start, end, owners);
-    const { place, own } = await calendar.at(
+    const { place, own, seen } = await calendar.at(
       a,
       async (b, c) => {
         const place = await calendar.placeIn(a, b, c, args.calendarId);
         const own = args.attendees === undefined ? '' : await b.me(c);
-        return { place, own };
+        return { place, own, seen: aimSeen(await b.audience(c, place)) };
       },
       { signal: ctx.signal },
     );
@@ -315,14 +329,16 @@ export class Planner {
       ...this.#place(a, place),
       ...{ act: 'create', eventId: null, version: null, title: after.title, scope: null },
       ...{ before: null, after, attendees, hidesPeople: false, told: this.#told(a, attendees) },
-      ...{ ahead: 0, canUndo: attendees.length === 0 },
+      ...{ rooms: [], seen, asInvited: null, hidden: [], ahead: timesOf(after), comesBack: true },
+      canUndo: attendees.length === 0 && seen.audience === 'only_owner',
+      expected: shapeAfter(null, after),
     };
   }
 
   async #update(args: UpdateArgs, a: Account, ctx: ToolContext): Promise<Aim> {
     const { calendar } = this.#p;
     const owners = calendar.zone();
-    const { b, found, aimed, scope, own } = await this.#look(args, a, ctx);
+    const { b, found, aimed, whole, scope, own, ahead, seen } = await this.#look(args, a, ctx);
     const { event } = found;
     this.#mayTouch(found, 'change');
     if (!event.isMine && isMeeting(aimed))
@@ -374,13 +390,27 @@ export class Planner {
       );
     b.check(after, aimed, after.start ?? aimed.start);
     const people = [...now.attendees, ...(after.attendees ?? [])];
+    const invited = new Set(now.attendees.map(handleOf));
+    const isAdded = (after.attendees ?? []).some((x) => !invited.has(handleOf(x)));
+    const comesBack = hidden.length === 0 && !(event.seriesId !== null && scope === 'all');
+    // Whoever is added gets all of it, and not only what changes.
+    const asInvited = { ...now, ...after, ...(aimed.isOnline === true ? { isOnline: true as const } : {}) };
     return {
       ...this.#place(a, found.calendar),
       ...{ act: 'update', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
       ...{ scope: event.seriesId === null ? null : scope, before: pick(now, ''), after },
       ...{ attendees: [...new Set(people.map(handleOf))], hidesPeople: !aimed.attendeesKnown },
-      ...{ told: this.#told(a, people), ahead: 0 },
-      canUndo: people.length === 0 && aimed.attendeesKnown && hidden.length === 0,
+      ...{ told: this.#told(a, people), rooms: aimed.rooms, seen, comesBack },
+      asInvited: isAdded ? asInvited : null,
+      hidden: isAdded
+        ? [
+            ...aimed.hidden.filter((k) => !changed.includes(k)),
+            ...(aimed.holdsFiles ? (['files'] as const) : []),
+          ]
+        : [],
+      ahead: Math.max(ahead, after.recurrence === undefined ? 0 : timesOf({ ...now, ...after })),
+      canUndo: comesBack && isOnlyOwners(people, aimed, seen),
+      expected: shapeAfter(whole, after),
     };
   }
   /** "Move it to three" says only when it begins: it lasts as long as before. */
@@ -415,7 +445,7 @@ export class Planner {
   }
 
   async #delete(args: DeleteArgs, a: Account, ctx: ToolContext): Promise<Aim> {
-    const { b, found, aimed, scope, ahead } = await this.#look(args, a, ctx);
+    const { b, found, aimed, scope, ahead, seen } = await this.#look(args, a, ctx);
     this.#mayTouch(found, 'delete');
     // A server may write to everybody in it about that, and nobody here could say to whom it did (rule 35).
     if (!b.invites && (othersIn(aimed).length > 0 || !aimed.isMine))
@@ -428,13 +458,16 @@ export class Planner {
     const isOfOther = !aimed.isMine && isMeeting(aimed) && aimed.organiser !== undefined;
     const people = isOfOther ? [aimed.organiser ?? ''] : before.attendees;
     const isWhole = aimed.hidden.length === 0 || b.id === 'google';
+    const isSeries = found.event.seriesId !== null && scope === 'all';
+    const comesBack = isWhole && !isSeries && b.canRestore(aimed);
     return {
       ...this.#place(a, found.calendar),
       ...{ act: 'delete', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
       ...{ scope: found.event.seriesId === null ? null : scope, before, after: null },
       ...{ attendees: people.map(handleOf), hidesPeople: !aimed.attendeesKnown, ahead },
-      told: this.#told(a, people),
-      canUndo: people.length === 0 && aimed.attendeesKnown && isWhole && b.canRestore(aimed),
+      ...{ told: this.#told(a, people), rooms: aimed.rooms, seen, asInvited: null, hidden: [], comesBack },
+      canUndo: comesBack && isOnlyOwners(people, aimed, seen),
+      expected: null,
     };
   }
 
@@ -455,7 +488,8 @@ export class Planner {
       after: null,
       ...(args.comment === undefined ? {} : { comment: args.comment }),
       ...{ attendees: people.map(handleOf), hidesPeople: people.length === 0, told: this.#told(a, people) },
-      ...{ ahead: 0, canUndo: false },
+      ...{ rooms: [], seen: null, asInvited: null, hidden: [], ahead: 0 },
+      ...{ comesBack: false, canUndo: false, expected: null },
     };
   }
 
@@ -489,12 +523,22 @@ export class Planner {
         const scope = said ?? 'this';
         const isAll = scope === 'all' && event.seriesId !== null;
         const series = event.seriesId ?? '';
+        // The id that comes back when a series is made leads to all of it, and never to one.
+        if (!isAll && series === ownId(event))
+          throw new XinuError(
+            'invalid_argument',
+            'this is the id of the whole series: list the calendar and give the id of the one that is meant, or say "all"',
+            { field: 'scope' },
+          );
         const aimed =
           isAll && series !== ownId(event)
-            ? (await calendar.getIn(a, b, c, idOf(found.calendar.id, series))).event
-            : event;
+            ? await calendar.getIn(a, b, c, idOf(found.calendar.id, series))
+            : found;
         const ahead = isAll ? await b.ahead(c, found.calendar, series, ctx.clock.now(), MOST_AT_ONCE + 1) : 0;
-        return { b, found, aimed, scope, ahead, own: await b.me(c) };
+        return {
+          ...{ b, found, aimed: aimed.event, whole: aimed.whole, scope, ahead, own: await b.me(c) },
+          seen: aimSeen(await b.audience(c, found.calendar)),
+        };
       },
       { signal: ctx.signal },
     );
@@ -514,14 +558,31 @@ export class Planner {
   }
 }
 
-/** What a standing permission can name: inviting exactly these people, or what others see of this calendar. */
+/** How many events a new one makes, counted no further than one more than go without a signature. */
+function timesOf(d: EventChanges): number {
+  if (d.recurrence === undefined || d.recurrence === '' || d.start === undefined || d.end === undefined)
+    return 0;
+  return countOf(parseRule(d.recurrence), d.start, d.end, MOST_AT_ONCE)?.n ?? MOST_AT_ONCE + 1;
+}
+const isOnlyOwners = (people: readonly string[], e: CalendarEvent, seen: AimSeen): boolean =>
+  people.length === 0 && e.attendeesKnown && e.rooms.length === 0 && seen.audience === 'only_owner';
+
+/** What a standing permission can name: inviting exactly these people, or this calendar with those who see it. */
 export function subjectsOf(target: JsonObject): Subject[] {
   const aim = target as Partial<Aim>;
   if (aim.account === undefined || aim.act === 'respond' || aim.hidesPeople !== false) return [];
   const handles = (aim.told ?? []).map((x) => x.handle).sort();
-  return [
-    handles.length === 0
-      ? { kind: 'account', account: aim.account }
-      : { kind: 'recipients', account: aim.account, handles },
-  ];
+  if (handles.length > 0) return [{ kind: 'recipients', account: aim.account, handles }];
+  const { seen, calendarId = '', calendar = '' } = aim;
+  if (seen === undefined || seen === null) return [];
+  return [calendarSubject(aim.account, { id: calendarId, name: calendar }, seen)];
 }
+/** A calendar as a permission for it is signed: for those who see it now. */
+export const calendarSubject = (
+  account: string,
+  x: Pick<CalendarInfo, 'id' | 'name'>,
+  { audience, readers }: AimSeen,
+): Extract<Subject, { kind: 'calendar' }> => ({
+  ...{ kind: 'calendar', account, calendar: x.id, name: x.name.slice(0, MOST_NAME), audience, readers },
+});
+const MOST_NAME = 200;

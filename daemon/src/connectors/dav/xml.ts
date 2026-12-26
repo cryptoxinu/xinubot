@@ -73,13 +73,29 @@ export async function saidIn(body: Buffer): Promise<Said[]> {
   if (root.name !== 'multistatus') throw unreadable();
   return childrenIn(root, 'response').map((r) => ({
     ...{ href: hrefsIn(r)[0] ?? '', status: statusIn(r) },
-    props: new Map(
+    props: propsIn(
       childrenIn(r, 'propstat')
         .filter((p) => statusIn(p) === 200)
-        .flatMap((p) => childIn(p, 'prop')?.children ?? [])
-        .map((p) => [p.name, p] as const),
+        .flatMap((p) => childIn(p, 'prop')?.children ?? []),
     ),
   }));
+}
+/** Two servers' ways to say one thing can have the same name, and an empty one must not hide what the other one says. */
+function propsIn(all: readonly Element[]): ReadonlyMap<string, Element> {
+  const props = new Map<string, Element>();
+  for (const p of all) {
+    const there = props.get(p.name);
+    props.set(
+      p.name,
+      there === undefined
+        ? p
+        : {
+            ...{ name: p.name, attributes: { ...there.attributes, ...p.attributes } },
+            ...{ text: there.text.trim() || p.text, children: [...there.children, ...p.children] },
+          },
+    );
+  }
+  return props;
 }
 
 /** Text as it goes into a question. */

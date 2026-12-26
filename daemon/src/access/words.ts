@@ -25,7 +25,7 @@ const LOOKUPS =
 const MAIL = 'Search and read the mail of the accounts you connected';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
-  'Make, change and delete events in your calendars. Inviting or telling others goes by what you chose for sending';
+  'Make, change and delete single events in calendars that only you can see. What others can see or are told of still asks, and so do whole series and what cannot be undone';
 const PEOPLE =
   'Look up people in your address books, and ask you who somebody is or whether two are one person';
 const FIND =

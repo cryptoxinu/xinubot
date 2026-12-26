@@ -48,6 +48,11 @@ export interface WorkRules {
 }
 /** Whether somebody is in a group of the owner's own contacts. */
 export type ContactsGroup = (r: Reader, group: string, who: { account: string; handle: string }) => boolean;
+/** A calendar of an account of this space, with those who see it now, as the owner would sign for it. */
+export type CalendarSubjectRule = (
+  space: string,
+  x: { account: string; calendar: string },
+) => Promise<Extract<Subject, { kind: 'calendar' }>>;
 export type PolicyApplier = (t: Tx, item: Json) => void;
 /** `all`: the items of the whole change, so that a new list of tools and a new mode are seen together. */
 export type BotAfter = (
@@ -111,6 +116,7 @@ const gated = new Registry<string, Rule<true>>('helper-gated operation');
 const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'group', ContactsGroup>('group of contacts');
+const calendars = new Registry<'calendar', CalendarSubjectRule>('calendar as a subject');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
 type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
@@ -310,6 +316,11 @@ export const registerContactsGroup = (fn: ContactsGroup): void => {
   groups.add('group', fn);
 };
 export const contactsGroup = (): ContactsGroup | undefined => groups.get('group');
+
+export const registerCalendarSubject = (fn: CalendarSubjectRule): void => {
+  calendars.add('calendar', fn);
+};
+export const calendarSubjectRule = (): CalendarSubjectRule | undefined => calendars.get('calendar');
 
 export const registerFolderPlace = (fn: FolderPlace): void => {
   places.add('folder', fn);

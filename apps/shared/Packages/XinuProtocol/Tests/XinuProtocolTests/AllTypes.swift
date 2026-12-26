@@ -77,6 +77,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "PackagesSubject": PackagesSubject.self,
   "RecipientsSubject": RecipientsSubject.self,
   "ErrandSubject": ErrandSubject.self,
+  "CalendarSubject": CalendarSubject.self,
   "PeopleClass": PeopleClass.self,
   "DomainClass": DomainClass.self,
   "ContactsGroupClass": ContactsGroupClass.self,

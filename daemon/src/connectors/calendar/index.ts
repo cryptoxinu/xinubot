@@ -7,7 +7,9 @@ import { XinuError } from '../../errors.ts';
 import { AccountWork, type Under, type WorkParts, accountsOf, reasonIn } from '../shared/account-work.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { type TimeRange, daysMeet, joined, midnightOf } from './time.ts';
+import { isWiderThan } from './seen.ts';
 import type {
+  Answered,
   At,
   CalendarBackend,
   CalendarConfig,
@@ -17,7 +19,7 @@ import type {
   EventDraft,
   FoundEvent,
   Response,
-  StoreAudience,
+  Seen,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -50,7 +52,11 @@ export interface Look {
 export interface Found {
   event: CalendarEvent;
   calendar: CalendarInfo;
+  /** As the service has it, with nothing taken out: for code alone, and never for a text that anybody reads. */
+  whole: FoundEvent;
 }
+/** For a change: who was said to see the calendar when it was agreed to. Undefined where nobody sees anything new. */
+export type Agreed = Under & { seen?: Seen };
 
 /** The calendars of the owner, at every service that they are connected to. */
 export class CalendarConnector {
@@ -145,7 +151,8 @@ export class CalendarConnector {
     const [, tag, own = ''] = /^([0-9a-f]{8})\.(.+)$/s.exec(id) ?? [];
     const calendar = (await this.calendarsIn(a, b, c)).find((x) => tagOf(x.id) === tag);
     if (calendar === undefined) throw notThere();
-    return { event: this.shown(a, calendar, await b.get(c, calendar, own, this.zone())), calendar };
+    const whole = await b.get(c, calendar, own, this.zone());
+    return { event: this.shown(a, calendar, whole), calendar, whole };
   }
   /** When the owner is busy by this account. What did not answer is named, for its time is not free. */
   async busy(
@@ -217,31 +224,38 @@ export class CalendarConnector {
 
   // -- What changes something. Only an approved action, or the owner's own Undo, comes here.
 
-  create(a: Account, calendarId: string, d: EventDraft, key: string, o?: Under): Promise<CalendarEvent> {
+  create(a: Account, calendarId: string, d: EventDraft, key: string, o?: Agreed): Promise<CalendarEvent> {
     return this.#into(a, calendarId, o, (b, c, cal) => b.create(c, cal, d, key, this.zone()));
   }
-  update(a: Account, calendarId: string, at: At, d: EventChanges, o?: Under): Promise<CalendarEvent> {
+  update(a: Account, calendarId: string, at: At, d: EventChanges, o?: Agreed): Promise<CalendarEvent> {
     return this.#into(a, calendarId, o, (b, c, cal) => b.update(c, cal, at, d, this.zone()));
   }
-  remove(a: Account, calendarId: string, at: At, o?: Under): Promise<void> {
-    return this.at(a, async (b, c) => b.remove(c, await this.#calendar(a, b, c, calendarId), at), o);
+  remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<void> {
+    return this.at(a, async (b, c) => b.remove(c, await this.#agreed(a, b, c, calendarId, o), at), o);
   }
   respond(
     a: Account,
     calendarId: string,
-    id: string,
+    at: At,
     r: Response,
     comment?: string,
     o?: Under,
-  ): Promise<void> {
+  ): Promise<Answered> {
     return this.at(
       a,
-      async (b, c) => b.respond(c, await this.#calendar(a, b, c, calendarId), id, r, comment),
+      async (b, c) => b.respond(c, await this.#calendar(a, b, c, calendarId), at, r, comment, this.zone()),
       o,
     );
   }
-  restore(a: Account, calendarId: string, id: string, d: EventDraft, key: string): Promise<CalendarEvent> {
-    return this.#into(a, calendarId, undefined, (b, c, cal) => b.restore(c, cal, id, d, key, this.zone()));
+  restore(
+    a: Account,
+    calendarId: string,
+    id: string,
+    d: EventDraft,
+    key: string,
+    o?: Agreed,
+  ): Promise<CalendarEvent> {
+    return this.#into(a, calendarId, o, (b, c, cal) => b.restore(c, cal, id, d, key, this.zone()));
   }
   /** Looks for what an earlier try has made. It changes nothing. */
   made(a: Account, calendarId: string, d: EventDraft, key: string): Promise<FoundEvent | null> {
@@ -264,12 +278,12 @@ export class CalendarConnector {
       o,
     );
   }
-  audience(a: Account, calendarId: string, o?: Under): Promise<{ name: string; audience: StoreAudience }> {
+  audience(a: Account, calendarId: string, o?: Under): Promise<{ name: string; seen: Seen }> {
     return this.at(
       a,
       async (b, c) => {
         const cal = await this.#calendar(a, b, c, calendarId);
-        return { name: cal.name, audience: await b.audience(c, cal) };
+        return { name: cal.name, seen: await b.audience(c, cal) };
       },
       o,
     );
@@ -278,13 +292,13 @@ export class CalendarConnector {
   async #into(
     a: Account,
     calendarId: string,
-    o: Under | undefined,
+    o: Agreed | undefined,
     fn: (b: CalendarBackend, c: Credentials, cal: CalendarInfo) => Promise<FoundEvent>,
   ): Promise<CalendarEvent> {
     return this.at(
       a,
       async (b, c) => {
-        const cal = await this.#calendar(a, b, c, calendarId);
+        const cal = await this.#agreed(a, b, c, calendarId, o);
         return this.shown(a, cal, await fn(b, c, cal));
       },
       o,
@@ -294,6 +308,20 @@ export class CalendarConnector {
     const found = (await this.calendarsIn(a, b, c)).find((x) => x.id === id);
     if (found === undefined) throw notThere();
     return found;
+  }
+
+  /** The calendar, right before something is written there, if nobody else sees it than was agreed to. */
+  async #agreed(
+    a: Account,
+    b: CalendarBackend,
+    c: Credentials,
+    id: string,
+    o: Agreed | undefined,
+  ): Promise<CalendarInfo> {
+    const cal = await this.#calendar(a, b, c, id);
+    if (o?.seen !== undefined && isWiderThan(await b.audience(c, cal), o.seen))
+      throw new XinuError('conflict', 'others can see this calendar who could not when it was looked at');
+    return cal;
   }
 
   /** As everybody here gets it: whatever lets somebody in is taken out of the text (rule 5). */

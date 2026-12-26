@@ -249,6 +249,16 @@ export interface ErrandSubject {
   digest: string;
 }
 
+/** One calendar, for those who saw it when it was signed. readers: everybody beside the owner. Whoever sees no more than busy times has that behind the name. */
+export interface CalendarSubject {
+  kind: "calendar";
+  account: string;
+  calendar: string;
+  name: string;
+  audience: "only_owner" | "shared" | "unknown";
+  readers: string[];
+}
+
 /** Any one of these people. */
 export interface PeopleClass {
   kind: "people";
@@ -275,10 +285,10 @@ export interface WroteFirstClass {
 }
 
 /** The last four are classes: only a grant names one, never an action. */
-export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
+export type Subject = ContactSubject | ConversationSubject | SiteSubject | FolderSubject | CommandSubject | AccountSubject | AppSubject | JobSubject | PackagesSubject | RecipientsSubject | ErrandSubject | CalendarSubject | PeopleClass | DomainClass | ContactsGroupClass | WroteFirstClass;
 
 /** A reason to ask that a term of a mandate may cover (R-154). */
-export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot";
+export type Condition = "automation" | "package" | "first_contact" | "several_people" | "group" | "invitation" | "text" | "same_text" | "desktop_commit" | "bulk_trash" | "bulk_move" | "errand" | "new_bot" | "shared_calendar";
 
 export interface GrantErrand {
   digest: string;

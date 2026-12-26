@@ -1,7 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { textIn } from '../shared/api-reader.ts';
-import { type EventTime, type TimeRange, dayAfter, instantOf, midnightOf } from './time.ts';
+import { type EventTime, type TimeRange, dayAfter, instantOf, midnightOf, utcOf } from './time.ts';
 
 const DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'] as const;
 type Day = (typeof DAYS)[number];
@@ -274,6 +274,40 @@ export function instancesOf(s: Series, range: TimeRange, days: string): Instance
   for (const t of s.also) add(t);
   return [...out.values()].sort((a, b) => at(a.start) - at(b.start));
 }
+const YEAR_MS = 366 * 86_400_000;
+const MOST_YEARS = 60;
+/**
+ * How many events a rule makes, and when the last one is over. Null: it has no end, it makes more than `most`, or it goes
+ * on for longer than anybody plans, and then it counts as one without an end.
+ */
+export function countOf(
+  rule: Rule,
+  start: EventTime,
+  end: EventTime,
+  most: number,
+): { n: number; end: number } | null {
+  if (rule.count === undefined && rule.until === undefined) return null;
+  if ((rule.count ?? 0) > most) return null;
+  const zone = start.kind === 'timed' ? start.timeZone : 'UTC';
+  const series: Series = { start, end, rule, except: new Set(), also: [] };
+  const begins = utcOf(start, zone);
+  const until = rule.until === undefined ? Infinity : utcOf(untilDay(rule.until), zone) + 2 * 86_400_000;
+  const keys = new Set<string>();
+  let last = utcOf(end, zone);
+  for (let year = 0; year < MOST_YEARS; year += 1) {
+    const from = begins + year * YEAR_MS;
+    for (const i of instancesOf(series, { start: from, end: from + YEAR_MS }, zone)) {
+      keys.add(i.key);
+      last = Math.max(last, utcOf(i.end, zone));
+    }
+    if (keys.size > most) return null;
+    if (keys.size === rule.count || from + YEAR_MS > until) return { n: keys.size, end: last };
+  }
+  return null;
+}
+const untilDay = (until: string): EventTime => ({
+  ...{ kind: 'all_day', date: `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6, 8)}` },
+});
 function nextPeriod(r: Rule, first: Temporal.PlainDate, n: number): Temporal.PlainDate {
   const step = n * r.interval;
   switch (r.every) {

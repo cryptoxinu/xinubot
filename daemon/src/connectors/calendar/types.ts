@@ -30,6 +30,8 @@ export interface FoundEvent {
   attendees: Attendee[];
   /** False: the service holds more of them than it says, or none may be read. */
   attendeesKnown: boolean;
+  /** Rooms and things that are booked with it. They are nobody, and whoever keeps them hears of a change. */
+  rooms: string[];
   myResponse?: Response | 'none';
   /** Of the event that a series is made of. */
   recurrence?: string;
@@ -38,6 +40,8 @@ export interface FoundEvent {
   isFree: boolean;
   /** A meeting with an address to join, which the service keeps in the text of the event. */
   isOnline?: true;
+  /** Files hang on it, which everybody who is invited gets. Nobody here reads them. */
+  holdsFiles?: true;
 }
 /** What a bot reads. `id` holds the calendar too, as an id of a service may be that of several calendars. */
 export interface CalendarEvent extends FoundEvent {
@@ -64,6 +68,15 @@ export interface CalendarInfo {
 }
 /** Who can see a calendar beside the owner. `unknown` when the service cannot say (rule S1). */
 export type StoreAudience = 'own' | 'others' | 'unknown';
+export interface Seen {
+  audience: StoreAudience;
+  /** Each of the others, by an address or in words. Whoever sees no more than busy times has `BUSY_ONLY` behind it. */
+  readers: string[];
+}
+/** More of them than this are not listed for anybody to sign, so nobody can say who they are. */
+export const MOST_READERS = 200;
+export { BUSY_ONLY } from '../../policy/readers.ts';
+export const EVERYBODY = 'everybody';
 
 export interface EventDraft {
   title: string;
@@ -80,6 +93,13 @@ export type EventChanges = Partial<EventDraft>;
 export interface At {
   id: string;
   version: string;
+}
+/** What came of an answer to an invitation. */
+export interface Answered {
+  /** The event that was answered, as it stood then. */
+  event: FoundEvent;
+  /** Where it lies now, when it was moved at that very moment. */
+  movedTo?: FoundEvent;
 }
 export interface Listed {
   events: FoundEvent[];
@@ -101,8 +121,8 @@ export interface CalendarBackend {
   list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string): Promise<Listed>;
   /** `not_found` for one that is not there or was cancelled. */
   get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent>;
-  audience(c: Credentials, cal: CalendarInfo): Promise<StoreAudience>;
-  /** How many instances of a series still come, counted to `most` and no further. */
+  audience(c: Credentials, cal: CalendarInfo): Promise<Seen>;
+  /** How many instances of a series still come, counted to `most` and no further. One that nobody can count is `most`. */
   ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number): Promise<number>;
   create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<FoundEvent>;
   /** The event that `create` made with this key, or null. It only looks. */
@@ -117,7 +137,15 @@ export interface CalendarBackend {
   remove(c: Credentials, cal: CalendarInfo, at: At): Promise<void>;
   /** Throws `unsupported` for what this service cannot keep, before anybody is asked. `e`: the event that is changed. */
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void;
-  respond(c: Credentials, cal: CalendarInfo, id: string, r: Response, comment?: string): Promise<void>;
+  /** Answers the invitation as it was looked at. One that was moved since is a conflict, and nobody hears anything. */
+  respond(
+    c: Credentials,
+    cal: CalendarInfo,
+    at: At,
+    r: Response,
+    comment: string | undefined,
+    zone: string,
+  ): Promise<Answered>;
   /** Whether `restore` brings this event back as it was, with its place in a series and everybody in it. */
   canRestore(e: Pick<FoundEvent, 'seriesId' | 'isOnline' | 'recurrence'>): boolean;
   /** Brings a deleted event back. `d`: as it was read, for a service that has to make it anew. It may come twice. */

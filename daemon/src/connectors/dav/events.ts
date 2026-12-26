@@ -1,5 +1,13 @@
 import { XinuError } from '../../errors.ts';
-import { type Series, instancesOf, keyOf, lasting, parseRule, ruleText } from '../calendar/recurrence.ts';
+import {
+  type Series,
+  countOf,
+  instancesOf,
+  keyOf,
+  lasting,
+  parseRule,
+  ruleText,
+} from '../calendar/recurrence.ts';
 import {
   type EventTime,
   type TimeRange,
@@ -140,6 +148,7 @@ function addressOf(l: Line | undefined): string {
   const value = l?.value.trim() ?? '';
   return (/^mailto:(.+)$/i.exec(value)?.[1] ?? paramOf(l, 'EMAIL') ?? '').trim();
 }
+const isRoom = (l: Line): boolean => /^(?:ROOM|RESOURCE)$/i.test(paramOf(l, 'CUTYPE') ?? '');
 /** `id`: how the entry is called. */
 export interface Named {
   id: string;
@@ -159,7 +168,7 @@ function eventOf(
   const organiser = addressOf(lineOf(v, 'ORGANIZER'));
   const attendees = linesOf(v, 'ATTENDEE').flatMap((l): Attendee[] => {
     const address = addressOf(l);
-    if (address === '' || /^(?:ROOM|RESOURCE)$/i.test(paramOf(l, 'CUTYPE') ?? '')) return [];
+    if (address === '' || isRoom(l)) return [];
     const response = ANSWERS[(paramOf(l, 'PARTSTAT') ?? '').toUpperCase()] ?? 'none';
     return [
       {
@@ -168,6 +177,9 @@ function eventOf(
       },
     ];
   });
+  const rooms = linesOf(v, 'ATTENDEE')
+    .filter(isRoom)
+    .map((l) => paramOf(l, 'CN') ?? (addressOf(l) || 'a room'));
   const isMine = lineOf(v, 'ORGANIZER') === undefined || isMe(organiser);
   const status = text('STATUS').toUpperCase();
   const mine = attendees.find((a) => a.isMe);
@@ -176,7 +188,7 @@ function eventOf(
     ...{ start: at.start, end: at.end },
     ...{ startUtc: utcOf(at.start, e.owners), endUtc: utcOf(at.end, e.owners) },
     ...{ ...optional('location', text('LOCATION')), ...optional('notes', text('DESCRIPTION')) },
-    ...{ ...optional('organiser', organiser), isMine, attendees, attendeesKnown: true },
+    ...{ ...optional('organiser', organiser), isMine, attendees, attendeesKnown: true, rooms },
     ...(isMine || mine === undefined ? {} : { myResponse: mine.response }),
     ...optional('recurrence', at.rule ?? ''),
     status: status === 'CANCELLED' ? 'cancelled' : status === 'TENTATIVE' ? 'tentative' : 'confirmed',
@@ -242,6 +254,16 @@ function changedIn(e: Entry, n: Named, seriesId: string | null): FoundEvent[] {
     return eventOf(v, e, n, { id: oneId(n.id, key), seriesId, start: from, end: to });
   });
 }
+/** Whether the series is known to be over by then. One without an end never is. */
+export function endsBefore(e: Entry, at: number): boolean {
+  if (e.master === null || !repeats(e)) return true;
+  const s = seriesOf(e, e.master);
+  return (
+    s.also.every((t) => utcOf(t, e.owners) < at) && (countOf(s.rule, s.start, s.end, MOST)?.end ?? at) < at
+  );
+}
+/** Of one series, to find out when it ends. */
+const MOST = 2000;
 /** What a server has worked out itself: every one of a series as an event of its own, in UTC. */
 export function workedOut(text: string, n: Named, owners: string, isSeries: boolean): FoundEvent[] {
   const e = entryIn(text, owners);

@@ -74,7 +74,7 @@ export const changedNothing = (e: unknown): boolean =>
   e instanceof EffectNotApplied ||
   e instanceof ChangedMeanwhile ||
   e instanceof ConnectionError ||
-  (e instanceof XinuError && (e.code === 'not_found' || isRefusal(e)));
+  (e instanceof XinuError && (['not_found', 'conflict'].includes(e.code) || isRefusal(e)));
 const isRefusal = (e: XinuError): boolean => {
   const status = Number(e.details?.['status']);
   return e.code === 'provider_error' && status >= 400 && status < 500 && status !== 408;

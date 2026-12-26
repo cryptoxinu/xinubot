@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type TimeRange, zoneNamed } from '../calendar/time.ts';
 import type {
+  Answered,
   At,
   CalendarBackend,
   CalendarInfo,
@@ -11,16 +12,18 @@ import type {
   EventDraft,
   FoundEvent,
   Listed,
-  StoreAudience,
+  Seen,
 } from '../calendar/types.ts';
+import { ofOwner } from '../calendar/seen.ts';
 import { ProviderRefused } from '../shared/api-reader.ts';
 import { ChangedMeanwhile } from '../shared/api-writer.ts';
-import { type DavClient, decoded, isOfKind, samePlace, seenBy, textOfProp } from './client.ts';
+import { type DavClient, decoded, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
 import {
   type Entry,
   type Me,
   type Named,
   NotSaid,
+  endsBefore,
   entryIn,
   eventsIn,
   hasOthers,
@@ -43,7 +46,7 @@ import { type Said, childIn, childrenIn, hrefsIn, propfind, question, xmlText } 
 const DAY_MS = 24 * 60 * 60_000;
 const YEAR_MS = 366 * DAY_MS;
 /** How far ahead the instances of a series are counted. */
-const AHEAD_MS = 5 * YEAR_MS;
+const AHEAD_MS = 60 * YEAR_MS;
 /** The longest look at once at a series that the server works out. */
 const WORKED_OUT_MS = 2 * YEAR_MS;
 /** What was read of a calendar is used again while its stamp stays the same, and never longer than this. */
@@ -179,11 +182,11 @@ export class DavCalendar implements CalendarBackend {
     const { user } = this.#client.entered(c);
     return [...new Set([user.toLowerCase(), ...(await this.#client.home(c)).addresses])];
   }
-  async audience(c: Credentials, cal: CalendarInfo): Promise<StoreAudience> {
+  async audience(c: Credentials, cal: CalendarInfo): Promise<Seen> {
     const { principal } = await this.#client.home(c);
     const one = (await this.#collections(c)).find((x) => x.url.pathname === cal.id);
     if (one === undefined) throw notThere();
-    return seenBy(one.said, principal, one.url.href);
+    return cal.owner === undefined ? readersOf(one.said, principal, one.url.href) : ofOwner(cal.owner);
   }
 
   // -- Reading
@@ -356,9 +359,10 @@ export class DavCalendar implements CalendarBackend {
   async ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number) {
     const got = await this.#entry(c, cal, partsIn(seriesId).name, this.#zone());
     try {
-      return Math.min(most, eventsIn(got.entry, got.named, { start: from, end: from + AHEAD_MS }).length);
+      const n = eventsIn(got.entry, got.named, { start: from, end: from + AHEAD_MS }).length;
+      // What may go on after so long a look is not counted, and so counts as many.
+      return n >= most || !endsBefore(got.entry, from + AHEAD_MS) ? most : n;
     } catch (e) {
-      // Nobody can count it, so it counts as many.
       if (e instanceof NotSaid) return most;
       throw e;
     }
@@ -411,7 +415,7 @@ export class DavCalendar implements CalendarBackend {
     if (body === null) await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
     else await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
   }
-  respond(): Promise<void> {
+  respond(): Promise<Answered> {
     return Promise.reject(
       new XinuError('unsupported', 'an invitation in this calendar is answered in its own app', {
         reason: 'no_route',

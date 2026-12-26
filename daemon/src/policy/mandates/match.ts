@@ -4,12 +4,19 @@ import type { Row } from '../../store/index.ts';
 import { type Case, handleOf, sameJson } from '../case.ts';
 import { peopleReached } from '../duplicates.ts';
 import { type GrantRow, checkGrant, readGrant } from '../grants.ts';
+import { seesNoMore } from '../readers.ts';
 import { contactsGroup, repliedToRule } from '../registries.ts';
 import { perDayOf, submitsOf, usedToday, usesOf } from './counts.ts';
 import { checkMandate, digestOf, everydayOf, findMandate, type Mandate } from './rows.ts';
 
 /** Whether everybody whom this act reaches belongs to what the subject names. Equal, or a class that code resolves. */
 export function subjectFits(c: Case, s: Subject): boolean {
+  if (s.kind === 'calendar') {
+    const isThis = c.subjects.some(
+      (x) => x.kind === 'calendar' && x.account === s.account && x.calendar === s.calendar,
+    );
+    return isThis && seesNoMore(c.a.store, s);
+  }
   if (c.subjects.some((x) => sameJson(x, s))) return true;
   const { recipients } = c;
   if (recipients.length === 0 || !('account' in s) || recipients.some((p) => p.account !== s.account))

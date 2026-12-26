@@ -12,18 +12,22 @@ import {
   textIn,
 } from '../shared/api-reader.ts';
 import { type ApiWriter, ChangedMeanwhile } from '../shared/api-writer.ts';
+import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import { type EventTime, type TimeRange, instantIn, localIn, midnightOf, zoneNamed } from './time.ts';
-import type {
-  At,
-  Attendee,
-  CalendarBackend,
-  CalendarInfo,
-  EventChanges,
-  EventDraft,
-  FoundEvent,
-  Listed,
-  Response,
-  StoreAudience,
+import {
+  type Answered,
+  type At,
+  type Attendee,
+  BUSY_ONLY,
+  type CalendarBackend,
+  type CalendarInfo,
+  EVERYBODY,
+  type EventChanges,
+  type EventDraft,
+  type FoundEvent,
+  type Listed,
+  type Response,
+  type Seen,
 } from './types.ts';
 
 // The Calendar API of Google, version 3, as Google publishes it.
@@ -117,33 +121,45 @@ export class GoogleCalendar implements CalendarBackend {
     return event;
   }
 
-  async audience(c: Credentials, cal: CalendarInfo): Promise<StoreAudience> {
-    if (cal.owner !== undefined) return 'others';
+  async audience(c: Credentials, cal: CalendarInfo): Promise<Seen> {
+    if (cal.owner !== undefined) return ofOwner(cal.owner);
     let rules: JsonObject[];
     try {
       const read = await this.#pages(c, pathOf(cal, '/acl'), { maxResults: PAGE });
-      if (!read.all) return 'unknown';
+      if (!read.all) return NOBODY_SAYS;
       rules = read.items;
     } catch (e) {
       // The owner may have left this one box empty at Google, and then nobody can say.
-      if (e instanceof XinuError) return 'unknown';
+      if (tellsNobody(e)) return NOBODY_SAYS;
       throw e;
     }
     const me = cal.isDefault ? cal.id : await this.me(c);
-    const others = rules.filter((x) => {
+    const others = rules.flatMap((x) => {
       const scope = objectIn(x, 'scope');
-      const isMe = textIn(scope, 'type') === 'user' && [me, cal.id].includes(textIn(scope, 'value'));
-      return textIn(x, 'role') !== 'none' && !isMe;
+      const [type, value, role] = [
+        textIn(scope, 'type'),
+        textIn(scope, 'value').toLowerCase(),
+        textIn(x, 'role'),
+      ];
+      const isMe = type === 'user' && [me, cal.id].some((own) => own.toLowerCase() === value);
+      if (role === 'none' || isMe) return [];
+      const who =
+        type === 'default' ? EVERYBODY : type === 'domain' ? `everybody at ${value}` : value || 'somebody';
+      return [role === 'freeBusyReader' ? `${who}${BUSY_ONLY}` : who];
     });
     // A list without the owner is no list of who can see it.
-    return rules.length === 0 ? 'unknown' : others.length > 0 ? 'others' : 'own';
+    return rules.length === 0 ? NOBODY_SAYS : seenBy(others);
   }
 
   async ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number) {
-    const all = await this.#client.json(c, eventPath(cal, seriesId, '/instances'), {
-      ...{ timeMin: iso(from), maxResults: most, fields: 'items(id)' },
-    });
-    return Math.min(most, listIn(all, 'items').length);
+    // A page may hold fewer than were asked for and still not be the last one.
+    const { items, all } = await this.#pages(
+      c,
+      eventPath(cal, seriesId, '/instances'),
+      { timeMin: iso(from), maxResults: most, fields: 'items(id),nextPageToken' },
+      most,
+    );
+    return all ? Math.min(most, items.length) : most;
   }
 
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
@@ -185,17 +201,27 @@ export class GoogleCalendar implements CalendarBackend {
       version: at.version,
     });
   }
-  async respond(c: Credentials, cal: CalendarInfo, id: string, r: Response, comment?: string): Promise<void> {
-    const now = await this.#client.json(c, eventPath(cal, id));
+  async respond(
+    c: Credentials,
+    cal: CalendarInfo,
+    at: At,
+    r: Response,
+    comment: string | undefined,
+    zone: string,
+  ): Promise<Answered> {
+    const now = await this.#asLooked(c, cal, at);
+    const before = eventOf(now, cal, zone);
     const there = listIn(now, 'attendees');
-    if (now['status'] === 'cancelled' || !there.some((a) => a['self'] === true))
+    if (before === null || !there.some((a) => a['self'] === true))
       throw new XinuError('conflict', 'the owner is not invited to this event');
     const attendees = there.map((a) =>
       a['self'] === true ? { ...a, responseStatus: r, ...(comment === undefined ? {} : { comment }) } : a,
     );
-    await this.#client.send(c, 'PATCH', eventPath(cal, id), {
-      ...{ query: { sendUpdates: 'all' }, body: { attendees }, version: textIn(now, 'etag') },
+    // It holds only for the event as the owner saw it, so nothing can be moved between the look and the answer.
+    const { body } = await this.#client.send(c, 'PATCH', eventPath(cal, at.id), {
+      ...{ query: { sendUpdates: 'all' }, body: { attendees }, version: at.version },
     });
+    return { event: eventOf(body ?? {}, cal, zone) ?? before };
   }
 
   /** It keeps every rule as it is written, and whatever stands in an event. */
@@ -207,8 +233,11 @@ export class GoogleCalendar implements CalendarBackend {
     return true;
   }
   async restore(c: Credentials, cal: CalendarInfo, id: string, _d: EventDraft, _key: string, zone: string) {
+    const gone = await this.#client.json(c, eventPath(cal, id));
+    // Somebody was invited before it went. They would find it in their calendars again, and nobody has agreed to that.
+    if (listIn(gone, 'attendees').some((a) => a['self'] !== true)) throw new ChangedMeanwhile('event');
     await this.#client.send(c, 'PATCH', eventPath(cal, id), {
-      ...{ query: { sendUpdates: 'none' }, body: { status: 'confirmed' } },
+      ...{ query: { sendUpdates: 'none' }, body: { status: 'confirmed' }, version: textIn(gone, 'etag') },
     });
     return this.get(c, cal, id, zone);
   }
@@ -245,6 +274,7 @@ export class GoogleCalendar implements CalendarBackend {
     c: Credentials,
     path: string,
     query: Record<string, string | number>,
+    most = Infinity,
   ): Promise<{ items: JsonObject[]; all: boolean }> {
     const items: JsonObject[] = [];
     let pageToken = '';
@@ -255,7 +285,7 @@ export class GoogleCalendar implements CalendarBackend {
       });
       items.push(...listIn(page, 'items'));
       pageToken = textIn(page, 'nextPageToken');
-      if (pageToken === '') return { items, all: true };
+      if (pageToken === '' || items.length >= most) return { items, all: true };
     }
     return { items, all: false };
   }
@@ -292,10 +322,11 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
       ...(a['self'] === true ? { isMe: true as const } : {}),
     }));
   const me = attendees.find((a) => a.isMe === true);
-  const rule = ruleLines(x).find((l) => /^RRULE:/i.test(l));
+  const lines = ruleLines(x);
+  const rule = lines.find((l) => /^RRULE:/i.test(l));
   const status = textIn(x, 'status');
   return {
-    ...{ id, seriesId: textIn(x, 'recurringEventId') || (rule === undefined ? null : id) },
+    ...{ id, seriesId: textIn(x, 'recurringEventId') || (lines.length === 0 ? null : id) },
     ...{ version: textIn(x, 'etag'), title: textIn(x, 'summary') },
     ...{ start, end, startUtc: at(start, s), endUtc: at(end, e) },
     ...optional('location', textIn(x, 'location')),
@@ -307,11 +338,15 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
     attendeesKnown:
       x['attendeesOmitted'] !== true &&
       (x['guestsCanSeeOtherGuests'] !== false || organiser?.['self'] === true),
+    rooms: listIn(x, 'attendees')
+      .filter((a) => a['resource'] === true)
+      .map((a) => textIn(a, 'displayName') || textIn(a, 'email')),
     ...(me === undefined ? {} : { myResponse: me.response }),
     ...optional('recurrence', rule ?? ''),
     status: status === 'tentative' || status === 'cancelled' ? status : 'confirmed',
     isFree: x['transparency'] === 'transparent' || TAKES_NONE.has(textIn(x, 'eventType')),
     ...(objectIn(x, 'conferenceData') === undefined ? {} : { isOnline: true as const }),
+    ...(listIn(x, 'attachments').length === 0 ? {} : { holdsFiles: true as const }),
   };
 }
 const ruleLines = (x: JsonObject): string[] =>

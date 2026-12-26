@@ -172,11 +172,12 @@ export class CalendarUndo {
   /** Looks first, so that a second try after a crash does nothing twice. */
   async #putBack(a: Account, card: string, k: Kept): Promise<Ended> {
     const { calendar } = this.#p;
-    const under = { binding: k.binding };
+    // It was offered because nobody else saw the calendar, and says so to nobody else now.
+    const under = { binding: k.binding, seen: { audience: 'own' as const, readers: [] } };
     const now = await calendar.now(a, k.calendarId, k.eventId, under);
     if (k.act === 'delete') {
       if (now === null)
-        await calendar.restore(a, k.calendarId, k.eventId, k.before as EventDraft, `undo-${card}`);
+        await calendar.restore(a, k.calendarId, k.eventId, k.before as EventDraft, `undo-${card}`, under);
       return 'back';
     }
     if (k.act === 'create') {
