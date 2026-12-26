@@ -43,6 +43,8 @@ export interface Defined {
   template?: string;
   fields?: string[];
   key?: string[];
+  /** What has to be known before a row is written. */
+  about?: string;
   proposal?: string;
 }
 
@@ -76,6 +78,7 @@ export function define(t: Tx, p: DefineParts, a: Wanted, by: Asker): Defined {
     // Its file comes with its first row (rule 44).
     return {
       ...{ state: 'in_force', template: meant.slug, fields: named(meant.fields), key: meant.key },
+      ...(meant.about === undefined ? {} : { about: meant.about }),
     };
   }
   const schema = madeSchema({
