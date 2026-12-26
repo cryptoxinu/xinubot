@@ -9,7 +9,7 @@ import { documentRows } from '../../documents/purge.ts';
 import { foundRows } from '../../find/purge.ts';
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
-import { sheetLinkRows } from '../../sheet-links/purge.ts';
+import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -175,6 +175,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
                  OR EXISTS (SELECT 1 FROM json_each(q.value, '$.lines') j WHERE j.value IN ${ROWS})))
              OR (kind = 'notice' AND run_id IS NULL AND body ->> 'code' IN ('tracker_filled', 'tracker_entry')
                AND id IN (SELECT change_id FROM record_history WHERE record_id IN ${ROWS}))
+             OR ${TELLS_OF_LINK}
              OR id IN (SELECT card_id FROM mandate_drafts WHERE 'mdr:' || id IN ${REFS} AND action_id IS NULL)
              OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
