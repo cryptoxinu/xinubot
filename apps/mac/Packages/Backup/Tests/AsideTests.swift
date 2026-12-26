@@ -250,7 +250,7 @@ private let new = "home/new.md"
   }
 
   /// BR-25: the database is gone, and what else is left goes aside with the rest.
-  @Test(arguments: ["house/a.json", "profiles/personal/a", "quarantine/a", "a folder of later/a"])
+  @Test(arguments: ["profiles/personal/a", "quarantine/a", "a folder of later/a"])
   func whatIsLeftWithoutADatabaseIsNotDeleted(left: String) throws {
     let bench = try Bench()
     try bench.scratch.write("data/\(left)", "mine")
@@ -267,6 +267,28 @@ private let new = "home/new.md"
     try bench.scratch.write("data/\(left)", "restored")
     try bench.parts.aside.giveUp(at: bench.clock.now())
     try isBack(bench, before, 0)
+  }
+  /// What the devices at home and this Mac know of each other is worth nothing without its key in the Keychain, and that one
+  /// stays. So does the folder, and no device has to be added again.
+  @Test func theHouseStaysBesideItsKey() throws {
+    let bench = try used()
+    try bench.scratch.write("data/house/a.json", "the devices")
+    func stays() -> Bool {
+      let file = bench.data.appending(path: "house/a.json")
+      return (try? Data(contentsOf: file)) == Data("the devices".utf8)
+    }
+    try begin(bench)
+    #expect(
+      try stays()
+        && !picture(bench).files.keys.contains {
+          $0.hasPrefix("restore/aside/") && $0.contains("/house/")
+        })
+    try isHalfPlaced(bench)
+    try bench.parts.aside.giveUp(at: bench.clock.now())
+    #expect(stays())
+    for name in ["house.fabric", "house.link.lost"] {
+      #expect(AtRestore(name) == .stays, "\(name)")
+    }
   }
   @Test func whatMacOSKeepsOnAVolumeIsNoDataAndStays() throws {
     let its = [

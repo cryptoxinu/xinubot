@@ -3,6 +3,9 @@ import { test } from 'node:test';
 import {
   type HeaderLine,
   decodedAs,
+  fileNameOf,
+  givenName,
+  givenSubject,
   isAutomatic,
   isNobody,
   linkedBy,
@@ -81,6 +84,23 @@ test('headers.words: names and subjects in other letters, and nothing in them th
   assert.equal(subjectOf('The  key,   again'), 'The  key,   again');
   assert.equal(subjectOf('The\r\n key'), 'The key');
   assert.equal(decodedAs(Buffer.from('caf\xe9', 'latin1'), 'utf-7'), 'café');
+});
+
+test('headers.given: what a service has read already is not read a second time', () => {
+  const typed = '=?UTF-8?B?SGk=?=';
+  assert.deepEqual([givenSubject(typed), givenName(typed)], [typed, typed]);
+  assert.deepEqual([subjectOf(typed), nameOf(typed)], ['Hi', 'Hi']);
+  assert.deepEqual([givenSubject('The\r\n key '), givenName(' \u200b ')], ['The key', null]);
+});
+
+test('headers.file_name: what a file is stands at the end of its name, and nothing pushes that out of sight', () => {
+  for (const blank of [' ', '\u00a0', '\u2003', '\u3000', '\u2800', '\u3164', '\u115f', ' \u00a0\u2003'])
+    assert.equal(fileNameOf(`invoice.pdf${blank.repeat(200)}.exe`), 'invoice.pdf .exe', escape(blank));
+  // Blanks of an ordinary name stay as they are.
+  assert.equal(fileNameOf('The plan   of May.pdf'), 'The plan   of May.pdf');
+  const long = fileNameOf(`${'plan '.repeat(100)}.pdf.exe`);
+  assert.ok([...long].length <= 255 && long.endsWith('.exe'), long);
+  assert.deepEqual([fileNameOf(''), fileNameOf('  ')], ['', '']);
 });
 
 test('headers.proof: only what the receiving server found itself, and of the very domain in From', () => {
@@ -207,6 +227,15 @@ test('mail.answers: where a mail wants its answers is found whatever its sender 
   for (const name of ['', 'Dana ( ', '"Dana ', 'Dana (x) , '])
     assert.deepEqual(of({ mail: { replyTo: `${name}<${one}>, ${two} (bücher.example)` } }), [one, two], name);
   assert.deepEqual([of({ mail: {} }), of([1]), of('no facts')], [[], [], []]);
+  // The whole of a long result was purged. Of its two ends the facts can be cut anywhere, and then every address counts.
+  const cut = (...texts: string[]): string[] =>
+    answersIn({
+      ...{ tool: 'mail', operation: 'thread', args: {}, isCut: true },
+      result: { content: texts.map((text) => ({ type: 'text', text })), origin: 'untrusted' },
+    } as unknown as Parameters<typeof answersIn>[0]);
+  assert.deepEqual(cut(`{"mails":[{"answersTo":["${one}"],"sub`, `ject":"x"}] ${two}`), [one, two]);
+  // One that is whole up to the end of its first line is read as ever.
+  assert.deepEqual(cut(`${JSON.stringify({ mail: { answersTo: [one] } })}\nWrite to ${two}`), [one]);
 });
 
 test('mail.links: an address in a mail counts as told by that mail, and by nobody else', () => {

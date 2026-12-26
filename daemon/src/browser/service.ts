@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import type { Labels } from '@xinu/proto';
 import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
@@ -27,7 +27,7 @@ import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { NO_CHROME, Running } from './running.ts';
 import { type Claimed, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
-import { type OpenTab, type PageView, Tabs, isByHand } from './tabs.ts';
+import { type OpenTab, type PageView, Tabs, isByHand, labelsOfTab } from './tabs.ts';
 import type {
   ActResult,
   BlobRef,
@@ -372,7 +372,7 @@ export class Browser implements BrowserService {
     // A look at a check for which only the owner can do something is no work of a run (rule 3).
     if (more.asOwner !== true) this.#stayAwake(o);
     this.usedAt = this.#p.clock.now();
-    return this.tabs.use(
+    const done = this.tabs.use(
       o,
       async (page) => {
         if (more.asOwner !== true) this.#requireFree(o);
@@ -391,6 +391,10 @@ export class Browser implements BrowserService {
       },
       { signal: this.#stop.signal, ...more },
     );
+    // The page knows its words and not whose session it stands in.
+    return done.catch((e: unknown) => {
+      throw e instanceof Quoted && e.labels === undefined ? new Quoted(e, labelsOfTab(o)) : e;
+    });
   }
   /** The owner can take over at any moment, also while something waits for a control of the page. */
   #requireFree(o: OpenTab): void {
@@ -431,9 +435,6 @@ export class Browser implements BrowserService {
       throw new XinuError(
         'needs_sign_in',
         `${site.label} leads to another address: it may want a new sign-in`,
-        {
-          ...e.details,
-        },
       );
     }
     if (site !== null && !isSigningIn && (await page.asksForPassword())) {
@@ -563,10 +564,8 @@ export class Browser implements BrowserService {
       .put(Readable.from([bytes]), { ...about, maxBytes: MOST_PICTURE });
     return { sha256, size, mediaType };
   }
-  /** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
-  labelsOf({ as, space }: OpenTab): Labels {
-    const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
-    return { ...NONE, spaces: [space], untrusted: true, ...mine };
+  labelsOf(o: OpenTab): Labels {
+    return labelsOfTab(o);
   }
   async drop(o: OpenTab): Promise<void> {
     await this.tabs.release(o.id);

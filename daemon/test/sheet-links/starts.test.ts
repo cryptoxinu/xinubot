@@ -208,7 +208,7 @@ test('source.news: the same news start a step at once and then more and more rar
   let state: Awaited<ReturnType<SheetSource['poll']>>['state'] | null = null;
   const keys = new Set<string>();
   const look = async (): Promise<number> => {
-    const found = await source.poll(w, state);
+    const found = await source.poll(w, state, new AbortController().signal);
     ({ state } = found);
     for (const f of found.firings) keys.add(f.key);
     return found.firings.length;

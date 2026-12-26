@@ -517,6 +517,7 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(report.lines.contains { $0.text == "2 files were lost before this backup was made." })
     #expect(report.lines.contains { $0.text.hasPrefix("2 devices need to be paired again") })
     #expect(report.lines.contains { $0.text.hasPrefix("5 things wait") })
+    #expect(report.lines.last?.text.hasPrefix("What you changed by hand") == true)
     #expect(bench.state.now.epoch == nil)
 
     bench.owner.agrees.withLock { $0 = false }

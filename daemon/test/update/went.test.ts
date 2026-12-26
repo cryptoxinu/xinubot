@@ -29,8 +29,16 @@ test('R-542: what went out since the copy is counted, and nothing of whom or wha
   const handoff = db.prepare('INSERT INTO handoffs VALUES (?, ?)');
   for (const state of ['reported', 'not_sent', 'open']) handoff.run([state, at(23)]);
   assert.deepEqual(wentSince(db, at(22)), {
-    ...{ mails: 2, messages: 2, unsure: 1, first: at(23), last: at(26) },
+    ...{ mails: 2, messages: 3, unsure: 2, first: at(23), last: at(26) },
   });
+  // A newer build has a state that nobody knows here, and the message may have gone.
+  handoff.run(['handed_on', at(23)]);
+  assert.equal(wentSince(db, at(22)), null);
+  db.exec("DELETE FROM handoffs WHERE state = 'handed_on'");
+  action.run([MAIL, 'd', 'sending', null]);
+  assert.equal(wentSince(db, at(22)), null);
+  db.exec("DELETE FROM actions WHERE state = 'sending'");
+  assert.notEqual(wentSince(db, at(22)), null);
   // A newer build keeps them in another way.
   db.exec('ALTER TABLE actions RENAME COLUMN target_key TO place');
   assert.equal(wentSince(db, at(22)), null);

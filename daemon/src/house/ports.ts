@@ -12,6 +12,8 @@ export interface Mark {
   link: 'wifi' | 'ethernet';
   since: number;
 }
+/** Null: the server stands in no network. `unknown`: Xinu Host cannot tell yet which one it is, and tries again. */
+export type Seen = Mark | null | 'unknown';
 /** The open ends of the channel to `xinu-house`. */
 export interface Channel {
   stream: Duplex;
@@ -20,10 +22,13 @@ export interface Channel {
 }
 /** What only Xinu Host can do for the house. `xinud` uses the first four, `xinu-house` the last two. */
 export interface HelperPort {
-  mark(): Promise<Mark | null>;
-  onMark(fn: (m: Mark | null) => void): void;
-  /** Starts `xinu-house` and gives its channel. */
-  start(): Promise<Channel>;
+  mark(): Promise<Seen>;
+  onMark(fn: (m: Seen) => void): void;
+  /**
+   * Starts `xinu-house` for the network of this mark and gives its channel. Xinu Host starts nothing in another one, and
+   * ends the program when the network becomes another one.
+   */
+  start(mark: string): Promise<Channel>;
   /** Ends it, whatever it is doing. */
   stop(): Promise<void>;
   secretStore(name: string, value: Uint8Array): Promise<void>;
@@ -56,8 +61,8 @@ export interface SignType {
 export interface SignSource {
   /** Listens from now on, and asks once who is there. The answer ends it. */
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
-  /** Asks once more: the owner has opened a search. */
-  ask(): void;
+  /** Asks once more: the owner has opened a search. It fails when nothing could be asked. */
+  ask(): Promise<void>;
 }
 
 export interface Datagram {
@@ -86,7 +91,7 @@ export interface LocalDialer {
   /** The interface that the home stands on: what a link-local address of it carries behind the `%`. Null: it has none. */
   interface(): string | null;
 }
-/** Whether a device gave this address that may be written to behind a router of the home. */
+/** Whether a device gave this address that may be written to behind a router of the home, or that is a router itself. */
 export type IsGiven = (address: string, port: number) => boolean;
 /**
  * The same for the Matter driver, and for it alone: a socket of its own also reaches a private network that a router in the
@@ -109,8 +114,11 @@ export interface HouseDriver {
   knows(key: string): boolean;
   /** Without a candidate the proof says which device it is. */
   pair(c: Candidate | null, proof: PairProof, signal: AbortSignal): Promise<Paired>;
-  /** False: the device did not answer, and its keys are gone here all the same. */
-  unpair(ref: string, signal: AbortSignal): Promise<boolean>;
+  /**
+   * False: the device did not answer, and its keys are gone here all the same. `isLast`: the owner has no other thing of
+   * this house, so nothing that is kept outlives it, whether it could be read or not.
+   */
+  unpair(ref: string, signal: AbortSignal, isLast?: boolean): Promise<boolean>;
   /** Whether the key for this link or device is here, also when what it is cannot be said now. */
   holds(ref: string): boolean;
   paired(): Paired[];

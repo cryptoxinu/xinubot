@@ -4,7 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import { HouseClient } from './links.ts';
-import type { HostSide, Mark } from './ports.ts';
+import type { HostSide, Seen } from './ports.ts';
 
 /** How long the program may take from its start until it has said what it holds. */
 const START_MS = 30_000;
@@ -31,7 +31,7 @@ export interface KeeperOptions {
   /** The program is there and has said what it holds. */
   onUp: (all: Described) => void;
   onEvent: (e: HouseEvent) => void;
-  /** What waits for the program is over. `away`: the server is on another network. */
+  /** What waits for the program is over. `away`: the server is on another network, and that is certain. */
   onDown: (why: 'away' | 'lost') => void;
   /** Something that a screen shows is another now: where the server is, or whether the house is reached. */
   onOther: () => void;
@@ -43,7 +43,7 @@ export interface KeeperOptions {
  */
 export class Keeper {
   readonly #o: KeeperOptions;
-  #mark: Mark | null = null;
+  #mark: Seen = null;
   #begun = false;
   #client: HouseClient | null = null;
   /** The network in which it was started. */
@@ -56,6 +56,10 @@ export class Keeper {
   #says: { cancel(): void } | null = null;
   #searchEnd: { cancel(): void } | null = null;
   #holds = 0;
+  /** Each start has a number. What an older one than this still says counts for nothing. */
+  #number = 0;
+  /** Ends the start that is under way. */
+  #giveUp: (() => void) | null = null;
   #turn: Promise<void> = Promise.resolve();
 
   constructor(o: KeeperOptions) {
@@ -67,7 +71,7 @@ export class Keeper {
     this.#o.host.onMark((m) => void this.#moved(m));
     this.#mark = await this.#o.host.mark();
     this.#begun = true;
-    if (this.place !== 'here') this.#o.onDown('away');
+    if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     // Nobody waits for the program here: what it is asked for waits for it, and the rest is shown without it.
     void this.settle();
   }
@@ -79,17 +83,22 @@ export class Keeper {
   }
 
   get mark(): string | null {
-    return this.#mark?.mark ?? null;
+    return this.#mark === 'unknown' ? null : (this.#mark?.mark ?? null);
   }
-  /** `unknown`: no network was ever called home, or it has not begun and nobody has said yet where this is. */
+  /** `unknown`: no network was ever called home, or nobody can say yet where this is. */
   get place(): Place {
     const marks = this.#o.marks();
-    if (!this.#begun || marks.length === 0) return 'unknown';
+    if (!this.#begun || marks.length === 0 || this.#mark === 'unknown') return 'unknown';
     return this.#mark !== null && marks.includes(this.#mark.mark) ? 'here' : 'away';
   }
+  /** He has a home, and whether the server stands in it is not known yet, as while the Keychain is locked. */
+  get isUnsure(): boolean {
+    return this.#begun && this.#mark === 'unknown' && this.#o.marks().length > 0;
+  }
   /** For an act: only `here` can one be sent. */
-  get reach(): 'here' | 'away' | 'lost' {
+  get reach(): 'here' | 'away' | 'lost' | 'unsure' {
     if (this.place === 'away') return 'away';
+    if (this.isUnsure) return 'unsure';
     return this.#client === null ? 'lost' : 'here';
   }
   get isReconnecting(): boolean {
@@ -102,6 +111,8 @@ export class Keeper {
 
   /** Throws unless the server stands in a network that the owner has called home (rule 2). */
   needHome(): void {
+    if (this.isUnsure)
+      throw new XinuError('house_not_home', 'it is not known yet whether the server is at home');
     if (this.place !== 'here')
       throw new XinuError('house_not_home', 'the server is in no network that was called home');
   }
@@ -161,29 +172,41 @@ export class Keeper {
   }
 
   async #start(): Promise<void> {
-    this.#startedIn = this.mark;
+    const { mark } = this;
+    if (mark === null) return;
+    this.#startedIn = mark;
     this.#isMissed();
+    const number = ++this.#number;
     let client: HouseClient | null = null;
+    const givenUp = new Promise<never>((_, reject) => (this.#giveUp = () => reject(late())));
     try {
-      await withDeadline(
-        this.#o.clock,
-        START_MS,
-        this.#open((c) => (client = c)),
-        late,
-      );
+      const open = this.#open(number, mark, (c) => (client = c));
+      const all = await withDeadline(this.#o.clock, START_MS, Promise.race([open, givenUp]), late);
+      if (this.#number !== number) throw late();
+      this.#o.onUp(all);
       this.#client = client;
       this.#upAt = this.#o.clock.elapsed();
       this.#isBack();
     } catch (e) {
-      this.#o.log().error('house.start_failed', e);
+      // The network was another one in the meantime: no fault of the program, so the next start does not wait.
+      const isOld = this.#number !== number;
+      if (isOld) this.#o.log().info('house.start_given_up');
+      else this.#o.log().error('house.start_failed', e);
+      this.#number += 1;
       (client as HouseClient | null)?.end();
       await this.#o.host.stop().catch(() => undefined);
-      this.#lost();
+      if (!isOld) this.#lost();
+    } finally {
+      this.#giveUp = null;
     }
   }
 
-  async #open(made: (c: HouseClient) => void): Promise<void> {
-    const channel = await this.#o.host.start();
+  async #open(number: number, mark: string, made: (c: HouseClient) => void): Promise<Described> {
+    const channel = await this.#o.host.start(mark);
+    if (this.#number !== number) {
+      channel.stream.destroy();
+      throw late();
+    }
     let isReady = (): void => undefined;
     const ready = new Promise<void>((resolve) => (isReady = resolve));
     let fail: (e: Error) => void = () => undefined;
@@ -193,7 +216,7 @@ export class Keeper {
       ...{ channel, clock: this.#o.clock, log: this.#o.log() },
       onEvent: (e) => {
         if (e.event === 'ready') isReady();
-        else this.#o.onEvent(e);
+        else if (this.#number === number) this.#o.onEvent(e);
       },
       onEnd: () => {
         fail(late());
@@ -208,11 +231,12 @@ export class Keeper {
     });
     made(client);
     await Promise.race([ready, ended]);
-    this.#o.onUp(await client.ask('describe', {}, DESCRIBE_MS));
+    return client.ask('describe', {}, DESCRIBE_MS);
   }
 
   async #stop(): Promise<void> {
     const client = this.#client;
+    this.#number += 1;
     if (client !== null) this.#lastHere = this.#o.clock.now();
     this.#client = null;
     // It goes to come back, in another home of the owner. Until then nothing here is of now (R-537, point 3).
@@ -250,15 +274,21 @@ export class Keeper {
     if (wasMissed) this.#o.onOther();
   }
 
-  async #moved(m: Mark | null): Promise<void> {
-    if (m?.mark === this.#mark?.mark) return;
+  async #moved(m: Seen): Promise<void> {
+    const before = this.#mark;
     this.#mark = m;
-    if (!this.#begun) return;
+    if (nameOf(m) === nameOf(before) || !this.#begun) return;
     this.#fails = 0;
-    if (this.place !== 'here') this.#o.onDown('away');
+    // One that runs, or is on its way, is of the network before. It says nothing any more and nobody waits for it, also
+    // when that network is back before it has ended: Xinu Host has ended it by then.
+    this.#number += 1;
+    this.#startedIn = null;
+    this.#giveUp?.();
+    if (this.place !== 'here') this.#o.onDown(this.isUnsure ? 'lost' : 'away');
     this.#o.onOther();
     await this.settle();
   }
 }
 
+const nameOf = (m: Seen): string | null => (m === null || m === 'unknown' ? m : m.mark);
 const late = (): XinuError => new XinuError('house_away', 'the program of the house did not start');

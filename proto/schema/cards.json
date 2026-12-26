@@ -124,6 +124,11 @@
         "to": {
           "description": "Where that one went, in words for the owner. Absent when its content was deleted.",
           "type": "string"
+        },
+        "count": {
+          "description": "So many of them stand behind this one name, as one yes names at most 100. `at` is of the newest, and the name is another one as soon as one of them is.",
+          "type": "integer",
+          "minimum": 2
         }
       }
     },
@@ -730,6 +735,16 @@
         "to": { "x-json": true }
       }
     },
+    "GroupCount": {
+      "description": "Who is in a group of contacts at the moment at which a sheet is drawn. unreached: people of the group whom the permission does not reach, for they have no address that is theirs alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["people"],
+      "properties": {
+        "people": { "type": "integer", "minimum": 0 },
+        "unreached": { "type": "integer", "minimum": 1 }
+      }
+    },
     "MandateTerm": {
       "description": "digest: of a term that stays and is not signed again. replaces: the grant that ends when this one is signed.",
       "type": "object",
@@ -741,7 +756,8 @@
         "switches": { "type": "array", "items": { "$ref": "#/$defs/GrantSwitch" }, "maxItems": 2 },
         "replaces": { "type": "string", "maxLength": 128 },
         "usedToday": { "type": "integer", "minimum": 0 },
-        "helperChecks": { "type": "boolean" }
+        "helperChecks": { "type": "boolean" },
+        "group": { "$ref": "#/$defs/GroupCount" }
       }
     },
     "MandateBound": {
