@@ -1788,14 +1788,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss" | "unknown";

@@ -180,6 +180,14 @@ test('gather.morning: what waits is found by code, the card is held against the 
       [`${account}/old/old-1`, false, 'open'],
     ],
   );
+  // Said by code: who wrote it, and where the mailbox itself shows it.
+  assert.deepEqual(
+    card.items.map((i) => [i.sender, i.link]),
+    ['key', 'old'].map((thread) => [
+      'Dana Reed <dana@firm.example>',
+      `https://mail.google.com/mail/?authuser=${encodeURIComponent(sam.email)}#all/${thread}`,
+    ]),
+  );
   assert.equal(card.leftOut, 1, 'the one that the model said nothing of');
   assert.match(card.items[0]?.summary ?? '', /1 attachment, not read/);
   assert.doesNotMatch(JSON.stringify(card), /evil\.example/);

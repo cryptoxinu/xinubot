@@ -99,6 +99,8 @@ export interface Body {
 export interface Whole extends Head {
   body: Body;
   attachments: MailAttachment[];
+  /** Where the provider itself shows it, when it says so. */
+  link?: string;
 }
 
 /** What a provider says of the mailbox itself. */

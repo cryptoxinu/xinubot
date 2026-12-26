@@ -159,6 +159,9 @@ export interface DigestInput {
     ref: string;
     /** What "Draft a reply" answers. Without it there is no such button. */
     thread?: Record<string, string>;
+    /** Who wrote it, as the service has it. */
+    sender?: string;
+    /** Where the service itself shows it. Empty when it has no such place. */
     link: string;
     mustShow: boolean;
     answered: boolean;
@@ -171,7 +174,7 @@ const LINK = /\bhttps?:\/\/[^\s<>"')\]]+/gi;
 
 /**
  * Puts right what a model said of messages (rule 34): nothing that is not there, nothing left out that must be shown, no
- * address of its own, and no "asks you" where the owner has answered.
+ * address in its words, as the one that code holds stands beside them, and no "asks you" where the owner has answered.
  */
 export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
   const known = new Map(input.items.map((i) => [i.ref, i]));
@@ -180,12 +183,12 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
     const of = known.get(i.source.ref);
     if (of === undefined || used.has(i.source.ref)) return [];
     used.add(i.source.ref);
-    const linked = (s: string): string => s.replaceAll(LINK, of.link);
     const asksOwner = i.asksOwner && !of.answered;
     return [
       {
-        ...{ ...i, title: linked(i.title), asksOwner },
-        summary: [linked(i.summary), ...of.notRead].join('\n'),
+        ...{ id: i.id, source: i.source, ...(i.section === undefined ? {} : { section: i.section }) },
+        ...{ ...saidOf(of), title: unlinked(i.title) || of.fallback, asksOwner },
+        summary: [unlinked(i.summary), ...of.notRead].join('\n'),
         actions: actionsOf(i.actions, of.thread !== undefined, asksOwner),
       },
     ];
@@ -194,7 +197,7 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
   const back = dropped
     .filter((i) => i.mustShow)
     .map((i): DigestItem => ({
-      ...{ id: `${input.id}:${i.ref}`, title: i.fallback, summary: i.notRead.join('\n') },
+      ...{ id: `${input.id}:${i.ref}`, title: i.fallback, summary: i.notRead.join('\n'), ...saidOf(i) },
       ...{ source: { kind: card.items[0]?.source.kind ?? 'mail', ref: i.ref }, asksOwner: false },
       actions: actionsOf(['open', 'dismiss'], i.thread !== undefined, false),
     }));
@@ -205,6 +208,11 @@ export function checkDigest(card: DigestCard, input: DigestInput): DigestCard {
     items: [...all.filter((i) => i.asksOwner), ...all.filter((i) => !i.asksOwner)],
   };
 }
+const unlinked = (s: string): string => s.replaceAll(LINK, '').replaceAll(/ {2,}/g, ' ').trim();
+const saidOf = ({ sender = '', link }: DigestInput['items'][number]) => ({
+  ...(sender === '' ? {} : { sender }),
+  ...(link === '' ? {} : { link }),
+});
 function actionsOf(
   given: readonly DigestItem['actions'][number][],
   canReply: boolean,

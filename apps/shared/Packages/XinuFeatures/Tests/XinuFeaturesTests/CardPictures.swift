@@ -98,6 +98,16 @@ import XinuProtocol
       ])
   }
 
+  /// Without a time that is missing, which each region writes its own way.
+  @Test(arguments: Self.sizes) func whatCameIn(size: DynamicTypeSize) {
+    expectAlike(
+      "digest", size,
+      [
+        Shown(body: samples.digest(leftOut: 3)),
+        Shown(body: samples.digest("Nothing needs you", [])),
+      ])
+  }
+
   @Test(arguments: Self.sizes) func whatTheAppSays(size: DynamicTypeSize) {
     expectAlike(
       "said", size, [Shown(body: Samples.notice()), Shown(body: Samples.proposal())])

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { CardRecord, DigestItem, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { onCardAnswer, onNoticeAction, registerAnswerRef } from '../../src/gateway/mount.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -104,6 +104,38 @@ test('cards.answer: each item of a digest is settled once, and the card with the
   assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
   await mac.answer(card, { item: 'two', action: 'dismiss' });
   assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'resolved');
+});
+
+test('cards.digest_done: every client hears which item is done, the others stay, and only what is open waits', async (t) => {
+  const { g, phone } = await paired(t, { wire: () => onCardAnswer('digest', () => 'final') });
+  const made = digest('asks', 'told', 'read');
+  if (made.kind !== 'digest') throw new Error('no digest');
+  const [asks, told, read] = made.body.items;
+  if (asks === undefined || told === undefined || read === undefined) throw new Error('no items');
+  const items: DigestItem[] = [
+    { ...asks, actions: ['open', 'dismiss'] },
+    { ...told, asksOwner: false, actions: ['open', 'dismiss'] },
+    // Nothing can be done with it, so it holds nothing open.
+    { ...read, asksOwner: false, actions: ['open'] },
+  ];
+  const card = putCard(g, g.thread(), { ...made, body: { ...made.body, items }, fallback: 'Your mail' });
+  /** What the last event of it says to a client, and the row. */
+  const seen = () => {
+    const [event] = g.rows(
+      "SELECT payload FROM events WHERE type = 'card.updated' ORDER BY seq DESC LIMIT 1",
+    );
+    const { card: record } = JSON.parse(String(event?.['payload'])) as { card: CardRecord };
+    if (record.kind !== 'digest') throw new Error('another card');
+    const { state, fallback, body } = record;
+    return { state, fallback, done: body.items.filter((i) => i.done === true).map((i) => i.id) };
+  };
+  const waiting = () => g.host.store.inbox(phone.id).counts['digest'] ?? 0;
+  assert.equal(waiting(), 1);
+  await phone.answer(card, { item: 'asks', action: 'dismiss' });
+  assert.deepEqual(seen(), { state: 'open', fallback: 'Your mail', done: ['asks'] });
+  assert.equal(waiting(), 0, 'nothing in it asks any more');
+  await phone.answer(card, { item: 'told', action: 'dismiss' });
+  assert.deepEqual(seen(), { state: 'resolved', fallback: 'Your mail', done: ['asks', 'told'] });
 });
 
 test('cards.answer: one that hands content back keeps the reference alone', async (t) => {

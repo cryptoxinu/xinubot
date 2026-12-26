@@ -50,7 +50,7 @@ enum NeedWords {
     case .notice(let notice): return notice.text
     case .proposal(let proposal): return proposal.oneLine ?? "Is this change right?"
     case .digest(let digest):
-      return digest.items.first(where: \.asksOwner)?.title ?? Words.kind(card.kind)
+      return digest.items.first(where: \.asks)?.title ?? Words.kind(card.kind)
     default: return Words.kind(card.kind)
     }
   }
@@ -80,7 +80,7 @@ enum NeedWords {
       }
       .joined(separator: "\n")
     case .proposal(let proposal): return proposal.known.map { "Now believed: \($0)" }
-    case .digest(let digest): return digest.items.first(where: \.asksOwner)?.summary
+    case .digest(let digest): return digest.items.first(where: \.asks)?.summary
     default: return nil
     }
   }

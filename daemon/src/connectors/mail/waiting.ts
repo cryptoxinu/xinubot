@@ -11,10 +11,10 @@ import { pendingOf } from '../../scheduler/runs.ts';
 import type { Store } from '../../store/index.ts';
 import { isKnown, sourceRef } from '../shared/handles.ts';
 import { type DigestInput, checkDigest } from '../shared/message-source.ts';
-import { type MailConnector, ownOf } from './index.ts';
+import { type MailConnector, configOf, ownOf } from './index.ts';
 import { cutText } from './message.ts';
 import { mailBehind } from './source.ts';
-import type { Head, MailRef, MailThreadRef } from './types.ts';
+import type { Head, MailRef, MailThreadRef, Whole } from './types.ts';
 
 // What waits for the owner in their mail, found by code (rule 33). With nothing there no model is asked.
 
@@ -28,6 +28,7 @@ const MOST_THREADS = 30;
 /** Of all that the model is given, about 2,000 tokens. */
 const MOST_CHARS = 8000;
 const MOST_OF_ONE = 1500;
+const MOST_SENDER = 160;
 /** So many waiting mails are remembered as told. */
 const MOST_TOLD = 200;
 
@@ -229,16 +230,13 @@ export class WaitingMail {
       const now = await this.#nowOf(a, l);
       if (now === null) continue;
       items.push({
-        ...{ ref: refText(l), thread: { channel: 'mail', ...refOnly(l) }, link: '', ...now },
+        ...{ ref: refText(l), thread: { channel: 'mail', ...refOnly(l) }, ...now },
       });
     }
     return { id, omitted, items };
   }
   /** Null for one that is gone since. */
-  async #nowOf(
-    a: Account,
-    l: Listed,
-  ): Promise<Pick<DigestInput['items'][number], 'mustShow' | 'answered' | 'fallback' | 'notRead'> | null> {
+  async #nowOf(a: Account, l: Listed): Promise<Omit<DigestInput['items'][number], 'ref' | 'thread'> | null> {
     try {
       const all = await this.#p.mail.wholeThread(a, refOnly(l), MOST_THREADS);
       const own = all.find((w) => w.id === l.messageId);
@@ -250,7 +248,7 @@ export class WaitingMail {
           .store()
           .readTx((r) => own.from !== null && isKnown(r, a.space, own.from.handle.value)),
         answered: all.some((w) => w.sent && w.date > own.date),
-        fallback: `${cutText(from, 80)}: ${cutText(subject, 120)}`,
+        ...{ sender: senderOf(from, own), link: linkOf(a, own), fallback: cutText(subject, 120) },
         notRead: files === 0 ? [] : [`${files} ${files === 1 ? 'attachment' : 'attachments'}, not read`],
       };
     } catch (e) {
@@ -262,6 +260,17 @@ export class WaitingMail {
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
 /** An id of a provider may hold the sign that stands between two of them. */
 const plain = (id: string): string => id.replaceAll(/[%/]/g, encodeURIComponent);
+/** The name and the address. Of a name so long that the address would be cut off, the address alone. */
+export const senderOf = (from: string, { from: who }: Pick<Head, 'from'>): string =>
+  from.length <= MOST_SENDER || who === null ? cutText(from, MOST_SENDER) : who.handle.value;
+/** Where the provider shows it in a browser. Empty for a mailbox that is known by its server alone. */
+export function linkOf(a: Pick<Account, 'config'>, w: Pick<Whole, 'threadId' | 'link'>): string {
+  const { backend, address } = configOf(a);
+  // The address, because a browser may be signed in to more than one of them.
+  if (backend === 'gmail' && address !== undefined)
+    return `https://mail.google.com/mail/?authuser=${encodeURIComponent(address)}#all/${encodeURIComponent(w.threadId)}`;
+  return w.link?.startsWith('https://') === true ? w.link : '';
+}
 /** As a card names a mail: `<account id>/<conversation>/<item id>`. */
 export const refText = ({ account, threadId, messageId }: MailRef): string =>
   `${sourceRef(account, plain(threadId))}/${plain(messageId)}`;

@@ -181,12 +181,14 @@ public final class Catalog {
   /// Who may make which kind (contracts, section 5).
   static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
-    case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
+    case .text, .question, .file, .progress, .table, .trip: [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
     case .mandate: [.engine]
     case .reminder: [.engine]
     case .house: [.engine]
+    // The card of a morning is put together by code alone, of what the bots have gathered.
+    case .digest: [.bot, .engine]
     case .view: [.bot, .engine]
     case .unknown: []
     }
