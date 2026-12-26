@@ -32,6 +32,7 @@ import type {
   TransportOptions,
 } from '../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { withShortLegs } from './checkpoints.ts';
 import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
 import type { Turn } from './scripted-provider/script.ts';
@@ -216,6 +217,8 @@ export async function planDaemon(
      * that is not plan-safe; the signed-statement reading itself is covered in `billing.test.ts`.
      */
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
+    /** After so many steps a leg of the run is over (L87). */
+    stepLimit?: number;
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
   } = {},
@@ -240,9 +243,22 @@ export async function planDaemon(
           loginDir: (p) => join(base, 'login', p),
           workDir: (thread) => join(base, 'work', thread),
         });
-      if (force && m.name === 'agent-loop') return forceLane(m);
-      return m;
+      if (m.name !== 'agent-loop') return m;
+      const loop = force ? forceLane(m) : m;
+      return o.stepLimit === undefined ? loop : withShortLegs(loop, o.stepLimit);
     },
   });
   return { ...d, probe };
+}
+
+/** Turns the one account into a plan sign-in at the `claude` program, so that the planner chooses the lane by itself. */
+export function makePlanSignIn(d: PlanDaemon): void {
+  const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
+  const provider = { slug: 'fake', kind: 'plan_login', runtime: 'claude', models: [model] };
+  const [account] = d.rows('SELECT id FROM accounts ORDER BY id');
+  d.store.tx((tx) =>
+    tx
+      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
+      .run([JSON.stringify({ provider }), String(account?.['id'])]),
+  );
 }
