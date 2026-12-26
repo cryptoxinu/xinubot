@@ -351,6 +351,50 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  @Test("link.switch: at this Mac too a relay is tried first, and only then the daemon hears of it")
+  func aChoiceAtThisMac() async throws {
+    let (link, log) = (StubLauncher(), Lines())
+    func view(_ choice: String, _ rev: Int) -> String {
+      #"{"choice":"\#(choice)","rev":\#(rev),"relays":[{"kind":"own","url":"https://own.example/"}],"freeOn":false,"ownOn":true,"spent":false}"#
+    }
+    let results = [
+      "daemon.link_seen": view("auto", 4), "daemon.link_choose": view("own", 5),
+    ]
+    let b = try HostBench(daemon(missing: "nothing", results, log), link: link)
+    let keeper = try #require(b.keeper)
+    await b.core.begin()
+    await b.running()
+    await #expect(throws: HelperFailure.self) { try await b.core.connect(by: .own) }
+    let own = LinkOwn(url: "https://own.example/", month: "2026-12", bytes: 0, limit: 100)
+    await keeper.admit(LinkAdmitParams(devices: [], own: own))
+    await until {
+      b.run.records().all.contains { $0.role == "link" } && keeper.view?.rev == 4
+    }
+    func answer(_ answers: Bool) async throws {
+      for await line in link.last.far.lines {
+        guard let probe = try JSONDecoder().decode(LinkOrder.self, from: line).probe else {
+          continue
+        }
+        #expect(probe.relay == LinkRelay(kind: .own, url: own.url))
+        let report = LinkReport(probed: .init(n: probe.n, answers: answers))
+        link.last.far.send(try JSONEncoder().encode(report))
+        return
+      }
+    }
+    let first = Task { try await b.core.connect(by: .own) }
+    try await answer(false)
+    let failure = await #expect(throws: HelperFailure.self) { try await first.value }
+    #expect(failure?.message == "our relay does not answer. Nothing was changed")
+    #expect(keeper.view?.choice == .auto)
+    let second = Task { try await b.core.connect(by: .own) }
+    try await answer(true)
+    try await second.value
+    #expect(keeper.view?.choice == .own && keeper.view?.rev == 5)
+    await until { log.text.contains("daemon.link_choose") }
+    #expect(log.text.components(separatedBy: "daemon.link_choose").count == 2, "asked once")
+    b.kill()
+  }
+
   @Test func aRevocationWaitsUntilTheDaemonHasSaidThatItKnows() async throws {
     // It misses the first time, as one that falls at that moment does.
     let log = Lines()

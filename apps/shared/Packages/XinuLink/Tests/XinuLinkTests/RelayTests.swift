@@ -77,6 +77,68 @@ struct RelayTests {
     }
   }
 
+  @Test("link.only: a choice that the place names holds from the first call on")
+  func onlyFromTheStart() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["own"] }
+    let way = LinkTransport(
+      to: LinkPlace(id: host.place.id, relays: [Self.free, Self.own], choice: .own),
+      secret: phone, carrier: net, others: ["free"], network: Network(),
+      clock: FastClock(factor: 20))
+    await #expect(throws: TransportError.unreachable) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(Set(net.dialled) == ["own"])
+  }
+
+  @Test("link.sick: a relay that passes small packets and loses large ones is left")
+  func losesLarge() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 20)
+    try await ask(way)
+    #expect(way.way == .free)
+    net.change { $0.losesLarge = ["free"] }
+    try await ask(way)
+    way.woke()
+    try await eventually("over ours") { way.way == .own }
+    // It answers small questions still, and is not taken back for that.
+    way.rested()
+    way.woke()
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(way.way == .own)
+  }
+
+  @Test("link.sick: a request that was given up leads to the other relay, whatever else goes on")
+  func givenUp() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, factor: 20)
+    try await ask(way)
+    #expect(way.way == .free)
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/never")) }
+    try await eventually("over ours") { way.way == .own }
+    try await ask(way)
+  }
+
+  @Test("link.sick: after a loss a relay that takes the call and passes nothing on is not taken")
+  func takesOnly() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    net.change { $0.takesOnly = ["free"] }
+    try await eventually("over ours") {
+      _ = try? await way.send(request("GET", "/bytes/1"))
+      return way.way == .own
+    }
+    for round in 0..<5 {
+      net.cut("own")
+      try await ask(way)
+      #expect(way.way == .own, "round \(round)")
+    }
+  }
+
   @Test(
     "link.relay_fails: 20 times a relay goes, hanging up or silent, and the other one takes over")
   func relayFails() async throws {
@@ -166,7 +228,11 @@ struct RelayTests {
     way.woke()
     try await Task.sleep(for: .milliseconds(50))
     #expect(way.way == .own)
-    net.change { $0.deadRelays = [] }
+    // Two looks for a better one, each of which it takes and does not answer.
+    net.change { ($0.deadRelays, $0.takesOnly) = ([], ["free"]) }
+    try await Task.sleep(for: .milliseconds(1600))
+    #expect(way.way == .own)
+    net.change { $0.takesOnly = [] }
     try await eventually("back on the free one") { way.way == .free }
   }
 
@@ -239,6 +305,21 @@ struct RelayTests {
     }
     // It does not wait for the silent one, which would take two and a half seconds each time.
     #expect(start.duration(to: .now) < .seconds(2))
+  }
+
+  @Test(
+    "link.revoked: under our relay alone the word comes over ours, and the free one is not asked")
+  func sentAwayOverOurs() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host, .own, others: ["free"])
+    try await ask(way)
+    host.forwarder.allow(AllowList(devices: [], gone: [key(phone): "a word"]))
+    net.cut("own")
+    await #expect(throws: TransportError.notListed(word: "a word")) {
+      try await way.send(request("GET", "/bytes/1"))
+    }
+    #expect(Set(net.dialled) == ["own"])
   }
 
   @Test("a plan puts the free relay in front, and is never without a way")

@@ -398,6 +398,10 @@
         "freeOn": { "type": "boolean" },
         "ownOn": { "type": "boolean" },
         "ownRefused": { "type": "boolean" },
+        "clockOff": {
+          "description": "With ownRefused: our relay refuses this Mac because its clock is wrong.",
+          "type": "boolean"
+        },
         "spent": { "type": "boolean" },
         "spend": { "$ref": "#/$defs/LinkSpend" },
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }

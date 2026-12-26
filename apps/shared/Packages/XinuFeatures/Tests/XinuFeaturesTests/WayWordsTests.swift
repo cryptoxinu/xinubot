@@ -34,6 +34,17 @@ import XinuSync
         == "There is no relay of your own.")
   }
 
+  @Test("link.only: whoever chose one relay alone is told that it is this one that is silent")
+  func oneRelayAlone() {
+    #expect(LinkWords(.unreachable)?.title == "Your Mac cannot be reached from here")
+    #expect(LinkWords(.unreachable, only: .own)?.title == "Our relay does not answer")
+    #expect(LinkWords(.unreachable, only: .free)?.title == "iroh's free relay does not answer")
+    #expect(LinkWords(.unreachable, only: .own)?.words.contains("With Automatic") == true)
+    // Any other trouble has nothing to do with the choice.
+    #expect(LinkWords(.noInternet, only: .own)?.title == LinkWords(.noInternet)?.title)
+    #expect(LinkWords(.live, only: .own) == nil)
+  }
+
   @Test func anAddressIsHttpsAndANameWithNothingBehindIt() {
     for good in [
       "relay.example", " https://relay.example ", "https://relay.example/", "HTTPS://Relay.Example",

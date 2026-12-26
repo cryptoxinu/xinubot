@@ -185,6 +185,21 @@ test('relay.health: our relay has its row once Xinu Host has said how it stands,
   assert.deepEqual(await row(), { component: 'relay', title: 'Our relay', state: 'ok' });
   seen(p, { ownOn: false, ownRefused: true });
   assert.equal((await row())?.state, 'failed');
+  assert.match((await row())?.detail ?? '', /HOST_KEYS/);
+  assert.equal(seen(p, { ownOn: false, ownRefused: true, clockOff: true }).clockOff, true);
+  assert.match((await row())?.detail ?? '', /clock/);
   const [bill] = (await health()).dates;
   assert.deepEqual([bill?.kind, new Date(bill?.at ?? 0).getUTCDate()], ['relay_bill', 14]);
+  assert.match(bill?.action ?? '', /free relay/);
+  seen(p, { ownOn: false });
+  assert.match((await row())?.detail ?? '', /other ways/);
+  // Where nothing else may carry them, nobody is told that something does.
+  const { rev } = seen(p);
+  await choose(p.phone, 'own', rev);
+  seen(p, { ownOn: false });
+  assert.equal(
+    (await row())?.detail,
+    'It does not answer. Without a direct way your devices are not connected.',
+  );
+  assert.doesNotMatch((await health()).dates[0]?.action ?? '', /free relay/);
 });

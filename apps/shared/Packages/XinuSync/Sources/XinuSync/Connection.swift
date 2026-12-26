@@ -109,8 +109,18 @@ public final class Connection {
     switch choice {
     case .own: try await send("PUT /link/choice", body, over: .own)
     case .free: try await send("PUT /link/choice", body, over: .free)
-    default: try await send("PUT /link/choice", body, over: nil)
+    default: try await send("PUT /link/choice", body, over: await wayOut())
     }
+  }
+
+  /// The first relay over which the daemon answers, when nothing is live: the choice that holds may name one that is down,
+  /// and a change would never leave this device. Nil while the line itself will do, or when none answers.
+  private func wayOut() async -> LinkRelay.Kind? {
+    if await engine.isLive { return nil }
+    for kind in [LinkRelay.Kind.free, .own] {
+      if await leads(over: kind) { return kind }
+    }
+    return nil
   }
 
   /// 10 GB more over our relay, for this month alone. When nothing is left there, the question goes over the free relay

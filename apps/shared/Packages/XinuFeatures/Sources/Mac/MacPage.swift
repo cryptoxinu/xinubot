@@ -16,7 +16,7 @@ struct MacPage: View {
   @State private var showsAll = false
 
   var body: some View {
-    let trouble = LinkWords(workspace.link)
+    let trouble = LinkWords(workspace)
     SidePage("This Mac", id: "mac") {
       VStack(spacing: Space.l) {
         head(trouble)

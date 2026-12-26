@@ -92,6 +92,8 @@
       public static let oldBackup = Trouble(rawValue: 65536)
       /// Xinu Bot did not come up on the first Mac, and it says so.
       public static let earlierDown = Trouble(rawValue: 131072)
+      /// The owner chose that nothing goes over the free relay.
+      public static let ownOnly = Trouble(rawValue: 262144)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -101,7 +103,7 @@
         "slow-list": .slowList, "new-device": .newDevice,
         "another-mac": .anotherMac, "whose": .whose,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
-        "old-backup": .oldBackup, "earlier-down": .earlierDown,
+        "old-backup": .oldBackup, "earlier-down": .earlierDown, "own-only": .ownOnly,
       ]
 
       public init(_ text: String) {
@@ -158,6 +160,10 @@
           place: .name("mac.example.net"), daemonPub: pinned, deviceId: Self.device, epoch: 1,
           keys: keys)
         identity.gaveSecret = true
+        if trouble.contains(.ownOnly) {
+          identity.link = Self.relays
+          identity.link?.choice = .own
+        }
         identities.save(.paired(identity))
         if trouble.contains(.anotherMac) {
           mirror = Self.onDisk()

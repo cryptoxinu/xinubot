@@ -68,7 +68,7 @@ struct LinkBanner: View {
 
   private var look: LinkWords? {
     if workspace.link == .connecting, !isSlow { return nil }
-    return LinkWords(workspace.link)
+    return LinkWords(workspace)
   }
 
   private var short: String {

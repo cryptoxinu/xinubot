@@ -160,6 +160,7 @@ export interface LinkView {
   freeOn: boolean;
   ownOn?: boolean;
   ownRefused?: boolean;
+  clockOff?: boolean;
   spent: boolean;
   spend?: LinkSpend;
   billDay?: number;
@@ -3998,10 +3999,11 @@ export interface NodeCapabilities {
 /** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
 export type LinkKey = string;
 
-/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
+/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on. */
 export interface LinkPlace {
   id: LinkKey;
   relays: LinkRelay[];
+  choice?: LinkChoice;
 }
 
 /** The whole list of who may call over the link. `code` is the key of the open pairing code. */
@@ -4036,6 +4038,7 @@ export interface LinkSeen {
   freeOn: boolean;
   ownOn: boolean;
   ownRefused?: boolean;
+  clockOff?: boolean;
   month?: LinkMonth;
 }
 
@@ -4049,10 +4052,11 @@ export interface LinkDialed {
   link?: LinkPlace;
 }
 
-/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
+/** `word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585). */
 export interface LinkGone {
   key: LinkKey;
   word: string;
+  until?: Millis;
 }
 
 export interface PairingBeginParams {

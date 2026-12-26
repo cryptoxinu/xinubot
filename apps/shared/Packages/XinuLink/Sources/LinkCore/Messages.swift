@@ -77,12 +77,18 @@ public struct LinkReport: Codable, Sendable, Equatable {
     public var open: Int
     /// Our relay did not take the list of who may use it.
     public var refused: Bool?
+    /// It did not because of the time in the list.
+    public var clockOff: Bool?
 
-    public init(own: Bool? = nil, free: Bool? = nil, open: Int = 0, refused: Bool? = nil) {
+    public init(
+      own: Bool? = nil, free: Bool? = nil, open: Int = 0, refused: Bool? = nil,
+      clockOff: Bool? = nil
+    ) {
       self.own = own
       self.free = free
       self.open = open
       self.refused = refused
+      self.clockOff = clockOff
     }
   }
   public struct Counts: Codable, Sendable, Equatable {

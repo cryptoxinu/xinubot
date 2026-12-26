@@ -5,10 +5,12 @@ import { type AddressInfo, connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { after, before, beforeEach, test } from 'node:test';
 import { MAX_UNPROVEN_EACH, openCheck, openDoor } from '../../src/door.ts';
+import { FAREWELL_BYTES } from '../../src/farewells.ts';
 import { Admission, LIST_PREFIX } from '../../src/keys.ts';
 import { publicUrl, relayConfig } from '../../src/main.ts';
 import { Meter } from '../../src/meter.ts';
 import { EACH, Strangers } from '../../src/strangers.ts';
+import { authOf } from '../support/client.ts';
 
 const RELAY = 'https://relay.example/';
 const PHONE = 'ab'.repeat(32);
@@ -22,16 +24,29 @@ const PROOF_MS = 300;
 /** The relay's word that the key may use it, as a frame. */
 const ADMITTED = Buffer.from([0x82, 1, 2]);
 
+/** What a caller answers to the challenge, masked as a client has to. The relay here checks no signature. */
+function auth(key: string): Buffer {
+  const mask = [1, 2, 3, 4];
+  const body = authOf(Buffer.from(key, 'hex'), Buffer.alloc(64)).map((b, i) => b ^ (mask[i % 4] ?? 0));
+  return Buffer.from([0x82, 0x80 | body.length, ...mask, ...body]);
+}
+const AUTH_BYTES = auth(PHONE).length;
+
 const portOf = (s: Server): number => (s.address() as AddressInfo).port;
-/** Stands in for the stock relay: answers its probes, and echoes after an upgrade. */
+/** Stands in for the stock relay: answers its probes, and echoes once a caller has named its key. */
 const relay = createServer((req, res) => res.end(`relay ${req.url}`));
 let seen: IncomingHttpHeaders = {};
 relay.on('upgrade', (req, socket) => {
   seen = req.headers;
   socket.write('HTTP/1.1 101 Switching Protocols\r\n\r\n');
   if (req.headers['sec-websocket-key'] === 'silent') return;
-  socket.write(ADMITTED);
-  socket.pipe(socket);
+  let named = 0;
+  socket.on('data', (d: Buffer) => {
+    const before = named;
+    named += d.length;
+    if (before < AUTH_BYTES && named >= AUTH_BYTES) socket.write(ADMITTED);
+    if (named > AUTH_BYTES) socket.write(d.subarray(Math.max(0, AUTH_BYTES - before)));
+  });
 });
 
 let door: Server;
@@ -78,13 +93,13 @@ const push = async (keys: string[], secret = pair.privateKey): Promise<number> =
 const get = (path: string): Promise<Response> => fetch(url(door, path), { headers: { 'x-real-ip': caller } });
 
 /** Sends the head as it is written here and returns what comes back until `until` is in it or the end. */
-function raw(head: string, then: string, until: string): Promise<string> {
+function raw(head: string, then: string | Buffer, until: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const s = connect(portOf(door), '127.0.0.1', () => s.write(head));
     let got = '';
     s.on('data', (d) => {
       got += d.toString();
-      if (got.includes('101 ') && then !== '') {
+      if (got.includes('101 ') && then.length > 0) {
         s.write(then);
         then = '';
       }
@@ -121,7 +136,7 @@ test('an upgrade reaches the relay without the address of the caller', async () 
   const head =
     'GET /relay HTTP/1.1\r\nHost: relay.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n' +
     'X-Forwarded-For: 192.0.2.7\r\nX-Real-IP: 192.0.2.7\r\nForwarded: for=192.0.2.7\r\nCF-Connecting-IP: 192.0.2.7\r\n\r\n';
-  assert.match(await raw(head, 'hello', 'hello'), /101 .*hello/s);
+  assert.match(await raw(head, Buffer.concat([auth(HOST), Buffer.from('hello')]), 'hello'), /101 .*hello/s);
   assert.equal(seen.host, 'relay.example');
   assert.equal(JSON.stringify(seen).includes('192.0.2.7'), false);
 });
@@ -154,6 +169,7 @@ test('the public address comes from our setting, else from the platform, and mus
 function line(
   from = caller,
   isSilent = false,
+  key = HOST,
 ): Promise<{ socket: Duplex; closed: Promise<void>; got: () => number }> {
   return new Promise((resolve) => {
     const socket = connect(portOf(door), '127.0.0.1');
@@ -162,8 +178,9 @@ function line(
     // An end without an answer may come as a reset.
     socket.on('error', () => undefined);
     socket.on('data', (d) => {
+      if (got === 0 && !isSilent) socket.write(auth(key));
       got += d.length;
-      resolve({ socket, closed, got: () => got });
+      if (isSilent || d.includes(ADMITTED)) resolve({ socket, closed, got: () => got });
     });
     void closed.then(() => resolve({ socket, closed, got: () => got }));
     socket.write(
@@ -183,6 +200,39 @@ test('a caller who does not prove its key is ended, and holds few places until t
   assert.ok(performance.now() - before >= PROOF_MS * 0.9);
   assert.equal(other.socket.destroyed, false, 'one that is proven stays');
   other.socket.destroy();
+});
+
+test('a device that is removed while it is connected is ended, and the others stay', async () => {
+  assert.equal(await push([PHONE]), 200);
+  const [home, phone] = await Promise.all([line(), line(caller, false, PHONE)]);
+  assert.equal(await push([PHONE]), 200);
+  await new Promise((r) => setTimeout(r, PROOF_MS * 1.5));
+  assert.equal(phone.socket.destroyed, false, 'a listed one is not ended');
+  assert.equal(await push([]), 200);
+  await phone.closed;
+  assert.equal(home.socket.destroyed, false);
+  home.socket.destroy();
+});
+
+test('one that has still to hear of it has a stranger’s time, and a few KB', async () => {
+  assert.equal(await push([PHONE]), 200);
+  const phone = await line(caller, false, PHONE);
+  assert.equal((await send([], pair.privateKey, { removed: [PHONE] })).status, 200);
+  const before = phone.got();
+  phone.socket.write('goodbye');
+  while (phone.got() < before + 7) await new Promise((r) => setTimeout(r, 5));
+  await phone.closed;
+  assert.equal(await asks(PHONE), 'true', 'it may come again');
+  const greedy = await line(caller, false, PHONE);
+  greedy.socket.write(Buffer.alloc(FAREWELL_BYTES * 4));
+  await greedy.closed;
+  assert.ok(greedy.got() <= FAREWELL_BYTES, `${greedy.got()} bytes came back`);
+  assert.equal(await asks(PHONE), 'false');
+});
+
+test('a list with a wrong time is told apart from one of an unknown host', async () => {
+  assert.equal((await send([PHONE], pair.privateKey, { at: Date.now() - 86_400_000 })).status, 409);
+  assert.equal((await send([PHONE], generateKeyPairSync('ed25519').privateKey, { at: 5 })).status, 403);
 });
 
 test('whoever asks too often gets no answer at all', async () => {

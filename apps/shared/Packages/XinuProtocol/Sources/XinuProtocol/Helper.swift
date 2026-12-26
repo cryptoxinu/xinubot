@@ -1965,14 +1965,16 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
 /// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
 public typealias LinkKey = String
 
-/// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
+/// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on.
 public struct LinkPlace: Codable, Sendable, Equatable {
   public var id: LinkKey
   public var relays: [LinkRelay]
+  public var choice: LinkChoice?
 
-  public init(id: LinkKey, relays: [LinkRelay]) {
+  public init(id: LinkKey, relays: [LinkRelay], choice: LinkChoice? = nil) {
     self.id = id
     self.relays = relays
+    self.choice = choice
   }
 }
 
@@ -2031,13 +2033,15 @@ public struct LinkSeen: Codable, Sendable, Equatable {
   public var freeOn: Bool
   public var ownOn: Bool
   public var ownRefused: Bool?
+  public var clockOff: Bool?
   public var month: LinkMonth?
 
-  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, month: LinkMonth? = nil) {
+  public init(free: String? = nil, freeOn: Bool, ownOn: Bool, ownRefused: Bool? = nil, clockOff: Bool? = nil, month: LinkMonth? = nil) {
     self.free = free
     self.freeOn = freeOn
     self.ownOn = ownOn
     self.ownRefused = ownRefused
+    self.clockOff = clockOff
     self.month = month
   }
 }
@@ -2061,14 +2065,16 @@ public struct LinkDialed: Codable, Sendable, Equatable {
   }
 }
 
-/// `word` is the signature of the daemon over the proof body of the revoked device, without refs.
+/// `word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585).
 public struct LinkGone: Codable, Sendable, Equatable {
   public var key: LinkKey
   public var word: String
+  public var until: Millis?
 
-  public init(key: LinkKey, word: String) {
+  public init(key: LinkKey, word: String, until: Millis? = nil) {
     self.key = key
     self.word = word
+    self.until = until
   }
 }
 

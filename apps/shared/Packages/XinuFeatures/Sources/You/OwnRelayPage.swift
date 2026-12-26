@@ -71,7 +71,7 @@ struct OwnRelayPage: View {
         }
         FactRow(Text("First")) {
           VStack(alignment: .leading, spacing: Space.s) {
-            Text("Start it at Railway, or on any server with Docker. That takes about ten minutes.")
+            Text("Start it at Railway. That takes about ten minutes.")
             WordButton("Open the steps", .ink, id: "relay.steps") {
               Task { _ = await workspace.browse(Self.steps) }
             }

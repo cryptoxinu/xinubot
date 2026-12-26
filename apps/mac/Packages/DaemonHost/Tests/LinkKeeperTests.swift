@@ -173,12 +173,14 @@ private struct Bench {
     // Connections come and go, and the daemon needs to hear of none.
     let count = told.withLock { $0.count }
     try b.say(LinkReport(state: .init(own: true, free: false, open: 3)))
-    try b.say(LinkReport(state: .init(own: false, free: true, refused: true)))
+    try b.say(
+      LinkReport(state: .init(own: false, free: true, refused: true, clockOff: true)))
     await until { told.withLock { $0.count } == count + 1 }
     #expect(
       told.withLock { $0.last }
         == LinkSeen(
-          free: "https://free.example/", freeOn: true, ownOn: false, ownRefused: true, month: month)
+          free: "https://free.example/", freeOn: true, ownOn: false, ownRefused: true,
+          clockOff: true, month: month)
     )
     // Another daemon knows nothing of it.
     await b.keeper.admit(list)
@@ -191,6 +193,34 @@ private struct Bench {
     b.launcher.last.end(DaemonExit(code: nil))
     await until { told.withLock { $0.last }.map { !$0.freeOn && !$0.ownOn } == true }
     await until { b.launcher.count == 2 }
+    await b.stopped()
+  }
+
+  @Test("link.only: the place that a code names has the owner's choice in it")
+  func choiceInThePlace() async throws {
+    let b = try await Bench()
+    let choice = Mutex(LinkChoice.free)
+    let own = LinkRelay(kind: .own, url: "https://own.example/")
+    await b.keeper.tells { seen in
+      LinkView(
+        choice: choice.withLock { $0 }, rev: 7, relays: [own], freeOn: seen.freeOn,
+        ownOn: seen.ownOn, spent: false)
+    }
+    var list = b.list
+    list.own = LinkOwn(url: own.url, month: "2026-12", bytes: 5, limit: 100, only: true)
+    await b.keeper.admit(list)
+    await until { b.launcher.count == 1 }
+    let id = LinkKeys.publicKey(of: try #require(b.memory.items.withLock { $0["link.host"] }))!
+    try b.say(LinkReport(ready: .init(id: id), state: .init(own: true)))
+    await until { b.keeper.health == .on }
+    #expect(try b.keeper.place() == LinkPlace(id: id, relays: [own], choice: .own))
+    list.own?.only = nil
+    await b.keeper.admit(list)
+    await until { (try? b.keeper.place())?.choice == .free }
+    // The automatic one goes without saying.
+    choice.withLock { $0 = .auto }
+    await b.keeper.admit(list)
+    await until { (try? b.keeper.place()) == LinkPlace(id: id, relays: [own]) }
     await b.stopped()
   }
 

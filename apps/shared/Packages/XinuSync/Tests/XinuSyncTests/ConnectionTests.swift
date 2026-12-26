@@ -231,6 +231,21 @@ extension Workspace {
     await workspace.close()
   }
 
+  @Test("link.only: with the chosen relay gone, Automatic goes out over the other one")
+  func backToAutomatic() async throws {
+    await daemon.set(link: link(.own))
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    net.kill([.own])
+    await daemon.cut()
+    try await eventually("no way") { !workspace.link.isLive }
+    try await workspace.connection.choose(.auto)
+    #expect(net.took("free PUT /v1/link/choice"))
+    #expect(workspace.connection.view?.choice == .auto)
+    try await eventually("the free relay carries everything now") { workspace.link.isLive }
+    await workspace.close()
+  }
+
   @Test("a new relay needs the approval key, and the choice goes back to automatic")
   func ownRelay() async throws {
     await daemon.set(link: link(.free, relays: [free]))
