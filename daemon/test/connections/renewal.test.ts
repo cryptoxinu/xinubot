@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connectionFaults } from '../../src/connections/faults.ts';
+import { descriptorNamed } from '../../src/connections/registry.ts';
 import { type ConnectionsTest, connectionsStart } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import { until } from '../support/model-lab.ts';
@@ -175,6 +176,34 @@ test('renew.retry: a service that does not answer is asked for an hour and a hal
   await x.clock.advance(15 * 60_000);
   await until('it is back by itself', () => openCards(x).length === 0);
   assert.equal((await x.view(v.id)).words, 'working');
+});
+
+test('renew.retry: a thing at home that is without power for hours needs nobody, and is asked again all the same', async (t) => {
+  const x = await connectionsStart(t);
+  x.thread();
+  const lamp = descriptorNamed('lists') ?? assert.fail('there is no such service');
+  lamp.isOftenOff = true;
+  const v = await x.add('lists');
+  x.keys.keys.set('k', sam);
+  await x.enter(v.id, { key: 'k' });
+  await x.check(v.id);
+  x.keys.down = true;
+  x.port('connections').reportFailure(v.id, 'server_unreachable');
+  let before = x.web.hits('key.example.com/me');
+  for (const minutes of [1, 5, 15, 15, 15, 15, 15, 15, 15]) {
+    await until('the next try is planned', () => x.clock.due.includes(minutes * 60_000));
+    await x.clock.advance(minutes * 60_000);
+    await until('it is asked again', () => x.web.hits('key.example.com/me') > before);
+    before = x.web.hits('key.example.com/me');
+  }
+  await until('the try after that is planned', () => x.clock.due.includes(15 * 60_000));
+  assert.deepEqual([(await x.view(v.id)).words, openCards(x)], ['working', []]);
+  assert.deepEqual(x.tx((tx) => connectionFaults(tx)), []);
+  // That its key is refused is another matter.
+  x.keys.down = false;
+  x.keys.keys.clear();
+  await x.clock.advance(15 * 60_000);
+  await until('the card', () => openCards(x).length === 1);
 });
 
 for (const wrong of [DAY, -DAY])

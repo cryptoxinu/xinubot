@@ -6,6 +6,8 @@ import type { HouseActAnswer, JsonObject } from '@xinu/proto';
 import type { Where } from '@xinu/proto/house';
 import { sha256Hex } from '@xinu/proto/signing';
 import { ConnectionError } from '../../src/connections/oauth.ts';
+import { descriptorNow } from '../../src/connections/registry.ts';
+import { findRow } from '../../src/connections/rows.ts';
 import type { ServiceAsk } from '../../src/connections/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { NearAsk } from '../../src/house/accounts.ts';
@@ -561,6 +563,8 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   assert.equal(lamp.asked[0]?.headers.host, `127.0.0.1:${lamp.port}`);
   assert.equal(now(d).parts[0]?.name, 'Desk lamp');
   assert.equal(d.store.readTx(hasNearDevices), true, 'for this one the house goes on listening');
+  const row = d.store.readTx((r) => findRow(r, id)) ?? assert.fail('it has no row');
+  assert.equal(descriptorNow(row)?.isOftenOff, true, 'without power it needs no sign-in');
   assert.equal(await tap('on'), 'confirmed');
   assert.equal(lamp.on, true);
 

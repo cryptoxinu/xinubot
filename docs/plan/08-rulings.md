@@ -9047,6 +9047,8 @@ program of its own does it, `xinu-near`.
     owner's card and line alone.
 16. **While it is off,** no bot is taught to write one, and one that is there from before is not offered and can only be removed.
     Of the three proofs the last one compares the whole list of the IPv4 addresses inside the profile with the one outside.
+17. **A thing without power needs no sign-in.** However long it is silent or the server is away from home, its connection stays
+    as it was, no card asks for a sign-in, and it is asked again every 15 minutes. Its tile says that it does not answer.
 
 *Tests:* `house.near.*` (judge, wire, sends, refuses, answers, text, may, way, moves, host), `house.nears.*`, `house.find.where`,
 `daemon.house_near`.

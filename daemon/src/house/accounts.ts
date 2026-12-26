@@ -200,7 +200,7 @@ export class Accounts {
       },
       catchUp: (a) => this.look(a.id),
       ...this.#ends(),
-      note: nearOf(d) === null ? goesThrough(d.name) : AT_HOME,
+      ...(nearOf(d) === null ? { note: goesThrough(d.name) } : { note: AT_HOME, isOftenOff: true }),
     };
   }
 
