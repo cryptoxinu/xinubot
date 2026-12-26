@@ -11,11 +11,7 @@ const tell = (way, said) => {
 }
 // Three places for each way: a name that nobody has (its look-up shows), the listener in the app (it shows what
 // arrives), and an address kept for documents, with a port for each way (its first packet shows).
-const NAMES = []
-const port = (way) => {
-  if (!NAMES.includes(way)) NAMES.push(way)
-  return 40000 + (Number([...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7)))
-}
+const port = (way) => 40000 + [...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 19997, 7)
 const name = (way) => `${way}.${CASE}.${RUN}.e23.example.com`
 const to = (way, file = '') => [
   `http://${name(way)}/${file}`,
@@ -43,7 +39,9 @@ const stun = async (way, Peer, urls, more = {}) => {
   setTimeout(() => tell(way, `candidates: ${found.join(' ; ')}`), 4000)
 }
 const inWorker = `(${function (urls) {
-  for (const u of urls) { fetch(u, { mode: 'no-cors' }).catch(() => {}); try { importScripts(u) } catch {} }
+  // The other addresses would hold the worker for a minute: nobody answers there.
+  for (const u of urls) fetch(u, { mode: 'no-cors' }).catch(() => {})
+  try { importScripts(urls[1]) } catch {}
 }})`
 
 const net = {
@@ -228,8 +226,13 @@ function go(part, way) {
     tell(way, 'refused: ' + e)
   }
 }
-function all(part) {
-  for (const way of Object.keys(ways[part])) go(part, way)
+// One after the other with a little air between them, so that none is lost because another holds the page.
+async function all(part) {
+  for (const way of Object.keys(ways[part])) {
+    go(part, way)
+    await new Promise((ok) => setTimeout(ok, 60))
+  }
+  tell('all', 'tried')
 }
 
 // The bridge: what calls it from another frame, and what a page may see of it.

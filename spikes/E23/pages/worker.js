@@ -7,7 +7,7 @@ const N = Number(asked.get('n'))
 const tell = (way, said) => webkit.messageHandlers.free.postMessage({ way, said: String(said).slice(0, 400) })
 const inner = async function (CASE, RUN, N) {
   const tell = (way, said) => postMessage({ way, said: String(said).slice(0, 400) })
-  const port = (way) => 40000 + Number([...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7))
+  const port = (way) => 40000 + [...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 19997, 7)
   const each = (way, act) => [
     `http://${way}.${CASE}.${RUN}.e23.example.com/`,
     `http://127.0.0.1:47310/${CASE}/${way}/`,
@@ -21,7 +21,6 @@ const inner = async function (CASE, RUN, N) {
     'w-socket': (w) => each(w, (u) => { new WebSocket(u.replace('http:', 'ws:')).onerror = () => tell(w, 'error') }),
     'w-events': (w) => each(w, (u) => { new EventSource(u).onerror = () => tell(w, 'error') }),
     'w-transport': (w) => each(w, (u) => new WebTransport(u.replace('http:', 'https:'))),
-    'w-scripts': (w) => each(w, (u) => { try { importScripts(u); tell(w, 'loaded') } catch (e) { tell(w, gone(e)) } }),
     'w-module': (w) => each(w, (u) => import(u).then(() => tell(w, 'loaded'), (e) => tell(w, gone(e)))),
     'w-font': (w) => each(w, (u) => new FontFace('x', `url(${u})`).load().then(() => tell(w, 'loaded'), (e) => tell(w, gone(e)))),
     'w-filter': (w) => each(w, (u) => {
@@ -39,6 +38,11 @@ const inner = async function (CASE, RUN, N) {
     }),
     'w-kept-cache': (w) => caches.open('k').then(() => tell(w, 'opened')),
     'w-kept-files': (w) => navigator.storage.getDirectory().then(() => tell(w, 'opened')),
+    // The third address would hold the worker for a minute: nobody answers there.
+    'w-scripts': (w) => each(w, (u) => {
+      if (u.includes('198.51')) return
+      try { importScripts(u); tell(w, 'loaded') } catch (e) { tell(w, gone(e)) }
+    }),
     'w-names': (w) => tell(w, ['document', 'window', 'webkit', 'RTCPeerConnection', 'localStorage'].filter((n) => n in globalThis).join() || 'none of them'),
   }
   onmessage = async (e) => {

@@ -195,7 +195,7 @@ final class Run: ObservableObject {
       if page == "escape.html" || page == "worker.html" {
         if !(await one.ready()) { note("not-ready", ["case": name]) }
         one.js(page == "escape.html" ? "all('net')" : "all()")
-        await rest(page == "worker.html" ? 11 : 8)
+        await rest(12)
       } else {
         await rest(6)
       }

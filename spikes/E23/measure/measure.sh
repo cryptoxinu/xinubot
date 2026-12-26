@@ -1,12 +1,17 @@
 #!/bin/bash
 # measure.sh <mac|sim|phone> <app> <folder for the results> [name of the simulator or the phone]
 # Runs the app with a capture of the network beside it, looks at the disk and the memory from outside, and takes pictures of
-# the screen. Needs the right to capture (sudo). `judge.ts` reads the folder.
+# the screen. Needs the right to capture (sudo). `judge.ts` reads the folder. With E23_SITTING=1 it is the owner's sitting:
+# the short run, without what only a rented Mac may do.
+# The files that sudo's output goes to are ours.
+# shellcheck disable=SC2024
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 kind="$1" app="$2" out="$3" device="${4:-}"
 id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/$([[ $kind == mac ]] && echo Contents/)Info.plist")"
 run="r$RANDOM$RANDOM"
+sitting="${E23_SITTING:-0}"
+[[ "$kind" != phone ]] || sitting=1
 mkdir -p "$out"
 work="$(mktemp -d)"
 touch "$work/began"
@@ -63,7 +68,7 @@ fi
 sleep 4
 
 say "$kind: every case"
-launch "$out/events.txt" "$([[ $kind == phone ]] && echo 900 || echo 1000)" '"kind":"finished"' --run "$run" --mode "$([[ $kind == phone ]] && echo sitting || echo all)"
+launch "$out/events.txt" 1000 '"kind":"finished"' --run "$run" --mode "$([[ $sitting == 1 ]] && echo sitting || echo all)"
 picture end; end_it
 sleep 2
 
@@ -78,7 +83,7 @@ if [[ "$kind" == phone ]]; then
   # A page is open while the app is ended; the next start looks for what is left.
   launch "$out/leave.txt" 60 '"kind":"left-open"' --run "$run" --mode leave --case closed; end_it
   launch "$out/look.txt" 60 '"kind":"finished"' --run "$run" --mode look; end_it
-  say done; exit 0
+  say 'phone: done'; exit 0
 fi
 
 roots() {
@@ -95,6 +100,8 @@ for how in open closed; do
     echo "in $(basename "$root")"; sudo python3 -I "$here/search.py" "$work/began" "E23KEPT-leave-$how-$run" "$root"
   done < <(roots) >"$out/disk-$how.txt" 2>&1
 done
+
+[[ "$sitting" == 0 ]] || { say "$kind: done"; exit 0; }
 
 for how in closed leaky; do
   say "$kind: the memory of the page's process ($how)"

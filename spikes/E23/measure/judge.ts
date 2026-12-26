@@ -24,7 +24,7 @@ const said = (n: Note): { way: string; said: string }[] => (n.said ?? []) as { w
 const counts = (n: Note): Record<string, number> => (n.counts ?? {}) as Record<string, number>;
 
 /** The same port for a way as the pages give it. */
-export const portOf = (way: string): number => 40000 + [...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+export const portOf = (way: string): number => 40000 + [...way].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 19997, 7);
 
 /** For each case the ways that got out, each with how it was seen: N a look-up of its name, A a packet, L an arrival. */
 export function whatGotOut(events: Note[], packets: string, ways: string[]): Out {
