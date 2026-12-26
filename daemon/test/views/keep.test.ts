@@ -150,7 +150,7 @@ test('view.keep: what is removed is gone everywhere, comes back whole for 30 day
   await assert.rejects(lab.get(id), codeIs('not_found'));
   await assert.rejects(lab.call('POST /views/{id}/act', id, { rev: 2, action: 'x' }), codeIs('not_found'));
   assert.deepEqual(
-    (await lab.list({ removed: true })).map((v) => v.id),
+    (await lab.list({ removed: 'true' })).map((v) => v.id),
     [id],
   );
 

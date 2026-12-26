@@ -898,7 +898,7 @@
   { "type": "ViewAnswer", "value": {"view":{"v":1,"id":"vw_01JZ0000000000000000000000","rev":1,"title":"","blocks":[]},"cardId":"crd_01JZ0000000000000000000000"} },
   { "type": "ViewLastChange", "value": {"at":1800024851,"line":"A plain word"} },
   { "type": "ViewLastChange", "value": {"at":0,"line":""} },
-  { "type": "ViewsQuery", "value": {"bot":"primary","removed":true} },
+  { "type": "ViewsQuery", "value": {"bot":"primary","removed":"true"} },
   { "type": "ViewsQuery", "value": {} },
   { "type": "KeptViewsAnswer", "value": {"views":[{"id":"vw_01JZ0000000000000000000000","bot":"primary","space":"primary","threadId":"thr_01JZ0000000000000000000000","cardId":"crd_01JZ0000000000000000000000","name":"A plain word","title":"Größe 5 µm","rev":1800024878,"keptAt":1800024880,"changedAt":1800024882,"places":{"pin":false,"home":true,"widget":false},"removedAt":1800024889}]} },
   { "type": "KeptViewsAnswer", "value": {"views":[]} },

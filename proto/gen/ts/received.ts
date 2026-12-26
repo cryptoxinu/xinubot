@@ -2405,7 +2405,7 @@ export interface ViewLastChange {
 
 export interface ViewsQuery {
   bot?: Slug;
-  removed?: boolean;
+  removed?: "true" | "unknown";
 }
 
 /** The one that was changed last stands first. */
