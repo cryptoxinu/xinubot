@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
@@ -78,6 +79,137 @@ private struct Spy: NamespaceHandling {
       #expect(errorCode(try await wire.call("system.link_admit", .object(wrong))) != nil)
     }
     #expect(lists.withLock { $0.count } == 1)
+    await wire.close()
+  }
+}
+
+@Suite("link.offered_mac") struct LinkDialTests {
+  private let phone = TestDevice("0")
+  private let mac = TestDevice("5")
+  private let link = OfferedLink(
+    id: String(repeating: "0a", count: 32),
+    relays: [OfferedRelay(kind: .free, url: "https://relay.example")])
+  private let place = LinkPlace(
+    id: String(repeating: "0b", count: 32),
+    relays: [LinkRelay(kind: .free, url: "https://relay.example")])
+
+  private func params(
+    _ id: String, _ host: TestHost, key: P256.Signing.PrivateKey? = nil, link: OfferedLink? = nil
+  ) throws -> DeviceEnrolParams {
+    let now = host.clock.millis()
+    var offer = PairingOffer(
+      offerId: id, name: "Mac", kind: .mac, signPub: mac.signPub, link: link ?? self.link,
+      hostInstalled: false, issuedAt: now, expiresAt: now + 120_000, proof: "")
+    offer.proof = try signature(offerProofText(offer), mac.sign)
+    let body = OwnerDevice(
+      expiresAt: now + 60_000, epoch: 7, deviceId: phone.id, nonce: "n", offerId: id,
+      offerIssuedAt: now, offerExpiresAt: now + 120_000, name: "Mac", deviceKind: .mac,
+      signPub: mac.signPub, link: self.link, hostInstalled: false)
+    let text = try canonicalJson(body)
+    return DeviceEnrolParams(
+      deviceId: mac.id, keyId: keyId(of: mac.signPub)!,
+      owner: OwnerSigned(
+        body: text, keyId: phone.approveId, signature: try signature(text, key ?? phone.approve)),
+      offer: offer)
+  }
+
+  @Test func onlyTheKeyOfASignedOfferIsDialledAndOnce() async throws {
+    let dialled = Mutex<[OfferedLink]>([])
+    let place = place
+    let host = try TestHost(dial: { to in
+      dialled.withLock { $0.append(to) }
+      return place
+    })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    // Signed by the key that signs requests, and with another way than the owner signed.
+    let elsewhere = OfferedLink(id: String(repeating: "0c", count: 32), relays: [])
+    for wrong in [try params("o1", host, key: phone.sign), try params("o1", host, link: elsewhere)]
+    {
+      #expect(errorCode(try await wire.call("system.link_dial", try jsonValue(wrong))) != nil)
+    }
+    #expect(dialled.withLock { $0.isEmpty })
+
+    let right = try jsonValue(try params("o1", host))
+    let answer = try await wire.call("system.link_dial", right)
+    #expect(answer["result"]?.fields == ["link": try jsonValue(place)])
+    #expect(dialled.withLock { $0 } == [link])
+    #expect(host.state.now.devices[mac.id] == nil, "a call lets nobody in")
+    #expect(errorCode(try await wire.call("system.device_enrol", right)) == nil)
+    #expect(host.state.now.devices[mac.id]?.revoked == false)
+    // Said again, before or after the enrolment, it is no new offer.
+    #expect(try await wire.call("system.link_dial", right)["result"]?.fields == [:])
+    #expect(dialled.withLock { $0.count } == 1)
+    await wire.close()
+  }
+
+  @Test func anOfferThatHasRunOutDialsNobody() async throws {
+    let host = try TestHost()
+    let offer = try params("o1", host).offer
+    let now = offer.issuedAt
+    let ways = OfferedWays()
+    #expect(ways.take(offer, now: now - 1) == nil, "from the future")
+    #expect(ways.take(offer, now: offer.expiresAt) == nil)
+    #expect(ways.take(offer, now: offer.expiresAt - 1) == link)
+    #expect(ways.take(offer, now: offer.expiresAt - 1) == nil)
+    var long = offer
+    long.offerId = "o2"
+    long.expiresAt += 1
+    #expect(ways.take(long, now: now) == nil, "longer than any offer lives")
+  }
+
+  /// The Mac hears nothing of the failure and shows its next code with the same keys.
+  @Test func whoWasNotReachedGetsNoWayAndMayTryAgain() async throws {
+    let place = place
+    let answers = Mutex(false)
+    let host = try TestHost(dial: { _ in answers.withLock { $0 } ? place : nil })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let first = try jsonValue(try params("o1", host))
+    #expect(try await wire.call("system.link_dial", first)["result"]?.fields == [:])
+    #expect(host.state.now.devices[mac.id] == nil)
+
+    answers.withLock { $0 = true }
+    let second = try jsonValue(try params("o2", host))
+    let reached = try await wire.call("system.link_dial", second)
+    #expect(reached["result"]?.fields == ["link": try jsonValue(place)])
+    #expect(errorCode(try await wire.call("system.device_enrol", second)) == nil)
+    await wire.close()
+  }
+
+  @Test func aMacThatAnsweredAndCannotBeToldTheWayHearsWhy() async throws {
+    // What the code for a phone would say plays no part in it.
+    let host = try TestHost(
+      place: { throw HelperFailure(.conflict, "no code now") },
+      dial: { _ in throw HelperFailure(.conflict, LinkHealth.noRelay.sentence) })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let answer = try await wire.call("system.link_dial", try jsonValue(try params("o1", host)))
+    #expect(errorCode(answer) == "conflict")
+    #expect(answer["error"]?["message"] == .string(LinkHealth.noRelay.sentence))
+    await wire.close()
+  }
+
+  @Test func aMacThatWasRemovedIsNotDialled() async throws {
+    let dials = Mutex(0)
+    let host = try TestHost(dial: { _ in
+      dials.withLock { $0 += 1 }
+      return nil
+    })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let before = try jsonValue(try params("o1", host))
+    #expect(errorCode(try await wire.call("system.device_enrol", before)) == nil)
+    try host.service.enrolment.deviceRevoked(mac.id, keyIds: [])
+    for id in ["o1", "o2"] {
+      let answer = try await wire.call("system.link_dial", try jsonValue(try params(id, host)))
+      #expect(errorCode(answer) == "device_revoked")
+    }
+    #expect(dials.withLock { $0 } == 0)
     await wire.close()
   }
 }

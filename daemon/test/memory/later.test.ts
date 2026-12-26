@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { registerSpaceGate, spaceOpened } from '../../src/engine/registry.ts';
 import { item } from '../support/capture-lab.ts';
 import { memoryStart } from '../support/memory-start.ts';
 import { NO_LABELS, codeIs } from '../support/temp-store.ts';
@@ -119,6 +120,50 @@ test('capture.long_stop: what a stop left unread is read at the next start, howe
   await x.crash();
   await x.wait(1);
   assert.deepEqual([x.rows().map((r) => r.value), rounds()], [['5 mg'], 1]);
+});
+test('capture.closed_space: nothing that waits in a closed space is given to a model before it is open (LC-35)', async (t) => {
+  let isClosed = false;
+  const gate = {
+    ...{ name: 'gate', core: false, requires: [] },
+    wire: () => registerSpaceGate('test', (space) => isClosed && space === 'work'),
+  };
+  const x = await memoryStart(t, { modules: [gate] });
+  // One that was read once and is named by no row, and one that a stop left unread.
+  await x.tell(x.chat(), 'We will meet Tomas Reyl at the pier');
+  x.writer = () => new Promise(() => undefined);
+  await x.tell(x.chat(), 'I take ramipril, 5 mg');
+  const personal = x.chat({ space: 'personal' });
+  await x.tell(personal, 'I drive a van');
+  x.writer = (said) => [
+    ...(said.includes('ramipril')
+      ? [item({ predicate: 'medication/ramipril', value: '5 mg', sensitive: true })]
+      : []),
+    ...(said.includes('van') ? [item({ predicate: 'drives', value: 'a van' })] : []),
+    ...(said.includes('Tomas')
+      ? [item({ subject: 'Tomas Reyl', predicate: 'meeting', value: 'at the pier' })]
+      : []),
+  ];
+  const before = x.passes.length;
+  isClosed = true;
+  await x.crash();
+  await x.wait(1);
+  await x.wait(16 * 60_000);
+  const since = () => x.passes.slice(before).join('\n');
+  assert.doesNotMatch(since(), /ramipril|Tomas/);
+  assert.match(since(), /I drive a van/, 'the other space goes on');
+  assert.deepEqual(
+    x.rows().map((r) => r.value),
+    ['a van'],
+  );
+
+  isClosed = false;
+  spaceOpened();
+  await x.wait(1);
+  await x.wait(16 * 60_000);
+  assert.deepEqual(
+    x.rows().map((r) => r.value),
+    ['a van', '5 mg', 'at the pier'],
+  );
 });
 test('proposal.replace: what stands against a fact changes nothing until the owner says "replace"', async (t) => {
   const x = await memoryStart(t);

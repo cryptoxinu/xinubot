@@ -9,37 +9,10 @@ public struct Enrolment: Sendable {
   public init(state: StateBox) { self.state = state }
 
   public func enrol(_ p: DeviceEnrolParams) throws {
-    let digest = sha256Hex(p.owner.body + "\n" + p.owner.signature)
+    let digest = Self.digest(p)
     try state.change { state in
       if try Self.isRepeat(p, digest, state) { return }
-      // One that the owner is still asked about may let in another: that one is asked about as well.
-      let signer = try AuthorityVerifier.known(p.owner.keyId, state)
-      guard signer.deviceId != p.deviceId else {
-        throw HelperFailure(.badSignature, "a device does not enrol itself")
-      }
-      let body = try Self.signedBody(p.owner, by: signer)
-      guard body.epoch == state.epoch else { throw AuthorityVerifier.stale }
-      guard body.deviceId == signer.deviceId, Self.same(body, p.offer) else {
-        throw Self.mismatch("the signed text is not of this offer")
-      }
-      guard p.offer.kind == .mac || !p.offer.hostInstalled else {
-        throw Self.mismatch("no phone runs Xinu Host")
-      }
-      guard let proof = try? offerProofText(p.offer),
-        verifySignature(proof, p.offer.proof, p.offer.signPub)
-      else { throw HelperFailure(.badSignature, "the offer does not prove its key") }
-      guard keyId(of: p.offer.approvePub ?? p.offer.signPub) == p.keyId else {
-        throw Self.mismatch("the key id is not of the key in the offer")
-      }
-      let revoked = state.devices[p.deviceId]?.revoked ?? false
-      guard !revoked, state.keys[p.keyId] == nil,
-        !state.devices.values.contains(where: { $0.revoked && $0.signPub == p.offer.signPub })
-      else { throw Self.revoked }
-      if let known = state.devices[p.deviceId],
-        known.signPub != p.offer.signPub || known.kind != p.offer.kind.rawValue
-      {
-        throw Self.mismatch("the device id belongs to another key or kind")
-      }
+      try Self.check(p, state)
       let bare = p.offer.approvePub == nil
       state.devices[p.deviceId] = .init(
         name: p.offer.name, kind: p.offer.kind.rawValue, signPub: p.offer.signPub,
@@ -49,6 +22,47 @@ public struct Enrolment: Sendable {
       state.keys[p.keyId] = .init(
         deviceId: p.deviceId, pub: pub, state: replaces ? .pending : .active, way: .device,
         enrolment: digest)
+    }
+  }
+
+  /// Throws what `enrol` would throw, and keeps nothing.
+  func check(_ p: DeviceEnrolParams) throws {
+    let state = state.now
+    if try !Self.isRepeat(p, Self.digest(p), state) { try Self.check(p, state) }
+  }
+
+  private static func digest(_ p: DeviceEnrolParams) -> String {
+    sha256Hex(p.owner.body + "\n" + p.owner.signature)
+  }
+
+  private static func check(_ p: DeviceEnrolParams, _ state: HelperState) throws {
+    // One that the owner is still asked about may let in another: that one is asked about as well.
+    let signer = try AuthorityVerifier.known(p.owner.keyId, state)
+    guard signer.deviceId != p.deviceId else {
+      throw HelperFailure(.badSignature, "a device does not enrol itself")
+    }
+    let body = try signedBody(p.owner, by: signer)
+    guard body.epoch == state.epoch else { throw AuthorityVerifier.stale }
+    guard body.deviceId == signer.deviceId, same(body, p.offer) else {
+      throw mismatch("the signed text is not of this offer")
+    }
+    guard p.offer.kind == .mac || !p.offer.hostInstalled else {
+      throw mismatch("no phone runs Xinu Host")
+    }
+    guard let proof = try? offerProofText(p.offer),
+      verifySignature(proof, p.offer.proof, p.offer.signPub)
+    else { throw HelperFailure(.badSignature, "the offer does not prove its key") }
+    guard keyId(of: p.offer.approvePub ?? p.offer.signPub) == p.keyId else {
+      throw mismatch("the key id is not of the key in the offer")
+    }
+    let isRevoked = state.devices[p.deviceId]?.revoked ?? false
+    guard !isRevoked, state.keys[p.keyId] == nil,
+      !state.devices.values.contains(where: { $0.revoked && $0.signPub == p.offer.signPub })
+    else { throw revoked }
+    if let known = state.devices[p.deviceId],
+      known.signPub != p.offer.signPub || known.kind != p.offer.kind.rawValue
+    {
+      throw mismatch("the device id belongs to another key or kind")
     }
   }
 
@@ -154,6 +168,6 @@ public struct Enrolment: Sendable {
       && body.offerExpiresAt == offer.expiresAt && body.name == offer.name
       && body.deviceKind.rawValue == offer.kind.rawValue && body.signPub == offer.signPub
       && body.approvePub == offer.approvePub && body.hostInstalled == offer.hostInstalled
-      && body.linkPub == offer.linkPub
+      && body.link == offer.link
   }
 }

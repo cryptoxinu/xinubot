@@ -180,7 +180,7 @@ test('card.words_of_others', async (t) => {
 });
 
 test('usage.asked', async (t) => {
-  const most = (p: PolicyTest) => p.port('policy').askedMost(0);
+  const most = (p: PolicyTest, deviceId = p.phone.deviceId) => p.port('policy').askedMost(0, deviceId);
   await t.test('once for each question, and nothing that did not ask', async (t) => {
     const p = await policyStart(t);
     p.known(p.mail, 'sam@known.example');
@@ -196,7 +196,7 @@ test('usage.asked', async (t) => {
     // Judged and never put on a card.
     for (let i = 0; i < 3; i++) await p.judge(ctx, send(post(p.slack, 'C-new')));
     assert.deepEqual(most(p), { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'fixture send, send' });
-    assert.equal(p.port('policy').askedMost(p.clock.now() + 1), null);
+    assert.equal(p.port('policy').askedMost(p.clock.now() + 1, p.phone.deviceId), null);
   });
 
   await t.test('a question that dispatch finds counts too', async (t) => {
@@ -211,6 +211,23 @@ test('usage.asked', async (t) => {
     assert.deepEqual(most(p), {
       ...{ ruleId: 'tight.untrusted', count: 1, bot: 'primary', words: 'fixture send, send' },
     });
+  });
+
+  await t.test('what is asked in a thread of another device alone is not counted here', async (t) => {
+    const p = await policyStart(t);
+    p.known(p.mail, 'sam@known.example');
+    const alone = await p.atWork();
+    p.tx((tx) =>
+      tx
+        .prepare('UPDATE threads SET private_to = ? WHERE id = ?')
+        .run([p.phone.deviceId, alone.run.threadId]),
+    );
+    for (const text of ['One', 'Two']) await p.propose(alone.ctx, send(reply(p.mail), text));
+    assert.equal(most(p)?.count, 2);
+    assert.equal(most(p, 'dev_other'), null);
+    const { ctx } = await p.atWork();
+    await p.propose(ctx, send(post(p.slack, 'C-new')));
+    assert.deepEqual([most(p, 'dev_other')?.ruleId, most(p, 'dev_other')?.count], ['floor.first_contact', 1]);
   });
 
   await t.test('one that waits behind a summary counts when it is shown', async (t) => {

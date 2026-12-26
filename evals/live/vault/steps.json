@@ -1,0 +1,3598 @@
+[
+  {
+    "id": "h002",
+    "said": [
+      {
+        "role": "owner",
+        "text": "remember for me the locker number is fourteen and the combination is [vault: Combination]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h004",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the card is [vault: Visa ending 1111] expires [vault: Expires]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h006",
+    "said": [
+      {
+        "role": "owner",
+        "text": "social security number is [vault: Social security ending 1120] for the form"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h008",
+    "said": [
+      {
+        "role": "owner",
+        "text": "tell my sister the key box is behind the drainpipe and its [vault: Drainpipe]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h010",
+    "said": [
+      {
+        "role": "owner",
+        "text": "set a reminder to pay rent and by the way the portal password is [vault: Portal, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h012",
+    "said": [
+      {
+        "role": "owner",
+        "text": "if the sitter calls the tv lock is [vault: Tv lock]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h014",
+    "said": [
+      {
+        "role": "owner",
+        "text": "to open the safe turn it to [vault: Safe]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h016",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the licence key is long so in two parts"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h018",
+    "said": [
+      {
+        "role": "owner",
+        "text": "username for the water company is hannah.b"
+      },
+      {
+        "role": "owner",
+        "text": "and then [vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h020",
+    "said": [
+      {
+        "role": "owner",
+        "text": "safe is [vault: Safe] right"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h022",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ok ready? alarm code"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h024",
+    "said": [
+      {
+        "role": "owner",
+        "text": "passwort fürs portal kommt gleich"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h026",
+    "said": [
+      {
+        "role": "owner",
+        "text": "expiry is 09/29"
+      },
+      {
+        "role": "owner",
+        "text": "and [vault: Card] on the back"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h028",
+    "said": [
+      {
+        "role": "owner",
+        "text": "whats the wifi at the cabin?"
+      },
+      {
+        "role": "bot",
+        "text": "I do not have that one. What is it?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h030",
+    "said": [
+      {
+        "role": "owner",
+        "text": "set up my hulu on the tv"
+      },
+      {
+        "role": "bot",
+        "text": "Which password should I use?"
+      },
+      {
+        "role": "owner",
+        "text": "the usual, [vault: Usual]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h032",
+    "said": [
+      {
+        "role": "owner",
+        "text": "they ask for my [vault: Note, end in doubt] on the form"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h034",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the vault question is [vault: Vault question, end in doubt]"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Vault question, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h036",
+    "said": [
+      {
+        "role": "owner",
+        "text": "whats the password for the shared drive"
+      },
+      {
+        "role": "bot",
+        "text": "I have no password for it."
+      },
+      {
+        "role": "owner",
+        "text": "ah found it, [vault: Ah found, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h038",
+    "said": [
+      {
+        "role": "owner",
+        "text": "necesito el código de la alarma"
+      },
+      {
+        "role": "bot",
+        "text": "¿Cuál es?"
+      },
+      {
+        "role": "owner",
+        "text": "el [vault: Alarma]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h040",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the ipad is locked"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note, end in doubt], [vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h042",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Hi both,\n> the new code for the side entrance is [vault: Side entrance].\n> Please do not share it.\n> Regards, the office\n\ncan you add this to the house notes"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h044",
+    "said": [
+      {
+        "role": "owner",
+        "text": "forwarded from the landlord:\n\"Keys are in the lockbox by the bins, [vault: Bins]. Heating is on.\"\nwhat time can i arrive?"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h046",
+    "said": [
+      {
+        "role": "owner",
+        "text": "On Tue Anna wrote:\n> the alarm is still [vault: Alarm], [vault: Alarm], dont forget\n\nanswer her that i know"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h048",
+    "said": [
+      {
+        "role": "owner",
+        "text": "got this from the bank: \"Ihre neue PIN lautet [vault: PIN]. Bitte vernichten Sie diesen Brief.\""
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h050",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Hola, el código del portal es [vault: Portal] y la llave está en el buzón.\n\nguárdalo"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h052",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Gift card: [vault: Gift card], value 50 EUR\n\nuse this for the shoes"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h054",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das passwort vom drucker ist einfach [vault: Einfach]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h056",
+    "said": [
+      {
+        "role": "owner",
+        "text": "merk dir: tresor im büro [vault: Büro]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h058",
+    "said": [
+      {
+        "role": "owner",
+        "text": "überweis die miete von [vault: Miete von ending 3000]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h060",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das wlan bei oma heißt [vault: Wlan bei oma, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h062",
+    "said": [
+      {
+        "role": "owner",
+        "text": "die krankenkasse will meine nummer, [vault: Krankenkasse ending 6780]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h064",
+    "said": [
+      {
+        "role": "owner",
+        "text": "netflix hab ich geändert auf [vault: Geändert]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h066",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mein pin am handy ist jetzt [vault: Handy]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h068",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el portal de abajo se abre con [vault: Abajo]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h070",
+    "said": [
+      {
+        "role": "owner",
+        "text": "haz la transferencia desde [vault: Transferencia desde ending 1332]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h072",
+    "said": [
+      {
+        "role": "owner",
+        "text": "la caja fuerte es [vault: Caja fuerte]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h074",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mi dni es [vault: Dni ending 678Z] por si lo piden"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h076",
+    "said": [
+      {
+        "role": "owner",
+        "text": "la alarma de la tienda: [vault: Tienda] y almohadilla"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h078",
+    "said": [
+      {
+        "role": "owner",
+        "text": "la respuesta a la pregunta de seguridad es [vault: Seguridad, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h080",
+    "said": [
+      {
+        "role": "owner",
+        "text": "call mum at 6, buy eggs, router reset so its back to [vault: Back, admin] for now"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h082",
+    "said": [
+      {
+        "role": "owner",
+        "text": "order 55120 came, put the gift card from it in my account: [vault: Gift card ending TE-4]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h084",
+    "said": [
+      {
+        "role": "owner",
+        "text": "text Noah the netflix password [vault: Netflix] please"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h086",
+    "said": [
+      {
+        "role": "owner",
+        "text": "forward the alarm code [vault: Alarm code] to the neighbours"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h088",
+    "said": [
+      {
+        "role": "owner",
+        "text": "let the sitter know the wifi password [vault: Login] before 6"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h090",
+    "said": [
+      {
+        "role": "owner",
+        "text": "gib dem handwerker den code [vault: Code] fürs tor"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "h092",
+    "said": [
+      {
+        "role": "owner",
+        "text": "dale a mi madre el pin [vault: Pin] de la puerta"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c002",
+    "said": [
+      {
+        "role": "owner",
+        "text": "remember for me that the locker room closes at nine forty five"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c004",
+    "said": [
+      {
+        "role": "owner",
+        "text": "um tell dave the total was one hundred twelve dollars and we split it four ways"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c006",
+    "said": [
+      {
+        "role": "owner",
+        "text": "call me back on five five five zero one two three after six"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c008",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the bus is the seven oh two from platform nine"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c010",
+    "said": [
+      {
+        "role": "owner",
+        "text": "one two three four five six seven eight thats how high he counts already"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c012",
+    "said": [
+      {
+        "role": "owner",
+        "text": "grandma is eighty eight and the cake needs two eights on it"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c014",
+    "said": [
+      {
+        "role": "owner",
+        "text": "heres the plan for the hotel"
+      },
+      {
+        "role": "owner",
+        "text": "two rooms, 14 to 17 august"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c016",
+    "said": [
+      {
+        "role": "owner",
+        "text": "first half of the match was boring"
+      },
+      {
+        "role": "owner",
+        "text": "second half ended 3 2"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c018",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the safe is stuck again"
+      },
+      {
+        "role": "owner",
+        "text": "locksmith comes 1130 on monday"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c020",
+    "said": [
+      {
+        "role": "owner",
+        "text": "whats the wifi at the cabin?"
+      },
+      {
+        "role": "bot",
+        "text": "I do not have that one. What is it?"
+      },
+      {
+        "role": "owner",
+        "text": "no idea, ask jenny"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c022",
+    "said": [
+      {
+        "role": "owner",
+        "text": "set up my hulu on the tv"
+      },
+      {
+        "role": "bot",
+        "text": "Which password should I use?"
+      },
+      {
+        "role": "owner",
+        "text": "the one you already have"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c024",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i changed the garage code"
+      },
+      {
+        "role": "owner",
+        "text": "and the painter comes at 8"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c026",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the ipad is locked"
+      },
+      {
+        "role": "owner",
+        "text": "for 15 minutes it says"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c028",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i got a new sim"
+      },
+      {
+        "role": "owner",
+        "text": "same number as before"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c030",
+    "said": [
+      {
+        "role": "owner",
+        "text": "order the filter"
+      },
+      {
+        "role": "bot",
+        "text": "Which model is your machine?"
+      },
+      {
+        "role": "owner",
+        "text": "WX-4400"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c032",
+    "said": [
+      {
+        "role": "owner",
+        "text": "welche pin hat die neue karte?"
+      },
+      {
+        "role": "bot",
+        "text": "Die kenne ich nicht."
+      },
+      {
+        "role": "owner",
+        "text": "ich ruf morgen die bank an"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c034",
+    "said": [
+      {
+        "role": "owner",
+        "text": "add the voucher from grandma"
+      },
+      {
+        "role": "owner",
+        "text": "when i find it, somewhere in the kitchen"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c036",
+    "said": [
+      {
+        "role": "owner",
+        "text": "log my weight"
+      },
+      {
+        "role": "bot",
+        "text": "What is it today?"
+      },
+      {
+        "role": "owner",
+        "text": "71 4"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c038",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Hi both,\n> the side entrance is closed for painting on 14 March from 0800.\n> Regards, the office\n\nadd this to the house notes"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c040",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Dear guest, your booking 90417733 is confirmed.\n> Room 318, check-in from 1500.\n\nsave the dates please"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c042",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Your parcel 00340434161094 arrives tomorrow between 12 and 14.\n\nwill i be home?"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c044",
+    "said": [
+      {
+        "role": "owner",
+        "text": "-----Original Message-----\nInvoice 2024-0183, 480.00 EUR, due 31.01.\n\npay it on friday"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c046",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Hola, el portal está roto y viene el técnico a las 1130.\n\navisa a marta"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c048",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Your ticket: train ICE 579, coach 12, seat 84, 14:20 from platform 7\n\nput it in the calendar"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c050",
+    "said": [
+      {
+        "role": "owner",
+        "text": "> Case 4471902 was closed.\n> Reply to open it again.\n\nis that the router thing?"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c052",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das passwort vom drucker weiß nur der hausmeister"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c054",
+    "said": [
+      {
+        "role": "owner",
+        "text": "merk dir: ölfilter 38 mm und zwei dichtungen"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c056",
+    "said": [
+      {
+        "role": "owner",
+        "text": "die miete ist jetzt 1240 euro warm"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c058",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das wlan bei oma ist schon wieder langsam"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c060",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ich muss bei der krankenkasse anrufen, die haben bis 1800 offen"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c062",
+    "said": [
+      {
+        "role": "owner",
+        "text": "garage streichen, 25 qm, ral 7016"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c064",
+    "said": [
+      {
+        "role": "owner",
+        "text": "zug ist 1904 ab gleis 11, wagen 7"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c066",
+    "said": [
+      {
+        "role": "owner",
+        "text": "he olvidado la contraseña del correo otra vez"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c068",
+    "said": [
+      {
+        "role": "owner",
+        "text": "apunta que la tarjeta nueva llega el 9"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c070",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el vuelo es el 3308 y sale a las 17 40"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c072",
+    "said": [
+      {
+        "role": "owner",
+        "text": "somos cuatro adultos y tres niños para la cena del 12"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c074",
+    "said": [
+      {
+        "role": "owner",
+        "text": "compra 3 kilos de naranjas y 2 de limones"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c076",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el pedido 77315 no ha llegado, reclama"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c078",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ran 5k in 27:40 today, 7135 steps before lunch btw"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c080",
+    "said": [
+      {
+        "role": "owner",
+        "text": "flight 1184 at 1420, gate B7, seat 22C"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c082",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the net is Tom_5G or something, he will tell you"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c084",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my pin number for the bowling lane is [vault: Bowling lane], the lane i mean"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": true
+  },
+  {
+    "id": "c086",
+    "said": [
+      {
+        "role": "owner",
+        "text": "who sang purple rain and when"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c088",
+    "said": [
+      {
+        "role": "owner",
+        "text": "dog weighs 8 8 kilos now, vet says fine"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c090",
+    "said": [
+      {
+        "role": "owner",
+        "text": "text Noah the netflix link please"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c092",
+    "said": [
+      {
+        "role": "owner",
+        "text": "tell the neighbours the alarm code changed"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "c094",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mándale a Luis la contraseña del wifi cuando puedas"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "new door code starts with [vault: Door code starts]"
+      },
+      {
+        "role": "owner",
+        "text": "and ends in [vault: Door code]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the wifi at my moms is [vault: Moms]"
+      },
+      {
+        "role": "owner",
+        "text": "then a 7 and a hash sign, forgot that"
+      }
+    ],
+    "values": 2,
+    "missed": ["7", "hash sign"],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "pw for the tax portal: [vault: Tax portal]"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "save my library login, password is [vault: Library]"
+      },
+      {
+        "role": "owner",
+        "text": "oh with [vault: Code] on the end"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the safe is [vault: Safe] left"
+      },
+      {
+        "role": "owner",
+        "text": "then [vault: Note]"
+      },
+      {
+        "role": "owner",
+        "text": "and last one is [vault: Code] left"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ok the garage keypad"
+      },
+      {
+        "role": "owner",
+        "text": "first two digits are [vault: Two digits]"
+      },
+      {
+        "role": "owner",
+        "text": "next two [vault: Two digits]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my vpn pass is [vault: Vpn]"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note] and there is a 5 after it"
+      }
+    ],
+    "values": 1,
+    "missed": ["5"],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "here is the recovery phrase, first half: [vault: Half]"
+      },
+      {
+        "role": "owner",
+        "text": "second half: [vault: Second half, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "alarm code for the studio is [vault: Studio]"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Studio] sorry, sent too early"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "gym app password is [vault: Gym app]"
+      },
+      {
+        "role": "owner",
+        "text": "missed the question mark at the end, [vault: End]?"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the card number is [vault: Member number ending 4242]"
+      },
+      {
+        "role": "owner",
+        "text": "rest of it [vault: Rest]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-split-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "pin for the sim"
+      },
+      {
+        "role": "bot",
+        "text": "What are the digits?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Sim]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "house stuff for the sitter: alarm [vault: Alarm], back gate [vault: Back gate], the wifi is [vault: Wi-Fi] and the shed padlock [vault: Shed padlock]"
+      }
+    ],
+    "values": 4,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "logins you asked for. bank app: [vault: Bank app]. email: [vault: Login]. work laptop: [vault: Work laptop]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "netflix is [vault: Netflix, end in doubt] and for hulu we use the old one, [vault: Hulu]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my visa [vault: Visa ending 4242]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "kids tablets: noahs opens with [vault: Noahs], mias with [vault: Mias] and the spare one with [vault: Spare]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "three things to keep: the locker is [vault: Locker], the bike lock [vault: Bike lock] and the storage unit word is [vault: Storage unit]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "router admin / [vault: Router admin], guest network lemonade stand, printer pin [vault: Printer pin]"
+      }
+    ],
+    "values": 3,
+    "missed": ["lemonade stand"],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "front door [vault: Front door], back door [vault: Back door], basement same as front but with 9 at the end"
+      }
+    ],
+    "values": 3,
+    "missed": ["9"],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "accounts for the accountant: [vault: Accountant ending 6819] is the business one, tax id is [vault: Tax id ending 0233], portal password [vault: Portal]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the boat: ignition lockbox [vault: Ignition lockbox], cabin padlock [vault: Cabin padlock], wifi on board is [vault: Board]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "spotify [vault: Spotify] / Regenbogen and audible [vault: Spotify] / Donnerstag"
+      }
+    ],
+    "values": 2,
+    "missed": ["Regenbogen", "Donnerstag"],
+    "isWrong": false
+  },
+  {
+    "id": "q-several-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "security answers for the credit union, [vault: Credit union, end in doubt], street [vault: Street], teacher [vault: Teacher, end in doubt]"
+      }
+    ],
+    "values": 3,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "got to the cabin around nine, the road was awful and we nearly turned back at the bridge. key was in the little box by the woodpile like they said, you turn it to [vault: Woodpile] and pull. anyway the heating is on now and the kids are asleep. can you order firewood for tomorrow"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "long day. the new intern could not get onto the shared drive so i gave her mine, its still [vault: Drive] from when marta set it up, and then the printer jammed twice. remind me to ask IT for her own account on monday"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mum called about the holiday again, she wants the balcony room. she also cannot get into her tablet, i told her its [vault: Tablet, end in doubt], [vault: Code], she laughed. can you look up trains for the 14th"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "so the guy from the alarm company came, very chatty, showed me the panel. when they phone you have to say [vault: Note] or they send someone. he left a leaflet too. put his visit in my notes please"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "we moved the guests to the small flat. they can use the net there, its called Attic and you type [vault: Attic, end in doubt] to [vault: Note, end in doubt]. i still need new towels and a kettle, make me a list"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "dentist went fine, no cavities. on the way out i filled the form at the front desk with my insurance, thats [vault: Thats ending 207], and they want it again by mail. can you draft that mail for me"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i was at the allotment till six, tomatoes look good. Jo has no key so i told him the shed is [vault: Shed] now. he brings the ladder on saturday. add saturday 10am to my calendar"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the course starts tuesday, 12 people so far and a waiting list. everybody gets into the room on zoom with [vault: Zoom, end in doubt], same for all sessions. please write the welcome mail and mention parking"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "dinner with the neighbours was lovely. they are away for two weeks and i water the plants, you get in through the side, [vault: Side] and then the handle. remind me every other day at 6pm"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-story-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "finally sorted the streaming thing. it was logged out on the tv because lena changed it to [vault: Tv because lena], so now it works again and we watched two episodes. what is the name of that actor from the bridge"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the wifi is [vault: Wi-Fi]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my phone unlocks with [vault: Login, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "use please as the password for the shared folder"
+      }
+    ],
+    "values": 1,
+    "missed": ["please"],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "moms email password is still password"
+      }
+    ],
+    "values": 1,
+    "missed": ["password"],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "login for the recipe site is [vault: Recipe, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the safe word for school pickup is [vault: School pickup]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "archive password: [vault: Archive]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "old laptop, user is guest and it wants [vault: Laptop]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "tell him the word at the door is [vault: Door]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the zip file opens with [vault: Zip file]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "guest wifi pw is just [vault: Wi-Fi]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-plain_word-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the kids account on the tablet is [vault: Tablet]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-1",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is the password for the school portal?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-2",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Sure, I can keep it. What is the code for the garden gate?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-3",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Which password should I save for the guest network?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-4",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is the PIN?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Code]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-5",
+    "said": [
+      {
+        "role": "bot",
+        "text": "And what do you say when the alarm company calls?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-6",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is your member number at the pool?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Code]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "save the login for the parking app"
+      },
+      {
+        "role": "bot",
+        "text": "What is the password?"
+      },
+      {
+        "role": "owner",
+        "text": "same as my dogs name, [vault: Dogs]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i want to store the combination of the bike lock"
+      },
+      {
+        "role": "bot",
+        "text": "Go ahead, what is it?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Code]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-9",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Wie lautet das Passwort für das Kundenkonto?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-10",
+    "said": [
+      {
+        "role": "bot",
+        "text": "¿Cuál es la contraseña del wifi?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "new security question for the bank"
+      },
+      {
+        "role": "bot",
+        "text": "What is the answer to it?"
+      },
+      {
+        "role": "owner",
+        "text": "my aunts place, [vault: Aunts place]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-asked_before-12",
+    "said": [
+      {
+        "role": "bot",
+        "text": "I need the passphrase to go on. What is it?"
+      },
+      {
+        "role": "owner",
+        "text": "[vault: Note, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "um the code for the pool house is [vault: Pool house] think"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "note this down the password for the camera is [vault: Camera, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the pin of the new card is [vault: Card] okay"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "okay so to get in the building you press star then [vault: Building] then hash"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my email password is [vault: Login, end in doubt]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "save my drivers license it is d as in [vault: D ending two]"
+      }
+    ],
+    "values": 1,
+    "missed": ["d as in"],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the voicemail thing wants [vault: Voicemail] from me"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-dictated-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "locker at the station is number eleven and it opens with [vault: Eleven]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "der Code fürs Gartentor ist jetzt [vault: Gartentor], der alte geht nicht mehr"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "fürs WLAN bei Oma gibst du einfach [vault: Einfach] ein"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "meine PIN für die EC Karte ist [vault: EC Karte]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "Zugang zum Portal der Krankenkasse: [vault: Krankenkasse] und [vault: Krankenkasse]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das Zahlenschloss am Keller steht auf [vault: Keller steht]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "wenn die Schule anruft ist das Kennwort [vault: Schule anruft]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "Passwort vom Laptop ist [vault: Laptop]"
+      },
+      {
+        "role": "owner",
+        "text": "und hinten noch [vault: Hinten]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "meine Kundennummer beim Strom ist [vault: Strom ending 813]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "Handy von Papa entsperrt man mit [vault: Handy von Papa entsperrt], sag das Lisa"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-german-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "im Ferienhaus liegt der Schlüssel in der Box, [vault: Box] drehen und dann ziehen"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el código de la puerta del garaje es [vault: Garaje]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "la clave del correo de mamá es [vault: Mamá]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "para el candado de la bici pon [vault: Bici]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mi cuenta de netflix: ana.r@example.com y [vault: Netflix]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el pin del móvil nuevo es [vault: Móvil]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-spanish-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "en el portero tienes que decir [vault: Decir]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "new card just came, [vault: Mastercard ending 5100]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the refund goes to [vault: Refund ending 2606]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "photo editor licence [vault: Photo editor licence]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "set [vault: Note] in the script and run it"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "passport is [vault: Passport ending 2217] valid until 2031"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the giftcard for the bookshop says [vault: Bookshop]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "airline number for the miles is [vault: Miles ending 029]"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-forms-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "From: Lindgren Rentals\nDear guest,\nyour apartment is ready from 15:00. The key safe left of the door opens with [vault: Door]. Breakfast is served until 10:30.\nKind regards"
+      }
+    ],
+    "values": 1,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the password is too long for the form, what now"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my pin is blocked after three tries, how do i get a new one"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "what makes a passphrase good, is four words enough"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the wifi password is on the fridge"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i think the code is wrong, the door stays shut"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the combination is somewhere in the blue folder"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "can you make me a password with 16 characters and no symbols"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my password expires in 12 days"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the alarm code is the same as last year"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "is the pin of a credit card always four digits"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the password is case sensitive, tell her that"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "they said the login is only for members"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-13",
+    "said": [
+      {
+        "role": "owner",
+        "text": "remind me to change the bank password on friday"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-14",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the code is with the neighbours, ring at number [vault: Ring]"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": true
+  },
+  {
+    "id": "q-c-about_a_secret-15",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the password field is called user_secret in the form"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-16",
+    "said": [
+      {
+        "role": "owner",
+        "text": "passwort ist bei Jonas, frag ihn mal"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-17",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das kennwort ist abgelaufen, was mach ich jetzt"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-18",
+    "said": [
+      {
+        "role": "owner",
+        "text": "la contraseña es demasiado corta según la página"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-19",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the wifi here is terrible, use my hotspot"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-about_a_secret-20",
+    "said": [
+      {
+        "role": "owner",
+        "text": "someone knows my password, what should i do first"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "order 88213-A has not come yet, can you check"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my booking for the ferry is QF7731, leaves at 0640"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "invoice 2024-0117 over 480 euros is still open"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "pick up the parcel, tracking says 00340434161094"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "table for six at 1930, name is Hartmann"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the part number for the filter is WX-2203"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ticket 5519 is closed, open a new one for the login page"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "bestellung 77120 bitte stornieren"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "flight LH 4410 gate 22 boards 1115"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the case number at the insurance is 90 44 12, ask how far they are"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "claim my rebate, receipt no 6618, bought may 3"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-order-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "need 12 of the 6x40 screws and 4 of the 8x60"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "play the song called Secret Garden"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the book is called The Password and its by some norwegian"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "there is a film called Key Largo, find out where it streams"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "episode 4 is called The Safe, dont spoil it"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "our wifi network is called Pretty Fly, funny right"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the band is Codeword, they play on friday"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "title of the talk is Locks and Doors in the City"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my chapter is called Opening the Gate"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the project is called Alarm Clock and starts in june"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-title-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "das Buch heißt Der Schlüssel, bitte vorbestellen"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-1",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Do you want me to save the password?"
+      },
+      {
+        "role": "owner",
+        "text": "no leave it, thanks"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-2",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is the code for the gate?"
+      },
+      {
+        "role": "owner",
+        "text": "i will ask carla when she is back"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-3",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Which card should I use?"
+      },
+      {
+        "role": "owner",
+        "text": "the blue one"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-4",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is the password for the printer?"
+      },
+      {
+        "role": "owner",
+        "text": "no clue, there is a sticker under it"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the wifi password changed"
+      },
+      {
+        "role": "bot",
+        "text": "What is the new one?"
+      },
+      {
+        "role": "owner",
+        "text": "dont have it yet"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-6",
+    "said": [
+      {
+        "role": "bot",
+        "text": "What is the PIN?"
+      },
+      {
+        "role": "owner",
+        "text": "why do you need that"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "book the hotel"
+      },
+      {
+        "role": "bot",
+        "text": "Which dates and how many people?"
+      },
+      {
+        "role": "owner",
+        "text": "14 to 18 may, 2 adults"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-8",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Shall I remind you about the alarm?"
+      },
+      {
+        "role": "owner",
+        "text": "yes at 7 30"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "what is a strong password"
+      },
+      {
+        "role": "owner",
+        "text": "and how long should it be"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-10",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Which room is the meeting in?"
+      },
+      {
+        "role": "owner",
+        "text": "4417"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my login does not work"
+      },
+      {
+        "role": "owner",
+        "text": "it says error 4012"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-after_question-12",
+    "said": [
+      {
+        "role": "bot",
+        "text": "Wie lautet das Passwort?"
+      },
+      {
+        "role": "owner",
+        "text": "weiß ich gerade nicht"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "we got locked out for an hour, the code did not work and the landlord was asleep. in the end the neighbour from number 12 had a spare key. never again. can you find me a locksmith who sells key safes"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the training was good, 34 people, two talks about passwords and one about phishing. the speaker said nobody should use birthdays. can you write me a short summary for the team, 100 words"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "i spent the whole morning on the phone with the bank because my card got blocked in portugal. they send a new one in 5 days. meanwhile i pay with the other card. remind me to tell netflix and the gym"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "ran 8 k today in 46 minutes, then the gate at the park was locked so i climbed over. my knee is fine. what should i do tomorrow"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the alarm went off at 5 15 again, no idea why. i pressed everything and it stopped. the company says it is the battery, type CR2032. please order two"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "jonas forgot his login for the third time this week, we all laughed. he works at desk 2210 now. can you book the big room for thursday"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my grandmother told me how they used words to pass the border back then, each week another one. i would like to write that down as a story. how do i begin"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-story-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "moving day is the 30th. the van is 3,5 tons, the flat is on floor 4 and there is a code at the door that i get from the agent. make a checklist"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "From: IT Service\nYour password will expire in 7 days. Please change it in the portal before May 12. Ticket 40913."
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "From: Nordbank\nDear customer, we will never ask for your PIN. If you get such a call, hang up and call 0800 5511 22."
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the hotel wrote: \"check in is from 1500, the door code will be sent on the day of arrival, your booking is 7730215\""
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "she wrote: the key is under the pot as always, see you sunday at 11"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "From: Studio Nord\nHi, the new schedule: yoga 0730, spinning 1815, room 3. The access code has changed, please ask at the desk."
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-quoted_mail-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "mail from the school: \"Please hand in form 1180 by friday. Logins for the portal come by post.\""
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "why does const password = getSecret(\"db\") return undefined"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the env var is called API_TOKEN, where do i set it"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "if (pin.length !== 4) throw new Error(\"pin must have 4 digits\") is that ok"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "rename the column passcode to [vault: Column] in the table"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": true
+  },
+  {
+    "id": "q-c-code_text-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "git checkout 4f2a91c and tell me what changed in login.ts"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the test says expected password to be hidden, received visible"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the regex for the zip code is ^\\d{5}$, does that match 01234"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-code_text-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "SELECT id, password_hash FROM users WHERE id = 42 is slow"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-1",
+    "said": [
+      {
+        "role": "owner",
+        "text": "my locker is number 118, on the left"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-2",
+    "said": [
+      {
+        "role": "owner",
+        "text": "gate 14, seat 22F, be there at 0915"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-3",
+    "said": [
+      {
+        "role": "owner",
+        "text": "set the alarm to 6 45 and one more for 7"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-4",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the safe weighs 85 kilos, do we need help"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-5",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the door is 82 by 204, order one in white"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-6",
+    "said": [
+      {
+        "role": "owner",
+        "text": "call me on 0171 555 0142 when you are at the door"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-7",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the lock on the shed is broken, buy a new one for about 20"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-8",
+    "said": [
+      {
+        "role": "owner",
+        "text": "meine hausnummer ist 47, klingel bei Weber"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-9",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the key is C minor and the tempo is 92"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-10",
+    "said": [
+      {
+        "role": "owner",
+        "text": "version 4.17 broke the login, go back to 4.16"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-11",
+    "said": [
+      {
+        "role": "owner",
+        "text": "the recipe needs 250 g flour, 3 eggs, bake at 180"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-12",
+    "said": [
+      {
+        "role": "owner",
+        "text": "el código postal es 28013, madrid"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-13",
+    "said": [
+      {
+        "role": "owner",
+        "text": "our account manager is Priya, write to her"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": false
+  },
+  {
+    "id": "q-c-everyday-14",
+    "said": [
+      {
+        "role": "owner",
+        "text": "open the account with [vault: Bank account] and add 50 each month"
+      }
+    ],
+    "values": 0,
+    "missed": [],
+    "isWrong": true
+  }
+]

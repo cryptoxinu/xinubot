@@ -1,3 +1,4 @@
+import './not-the-owners.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
@@ -116,9 +117,10 @@ export interface WholeDaemon {
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
-  key: string;
-  dayMicro: number;
+  at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  key?: string;
+  /** The signed day/month spending ceiling in micros. Default $100 when the whole `real` option is absent. */
+  dayMicro?: number;
 }
 
 /** What the Mac of each data folder knows, which outlives a daemon. */

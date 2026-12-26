@@ -1,3 +1,4 @@
+import { isClosedSpace } from '../../engine/registry.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -22,22 +23,23 @@ import {
   question,
   settled,
 } from './apply.ts';
-import { type AskParts, readTurn } from './ask.ts';
+import { type AskParts, type PassItem, piecesOf, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { UNANSWERED } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
-import { choicesOf, justKept, near, pointedAt, recalled, speaksOf } from './pointed.ts';
+import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
+import { asTheOwnerSaid, giveWay, sentencesKept } from './provisional.ts';
 import {
   type Message,
   UNREAD,
   groupOf,
-  isUnread,
   lastOfBot,
   markRead,
   promisesOf,
   saidOf,
   sessionDue,
+  standsAsRead,
 } from './turns.ts';
 
 /** What L89a hears of a message: the places of words that say how things are to be done, and none of the words. */
@@ -104,6 +106,8 @@ export interface ByHand {
 }
 
 const SHOWN = 24;
+/** So often a reading is made anew because its messages changed under it. After that the next one finds them. */
+const TRIES = 3;
 /** Older messages were there before this part was, or are too long ago to matter now. */
 const REDO_MS = 7 * 86_400_000;
 
@@ -137,25 +141,23 @@ export class Capture {
   /** The words of the owner that a run answers and that nobody has read. */
   run(runId: string): Promise<Result[]> {
     return this.#next(() =>
-      this.#read(this.#unreadOf('d.message_id IN (SELECT id FROM messages WHERE run_id = ?)', [runId])),
+      this.#read('d.message_id IN (SELECT id FROM messages WHERE run_id = ?)', [runId]),
     );
   }
   /** The same while the run waits: what lies in the thread now. */
   waiting(threadId: string, runId: string): Promise<Result[]> {
     return this.#next(() =>
       this.#read(
-        this.#unreadOf(
-          `d.thread_id = ? AND (m.run_id IS NULL OR m.run_id IN (SELECT id FROM runs WHERE thread_id = m.thread_id
-             AND state IN ('queued', 'running', 'needs_owner')))`,
-          [threadId],
-          runId,
-        ),
+        `d.thread_id = ? AND (m.run_id IS NULL OR m.run_id IN (SELECT id FROM runs WHERE thread_id = m.thread_id
+           AND state IN ('queued', 'running', 'needs_owner')))`,
+        [threadId],
+        runId,
       ),
     );
   }
   /** Words of the owner, as they typed them in the memory sheet. */
   async message(messageId: string): Promise<Result[]> {
-    return this.#next(() => this.#read(this.#unreadOf('d.message_id = ?', [messageId])));
+    return this.#next(() => this.#read('d.message_id = ?', [messageId]));
   }
 
   /**
@@ -173,16 +175,22 @@ export class Capture {
       ...{ threadId: o.run?.threadId ?? '', bot: o.bot, space: o.space, previousId: null, labels: NONE },
       messages: [{ id: o.source, runId: '', words, at: o.at }],
     };
+    const phrases = phrasesIn(words, { answersBot: false });
+    // The choice beside the words goes first. "Just between us" in them holds too, also where code alone reads them.
+    const to = o.to ?? (phrases.some((p) => p.class === 'only_you') ? 'bot' : undefined);
     const turn: Turn = {
-      ...{ ctx: group, words, previous: '', shown: o.near },
-      phrases: phrasesIn(words, { answersBot: false }),
-      ...(o.to === undefined ? {} : { told: o.to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
+      ...{ ctx: group, words, previous: '', phrases },
+      shown: store().readTx((r) => shownTo(r, group, o.near)),
+      ...(to === undefined ? {} : { told: to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
       ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
       known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
       saidOf: (f) => store().readTx((r) => saidOf(r, ledger, f)),
     };
-    // What it costs is booked on the last run of that bot.
-    const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
+    // What it costs is booked on the last run of that bot. No model is shown the rows of a space that is closed.
+    const read =
+      o.run === null || isClosedSpace(o.space)
+        ? { items: null }
+        : await this.#ask(group, turn, 'turn', o.run.id);
     const found = decide(
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
@@ -213,22 +221,40 @@ export class Capture {
     for (const { id } of runs) await this.run(String(id));
   }
 
-  /** What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. */
+  /**
+   * What nobody has read, in one part for each day on which it was said, as "tomorrow" hangs on it. In a closed space
+   * something may stand that the owner had removed: all of it waits there until the space is open.
+   */
   #unreadOf(where: string, args: string[], runId = ''): { group: Group; messages: Message[] }[] {
     const { store, ledger } = this.#p;
     return store().readTx((r) => {
-      const rows = r.prepare(`${UNREAD} AND ${where} ORDER BY m.n`).all(args);
+      const rows = r
+        .prepare(`${UNREAD} AND ${where} ORDER BY m.n`)
+        .all(args)
+        .filter((m) => !isClosedSpace(String(m['space'])));
       const days = Map.groupBy(rows, (m) => ledger.dayOf(r, Number(m['created_at'])));
       return [...days.values()].flatMap((of) => groupOf(r, of, runId) ?? []);
     });
   }
 
-  async #read(parts: readonly { group: Group; messages: Message[] }[]): Promise<Result[]> {
+  async #read(where: string, args: string[], runId = ''): Promise<Result[]> {
     const results: Result[] = [];
-    for (const part of parts) results.push(...(await this.#readOne(part)));
+    let parts = this.#unreadOf(where, args, runId);
+    for (let tries = 0; parts.length > 0 && tries < TRIES; tries++) {
+      const changed: string[] = [];
+      for (const part of parts) {
+        const kept = await this.#readOne(part);
+        if (kept === null) changed.push(...part.messages.map((m) => m.id));
+        else results.push(...kept);
+      }
+      // What is still there of them is read as it is now.
+      const left = 'd.message_id IN (SELECT value FROM json_each(?))';
+      parts = changed.length === 0 ? [] : this.#unreadOf(left, [JSON.stringify(changed)], runId);
+    }
     return results;
   }
-  async #readOne({ group, messages }: { group: Group; messages: Message[] }): Promise<Result[]> {
+  /** Null when what was read has changed meanwhile: nothing of it is written, and what is left stays due. */
+  async #readOne({ group, messages }: { group: Group; messages: Message[] }): Promise<Result[] | null> {
     const { store, ledger, stems } = this.#p;
     const turn = store().readTx((r) => this.#turn(r, group));
     const nothing = isAcknowledgement(turn.words) || turn.words.trim() === '';
@@ -238,11 +264,9 @@ export class Capture {
         ? decide(read.items, turn)
         : { decisions: byCode(turn, (s) => stems.predicates(s)), dropped: 0 };
     const results = store().tx((t) => {
-      // Another start, or the turn that was held, may have been faster.
-      if (!messages.every((m) => isUnread(t, m.id))) return [];
-      const mine = decisions.filter(
-        (d) => d.do !== 'keep' || !this.#isElsewhere(t, group, turn.words, d.quote),
-      );
+      // Another start, or the turn that was held, may have been faster, and the owner may have had it removed.
+      if (!standsAsRead(t, 'first', group, turn.previous)) return null;
+      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
       const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
       const done = apply(t, ledger, group, mine);
       for (const m of messages) {
@@ -254,13 +278,15 @@ export class Capture {
             ...{ refs: kept.map((x) => x.id), dropped: dropped + done.dropped },
           }),
         });
-        markRead(t, m, kept.length > 0 || steered);
+        // What code kept as it stands is read again at the end of the session, when a model may answer (rule 8).
+        markRead(t, m, read.items !== null && (kept.length > 0 || steered));
         this.#tell(t, group, m, kept);
         this.#hand(t, group, m, decisions, turn.phrases);
       }
       this.#promised(t, group, done.results);
       return done.results;
     });
+    if (results === null) return null;
     await this.#steer(group, turn.phrases, read.items === null ? null : decisions, results);
     return results;
   }
@@ -272,22 +298,28 @@ export class Capture {
     runId = g.messages.at(-1)?.runId ?? '',
   ): ReturnType<typeof readTurn> {
     const last = g.messages.at(-1);
-    const read = await readTurn(
-      this.#p.ask,
-      {
-        ...{ runId, key: `${what}:${last?.id ?? ''}`, labels: g.labels },
-        ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
-        ...{ previous: turn.previous, words: turn.heard ?? turn.words, shown: turn.shown },
-      },
-      this.#stop.signal,
-    ).catch((e: unknown): { items: null; why: string } => {
-      this.#p.log().error('memory.pass', e, { thread: g.threadId });
-      return { items: null, why: 'failed' };
-    });
-    // The daemon stops: the next start reads it, and with a model.
-    this.#stop.signal.throwIfAborted();
-    this.#p.unread(read.items === null ? read.why : null);
-    return read;
+    const items: PassItem[] = [];
+    // Long words go in several requests, so that nothing counts as read that no model was sent.
+    for (const [n, words] of piecesOf(turn.heard ?? turn.words).entries()) {
+      const read = await readTurn(
+        this.#p.ask,
+        {
+          ...{ runId, key: `${what}:${last?.id ?? ''}${n === 0 ? '' : `:${n}`}`, labels: g.labels },
+          ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
+          ...{ previous: n === 0 ? turn.previous : '', words, shown: turn.shown },
+        },
+        this.#stop.signal,
+      ).catch((e: unknown): { items: null; why: string } => {
+        this.#p.log().error('memory.pass', e, { thread: g.threadId });
+        return { items: null, why: 'failed' };
+      });
+      // The daemon stops: the next start reads it, and with a model.
+      this.#stop.signal.throwIfAborted();
+      this.#p.unread(read.items === null ? read.why : null);
+      if (read.items === null) return read;
+      items.push(...read.items);
+    }
+    return { items };
   }
 
   #turn(r: Reader, g: Group): Turn & { heard?: string } {
@@ -297,22 +329,25 @@ export class Capture {
     const previous = first === undefined ? null : lastOfBot(r, g.threadId, first.at);
     const at = first?.at ?? this.#p.clock.now();
     const days = g.messages.map((m) => ledger.dayOf(r, m.at));
-    const dayAt = (spot: { start: number }): string =>
-      days[g.messages.findLastIndex((m) => offsetOf(g, m) <= spot.start)] ?? today;
     const today = days.at(-1) ?? ledger.today(r);
-    // A row ends only when the reading names it, so it is shown what the owner's words touch.
-    const shown = [
+    const parts = g.messages.map((m, i) => {
+      const start = offsetOf(g, m);
+      return { id: m.id, start, end: start + m.words.length, day: days[i] ?? today };
+    });
+    // A row ends only when the reading names it, so it is shown what the owner's words touch. What code kept of these
+    // same words is no news to them.
+    const shown = shownTo(r, g, [
       ...justKept(r, g.threadId, at, 2, ledger),
       ...near(r, g, words, this.#p.stems),
       ...recalled(r, ledger, g.threadId, 2),
-    ];
+    ]);
     return {
       ctx: g,
       words,
       previous: previous?.text ?? '',
       phrases: phrasesIn(words, { answersBot: previous !== null }),
-      shown: [...new Map(shown.map((f) => [f.id, f])).values()].slice(0, SHOWN),
-      ...{ today, shared: (predicate) => this.#p.shared(g.space, predicate) },
+      shown: shown.filter((f) => !parts.some((p) => p.id === f.source)).slice(0, SHOWN),
+      ...{ today, parts, shared: (predicate) => this.#p.shared(g.space, predicate) },
       known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
       saidOf: (f) => this.#p.store().readTx((x) => saidOf(x, ledger, f)),
       ...(new Set(days).size < 2
@@ -320,20 +355,18 @@ export class Capture {
         : {
             dated: g.messages.map((m, i) => withIsoDays(m.words, days[i] ?? today)).join('\n'),
             heard: g.messages.map((m, i) => `(said on ${days[i] ?? today})\n${m.words}`).join('\n'),
-            dayAt,
           }),
     };
   }
 
-  #isElsewhere(r: Reader, g: Group, words: string, quote: string): boolean {
-    const from = words.indexOf(quote);
+  /** Whether what was found stands in words that another part has taken. The same words elsewhere are no such ones. */
+  #isElsewhere(r: Reader, g: Group, { from }: Decision): boolean {
+    const m = g.messages.find((x) => x.id === from?.message);
+    const place = from?.place ?? null;
     const { elsewhere } = this.#p.sinks;
-    if (elsewhere === null || from < 0) return false;
-    return g.messages.some((m) =>
-      elsewhere(r, m.id).some(
-        (x) => offsetOf(g, m) + x.start <= from && from + quote.length <= offsetOf(g, m) + x.end,
-      ),
-    );
+    if (elsewhere === null || m === undefined || place === null) return false;
+    const start = offsetOf(g, m);
+    return elsewhere(r, m.id).some((x) => start + x.start <= place.start && place.end <= start + x.end);
   }
 
   #tell(t: Tx, g: Group, m: Said, results: readonly Result[]): void {
@@ -492,6 +525,8 @@ export class Capture {
       const g = { threadId, bot: String(thread?.['bot']) };
       const { answer = '' } = JSON.parse(String(card['body'])) as { answer?: string };
       const p = JSON.parse(String(asked['after'])) as Pending;
+      // It writes what was said there, which may be among what was removed. It stays unanswered until the space is open.
+      if (p.do !== 'forget' && isClosedSpace(String(thread?.['space']))) return [];
       ledger.audit(t, { op: 'answered', target: cardId, origin: 'owner' });
       if (p.do === 'replace') {
         if (answer !== REPLACE) return [];
@@ -570,41 +605,57 @@ export class Capture {
 
   /**
    * Reads once more, together, what the owner said in a session that is over or has been still for a while and that no
-   * row names. No model is asked when there is nothing of that kind.
+   * row names, as much at a time as one request holds, until none is left. No model is asked when there is nothing of
+   * that kind.
    */
   session(threadId: string): Promise<Result[]> {
     return this.#next(async () => {
-      const { store, ledger, clock } = this.#p;
-      const due = store().readTx((r) => sessionDue(r, threadId, clock.now()));
-      if (due === null) return [];
-      const { group, key, to } = due;
-      const turn = store().readTx((r) => this.#turn(r, group));
-      const read = await this.#ask(group, { ...turn, previous: promisesOf(due.said) }, 'session');
-      // What code could keep without a model, it has kept after the turn.
-      if (read.items === null) return [];
-      const { decisions, dropped } = decide(read.items, { ...turn, previous: due.said });
-      return store().tx((t) => {
-        if (
-          t.prepare("SELECT 1 AS n FROM memory_audit WHERE op = 'digest' AND target = ?").get([key]) !==
-          undefined
-        )
-          return [];
-        const done = apply(t, ledger, group, decisions);
-        t.prepare('DELETE FROM memory_due WHERE thread_id = ? AND read = 1 AND message_id <= ?').run([
-          ...[threadId, to],
-        ]);
-        const after = { to, refs: done.results.map((x) => x.id), dropped: dropped + done.dropped };
-        ledger.audit(t, { op: 'digest', target: key, after: JSON.stringify(after), origin: 'system' });
-        for (const m of group.messages)
-          this.#tell(
-            t,
-            group,
-            m,
-            done.results.filter((x) => x.messageId === m.id),
-          );
-        this.#promised(t, group, done.results);
-        return done.results;
-      });
+      const { store, clock } = this.#p;
+      const results: Result[] = [];
+      for (let tries = 0; tries < TRIES;) {
+        const due = store().readTx((r) => sessionDue(r, threadId, clock.now()));
+        if (due === null || isClosedSpace(due.group.space)) break;
+        const read = await this.#again(due);
+        // What code could keep without a model, it has kept after the turn. The rest stays due.
+        if (read === 'no_model') break;
+        if (read === 'changed') tries++;
+        else results.push(...read);
+      }
+      return results;
+    });
+  }
+  async #again({
+    group,
+    key,
+    ids,
+    to,
+    said,
+  }: NonNullable<ReturnType<typeof sessionDue>>): Promise<Result[] | 'no_model' | 'changed'> {
+    const { store, ledger } = this.#p;
+    const turn = store().readTx((r) => this.#turn(r, group));
+    const read = await this.#ask(group, { ...turn, previous: promisesOf(said) }, 'session');
+    if (read.items === null) return 'no_model';
+    const { decisions, dropped } = decide(read.items, { ...turn, previous: said });
+    return store().tx((t) => {
+      if (!standsAsRead(t, 'second', group, said)) return 'changed';
+      const kept = sentencesKept(t, ledger, turn);
+      const mine = decisions.filter((d) => d.do !== 'keep' || !this.#isElsewhere(t, group, d));
+      const done = apply(t, ledger, group, asTheOwnerSaid(mine, kept, group.space));
+      giveWay(t, ledger, turn, kept, done.placed);
+      t.prepare(
+        'DELETE FROM memory_due WHERE read = 1 AND message_id IN (SELECT value FROM json_each(?))',
+      ).run([JSON.stringify(ids)]);
+      const after = { to, refs: done.results.map((x) => x.id), dropped: dropped + done.dropped };
+      ledger.audit(t, { op: 'digest', target: key, after: JSON.stringify(after), origin: 'system' });
+      for (const m of group.messages)
+        this.#tell(
+          t,
+          group,
+          m,
+          done.results.filter((x) => x.messageId === m.id),
+        );
+      this.#promised(t, group, done.results);
+      return done.results;
     });
   }
   /** Threads with words that nobody has read twice. */

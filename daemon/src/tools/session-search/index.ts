@@ -87,7 +87,7 @@ export function sessionSearch(o: SessionSearchParts): Tool {
     }));
     const [after, before] = [
       a.after === undefined ? 0 : startOf(dayFrom('after', a.after), zone),
-      a.before === undefined ? o.clock.now() + 1 : endOf(dayFrom('before', a.before), zone),
+      a.before === undefined ? o.clock.now() + 1 : endOf(dayFrom('before', a.before), zone) + 1,
     ];
     const rounds = await o.retriever.find(
       {

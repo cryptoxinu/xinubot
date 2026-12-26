@@ -182,7 +182,7 @@ the end, tool calls and failures.
 | # | Rule |
 |---|---|
 | 15 | A number that was not taken is `not_measured`, with a reason. A number the provider does not report is `unknown`. Neither is ever 0, carried over from an older run, or shown as a pass. `unknown` does not fail a gate. |
-| 16 | `pnpm evals:gate --phase <n>` fails while any budget that applies to that phase is `not_measured` or failing. With `--host` it reads the host files, prints pass or fail for them, and never prints their numbers. |
+| 16 | `pnpm evals:gate --phase <n>` fails while any budget that applies to that phase is `not_measured` or failing. With `--host` it reads the host files, prints pass or fail for them, and never prints their numbers. A test that was left out counts as one that did not pass, so a gate is judged on a run of a Mac: `tasks.archive` needs its sandbox. |
 | 17 | Cost comes only from `usage` rows. If their sum differs from what the fakes counted, the run fails. |
 | 18 | The prefix is the assembled one, for a synthetic bot with every part at its limit and for each starter bot. The cap is that of the session type: 7,000 tokens, or 11,500 for a desktop session with a vendor's computer-tool adapter loaded. Only the 7,000 case runs until L29 adds the other. A bot over its cap or over 20 always-loaded tools fails. A part over its own figure is reported and fails nothing. |
 | 19 | Counting uses the primary model's own tokenizer. Where it is published under a permitted licence it runs in CI. Otherwise CI multiplies L05's estimate by the ratio in `evals/token-ratio.json`, marks the number as an estimate, and the live count decides the gate. The live job corrects the ratio through a pull request. |

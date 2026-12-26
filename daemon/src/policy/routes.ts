@@ -3,6 +3,7 @@ import type {
   AuditPage,
   GrantBody,
   Json,
+  JsonObject,
   Operation,
   OwnerSigned,
   PolicyConfirmRequest,
@@ -23,6 +24,7 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { accessNow } from './access.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import { accountOf, checkGrant, readGrant } from './grants.ts';
@@ -73,7 +75,10 @@ export function mountPolicy(o: RouteParts): void {
   mount<RouteInput, Json>('GET /policy', {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok(policyOf(t, o.changes, o.clock.now(), seen));
+      return ok({
+        ...policyOf(t, o.changes, o.clock.now(), seen),
+        fullAccess: accessNow(t, o.changes.bots(t)),
+      });
     },
   });
 
@@ -297,7 +302,7 @@ function withPlace(r: Reader, body: GrantBody): { body: Json; place?: string } {
 }
 const ELSEWHERE = 'A permission for one task, in a talk that is only on another device.';
 /** What is in force and what waits, for the screen "Rules and grants". */
-function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): Json {
+function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibility): JsonObject {
   const items = itemsInForce(r).map((i) => {
     const { id, kind, key, value, since, revision, trust } = i;
     const why = i.waits === true ? 'not_confirmed' : (WHY[String(trust)] ?? 'signer_or_restore');
@@ -351,5 +356,5 @@ function policyOf(r: Reader, changes: PolicyChanges, now: number, seen: Visibili
     ...{ items, grants, denials, folders },
     pending: changes.waiting(r, (id) => seen.shows('proposalId', id)),
   };
-  return JSON.parse(canonicalJson(all)) as Json;
+  return JSON.parse(canonicalJson(all)) as JsonObject;
 }

@@ -72,7 +72,7 @@ private struct NewBotJob: View {
   }
 }
 
-/// The text of a suggestion wherever it is asked: a new bot in plain words, and every other change line by line.
+/// The text of a suggestion wherever it is asked: a new bot in plain words, and every other change whole.
 struct ProposalText: View {
   let text: String
   init(_ text: String) { self.text = text }
@@ -88,7 +88,7 @@ struct ProposalText: View {
         }
       }
     } else {
-      DiffView(diff: text)
+      WholeChange(text: text)
     }
   }
 }

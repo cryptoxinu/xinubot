@@ -131,10 +131,4 @@ extension View {
     presentationDragIndicator(.visible).presentationCornerRadius(Corner.sheet)
       .presentationBackground(Tint.raised)
   }
-
-  /// Drawn as small as the design has it, and as large as a finger needs.
-  func target(drawn: CGFloat) -> some View {
-    let missing = max(0, Size.target - drawn) / 2
-    return padding(.vertical, missing).contentShape(.rect).padding(.vertical, -missing)
-  }
 }

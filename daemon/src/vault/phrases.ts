@@ -165,7 +165,7 @@ export const CHANGED =
 export const INTO = /^(?:to|auf|zu|in|a|en|por|par|para|naar)$/;
 /** "We changed the wifi password to rhubarb crumble", "das Passwort haben wir auf Schneeflocke geändert". */
 function changedTo(list: readonly Token[], i: number): Found[] {
-  if (!INTO.test(at(list, i)) || i < 2) return [];
+  if (!INTO.test(at(list, i)) || i < 2 || /[,;:.]$/.test(list[i]!.text)) return [];
   let from = i;
   while (from > 0 && i - from < 14 && !endsClause(list[from - 1]!)) from--;
   const before = list.slice(from, i).map((t) => bare(t.text));
@@ -177,6 +177,8 @@ function changedTo(list: readonly Token[], i: number): Found[] {
     !WHEN.test(before[k + 1]!);
   const verb = before.findIndex((w, k) => CHANGED.test(w) && !isNoun(k));
   if (verb < 0 || !before.some(isPasswordWord)) return [];
+  // "What I changed the password to, now get me to Leeds": the value stands before.
+  if (list.slice(from + verb, i).some((t) => /,$/.test(t.text) && INTO.test(bare(t.text)))) return [];
   // "I changed the password in settings": only Italian and German say "in" before the new one.
   if (at(list, i) === 'in' && !/^(?:cambiat[oa]|messo|haben|habe)$/.test(before[verb]!)) return [];
   const kind = before.some((w) => WIFI.test(w)) ? 'wifi' : 'login';

@@ -12,6 +12,7 @@ import { modules } from '../../daemon/src/modules.ts';
 import { PatternRedactor } from '../../daemon/src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../daemon/src/store/datadir.ts';
 import { openStore } from '../../daemon/src/store/index.ts';
+import { noTrash } from '../../daemon/src/tools/files/trash.ts';
 
 const nothing = (): void => undefined;
 
@@ -44,6 +45,7 @@ export async function descriptorFaults(more: readonly ModuleEntry[] = []): Promi
   const link = { client, identity: {}, health: null } as unknown as HelperLink;
   const all = modules({
     ...{ dir, redactor, address: { port: 1 }, link: () => link, shutdown: nothing, parts: () => [] },
+    toTrash: noTrash,
   });
   try {
     await start({

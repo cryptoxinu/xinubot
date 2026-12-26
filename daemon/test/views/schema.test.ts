@@ -141,6 +141,31 @@ describe('view.schema', () => {
     const sum = { type: 'stat', id: 'sum', label: 'Spent', value: { rule: 'sum', of: 'parts.end' } };
     assert.deepEqual(codes({ title: 'A view', blocks: [long, sum] }), [['blocks.parts.rows', 'too_many']]);
   });
+
+  it('cuts the parts over the limit, and never a row that is not checked or a warning', () => {
+    const parts = (n: number, more: JsonObject = {}): JsonObject[] =>
+      Array.from({ length: n }, (_, i) => ({ type: 'text', id: `t${i}`, text: `Part ${i}.`, ...more }));
+    const open: JsonObject = {
+      ...{ type: 'list', id: 'open', title: 'Open' },
+      rows: [{ title: 'Boiler price', keep: true, state: 'not_checked' }],
+    };
+    const warning = { type: 'text', id: 'late', kind: 'warning', text: 'The offer ends today.' };
+    for (const last of [open, warning]) {
+      const found = checkView({ title: 'Long', lead: 't0', blocks: [...parts(40), last] }, context());
+      assert.deepEqual(found.faults, []);
+      const { blocks = [], fixed = [] } = found.view ?? {};
+      assert.equal(blocks.length, 40);
+      const [held, line] = blocks.slice(-2);
+      assert.equal(held?.id, last['id']);
+      assert.ok(line?.type === 'text' && /^2 more parts did not fit/.test(line.text));
+      assert.equal(
+        fixed.some((f) => f.text === 'Not checked: Boiler price.'),
+        last === open,
+      );
+    }
+    const all = parts(41, { kind: 'warning' });
+    assert.deepEqual(codes({ title: 'Long', blocks: all }), [['blocks', 'too_many']]);
+  });
 });
 
 /** ST-260 at the host: whatever comes, nothing is thrown, and what is stored is a view. */

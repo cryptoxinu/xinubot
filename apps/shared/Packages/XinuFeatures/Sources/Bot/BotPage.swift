@@ -42,6 +42,7 @@ struct BotPage: View {
       .padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
+    .task(id: model.workspace.link.isLive) { await model.access.load() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("bot.page")
   }
 
@@ -63,7 +64,14 @@ struct BotPage: View {
       PageCard(
         "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
       ) { go(.memory(bot)) }
+      PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
     }
+  }
+
+  private var mayDo: String {
+    if model.access.isOutOfReach { return "Not known right now" }
+    if model.access.rules == nil { return "One moment" }
+    return model.access.isFull(bot) ? "Full access" : "Asks first"
   }
 
   private func now(_ entry: RosterModel.Entry) -> String {

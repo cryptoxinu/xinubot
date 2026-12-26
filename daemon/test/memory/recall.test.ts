@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockOf, fitting, tokensOf } from '../../src/memory/retrieve/block.ts';
 import type { RecallItem } from '../../src/memory/types.ts';
+import { keepRound } from '../../src/memory/rounds.ts';
 import { digests, keyText, putTombstone } from '../../src/memory/tombstones.ts';
+import { captureLab } from '../support/capture-lab.ts';
+import { phone } from '../support/engine-start.ts';
 import { type RecallLab, contextOf, recallLab } from '../support/memory-lab.ts';
 
 const values = (f: { items: RecallItem[] }): string[] => f.items.map((i) => i.value);
@@ -282,6 +285,74 @@ test('recall.current: a text that states what is no longer so gives way to what 
     kinds: ['fact'],
   });
   assert.deepEqual(values(before), ['Fennel Capital']);
+});
+
+test('recall.current_round: what was learnt from a round is followed by its messages, whatever came after', async (t) => {
+  const s = captureLab(t);
+  const own = { subject: 'owner', knownTo: null };
+  const thing = (said: string, predicate: string, value: string, now: string) => {
+    const chat = s.chat();
+    const { messageId, runId } = s.sent(chat, said);
+    const id = s.answers(chat, 'Noted.');
+    s.store.tx((tx) => tx.prepare('UPDATE messages SET run_id = ? WHERE id = ?').run([runId, id]));
+    const old = s.keep({ ...own, predicate, value, source: messageId });
+    s.store.tx((tx) => keepRound(tx, { runId, newId: s.newId, now: s.clock.now() }));
+    s.clock.set(1);
+    s.keep({ ...own, predicate, value: now, instead: old.id });
+    return chat;
+  };
+  const size = thing('My size for the cobalt hiking boots is 43.', 'size', '43', '44');
+  const depot = thing(
+    'The violet crates are kept at Harrow Lane.',
+    'storage',
+    'Harrow Lane',
+    'Pellworm Street',
+  );
+  const ask = async (threadId: string, text: string): Promise<string[]> =>
+    values(await s.find(text, { ctx: contextOf({ threadId }) }));
+  assert.deepEqual(await ask(size, 'cobalt hiking boots'), ['44']);
+  for (let i = 0; i < 201; i++) {
+    s.clock.set(1);
+    const { id } = s.keep({ ...own, predicate: `topic_${i}`, value: `first word on ${i}` });
+    s.clock.set(1);
+    s.keep({ ...own, predicate: `topic_${i}`, value: `last word on ${i}`, instead: id });
+  }
+  assert.deepEqual(await ask(size, 'cobalt hiking boots'), ['44']);
+  assert.deepEqual(await ask(depot, 'violet crates'), ['Pellworm Street']);
+});
+
+test('recall.as_of: what is asked as of a day holds no note and no talk of a later one', async (t) => {
+  const s = recallLab(t);
+  const at = (time: string): number => Date.parse(`2026-06-${time}:00Z`);
+  s.chunk({ text: 'The lantern costs 40.', at: at('10T09:00') });
+  s.chunk({ text: 'The lantern costs 55.', at: at('12T09:00') });
+  s.chunk({
+    ...{ text: 'What of the lantern?\nIt costs 60.', at: at('13T09:00') },
+    ...{ kind: 'round', scope: 'thread:thr_1', path: 'msg_9' },
+  });
+  s.keep({ subject: 'lantern', predicate: 'maker', value: 'Osk', validFrom: at('01T09:00') });
+  const then = { asOf: at('11T23:59'), purpose: 'tool' as const };
+  assert.deepEqual(values(await s.find('the lantern', then)).sort(), ['Osk', 'The lantern costs 40.']);
+  assert.equal(values(await s.find('the lantern', { purpose: 'tool' })).length, 4);
+});
+
+test('recall.clocks: a day on which the clocks change ends at its midnight', async (t) => {
+  for (const [day, next, before, after] of [
+    ['2026-03-08', '2026-03-09', '-07:00', '-07:00'],
+    ['2026-11-01', '2026-11-02', '-08:00', '-08:00'],
+    ['2026-06-10', '2026-06-11', '-07:00', '-07:00'],
+  ] as const) {
+    const s = recallLab(t);
+    phone(s.store, 'America/Los_Angeles');
+    s.clock.set(Date.parse(`${next}T12:00:00${after}`) - s.clock.now());
+    s.chunk({ text: 'The lantern hangs low.', at: Date.parse(`${day}T23:30:00${before}`) });
+    s.chunk({ text: 'The lantern hangs high.', at: Date.parse(`${next}T00:30:00${after}`) });
+    assert.deepEqual(
+      values(await s.find('Where did the lantern hang yesterday?')),
+      ['The lantern hangs low.'],
+      day,
+    );
+  }
 });
 
 test('recall.dates: a month limits what is found, unless nothing lies in it', async (t) => {

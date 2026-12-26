@@ -109,7 +109,7 @@ export function memoryTool(o: MemoryToolParts): Tool {
       ...{ ctx: from, text: a.query, limit: a.limit ?? MOST_ITEMS, maxTokens: MOST_TOKENS, purpose: 'tool' },
       ...(a.kinds === undefined ? {} : { kinds: a.kinds }),
       // The end of that day.
-      ...(a.asOf === undefined ? {} : { asOf: endOf(dayFrom('asOf', a.asOf), zone) - 1 }),
+      ...(a.asOf === undefined ? {} : { asOf: endOf(dayFrom('asOf', a.asOf), zone) }),
       ...(from.askedBy === null ? {} : { onBehalfOf: from.askedBy }),
     });
     const outside = items.some((i) => i.origin === 'untrusted' || i.labels.untrusted);

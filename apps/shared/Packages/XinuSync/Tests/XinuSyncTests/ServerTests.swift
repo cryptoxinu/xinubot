@@ -5,6 +5,7 @@
   import XinuPlatform
   import XinuProtocol
   import XinuSecurity
+  import XinuSigning
   import XinuStore
   import XinuVerify
 
@@ -439,6 +440,47 @@
         return
       }
       #expect(body.code == .conflict)
+      await workspace.close()
+    }
+  }
+
+  extension AgainstAServer {
+    /// The choice of full access as the app makes it: its text is what gets signed, one signature turns it on, and one
+    /// tap takes it back.
+    @Test func fullAccessIsSignedAndTakenBack() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let workspace = try await App(Cuts()).pair(.first, try await server.code())
+      let list = try #require(try await workspace.rules().fullAccess?.manifest)
+      let on = JSONValue.object(["choice": .string("on"), "manifest": .string(list)])
+      func holds() async throws -> [String: JSONValue] {
+        let items = try await workspace.rules().items.filter(\.counts)
+        return Dictionary(items.map { ($0.key, $0.value) }) { $1 }
+      }
+
+      let asked = try await workspace.change(settings: [
+        ("full_access", on), ("send.known", .string("send")),
+      ])
+      #expect(asked.inForce != true)
+      let waiting = try #require(
+        try await workspace.rules().pending.first { $0.pendingId == asked.pendingId })
+      #expect(waiting.diff == asked.diff && sha256Hex(waiting.diff) == asked.diffDigest)
+      #expect(waiting.policyVersion == asked.policyVersion)
+      #expect(waiting.diff.contains("Full access for every bot"))
+      #expect(try await holds()["full_access"] == nil)
+
+      try await workspace.submit(
+        .policy(
+          OwnerPolicy(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: asked.pendingId,
+            diffDigest: asked.diffDigest, policyVersion: asked.policyVersion)),
+        reason: "Turn on full access")
+      #expect(try await holds()["full_access"] == on)
+      #expect(try await holds()["send.known"] == .string("send"))
+
+      let back = try await workspace.change(settings: [("full_access", .string("ask_first"))])
+      #expect(back.inForce == true)
+      #expect(try await holds()["full_access"] == .string("ask_first"))
       await workspace.close()
     }
   }

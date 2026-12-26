@@ -480,7 +480,7 @@ function checkChart(b: Extract<Block, { type: 'chart' }>, view: View, path: stri
       report.fault(
         `${path}.series`,
         'uneven',
-        `the series ${JSON.stringify(s.name)} has ${s.values.length} values for ${x.length} points in \`x\``,
+        `the series ${JSON.stringify(s.name)} has ${s.values.length} values for ${x.length} points in \`x\`. Give each series one for each point, in the order of \`x\`, and null where it has none`,
       );
     else if (b.rows !== undefined && s.values.every((v) => v === null))
       report.fault(
@@ -514,6 +514,13 @@ function checkColumns(b: Extract<Block, { type: 'table' }>, path: string, report
       b.rows.some((r) => !isEmpty(r.cells[c.key]))
     )
       report.fault(at, 'no_numbers', `the column is of the kind ${c.kind ?? ''} and no cell is a number`);
+  }
+  for (const [i, c] of b.columns.entries()) {
+    const twice = c.kind === 'sum' ? c.of?.find((k, at) => c.of?.indexOf(k) !== at) : undefined;
+    if (twice !== undefined)
+      report.lookAt(
+        `${path}.columns[${i}].of names ${JSON.stringify(twice)} twice, and a column is added once.`,
+      );
   }
   for (const key of b.total ?? [])
     if (!keys.includes(key))

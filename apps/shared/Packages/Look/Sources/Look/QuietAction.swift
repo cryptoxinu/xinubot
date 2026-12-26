@@ -26,7 +26,7 @@ public struct QuietAction: View {
       }
     }
 
-    var symbol: String? {
+    public var symbol: String? {
       switch self {
       case .keep: "pin"
       case .undo, .putBack, .bringBack, .reset: "arrow.uturn.backward"

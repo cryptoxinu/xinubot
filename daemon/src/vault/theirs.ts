@@ -4,6 +4,7 @@ import { addressIn } from '../policy/named-sites.ts';
 import { announcesText, dictatedIn } from '../tasks/route/dictated.ts';
 import type { SqlDriver } from '../store/index.ts';
 import { cueOf, isPasswordWord } from './cues.ts';
+import { type Source, sourceId } from './items.ts';
 import { isTalk } from './ordinary.ts';
 import { type Said, announcesReport, isMine, reportedIn } from './reported.ts';
 import { bare, tokens } from './text.ts';
@@ -284,15 +285,32 @@ const isForTheVault = (sentence: string): boolean =>
     const w = bare(t.text);
     return /^(?:vault|tresor|remember|merk\p{L}*)$/u.test(w) || isPasswordWord(w) || cueOf(w) !== undefined;
   });
-/** The owner's message before this one said that a text for somebody else comes, or what somebody else writes. */
-export function announcedIn(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Announced {
+/**
+ * The owner's message before this one said that a text for somebody else comes, or what somebody else writes. `source`: this
+ * one is stored already, and what was said after it announces nothing.
+ */
+export function announcedIn(
+  r: Pick<SqlDriver, 'prepare'>,
+  thread: string,
+  now: number,
+  source?: Source,
+): Announced {
+  const isMessage = source !== undefined && 'messageId' in source;
+  const said =
+    source === undefined
+      ? undefined
+      : r
+          .prepare(`SELECT created_at FROM ${isMessage ? 'messages' : 'cards'} WHERE id = ?`)
+          .get([sourceId(source)]);
+  const at = said === undefined ? now : Number(said['created_at']);
   const last = r
     .prepare(
-      `SELECT blocks FROM messages m WHERE thread_id = ? AND source = 'owner' AND created_at > ?
+      `SELECT blocks FROM messages m WHERE thread_id = ?1 AND source = 'owner' AND created_at > ?2
+         AND created_at <= ?3 AND (?4 IS NULL OR id < ?4)
          AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
        ORDER BY id DESC LIMIT 1`,
     )
-    .get([thread, now - NEXT_MS]);
+    .get([thread, at - NEXT_MS, at, isMessage ? source.messageId : null]);
   if (last === undefined) return null;
   const blocks = JSON.parse(String(last['blocks'])) as MessageBlock[];
   const words = blocks.map((b) => ownWords([b])).join('\n');

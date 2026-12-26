@@ -21,6 +21,7 @@ function lab() {
   };
   const parts = {
     ...{ blobs: { put } as unknown as BlobStore, clean, keep },
+    files: [] as string[],
     labels: { spaces: [], private: true, untrusted: true, privateSources: [] },
   };
   const of = async (content: Json) => {

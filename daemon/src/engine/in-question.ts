@@ -3,7 +3,6 @@ import type { Reader } from './rows.ts';
 /** A word of a device that is not the owner's: a message, or its answer on a card. */
 interface Word {
   thread: string;
-  run: string | null;
   root: string | null;
   at: number;
   /** When the owner said that the device was never theirs. Null while they are still asked. */
@@ -68,7 +67,6 @@ export class Strangers {
     const none = r.prepare('SELECT 1 AS n FROM devices WHERE is_owners = 0 LIMIT 1').get() === undefined;
     const words = (none ? [] : r.prepare(WORDS).all()).map((w): Word => ({
       ...{ thread: String(w['thread']), at: Number(w['at']) },
-      run: typeof w['run'] === 'string' ? w['run'] : null,
       root: typeof w['root'] === 'string' ? w['root'] : null,
       out: typeof w['out'] === 'number' ? w['out'] : null,
     }));

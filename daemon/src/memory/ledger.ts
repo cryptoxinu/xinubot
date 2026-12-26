@@ -12,7 +12,7 @@ import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
 import { besideKey, predicateKey, shownKey, spoken } from './predicates.ts';
-import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
+import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
@@ -86,7 +86,8 @@ export class Ledger {
   before(r: Reader, id: string): Fact[] {
     return r
       .prepare(
-        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id)
+        `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.id FROM facts f JOIN line ON f.superseded_by = line.id
+           AND NOT ${between('f')})
          SELECT f.* FROM line JOIN facts f ON f.id = line.id WHERE f.id <> ? ORDER BY f.n DESC`,
       )
       .all([id, id])
@@ -229,6 +230,30 @@ export class Ledger {
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, by, id]);
     this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner', runId });
     if (!this.same(t, row.value, now.value)) this.#p.replaced?.(t, row, now);
+  }
+
+  /**
+   * A sentence that code kept as it stood gives way to the row that a reading has made of it since. The database lets a
+   * row of the owner end only for one of its own kind, so an empty one, over from the start, stands between the two.
+   */
+  giveWay(t: Tx, id: string, by: string): void {
+    const [row, now] = [this.read(t, id), this.read(t, by)];
+    if (row === null || now === null || row.validTo !== null || row.id === now.id) return;
+    const at = Math.max(row.validFrom, now.validFrom);
+    const { kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo, knownBy } =
+      asNew(row);
+    const between = this.#insert(
+      t,
+      {
+        ...{ kind: kind === 'promise' ? 'fact' : kind, scope, space, subject, predicate, origin, labels },
+        ...{ sensitive, knownTo, knownBy, unsure: false, value: NONE_VALUE, validFrom: at },
+        source: row.source ?? '',
+      },
+      at,
+      now.id,
+    );
+    t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, between, id]);
+    this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner' });
   }
 
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */

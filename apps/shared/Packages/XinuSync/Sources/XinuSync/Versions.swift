@@ -10,6 +10,12 @@ extension ProtocolRange {
   }
 }
 
+extension StreamPresence {
+  /// Goes up when `KitView` draws a kind of block that it could not draw before. The greeting itself keeps its form for
+  /// good, so the number goes with the first word after it.
+  static let ownKit = 1
+}
+
 extension HelloAnswer {
   /// The daemon's word counts too: it may know of a reason that the numbers do not show.
   var tooOld: LinkState.TooOld? {
