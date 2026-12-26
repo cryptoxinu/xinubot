@@ -693,5 +693,15 @@
     "path": "daemon/test/house/routes.test.ts",
     "from": "and his \"Do it\" switches it",
     "to": "and their \"Do it\" switches it"
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "| Tool | Load | Effect of each operation | Labels | Lane |",
+    "to": "| Tool | Load | Effect of each operation | Labels | Part |"
+  },
+  {
+    "path": "docs/contracts.md",
+    "from": "| Lane | Tool and operation | Floor |",
+    "to": "| Part | Tool and operation | Floor |"
   }
 ]

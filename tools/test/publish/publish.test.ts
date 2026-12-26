@@ -41,6 +41,7 @@ test('publish.codes: what only looks like a code stays', () => {
     'const path = "/x/L06/y";',
     'https://example.com/R-101',
     'const lane = pick(lanes);',
+    'test(`contract.${lane}: it runs`, () => {',
     "test('a sum: =SUM(A1) and door entry 66', () => {",
   ])
     assert.equal(clean(line), line);

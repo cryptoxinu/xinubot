@@ -57,7 +57,7 @@ const PLAN_FILE = new RegExp(
   'g',
 );
 /** A lane is a piece of the plan; for a reader it is a part. The two lanes that a run can take keep their name. */
-const LANE_WORD = /(?<![\w.`'"-]|[Nn]ative |[Rr]untime |other )lane(s?)(?![\w`?:'"(-])/g;
+const LANE_WORD = /(?<![\w.{`'"-]|[Nn]ative |[Rr]untime |other )lane(s?)(?![\w`?:'"(-])/g;
 
 const COMMENT = /^\s*(?:\/\/|\/?\*|#|--)|\s(?:\/\/|\/\*\*?|#|--)\s|^\s*test\(['"`]/;
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
