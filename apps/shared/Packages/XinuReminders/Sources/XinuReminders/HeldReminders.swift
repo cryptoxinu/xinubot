@@ -28,6 +28,8 @@ public enum HeldReminders: WakeWork {
       let zone: String?
       let text: String?
 
+      /// The time on the clock of its owner, wherever they are.
+      var ownClock: String? { zone == "owner" ? local : nil }
       var notice: FiringNotice { FiringNotice(bot: bot, slug: slug, firing: firingId) }
     }
     let firings: [Firing]
@@ -83,10 +85,8 @@ public enum HeldReminders: WakeWork {
   /// moment itself is not, the moment counts.
   static func time(of firing: Upcoming.Firing, now: Date, in calendar: Calendar) -> NoticeTime? {
     let moment = Date(millis: firing.at)
-    if firing.zone == "owner", let local = firing.local,
-      let here = Answered.date(local, in: calendar), here > now
-    {
-      return Answered.clock(local, in: calendar)
+    if let clock = firing.ownClock, let here = Answered.date(clock, in: calendar), here > now {
+      return Answered.clock(clock, in: calendar)
     }
     return moment > now ? .at(moment) : nil
   }
