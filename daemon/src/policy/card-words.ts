@@ -3,7 +3,7 @@ import { SPACE_NAMES } from '../bots/names.ts';
 import { depthOf } from '../engine/links.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
-import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
+import { handleOf, recipientsOf, sendTargetOf, writtenOf } from './case.ts';
 import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
@@ -106,6 +106,7 @@ export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[
 }
 
 interface Receiver {
+  /** As it was written: letters that look like others are seen for what they are, which its plain name would hide. */
   handle: string;
   fields: string[];
   isNew: boolean;
@@ -114,20 +115,26 @@ interface Receiver {
 /** Who gets it, by the field in which they stand, and whether anything was ever sent there. */
 function receiversOf(r: Reader, a: Action): Receiver[] {
   const send = sendTargetOf(a.target);
+  const stated = a.facts.recipients ?? [];
   const fields = new Map<string, string[]>();
+  const written = new Map(stated.map((p) => [handleOf(p.handle), writtenOf(p.handle)]));
   if (send?.channel === 'mail')
     for (const [field, handles] of [
       ['To', send.to],
       ['Cc', send.cc],
       ['Bcc', send.bcc],
     ] as const)
-      for (const h of handles.map(handleOf)) fields.set(h, [...(fields.get(h) ?? []), field]);
+      for (const one of handles) {
+        const h = handleOf(one);
+        fields.set(h, [...(fields.get(h) ?? []), field]);
+        written.set(h, writtenOf(one));
+      }
   // Who wrote in the thread counts only where the judgement believed it.
   const wrote = a.decision.rules.some((x) => x.ruleId === 'floor.first_contact')
     ? []
     : (a.facts.repliedTo ?? []);
-  return recipientsOf(send, a.facts.recipients ?? []).map(({ account, handle }) => ({
-    ...{ handle, fields: [...new Set(fields.get(handle) ?? [])] },
+  return recipientsOf(send, stated).map(({ account, handle }) => ({
+    ...{ handle: written.get(handle) ?? handle, fields: [...new Set(fields.get(handle) ?? [])] },
     isNew: isFirstContact(r, account, handle, wrote),
   }));
 }

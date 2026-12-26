@@ -7,6 +7,7 @@ import { signInOf } from '../../src/connections/rows.ts';
 import { type Action, EffectNotApplied } from '../../src/engine/types.ts';
 import { holdBytes } from '../../src/outbound/senders.ts';
 import { mailKey } from '../../src/policy/mail-items.ts';
+import { openOf } from '../../src/store/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { arrived, asSent, lineIn } from '../support/fake-mail/arrived.ts';
 import { MailBox } from '../support/fake-mail/box.ts';
@@ -58,6 +59,22 @@ function send(x: MailTest, a: Action, text = TEXT, signal = new AbortController(
   holdBytes(a, bytes(text));
   return inTime(x, x.mailPort.sender.send(a, a.idempotencyKey ?? '', null, signal));
 }
+/** The same person signs in once more at the page of their provider, and the address is read under it. */
+async function again(x: MailTest, p: MailProvider, id: string): Promise<void> {
+  const { url } = await x.open(id, { use: 'read_write' });
+  await x.finish(id, x.auth[p].consent(url, { as: sam }));
+}
+/** Until nobody asks beside a test any more whose mailbox it is. */
+const isRead = (x: MailTest, id: string): Promise<void> =>
+  inTime(
+    x,
+    until('its address is read', () => {
+      const a = x.account(id);
+      return a.config['readUnder'] === x.read((r) => signInOf(r, a));
+    }),
+  );
+/** Where each says whose mailbox it is. */
+const PROFILE = { google: /^\/profile$/, microsoft: /^$/ } as const;
 const readBack = (x: MailTest, a: Action) => inTime(x, x.mailPort.sender.readBack(a));
 
 both(
@@ -203,6 +220,91 @@ both('mail.send: after another sign-in nothing goes from the address of the one 
   assert.equal(x.mails.taken.length, 2);
 });
 
+both(
+  'mail.one_sign_in: what one sign-in was asked is not used for the next one, though it is the same person',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    x.box(sam).put({ id: 'm-1', thread: 't-1' });
+    const t = target(id, { replyTo: { threadId: 't-1', messageId: 'm-1' } });
+    await isRead(x, id);
+    const { binding } = x.account(id);
+    // While the service says whose mailbox it is, and while the answered mail is read once more.
+    for (const [n, when] of [PROFILE[p], /^\/messages\/m-1/].entries()) {
+      let isOver = false;
+      x.mails.before = async (one) => {
+        if (isOver || !when.test(one.path)) return;
+        isOver = true;
+        await again(x, p, id);
+      };
+      await assert.rejects(send(x, actionOf(x, t, `act_01JZ000000000000000000003${n}`)), notSent);
+      assert.deepEqual([isOver, x.account(id).binding, x.mails.taken], [true, binding, []], String(when));
+      x.mails.before = () => Promise.resolve();
+      await isRead(x, id);
+    }
+    await send(x, actionOf(x, t));
+    assert.equal(x.mails.taken.length, 1, 'and under one sign-in it goes');
+  },
+);
+
+both('mail.one_sign_in: signed in again while the line is laid, nothing leaves', async (x, p, id) => {
+  await allow(x, p, id);
+  await isRead(x, id);
+  const { names } = x.web.net;
+  const found = names.get(HOSTS[p]);
+  const places = Array.isArray(found) ? found : assert.fail('nobody is there');
+  const suite = x.account(id).connection?.suite ?? '';
+  const move = (by: number): void =>
+    x.tx((tx) => {
+      const n = "json_extract(config, '$.connection.inForce')";
+      tx.prepare(
+        `UPDATE accounts SET config = json_set(config, '$.connection.inForce', ${n} + ?) WHERE id = ?`,
+      ).run([by, suite]);
+    });
+  let isNext = false;
+  let isMoved = false;
+  x.mails.before = () => Promise.resolve(void (isNext = true));
+  names.set(HOSTS[p], () => {
+    if (isNext && !isMoved) {
+      isMoved = true;
+      move(1);
+    }
+    return places;
+  });
+  await assert.rejects(send(x, actionOf(x, target(id))), notSent);
+  assert.deepEqual([isMoved, x.mails.writes(), x.mails.taken], [true, [], []]);
+});
+
+both(
+  'mail.read_back: sent on to where the result stands, nobody knows until it is looked for',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const a = actionOf(x, target(id));
+    // The whole mail has gone out, and the service has taken it.
+    x.mails.thenSays.push({ status: 303, headers: { location: 'https://mail.example/done' }, body: '' });
+    await assert.rejects(send(x, a), nobodyKnows);
+    assert.equal((await readBack(x, a))?.ref['providerMessageId'], 'sent-1');
+    assert.equal(x.mails.taken.length, 1, 'it went once');
+  },
+);
+
+both(
+  'mail.readers: an address goes as it is shown, and one that cannot go is said before the yes',
+  async (x, p, id) => {
+    await allow(x, p, id);
+    const { sender } = x.mailPort;
+    const t = target(id, { to: ['Dana@B\u00fccher.example'], cc: ['dana@xn--bcher-kva.example', DANA] });
+    const live = (await inTime(x, sender.liveTarget(t))) as MailTarget;
+    assert.deepEqual([live.to, live.cc], [['dana@xn--bcher-kva.example'], t.cc]);
+    assert.equal(await sender.canSend(t, bytes(TEXT)), 'ok');
+    await send(x, actionOf(x, live));
+    assert.equal(lineIn(x.mails.taken[0]?.lines ?? [], 'To'), 'dana@xn--bcher-kva.example');
+    for (const to of ['d\u00e4na@firm.example', 'dana@firm.example/other.example', 'dana'])
+      await assert.rejects(async () => sender.canSend(target(id, { bcc: [to] }), bytes(TEXT)), {
+        ...{ code: 'invalid_argument', details: { address: to } },
+      });
+  },
+);
+
 /** A file of the owner, as a draft holds it. */
 async function fileOf(x: MailTest, name: string, mediaType: string) {
   const about = {
@@ -239,7 +341,7 @@ both(
 const LONG: [subject: string, name: string][] = [
   ['The plan of the house '.repeat(68).trim(), `${'plan '.repeat(50)}.pdf`],
   ['契約書'.repeat(300), `${'契約書'.repeat(83)}.pdf`],
-  ['👩‍🚀'.repeat(300), `${'👩‍🚀'.repeat(83)}.pdf`],
+  ['👩‍🚀'.repeat(300), `${'👩‍🚀'.repeat(50)}.pdf`],
 ];
 /** What the owner sees of it, which is what was given, and what they approve. */
 async function shown(x: MailTest, id: string, [subject, name]: (typeof LONG)[number]): Promise<MailTarget> {
@@ -270,22 +372,32 @@ both('mail.too_large: what the service will not take is said before the owner sa
   await allow(x, p, id);
   const { sender } = x.mailPort;
   const MB = 1024 * 1024;
-  const of = (...sizes: number[]) =>
-    sender.canSend(
-      target(id, { attachments: sizes.map((size) => ({ name: 'a.pdf', sha256: 'a'.repeat(64), size })) }),
-      bytes(TEXT),
-    );
+  /** `said`: what the target says of the size, which is for nobody to believe. */
+  const of = async (sizes: number[], said: number | null = null) => {
+    const attachments: MailTarget['attachments'] = [];
+    for (const [n, size] of sizes.entries()) {
+      const { sha256 } = await fileOf(x, `${size}-${n}.pdf`, 'application/pdf');
+      x.tx((tx) => openOf(tx).db.prepare('UPDATE blobs SET size = ? WHERE sha256 = ?').run([size, sha256]));
+      attachments.push({ name: 'a.pdf', sha256, ...(said === null ? {} : { size: said }) });
+    }
+    return sender.canSend(target(id, { attachments }), bytes(TEXT));
+  };
   // Microsoft takes four megabytes of a mail that is coded twice, and Google 35 of one that is coded once.
   const [fits, not] = p === 'microsoft' ? [2.15 * MB, 2.25 * MB] : [25.5 * MB, 26 * MB];
   assert.deepEqual(
-    [await of(), await of(Math.floor(fits)), await of(Math.floor(not))],
+    [await of([]), await of([Math.floor(fits)]), await of([Math.floor(not)])],
     ['ok', 'ok', 'too_large'],
   );
   assert.equal(
-    await of(Math.floor(not / 2), Math.ceil(not / 2)),
+    await of([Math.floor(not / 2), Math.ceil(not / 2)]),
     'too_large',
     'two that are too large together',
   );
+  assert.deepEqual([await of([Math.floor(not)], 1), await of([3], 90 * MB)], ['too_large', 'ok']);
+  const gone = { name: 'a.pdf', sha256: 'a'.repeat(64), size: 1 };
+  await assert.rejects(async () => sender.canSend(target(id, { attachments: [gone] }), bytes(TEXT)), {
+    code: 'not_found',
+  });
   assert.deepEqual([x.mails.writes(), x.mails.taken], [[], []]);
 });
 

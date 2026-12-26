@@ -25,6 +25,7 @@ import { ownerOf } from './engine-start.ts';
 import type { FakeClock } from './fake-clock.ts';
 import { type FakeStart, fakeModule, fakeStart } from './fake-start.ts';
 import { openEyes } from './open-eyes.ts';
+import { quickStore } from './quick-store.ts';
 import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
@@ -148,7 +149,7 @@ export async function modelLab(
     modules?: DaemonModule[];
   } = {},
 ): Promise<Lab> {
-  const f = fakeStart(t);
+  const f = fakeStart(t, { open: quickStore });
   const played = new ScriptedProvider(script, f.clock);
   const names = Object.fromEntries(WIRES.map((w) => [w, 'fake'])) as Record<Wire, string>;
   const server = await wireServer(t, {

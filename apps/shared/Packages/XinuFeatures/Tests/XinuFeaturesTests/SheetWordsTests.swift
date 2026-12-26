@@ -27,6 +27,22 @@ import XinuProtocol
     #expect(ActionWords.act(content) == pill)
   }
 
+  /// The same words can have gone to somebody else, so each copy says to whom. The yes promises nothing: an account that
+  /// was switched off since still stops the mail.
+  @Test func anEarlierCopySaysToWhom() {
+    let copy = EarlierCopy(
+      id: "act_1", state: "unconfirmed", at: samples.at(minutes: -9), to: "mara@lind.example")
+    let line = EarlierWords.line(copy, now: samples.now)
+    #expect(line.hasSuffix(", to mara@lind.example"))
+    var nobody = copy
+    nobody.to = nil
+    #expect(line.hasPrefix(EarlierWords.line(nobody, now: samples.now)))
+    #expect(!EarlierWords.line(nobody, now: samples.now).contains("to"))
+    let many = EarlierCopy(id: "act_2", state: "unconfirmed", at: copy.at, count: 7)
+    #expect(EarlierWords.line(many, now: samples.now).hasPrefix("7 more up to "))
+    #expect(!String(localized: EarlierWords.warning).contains("anyway"))
+  }
+
   @Test func aPurchaseSaysItsSum() {
     let content = samples.action(
       tool: "buy", operation: "checkout",

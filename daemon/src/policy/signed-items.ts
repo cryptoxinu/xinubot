@@ -113,15 +113,19 @@ export function signedItem(r: Reader, kind: string, key: string): unknown {
   return item?.trust === 'in_force' ? item.value : undefined;
 }
 
-/** Which signing it is that counts here: each has an id of its own, also when it says the same as the one before it. */
-export function signedId(r: Reader, kind: string, key: string): string | null {
+/**
+ * Which signing it is that counts here, and when it was: each has an id of its own, also when it says the same as the one
+ * before it.
+ */
+export function signingOf(r: Reader, kind: string, key: string): { id: string; at: number } | null {
   if (signedItem(r, kind, key) === undefined) return null;
   const row = r
     .prepare(
-      `SELECT id FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force' ORDER BY rowid DESC LIMIT 1`,
+      `SELECT id, created_at FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'
+       ORDER BY rowid DESC LIMIT 1`,
     )
     .get([kind, key]);
-  return row === undefined ? null : String(row['id']);
+  return row === undefined ? null : { id: String(row['id']), at: Number(row['created_at']) };
 }
 
 /** Whether a key of the Mac that runs Xinu Host counts. Unset is no. */
