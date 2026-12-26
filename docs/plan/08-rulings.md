@@ -21,7 +21,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
+| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 (Codex opened early, R-565) | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
 
 If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17 moves into Phase 3
 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. Spike E5 may authorise
@@ -1382,7 +1382,7 @@ key, subject to eligibility, remaining credit and the owner's spend settings - n
 paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
 binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
 resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
-on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+ACP runtime lane (Antigravity, on demand; Codex was opened on 2026-12-25 and is built on this lane's parts, R-565). There is no separate network endpoint: the daemon calls
 the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
 round-A audit removed the earlier optional loopback endpoint, L39-A10).
 
@@ -7957,6 +7957,36 @@ for another person.
 
 Tests: `drafts.answers_elsewhere`, `grantMaySend`.
 
+**R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
+link (L94, parts 1 and 2) had to settle:
+
+1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
+   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
+   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+   own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
+2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
+   what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves
+   the protected ones empty when the owner did not send the file along (L24, rule 42), and now they have said that the
+   sheet decides. If it is another version, it is a step. When nothing is left of the list as it came in, its card has no
+   "Undo" any more; the history of the rows has it.
+3. **For each cell,** the rule of L94 with two cases that it left open: an empty cell clears a value only when it was filled
+   at the last step, and a cell that cannot be read changes nothing.
+4. **What the bots may still do.** They write in such a tracker as before. The next change of that cell in the sheet replaces
+   it, and the owner is told only when something was replaced that somebody had changed here.
+5. **A row goes with its line** only when all that ever stood in it came from the sheet. One line may always go. More than a
+   fifth of them at once, or more than 200, holds the link, and so do a column that is gone, two lines of one name, and
+   more than a tenth of the lines without one.
+6. **A link that is held** waits for another version of the file, and says why once. "Use the sheet as it is now" takes the version
+   that is there, with an Undo of its own.
+7. **What is not there for a moment is no news.** Many apps save by putting another file in the place of the old one. So a file
+   that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
+   one whose disk is not in the Mac waits in silence.
+8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
+   and the owner is told once. A link that a device made which was never the owner's ends with it.
+
+*Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
+`daemon.sheet_link` through the whole daemon.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
@@ -8391,3 +8421,46 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+## 36. OpenAI's models on the owner's own plan
+
+**R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
+plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
+first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
+`app-server` with its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
+
+1. **One engine, two plans.** `ClaudePlanRuntime` drives any `SubscriptionSession`; Codex supplies one. Policy, labels, run
+   token, tool executor, limits and audit are the same code. Nothing changes for the Claude plan.
+2. **Attended only.** The plan answers a message that the owner has just written. For all else the resolver takes the next
+   allowed way and says so in the one line; it asks only when nothing is left.
+3. **Nothing of the owner goes in before the lock is seen to hold:** the real program's offer of tools is recorded at a
+   stand-in of ours, a call that was never offered must do nothing, and the real thread must confirm its isolation. Any
+   doubt ends the program.
+4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
+   sign-in to another happens by itself.
+5. **A conversation waits for the owner's word** that "Improve the model for everyone" is off (R-114). Until it is signed,
+   the plan gets public data alone, so in a space of the owner the next model answers. It is asked once, while signing
+   in. The program cannot confirm it.
+6. **The version is pinned and raised by a change of this repository,** checked on a runner and shipped with an update that
+   the owner signs (`dependencies.md`, L86).
+7. **Not in a hosted installation (L70):** OpenAI's terms bar it.
+8. **"Sign in with ChatGPT"** is OpenAI's advice for new applications. It is not built. It would replace the sign-in alone.
+
+*Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
+tool, adds one later, calls one that was never offered.
+
+**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
+break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+
+1. the owner ended the break: a message, a tap, an answer to a card; or
+2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
+   later.
+
+Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
+one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
+
+The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
+Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
+limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
+
+*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.

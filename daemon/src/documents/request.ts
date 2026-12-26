@@ -18,11 +18,11 @@ export interface Given {
   hasOwnFlag?: true;
 }
 /** `today`: the day by the clock of the daemon. */
-export type Request = { files: Partial<Record<InputName, Given>>; today: string } & (
+export type Request = { files: Partial<Record<InputName, Given>>; today: string } & Asked;
+export type Asked =
   | { ask: Ask; withEntries: boolean }
   /** `stated`: what the writer said of its work, for the one who checks it. */
-  | { work: Work; stated?: Stated }
-);
+  | { work: Work; stated?: Stated };
 export type Said =
   | { ok: Parsed }
   | { fault: { code: string; message: string } }

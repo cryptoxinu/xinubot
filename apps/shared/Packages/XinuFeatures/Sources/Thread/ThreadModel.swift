@@ -316,7 +316,7 @@ public final class ThreadModel {
   func saw(_ card: CardRecord) async {
     guard card.state == .open, workspace.link.isLive, seen.insert(card.id).inserted else { return }
     // One that did not arrive is told again when the card is looked at again.
-    if await !workspace.seen(card) { seen.remove(card.id) }
+    if await !workspace.looked(at: card) { seen.remove(card.id) }
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {
