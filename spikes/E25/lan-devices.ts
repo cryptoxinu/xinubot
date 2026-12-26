@@ -13,6 +13,7 @@ import {
 } from '@matter/general';
 import { Endpoint, ServerNode } from '@matter/node';
 import { OnOffLightDevice } from '@matter/node/devices/on-off-light';
+import { Given } from '../../daemon/src/house/local/matter/given.ts';
 import { HouseNetwork } from '../../daemon/src/house/local/matter/network.ts';
 import { homeDialer, placeHere } from './home-dialer.ts';
 
@@ -25,7 +26,7 @@ const place = placeHere();
 class LampNetwork extends HouseNetwork {
   readonly #mac: string;
   constructor(mac: string) {
-    super(homeDialer(place, families));
+    super(homeDialer(place, families), new Given());
     this.#mac = mac;
   }
   override getIpMac(): NetworkInterfaceDetails {

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { MemoryStorageDriver } from '../../fakes/node_modules/@matter/general/dist/esm/index.js';
 import { DimmableLightDevice } from '../../fakes/node_modules/@matter/node/dist/esm/devices/dimmable-light.js';
 import { usageOf } from '../../daemon/test/house/support/usage.ts';
 import { simulatedHouse } from '../../fakes/house/index.ts';
@@ -177,7 +178,14 @@ r.child.kill('SIGCONT');
   const port = old.node.state.network.operationalPort;
   await old.close();
   await pause(2_000);
-  const fresh = await MatterDevice.make(home.hub, 1, { name: 'Lamp 0', memory: old.memory });
+  // What it had in its own memory, in one that is open: the old one was closed with the device.
+  const memory: typeof old.memory = new Map();
+  for (const [name, space] of old.memory) {
+    const copy = new MemoryStorageDriver(space.data);
+    copy.initialize();
+    memory.set(name, copy);
+  }
+  const fresh = await MatterDevice.make(home.hub, 1, { name: 'Lamp 0', memory });
   await fresh.add(DimmableLightDevice as never, 'main');
   await fresh.node.start();
   const from = performance.now();

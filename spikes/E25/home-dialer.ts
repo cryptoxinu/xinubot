@@ -98,8 +98,18 @@ export function homeDialer(place: Place, families: readonly (4 | 6)[] = [4, 6]):
     interface: () => place.interface,
     connect: () => Promise.reject(new XinuError('house_refused', 'there is no TCP here')),
     async udp(to, { family = 4, port = 0 } = {}) {
-      const at = family === 4 ? place.v4 : place.v6;
-      if (at === null || !families.includes(family)) throw new Error('the home has no such address');
+      const at = families.includes(family) ? (family === 4 ? place.v4 : place.v6) : null;
+      if (at === null) {
+        if (family === 4) throw new Error('the home has no such address');
+        // matter.js does not start without IPv6: a socket on this computer, for which every address is refused.
+        const nobody = make(6, false);
+        await bound(nobody, { port: to === 'home' ? port : 0, address: '::1', exclusive: true });
+        const silent = wrap(nobody, 6, () => {
+          refused++;
+          throw new XinuError('house_refused', 'the home has no IPv6');
+        });
+        return to === 'home' ? silent : { ...silent, port: GROUPS[to].port, send: () => Promise.resolve() };
+      }
       const socket = make(family, to === 'mdns');
       try {
         if (to === 'home') {
