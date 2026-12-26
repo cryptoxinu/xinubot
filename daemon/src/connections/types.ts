@@ -146,6 +146,13 @@ export interface Proof {
   account: string;
   item: string;
 }
+export interface Proved extends Proof {
+  /**
+   * Writes what the proof has read into the row, in the transaction that puts this access in force. Until then it may
+   * be that of somebody else, and access that comes to nothing leaves nothing behind.
+   */
+  keep?: (t: Tx) => void;
+}
 export interface Entry {
   name: string;
   label: string;
@@ -183,7 +190,7 @@ export interface ConnectionDescriptor {
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
-  proof(a: Account, c: Credentials): Promise<Proof>;
+  proof(a: Account, c: Credentials): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
@@ -216,6 +223,8 @@ export interface ConnectionDescriptor {
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
   note?: string;
+  /** Nobody of ours has signed in there yet. The page says so until the owner has (R-587). */
+  isUntried?: true;
   /** Not one service but the way to any: the owner enters its address himself, and no bot offers it (rule 57). */
   byAddress?: true;
 }
@@ -336,11 +345,13 @@ export interface Tokens {
 /** One request to a service. It goes through the guarded way out and follows no redirect. */
 export interface ServiceAsk {
   url: string;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT';
   headers?: Record<string, string>;
   form?: Record<string, string>;
   json?: Json;
   signal?: AbortSignal;
+  /** Less than what is read of an answer anyway. */
+  maxBytes?: number;
 }
 export interface ServiceSaid {
   status: number;

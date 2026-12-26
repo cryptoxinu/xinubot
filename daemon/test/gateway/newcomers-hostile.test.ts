@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Agent, request } from 'node:http';
 import type { Socket } from 'node:net';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DeviceChanged, JsonObject } from '@xinu/proto';
 import { beforeEachRequest } from '../../src/gateway/mount.ts';
 import {
   ACK,
@@ -16,7 +16,7 @@ import {
   withThread,
 } from '../support/newcomers.ts';
 import type { Paired } from '../support/paired.ts';
-import { until } from '../support/scripted-client.ts';
+import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import {
   SAY_FIRST,
   cardAbout,
@@ -61,6 +61,37 @@ test('newcomer.vouch: the device that let the new one in says OK for nobody else
   await phone.answer(cardOf(p, helper), ACK);
   await phone.answer(cardOf(p, last), ACK);
   assert.deepEqual(await asked(phone), []);
+});
+
+test('newcomer.what_waits: an app hears which OK would be refused, and a new device where the owner answers', async (t) => {
+  const p = await withThread(t);
+  const { phone } = p;
+  const { own, stranger } = await withStranger(p);
+  const waits = async (d: ScriptedDevice): Promise<JsonObject> => {
+    const { devices, ...rest } = await d.call('GET', '/devices');
+    assert.ok(Array.isArray(devices));
+    return rest;
+  };
+  const why = 'It came in through this device, so say on another one that this was you';
+  assert.deepEqual(await waits(phone), { notByYou: [{ deviceId: stranger.id, why }] });
+  assert.deepEqual(await waits(own), {});
+  // It hears of itself what a refusal would say, and of no question that is put to others.
+  assert.deepEqual(await waits(stranger), {
+    sayFirst: 'First say on your other device that this Mac is yours. Open “Needs you” on your phone',
+  });
+  await assert.rejects(phone.answer(cardOf(p, stranger), ACK), {
+    ...BLOCKED,
+    message: new RegExp(`"message":"${why}".*"reason":"not_yours_yet"`),
+  });
+  await stranger.sync();
+  await own.answer(cardOf(p, stranger), ACK);
+  assert.deepEqual([await waits(phone), await waits(stranger)], [{}, {}]);
+  await stranger.sync();
+  const [told] = stranger
+    .applied()
+    .map((e) => e.payload as unknown as DeviceChanged)
+    .filter((c) => c.change === 'vouched');
+  assert.equal(told?.device.id, stranger.id);
 });
 
 test('newcomer.first_strike: a device that the owner is still asked about ends none of those that are asked', async (t) => {

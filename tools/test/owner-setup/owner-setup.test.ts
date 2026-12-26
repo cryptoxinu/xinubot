@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
@@ -409,6 +409,44 @@ test('owner-setup: a certificate that the list of Apple does not show yet is not
   }
 });
 
+test('owner-setup: a certificate that Apple took before a stop is not asked for again by the next start', async (t) => {
+  for (const [isTerse, isGone] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ] as const) {
+    const x = await lab(t);
+    let asked = 0;
+    x.apple.refuses = (type, a) => {
+      if (a['certificateType'] !== 'DISTRIBUTION') return strict(type, a);
+      asked++;
+      return undefined;
+    };
+    x.apple.ticked = ['USERNOTIFICATIONS_TIMESENSITIVE'];
+    x.apple.isTerse = isTerse;
+    x.apple.isSlow = 1_000;
+    // Closed at the first wait after Apple has made it, while its list does not show it.
+    const sleep = (ms: number): Promise<void> =>
+      asked > 0 ? Promise.reject(new Error('closed')) : x.outside.sleep(ms);
+    await assert.rejects(sitting({ ...x.outside, sleep }), /closed/);
+    assert.equal(asked, 1);
+
+    // One that is still not in the list after an hour is not late: somebody has revoked it.
+    if (isGone) {
+      x.apple.kept.splice(
+        x.apple.kept.findIndex((k) => k.type === 'certificates'),
+        1,
+      );
+      const past = new Date(Date.now() - 2 * 60 * 60_000);
+      utimesSync(join(x.outside.folder, 'distribution.answer.json'), past, past);
+    }
+    x.apple.isSlow = 4;
+    await sitting(x.outside);
+    assert.equal(asked, isGone ? 2 : 1);
+    assert.equal(x.said.at(-1), 'Done.');
+  }
+});
+
 test('owner-setup: an answer that is not of Apple is not taken for an empty list', async (t) => {
   const x = await lab(t);
   x.apple.proxies = (request) => request.startsWith('GET /v1/bundleIds?');
@@ -645,6 +683,39 @@ test('owner-setup: another model key takes the place of the first, here and afte
   await models(outside);
   assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [MODEL_KEYS.Anthropic, second]);
   assert.equal(x.newer.has(), false);
+});
+
+test('owner-setup: model keys that a stop left behind are never laid over fresh ones', async (t) => {
+  const old = 'sk-ant-invented-222222';
+  const fresh = 'sk-ant-invented-333333';
+  const live = (x: Awaited<ReturnType<typeof lab>>) => x.github.secrets.get('live/XINU_LIVE_ANTHROPIC_KEY');
+  const stopped = async () => {
+    const x = await lab(t);
+    x.known.add(old).add(fresh);
+    await sitting(x.outside);
+    x.person.pastes = { Anthropic: old };
+    await models(x.outside);
+    // The second of the two deletions fails.
+    const drop = x.newer.drop.bind(x.newer);
+    x.newer.drop = () => assert.fail('the keychain is locked');
+    await assert.rejects(move({ ...x.outside, ask: () => Promise.resolve('delete') }), /is locked/);
+    x.newer.drop = drop;
+    assert.deepEqual([x.keep.has(), x.newer.has()], [false, true]);
+    return x;
+  };
+
+  const x = await stopped();
+  x.person.pastes = { ...MODEL_KEYS, Anthropic: fresh };
+  await renew(x.outside);
+  assert.equal(live(x), fresh);
+
+  const y = await stopped();
+  y.person.pastes = { Anthropic: fresh };
+  await models(y.outside);
+  assert.equal(live(y), fresh);
+  y.person.pastes = { OpenAI: MODEL_KEYS.OpenAI };
+  await models(y.outside);
+  assert.deepEqual([live(y), y.newer.has()], [fresh, false]);
 });
 
 test('owner-setup: a model key waits for the end of the setup', async (t) => {

@@ -51,10 +51,12 @@ const MAX_TOOLS = 200;
 const MAX_STEPS = 20;
 
 const FIELDS = {
-  every: ['id', 'name', 'aliases', 'group', 'origin', 'path', 'kind', 'tools', 'source', 'recorded'],
-  oauth: ['issuer', 'issAdvertised', 'registration', 'guide', 'can', 'removeBy', 'signInLasts', 'note'],
-  key: ['key', 'can', 'removeBy', 'note'],
-  closed: ['note'],
+  every: ['id', 'name', 'aliases', 'group', 'origin', 'path', 'kind', 'source'],
+  oauth: ['issuer', 'issAdvertised', 'registration', 'guide', 'signInLasts', 'note'],
+  key: ['key', 'note'],
+  closed: ['tools', 'recorded', 'note'],
+  /** Only somebody who has signed in there can say these. Without both, nobody of ours has tried it (R-587). */
+  tried: ['tools', 'recorded', 'can', 'removeBy'],
 } as const;
 
 /** What it does not know could mean anything, a program to run among it, so it is no entry. */
@@ -234,7 +236,8 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
   if (!isObject(v)) return unfit('it is no object');
   const { kind } = v;
   if (kind !== 'oauth' && kind !== 'key' && kind !== 'closed') return unfit('it is of no known kind');
-  only(v, [...FIELDS.every, ...FIELDS[kind]], 'it');
+  const isUntried = kind !== 'closed' && v['recorded'] === undefined && v['tools'] === undefined;
+  only(v, [...FIELDS.every, ...FIELDS[kind], ...(isUntried || kind === 'closed' ? [] : FIELDS.tried)], 'it');
   const id =
     typeof v['id'] === 'string' && ID.test(v['id']) && v['id'] !== TAKEN ? v['id'] : unfit('it has no id');
   const name = words(v['name'], 'its name', NAME_CHARS);
@@ -255,7 +258,8 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
   if (typeof group !== 'string' || !GROUPS.includes(group)) return unfit('it stands in no known group');
   const source = address(v['source'], 'source');
   const base: Omit<DirectoryEntry, 'tools'> = {
-    ...{ id, name, kind, origin: origin.origin, path, source: source.href, recorded: dayOf(v['recorded']) },
+    ...{ id, name, kind, origin: origin.origin, path, source: source.href },
+    ...(isUntried ? {} : { recorded: dayOf(v['recorded']) }),
     aliases: list(v['aliases'], 'aliases', 20).map((a) => words(a, 'another name', NAME_CHARS)),
     group: group as DirectoryEntry['group'],
   };
@@ -272,7 +276,7 @@ export function readEntry(v: unknown, o: { isDraft?: boolean } = {}): DirectoryE
     return sites.includes(siteOf(at.hostname)) ? at.href : unfit(`${what} is at another site`);
   };
   const entry: DirectoryEntry = {
-    ...{ ...base, ...note, tools: toolsOf(v['tools'], o.isDraft === true) },
+    ...{ ...base, ...note, tools: isUntried ? [] : toolsOf(v['tools'], o.isDraft === true) },
     ...(v['can'] === undefined ? {} : { can: canOf(v['can']) }),
     ...(v['removeBy'] === undefined ? {} : { removeBy: words(v['removeBy'], 'removeBy') }),
   };
@@ -328,7 +332,11 @@ export function readDirectory(given: unknown = shipped): Directory {
 export function listedOf(e: DirectoryEntry): Listed {
   const { id, name, origin, path, issuer, tools, recorded } = e;
   return {
-    entry: { ...{ id, name, origin, path, tools, recorded }, ...(issuer === undefined ? {} : { issuer }) },
+    entry: {
+      ...{ id, name, origin, path, tools },
+      ...(recorded === undefined ? {} : { recorded }),
+      ...(issuer === undefined ? {} : { issuer }),
+    },
     ...{ group: e.group, aliases: e.aliases, signIn: e.kind === 'key' ? 'key' : 'oauth' },
     server: {
       url: `${origin}${path}`,

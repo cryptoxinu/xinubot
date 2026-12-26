@@ -220,6 +220,14 @@ test('live.add_up: a part that was started again counts with its worst try, and 
   const twice = sum([good, bad]);
   assert.deepEqual([twice.right, twice.sureAndWrong, twice.costMicro], [150, 1, 2_000_000]);
   assert.equal(routed(twice), false);
+  const another = run('1/1', [report(first, 200, { model: 'another' })]);
+  for (const runs of [
+    [good, another],
+    [another, good],
+  ]) {
+    assert.match(sum(runs).trouble ?? '', /asked more than one model/);
+    assert.equal(routed(sum(runs)), false);
+  }
   const again = sum([broken, good]);
   assert.deepEqual([again.right, again.costMicro, routed(again)], [200, 2_000_000, true]);
 });

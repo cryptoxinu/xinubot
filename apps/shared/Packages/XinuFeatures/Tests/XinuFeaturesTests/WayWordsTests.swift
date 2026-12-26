@@ -39,7 +39,10 @@ import XinuSync
     #expect(LinkWords(.unreachable)?.title == "Your Mac cannot be reached from here")
     #expect(LinkWords(.unreachable, only: .own)?.title == "Our relay does not answer")
     #expect(LinkWords(.unreachable, only: .free)?.title == "iroh's free relay does not answer")
-    #expect(LinkWords(.unreachable, only: .own)?.words.contains("With Automatic") == true)
+    #expect(
+      LinkWords(.unreachable, only: .own)?.words
+        == "You chose it alone, so nothing else takes over. With Automatic the free relay does, until ours is back."
+    )
     // Any other trouble has nothing to do with the choice.
     #expect(LinkWords(.noInternet, only: .own)?.title == LinkWords(.noInternet)?.title)
     #expect(LinkWords(.live, only: .own) == nil)

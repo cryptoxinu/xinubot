@@ -1472,7 +1472,7 @@ export interface LinkChanged {
 
 export interface DeviceChanged {
   device: DeviceRecord;
-  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "unknown";
+  change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped" | "vouched" | "unknown";
   proof?: Proof;
   entry?: ClientEntry;
 }
@@ -1608,7 +1608,7 @@ export interface MissingThing {
   name: string;
 }
 
-export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "unknown";
+export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "rough" | "answers_elsewhere" | "unknown";
 
 export interface RecipientName {
   handle: string;
@@ -1823,6 +1823,7 @@ export interface ProposalCard {
   diff: string;
   diffBlob?: Sha256;
   contradicts?: string;
+  known?: string;
   oneLine?: string;
   recordId?: RecordId;
   items?: ProposalItem[];
@@ -2287,6 +2288,33 @@ export interface StreamPing {
   at: Millis;
 }
 
+/** One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it. */
+export interface NoticeShow {
+  type: "show";
+  id: string;
+  notice: string;
+  level: "passive" | "active" | "time_sensitive" | "unknown";
+  body: PushBody;
+}
+
+/** These are not worth reading any more: answered, seen or forgotten. */
+export interface NoticeGone {
+  type: "gone";
+  notices: string[];
+}
+
+/** The number on the icon of the app. */
+export interface NoticeBadge {
+  type: "badge";
+  badge: number;
+}
+
+/** The app has given the one with this id to the system. */
+export interface NoticeGot {
+  type: "got";
+  id: string;
+}
+
 export interface ThreadRequest {
   clientOpId: ClientOpId;
   bot: Slug;
@@ -2509,7 +2537,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "access" | "permissions" | "backup" | "accounts" | "voices" | "unknown";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "backup" | "accounts" | "voices" | "unknown";
   state: "done" | "next" | "later" | "unknown";
   reason?: string;
 }
@@ -3212,6 +3240,94 @@ export interface HeldRequest {
   held: HeldFiring[];
 }
 
+export interface HeldBackQuery {
+  days?: number;
+}
+
+/** Something that did not get the notification it asked for: ids and a reason, and no text. */
+export interface HeldBackRow {
+  itemId: string;
+  kind: string;
+  at: Millis;
+  threadId: ThreadId;
+  bot: Slug;
+  space: Slug;
+  reason: "quiet_hours" | "budget" | "bundled" | "you_said_less" | "unknown";
+}
+
+export interface HeldBackAnswer {
+  rows: HeldBackRow[];
+}
+
+/** Without time the part has the one of the table again. */
+export interface DayPartRequest {
+  clientOpId: ClientOpId;
+  part: "morning" | "noon" | "after_lunch" | "afternoon" | "end_of_day" | "evening" | "tonight" | "night" | "unknown";
+  time?: string;
+}
+
+export interface DayPartAnswer {
+  part: string;
+  time: string;
+}
+
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+export interface Today {
+  asOf: Millis;
+  quiet: boolean;
+  next?: TodayRow;
+  parts: TodayPart[];
+}
+
+/** In the order in which they are shown. One without a row is not there. */
+export interface TodayPart {
+  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
+  space?: Slug;
+  rows: TodayRow[];
+}
+
+/** private: of a talk that only this device sees, so no detail is shown outside of the open app. */
+export interface TodayRow {
+  id: string;
+  kind: string;
+  title: string;
+  why?: string;
+  at?: Millis;
+  private?: boolean;
+  actions: TodayAction[];
+  more: TodayMore[];
+  on?: TodayPlace;
+}
+
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "unknown";
+
+export type TodayMore = "not_right" | "less" | "open_source" | "unknown";
+
+/** What a row stands for. inbox and held_back are screens. */
+export interface TodayPlace {
+  screen?: "inbox" | "held_back" | "unknown";
+  threadId?: ThreadId;
+  cardId?: CardId;
+  itemId?: string;
+  bot?: Slug;
+  slug?: Slug;
+  firingId?: string;
+}
+
+export interface AttentionLessRequest {
+  clientOpId: ClientOpId;
+  itemId: string;
+  word: AttentionWord;
+}
+
+export interface AttentionLessAnswer {
+  word: AttentionWord;
+}
+
+/** What the owner says about things alike that nobody asked for. more: as it was at the start. */
+export type AttentionWord = "less" | "never" | "more" | "unknown";
+
 export interface AccountsQuery {
   choices?: AccountId;
 }
@@ -3768,6 +3884,13 @@ export interface SecretRequest {
 
 export interface DevicesAnswer {
   devices: DeviceRecord[];
+  sayFirst?: string;
+  notByYou?: NotByYou[];
+}
+
+export interface NotByYou {
+  deviceId: DeviceId;
+  why: string;
 }
 
 export interface EnrolRequest {
@@ -5646,6 +5769,10 @@ export interface ReceivedTypes {
   "StreamHello": StreamHello;
   "StreamPresence": StreamPresence;
   "StreamPing": StreamPing;
+  "NoticeShow": NoticeShow;
+  "NoticeGone": NoticeGone;
+  "NoticeBadge": NoticeBadge;
+  "NoticeGot": NoticeGot;
   "ThreadRequest": ThreadRequest;
   "ThreadAnswer": ThreadAnswer;
   "ThreadEventsQuery": ThreadEventsQuery;
@@ -5781,6 +5908,20 @@ export interface ReceivedTypes {
   "UpcomingAnswer": UpcomingAnswer;
   "HeldFiring": HeldFiring;
   "HeldRequest": HeldRequest;
+  "HeldBackQuery": HeldBackQuery;
+  "HeldBackRow": HeldBackRow;
+  "HeldBackAnswer": HeldBackAnswer;
+  "DayPartRequest": DayPartRequest;
+  "DayPartAnswer": DayPartAnswer;
+  "Today": Today;
+  "TodayPart": TodayPart;
+  "TodayRow": TodayRow;
+  "TodayAction": TodayAction;
+  "TodayMore": TodayMore;
+  "TodayPlace": TodayPlace;
+  "AttentionLessRequest": AttentionLessRequest;
+  "AttentionLessAnswer": AttentionLessAnswer;
+  "AttentionWord": AttentionWord;
   "AccountsQuery": AccountsQuery;
   "ConnectionStep": ConnectionStep;
   "ConnectionDeadline": ConnectionDeadline;
@@ -5852,6 +5993,7 @@ export interface ReceivedTypes {
   "VaultSaveAnswer": VaultSaveAnswer;
   "SecretRequest": SecretRequest;
   "DevicesAnswer": DevicesAnswer;
+  "NotByYou": NotByYou;
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;

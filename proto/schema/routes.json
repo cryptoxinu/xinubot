@@ -440,6 +440,43 @@
       "required": ["type", "at"],
       "properties": { "type": { "const": "ping" }, "at": { "$ref": "common.json#/$defs/Millis" } }
     },
+    "NoticeShow": {
+      "description": "One to show on this Mac. A later one with the same notice takes its place. It comes again until the app says that it has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "notice", "level", "body"],
+      "properties": {
+        "type": { "const": "show" },
+        "id": { "type": "string" },
+        "notice": { "description": "The card, or the talk of an answer.", "type": "string" },
+        "level": { "type": "string", "enum": ["passive", "active", "time_sensitive"] },
+        "body": { "$ref": "#/$defs/PushBody" }
+      }
+    },
+    "NoticeGone": {
+      "description": "These are not worth reading any more: answered, seen or forgotten.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "notices"],
+      "properties": {
+        "type": { "const": "gone" },
+        "notices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "NoticeBadge": {
+      "description": "The number on the icon of the app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "badge"],
+      "properties": { "type": { "const": "badge" }, "badge": { "type": "integer", "minimum": 0 } }
+    },
+    "NoticeGot": {
+      "description": "The app has given the one with this id to the system.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id"],
+      "properties": { "type": { "const": "got" }, "id": { "type": "string", "maxLength": 64 } }
+    },
     "ThreadRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -839,6 +876,7 @@
             "limits",
             "model_key",
             "ask",
+            "second_device",
             "access",
             "permissions",
             "backup",
@@ -1773,12 +1811,19 @@
       "required": ["ref", "automation", "cost", "when", "next", "addresses", "text"],
       "properties": {
         "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
-        "automation": { "description": "The automation.json.", "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 },
+        "automation": {
+          "description": "The automation.json.",
+          "$ref": "common.json#/$defs/JsonObject",
+          "x-maxSize": 200000
+        },
         "cost": { "$ref": "#/$defs/CostLine" },
         "when": { "description": "When it runs, in words.", "type": "string" },
         "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
         "addresses": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
-        "text": { "description": "All of it in words, as the owner reads it before signing.", "type": "string" }
+        "text": {
+          "description": "All of it in words, as the owner reads it before signing.",
+          "type": "string"
+        }
       }
     },
     "AutomationLast": {
@@ -1826,7 +1871,11 @@
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
-        "holdWords": { "description": "Why it stands still, one line for each hold.", "type": "array", "items": { "type": "string" } },
+        "holdWords": {
+          "description": "Why it stands still, one line for each hold.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
         "provenance": { "type": "string" },
         "priority": { "type": "string" },
         "notify": { "type": "string" },
@@ -1842,8 +1891,14 @@
         "waitsFor": { "description": "The limit that a firing waits for, in words.", "type": "string" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
         "last": { "$ref": "#/$defs/AutomationLast" },
-        "waiting": { "description": "A version that waits for a signature.", "$ref": "#/$defs/AutomationSheet" },
-        "again": { "description": "What to sign so that the approved version goes on.", "$ref": "#/$defs/AutomationSheet" }
+        "waiting": {
+          "description": "A version that waits for a signature.",
+          "$ref": "#/$defs/AutomationSheet"
+        },
+        "again": {
+          "description": "What to sign so that the approved version goes on.",
+          "$ref": "#/$defs/AutomationSheet"
+        }
       }
     },
     "AutomationsAnswer": {
@@ -1937,8 +1992,16 @@
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "at": { "$ref": "common.json#/$defs/Millis" },
-        "local": { "description": "What a clock shows then, as 2027-03-14T09:00.", "type": "string", "maxLength": 16 },
-        "zone": { "description": "The rule: owner, or the name of a zone.", "type": "string", "maxLength": 64 },
+        "local": {
+          "description": "What a clock shows then, as 2027-03-14T09:00.",
+          "type": "string",
+          "maxLength": 16
+        },
+        "zone": {
+          "description": "The rule: owner, or the name of a zone.",
+          "type": "string",
+          "maxLength": 64
+        },
         "text": { "type": "string", "maxLength": 500 },
         "actions": { "type": "array", "items": { "type": "string" }, "maxItems": 4 }
       }
@@ -1947,7 +2010,9 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["firings"],
-      "properties": { "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 } }
+      "properties": {
+        "firings": { "type": "array", "items": { "$ref": "#/$defs/UpcomingFiring" }, "maxItems": 200 }
+      }
     },
     "HeldFiring": {
       "type": "object",
@@ -1971,6 +2036,147 @@
           "items": { "$ref": "#/$defs/HeldFiring" }
         }
       }
+    },
+    "HeldBackQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "days": { "type": "integer", "minimum": 1, "maximum": 30 } }
+    },
+    "HeldBackRow": {
+      "description": "Something that did not get the notification it asked for: ids and a reason, and no text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemId", "kind", "at", "threadId", "bot", "space", "reason"],
+      "properties": {
+        "itemId": { "description": "A card, or the run that answered.", "type": "string", "maxLength": 40 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "reason": { "type": "string", "enum": ["quiet_hours", "budget", "bundled", "you_said_less"] }
+      }
+    },
+    "HeldBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
+      }
+    },
+    "DayPartRequest": {
+      "description": "Without time the part has the one of the table again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "part"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "part": {
+          "type": "string",
+          "enum": ["morning", "noon", "after_lunch", "afternoon", "end_of_day", "evening", "tonight", "night"]
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 5,
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "examples": ["07:30"]
+        }
+      }
+    },
+    "DayPartAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "time"],
+      "properties": { "part": { "type": "string" }, "time": { "type": "string" } }
+    },
+    "Today": {
+      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asOf", "quiet", "parts"],
+      "properties": {
+        "asOf": { "$ref": "common.json#/$defs/Millis" },
+        "quiet": { "type": "boolean" },
+        "next": { "$ref": "#/$defs/TodayRow" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/TodayPart" }, "maxItems": 40 }
+      }
+    },
+    "TodayPart": {
+      "description": "In the order in which they are shown. One without a row is not there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rows"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["needs_you", "now", "due", "people", "prepared", "space", "done", "held_back"]
+        },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TodayRow" }, "maxItems": 200 }
+      }
+    },
+    "TodayRow": {
+      "description": "private: of a talk that only this device sees, so no detail is shown outside of the open app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "actions", "more"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 400 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 80 },
+        "why": { "type": "string", "maxLength": 200 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "private": { "type": "boolean" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
+        "more": { "type": "array", "items": { "$ref": "#/$defs/TodayMore" }, "maxItems": 3 },
+        "on": { "$ref": "#/$defs/TodayPlace" }
+      }
+    },
+    "TodayAction": {
+      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.",
+      "type": "string",
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss"]
+    },
+    "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
+    "TodayPlace": {
+      "description": "What a row stands for. inbox and held_back are screens.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "itemId": { "type": "string", "maxLength": 400 },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "AttentionLessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "itemId", "word"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "itemId": {
+          "description": "A card, the run that answered, or the class itself as the lines of what the bots know name it.",
+          "type": "string",
+          "maxLength": 40
+        },
+        "word": { "$ref": "#/$defs/AttentionWord" }
+      }
+    },
+    "AttentionLessAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word"],
+      "properties": { "word": { "$ref": "#/$defs/AttentionWord" } }
+    },
+    "AttentionWord": {
+      "description": "What the owner says about things alike that nobody asked for. more: as it was at the start.",
+      "type": "string",
+      "enum": ["less", "never", "more"]
     },
     "AccountsQuery": {
       "type": "object",
@@ -2867,7 +3073,25 @@
       "additionalProperties": false,
       "required": ["devices"],
       "properties": {
-        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } }
+        "devices": { "type": "array", "items": { "$ref": "entities.json#/$defs/DeviceRecord" } },
+        "sayFirst": {
+          "type": "string",
+          "description": "Only while the owner is still asked whether the asking device is theirs: where they answer. Until then nothing that it signs counts."
+        },
+        "notByYou": {
+          "description": "New devices for which the asking device cannot say \"It was me\", each with the reason. It can always say no.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/NotByYou" }
+        }
+      }
+    },
+    "NotByYou": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "why"],
+      "properties": {
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "why": { "type": "string", "description": "One sentence for the owner." }
       }
     },
     "EnrolRequest": {
@@ -3364,6 +3588,19 @@
         { "$ref": "common.json#/$defs/ErrorBody" }
       ]
     },
+    "WS /notices": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/NoticeGot" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "#/$defs/NoticeShow" },
+        { "$ref": "#/$defs/NoticeGone" },
+        { "$ref": "#/$defs/NoticeBadge" },
+        { "$ref": "#/$defs/StreamPing" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
     "WS /node": {
       "auth": "node",
       "mutation": false,
@@ -3855,6 +4092,25 @@
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
     },
+    "POST /reminders/dayparts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/DayPartRequest" },
+      "response": { "$ref": "#/$defs/DayPartAnswer" }
+    },
+    "GET /today": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Today" } },
+    "GET /attention/held": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HeldBackQuery" },
+      "response": { "$ref": "#/$defs/HeldBackAnswer" }
+    },
+    "POST /attention/less": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AttentionLessRequest" },
+      "response": { "$ref": "#/$defs/AttentionLessAnswer" }
+    },
     "GET /accounts": {
       "auth": "device",
       "mutation": false,
@@ -3900,7 +4156,12 @@
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
     },
-    "GET /usage": { "auth": "device", "mutation": false, "query": { "$ref": "#/$defs/UsageQuery" }, "response": { "x-json": true } },
+    "GET /usage": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/UsageQuery" },
+      "response": { "x-json": true }
+    },
     "GET /models": {
       "auth": "device",
       "mutation": false,
@@ -3987,7 +4248,11 @@
       "response": { "x-json": true }
     },
     "GET /runtime/status": { "auth": "device", "mutation": false, "response": { "x-json": true } },
-    "POST /runtime/install/{runtime}": { "auth": "device", "mutation": false, "response": { "x-json": true } },
+    "POST /runtime/install/{runtime}": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "x-json": true }
+    },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
     "POST /pause": {
       "auth": "device",

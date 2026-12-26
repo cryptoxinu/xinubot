@@ -10,7 +10,7 @@ import XinuVerify
 @testable import XinuSync
 
 /// Where the new Mac could be called, one for each code.
-private final class Places: Sendable {
+final class Places: Sendable {
   private let all = Mutex<[FakePlace]>([])
   let hasWay = Mutex(true)
   var last: FakePlace? { all.withLock { $0.last } }
@@ -23,9 +23,12 @@ private final class Places: Sendable {
 }
 
 /// What Xinu Host on the same Mac was handed.
-private final class Desks: Sendable {
+final class Desks: Sendable {
   private let all = Mutex<[FakeHostDesk]>([])
   let refusal = Mutex<OfferFailure?>(nil)
+  /// Xinu Host is on this Mac.
+  let isHere: Mutex<Bool>
+  init(isHere: Bool) { self.isHere = Mutex(isHere) }
   var last: FakeHostDesk? { all.withLock { $0.last } }
   func open(_ offer: PairingOffer, _ secret: Data, _ host: FakeDaemon) throws -> any HostTalk {
     if let refusal = refusal.withLock({ $0 }) { throw refusal }
@@ -35,42 +38,61 @@ private final class Desks: Sendable {
   }
 }
 
+/// The host at the other end of the link. After a restore it is another one.
+final class Road: Sendable {
+  private let host: Mutex<FakeDaemon>
+  init(_ host: FakeDaemon) { self.host = Mutex(host) }
+  var transport: any Transport { host.withLock { $0 }.transport }
+  func lead(to other: FakeDaemon) { host.withLock { $0 = other } }
+}
+
 /// A Mac that is paired with nothing yet.
 @MainActor
-private struct NewMac {
+struct NewMac {
   let host: FakeDaemon
   let vault: SoftwareVault
   let identities: MemoryIdentityStore
   let end = End()
   let clock = HoldingClock()
   let places = Places()
-  let desks = Desks()
+  let desks: Desks
+  let road: Road
+  let mirror: any MirrorVault
   let client: Client
 
-  init(_ host: FakeDaemon, biometry: Biometry = .touchID, hasHost: Bool = false) {
-    self.init(host, SoftwareVault(biometry: biometry), MemoryIdentityStore(), hasHost)
+  /// `folder`: where it keeps what outlives a pairing.
+  init(
+    _ host: FakeDaemon, biometry: Biometry = .touchID, hasHost: Bool = false, folder: URL? = nil
+  ) {
+    self.init(
+      host, SoftwareVault(biometry: biometry), MemoryIdentityStore(), hasHost,
+      folder.map { FolderVault(folder: $0) } ?? MemoryVault())
   }
 
   private init(
-    _ host: FakeDaemon, _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ hasHost: Bool
+    _ host: FakeDaemon, _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ hasHost: Bool,
+    _ mirror: any MirrorVault
   ) {
     (self.host, self.vault, self.identities) = (host, vault, identities)
-    let (places, desks) = (places, desks)
+    self.mirror = mirror
+    (desks, road) = (Desks(isHere: hasHost), Road(host))
+    let (places, desks, road) = (places, desks, road)
     client = Client(
       platform: Platform(
-        keys: EndingKeys(inner: vault, end: end), mirror: MemoryVault(), notifier: TestNotifier(),
+        keys: EndingKeys(inner: vault, end: end), mirror: mirror, notifier: TestNotifier(),
         links: TestLinks(), session: TestSession()),
       identities: EndingIdentities(inner: identities, end: end),
       transport: { place, _ in
-        place == .link(FakeDaemon.place) ? host.transport : nil
+        place == .link(FakeDaemon.place) ? road.transport : nil
       },
       offers: OfferWays(
-        place: { try places.open($0) }, hasHost: { hasHost },
+        place: { try places.open($0) }, hasHost: { desks.isHere.withLock { $0 } },
         hand: { try desks.open($0, $1, host) }), clock: clock)
   }
 
-  func relaunched() -> NewMac { NewMac(host, vault, identities, false) }
+  func relaunched() -> NewMac { NewMac(host, vault, identities, false, mirror) }
 
+  var identity: Identity? { try? identities.identity() }
   var step: Offering.Step? { client.offering?.step }
   var isShown: Bool { if case .shown? = step { true } else { false } }
   var hasNoKeys: Bool {
