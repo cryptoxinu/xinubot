@@ -25,6 +25,12 @@ enum PutBackWords {
     "Everything is as it was \(Words.at(Date(millis: setAt), now: now))."
   }
 
+  /// The way back of an update loses nothing: what came after lies aside.
+  static func after(_ kind: RestoreView.Kind, lost: Int?) -> String {
+    kind == .rollback
+      ? "What came after that was put aside on your Mac. “Update” says how much it is." : gap(lost)
+  }
+
   /// `lost`: how many entries of the log this device had seen that are not there any more. Nil when it cannot tell.
   static func gap(_ lost: Int?) -> String {
     switch lost {
@@ -38,6 +44,9 @@ enum PutBackWords {
   static let waits = "Your bots do nothing until you go on. Nothing was sent."
 
   /// What the card on "You" says.
+  static func cardTitle(_ kind: RestoreView.Kind) -> String {
+    kind == .rollback ? "Back at the version before" : "Back from a backup"
+  }
   static func card(_ restore: RestoreView) -> String {
     if restore.paused { return "Your bots wait for you" }
     return restore.left == 1 ? "1 thing waits" : "\(restore.left) things wait"

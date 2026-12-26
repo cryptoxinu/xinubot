@@ -88,6 +88,7 @@ export function signApp(
     sign(join(daemonFolder(app), 'xinud'), `${o.prefix}.daemon`, 'Daemon.entitlements');
     writeManifest(app);
     sign(join(app, 'Contents/MacOS/xinu-stop'), `${o.prefix}.stop`);
+    sign(join(app, 'Contents/MacOS/xinu-place'), `${o.prefix}.place`);
     sign(join(app, 'Contents/MacOS/xinu-link'), `${o.prefix}.link`);
     sign(app, `${o.prefix}.host`, o.profile === undefined ? undefined : 'XinuHost.entitlements');
     run('/usr/bin/codesign', ['--verify', '--strict', '--deep', app]);

@@ -25,10 +25,13 @@ struct YouPage: View {
           }
           if let restore, restore.paused || restore.left > 0 {
             PageCard(
-              "clock.arrow.circlepath", "Back from a backup", line: PutBackWords.card(restore),
-              id: "you.put_back"
+              "clock.arrow.circlepath", "\(PutBackWords.cardTitle(restore.kind))",
+              line: PutBackWords.card(restore), id: "you.put_back"
             ) { go(.surface(SurfaceRoute(surface: PutBackSurface.id))) }
           }
+          PageCard(
+            "arrow.down.circle", "Update", line: "The version on your Mac", id: "you.update"
+          ) { go(.update) }
           PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
             go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
@@ -60,7 +63,7 @@ struct YouPage: View {
     case .live: "Everything works."
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .tooOld, .updateWaits, .clock, .notVerified, .notListed, .revoked: "Needs a look"
     case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }

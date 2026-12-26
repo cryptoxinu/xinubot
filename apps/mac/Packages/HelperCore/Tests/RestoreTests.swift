@@ -49,6 +49,7 @@ import Testing
     for name in ["provider.a", "connector.a", "mcp.a", "hook.a"] {
       try host.vault.write(name, Data(name.utf8))
     }
+    try host.state.change { $0.returnsUntil = 5 }
     let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
     _ = try host.service.prepareRestore(bundle)
     #expect(try host.secrets.backupKey() == bundle)
@@ -134,8 +135,12 @@ import Testing
   @Test func theReportIsAcceptedByTheOwnerAlone() async throws {
     try host.add(TestDevice("1"))
     try host.vault.write("connector.a", Data("x".utf8))
+    let until = host.clock.millis() + 60_000
+    try host.state.change { $0.returnsUntil = until }
     _ = try host.service.prepareRestore(bundle)
     #expect(names.contains("before.connector.a"))
+    // Nor does a way back that was signed before it speak for its epoch.
+    host.service.noteEpoch(9)
     host.prompts.says { false }
     #expect(try await !host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 7 && !host.service.hasAccepted(epoch: 9))

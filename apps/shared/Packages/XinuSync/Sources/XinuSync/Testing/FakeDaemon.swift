@@ -83,6 +83,13 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// What it says of its build. While `waitsForUpdate` it answers nothing but this and the word for the way back.
+    public var update = UpdateStatus(
+      current: UpdateCurrent(version: "1.0.0", commit: String(repeating: "a", count: 40)),
+      ways: .ready)
+    public var waitsForUpdate = false
+    /// The bodies that were signed for an update or for the way back.
+    public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
     /// It came back from a backup. While nobody has read this, no resume is taken.
@@ -488,6 +495,12 @@
       if let body = refusals.first(where: { path.hasPrefix($0.key) })?.value {
         throw Refusal(body: body)
       }
+      if waitsForUpdate,
+        !["GET /update", "POST /update/back", "POST /update/again"].contains(
+          "\(request.method) \(path)")
+      {
+        throw refusal(.conflict, ["reason": .string("update_waits")])
+      }
       if needsLedger.contains(device), path != "/sync/ledger" {
         throw refusal(.conflict, ["reason": .string("ledger_pending")])
       }
@@ -538,6 +551,7 @@
           StatePage(
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
+      case ("GET", "update", _): return try json(update)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
       case ("GET", "tasks", 2):
@@ -699,6 +713,18 @@
         guard case .resolve(let signed) = try owner(fields, [.resolve], device),
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
+      case ("update", "start"): updates.append(try owner(fields, [.release], device))
+      case ("update", "back"): updates.append(try owner(fields, [.rollback], device))
+      case ("update", "again"):
+        guard let version = update.again else { throw refusal(.notFound) }
+        update.again = nil
+        update.state = UpdateState(state: .installing, at: now().millis, version: version)
+      case ("update", let name):
+        guard let asides = update.aside, asides.contains(where: { $0.id == name }) else {
+          throw refusal(.notFound)
+        }
+        let left = asides.filter { $0.id != name }
+        update.aside = left.isEmpty ? nil : left
       case ("devices", "revoke"): try drop(words[1])
       case ("devices", "continuity"):
         let secret = try read(ContinuityRequest.self, body).secret

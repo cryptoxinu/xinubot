@@ -18,7 +18,7 @@ extension HelperService {
     try parts.state.change { state in
       state.aside = .init(
         devices: state.devices, keys: state.keys, switches: state.switches,
-        pendingRevocations: state.pendingRevocations)
+        pendingRevocations: state.pendingRevocations, returnsUntil: state.returnsUntil)
     }
     try secrets.forgetHost()
     try secrets.keepBackupKey(bundle)
@@ -26,6 +26,8 @@ extension HelperService {
       for id in state.devices.keys { state.devices[id]?.revoked = true }
       for id in state.keys.keys { state.keys[id]?.state = .retired }
       state.pendingRevocations = nil
+      // The epoch of a restore counts by the word on its report alone, and not by a way back that was signed before.
+      state.returnsUntil = nil
       state.switches.insert("backup")
       return (state.epoch ?? 0) + 1
     }
@@ -39,6 +41,7 @@ extension HelperService {
     try parts.state.change { state in
       (state.devices, state.keys) = (aside.devices, aside.keys)
       (state.switches, state.pendingRevocations) = (aside.switches, aside.pendingRevocations)
+      state.returnsUntil = aside.returnsUntil
       state.aside = nil
     }
     try secrets.forgetAside()

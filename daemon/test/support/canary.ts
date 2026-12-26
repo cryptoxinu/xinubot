@@ -255,8 +255,8 @@ export function plant(x: MemoryTest): string {
   });
   // It stands in the history alone from here on.
   x.put({ 'bots/primary/notes/one.md': `${note}The office opens at nine.\n` });
-  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'previous']) {
-    const path = join(x.dir.root, folder, folder === 'previous' ? 'xinu.db' : 'a.txt');
+  for (const folder of ['workspaces/run_1', 'quarantine', 'tmp', 'logs', 'update/listener']) {
+    const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, `It says ${CANARY}.\n`, { mode: 0o600 });
   }

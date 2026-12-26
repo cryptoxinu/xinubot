@@ -20,7 +20,7 @@ export interface RestoreSteps {
   replayed(done: Replayed, purges: readonly { n: number; id: string }[]): Promise<void>;
   /** The ledger could not be gone through. */
   failed(e: unknown): void;
-  /** The backup, after a run that worked or failed: with one that worked the claim is written, and the restore ends. */
+  /** The backup, after a run that worked or failed: with one that worked the claim is written, and a restore ends. */
   ran(done: RunResult | null, why?: string): Promise<void>;
   /** A first set under the new epoch is still to be made. */
   owesSet(): boolean;
@@ -35,8 +35,11 @@ declare module '../host.ts' {
   }
 }
 
-/** Right after the store: the transaction of a restore comes before any other part reads a row (R-101, step 6). */
-export function restoreModule(o: { dir: DataDir }): DaemonModule {
+/**
+ * Right after the store: the transaction of a restore comes before any other part reads a row (R-101, step 6).
+ * `isCopy`: of a daemon that waits for the owner's word, which has no part that makes a backup (R-542).
+ */
+export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModule {
   const files = new RestoreFiles(o.dir.root);
   let host: Host;
   let said: Said;
@@ -68,6 +71,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
       FAULT: await faultAt('after_restore_replayed');
       files.moved('replayed');
+      endRollback();
     },
     failed(e) {
       if (files.journal() !== null) files.failed(e);
@@ -81,7 +85,9 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
         const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
         writeReport({ ...report, checks: [...checks, first] });
       }
-      if (done === null || files.journal() === null) return;
+      if (done === null) return;
+      if (files.owesSet()) files.oweSet(false);
+      if (files.journal() === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');
       FAULT: await faultAt('after_restore_claimed');
@@ -93,12 +99,24 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     owesSet: () => {
       const j = files.journal();
       if (j !== null) return isPast(j, 'replayed');
+      if (files.owesSet()) return true;
       // Xinu Host has dropped a damaged journal (rule 22). The report still says whether there was a first set.
       const checks = readReport()?.checks;
       return checks !== undefined && !checks.some((c) => c.name === 'first_set' && c.ok);
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
+
+  /**
+   * The data is back and the ledger has been gone through, so a rollback is over, and the next update or way back is free
+   * (R-542). A restore on a new Mac goes on until its first set is made.
+   */
+  function endRollback(): void {
+    const j = files.journal();
+    if (j?.kind !== 'rollback' || !isPast(j, 'replayed')) return;
+    files.oweSet(true);
+    files.done();
+  }
 
   /** Until the owner lets the system go on, there is a report to read. */
   function state(): string {
@@ -142,6 +160,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       );
     },
     async reconcile() {
+      endRollback();
       const j = files.journal();
       if (j === null || isPast(j, 'committed')) return;
       try {
@@ -166,7 +185,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       if (j !== null && isPast(j, 'claimed')) files.done();
       say();
       // Its turn could be a minute away, and until then there is no set of what was restored.
-      if (steps.owesSet()) void host.need('backup');
+      if (o.isCopy !== true && steps.owesSet()) void host.need('backup');
       if (follows) return Promise.resolve();
       follows = true;
       host.store.onCommit((events) => {
