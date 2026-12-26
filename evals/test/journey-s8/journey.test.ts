@@ -109,7 +109,8 @@ async function world(
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'work', 'mail', 'Work mail', 'ok', 0, 1, 1, 1, '{}', ?)`,
     ).run([account, at]);
-    d.host.port('contactsSent').record(tx, account, INVESTOR, at);
+    // The owner approved it. What a bot sent by itself would make nobody known (R-163).
+    d.host.port('contactsSent').record(tx, account, INVESTOR, at, 'owner');
     const allowed = ['draft_message', 'mailer'];
     signed(tx, { kind: 'bot_permission', key: 'fundraising.tools.allow', value: allowed, at });
   });

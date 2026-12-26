@@ -58,10 +58,10 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
   const cache = new Map<string, Statement>();
   const caches = new WeakMap<Access, Map<string, Statement>>();
   let access: Access | null = null;
-  db.setAuthorizer((action, table, column) => {
+  db.setAuthorizer((action, table, column, _database, by) => {
     if (access === null) return constants.SQLITE_OK;
     const allowed = WRITES.has(action)
-      ? access.mayWrite(table ?? '', action === constants.SQLITE_UPDATE ? column : null)
+      ? access.mayWrite(table ?? '', action === constants.SQLITE_UPDATE ? column : null, by)
       : HARMLESS.has(action) && (action !== constants.SQLITE_READ || access.mayRead(table ?? ''));
     return allowed ? constants.SQLITE_OK : constants.SQLITE_DENY;
   });

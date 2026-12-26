@@ -496,7 +496,7 @@ export async function policyStart(
       });
     },
     known: (account, ...handles) =>
-      tx((t) => handles.forEach((h) => port('contactsSent').record(t, account, h, clock.now()))),
+      tx((t) => handles.forEach((h) => port('contactsSent').record(t, account, h, clock.now(), 'owner'))),
     context: (s = p.phone, signed) => ({
       ...{ deviceId: s.deviceId, kind: 'phone', epoch: read(epochOf) },
       ...(signed === undefined ? {} : { signed }),
