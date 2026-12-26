@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import type { ConnectionView } from '@xinu/proto';
+import { FakeKeyService, sam } from '../../support/fake-auth/profiles.ts';
+import type { Part, World } from '../part.ts';
+
+/** The word that the made-up service takes for the key of its account. */
+const WORD = 'the key of the lists';
+
+const listed = async ({ d }: World): Promise<ConnectionView[]> =>
+  (await d.phone.call('GET', '/accounts'))['accounts'] as unknown as ConnectionView[];
+
+/** An account at a service that takes a key: it stays connected, and the key is still the one that the owner entered. */
+export const connection: Part = {
+  ...{ name: 'connection', letter: 'b' },
+  async put(w) {
+    const { phone } = w.d;
+    new FakeKeyService(w.web).keys.set(WORD, sam);
+    const { accounts } = await phone.change('POST', '/accounts', { service: 'lists', space: 'personal' });
+    const [made] = accounts as unknown as ConnectionView[];
+    const id = made?.id ?? assert.fail('nothing was made');
+    await phone.change('POST', `/secrets/connector.${id}`, { entry: 'key', value: WORD });
+    const said = await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
+    assert.equal(said['status'], 'connected');
+    return { id };
+  },
+  async tries(w, { id }) {
+    new FakeKeyService(w.web).keys.set(WORD, sam);
+    const its = (await listed(w)).find((a) => a.id === id);
+    assert.deepEqual([its?.words, its?.label], ['working', sam.email], 'the account is not connected');
+    const said = await w.d.phone.change('POST', `/accounts/${String(id)}/reauth`, { mode: 'check' });
+    assert.equal(said['status'], 'connected', 'the service does not know the key any more');
+  },
+};

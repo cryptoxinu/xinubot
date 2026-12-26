@@ -1,0 +1,44 @@
+import type { ApprovalDecision, JsonObject } from '@xinu/proto';
+import type { TestContext } from 'node:test';
+import type { FixtureWeb } from '../support/fixture-web.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+/** What the model does when the owner says these words: one turn after another, until it has answered. */
+export type Talk = Readonly<Record<string, readonly Turn[]>>;
+
+/** What has to be the same after an update (rule 11 of L95). `a`, the tables themselves, needs no part. */
+export type Letter = 'b' | 'c' | 'd' | 'e';
+
+/** The daemon of a kept installation, with everything outside of it played by the test. */
+export interface World {
+  t: TestContext;
+  d: WholeDaemon;
+  web: FixtureWeb;
+  /** A new conversation. Gives its id. */
+  thread(bot?: string, space?: string): Promise<string>;
+  /** The owner says this and the run ends. Throws, with the end of the log, for one that ends in another way. */
+  ask(thread: string, words: string, ends?: string): Promise<void>;
+  /** All that the model was shown when it was asked last. */
+  shown(): string;
+  /** Answers the approval that waits in this conversation, and waits until its run rests. */
+  decide(thread: string, decision: Extract<ApprovalDecision, 'once' | 'never'>, ends?: string): Promise<void>;
+  /** Signs a change of the policy: the whole way that the app goes. */
+  sign(item: JsonObject): Promise<void>;
+  /** What the tool of the test has sent since this daemon began. */
+  sent: string[];
+  /** Ends the sending that is under way, once the installation is kept. */
+  letGo(): void;
+}
+
+/** One part of what an installation holds. `put` makes it, `tries` does with it what a user does, in every later build. */
+export interface Part {
+  name: string;
+  letter: Letter;
+  /** The first version whose kept installation has it. Without it: from the first release on. */
+  since?: string;
+  talk?: Talk;
+  /** Gives what a user should find, as far as `tries` cannot know it. */
+  put(w: World): Promise<JsonObject>;
+  tries(w: World, found: JsonObject): Promise<void>;
+}

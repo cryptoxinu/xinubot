@@ -37,8 +37,8 @@ export class VaultRefusal extends Error {
 
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
-  readonly #host = randomBytes(32);
-  installation = randomBytes(16).toString('base64url');
+  readonly #host: Buffer;
+  installation: string;
   /** Comparisons with each item. The real one forgets them after an hour. */
   readonly #guesses = new Map<string, number>();
   /** Set once the vault is set up. */
@@ -46,6 +46,12 @@ export class FakeVault {
   readonly #undo = new Map<string, { key: Buffer; opened: Map<string, string> }>();
   seals = 0;
   forgets: string[] = [];
+
+  /** With the key and the name of one that was there before, it opens what that one sealed. */
+  constructor(before: { host?: Buffer; installation?: string } = {}) {
+    this.#host = before.host ?? randomBytes(32);
+    this.installation = before.installation ?? randomBytes(16).toString('base64url');
+  }
 
   /** Xinu Host was started again: what it held in memory is gone. */
   restart(): void {

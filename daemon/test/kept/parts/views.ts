@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import type { JsonObject, View } from '@xinu/proto';
+import type { Part } from '../part.ts';
+import { says, uses } from '../talk.ts';
+
+const ASKS = 'What did I spend in March?';
+const VIEW: JsonObject = {
+  ...{ title: 'Spending in March', lead: 'sum' },
+  blocks: [
+    {
+      ...{ type: 'stat', id: 'sum', label: 'Spent', unit: 'EUR' },
+      value: { rule: 'sum', of: { block: 'shops', field: 'paid' } },
+    },
+    {
+      ...{ type: 'list', id: 'shops', title: 'By shop' },
+      rows: [
+        { id: 'a', title: 'Books', cells: { paid: 30 } },
+        { id: 'b', title: 'Bread', cells: { paid: 11 } },
+      ],
+    },
+  ],
+  actions: [{ id: 'why', label: 'Say why', does: { ask: 'Say why it was more.' } }],
+};
+
+/** A view with a figure that code worked out, and a button that asks the bot. */
+export const views: Part = {
+  ...{ name: 'views', letter: 'b' },
+  talk: {
+    [ASKS]: [
+      uses('send_card', { op: 'help' }),
+      uses('send_card', { op: 'view', view: VIEW }),
+      says('Here it is.'),
+    ],
+    'Say why it was more.': [says('Books.')],
+  },
+  async put(w) {
+    await w.ask(await w.thread(), ASKS);
+    const [card] = w.d.rows("SELECT body FROM cards WHERE kind = 'view'");
+    return { id: (JSON.parse(String(card?.['body'])) as { viewId: string }).viewId };
+  },
+  async tries({ d }, { id }) {
+    const { view } = (await d.phone.call('GET', `/views/${String(id)}`)) as unknown as { view: View };
+    const [sum] = view.blocks;
+    assert.equal(sum?.type === 'stat' && typeof sum.value === 'object' && sum.value.result, 41);
+    const { runId } = await d.phone.change('POST', `/views/${String(id)}/act`, { rev: 1, action: 'why' });
+    assert.equal(await d.settled(runId as string), 'succeeded');
+  },
+};
