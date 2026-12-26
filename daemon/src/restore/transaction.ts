@@ -10,6 +10,7 @@ import type { Grants } from '../policy/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { unheardIn } from '../ledger/clients.ts';
 import { emptyCache } from '../store/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
@@ -63,8 +64,10 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       putMeta(t, 'ledger_synced', null, at);
       const keys = [...new Set([...formerKeys(t), ...f.keys])].filter((k) => k !== p.identityPub);
       putMeta(t, 'former_identity_keys', JSON.stringify(keys), at);
-      // Without the ledger only the devices know what was purged after the set was made (S2).
-      if (f.ledgerCopy === 'missing') waitFor(t, devices, at);
+      // Without the ledger only the devices know what was purged after the set was made (S2). One that was made after
+      // another restore can itself have waited for some.
+      const unheard = unheardIn(t);
+      waitFor(t, f.ledgerCopy === 'missing' ? [...devices, ...unheard] : unheard, at);
     }
     noteRestored(t, { kind: j.kind, set: j.set, startedAt: j.startedAt, at }, did);
     p.audit.append(t, {

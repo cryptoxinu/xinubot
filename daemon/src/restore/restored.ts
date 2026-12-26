@@ -57,16 +57,13 @@ export const replayedAll = (t: Tx, now: number): void => putMeta(t, REPLAY, null
 export const restoredAt = (r: Reader): number => restoresIn(r).at(-1)?.at ?? 0;
 
 const waitsIn = (r: Reader): string[] => JSON.parse(metaOf(r, WAITS) ?? '[]') as string[];
-/**
- * Every device of the set but a node, which keeps no ledger, and those that the set itself was still waiting for, when it
- * was made after another restore.
- */
+/** Of these devices each but a node, which keeps no ledger. */
 export function waitFor(t: Tx, devices: readonly string[], now: number): void {
   const those = t
     .prepare(
       "SELECT id FROM devices WHERE kind <> 'node' AND id IN (SELECT value FROM json_each(?)) ORDER BY id",
     )
-    .all([JSON.stringify([...devices, ...waitsIn(t)])])
+    .all([JSON.stringify(devices)])
     .map((d) => String(d['id']));
   putMeta(t, WAITS, those.length === 0 ? null : JSON.stringify(those), now);
 }
