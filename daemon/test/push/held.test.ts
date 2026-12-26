@@ -157,8 +157,10 @@ test('push.held: what a phone holds is made up for when it did not say that it r
   const came = (): number => x.rows("SELECT id FROM cards WHERE kind = 'reminder'").length;
   await until('they have come', () => came() === 3);
   assert.deepEqual(
-    [...made.keys()].map((text) => x.rows('SELECT state FROM pushes WHERE notice_id = ?', at(text))),
-    [...made].map(() => [{ state: 'waiting' }]),
+    [...made.keys()].map((text) =>
+      x.rows('SELECT state FROM pushes WHERE notice_id = ?', at(text)).map((r) => r['state']),
+    ),
+    [...made].map(() => ['waiting']),
     'the phone rings by itself',
   );
   // It shows the cat, and the rent is paid. Of the plants nobody has heard.

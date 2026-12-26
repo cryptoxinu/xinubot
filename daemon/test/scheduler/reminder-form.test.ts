@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ReminderAnswer, ReminderCard, RowCondition } from '@xinu/proto';
+import { firingIdOf } from '../../src/scheduler/reminder-job.ts';
 import type { NewReminder, Reminders } from '../../src/scheduler/reminders.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { DAY, HOUR, MINUTE, NINE, schedulerLab } from '../support/scheduler-lab.ts';
@@ -113,8 +114,10 @@ test('reminders.conditions: wanted anyway, one that was kept away comes, and is 
   row.is = true;
   await lab.pass(DAY + MINUTE, HOUR);
   assert.deepEqual([cards(), lab.stored(made.slug).enabled], [[], false]);
-  const anyway = (): ReminderAnswer =>
-    act((x, p) => p.anyway(x, made, `rem:primary/${made.slug}:t:${NINE + DAY}`));
+  const [kept] = lab.all(made.slug);
+  assert.deepEqual([kept?.state, kept?.reason], ['skipped', 'not_now']);
+  const firingId = firingIdOf(made, kept?.key ?? '');
+  const anyway = (): ReminderAnswer => act((x, p) => p.anyway(x, made, firingId));
   anyway();
   assert.throws(anyway, /has come since/);
   await lab.pass(2 * HOUR + MINUTE, 15 * MINUTE);

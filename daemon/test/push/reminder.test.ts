@@ -49,8 +49,10 @@ test('push: a reminder rings on a closed phone, with its words sealed, and not w
     "SELECT id FROM cards WHERE kind = 'reminder' AND json_extract(body, '$.text') LIKE 'Water%'",
   );
   assert.deepEqual(
-    x.rows('SELECT state FROM pushes WHERE subject = ?', `card:${String(ids[0]?.['id'])}`),
-    [{ state: 'waiting' }],
+    x
+      .rows('SELECT state FROM pushes WHERE subject = ?', `card:${String(ids[0]?.['id'])}`)
+      .map((r) => r['state']),
+    ['waiting'],
     'in case the phone has lost it',
   );
   const clear = JSON.stringify(apple.alerts.map((p) => p.payload['aps']));
