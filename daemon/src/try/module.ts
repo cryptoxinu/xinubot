@@ -14,7 +14,8 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['homeRepo', 'purger', 'updates'],
+    // Not the part for updates: where that is off, a purge still has to find the copy.
+    requires: ['homeRepo', 'purger'],
     wire(h) {
       tryOut = new TryOut({ ...o, host: () => h });
       h.provide('tryOut', tryOut);
@@ -26,8 +27,11 @@ export function tryModule(o: Omit<TryOutParts, 'host'>): DaemonModule {
           remove: () => tryOut.end(),
         }),
       );
-      const offered = (version: string): ReleaseEntry =>
-        h.store.readTx((r) => h.port('updates').offered(r, version));
+      const offered = (version: string): ReleaseEntry => {
+        const updates = h.optional('updates');
+        if (updates === null) throw new XinuError('unsupported', 'no new version can be fetched here now');
+        return h.store.readTx((r) => updates.offered(r, version));
+      };
       registerSystemJob('try-tidy', 'every@60m', () => tryOut.tidy());
       mount<RouteInput, TryStatus>('GET /try', {
         handle: () => ({ status: 200, response: tryOut.status() }),
