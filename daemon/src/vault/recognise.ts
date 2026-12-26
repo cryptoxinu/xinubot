@@ -10,6 +10,7 @@ import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
 import { type Found, type FoundBy, isSecretField } from './kinds.ts';
+import { isListed } from './listed.ts';
 export type { Before, Found };
 export { contextOf };
 import { isMoment } from './moment.ts';
@@ -253,8 +254,8 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     .filter((f) => !isMoment(text.slice(f.start, f.end), text))
     .map((f) => withSigns(list, f))
     .map((f) => endOfWords(text, f));
-  // The number of a parcel is none, whatever stands beside it.
-  const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list);
+  // The number of a parcel or of a line in a list is none.
+  const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list) && !isListed(text, f);
   const first = [...byForm, ...[...signed, ...pairs(list, isMarked)].filter(isOwn), ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
   let found = merge([...first, ...company(list, first, isMarked)]).map((f) => withoutMark(text, f));

@@ -129,7 +129,7 @@ export const BEFORE_A_YEAR = wordSet(
 /** The number after one of these is its own: "in room 4471". */
 export const ANOTHER_NUMBER = wordSet(
   'room channel lot desk page row floor pier apartment flat unit line bus train year version model street zimmer kanal',
-  'raum habitación sala chambre canal stanza ral pantone zeile seite línea página ligne riga pagina regel',
+  'raum habitación sala chambre canal stanza ral pantone rfc iso zeile seite línea página ligne riga pagina regel',
 );
 /** The word before makes the number a reference: an employee ID, an error code. */
 export const OTHER_BEFORE = wordSet(
