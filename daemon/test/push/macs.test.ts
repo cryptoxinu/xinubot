@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { ApprovalCard, NoticeGone, NoticeShow } from '@xinu/proto';
 import { GOT_MS } from '../../src/gateway/push/macs.ts';
 import type { Sender } from '../../src/gateway/push/sender.ts';
+import { noticeOf } from '../../src/gateway/push/words.ts';
+import { cardRecord } from '../../src/store/index.ts';
 import { putCard, question } from '../support/cards.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { sample } from '../support/routes.ts';
@@ -153,6 +155,31 @@ test('push.macs: a Mac that sleeps holds up no phone', async (t) => {
   putCard(x.g, x.g.thread(), question());
   await until(() => x.apple.alerts.length === 2);
   assert.deepEqual([...new Set(states(x, mac))], ['waiting']);
+});
+
+test('push.macs: a reminder that a Mac holds rings there by itself, and goes when it is over', async (t) => {
+  const held = new Set<string>();
+  const x = await pushLab(t, {
+    wire: (h) => h.provide('heldFirings', { speaks: (deviceId) => held.has(deviceId) }),
+  });
+  const mac = await x.add('mac');
+  await listen(mac);
+  held.add(mac.id);
+  const body = {
+    ...{ bot: 'atlas', slug: 'r-water', firingId: 'rem:atlas/r-water:t:1', text: 'Water the plants' },
+    dueAt: x.g.clock.now(),
+  };
+  const card = putCard(x.g, x.g.thread(), { kind: 'reminder', body });
+  // The new Mac, and the reminder on the phone, which holds none.
+  await x.told(2);
+  assert.deepEqual([shown(mac), states(x, mac)], [[], []]);
+  await x.phone.change('POST', `/cards/${card}/seen`);
+  await x.g.clock.advance(1000);
+  await until(() => gone(mac).length === 1);
+  const id = x.g.host.store.readTx((r) =>
+    noticeOf(cardRecord(r.prepare('SELECT * FROM cards WHERE id = ?').get([card]) ?? assert.fail(card))),
+  );
+  assert.deepEqual(gone(mac), [id]);
 });
 
 test('push.macs: only a Mac listens, one that never did gets no rows, and none hears of a private talk', async (t) => {

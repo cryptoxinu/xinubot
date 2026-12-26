@@ -77,7 +77,7 @@ private final class ClosedForGood: Transport {
     let workspace = try await device.open()
     let plain = try await tell(show("one"), on: device)
     #expect(plain.title == Notice.plainTitle && plain.body == Notice.plainBody)
-    #expect(plain.level == .timeSensitive && plain.category == "approval")
+    #expect(plain.level == .timeSensitive && plain.category == "approval" && plain.rings)
     #expect(plain.url?.absoluteString == place && plain.group == thread)
     #expect(plain.actionId == "act_1")
     #expect(device.notifier.state.withLock { $0.badge } == 2)
@@ -107,6 +107,14 @@ private final class ClosedForGood: Transport {
       Mutation(kind: .denial, route: "POST /actions/act_1/decision"))
     #expect(isSent && device.client.isLocked)
     _ = try await tell(show("denied", notice: "crd_2"), on: device)
+    // So it is when the app reads something again behind its lock: the host knows this Mac by one way at a time.
+    var isAlone = false
+    await device.client.wake { [daemon] _ in
+      isAlone =
+        (try? await eventually("the line made way") { await daemon.listening == 0 }) != nil
+    }
+    #expect(isAlone && device.client.isLocked)
+    _ = try await tell(show("woken", notice: "crd_2"), on: device)
 
     await device.client.take(.sleep)
     try await eventually("no line") { await daemon.listening == 0 }

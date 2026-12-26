@@ -185,8 +185,8 @@ actor NoticeLine {
     return Notice(
       id: show.notice, title: hasWords ? body.title : Notice.plainTitle,
       body: hasWords ? body.body : Notice.plainBody, category: body.kind,
-      level: Notice.Level(show.level), url: URL(string: body.url), group: body.talk,
-      actionId: body.actionId, comesOverApp: await !isAttended())
+      level: Notice.Level(show.level), rings: show.level != .passive, url: URL(string: body.url),
+      group: body.talk, actionId: body.actionId, comesOverApp: await !isAttended())
   }
 }
 

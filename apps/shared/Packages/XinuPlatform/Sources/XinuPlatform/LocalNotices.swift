@@ -37,6 +37,11 @@ public final class LocalNotices: Sendable {
     try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
   }
 
+  /// When the clock of the device shows it, also after the owner took the device to another zone.
+  public func schedule(_ notice: Notice, atClock parts: DateComponents) async throws {
+    try await add(notice, UNCalendarNotificationTrigger(dateMatching: parts, repeats: false))
+  }
+
   public func add(_ notice: Notice, _ trigger: UNNotificationTrigger?) async throws {
     try await center.add(
       UNNotificationRequest(
@@ -49,11 +54,10 @@ public final class LocalNotices: Sendable {
     content.body = notice.body
     content.categoryIdentifier = notice.category ?? ""
     content.threadIdentifier = notice.group ?? ""
+    if notice.rings { content.sound = .default }
     if let url = notice.url { content.userInfo[addressKey] = url.absoluteString }
     if let action = notice.actionId { content.userInfo[actionKey] = action }
     if notice.comesOverApp { content.userInfo[overKey] = true }
-    // As a push has it. Without this line the system shows a notice and says nothing.
-    if notice.level != .passive { content.sound = .default }
     content.interruptionLevel =
       switch notice.level {
       case .passive: .passive

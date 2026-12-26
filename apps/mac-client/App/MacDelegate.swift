@@ -11,6 +11,11 @@ import XinuSync
 final class MacDelegate: NSObject, NSApplicationDelegate {
   let client: Client
   private let desk: NoticeDesk
+  private let catalog = Catalog(registrations)
+  private let refresh = NSBackgroundActivityScheduler(
+    identifier: "\(Bundle.main.bundleIdentifier ?? "").refresh")
+  /// Around this, when the system finds a good moment.
+  private static let refreshPause: TimeInterval = 60 * 60
 
   override init() {
     let keys = MacKeys.standard
@@ -23,7 +28,7 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
         hand: AppWays.hasLink
           ? HostDesk(Bundle.main.infoDictionary, beside: Bundle.main.bundlePath)?.hand : nil),
       locks: .mac, notices: .line)
-    desk = NoticeDesk(client: client, catalog: Catalog(registrations))
+    desk = NoticeDesk(client: client, catalog: catalog)
     super.init()
   }
 
@@ -44,7 +49,21 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
   #endif
 
   func applicationDidFinishLaunching(_ notification: Notification) {
-    if !Self.isOnlyShown { desk.open() }
+    guard !Self.isOnlyShown else { return }
+    desk.open()
+    keepFresh()
+  }
+
+  /// What this Mac holds for the time without a network is read again now and then, also when nobody opens the app.
+  private func keepFresh() {
+    refresh.repeats = true
+    refresh.interval = Self.refreshPause
+    refresh.schedule { [client, catalog] finish in
+      Task { @MainActor in
+        await client.wake { await catalog.wake($0) }
+        finish(.finished)
+      }
+    }
   }
 
   /// With the app go its notices and its number in the Dock: nothing would take them back any more.

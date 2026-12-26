@@ -14,7 +14,7 @@ import type { Gate } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
 import type { AttentionItem, PushLevel, PushMessage, PushOptions, PushSender } from './types.ts';
-import { APP, GENERIC, cut, endOf, itemOfCard, messageOf } from './words.ts';
+import { APP, GENERIC, cut, endOf, itemOfCard, messageOf, noticeOf } from './words.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -296,12 +296,25 @@ export class Sender implements PushSender, NotifyPort {
       const card = p['card'] as unknown as CardRecord;
       if (type === 'card.seen') this.#end(t, 'subject = ?', `card:${card.id}`, 'seen');
       else if (card.state !== 'open') this.#end(t, 'subject = ?', `card:${card.id}`, card.state);
+      if (type === 'card.seen' || card.state !== 'open') this.#endOwn(t, card);
     } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
     else if (type === 'purge.applied') {
       this.#forgotten(t, p['refs'] as string[]);
       this.#reworded(t, p['seqs'] as number[]);
+    }
+  }
+
+  /** A device that holds a reminder rang by itself and has no row here. What it shows is over all the same. */
+  #endOwn(t: Tx, card: CardRecord): void {
+    if (card.kind !== 'reminder') return;
+    for (const deviceId of [...this.#phones(t), ...this.#listening(t)]) {
+      if (deviceId === card.resolvedBy || !new Visibility(t, deviceId).thread(card.threadId)) continue;
+      const row = t
+        .prepare('SELECT 1 AS n FROM pushes WHERE device_id = ? AND subject = ?')
+        .get([deviceId, `card:${card.id}`]);
+      if (row === undefined) this.#takeBack(deviceId, noticeOf(card), false);
     }
   }
 
@@ -379,8 +392,8 @@ export class Sender implements PushSender, NotifyPort {
       return;
     const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
     this.#put(t, item, {
-      ...{ threadId: card.threadId, noticeId: card.id, expiresAt: endOf(card), but: null },
-      // A phone that holds this reminder rings by itself, so that it rings once.
+      ...{ threadId: card.threadId, noticeId: noticeOf(card), expiresAt: endOf(card), but: null },
+      // A device that holds this reminder rings by itself, so that it rings once.
       ...(card.kind === 'reminder' && held !== null
         ? { ringsItself: (deviceId) => held.speaks(deviceId, card.body) }
         : {}),
@@ -829,7 +842,7 @@ export class Sender implements PushSender, NotifyPort {
     const card = cardRecord(found.card);
     const at = clock.now();
     const expiresAt = endOf(card) ?? at + WORTH_MS;
-    const how = { level: 'time_sensitive' as const, expiresAt, replaces: cardId };
+    const how = { level: 'time_sensitive' as const, expiresAt, replaces: noticeOf(card) };
     const words = JSON.stringify(found.m);
     const id = randomUUID();
     const claim: { row: string | null; before: Row | undefined } = { row: null, before: undefined };
@@ -847,7 +860,7 @@ export class Sender implements PushSender, NotifyPort {
              ON CONFLICT (device_id, subject) DO UPDATE SET state = 'sending', reason = NULL, sent_at = excluded.sent_at
              RETURNING id`,
           )
-          .get([...[id, deviceId, subject, cardId, card.threadId], ...[at, expiresAt, at, at]]);
+          .get([...[id, deviceId, subject, noticeOf(card), card.threadId], ...[at, expiresAt, at, at]]);
         claim.row = String(row?.['id']);
         return true;
       }),

@@ -19,16 +19,22 @@ import UserNotifications
   #expect(LocalNotices.address(in: plain) == nil && plain.interruptionLevel == .active)
 }
 
-/// "Deny" on a notice names the action, and one that the owner sleeps through makes no sound.
-@Test func aNoticeCarriesItsActionItsTalkAndItsSound() {
+/// "Deny" on a notice names the action, and the notices of one talk stand together.
+@Test func aNoticeCarriesItsActionAndItsTalk() {
   let content = LocalNotices.content(
     of: Notice(
       id: "crd_1", title: "", body: "", group: "thr_1", actionId: "act_1", comesOverApp: true))
   #expect(LocalNotices.actionId(in: content) == "act_1" && content.threadIdentifier == "thr_1")
-  #expect(LocalNotices.comesOverApp(content) && content.sound != nil)
-  let quiet = LocalNotices.content(of: Notice(id: "two", title: "", body: "", level: .passive))
-  #expect(LocalNotices.actionId(in: quiet) == nil && !LocalNotices.comesOverApp(quiet))
-  #expect(quiet.sound == nil)
+  #expect(LocalNotices.comesOverApp(content))
+  let plain = LocalNotices.content(of: Notice(id: "two", title: "", body: ""))
+  #expect(LocalNotices.actionId(in: plain) == nil && !LocalNotices.comesOverApp(plain))
+}
+
+/// A reminder that nobody hears is none, and everything else stays silent.
+@Test func onlyANoticeThatRingsHasASound() {
+  let loud = LocalNotices.content(of: Notice(id: "one", title: "", body: "", rings: true))
+  let still = LocalNotices.content(of: Notice(id: "two", title: "", body: ""))
+  #expect(loud.sound != nil && still.sound == nil)
 }
 
 /// Whoever only puts a notice away asked for nothing.
