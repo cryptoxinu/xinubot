@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { linkOf } from '../../src/connectors/mail/waiting.ts';
+import { linkOf, senderOf } from '../../src/connectors/mail/waiting.ts';
 import type { MailProvider } from '../support/fake-mail/index.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { type MailTest, factsOf, mailStart, mailsOf, textOf } from '../support/mail-start.ts';
@@ -115,6 +115,14 @@ both('mail.contract, where the mailbox itself shows a mail', async (x, p, id) =>
   for (const strange of ['http://outlook.example/1', 'ftp://outlook.example/1', ''])
     assert.equal(linkOf({ config: { backend: 'graph' } }, { threadId: 't', link: strange }), '');
   assert.equal(linkOf({ config: { backend: 'imap', address: sam.email } }, { threadId: 't' }), '');
+});
+
+test('waiting.sender: a name of any length leaves the address in sight', () => {
+  const from = { handle: { kind: 'email', value: 'dana@firm.example' }, name: 'Dana' } as const;
+  assert.equal(senderOf('Dana <dana@firm.example>', { from }), 'Dana <dana@firm.example>');
+  const long = `${'Your bank, really '.repeat(20)}<dana@firm.example>`;
+  assert.equal(senderOf(long, { from }), 'dana@firm.example');
+  assert.ok(senderOf('x'.repeat(5000), { from: null }).length < 300);
 });
 
 both('mail.contract, a mail and its thread', async (x, _, id) => {

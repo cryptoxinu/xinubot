@@ -28,6 +28,7 @@ const MOST_THREADS = 30;
 /** Of all that the model is given, about 2,000 tokens. */
 const MOST_CHARS = 8000;
 const MOST_OF_ONE = 1500;
+const MOST_SENDER = 160;
 /** So many waiting mails are remembered as told. */
 const MOST_TOLD = 200;
 
@@ -247,7 +248,7 @@ export class WaitingMail {
           .store()
           .readTx((r) => own.from !== null && isKnown(r, a.space, own.from.handle.value)),
         answered: all.some((w) => w.sent && w.date > own.date),
-        ...{ sender: cutText(from, 120), link: linkOf(a, own), fallback: cutText(subject, 120) },
+        ...{ sender: senderOf(from, own), link: linkOf(a, own), fallback: cutText(subject, 120) },
         notRead: files === 0 ? [] : [`${files} ${files === 1 ? 'attachment' : 'attachments'}, not read`],
       };
     } catch (e) {
@@ -257,6 +258,9 @@ export class WaitingMail {
   }
 }
 const refOnly = ({ account, threadId, messageId }: MailRef): MailRef => ({ account, threadId, messageId });
+/** The name and the address. Of a name so long that the address would be cut off, the address alone. */
+export const senderOf = (from: string, { from: who }: Pick<Head, 'from'>): string =>
+  from.length <= MOST_SENDER || who === null ? cutText(from, MOST_SENDER) : who.handle.value;
 /** Where the provider shows it in a browser. Empty for a mailbox that is known by its server alone. */
 export function linkOf(a: Pick<Account, 'config'>, w: Pick<Whole, 'threadId' | 'link'>): string {
   const { backend, address } = configOf(a);
