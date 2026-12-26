@@ -10,20 +10,20 @@ import XinuPlatform
     let asked = Mutex(0)
     let address = PushAddress(limit: .milliseconds(10)) { asked.withLock { $0 += 1 } }
     for time in 1...2 {
-      await #expect(throws: PushAddress.NoAnswer()) { try await address.value() }
+      await #expect(throws: PushAddress.Failure.noAnswer) { try await address.value() }
       #expect(asked.withLock { $0 } == time)
     }
   }
 
   @Test func anAddressThatComesLateIsTakenByTheNextOne() async throws {
     let address = PushAddress(limit: .milliseconds(10)) {}
-    await #expect(throws: PushAddress.NoAnswer()) { try await address.value() }
+    await #expect(throws: PushAddress.Failure.noAnswer) { try await address.value() }
     address.came(.success(there))
     #expect(try await address.value() == there)
     // Once. After that the system is asked again, and nobody is given one that was taken back.
     address.came(.success(there))
     address.forget()
-    await #expect(throws: PushAddress.NoAnswer()) { try await address.value() }
+    await #expect(throws: PushAddress.Failure.noAnswer) { try await address.value() }
   }
 
   @Test func whoWaitsGetsTheAnswer() async throws {

@@ -534,8 +534,7 @@ public actor SyncEngine {
 
   private func take(_ events: [EventFrame]) async throws {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
-    try await forget(
-      events.flatMap { if case .purgeApplied(let purge) = $0.payload { purge.refs } else { [] } })
+    try await forget(events.flatMap(Self.forgotten))
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
@@ -574,6 +573,10 @@ public actor SyncEngine {
   private func readBots() async {
     guard let answer: BotsAnswer = try? await proven(for: .urgent).get("/bots") else { return }
     try? await store.setBots(answer.bots)
+  }
+
+  private static func forgotten(_ event: EventFrame) -> [String] {
+    if case .purgeApplied(let purge) = event.payload { purge.refs } else { [] }
   }
 
   /// The ids whose notifications have no use any more.

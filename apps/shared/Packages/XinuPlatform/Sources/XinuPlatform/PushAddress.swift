@@ -4,7 +4,7 @@ import Synchronization
 /// Where the push service finds this device, as the system says it: at once, much later, or never. So nobody waits
 /// for longer than the limit, and after it the next one asks the system again.
 public final class PushAddress: Sendable {
-  public struct NoAnswer: Error, Equatable {}
+  public enum Failure: Error, Equatable { case noAnswer }
 
   private struct State {
     var waiting: [UUID: CheckedContinuation<Data, any Error>] = [:]
@@ -28,7 +28,7 @@ public final class PushAddress: Sendable {
     let id = UUID()
     let watch = Task { [limit] in
       try await Task.sleep(for: limit)
-      end(id, NoAnswer())
+      end(id, Failure.noAnswer)
     }
     defer { watch.cancel() }
     return try await withTaskCancellationHandler {
