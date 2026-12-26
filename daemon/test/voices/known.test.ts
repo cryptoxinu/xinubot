@@ -175,8 +175,8 @@ test('voice.retired: the old address is chosen by a tap of the owner, for that o
       )
       .run([]),
   );
-  await assert.rejects(goesOn('run_1', LINE), codeIs('policy_blocked'));
+  await assert.rejects(goesOn(`run_${'0'.repeat(25)}1`, LINE), codeIs('policy_blocked'));
   assert.deepEqual(asked.splice(0), [{ to: args.recipients, tapped: [] }]);
-  await assert.rejects(goesOn('run_2', DEVICE), /it would be drafted now/);
+  await assert.rejects(goesOn(`run_${'0'.repeat(25)}2`, DEVICE), /it would be drafted now/);
   assert.deepEqual(asked.at(-1), { to: [{ handle: OLD }, { entity: 'ent_of_ivo' }], tapped: [OLD] });
 });
