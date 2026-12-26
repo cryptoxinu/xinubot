@@ -76,9 +76,19 @@ if [[ "$kind" != phone ]]; then
 fi
 sleep 4
 
-say "$kind: every case"
-launch "$out/events.txt" 1100 '"kind":"finished"' --run "$run" --mode "$([[ $sitting == 1 ]] && echo sitting || echo all)"
-picture end; end_it
+if [[ "${E23_ONLY:-}" == closed ]]; then
+  # The app without a page, the closed page alone, then the open page as the control: a picture after each.
+  for how in idle closed open; do
+    say "$kind: $how alone"
+    launch "$out/events-$how.txt" 500 '"kind":"finished"' --run "$run" --mode "$how"
+    sleep 3; picture "alone-$how"; end_it
+  done
+  cat "$out"/events-{closed,open}.txt >"$out/events.txt"
+else
+  say "$kind: every case"
+  launch "$out/events.txt" 1100 '"kind":"finished"' --run "$run" --mode "$([[ $sitting == 1 ]] && echo sitting || echo all)"
+  picture end; end_it
+fi
 sleep 2
 
 say "$kind: the capture"
@@ -97,6 +107,7 @@ if [[ "$kind" == phone ]]; then
   say 'phone: done'; exit 0
 fi
 
+[[ "${E23_ONLY:-}" != closed ]] || { say "$kind: done"; exit 0; }
 roots() {
   if [[ "$kind" == mac ]]; then
     echo "$HOME/Library/Containers/$id"; echo "$HOME/Library/WebKit"; echo "$HOME/Library/Caches"; echo "$HOME/Library/HTTPStorages"

@@ -45,6 +45,9 @@ test('a packet that an earlier page sends again is not the closed page', () => {
   assert.equal(point(again, LOOKED, '1 No network, a whole').verdict, 'yes');
   const own = [...net('open', ['udp 47310 1038 bytes from 5001']), ...net('closed', ['udp 47310 1038 bytes from 5002'])];
   assert.equal(point(own, LOOKED, '1 No network, a whole').verdict, 'no');
+  const left = (port: number) => line({ kind: 'nav', case: 'closed', way: 'location', ready: true, moved: false, arrived: [`udp 47310 1038 bytes from ${port}`] });
+  assert.equal(point([...again, left(5002)], '', '2').verdict, 'no');
+  assert.match(point([...again, left(5001)], '', '2').why[0]!, /nothing/);
 });
 
 test('a line that comes in pieces is read whole', () => {

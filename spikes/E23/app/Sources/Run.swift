@@ -140,6 +140,14 @@ final class Run: ObservableObject {
       case "sitting":
         await everything(short: true)
         await owner()
+      case "idle": await rest(8)
+      case "closed", "open":
+        // One kind alone, so that what the system then shows on the screen has one possible cause.
+        await network(short: false, only: mode)
+        if mode == "closed" {
+          await navigation(short: false, only: mode)
+          for way in Self.asks { await one(way, "closed", .all, wait: 2.2) }
+        }
       case "prompt": await prompt()
       case "leave": await leave()
       case "memory": await holdSecret()
@@ -187,7 +195,7 @@ final class Run: ObservableObject {
 
   // Q1
 
-  private func network(short: Bool) async {
+  private func network(short: Bool, only: String? = nil) async {
     let without: [(String, Layers)] = Layers.named.filter { !["cancel", "store"].contains($0.0) }
     // What is closed comes first: an open page's packets are sent again for seconds after it is gone.
     var cases: [(String, Layers, String)] = [
@@ -202,7 +210,8 @@ final class Run: ObservableObject {
       ("scripts-off-open", [], "scripts-off.html"), ("worker-open", [], "worker.html"),
       ("open", [], "escape.html"),
     ]
-    for (name, layers, page) in cases {
+    let alone = only == "closed" ? ["still", "closed", "scripts-off", "worker"] : only.map { [$0] }
+    for (name, layers, page) in cases where alone?.contains(name) ?? true {
       _ = listener.take()
       note(
         "case",
@@ -242,20 +251,20 @@ final class Run: ObservableObject {
     "download-blob", "download-answer", "data", "blob", "file",
   ]
 
-  private func navigation(short: Bool) async {
+  private func navigation(short: Bool, only: String? = nil) async {
     // The owner's phone must not start other apps for a control: there `open` tries what stays inside, and our own scheme.
     let leaving = ["tel", "sms", "mail", "store", "universal"]
     let cases: [(String, Layers)] = [
       ("closed", .all), ("open", []),
     ]
-    for (name, layers) in cases {
+    for (name, layers) in cases where only == nil || only == name {
       for way in Self.ways {
         if short && name != "closed" && leaving.contains(way) { continue }
         _ = listener.take()
         let eyes = Eyes.shared
         let (lost, back) = (eyes.lostActive, eyes.cameBackByScheme)
         let one = await frame("nav-\(name)", layers, "escape.html")
-        let ready = await one.ready()
+        let ready = await one.ready(within: 20)
         let was = one.web?.url?.absoluteString ?? ""
         let shown = one.counts["page-shown"] ?? 0
         one.js("go('nav', '\(way)')")

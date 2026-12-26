@@ -26,7 +26,8 @@ struct Layers: OptionSet {
   static let cancel = Layers(rawValue: 32)
   /// A data store that is never on the disk.
   static let store = Layers(rawValue: 64)
-  /// A script of ours takes away, before the page starts, what no setting shuts: peer connections, the clipboard, staying awake.
+  /// A script of ours takes away, before the page starts, what no setting shuts: peer connections, the clipboard, staying awake,
+  /// passkeys and payment.
   static let shave = Layers(rawValue: 128)
 
   static let all: Layers = [.policy, .rules, .proxy, .lockdown, .names, .cancel, .store, .shave]
@@ -129,8 +130,9 @@ final class FreeFrame: NSObject {
 
   static let shaving = """
     const gone = {
-      window: ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'SharedWorker'],
-      Navigator: ['clipboard', 'wakeLock', 'share', 'canShare'],
+      window: ['RTCPeerConnection', 'webkitRTCPeerConnection', 'WebTransport', 'SharedWorker',
+        'PaymentRequest', 'ApplePaySession', 'PublicKeyCredential'],
+      Navigator: ['clipboard', 'wakeLock', 'share', 'canShare', 'credentials'],
       Document: ['execCommand'],
     };
     for (const [of, names] of Object.entries(gone)) {

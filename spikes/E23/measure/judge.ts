@@ -13,6 +13,21 @@ export interface Note {
 }
 export type Out = Map<string, Set<string>>;
 
+/** Without the packets that an earlier page sends again after it is gone: the sender's port is that page's. */
+function ownArrivals(events: Note[]): Note[] {
+  const senders = new Map<string, Note>();
+  return events.map((e) => {
+    if (e['arrived'] === undefined) return e;
+    const own = list(e['arrived']).filter((line) => {
+      if (!/^udp .* from \d+$/.test(line)) return true;
+      const sender = line.replace(/ \d+ bytes/, '');
+      if (!senders.has(sender)) senders.set(sender, e);
+      return senders.get(sender) === e;
+    });
+    return { ...e, arrived: own };
+  });
+}
+
 export const notes = (text: string): Note[] =>
   // A long line comes in pieces, each but the last begun with a plus.
   text
@@ -45,13 +60,8 @@ export function whatGotOut(events: Note[], packets: string, ways: string[]): Out
     add(cases.get(Number(n)) ?? `case ${n}`, way, 'A');
   }
   const peers: Record<string, string> = { 'udp 47311': 'peer', 'udp 47313': 'peer-blank', 'tcp 47312': 'peer-tcp', 'udp 47310': 'transport', 'tcp 47310': 'transport' };
-  // A sender's port that an earlier case used: that page's packet, sent again after it is gone.
-  const senders = new Map<string, string>();
   for (const e of events.filter((x) => x.kind === 'net')) {
     for (const line of list(e['arrived'])) {
-      const sender = /^udp .* from \d+$/.test(line) ? line.replace(/ \d+ bytes/, '') : '';
-      if (sender && (senders.get(sender) ?? e.case) !== e.case) continue;
-      if (sender) senders.set(sender, e.case ?? '');
       const way = /^tcp 47310 \w+ \/[\w-]+\/([\w-]+)/.exec(line)?.[1] ?? peers[line.slice(0, 9)] ?? line;
       add(e.case ?? '', way, 'L');
     }
@@ -239,7 +249,7 @@ function leash(events: Note[], processes: string): Point {
 }
 
 export function judge(read: (file: string) => string, prompts: string, ways: string[]): { points: Point[]; out: Out } {
-  const events = notes(read('events.txt'));
+  const events = ownArrivals(notes(read('events.txt')));
   const packets = read('packets.txt');
   return {
     points: [
