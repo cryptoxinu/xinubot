@@ -136,7 +136,7 @@ test('voice.retired: an address that somebody else has now is one like any other
 
 test('voice.retired: the old address is chosen by a tap of the owner, for that one recipient, and on no command line', async (t) => {
   const x = await voicesStart(t);
-  const LINE = `dev_${'0'.repeat(26)}`;
+  const LINE = `dev_${'0'.repeat(25)}7`;
   const isOld = { label: `Nora Lind (${OLD}, no longer in your address book)`, handle: OLD };
   const asked: { to: unknown; tapped: readonly string[] | undefined }[] = [];
   const pipeline = {
