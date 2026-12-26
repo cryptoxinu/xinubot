@@ -24,6 +24,7 @@ dist/
 DerivedData/
 *.xcresult
 apps/*/*.xcodeproj/
+/apps/shared/All.xcworkspace/
 xcuserdata/
 **/.swiftpm/*
 # A package with two products needs a shared scheme, or `xcodebuild test -scheme` finds no tests
