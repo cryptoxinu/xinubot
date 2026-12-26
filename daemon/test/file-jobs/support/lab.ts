@@ -2,6 +2,7 @@ import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, Origin } from '@xinu/proto';
 import { documentsModule } from '../../../src/documents/module.ts';
 import { type FileJobsOptions, fileJobsModule } from '../../../src/file-jobs/module.ts';
+import type { Helper } from '../../../src/helper/client.ts';
 import type { FileJobs } from '../../../src/file-jobs/job.ts';
 import type { Called } from '../../../src/tools/types.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
@@ -30,8 +31,14 @@ export interface JobLab extends CoreTools {
   bytes(blob: string): Promise<Buffer>;
 }
 
-/** The tool as the daemon runs it: real store, engine, policy and documents, with a plain child in place of the sandbox. */
-export async function jobLab(t: TestContext, o: Omit<FileJobsOptions, 'folder'> = {}): Promise<JobLab> {
+/**
+ * The tool as the daemon runs it: real store, engine, policy and documents, with a plain child in place of the sandbox.
+ * `host`: who does the work of Xinu Host in this data folder. Without it that is `Desk`.
+ */
+export async function jobLab(
+  t: TestContext,
+  { host, ...o }: Omit<FileJobsOptions, 'folder'> & { host?: (folder: string) => Helper } = {},
+): Promise<JobLab> {
   const desk = new Desk();
   const runner = new PlainRunner();
   const x = await coreTools(t, {
@@ -40,7 +47,7 @@ export async function jobLab(t: TestContext, o: Omit<FileJobsOptions, 'folder'> 
       desk.root = folder;
       return [
         documentsModule({ folder, sandbox: runner }),
-        fakeModule('helper', { wire: (h) => h.provide('helper', desk.helper) }),
+        fakeModule('helper', { wire: (h) => h.provide('helper', host?.(folder) ?? desk.helper) }),
         onRealTime(fileJobsModule({ folder, version: '27.3.0', ...o })),
       ];
     },
