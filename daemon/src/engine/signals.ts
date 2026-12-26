@@ -45,6 +45,10 @@ export class Signals implements EngineSignals {
       this.#e.states.supersede(t, a.id, 'superseded');
   }
 
+  replaced(t: Tx, actionId: string): void {
+    this.#e.states.supersede(t, actionId, 'newer');
+  }
+
   limitChanged(): void {
     this.#e.queue.pulse();
   }

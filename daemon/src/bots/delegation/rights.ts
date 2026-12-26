@@ -6,7 +6,7 @@ import { mcpServer, names } from '../../policy/settings.ts';
 // What a run that another one began may use. The policy judges it afterwards like any other call: this only takes away.
 
 export interface Refusal {
-  reason: 'depth' | 'peer_reads_only' | 'child_tools';
+  reason: 'depth' | 'peer_reads_only' | 'child_tools' | 'first_talk';
   text: string;
 }
 /** `by_call`: worked out from the arguments, so it may turn out to be any of the three. */
@@ -45,8 +45,16 @@ export function refusedTo(
       reason: 'peer_reads_only',
       text: 'you were only asked a question, so you can only read; answer with what you know (reason peer_reads_only)',
     };
-  if (run.link !== 'spawn' || tool === ALWAYS) return null;
   const mine = run.linkTools ?? [];
+  // The first talk of a new bot, which no run began and the owner has not spoken in yet (L27, rule 30).
+  if (run.link === undefined && run.linkTools !== undefined)
+    return names(mine, tool, operation)
+      ? null
+      : {
+          reason: 'first_talk',
+          text: `in your first talk you have ${mine.join(' and ')} alone; say what you need, and end (reason first_talk)`,
+        };
+  if (run.link !== 'spawn' || tool === ALWAYS) return null;
   if (names(mine, tool, operation)) return null;
   if (effect !== 'external_effect' && mine.includes(`${tool}.${operation}${INSIDE}`)) return null;
   return {

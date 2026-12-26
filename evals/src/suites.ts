@@ -53,10 +53,10 @@ export const JOURNEYS: readonly Journey[] = [
     ...{ id: 'S8', title: 'One bot consults another', owner: 'L14', phase: 2 },
     ...{ needsTools: ['consult_bot'], whole: true },
   },
-  // One approval makes a bot folder that is valid.
+  // One signature makes a bot folder that is valid, which speaks first, and a revert from the phone takes it back.
   {
     ...{ id: 'S9', title: 'A new bot by interview', owner: 'L27b', phase: 3 },
-    needsTools: ['bot_interview'],
+    ...{ needsTools: ['bot_admin.create'], whole: true },
   },
   // `mail` alone only reads. The lane that lets a draft go out by mail also brings `mail.archive`.
   {

@@ -1,4 +1,5 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
+import { requireFewAsks } from '../../bots/designer/asks.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -69,6 +70,9 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
     },
     run(_, args, ctx): Promise<ToolResult> {
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
+      o.store().readTx((r) => {
+        requireFewAsks(r, { threadId: ctx.threadId, now: ctx.clock.now() });
+      });
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];

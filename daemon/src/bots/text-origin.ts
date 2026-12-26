@@ -9,53 +9,91 @@ const OUTSIDE: readonly Origin[] = ['untrusted', 'imported'];
 /** Beyond this nobody looks at each of them: the file then counts as text from outside. */
 const MOST_CHANGES = 50;
 
-const linesIn = (text: string | null | undefined): string[] =>
-  (text ?? '')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l !== '');
-
 /**
  * Whether a line of this text came with a change whose words were not those of the owner or of a bot that had read
- * nothing from outside. It ends when the owner has written all such lines anew, or taken them out.
+ * nothing from outside. Lines are known by their words: with another bullet, broken in two, put into a sentence or with
+ * a word changed it is still the same line. It ends when the owner has written all such lines anew, or taken them out.
  */
 export const isFromOutside = (r: Reader, home: HomeRepo, path: string, text: string): boolean =>
-  cameFromOutside(r, home, path, linesIn(text), linesIn);
+  cameFromOutside(r, home, path, text, (all) => all ?? '');
 
 /** The same for what `BOT.yaml` says that a bot is for, in whatever form the file writes it. */
 export const isRoleFromOutside = (r: Reader, home: HomeRepo, slug: string, role: string): boolean =>
-  cameFromOutside(r, home, `bots/${slug}/BOT.yaml`, role === '' ? [] : [role], (text) => {
+  cameFromOutside(r, home, `bots/${slug}/BOT.yaml`, role, (text) => {
     try {
-      return [readBot(text ?? '').file.role];
+      return readBot(text ?? '').file.role;
     } catch (e) {
-      if (e instanceof XinuError) return [];
+      if (e instanceof XinuError) return '';
       throw e;
     }
   });
 
-/** `partsOf`: what of a text is looked at. */
+/** `partOf`: what of a file is looked at. */
 function cameFromOutside(
   r: Reader,
   home: HomeRepo,
   path: string,
-  parts: readonly string[],
-  partsOf: (text: string | null | undefined) => string[],
+  text: string,
+  partOf: (text: string | null | undefined) => string,
 ): boolean {
-  const now = new Set(parts);
-  if (now.size === 0) return false;
+  if (text.trim() === '') return false;
   const changes = changesFrom(r, path, OUTSIDE, MOST_CHANGES + 1);
   if (changes.length > MOST_CHANGES) return true;
+  const now = wordLines(text);
   return changes.some((id) => {
     try {
       const { before, after } = home.sides(r, id);
-      const old = new Set(partsOf(before?.read(path)));
-      return partsOf(after.read(path)).some((line) => now.has(line) && !old.has(line));
+      return keepsOf(now, wordLines(partOf(before?.read(path))), wordLines(partOf(after.read(path))));
     } catch (e) {
       // Of a change that is no longer whole nobody knows what it brought.
       if (e instanceof XinuError) return true;
       throw e;
     }
   });
+}
+
+/** So many words in a row are nobody's by chance. */
+const RUN = 5;
+/** A line of fewer words is only known whole. */
+const SHORTEST = 3;
+/** Whether anything that a change brought is still in the lines of now. What stood there before it is not its own. */
+function keepsOf(now: readonly string[][], before: readonly string[][], after: readonly string[][]): boolean {
+  const own = new Set(before.map((line) => line.join(' ')));
+  const brought = after.filter((line) => !own.has(line.join(' ')));
+  const runsBefore = new Set(before.flatMap((line) => runsOf(line, RUN)));
+  const runs = new Set(brought.flatMap((line) => runsOf(line, RUN)).filter((run) => !runsBefore.has(run)));
+  // A short one inside of a longer line.
+  const short = brought.filter((line) => line.length >= SHORTEST && line.length < RUN);
+  const whole = new Set(brought.map((line) => line.join(' ')));
+  // A line may have been broken in two, so the runs are looked for across the ends of the lines.
+  if (runsOf(now.flat(), RUN).some((run) => runs.has(run))) return true;
+  return now
+    .filter((line) => !own.has(line.join(' ')))
+    .some(
+      (line) =>
+        whole.has(line.join(' ')) ||
+        short.some((theirs) => runsOf(line, theirs.length).includes(theirs.join(' '))) ||
+        brought.some((theirs) => isNearly(line, theirs)),
+    );
+}
+const runsOf = (words: readonly string[], n: number): string[] =>
+  words.length < n
+    ? []
+    : Array.from({ length: words.length - n + 1 }, (_, i) => words.slice(i, i + n).join(' '));
+
+/** Whether more than three quarters of the words of a line stand in the other one, in the same order. */
+function isNearly(line: readonly string[], theirs: readonly string[]): boolean {
+  const isMost = (n: number): boolean => n >= SHORTEST && n * 4 > line.length * 3;
+  const there = new Set(theirs);
+  if (!isMost(line.filter((w) => there.has(w)).length)) return false;
+  let row = new Array<number>(theirs.length + 1).fill(0);
+  for (const w of line) {
+    const next = [0];
+    for (const [i, other] of theirs.entries())
+      next.push(w === other ? (row[i] ?? 0) + 1 : Math.max(row[i + 1] ?? 0, next[i] ?? 0));
+    row = next;
+  }
+  return isMost(row.at(-1) ?? 0);
 }
 
 /** What a text of `home/` brings into a conversation. `space`: the one that it belongs to, when it is of one. */
@@ -107,10 +145,17 @@ export function isStrangers(r: Reader, home: HomeRepo, path: string): boolean {
   return own * 2 <= all;
 }
 
+/** One spelling for what reads alike, without the signs that nobody sees: they would make other words of the same ones. */
+const plainOf = (text: string): string =>
+  text
+    .normalize('NFKC')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .toLowerCase()
+    .replace(/\r\n?|[\u2028\u2029]/g, '\n');
+
 /** A text without what its form asks for: the keys above it and the name, which has to stay. */
 function ownPart(text: string): string {
-  const all = text.normalize('NFKC').toLowerCase().replace(/\r\n?/g, '\n');
-  return all.replace(/^\uFEFF?---\n[\s\S]*?\n---(?=\n|$)/, (front) =>
+  return plainOf(text).replace(/^\uFEFF?---\n[\s\S]*?\n---(?=\n|$)/, (front) =>
     front.replace(/^name:.*$/gm, '').replace(/^\s*[\w-]+:/gm, ''),
   );
 }
@@ -129,3 +174,8 @@ const wordedLines = (text: string): string[] =>
     .split('\n')
     .map((line) => wordsIn(line).join(' '))
     .filter((line) => line !== '');
+const wordLines = (text: string): string[][] =>
+  plainOf(text)
+    .split('\n')
+    .map(wordsIn)
+    .filter((line) => line.length > 0);

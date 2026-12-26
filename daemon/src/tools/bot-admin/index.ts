@@ -1,5 +1,6 @@
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
+import { type DraftParts, MAX_SHOWN_BYTES, checkedDraft } from '../../bots/designer/draft.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
@@ -36,8 +37,6 @@ import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
 
 const NAME = 'bot_admin';
-/** An approval shows no more than this (`readPayload`), so a larger bot comes as an import. */
-const MAX_SHOWN_BYTES = 64 * 1024;
 const NONE = { readsPrivate: false, returnsUntrusted: false };
 
 export interface BotAdminParts extends Makers {
@@ -52,6 +51,8 @@ export interface BotAdminParts extends Makers {
   policy: () => Pick<PolicyChanges, 'stageFor'>;
   clock: Clock;
   workspace: () => Pick<Workspace, 'write'>;
+  /** What a draft of a bot here is held against. */
+  draft: DraftParts;
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -60,7 +61,10 @@ const CREATE = {
   type: 'object',
   properties: {
     slug: { ...text(64), description: 'Short name of the new bot: small letters, digits and -' },
-    spaces: { ...names64, minItems: 1, maxItems: 2, description: 'work, personal or both' },
+    spaces: {
+      ...{ ...names64, minItems: 1, maxItems: 2 },
+      description: 'work, personal or both. Without it: the space of this chat',
+    },
     starter: { type: 'string', enum: starters(), description: 'A bot that ships with this program' },
     recipeBlob: {
       ...text(64),
@@ -86,7 +90,7 @@ const CREATE = {
     grants: { type: 'array', items: {}, description: 'Ignored: only the owner gives them' },
     reason: text(300),
   },
-  required: ['slug', 'spaces', 'reason'],
+  required: ['slug', 'reason'],
   additionalProperties: false,
 };
 const EDIT = {
@@ -125,7 +129,7 @@ const EXPORT = {
 
 interface CreateArgs {
   slug: string;
-  spaces: string[];
+  spaces?: string[];
   starter?: string;
   recipeBlob?: string;
   name?: string;
@@ -159,14 +163,15 @@ const answer = (value: JsonObject, more: Partial<ToolResult> = {}): ToolResult =
 export function botAdmin(o: BotAdminParts): Tool {
   /** The folder that a call asks for, and whether it came from a file of somebody else. */
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
-    const { slug, spaces } = args;
+    const { slug } = args;
+    const spaces = spacesOf(args, ctx);
     if (!isBotSlug(slug)) wrong('slug', 'is no short name');
     if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
-    const { bot } = folderOf(await recipeFor(args, ctx), {
-      slug,
-      spaces,
-      check: (p, t) => o.repo.check(p, t),
-    });
+    const { recipe, draft } = await recipeFor(args, ctx);
+    const { bot } =
+      draft === undefined
+        ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
+        : o.store().readTx((r) => checkedDraft(r, o.draft, { text: draft, slug, spaces }));
     if (args.model === undefined) return bot;
     const models = Object.entries(args.model).map(([role, ref]) => {
       const cut = ref.indexOf('/');
@@ -184,18 +189,24 @@ export function botAdmin(o: BotAdminParts): Tool {
       }),
     };
   }
-  async function recipeFor(args: CreateArgs, ctx: ToolContext): Promise<BotRecipe> {
+  /** `draft`: the words of a file that a bot wrote here. A file of somebody else is an import, and loses what it may not say. */
+  async function recipeFor(
+    args: CreateArgs,
+    ctx: ToolContext,
+  ): Promise<{ recipe: BotRecipe; draft?: string }> {
     const { recipeBlob, name, soul } = args;
     const ways = [args.starter, recipeBlob, name].filter((x) => x !== undefined);
     if (ways.length !== 1) wrong('starter', 'or recipeBlob or name: give one of the three');
-    if (args.starter !== undefined) return starter(args.starter);
+    if (args.starter !== undefined) return { recipe: starter(args.starter) };
     if (recipeBlob !== undefined) {
       if (!o.store().readTx((r) => isAttached(r, ctx.threadId, recipeBlob)))
         throw new XinuError('not_found', 'no such file in this chat', { field: 'recipeBlob' });
-      return readRecipe(parsed(await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES))).recipe;
+      const draft = await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES);
+      const { recipe } = readRecipe(parsed(draft));
+      return isDraft(ctx, recipeBlob, draft) ? { recipe, draft } : { recipe };
     }
     if (name === undefined || soul === undefined) return wrong('soul', 'goes with name');
-    return readRecipe({
+    const { recipe } = readRecipe({
       schemaVersion: 1,
       profile: {
         ...{ name, soul },
@@ -204,8 +215,12 @@ export function botAdmin(o: BotAdminParts): Tool {
       },
       memory: { core: args.memory ?? '', notes: [] },
       ...{ skills: [], automations: [], plugins: [], gettingStarted: '', tools: args.tools ?? [] },
-    }).recipe;
+    });
+    return { recipe };
   }
+  const isDraft = (ctx: ToolContext, sha: string, text: string): boolean =>
+    (parsed(text) as { exportedAt?: unknown } | null)?.exportedAt === undefined &&
+    o.store().readTx((r) => writtenHere(r, ctx.threadId, sha)) !== null;
 
   function create(args: CreateArgs & JsonObject, ctx: ToolContext): ToolResult {
     const { key, approved } = ctx;
@@ -219,6 +234,8 @@ export function botAdmin(o: BotAdminParts): Tool {
       // Nothing but the owner's own signature on this very text makes a bot.
       if (row === undefined || typeof row['body'] !== 'string') throw new EffectNotApplied();
       const { labels } = o.labels().read(ctx.threadId);
+      const { recipeBlob } = args;
+      const file = recipeBlob === undefined ? { isOutside: false } : writtenHere(t, ctx.threadId, recipeBlob);
       return makeBot(t, o, {
         text: new TextDecoder().decode(approved.payload),
         signed: {
@@ -227,7 +244,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         },
         deviceId: String(row['device_id']),
         actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
-        origin: args.recipeBlob !== undefined ? 'imported' : labels.untrusted ? 'untrusted' : 'agent',
+        origin: file === null ? 'imported' : labels.untrusted || file.isOutside ? 'untrusted' : 'agent',
         told: {
           actionId: key,
           ...(args.recipeBlob === undefined ? {} : { recipeBlob: args.recipeBlob }),
@@ -237,8 +254,18 @@ export function botAdmin(o: BotAdminParts): Tool {
     });
     const ignored = ['mode', 'grants'].filter((k) => args[k] !== undefined);
     const { slug, commit } = made;
+    const routines = made.paths.filter((path) => path.endsWith('/automation.json')).length;
     return answer(
-      { status: 'created', slug, commit, ...(ignored.length === 0 ? {} : { ignored }) },
+      {
+        ...{ status: 'created', slug, commit },
+        ...(ignored.length === 0 ? {} : { ignored }),
+        ...(routines === 0
+          ? {}
+          : {
+              routines,
+              note: 'Its routines are off. The owner turns them on together, with one signature.',
+            }),
+      },
       { receipt: { level: 'read_back', ref: { commit }, at: made.at } },
     );
   }
@@ -429,7 +456,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         throw new XinuError('invalid_argument', 'this bot is too large to show: import its recipe file');
       return {
         ...{ subject: null, risks: ['new_bot'], account: null, machine: 'host', payload },
-        target: { slug: args.slug, spaces: args.spaces },
+        target: { slug: args.slug, spaces: spacesOf(args, ctx) },
       };
     },
     run: (op, args, ctx) =>
@@ -489,6 +516,24 @@ const isAttached = (r: Reader, threadId: string, sha: string): boolean =>
        SELECT 1 FROM cards WHERE thread_id = ?1 AND kind = 'file' AND json_extract(body, '$.blob') = ?2 LIMIT 1`,
     )
     .get([threadId, sha]) !== undefined;
+
+/**
+ * Of a file on a card that a bot made in this chat: whether it, or what the bot had read by then, came from outside. Null
+ * for any other file.
+ */
+function writtenHere(r: Reader, threadId: string, sha: string): { isOutside: boolean } | null {
+  const row = r
+    .prepare(
+      `SELECT max(json_extract(labels, '$.untrusted')) AS outside FROM cards
+       WHERE thread_id = ?1 AND kind = 'file' AND created_by = 'bot' AND json_extract(body, '$.blob') = ?2
+         AND NOT EXISTS (SELECT 1 FROM file_refs WHERE sha256 = ?2 AND thread_id = ?1)`,
+    )
+    .get([threadId, sha]);
+  const outside = row?.['outside'];
+  return outside === null || outside === undefined ? null : { isOutside: outside !== 0 };
+}
+const spacesOf = (args: Pick<CreateArgs, 'spaces'>, ctx: Pick<ToolContext, 'space'>): string[] =>
+  args.spaces ?? [ctx.space];
 
 /** Whether the run of this action made the bot. A name is used once, so no other bot can be taken for it. */
 const wasMade = (r: Reader, { runId, target: { slug } }: Action): boolean =>
