@@ -51,6 +51,10 @@ public protocol StageHost: AnyObject {
   var updates: Int { get }
   /// Somebody could see the app. A screen that nobody can see asks for nothing.
   var isInSight: Bool { get }
+  /// The parts that are on trial, with their switches.
+  func features() async throws -> [FeatureState]
+  /// A suggestion that waits, or nil when it was answered.
+  func suggestion(_ id: ProposalId) async throws -> ProposalRecord?
   /// What a bot can do, and one thing of it as a note.
   func tasks(of bot: Slug) async throws -> TaskList
   func task(_ name: Slug, of bot: Slug) async throws -> TaskNote

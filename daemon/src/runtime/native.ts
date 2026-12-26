@@ -1,8 +1,9 @@
 import type { ErrorBody } from '@xinu/proto';
-import { BROKE } from '../engine/again.ts';
+import { BROKE, SILENT } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
 import { LeaseLost, LegEnded, type Run, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
+import type { Lost } from '../models/errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import { PER_REQUEST, type Pictures } from '../pictures/types.ts';
 import type { Prefix } from '../prompt/types.ts';
@@ -110,6 +111,9 @@ const PASSES_ON: ReadonlySet<string> = new Set([
   ...['price_unknown', 'unsupported', 'provider_not_allowed'],
 ]);
 
+/** With one of these a lost request is what the owner has to know; any other tells more by itself. */
+const MAY_BE_LOST: ReadonlySet<string> = new Set(['provider_error', 'provider_capacity', 'timeout']);
+
 /** What may be asked next: `chain` can take the context as it is, `later` only a shorter one. */
 interface Step {
   chain: ModelRef[];
@@ -143,8 +147,8 @@ interface Turn {
   read: Set<string>;
   shown: Set<string>;
   rounds: number;
-  /** In this step a connection broke, and with `isPaid` a request without a whole answer may be billed. */
-  broke: boolean;
+  /** In this step a request has no whole answer, and with `isPaid` one of those may be billed. */
+  lost: Lost | null;
   isPaid: boolean;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
@@ -266,7 +270,7 @@ export class NativeRuntime implements AgentRuntime {
         read: new Set(),
         shown: new Set(),
         rounds: 0,
-        broke: false,
+        lost: null,
         isPaid: false,
       },
     };
@@ -658,10 +662,10 @@ export class NativeRuntime implements AgentRuntime {
   *#failed(
     turn: Turn,
     { chain, later }: Step,
-    { error, ref, hadOutput, nobody, estimate, broke, paid = [] }: Extract<Answer, { kind: 'failed' }>,
+    { error, ref, hadOutput, nobody, estimate, lost, paid = [] }: Extract<Answer, { kind: 'failed' }>,
   ): Generator<RuntimeEvent, Done | null> {
     if (hadOutput) yield { type: 'restart' };
-    turn.broke ||= broke === true;
+    turn.lost = lost ?? turn.lost;
     turn.isPaid ||= paid.length > 0;
     const from = ref ?? chain[0];
     if (from === undefined) return failed(error);
@@ -689,10 +693,10 @@ export class NativeRuntime implements AgentRuntime {
     return null;
   }
 
-  /** Nobody is left for the step. Where a connection broke on the way, the owner is told that and may try again. */
-  #given({ broke }: Turn, error: ErrorBody): Done {
-    const isThat = broke && (error.code === 'provider_error' || error.code === 'provider_capacity');
-    return failed(isThat ? { ...error, details: { ...error.details, reason: BROKE } } : error);
+  /** Nobody is left for the step. Where a request was lost on the way, the owner is told that and may try again. */
+  #given({ lost }: Turn, error: ErrorBody): Done {
+    if (lost === null || !MAY_BE_LOST.has(error.code)) return failed(error);
+    return failed({ ...error, details: { ...error.details, reason: lost === 'silent' ? SILENT : BROKE } });
   }
 
   /** A model that finds a request too long gets a shorter one once, and after a second refusal none (rule 13). */
@@ -767,7 +771,7 @@ export class NativeRuntime implements AgentRuntime {
     if (this.#last !== null && !sameModel(this.#last, ref)) this.#history = this.#history.map(withoutState);
     this.#last = ref;
     turn.broken = [];
-    [turn.broke, turn.isPaid] = [false, false];
+    [turn.lost, turn.isPaid] = [null, false];
     turn.small = [];
     if (size !== undefined) this.#learn(ref, size);
     // A provider has it now up to where the request had its last mark, and no picture of it is shown again.

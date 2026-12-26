@@ -66,6 +66,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'DELETE /bots/{slug}': 'refused',
   'POST /home/file': 'kept',
   'POST /home/revert': 'refused',
+  'POST /bots/{slug}/shipped/{version}/undo': 'refused',
   'POST /imports': 'refused',
   'DELETE /extensions/{id}': 'refused',
   // A "no". It accepts none.
@@ -168,6 +169,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /update/start': 'refused',
   'POST /update/back': 'refused',
   'POST /update/again': 'refused',
+  'POST /features/{id}': 'refused',
   'DELETE /update/aside/{id}': 'refused',
   // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',

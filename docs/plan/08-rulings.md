@@ -8266,22 +8266,29 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, and only where 100 GB stay free after both
    are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
-4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when that
-   folder exists. Only root can write above it: root never works by a path that the account could turn elsewhere. While the
-   volume is closed an empty folder of root stands there, and the bot cannot start beside it. The second volume has the same key
+4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when
+   `XinuHome/<account>` exists. Only root can write above it: root never works by a path that the account could turn elsewhere.
+   While the volume is closed an empty folder of root stands there, and the bot cannot start beside it. Xinu Host says whether
+   it is `open`, `locked`, `missing` or `wrong` (`07-contracts.md`, section 12). The second volume has the same key
    and the same job, and opens in `.../mac`. A guest lies there and nowhere else on such a Mac: without that folder it is not
    set up yet, and **while the folder is there and its volume is closed no guest starts or is made**. The daemon runs in both cases.
 5. What was made is taken away by an identity that nothing else has: the UUID of the volume, the `GeneratedUID` and the number
-   of the account. What is missing, doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone.
+   of the account. What is doubled or unreadable stops it. The secret goes last, when the volume is seen to be gone. A volume that
+   is not on this Mac any more is named with what its secret is worth, and the rest goes after the owner's yes. Timetables and mail
+   of the account belong to its name and lie outside of its home folder; they go too, so the next account of that name gets none.
 6. The account is outside of the group `staff`. Before the app is installed the setup stops when the account could enter the home
    folder of another user or sign in by SSH. It changes neither by itself. The folder `Public` that macOS offers on the network
    for every new user is not offered for this one, and the group that macOS makes for it goes too.
+   **The setup looks at all that can stop it before the first password**, and tells all of it at once. Then it says which passwords
+   come and in which order. macOS gives an account the right to unlock the disk only for the password of somebody who has it, so
+   the setup makes the account first and asks for that right in a step of its own.
 7. **Tried and not built:** the secret in the Keychain of Xinu Host, which hands it to a job of root at a socket that only the
    account can reach. The spike opened the volume that way. It needs the same job of root, and gains only that the volume stays
    closed until the account signs in; a lost Keychain item would leave the data in the backup alone. It stays described in
    `spike-results/E14.md`, for later.
 
-Tests: `home-setup*` (L08, on a Mac that is thrown away); `own_mac.volume` for the last two sentences of point 4 (L60a).
+Tests: `home-setup*` (L08, on a Mac that is thrown away); `data-volume` for the four answers (L08, with real volumes);
+`own_mac.volume` for the last two sentences of point 4 (L60a).
 
 After a restart of the Mac somebody still has to sign in there: without it the disk is closed, for the bot and for all other
 work. Health and `docs/operations` say so.
@@ -8819,7 +8826,8 @@ under another one. Adds to R-105 and R-601.
 1. **The address and the name that readers see** stand in the target of a mail (`MailTarget.from`), as the service of the account
    says them. The card shows them in place of the number, and they are signed with everything else.
 2. **They are looked up with the sign-in that sends.** What was noted beside an earlier sign-in is not used. When they have
-   changed since the card, prepare answers `conflict` and the card says it anew. When they have changed since the yes, nothing goes
+   changed since the card, prepare answers `conflict` and the card says it anew. Our own note of them is good enough for a
+   draft, and never for prepare or for the last look: the service itself is asked there each time. When they have changed since the yes, nothing goes
    (`approval_mismatch`). A mail whose target names no sender is not sent.
 3. **Prepare keeps its first look.** The account whose Send the owner tapped is the one of the moment they tapped it. Another
    sign-in, or a restore, while prepare is at work ends it with `superseded`.
@@ -8827,14 +8835,32 @@ under another one. Adds to R-105 and R-601.
    carry before the card is drawn. Later one that does not fit is refused, and never cut or cleaned. What a file is, is told
    by its approved name.
 5. **What may have gone is never told as "not sent".** After a restore, a mail that had its yes in the backup may have gone after
-   that backup was made. The owner reads so, and a second one with the same purpose or the same text is held as an earlier copy,
+   that backup was made. The owner reads so, and a draft that waited in the backup says it too, on its card and in the answer of
+   prepare, also after it was opened again and changed, until it goes (`mayHaveGone`). A second one with the same purpose or the same text is held as an earlier copy,
    without a limit of time. A mail server that has the whole mail and says anything but "never" (5yz) leaves it open too.
 6. **Answers at another address, in a new mail.** R-601 holds for every address in `Reply-To` and every reader of the draft,
    and also for a new mail: a bot does not write to an address that a mail it read in this talk asked its answers to, unless
-   the owner named it, has it on the card, or knows somebody with it.
+   the owner named it, has it on the card, or knows somebody with it. The owner's word counts from a device that is theirs, and
+   only when it names the whole address. What was read is every answer of a tool in this talk, those of its sub-agents too, and
+   a long one is searched whole. When that cannot be looked up, nobody writes a new mail. Two addresses are the same by one
+   rule everywhere (`voices/addresses.ts`).
+7. **Mail leaves, and starts work, only once the owner has switched that on.** Both are off for each account until the owner signs
+   the setting for it (`mail:<account id>:sends`, `mail:<account id>:starts_work`), whatever the service allows and whatever
+   the app shows. Sending is asked for in prepare, right before the dispatch and once more before the mail is handed over, so
+   a yes of earlier does not go either. Work by new mail is asked for when an automation is saved, at each look and right
+   before the work begins; mail that comes while it is off never starts any. A restore ends both. What was dispatched can
+   still be looked up, and reading, drafting and the morning card ask for neither. An automation that is there already says
+   in its own row that it waits, and nobody is told of it in another way.
+8. **Another person or another address ends both settings.** The owner signed them for one mailbox, and the text they sign names
+   its address. When after a sign-in nobody can tell that it is the same person, or the same person has another address there,
+   both end without a signature as in a restore, and a card says so (`mail_switched_off`).
+9. **Only signs that a mail can carry become bytes.** A check on letters and a conversion that then changes them made a line of
+   a mail out of the id of a stranger's mail. An id with anything but printable ASCII is left out, and a finished mail or a line
+   for a mail server with anything else in it goes nowhere.
 
-*Tests:* `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
-`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`.
+*Tests:* `mail.sending_off`, `mail.starts_off`, `mail.switch`, `mail.switches`, `trigger.mail_holds`, `mail.from_on_card`, `mail.from_changed`, `mail.other_account`, `mail.as_shown`, `mail.injection_send`, `prepare.same_account`,
+`outbound.restored`, `voice.answers_elsewhere`, `address_record.answers`, `mail.other_address`, `mail.answer_ids`, `prepare.exact_text`,
+`outbound.nameless_missed`, `source.positions`, `kept.older_mail`.
 
 ## 37. Signing in without the bot seeing it
 

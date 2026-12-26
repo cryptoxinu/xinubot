@@ -1,6 +1,6 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
-import { BROKE, BROKE_TEXT, offerAgain, takesUp } from '../engine/again.ts';
+import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
@@ -65,6 +65,8 @@ export interface WorkerParts extends OpeningParts {
   choice: () => ModelChoice | null;
   newId: (p: IdPrefix) => string;
   citations?: () => Pick<Citations, 'load' | 'render'> | null;
+  /** An answer as the owner's rules for the work of its run want it (L89b). */
+  mended?: (r: Pick<Tx, 'prepare'>, runId: string, text: string) => string;
   /**
    * Shortens an over-long history with L05's compactor before the plan (`runtime`) lane starts, so the child's handover
    * carries summarized notes rather than a mere char-cut (N25/LN-17). Only the plan lane is compacted here; the native
@@ -512,12 +514,12 @@ export class Worker implements RunWorker {
       return { state: 'needs_owner', needs: 'limit', ref: PROVIDER, until };
     }
     const reason = details?.['reason'];
-    if (reason === BROKE) {
+    if (isLost(reason)) {
       let isOffered = false;
       ctx.commit((t) => {
-        isOffered = offerAgain(t, run);
+        isOffered = offerAgain(t, run, reason);
       });
-      if (!isOffered) screen?.say(BROKE_TEXT);
+      if (!isOffered) screen?.say(lostText(reason));
       return { state: 'failed', reason };
     }
     // `ownText`: the runtime wrote an owner-facing sentence truer than the generic one for this code — the plan lane's

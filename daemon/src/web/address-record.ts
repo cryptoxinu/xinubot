@@ -3,6 +3,7 @@ import { type Reader, atReset } from '../engine/rows.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
 import { plainWords } from '../browser/write-words.ts';
+import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
@@ -55,7 +56,10 @@ export interface AddressRecord {
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
-  /** Where the messages that a tool has read in this thread want their answers, when that is not who wrote them. */
+  /**
+   * Where the messages want their answers that a tool has read in this thread or in any other of the same task, when that
+   * is not who wrote them. It throws while one of those results cannot be read: nobody is told then that there is none.
+   */
   answers(threadId: string): Promise<ReadonlySet<string>>;
   /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
   holds(threadId: string, words: string): Promise<boolean>;
@@ -144,6 +148,7 @@ export class StoredAddresses implements AddressRecord {
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
   readonly #kept = new Map<string, Link[]>();
+  readonly #answers = new Map<string, string[]>();
 
   constructor(o: { store: () => Store; blobs: () => BlobStore }) {
     this.#store = o.store;
@@ -187,17 +192,35 @@ export class StoredAddresses implements AddressRecord {
   }
 
   async answers(threadId: string): Promise<ReadonlySet<string>> {
-    const steps = this.#store().readTx((r) => threadsAbove(r, threadId).flatMap((id) => stepsIn(r, id)));
-    const all = new Set<string>();
-    for (const s of steps) {
-      const answersOf = readerOf(s.tool)?.answersOf;
-      if (answersOf === undefined) continue;
-      const found = await this.#ofStep('answers', s, (step) =>
-        answersOf(step).map((url) => ({ url, from: 'answers' })),
-      );
-      for (const { url } of found) all.add(url);
+    const tools = readers.keys().filter((k) => readers.get(k)?.answersOf !== undefined);
+    const steps = this.#store().readTx((r) => stepsOfTask(r, threadId, tools));
+    const all: string[] = [];
+    for (const s of steps) all.push(...(await this.#answersIn(s)));
+    return new Set(all);
+  }
+  async #answersIn(s: StoredStep): Promise<string[]> {
+    const key = `${s.id} ${s.blob}`;
+    const there = this.#answers.get(key);
+    if (there !== undefined) return there;
+    try {
+      const said = await this.#stepOf(s);
+      const found = said === null ? [] : (readerOf(s.tool)?.answersOf?.(await this.#whole(said)) ?? []);
+      keep(this.#answers, key, found);
+      return found;
+    } catch (e) {
+      // What was purged is gone for the model too, and nobody can answer to it any more.
+      if (e instanceof XinuError && e.code === 'not_found') return [];
+      const what =
+        'what was read here before cannot be read now, and it says where answers may go. Try again';
+      throw Object.assign(new XinuError('tool_failed', what), { cause: e });
     }
-    return all;
+  }
+  /** The model got the two ends of a long result. What was left out between them counts too. */
+  async #whole(s: ReadStep): Promise<ReadStep> {
+    const { full } = s.result;
+    if (full === undefined) return s;
+    const text = new TextDecoder().decode(await readBlob(this.#blobs(), full));
+    return { ...s, result: { ...s.result, content: [{ type: 'text', text }] } };
   }
 
   async holds(threadId: string, words: string): Promise<boolean> {
@@ -259,20 +282,19 @@ export class StoredAddresses implements AddressRecord {
     });
   }
 
-  async #inStep(s: { id: string; tool: string; blob: string }): Promise<Link[]> {
+  async #inStep(s: StoredStep): Promise<Link[]> {
     const linksOf = readerOf(s.tool)?.linksOf;
-    return linksOf === undefined ? [] : this.#ofStep('links', s, linksOf);
-  }
-  #ofStep(
-    what: 'links' | 'answers',
-    s: { id: string; tool: string; blob: string },
-    linksOf: LinksOf,
-  ): Promise<Link[]> {
-    return this.#once(`${what} ${s.id} ${s.blob}`, async () => {
-      const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);
-      if (result === undefined || result.isError) return [];
-      return linksOf({ tool: s.tool, operation: call.operation, args: call.args, result });
+    if (linksOf === undefined) return [];
+    return this.#once(`step ${s.id} ${s.blob}`, async () => {
+      const said = await this.#stepOf(s);
+      return said === null ? [] : linksOf(said);
     });
+  }
+  /** Null: it gave nothing. */
+  async #stepOf(s: StoredStep): Promise<ReadStep | null> {
+    const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);
+    if (result === undefined || result.isError) return null;
+    return { tool: s.tool, operation: call.operation, args: call.args, result };
   }
 
   async #once(key: string, read: () => Promise<Link[]>): Promise<Link[]> {
@@ -280,10 +302,13 @@ export class StoredAddresses implements AddressRecord {
     if (there !== undefined) return there;
     // What cannot be read any more has given nothing, which is the stricter answer.
     const links = await read().catch(() => []);
-    if (this.#kept.size >= KEPT_STEPS) this.#kept.delete([...this.#kept.keys()][0] ?? '');
-    this.#kept.set(key, links);
+    keep(this.#kept, key, links);
     return links;
   }
+}
+function keep<T>(all: Map<string, T>, key: string, value: T): void {
+  if (all.size >= KEPT_STEPS) all.delete([...all.keys()][0] ?? '');
+  all.set(key, value);
 }
 
 /** This thread first, then the one whose run gave it its task. */
@@ -336,7 +361,31 @@ export function ownMessages(r: Reader, where: { threadId: string } | { space: st
     .all([where.space, MAX_MESSAGES])
     .map((m) => JSON.parse(String(m['blocks'])) as MessageBlock[]);
 }
-function stepsIn(r: Reader, id: string): { id: string; tool: string; blob: string }[] {
+interface StoredStep {
+  id: string;
+  tool: string;
+  blob: string;
+}
+/**
+ * The steps of these tools in every thread of the task that this one belongs to: what a bot was told by the one that it
+ * gave a part of its work counts as read by it. Each thread begins anew with a reset of its own.
+ */
+function stepsOfTask(r: Reader, threadId: string, tools: readonly string[]): StoredStep[] {
+  return r
+    .prepare(
+      `WITH RECURSIVE task (id) AS (
+         VALUES (?1) UNION SELECT c.thread_id FROM task t JOIN runs p ON p.thread_id = t.id JOIN runs c ON c.parent_id = p.id)
+       SELECT s.id, s.tool, s.result_blob FROM task t JOIN runs u ON u.thread_id = t.id JOIN steps s ON s.run_id = u.id
+       WHERE s.kind = 'tool' AND s.status = 'done' AND s.result_blob IS NOT NULL
+         AND EXISTS (SELECT 1 FROM json_each(?2) j WHERE s.tool GLOB j.value)
+         AND s.started_at > ifnull((SELECT max(started_at) FROM sessions
+           WHERE thread_id = t.id AND reason = 'reset'), 0)
+       ORDER BY s.started_at DESC, s.id DESC LIMIT ?3`,
+    )
+    .all([threadsAbove(r, threadId).at(-1) ?? threadId, JSON.stringify(tools), MAX_STEPS])
+    .map((s) => ({ id: String(s['id']), tool: String(s['tool']), blob: String(s['result_blob']) }));
+}
+function stepsIn(r: Reader, id: string): StoredStep[] {
   return r
     .prepare(
       `SELECT s.id, s.tool, s.result_blob FROM steps s JOIN runs u ON u.id = s.run_id

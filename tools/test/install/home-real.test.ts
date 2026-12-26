@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
-import { scratchDir } from '../helpers.ts';
 
 /**
  * home-setup.sh for real, with root, on a Mac that is thrown away after the run. It makes users, volumes and jobs, so it
  * runs nowhere else: `XINU_HOME_REAL=yes node --test tools/test/install/home-real.test.ts` on a machine of GitHub's.
  *
- * Two answers are made up, because that Mac has no FileVault and nobody who types: that FileVault is on, and that the new
- * user can unlock the disk. Its password is given here, as is the size of the disk. No image is installed.
+ * In the first test an administrator with a password of its own sets it up, and each password is typed at the question of
+ * macOS. Made up is what that Mac cannot do:
+ * - FileVault is off there, so the script is told that it is on.
+ * - The right to unlock the disk can only be given by the one user there who has it, and nobody knows that password. So the
+ *   real command asks for both passwords and looks at both; its refusal for this one reason alone is taken for a yes, and any
+ *   other is not.
+ * The sizes are smaller, and no image is installed. The second test has nobody who types: it gives the password as a word.
  */
 const { env } = process;
 const thrownAway =
@@ -78,10 +83,49 @@ const machine = () => ({
       .replaceAll(/[^0-9A-F-]+/g, '\n'),
   ).filter((x) => x.length === 36),
   ssh: spawnSync('dscl', ['.', '-read', '/Groups/com.apple.access_ssh']).stdout.toString(),
+  // Timetables and mail lie outside of the home folder of who made them.
+  timed: lines(
+    root(
+      'find',
+      '/private/var/at/tabs',
+      '/private/var/at/jobs',
+      '/private/var/mail',
+      '-type',
+      'f',
+      '!',
+      '-name',
+      '.*',
+    ),
+  ),
 });
 
+/** Types an answer at each question for a password, and notes the question. The answers lie in a file of its user alone. */
+const TYPE = `
+set answers [split [string trimright [read [open [lindex $argv 0]]] "."] "\\n"]
+set timeout 200
+eval spawn -noecho [lrange $argv 1 end]
+set n 0
+expect {
+  -re {[Pp]assword[^\\r\\n]*: ?$} {
+    if {$n >= [llength $answers]} { send_user "\\nONE QUESTION TOO MANY\\n"; exit 98 }
+    send -- "[lindex $answers $n]\\r"; incr n; send_user "<answer $n>\\n"; exp_continue
+  }
+  timeout { send_user "\\nNOTHING MORE CAME\\n"; exit 99 }
+  eof {}
+}
+exit [lindex [wait] 3]
+`;
+/** An administrator with a password that is known. */
+const HELPER = 'xinuadmin';
+/** A folder beside the home folders that belongs to nobody. */
+const OTHER = 'xinuother';
+
 function lab(t: TestContext, account: string) {
-  const folder = scratchDir(t);
+  // Where the other administrator can go too, which is not so in the folder for temporary files of this account.
+  const folder = mkdtempSync('/private/tmp/xinu-home-real-');
+  t.after(() => {
+    root('rm', '-rf', folder);
+  });
   const at = (...p: string[]) => join(folder, ...p);
   mkdirSync(at('scripts'));
   const program = (name: string, text: string): string => {
@@ -92,8 +136,20 @@ function lab(t: TestContext, account: string) {
     FDESETUP: program('fdesetup', 'echo true'),
     SYSADMINCTL: program(
       'sysadminctl',
-      `[ "$1" != -secureTokenStatus ] || { echo ENABLED; exit; }
-if [ "$1" = -addUser ]; then
+      `if [ "$1" = -secureTokenStatus ]; then
+  if [ "$2" = ${account} ] && [ ! -e '${at('free/given')}' ]; then exec /usr/sbin/sysadminctl "$@"; fi
+  echo ENABLED
+  exit
+fi
+if [ "$1" = -secureTokenOn ]; then
+  if [ -t 0 ]; then
+    { /usr/sbin/sysadminctl "$@" 2>&1 1>&3 | tee '${at('free/said')}' >&2; } 3>&1
+    grep -q 'No existing SEP credential' '${at('free/said')}' || exit 0
+  fi
+  touch '${at('free/given')}'
+  exit 0
+fi
+if [ "$1" = -addUser ] && [ ! -t 0 ]; then
   exec /usr/sbin/sysadminctl -addUser "$2" -fullName "$4" -UID "$6" -GID "$8" -password "$(/usr/bin/openssl rand -hex 16)"
 fi
 exec /usr/sbin/sysadminctl "$@"`,
@@ -114,6 +170,37 @@ exec /usr/bin/sudo -n "$@"`,
     text = text.replace(line, `${name}='${value}'`);
   }
   chmodSync(folder, 0o755);
+  mkdirSync(at('free'));
+  chmodSync(at('free'), 0o777);
+  writeFileSync(at('type.exp'), TYPE);
+  /** Runs a command with somebody who types these passwords, one at each question. */
+  const type = (passwords: string[], command: string[], as?: string) => {
+    // The dot ends the file, so that an empty answer at the end counts too.
+    writeFileSync(at('answers'), `${passwords.join('\n')}.`, { mode: 0o600 });
+    if (as !== undefined) root('chown', as, at('answers'));
+    const who = as === undefined ? [] : ['-H', '-u', as];
+    const r = spawnSync(
+      'sudo',
+      ['-n', ...who, '/usr/bin/expect', at('type.exp'), at('answers'), ...command],
+      {
+        ...({ encoding: 'utf8', timeout: 240_000 } as const),
+      },
+    );
+    rmSync(at('answers'), { force: true });
+    const text = `${r.stdout}${r.stderr}`.replaceAll('\r', '');
+    for (const one of passwords) assert.ok(one === '' || !text.includes(one), 'a password was shown');
+    return {
+      status: r.status,
+      text,
+      asked: [...text.matchAll(/^(.*: ?)<answer \d+>$/gm)].map((m) => m[1]?.trim()),
+    };
+  };
+  /** The administrator at the Mac: sudo is macOS's own, and asks. */
+  const typed = (passwords: string[], args: string[] = []) => {
+    const own = text.replace(/^MAC_GB=.*$/m, 'MAC_GB=900000').replace(/^SUDO=.*$/m, 'SUDO=/usr/bin/sudo');
+    writeFileSync(at('scripts/home-setup.sh'), own, { mode: 0o755 });
+    return type(passwords, [at('scripts/home-setup.sh'), '--account', account, ...args], HELPER);
+  };
   // `tight`: the Mac has no room for the second volume, as that would take more than any disk has.
   const run = (args: string[] = [], how: { answer?: string; cut?: number; tight?: boolean } = {}) => {
     const said = how.tight === true ? text.replace(/^MAC_GB=.*$/m, 'MAC_GB=900000') : text;
@@ -129,6 +216,8 @@ exec /usr/bin/sudo -n "$@"`,
   const made = `/Library/Application Support/XinuHome/${account}`;
   return {
     run,
+    type,
+    typed,
     made,
     place: `${made}/data`,
     second: `${made}/mac`,
@@ -149,34 +238,87 @@ test(
   'home-setup on a real Mac: made, used, attacked and taken away, and nothing else has changed',
   only,
   (t) => {
-    const start = machine();
+    const word = () => randomBytes(12).toString('hex');
+    const [mine, chosen] = [word(), word()];
+    let isGone = false;
     // Whatever failed, the next test finds a clean Mac, and nothing keeps this one from ending. It comes before the folder of
     // the lab goes.
-    let isGone = false;
     t.after(() => {
-      if (isGone) return;
-      spawnSync('sudo', ['-n', 'pkill', '-KILL', '-u', 'xinutrial']);
-      l.run(['--remove'], { answer: 'xinutrial\n' });
+      if (!isGone) {
+        spawnSync('sudo', ['-n', 'pkill', '-KILL', '-u', 'xinutrial']);
+        l.run(['--remove'], { answer: 'xinutrial\n' });
+      }
+      root('/usr/sbin/sysadminctl', '-deleteUser', HELPER);
+      root('rm', '-rf', `/Users/${OTHER}`);
     });
     const l = lab(t, 'xinutrial');
+    const add = [
+      '/usr/sbin/sysadminctl',
+      '-addUser',
+      HELPER,
+      '-fullName',
+      'Xinu Admin',
+      '-admin',
+      '-password',
+      '-',
+    ];
+    assert.equal(l.type([mine], add).status, 0);
+    // Closed to every user by its mode, and open to the group "everyone" that the account gets.
+    root('install', '-d', '-o', 'root', '-g', 'everyone', '-m', '750', `/Users/${OTHER}`);
 
-    // What the script asks of an administrator is done in its own words, so they are tried as well.
-    // The first round has room for the data alone.
-    let r = l.run([], { tight: true });
-    for (let n = 0; n < 4 && r.status !== 0; n++) {
-      t.diagnostic(r.text);
-      const close = /^ {2}sudo (chmod \+a .*)$/gm;
-      if (r.text.includes('every user of this Mac may sign in by SSH')) {
+    // What the script asks of an administrator first is done in its own words, so they are tried as well. It tells all of it
+    // at once: after one look there is nothing left.
+    let r = l.run(['--dry-run']);
+    t.diagnostic(r.text);
+    if (r.status !== 0) {
+      assert.match(r.text, /no password was asked for/);
+      if (r.text.includes('may sign in by SSH')) {
         root('dseditgroup', '-o', 'create', '-q', 'com.apple.access_ssh');
         root('dseditgroup', '-o', 'edit', '-a', 'admin', '-t', 'group', 'com.apple.access_ssh');
-      } else if (close.test(r.text)) {
-        for (const [, line = ''] of r.text.matchAll(/^ {2}sudo (chmod \+a .*)$/gm))
-          root('/bin/sh', '-c', line);
-      } else break;
-      r = l.run([], { tight: true });
+      }
+      const line = /: sudo (chmod o-x .*)$/m.exec(r.text)?.[1];
+      if (line !== undefined) root('/bin/sh', '-c', line);
+      r = l.run(['--dry-run']);
+      assert.equal(r.status, 0, r.text);
     }
+    const start = machine();
+
+    // Four passwords, typed at the questions of macOS, in the order that was said. The first round has room for the data alone.
+    const [first, second, third, fourth] = [
+      `Your own password, the one of ${HELPER}:`,
+      'User password:',
+      'Enter password for Xinu Admin :',
+      'Enter password for Xinu Bot (xinutrial) :',
+    ];
+    const told = (text: string) => [...text.matchAll(/^ {2}\d+\. (.*)$/gm)].length;
+    // Somebody only pressed Return.
+    let by = l.typed([mine, '']);
+    t.diagnostic(by.text);
+    assert.deepEqual([by.status, by.asked, told(by.text)], [1, [first, second], 4], by.text);
+    const line = /the new password of Xinu Bot is empty.*: sudo (passwd xinutrial)/.exec(by.text)?.[1];
+    assert.ok(line !== undefined, by.text);
+    assert.equal(l.type([chosen, chosen], line.split(' ')).status, 0);
+    assert.notEqual(spawnSync('dscl', ['.', '-authonly', 'xinutrial', '']).status, 0);
+    // Each of the two typed wrongly, as somebody does who takes one for the other.
+    by = l.typed([mine, chosen]);
+    assert.deepEqual([by.status, by.asked, told(by.text)], [1, [first, third], 3], by.text);
+    by = l.typed([mine, mine, mine]);
+    assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
+    assert.match(by.text, /Incorrect password for user[^]*one of the two passwords was not the right one/);
+    assert.equal(volumes().filter((v) => v.Name.startsWith('XinuBot-xinutrial')).length, 0);
+    // Both are right, and macOS says so. Then it finds the one folder of others that only the account itself can try.
+    by = l.typed([mine, mine, chosen]);
+    t.diagnostic(by.text);
+    assert.deepEqual([by.status, by.asked], [1, [first, third, fourth]], by.text);
+    const close = /^ {2}sudo (chmod \+a .*xinuother)$/m.exec(by.text)?.[1];
+    assert.ok(close !== undefined, by.text);
+    root('/bin/sh', '-c', close);
+    // What is left asks for the own password alone, and its own user is one who may.
+    by = l.typed([mine]);
+    t.diagnostic(by.text);
+    assert.deepEqual([by.status, by.asked, told(by.text)], [0, [first], 1], by.text);
+    r = l.run([], { tight: true });
     assert.equal(r.status, 0, r.text);
-    t.diagnostic(r.text);
 
     const [volume, ...more] = ours(l);
     assert.ok(volume !== undefined && more.length === 0);
@@ -185,7 +327,7 @@ test(
     assert.deepEqual([gb(volume.CapacityReserve), gb(volume.CapacityQuota), volume.Encryption], [1, 3, true]);
     // What is kept free for it counts as used, which the script reckons with.
     assert.ok(gb(volume.CapacityInUse) >= 1, String(volume.CapacityInUse));
-    assert.match(r.text, /^home-setup: Xinu Bot gets its 3 GB, and a Mac of its own later: .*password/m);
+    assert.match(by.text, /^home-setup: Xinu Bot gets its 3 GB, and a Mac of its own later: .*password/m);
     assert.deepEqual([macs(l).length, existsSync(l.second)], [0, false]);
     assert.doesNotMatch(root('mdutil', '-s', l.place), /Indexing enabled/);
     assert.match(mounted(l), /nodev.*nosuid.*nobrowse|nobrowse.*nosuid|nosuid.*nobrowse/);
@@ -260,6 +402,10 @@ test(
       before,
     );
     assert.equal(facts(l.place), 'xinutrial 700');
+
+    // It also leaves something that would start in the next account of its name.
+    assert.equal(as(l, `echo '0 0 1 1 * true' | crontab - && echo true | at now + 5 days`).status, 0);
+    assert.match(machine().timed.join(' '), /tabs\/xinutrial .*|jobs\//);
 
     // Another name, and still ours.
     root('diskutil', 'rename', volume.APFSVolumeUUID, 'Renamed');

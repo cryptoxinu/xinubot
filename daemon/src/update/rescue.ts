@@ -73,10 +73,14 @@ export function writeDoor(root: string, r: Reader): void {
   renameSync(part, door);
 }
 
+const smallOf = (root: string): string => join(new UpdateFiles(root).folder, 'rescue');
+/** Whether the start before this one was in rescue. True until `readyRescue`. */
+export const wasInRescue = (root: string): boolean => existsSync(smallOf(root));
+
 /** At each good start: what a start in rescue needs when the database cannot be read, and room for it. */
 export function readyRescue(root: string, r: Reader): void {
   writeDoor(root, r);
-  rmSync(join(new UpdateFiles(root).folder, 'rescue'), { recursive: true, force: true });
+  rmSync(smallOf(root), { recursive: true, force: true });
   // Not noughts, which a disk may keep without any room for them.
   if (!existsSync(spareOf(root)))
     writeFileSync(spareOf(root), randomBytes(SPARE_BYTES), { mode: 0o600, flush: true });
@@ -153,7 +157,7 @@ function put(db: SqlDriver, table: string, rows: readonly Row[], log: Logger): v
 
 /** The small folder that the rescue works in, made anew each time. */
 export function rescueDir(root: string): DataDir {
-  const folder = join(new UpdateFiles(root).folder, 'rescue');
+  const folder = smallOf(root);
   for (const path of [spareOf(root), folder]) rmSync(path, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   return openDataDir(folder);

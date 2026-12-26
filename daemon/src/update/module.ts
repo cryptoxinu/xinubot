@@ -1,5 +1,6 @@
 import type { Operation, SignedOperation, UpdateStatus } from '@xinu/proto';
 import { registerResumeGuard, registerSystemJob } from '../engine/registry.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -95,6 +96,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       mountUpdate(
         () => updates,
         () => host.settled(['update']),
+        (r) => host.optional('botUpdates')?.said(r) ?? {},
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
@@ -121,7 +123,11 @@ export function updateModule(o: UpdateOptions): DaemonModule {
  * `settled`: what the last process left has been seen to. Before that the page would show its last word, and a new journal
  * would be taken for an old one. While all is paused the gateway does not wait for this by itself.
  */
-function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): void {
+function mountUpdate(
+  updates: () => Updates,
+  settled: () => Promise<unknown>,
+  ofBots: (r: Reader) => Pick<UpdateStatus, 'news' | 'bots'>,
+): void {
   const prepare = async (): Promise<void> => {
     await settled();
     await updates().see();
@@ -131,7 +137,7 @@ function mountUpdate(updates: () => Updates, settled: () => Promise<unknown>): v
       await prepare();
       updates().lookSoon();
     },
-    handle: (t) => ({ status: 200, response: updates().status(t) }),
+    handle: (t) => ({ status: 200, response: { ...updates().status(t), ...ofBots(t) } }),
   });
   mount<RouteInput<SignedOperation>, { started: true }>('POST /update/start', {
     prepare,

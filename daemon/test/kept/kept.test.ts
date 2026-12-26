@@ -10,14 +10,21 @@ import { textsOfKeep } from '../../../tools/src/released/words.ts';
 import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
+import { hitsIn } from './hits.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
 import { UNDONE, UNMADE, routesOf, saidWhileMade, typesOf } from './more.ts';
 import type { Letter, World } from './part.ts';
+import { sendsOldDraft } from './parts/mail.ts';
 import { tripOf } from './parts/tasks.ts';
 import { DONE, EVENTS, LATER, type Said, TYPED, UNASKED, pathsOf, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
+/**
+ * What `pnpm kept make` gave with the program as it was before a draft named its sender (ccf670a65). It is not made anew: nothing of
+ * today can make it. Its backup is left out, as it is large and no part that is tried here reads it.
+ */
+const BEFORE_MAIL = join(import.meta.dirname, 'before-mail.xkeep');
 
 /**
  * What a wrong build would do to an installation, one for each thing that has to stay. Each must be found, by the part
@@ -28,7 +35,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
   // What was given to a bot has to stay known (R-567), and of which release it was.
   { letter: 'b', part: 'bots', does: "DELETE FROM shipped_parts WHERE bot = 'travel'" },
-  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '0.0.0'" },
+  // An older number is put right by the next update. With one that is newer than all the bots would never get anything.
+  { letter: 'b', part: 'bots', does: "UPDATE shipped_parts SET version = '99999.0.0'" },
   {
     letter: 'b',
     part: 'trackers',
@@ -107,12 +115,13 @@ test('kept: every release is opened by the build of today, and works there as it
     });
 
   await t.test(
-    'kept.older_mail: an installation from before mail was sent has no such mail, and is whole',
+    'kept.older_mail: an installation from before a draft named its sender is whole, and sends',
     async (one) => {
-      const opened = await openInstallation(one, today);
-      const { account = '', card = '' } = opened.found['mail'] ?? {};
-      const found = { ...opened.found, mail: { account, card } };
-      assert.deepEqual(await triesParts({ ...opened, found }, { only: ['mail'] }), []);
+      const opened = await openInstallation(one, readFileSync(BEFORE_MAIL));
+      assert.deepEqual(Object.keys(opened.found['mail'] ?? {}).sort(), ['account', 'card', 'gone']);
+      assert.deepEqual(await triesParts(opened, { only: ['mail'] }), []);
+      await sendsOldDraft(opened.w, opened.found['mail'] as unknown as { account: string; card: string });
+      assert.deepEqual(await triesTables(one, opened), []);
     },
   );
 
@@ -179,9 +188,13 @@ test('kept: every release is opened by the build of today, and works there as it
     assert.ok(today.length <= MAX_KEPT_BYTES, size);
   });
 
-  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', () => {
-    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
+  await t.test('kept.public: nothing private or secret is in it, and nothing that nobody can read', (one) => {
     const texts = textsOfKeep(today) ?? assert.fail('it is not whole');
+    const db = new DatabaseSync(unpacked(one, today).database);
+    const hits = hitsIn(texts, db);
+    db.close();
+    assert.deepEqual(hits, []);
+    assert.deepEqual(scanKeep('kept', today, { file: 'kept' }), []);
     assert.deepEqual(
       scanPieces(texts.map(({ path, text }) => ({ content: text, at: { file: path }, lines: false }))),
       [],

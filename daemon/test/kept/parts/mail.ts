@@ -52,6 +52,17 @@ async function mailbox(t: TestContext, web: FixtureWeb, now: number): Promise<vo
       text: `See you in ${n} days.`,
     });
 }
+/** What the owner enters to connect it. */
+async function enters({ d }: World, account: string): Promise<void> {
+  const entries = { address: ADDRESS, password: WORD, server: 'imap.mail.me.com' };
+  for (const [entry, value] of Object.entries(entries))
+    await d.phone.change('POST', `/secrets/connector.${account}`, { entry, value });
+  await opens({ d }, account);
+}
+async function opens({ d }: Pick<World, 'd'>, account: string): Promise<void> {
+  const said = await d.phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
+  assert.equal(said['status'], 'connected', `the mailbox does not open: ${JSON.stringify(said)}`);
+}
 interface Drafted {
   id: string;
   state: string;
@@ -105,6 +116,66 @@ async function goesNow(w: World, waits: string): Promise<void> {
   );
 }
 
+/**
+ * A draft of an older release, whose target names no sender. The first tap brings the card up to date, and the
+ * second sends what then stands on it.
+ */
+export async function sendsOldDraft(
+  w: World,
+  { account, card }: Pick<Found, 'account' | 'card'>,
+): Promise<void> {
+  const { d } = w;
+  const now = () => cardOf(w, card).body;
+  const from = (): unknown => (now().target as unknown as JsonObject)['from'];
+  assert.equal(from(), undefined, 'this draft is not an old one');
+  const smtp = await startSmtp(w.t, w.web);
+  smtp.users.set(ADDRESS, WORD);
+  assert.equal(await d.host.need('outbound'), 'ready');
+  await w.sign({ kind: 'thing_setting', key: `mail:${account}:sends`, value: true });
+  await assert.rejects(tapSend(d, now()), /conflict/);
+  assert.deepEqual([from(), smtp.taken], [{ address: ADDRESS }, []]);
+  await tapSend(d, now());
+  await d.waited(UNDONE_MS);
+  await until('the old draft has gone', () => now().state === 'sent');
+  assert.deepEqual(
+    smtp.taken.map((m) => m.to),
+    [[DANA]],
+  );
+}
+
+/** The draft is as the owner left it, Dana is still a friend, and the next one is written as they corrected the last. */
+async function holds(w: World, card: string): Promise<void> {
+  const { d } = w;
+  const { body } = cardOf(w, card);
+  assert.equal(body.text, OWN, 'the draft is not as the owner left it');
+  assert.deepEqual((body.target as unknown as JsonObject)['to'], [DANA]);
+  await w.ask(await w.thread(), SECOND.asks);
+  const next = newest(w);
+  assert.notEqual(next.id, card, 'nothing new was drafted');
+  assert.equal(next.body.voice, 'personal-friend', 'who Dana is was forgotten');
+  // The voice could also follow from the last draft. That nobody is asked who this is follows from the owner's word alone.
+  assert.equal(next.body.audience, undefined, 'the owner is asked again who Dana is');
+  const writer = d.script.seen.findLast((s) => JSON.stringify(s).includes(`BRIEF ${SECOND.brief}`));
+  assert.ok(JSON.stringify(writer).includes(OWN), 'how the owner writes to Dana was forgotten');
+}
+
+/** What has gone stays gone, and whoever got it is nobody new. */
+async function isSent(w: World, gone: string): Promise<void> {
+  assert.equal(cardOf(w, gone).body.state, 'sent', 'a mail that has gone is open again');
+  await w.ask(await w.thread(), AGAIN.asks);
+  const again = newest(w).body;
+  assert.deepEqual((again.target as unknown as JsonObject)['to'], [KIM]);
+  assert.ok(!again.flags.includes('first_contact'), 'that Kim got a mail from here was forgotten');
+}
+
+/** The yes was given for the data that was left, and the mail may have gone since: it goes by nobody's old word. */
+async function isOver(w: World, waits: string): Promise<void> {
+  const { state, body } = cardOf(w, waits);
+  assert.equal(state, 'expired', 'a mail with an old yes still waits');
+  const taps = w.d.phone.answer(waits, { action: 'send_now', actionId: body.actionId ?? '' });
+  await assert.rejects(taps, /expired/);
+}
+
 /** Mail: a draft that waits, one that was sent, one that has its yes and waits, somebody known from the Sent folder, and how the owner writes to them. */
 export const mail: Part = {
   ...{ name: 'mail', letter: 'e' },
@@ -128,14 +199,8 @@ export const mail: Part = {
     await mailbox(w.t, w.web, d.host.clock.now());
     const { accounts } = await phone.change('POST', '/accounts', { service: 'imap_mail', space: 'personal' });
     const { id } = (accounts as unknown as { id: string }[])[0] ?? assert.fail('nothing was made');
-    for (const [entry, value] of Object.entries({
-      address: ADDRESS,
-      password: WORD,
-      server: 'imap.mail.me.com',
-    }))
-      await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
-    const said = await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
-    assert.equal(said['status'], 'connected', JSON.stringify(said));
+    await enters(w, id);
+    await w.sign({ kind: 'thing_setting', key: `mail:${id}:sends`, value: true });
 
     // Whom the owner writes to most, and one tap that says who that is.
     await phone.change('POST', '/imports', { kind: 'people', input: { space: 'personal' } });
@@ -179,38 +244,29 @@ export const mail: Part = {
     const { account, card, gone, waits } = found as Found;
     const { d } = w;
     await mailbox(w.t, w.web, d.host.clock.now());
-    // The draft waits as the owner left it.
     const kept = cardOf(w, card);
-    assert.deepEqual(
-      [kept.state, kept.body.state, kept.body.text],
-      ['open', 'open', OWN],
-      'the draft waits no more',
-    );
-    assert.deepEqual((kept.body.target as unknown as JsonObject)['to'], [DANA]);
-    // Dana is still a friend, and the next draft is written as the owner has corrected the last one.
-    await w.ask(await w.thread(), SECOND.asks);
-    const next = newest(w);
-    assert.notEqual(next.id, card, 'nothing new was drafted');
-    assert.equal(next.body.voice, 'personal-friend', 'who Dana is was forgotten');
-    // The voice could also follow from the last draft. That nobody is asked who this is follows from the owner's word alone.
-    assert.equal(next.body.audience, undefined, 'the owner is asked again who Dana is');
-    const writer = d.script.seen.findLast((s) => JSON.stringify(s).includes(`BRIEF ${SECOND.brief}`));
-    assert.ok(JSON.stringify(writer).includes(OWN), 'how the owner writes to Dana was forgotten');
+    assert.deepEqual([kept.state, kept.body.state], ['open', 'open'], 'the draft waits no more');
+    await holds(w, card);
     // Only now, as a new correction says how they write as well.
     const more = `${OWN}. Sam`;
     await d.phone.answer(card, { action: 'edit', rev: kept.body.rev, text: more });
     assert.equal(cardOf(w, card).body.text, more);
-    // What has gone stays gone, and whoever got it is nobody new.
-    if (gone !== undefined) {
-      assert.equal(cardOf(w, gone).body.state, 'sent', 'a mail that has gone is open again');
-      await w.ask(await w.thread(), AGAIN.asks);
-      const again = newest(w).body;
-      assert.deepEqual((again.target as unknown as JsonObject)['to'], [KIM]);
-      assert.ok(!again.flags.includes('first_contact'), 'that Kim got a mail from here was forgotten');
-    }
+    if (gone !== undefined) await isSent(w, gone);
     if (waits !== undefined) await goesNow(w, waits);
     // The same password still opens the mailbox.
-    const said = await d.phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
-    assert.equal(said['status'], 'connected', 'the mailbox does not open any more');
+    await opens(w, account);
+  },
+  /** The password was in the Keychain of the Mac that is gone. The draft may have gone out since the data was kept. */
+  async returns(w, found, way) {
+    const { account, card, gone, waits } = found as Found;
+    const { d } = w;
+    await mailbox(w.t, w.web, d.host.clock.now());
+    if (way === 'set') await enters(w, account);
+    await holds(w, card);
+    const { rev } = cardOf(w, card).body;
+    await assert.rejects(d.phone.answer(card, { action: 'edit', rev, text: 'Come by.' }), /expired/);
+    if (gone !== undefined) await isSent(w, gone);
+    if (waits !== undefined) await isOver(w, waits);
+    await opens(w, account);
   },
 };

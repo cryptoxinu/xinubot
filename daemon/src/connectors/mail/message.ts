@@ -59,7 +59,12 @@ export function messageOf(w: Whole, o: Shown): MailMessage {
     ...summaryOf(w, o),
     subject: text.subject,
     cc: w.cc.map((p) => personOf(p, mask)),
-    ...(others.length === 0 ? {} : { replyTo: others.map((p) => personOf(p, mask)).join(', ') }),
+    ...(others.length === 0
+      ? {}
+      : {
+          replyTo: others.map((p) => personOf(p, mask)).join(', '),
+          answersTo: others.map((p) => p.handle.value),
+        }),
     text: shown === '' && quoted.text === '' ? NOTHING : cutText(shown, MOST_TEXT),
     quoted: quoted.text === '' ? null : cutText(quoted.text, MOST_QUOTED),
     attachments: files,

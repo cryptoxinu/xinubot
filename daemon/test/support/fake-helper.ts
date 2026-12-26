@@ -121,6 +121,8 @@ export class FakeHelper {
   freeDisk = 100_000_000_000;
   /** What is free on the whole start disk, where the data has a volume of its own. Undefined: it has none. */
   freeOutside: number | undefined;
+  /** How the volume of the data is, on a Mac where the setup made one. */
+  volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -476,6 +478,7 @@ export class FakeHelper {
       ...{ posture: [], dates: [], loadPerCore: 0.1, freeDiskBytes: this.freeDisk },
       ...(this.macMemory === undefined ? {} : { memory: { ...this.macMemory } }),
       ...(this.freeOutside === undefined ? {} : { freeOutsideBytes: this.freeOutside }),
+      ...(this.volume === undefined ? {} : { volume: this.volume }),
     };
   }
 }
