@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { type WorkRules, setWorkRules } from '../../src/policy/registries.ts';
-import { browserLab, factsOf, outlineOf, refIn } from '../support/browser-lab.ts';
+import { browserLab, refIn } from '../support/browser-lab.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { words } from '../support/core-tools.ts';
 import { page, redirect } from '../support/fixture-web.ts';
@@ -16,7 +17,8 @@ test(
     const rules: WorkRules = {
       holds: () => isTask,
       of(_, { target }) {
-        const host = URL.parse(String(target['url'] ?? target['origin']))?.hostname;
+        const at = target['url'] ?? target['origin'];
+        const host = typeof at === 'string' ? URL.parse(at)?.hostname : undefined;
         if (!isTask) return null;
         if (host === BANNED) return { answer: 'block', ruleIds: ['work.trn_1.r1'] };
         return host === ASKED ? { answer: 'ask', ruleIds: ['work.trn_1.r2'] } : null;
@@ -42,19 +44,23 @@ test(
     const asks = await x.b(w, 'open', { url: x.web.url(SHOP, '/asks') });
     assert.match(words(asks), /the owner has to be asked for https:\/\/asked\.example\.com/);
 
-    const { facts, outline } = await x.open(w, x.web.url(SHOP, '/list'));
-    const link = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'Next page') });
-    assert.match(words(link), /"Never open it"/);
-    const now = await x.b(w, 'snapshot', { tab: facts.tab });
-    const button = refIn(outlineOf(now), 'button', 'Show more');
-    await x.act(w, factsOf(now), { kind: 'click', ref: button });
-    const after = await x.b(w, 'snapshot', { tab: facts.tab });
-    assert.doesNotMatch(words(after), /Cheap/);
+    // What is refused leaves Chrome's own page about it in the tab, so each way begins on the list anew.
+    let tab: JsonObject = {};
+    for (const [role, name] of [
+      ['link', 'Next page'],
+      ['button', 'Show more'],
+    ] as const) {
+      const { facts, outline } = await x.open(w, x.web.url(SHOP, '/list'), tab);
+      tab = { tab: facts.tab };
+      const pressed = await x.act(w, facts, { kind: 'click', ref: refIn(outline, role, name) });
+      assert.match(words(pressed), /"Never open it"/, name);
+      assert.doesNotMatch(words(await x.b(w, 'snapshot', tab)), /Cheap/, name);
+    }
     assert.deepEqual([x.web.hits(`${BANNED}/deal`), x.web.hits(`${ASKED}/deal`)], [0, 0]);
 
     // Without such a rule each of these ways is open.
     isTask = false;
-    assert.match(words(await x.b(w, 'open', { url: x.web.url(SHOP, '/moved') })), /Deals/);
+    assert.match(words(await x.b(w, 'open', { url: x.web.url(SHOP, '/moved'), ...tab })), /Deals/);
     assert.equal(x.web.hits(`${BANNED}/deal`), 1);
   },
 );
