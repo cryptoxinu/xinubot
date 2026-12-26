@@ -27,7 +27,7 @@ const messages = (d: WholeDaemon, threadId: string): string[] =>
 async function fork(
   d: WholeDaemon,
   messageId: string | undefined,
-  { by = d.phone, ...more }: { by?: ScriptedDevice } & JsonObject = {} as never,
+  { by = d.phone, ...more }: { by?: ScriptedDevice } & JsonObject = {},
 ): Promise<ThreadRecord> {
   const body = { bot: 'primary', space: 'personal', from: messageId ?? '', ...more };
   return (await by.change('POST', '/threads', body))['thread'] as unknown as ThreadRecord;
@@ -228,12 +228,12 @@ test('fork.line: a talk from a talk from a talk knows them all, and what it is g
   let at = await d.thread();
   const lines = ['violet', 'indigo', 'russet', 'maroon', 'salmon'];
   for (const colour of lines) {
-    await ask(d, at, `The door is ${colour}. ${filler(5_000, `about ${colour}`)}`);
+    await ask(d, at, `The boat is ${colour}. ${filler(5_000, `about ${colour}`)}`);
     at = (await fork(d, messages(d, at).at(-1))).id;
   }
   const last = await ask(d, at, 'Which colours were there?');
   const text = textOf(last);
-  for (const colour of lines) assert.match(text, new RegExp(`The door is ${colour}`), colour);
+  for (const colour of lines) assert.match(text, new RegExp(`The boat is ${colour}`), colour);
   // The newest stand there whole, and the others in one line each.
   assert.match(text, /about salmon 100 of/);
   assert.doesNotMatch(text, /about violet 100 of/);
@@ -256,6 +256,11 @@ test('fork.reset: what a talk had left behind by then comes along from neither',
   assert.doesNotMatch(first, /violet/);
   await d.phone.change('POST', `/threads/${made.id}/reset`, {});
   assert.doesNotMatch(textOf(await ask(d, made.id, 'And now?')), /indigo/);
+  // What this one had gone on from was over then, so a third talk has nothing of it either.
+  const third = await fork(d, messages(d, made.id).at(-1));
+  const last = textOf(await ask(d, third.id, 'What is known here?'));
+  assert.match(last, /And now\?/);
+  assert.doesNotMatch(last, /indigo|violet/);
 });
 
 test('fork.files: a file of the old talk can be opened in the new one, and one that came later cannot', async (t) => {
@@ -280,8 +285,8 @@ test('fork.files: a file of the old talk can be opened in the new one, and one t
     ['late figs', 'later'],
   ] as const) {
     const blocks = [...typed('Keep this'), await file(d, text, `${name}.txt`)];
-    const { runId } = await d.phone.change('POST', `/threads/${old}/messages`, { blocks } as never);
-    assert.equal(await d.settled(String(runId)), 'succeeded', latest(d));
+    const sent = await d.phone.change('POST', `/threads/${old}/messages`, { blocks } as never);
+    assert.equal(await d.settled(sent['runId'] as string), 'succeeded', latest(d));
   }
   const made = await fork(d, messages(d, old)[1]);
   const first = await ask(d, made.id, 'What is on the list?');
@@ -299,8 +304,8 @@ test('fork.stranger: words of a device that was never the owner’s stand in no 
   const old = await d.thread();
   await ask(d, old, 'The tent is violet');
   const mac = await pairAtHost(d);
-  const { runId } = await mac.send(old, 'The key is under the stone');
-  assert.equal(await d.settled(String(runId)), 'succeeded', latest(d));
+  const sent = await mac.send(old, 'The key is under the stone');
+  assert.equal(await d.settled(sent['runId'] as string), 'succeeded', latest(d));
   const end = messages(d, old).at(-1);
   const [open, unopened] = [await fork(d, end), await fork(d, end)];
   assert.match(textOf(await ask(d, open.id, 'Hello')), /under the stone/);

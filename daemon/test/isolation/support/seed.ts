@@ -12,6 +12,8 @@ import { type Inventory, type Place, inventory, pathOf } from './places.ts';
  * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
  */
 const SETTLED: Record<string, Record<string, string | number | null>> = {
+  // A talk that began by itself: the first one has no other to point to.
+  threads: { forked_from: null },
   runs: { state: 'succeeded', mode: 'ask', step_limit: 50, inputs: '[]', recoveries: 0, budget_micro: 0 },
   cards: { state: 'open', kind: 'text' },
   steps: { leg: 1, status: 'done' },

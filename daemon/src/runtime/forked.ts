@@ -1,6 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import { ownerZone } from '../engine/zone.ts';
-import { forkOf } from '../store/forks.ts';
+import { type Fork, forkOf } from '../store/forks.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -75,7 +75,7 @@ export function entriesBefore(r: Reader, threadId: string): Entry[] | null {
   if (fork === null) return null;
   let found: Entry[] = [];
   while (fork !== null && found.length < ROWS) {
-    const { threadId: from, seq, at } = fork;
+    const { threadId: from, seq, at }: Fork = fork;
     const after = resetBefore(r, from, seq);
     const about = labelsBy(r, from, at);
     const o = { threadId: from, after, upTo: seq, about, forked: { most: ROWS - found.length } };
