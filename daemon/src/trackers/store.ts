@@ -16,6 +16,7 @@ import {
   revisionsOf,
   standing,
 } from './rows.ts';
+import { bringBack } from './at-rest.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
@@ -295,6 +296,8 @@ export class RecordStore {
          VALUES (?, ?, ?, '{}', 0, ?, '{}', ?, ?)`,
       ).run([id, c.space, c.slug, w.origin, this.#p.clock.now(), this.#p.clock.now()]);
       way.keys?.add(id, data);
+      // Whoever goes on with it keeps it.
+      bringBack(t, c);
     } else way.keys?.move(id, row.data, data);
     const before =
       row === null ? null : Object.fromEntries(Object.keys(take).map((f) => [f, row.data[f] ?? null]));

@@ -176,6 +176,7 @@ export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, content: r.content, isError: r.isError, origin: r.origin, labels: r.labels },
   ...(r.code === undefined ? {} : { code: r.code }),
   ...(r.unsupported === undefined ? {} : { unsupported: r.unsupported }),
+  ...(r.ends === undefined ? {} : { ends: r.ends }),
 });
 
 const because = (a: Action): string => (a.stateReason === undefined ? '' : ` (${a.stateReason})`);

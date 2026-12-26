@@ -697,7 +697,12 @@ export class NativeRuntime implements AgentRuntime {
       const wait = waitOf(results);
       if (wait !== null) return wait;
       const parts = results.map((r, i) => resultPart(calls[i]?.id ?? '', r));
-      turn.next = [userEntry(...parts, ...this.#aside(turn, calls.length))];
+      // Code has told the owner what came of each of them. The next turn reads the results from their rows.
+      const isOver = results.length === calls.length && results.every((r) => r.ends === true);
+      if (isOver) turn.input.look();
+      const end = isOver && this.#steered.length === 0 ? await this.#ending(turn) : null;
+      if (end !== null) return end;
+      turn.next = [userEntry(...parts, ...this.#aside(turn, calls.length)), ...turn.next];
       return null;
     }
     return this.#follow(turn, { output, reason });

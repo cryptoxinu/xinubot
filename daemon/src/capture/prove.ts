@@ -1,10 +1,8 @@
 import type { Pattern, Values } from '../trackers/types.ts';
 import { sameKey } from '../trackers/values.ts';
 import LOOK_ALIKES from './look-alikes.json' with { type: 'json' };
+import { MARK } from './mark.ts';
 import { type Reading, readBy, readings } from './patterns.ts';
-
-/** The mark that code gives an entry says nothing of what happened. */
-export const MARK = 'ref';
 
 /** Whether two rows say the same, without the marks of code. A day that is not said is this one. */
 export function isSameEntry(a: Values, b: Values, { fields, today }: Reading): boolean {

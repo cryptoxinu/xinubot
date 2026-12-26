@@ -14,6 +14,7 @@ import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type PushOptions, pushModule } from './gateway/push/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { captureModule } from './capture/module.ts';
 import { cloudFilesModule } from './connections/files/module.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
@@ -112,6 +113,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
     // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
     ...(o.waits === undefined ? [{ module: moneyModule() }] : []),
+    // What the owner tells of becomes a row of the tracker that it fits (L91c).
+    ...(o.waits === undefined ? [{ module: captureModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },

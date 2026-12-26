@@ -19,6 +19,14 @@ const AWAY_MS = 24 * 60 * 60_000;
  */
 export const IN_HAND = "state = 'enrolled' AND is_owners = 1 AND kind NOT IN ('node', 'cli')";
 
+/** Whether a message came from a device in the hand of the owner. */
+export const isInTheirHand = (r: Pick<Tx, 'prepare'>, messageId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM devices WHERE ${IN_HAND} AND id = (SELECT device_id FROM messages WHERE id = ?)`,
+    )
+    .get([messageId]) !== undefined;
+
 /** A sign of the owner: a message, an answer, a decision. Work that nobody attends goes on for so long after the last. */
 export function ownerActed(t: Tx, deviceId: string, now: number): void {
   const last = t.prepare(`SELECT max(last_owner_act_at) AS at FROM devices WHERE ${IN_HAND}`).get()?.['at'];

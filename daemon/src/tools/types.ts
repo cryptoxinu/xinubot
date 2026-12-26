@@ -160,6 +160,11 @@ export interface ToolResult {
   applied?: false;
   wait?: ToolWait;
   /**
+   * The owner has read all that there is to say, in a line of code, and the call has done all that they asked for. When each
+   * call of an answer says so, the turn ends with no further request.
+   */
+  ends?: true;
+  /**
    * It could not be done, and nothing was: the row of `Tool.notYet` that says why. The executor puts the words of the row
    * in the place of `content`, so neither the model nor an argument has a part in them.
    */

@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { ENTRY } from '../capture/mark.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
@@ -29,6 +30,12 @@ export interface Trackers {
   writeRecord(t: Tx, w: WriteRequest): WriteResult;
   /** Takes back all that one change wrote. Only a hand on a device of the owner does. */
   undoChange(t: Tx, changeId: string, deviceId: string): UndoneChange;
+  /** One id for all that one change writes. */
+  newChange(): string;
+  /** Lets a change go by the name of the card that offers its Undo. */
+  rename(t: Tx, from: string, to: string): void;
+  /** Those that ship and are made with their first row. */
+  templates(): readonly Template[];
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
   keep(name: string, keeper: Keeper): void;
   /**
@@ -112,6 +119,9 @@ function build(h: Host, templates: readonly Template[]): () => void {
   h.provide('trackers', {
     writeRecord: (t, w) => store.write(t, w),
     undoChange: (t, changeId, deviceId) => undo.change(t, changeId, deviceId),
+    newChange: () => store.newChange(),
+    rename: (t, from, to) => store.rename(t, from, to),
+    templates: () => templates,
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -174,6 +184,15 @@ function build(h: Host, templates: readonly Template[]): () => void {
     undo.change(t, card.id, c.deviceId);
     return 'final';
   });
+  onNoticeAction(
+    ENTRY,
+    (t, card, action, c) => {
+      if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+      undo.change(t, card.id, c.deviceId);
+      return 'final';
+    },
+    { alsoSettled: true },
+  );
   return () => h.store.tx((t) => files.loadAll(t));
 }
 

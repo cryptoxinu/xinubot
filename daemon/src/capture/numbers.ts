@@ -2,7 +2,7 @@ import { type Decimal, add, compare, parse, scaled } from '../documents/decimal.
 import { currencyOf } from '../documents/formats.ts';
 import { numberText } from '../documents/numbers.ts';
 import { MANY, SMALL } from './tables.ts';
-import type { Token } from './tokens.ts';
+import { type Token, tokensOf } from './tokens.ts';
 
 /** One way to read the words from a place on: up to where, and as what. */
 export interface Read<T> {
@@ -103,6 +103,12 @@ function withMore(all: readonly Token[], x: Read<Decimal>): Read<Decimal>[] {
   const half =
     isHalf && isWord(all, x.to + 2, 'half', 'halb') ? [{ to: x.to + 3, value: add(x.value, HALF) }] : [];
   return [...times, ...half];
+}
+
+/** Every number that a text says, in each way that it can be read. */
+export function figuresIn(text: string): Decimal[] {
+  const all = tokensOf(text);
+  return all.flatMap((_, i) => numbersAt(all, i).map((x) => x.value));
 }
 
 /** What people call the money of a country. A dollar is that of many. */

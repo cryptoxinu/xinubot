@@ -234,6 +234,7 @@ const resultOf = (out: Outcome, labels: Labels): StoredResult => ({
   origin: (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin,
   ...(out.code === undefined ? {} : { code: out.code }),
   ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
+  ...(out.ends === true && out.isError !== true ? { ends: true as const } : {}),
 });
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>

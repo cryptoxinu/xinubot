@@ -1,5 +1,5 @@
 import type { Json } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
+import { markOf } from '../../capture/mark.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
@@ -263,10 +263,8 @@ function transactionMeant(rows: readonly Values[], key: Values, values: Values):
 }
 
 /** The same payment out of the same message has the same mark, so that nothing is written twice. */
-function refOf(kind: 'said' | 'hand', of: string, v: Values): string {
-  const parts = [of, v['account'], v['date'], v['amount'], folded(textOf(v['text']))];
-  return `${kind}-${sha256Hex(JSON.stringify(parts.map((x) => x ?? null))).slice(0, 16)}`;
-}
+const refOf = (kind: 'said' | 'hand', of: string, v: Values): string =>
+  markOf(kind, of, [v['account'], v['date'], v['amount'], folded(textOf(v['text']))]);
 
 /** The currencies in which the owner has figures in this space already. */
 function currenciesIn(r: Reader, space: string): Set<string> {

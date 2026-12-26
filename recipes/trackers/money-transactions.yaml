@@ -30,4 +30,11 @@ views:
     where: []
     sort: [{ field: date, dir: desc }]
 writers: [primary]
+capture:
+  - words: ['paid|spent|bezahlt', '{text}', '{amount}']
+    slots: [{ field: text, type: text }, { field: amount, type: money }]
+  - words: ['paid|spent|bezahlt|ausgegeben', '{amount}', 'to|on|for|for the|to the|on the|an|für', '{text}']
+    slots: [{ field: amount, type: money }, { field: text, type: text }]
+  - words: ['bought|gekauft', '{text}', 'for|für', '{amount}']
+    slots: [{ field: text, type: text }, { field: amount, type: money }]
 private: true
