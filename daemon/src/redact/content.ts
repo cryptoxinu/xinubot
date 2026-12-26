@@ -43,7 +43,7 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
-  ...['becomes', 'mark', 'sharedBy', 'trial', 'wants'],
+  ...['becomes', 'mark', 'trial', 'wants'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);
