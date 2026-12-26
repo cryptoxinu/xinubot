@@ -194,7 +194,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 20 | **Budgets.** The guest and `xinu-vm` together hold at most the guest's size plus 0.5 GB, read as footprint: `ps` counts the guest's pages twice. At most 10 percent of one core over an idle ten minutes. With the guest off there is no `xinu-vm` process, no timer of its own and no file growth. |
 | 21 | **Health** shows for each guest: state, size, disk used, the age of its macOS against the host's, the copies, and the last reason it could not start. It says when the guest's macOS is 60 days behind; the way is to make the guest anew at the Mac, where the page names what is lost and deletes the old one first, as there is no room for two. macOS inside is not updated in this version, and its own download is off. A guest newer than its host does not start. |
 | 22 | **A Mac the owner gave** to a bot is a node of L30 and no part of this lane: nothing here lists, starts or stops it, and its screen joins the view when L30 settles how. The owner has none for the bot now. |
-| 23 | **The guest's helper** of this slice is a small program of ours, installed from the read-only disk that `xinu-vm` attaches, and started by the guest's system. It serves the proxy's port on the guest's own loopback and passes it down the link, says hello, says when somebody is signed in and the desktop stands, and shuts the guest down when asked. It holds no key and carries out nothing else. At each start `xinu-vm` compares its version with the bundle's, and the helper replaces itself from the disk when they differ. |
+| 23 | **The guest's helper** of this slice is a small program of ours, installed from the read-only disk that `xinu-vm` attaches, and started by the guest's system. It serves the proxy's port on the guest's own loopback and passes it down the link, says hello, says when somebody is signed in and the desktop stands, sets the clock from the host, says each minute how the guest is doing, and shuts it down when asked. It holds no key and carries out nothing else, takes no connection but the host's, and ends at once on a Mac that is not a virtual one. At each start `xinu-vm` compares its version with the bundle's, and the helper replaces itself from the disk when they differ. |
 
 ### L60b: its screen and hands
 
@@ -223,8 +223,8 @@ owner who holds control.
 
 ```
 apps/mac/Packages/OwnMac/            all of xinu-vm that needs no guest: GuestRun, Configuration, Card, Relay; and MacCore, which
-                                     Xinu Host uses too: the messages and the files of a guest
-apps/mac/XinuVM/                     the xinu-vm executable, and the small helper of the guest
+                                     Xinu Host uses too: the messages and the files of a guest; GuestCore for its helper
+apps/mac/XinuVM/, apps/mac/XinuGuest/   the xinu-vm executable, and the small helper of the guest
 apps/mac/Packages/DaemonHost/Sources/Machine/   MachineKeeper: starts, records and ends xinu-vm
 apps/mac/App/                        the page, the set-up window, the checks
 apps/mac/XinuHost/GuestRole/         L60b: screen, input, guestfiles
@@ -253,6 +253,7 @@ L60a:
 | `own_mac.volume`, `purge.names_the_mac` | integration | A closed volume starts nothing and holds up no purge |
 | `never_elsewhere` | integration | With the guest missing, failed or refused, a `computer` call that named it reaches no helper of the host, no node and no browser |
 | `hosted_none` | integration | An installation with the role `hosted` answers `unsupported` to every call and shows no page |
+| `guest.helper`, `guest.passage` | unit, macOS | The clock is set before the first word; every change of the desktop is said at once and a word each minute; nothing but its three orders does anything; the newest connection of the host counts |
 | `public_symbols` | unit, macOS | `xinu-vm` links no symbol outside Apple's headers |
 | `daemon.mac` | integration | The built daemon starts with the module on and off; off, `GET /computers` lists the browser alone |
 | `guest_isolation` | manual on a Mac, scripted | ST-140, ST-141: from inside the guest, the host's ports, the local network, the internet without the proxy, a shared folder, the clipboard and sound are all absent |

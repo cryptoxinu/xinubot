@@ -16,8 +16,6 @@ import MacCore
 /// What `xinu-vm` does with its one guest (L60, rules 7, 8, 11 and 12; R-586, points 4 to 6). Its own end is the end of the
 /// guest, so whatever cannot be done in order is done by leaving.
 @MainActor public final class GuestRun {
-  /// The one port of the guest that we call: its helper.
-  public static let helperPort: UInt32 = 3129
   /// So far may the guest's clock be off while its programs have a way out.
   static let clockMayBeOff = 5_000
   static let clockEvery: Double = 10 * 60
@@ -238,7 +236,7 @@ import MacCore
   /// Keeps a connection to the guest's helper, which comes up with macOS inside.
   private func talk(with machine: any GuestMachine) async {
     while state != .gone {
-      if state != .resting, let end = await machine.call(port: Self.helperPort) {
+      if state != .resting, let end = await machine.call(port: LinkPort.helper) {
         let channel = LineChannel(descriptor: end, longest: GuestWord.longest)
         helper = channel
         sayTime()

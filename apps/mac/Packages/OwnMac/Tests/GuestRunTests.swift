@@ -29,7 +29,7 @@ import Testing
   func goOn() async throws { done.append("go on") }
   func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void) { doors[port] = take }
   func call(port: UInt32) async -> Int32? {
-    guard hasHelper, guest < 0, port == GuestRun.helperPort else { return nil }
+    guard hasHelper, guest < 0, port == LinkPort.helper else { return nil }
     let ends = pair()
     guest = ends.guest
     return ends.host
@@ -93,13 +93,13 @@ import Testing
   var isResting: Bool {
     if case .stage(5, _, _, _, let isResting, _) = reports.last { isResting } else { false }
   }
-  var isOpen: Bool { machine.doors[Relay.port] != nil }
+  var isOpen: Bool { machine.doors[LinkPort.relay] != nil }
 
   /// Asks for a page through the relay, as a program in the guest does, and gives the first lines as the proxy sees them.
   func page(_ answer: String = "HTTP/1.1 200 OK\r\n\r\n") throws -> (head: String, got: String) {
     let ends = pair()
     defer { close(ends.guest) }
-    try #require(machine.doors[Relay.port])(ends.host)
+    try #require(machine.doors[LinkPort.relay])(ends.host)
     say("CONNECT example.org:443 HTTP/1.1\r\n\r\n", to: ends.guest)
     guard let end = proxy.next(within: 300) else { return ("", everything(from: ends.guest)) }
     defer { close(end) }
@@ -154,7 +154,7 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
 
   @Test func atRestItHasNoWayOutAndAWakeBringsAnotherOne() async throws {
     try await lab.ready()
-    let old = lab.machine.doors[Relay.port]
+    let old = lab.machine.doors[LinkPort.relay]
     lab.run.take(.rest(attempt: 5))
     #expect(try lab.page().head == "", "closed before the processors stand still")
     await lab.eventually { lab.isResting }

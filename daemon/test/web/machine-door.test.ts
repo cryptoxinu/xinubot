@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
-import { type Login, Proxy } from '../../src/web/egress/proxy.ts';
+import { type Login, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -70,6 +70,21 @@ test('relay.no_port: the guest gets out while no port of this Mac listens for it
   assert.equal(status, 200);
   s.write('ping');
   assert.equal(String((await once(s, 'data'))[0]), 'ping');
+});
+
+test('proxy.primed: the bot’s Mac tries its way out at the reserved name, and nothing is reached for it', async (t) => {
+  const x = lab(t);
+  const mac = await x.proxy.issueToMachine({ space: 'work' });
+  const ask = async (who: Login): Promise<string> => {
+    const s = connect({ path: x.socket });
+    t.after(() => s.destroy());
+    const login = Buffer.from(`${who.username}:${who.password}`).toString('base64');
+    s.write(`GET http://${PRIME_HOST}/ HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+    return String((await once(s, 'data'))[0]).slice(0, 12);
+  };
+  assert.equal(await ask({ ...mac, password: 'wrong' }), 'HTTP/1.1 407');
+  assert.equal(await ask(mac), 'HTTP/1.1 200');
+  assert.deepEqual([x.net.asked, x.net.opened], [[], []]);
 });
 
 test('relay.no_port: a credential opens its own door only', async (t) => {

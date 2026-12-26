@@ -32,7 +32,7 @@ export interface EgressRequest {
 }
 /**
  * A name that no network knows. The proxy itself answers for it, once the credential is right: Chrome opens it before its
- * first page, hands over the credential there and keeps it in memory (spike E3, H3).
+ * first page, hands over the credential there and keeps it in memory (spike E3, H3). A bot's Mac tries its way out with it.
  */
 export const PRIME_HOST = 'prime.test';
 export interface EgressProxy {
@@ -357,7 +357,7 @@ export class Proxy implements EgressProxy, MachineProxy {
       const url = URL.canParse(req.url ?? '') ? new URL(req.url ?? '') : null;
       if (url?.protocol !== 'http:' || url.username !== '' || url.password !== '')
         throw new XinuError('invalid_argument', 'no address of a web page');
-      if (c.client === 'chrome' && url.hostname === PRIME_HOST) {
+      if ((c.client === 'chrome' || c.client === 'machine') && url.hostname === PRIME_HOST) {
         res.writeHead(200, { 'content-type': 'text/plain', 'content-length': 0, connection: 'close' }).end();
         return done();
       }

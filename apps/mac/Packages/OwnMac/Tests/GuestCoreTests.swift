@@ -1,0 +1,173 @@
+import Darwin
+import Foundation
+import HelperTestSupport
+import Synchronization
+import Testing
+
+@testable import GuestCore
+@testable import MacCore
+
+private final class FakeSystem: GuestSystem {
+  struct State {
+    var clock = 5
+    var session = (isSignedIn: false, hasDesktop: false)
+    var shutDowns = 0
+  }
+  let state = Mutex(State())
+  let os = "27.1.0"
+  func now() -> Int { state.withLock { $0.clock } }
+  func setClock(_ clock: Int) { state.withLock { $0.clock = clock } }
+  func session() -> (isSignedIn: Bool, hasDesktop: Bool) { state.withLock { $0.session } }
+  func inside() -> Inside? { Inside(level: .normal, swap: 1, diskFree: 2) }
+  func shutDown() { state.withLock { $0.shutDowns += 1 } }
+}
+
+/// The host's end of the link: what it says, and the next word that it hears.
+private final class Host {
+  let end: Int32
+  init(_ end: Int32) { self.end = end }
+  deinit { close(end) }
+  func says(_ word: HostWord) throws { try says(JSONEncoder().encode(word)) }
+  func says(_ line: Data) { _ = Wire.send(line + [10], to: end) }
+  func hears() throws -> GuestWord {
+    Wire.wait(end, seconds: 20)
+    var (line, one) = (Data(), UInt8(0))
+    while read(end, &one, 1) == 1, one != 10 { line.append(one) }
+    return try #require(GuestWord(line: line))
+  }
+}
+
+@Suite("guest.helper") struct GuestHelperTests {
+  private let system = FakeSystem()
+  private let clock = TestClock()
+  private let asked = Asked()
+  private let helper: GuestHelper
+
+  private final class Asked: Sendable { let count = Mutex(0) }
+
+  init() {
+    helper = GuestHelper(system: system, clock: clock) { [asked] in
+      asked.count.withLock { $0 += 1 }
+      return asked.count.withLock { $0 } > 1
+    }
+  }
+
+  private func meets() -> Host {
+    let ends = pair()
+    Task { [helper] in await helper.serve(ends.guest) }
+    return Host(ends.host)
+  }
+
+  @Test("the clock is set from the host before the first word, and the word says so")
+  func setsTheClock() throws {
+    let host = meets()
+    try host.says(HostWord(now: 1_800_000_000_000))
+    let word = try host.hears()
+    #expect(word.now == 1_800_000_000_000 && word.os == "27.1.0" && !word.isSignedIn)
+    #expect(word.helper == GuestHelper.version)
+    #expect(word.inside == Inside(level: .normal, swap: 1, diskFree: 2))
+  }
+
+  @Test("it says at once that the desktop stands, and otherwise a word each minute")
+  func watches() async throws {
+    let host = meets()
+    try host.says(HostWord(now: 7))
+    _ = try host.hears()
+    let watching = Task { [helper] in await helper.watch() }
+    func pass(_ looks: Int) async {
+      for _ in 0..<looks {
+        await until { [clock] in clock.waits(GuestHelper.lookEvery) }
+        clock.advance(GuestHelper.lookEvery)
+      }
+      await until { [clock] in clock.waits(GuestHelper.lookEvery) }
+    }
+    system.state.withLock {
+      $0.session = (true, true)
+      $0.clock = 8
+    }
+    await pass(1)
+    let word = try host.hears()
+    #expect(word.hasDesktop && word.now == 8)
+    system.state.withLock { $0.clock = 9 }
+    await pass(GuestHelper.looks - 1)
+    var none = pollfd(fd: host.end, events: Int16(POLLIN), revents: 0)
+    #expect(poll(&none, 1, 0) == 0, "nothing has changed")
+    await pass(1)
+    #expect(try host.hears().now == 9)
+    watching.cancel()
+  }
+
+  @Test("it asks for the way out until it is answered, shuts down when told, and nothing else")
+  func obeys() async throws {
+    let host = meets()
+    host.says(Data("run this".utf8))
+    host.says(Data(#"{"run":"this"}"#.utf8))
+    try host.says(HostWord(way: true))
+    await until { [asked] in asked.count.withLock { $0 } == 2 }
+    #expect(system.state.withLock { $0.shutDowns } == 0)
+    try host.says(HostWord(stop: true))
+    await until { [system] in system.state.withLock { $0.shutDowns } == 1 }
+    #expect(system.state.withLock { $0.clock } == 5)
+  }
+
+  @Test("the newest connection counts, and a line that is too long ends one")
+  func newest() throws {
+    let old = meets()
+    try old.says(HostWord(now: 7))
+    _ = try old.hears()
+    let new = meets()
+    try new.says(HostWord(now: 8))
+    #expect(try new.hears().now == 8)
+    var one: UInt8 = 0
+    Wire.wait(old.end, seconds: 20)
+    #expect(read(old.end, &one, 1) == 0)
+    new.says(Data(repeating: 32, count: GuestWord.longest + 1))
+    Wire.wait(new.end, seconds: 20)
+    #expect(read(new.end, &one, 1) == 0)
+  }
+}
+
+@Suite("guest.passage") struct PassageTests {
+  @Test("every connection to the port goes to the host as it is, and back")
+  func passes() throws {
+    let far = Mutex<[Int32]>([])
+    let passage = Passage {
+      let ends = pair()
+      far.withLock { $0.append(ends.host) }
+      return ends.guest
+    }
+    let port = try #require(passage.stand(at: 0))
+    let answer = Thread {
+      while far.withLock({ $0.isEmpty }) { usleep(1000) }
+      let end = far.withLock { $0[0] }
+      var chunk = [UInt8](repeating: 0, count: 4096)
+      let count = read(end, &chunk, chunk.count)
+      let isPage = String(decoding: chunk[..<max(count, 0)], as: UTF8.self)
+        .hasPrefix("GET http://prime.test/ HTTP/1.1\r\n")
+      if isPage { say("HTTP/1.1 200 OK\r\n\r\n", to: end) }
+      close(end)
+    }
+    answer.start()
+    #expect(Passage.ask(port: port))
+  }
+
+  @Test("while the host does not answer, a program is turned away at once")
+  func nobody() throws {
+    let port = try #require(Passage { nil }.stand(at: 0))
+    #expect(!Passage.ask(port: port))
+  }
+}
+
+@Suite("guest.system") struct ThisGuestTests {
+  @Test("what it reads of the Mac it runs on is a word that the host takes")
+  func reads() throws {
+    let system = ThisGuest()
+    let session = system.session()
+    let word = GuestWord(
+      helper: GuestHelper.version, os: system.os, isSignedIn: session.isSignedIn,
+      hasDesktop: session.hasDesktop, now: system.now(), inside: system.inside())
+    #expect(word.inside != nil)
+    #expect(GuestWord(line: try JSONEncoder().encode(word)) == word)
+    #expect(abs(word.now - Int(Date().timeIntervalSince1970 * 1000)) < 2000)
+  }
+}

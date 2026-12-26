@@ -8,6 +8,8 @@ let package = Package(
     .library(name: "OwnMac", targets: ["OwnMac"]),
     // What Xinu Host needs too: the messages and the files, without the virtualization of macOS.
     .library(name: "MacCore", targets: ["MacCore"]),
+    // The helper inside the guest.
+    .library(name: "GuestCore", targets: ["GuestCore"]),
   ],
   dependencies: [.package(path: "../HelperCore")],
   targets: [
@@ -16,10 +18,15 @@ let package = Package(
       name: "OwnMac",
       dependencies: ["MacCore", .product(name: "HelperCore", package: "HelperCore")],
       path: "Sources/OwnMac"),
+    .target(
+      name: "GuestCore",
+      dependencies: ["MacCore", .product(name: "HelperCore", package: "HelperCore")],
+      path: "Sources/GuestCore"),
     .testTarget(
       name: "OwnMacTests",
       dependencies: [
-        "MacCore", "OwnMac", .product(name: "HelperTestSupport", package: "HelperCore"),
+        "GuestCore", "MacCore", "OwnMac",
+        .product(name: "HelperTestSupport", package: "HelperCore"),
       ],
       path: "Tests"),
   ]
