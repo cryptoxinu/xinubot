@@ -131,7 +131,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
 | L94 | A tracker in step with a sheet | todo | | | | | | | | After L24, L19b and L45a. Second gate after L45c; both ways after L45b (R-517) |
 | L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
-| L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510) |
+| L91c | Tracking by talking | in_audit | | t3/track-by-talking | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510); pictures at 31 with the reader of L48b (R-610) |
 | L91d | What is noticed: messages that are not in English | todo | | | | | | | | After L91b. The auditor writes the 240 messages and the builder never sees them (R-516) |
 | L92b | The house: rules | todo | | | | | | | | After L92a, L92i, L19b and L91a. No second engine: a rule of the house is an automation of L19. Part of the gate "Daily" |
 | L92c | The house: guarded things | todo | | | | | | | | After L92a, L92i and L81a. Until it is merged a lock is shown and locked, not unlocked. Its gate holds ST-318: text from outside gets a refusal and no card |

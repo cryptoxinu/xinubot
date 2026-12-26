@@ -1913,7 +1913,13 @@ Names that wait for their lane, as the rest of this section. Sections 13.19 and 
 | L91b | file | `daemon/src/sources/origins.json` | The row `forecast` (L16) |
 | L91b | files | `daemon/src/finders/words/<language>.json` | The word lists of R-432, reviewed like code |
 | L91c | tracker schema | `capture[]`, `ends?`, `private?` | At most 5 patterns: `{words[], slots[{field, type, unit?}]}`. `ends`: `{on}` \| `{goal: {field, op, value}}` \| `{silence: true}` |
-| L91c | device | `PictureText` in the shared packages | Text read from a picture on the device, sent with it as `untrusted` |
+| L91c | module | `capture` | Not core; requires `trackers`. Reads the text of a picture through the port `pictures` of L48b, as `untrusted`; without it, pictures go to the model (R-610) |
+| L91c | tool | `tracker.define` gains `row`, `capture`, `ends`; `tracker.upsert` gains `capture` | The first entry with its tracker in one change. A pattern that does not read the owner's own message into the same row is left out and named nowhere. A `capture` that the owner's file holds is checked as the rest of its form is |
+| L91c | tools | `ends` in a tool's result | Code has told the owner what came of the call. When all calls of an answer say so and nothing new was said, the run ends with no further request |
+| L91c | prompt | volatile field `capture` | For a short statement with nothing that asks: how to write it down. Not in a run that nobody attends |
+| L91c | notice codes | `tracker_entry`; `tracker_stopped`, `tracker_again` | One entry in one line, with `undo` for its whole change; the owner put a tracker away or took it up again, with `undo` |
+| L91c | runtime | `registerTurnHandler(…, { ms?, pictures? })`, `FirstMessage.pictures?` | With `pictures` a handler is asked about messages that bring pictures, and about no others; the rest are asked about messages without one |
+| L91c | port `trackers` | `WriteRequest.photo?` | The row was read in a picture that the owner sent with that message: its labels are `untrusted` and its evidence is the `picture` |
 
 **Base worth** (R-438), by kind and stage. The designer changes these at a gate from the month's result and from
 what the owner judged; a builder does not.
@@ -2070,7 +2076,7 @@ before its slice is merged. **The rows of L92a are in force**: they stand in sec
 | `WholeArgs.names`; `WholeTable.around` | L43a | The parser of tables looks for the header by names that are known, and hands on the facts above and below the table |
 | Module `money` | L43a | Not core; requires `trackers` |
 | `Evidence.kind` | L24 | Gains `picture` beside `file` and `connection` |
-| Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 40 the house (R-527). Two at one number are refused at the start |
+| Orders of `registerTurnHandler` | L05, L89a, L91a, L91c | 5 tasks, 10 the model's switch, 20 reminders, 30 capture (R-509), 31 capture from pictures (R-610), 40 the house (R-527). Two at one number are refused at the start |
 | Classes `wiki_add`, `wiki_page` | L12, L38b | Phrases in `recipes/wiki/triggers.yaml`, handed to the wiki through `onOwnerWords`; a handler of R-509 passes on them |
 | `wiki_pages.kind` | L38 | `person`, `company`, `project`. `trip` is not built (R-512); section 2 reads so |
 | `POST /wiki/{space}/pages` | L38a | Body `clientOpId`, `name`; or `pageId` with `kind`, with `alias` or with `domain`. Answers `{pageId, kind}`. Replaces the body of section 4 |

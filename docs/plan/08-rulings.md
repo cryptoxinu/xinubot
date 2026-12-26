@@ -7912,6 +7912,38 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 
 *Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
 
+**R-610. Tracking by talking, as it is built.** Building L91c (R-454, R-509, R-510) left these to decide:
+
+1. **The first sentence is one call.** `tracker.define` takes the first `row`, the patterns (`capture`) and the end (`ends`),
+   so the tracker, its row and what reads the next sentence are one change with one line and one Undo. When its key names no
+   thing, a tracker is a log: code gives each entry a mark, a day and a view with the newest first. The run ends with
+   the line that code has told; no second request says it again.
+2. **A pattern is kept only when code has proved it** on the owner's own message: it reads the same row, takes up every
+   word, and fits none of the sentences in `capture/look-alikes.json`. One that fails, or has no right form, is left out
+   without a word, and the row stands all the same. Nothing is learned in a talk that has read something from outside, nor
+   from words that were pasted, quoted or forwarded.
+3. **When two to four trackers fit, code asks one short question,** and the tap writes the row with the day on which it was
+   said. Rule 55 of L91 handed these to a model, which would have asked the same with a request. More than four, or a word
+   left over, goes to the model.
+4. **A picture is read on the owner's own Mac, not in each app.** L48b reads the text there with the system's reader, masks
+   what is secret before anything is stored, and calls no service. A second reader in the shared packages would need a
+   second check for secrets, and an update of both apps for each repair; so `PictureText` is not built. What a picture hides, or what
+   was hard to read, goes the way of every picture. A receipt needs one total in one currency, one day of the last year and
+   its shop in the first lines; a meter one figure beside the unit of one tracker, near to what it has shown so far. The
+   text stays `untrusted`; that the owner sent the picture is what makes it a row.
+5. **The order gains 31, for messages with pictures.** A handler says at its registration whether it is asked about these
+   messages. One that says nothing is never given one, so a caption is not answered as if there were no picture.
+6. **"No, 6" changes a number, an amount, a day or a choice** of the newest entry in that talk, for ten minutes, and only when
+   it can mean one field. What was paid stays paid.
+7. **The weekly lines are worked out when the card of Sunday morning is written,** not by a job before it, so that they hold what
+   was said until then. Sums are only for units that add up, such as kilometres; a weight is compared by its average. The
+   trackers of money have figures of their own.
+8. **The end asks for one tracker a day and gives each reason once.** After "Keep", a silence has to last at least as long as the
+   one before. An entry answers the question by itself. A tracker that is put away takes no sentence until the owner names
+   it: "start tracking runs" or a row that they ask for brings it back.
+
+*Tests:* `capture.*` in `daemon/test/capture/`, and `daemon.capture` through the whole daemon.
+
 ## 32. Keeping it growing
 
 The owner wants to push updates for years without a bot that breaks or loses what is its own. L86 has settled how one
