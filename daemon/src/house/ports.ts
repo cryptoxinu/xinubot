@@ -86,6 +86,8 @@ export interface LocalDialer {
   udp(to: 'mdns' | 'ssdp' | 'home', o?: { family?: 4 | 6; port?: number }): Promise<DatagramSocket>;
   /** The addresses at which a device of the home reaches us. */
   own(): readonly string[];
+  /** The interface that the home stands on: what a link-local address of it carries behind the `%`. Null: it has none. */
+  interface(): string | null;
 }
 
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };

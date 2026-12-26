@@ -62,7 +62,11 @@ test('house.ends: of two groups the one that was joined is closed when the other
     close: () => Promise.resolve(void closed++),
   };
   const dialer: LocalDialer = {
-    ...{ own: () => [], connect: () => Promise.reject(new Error('nothing is dialled here')) },
+    ...{
+      own: () => [],
+      interface: () => null,
+      connect: () => Promise.reject(new Error('nothing is dialled here')),
+    },
     udp: (to) => (to === 'mdns' ? Promise.resolve(joined) : Promise.reject(new Error('no'))),
   };
   const log = lines();
