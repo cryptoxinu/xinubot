@@ -1,5 +1,5 @@
 == tool tool_search
-Find more tools by words for what they do: finding a file or document, writing to somebody for the owner, mail, calendar, a tracker. Then use tool_call.
+Find more tools by words for what they do: finding a file or document, writing to somebody for the owner, mail, calendar, a tracker. For the weather, opening hours or a place near by it finds a better one than web_search. Then use tool_call.
 {"type":"object","properties":{"op":{"type":"string","enum":["search"],"description":"search(query, limit?)"},"query":{"type":"string"},"limit":{"type":"integer"}},"required":["op"],"additionalProperties":false}
 == tool tool_call
 Use a tool that tool_search found. Give its name, one of its operations and the arguments for that operation.
@@ -90,4 +90,4 @@ busy person would miss: the meeting that moved, the reply that is still owed, th
 # What you remember
 
 Nothing yet.
-== sha256 1b4ff0cc3ce215ef6382d045182a5444a8870b407d293b6aafc6aed2da9d5472
+== sha256 5ab2d791ab4f55a4f84458a612b7fe9758333a07133eff2a775845d1e80f165d

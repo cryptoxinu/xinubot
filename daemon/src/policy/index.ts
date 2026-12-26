@@ -38,6 +38,7 @@ export {
 } from './registries.ts';
 export { dropSettings, settingKeysOf } from './setting-rows.ts';
 
+export { siteOfLookup } from './errand.ts';
 export { purgeRule } from './closed.ts';
 export { blankDenial } from './untold.ts';
 

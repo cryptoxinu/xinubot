@@ -475,6 +475,17 @@ test('typed.text', async (t) => {
     assert.equal((await judge(path, TAINTED)).answer, 'ask', 'that is no origin');
   });
 
+  await t.test('what was planned before a page was read is the order of the owner', async (t) => {
+    const { p, judge } = await named(t, 'Look at shop.example for me');
+    for (const labels of [NO_LABELS, PRIVATE, TAINTED, BOTH]) {
+      const planned = typeInto(OTHER, a(1900), {
+        typed: { origin: OTHER, text: a(1900), planned: true },
+      });
+      assert.equal((await judge(planned, labels, { mode: 'run_everything' })).answer, 'allow');
+    }
+    assert.deepEqual(logged(p), [], 'and it takes nothing from the limits of what was not');
+  });
+
   await t.test('a tool that states nothing counts as too much', async (t) => {
     const { p, judge } = await named(t, 'Look at shop.example for me');
     const silent = typeInto(NAMED, 'a');

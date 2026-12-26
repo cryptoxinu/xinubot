@@ -73,7 +73,7 @@
     "browser": {
       "load": "always",
       "lane": "L17",
-      "labels": ["untrusted"],
+      "labels": ["per_result"],
       "operations": {
         "open": { "effect": "read" },
         "snapshot": { "effect": "read" },

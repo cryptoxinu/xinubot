@@ -224,7 +224,7 @@
       _ text: String = draftText, target: SendTarget = .mail(mail), rev: Int = 3,
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
-      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil
+      held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil
     ) -> CardRecord.Body {
       .draft(
         DraftCard(
@@ -235,7 +235,26 @@
           voiceReason: "as you write to places you book", language: "en", flags: flags,
           claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
-          earlier: earlier))
+          byHand: byHand, earlier: earlier))
+    }
+
+    /// A text to one person, which can also be opened in the owner's own Messages.
+    public static func textMessage(
+      state: DraftState = .open, canSend: CanSend? = nil, handoff: Handoff? = nil,
+      byHand: ByHand? = .messages, attachments: [SignedAttachment] = []
+    ) -> CardRecord.Body {
+      let target = TextTarget(
+        account: "Messages", chat: "chat_1", participants: ["+12125550112"], membersDigest: "",
+        attachments: attachments)
+      guard
+        case .draft(var body) = draft(
+          "Running ten minutes late, sorry.", target: .text(target), state: state, flags: [],
+          canSend: canSend, handoff: handoff, byHand: byHand)
+      else { return draft() }
+      body.recipients = [RecipientName(handle: "+12125550112", name: "Ben Castell")]
+      body.voiceReason = "as you write to friends"
+      body.withSignature = false
+      return .draft(body)
     }
 
     /// Code took the reader for a customer, and the address may be that of somebody known.
@@ -849,6 +868,10 @@
           Self.draft(Self.lookAlike + trick, state: .expired, canSend: .hostLocked),
           Self.draft(
             state: .prepared, earlier: [EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)]),
+          Self.textMessage(canSend: .unsupported),
+          Self.textMessage(
+            state: .handedOff,
+            handoff: Handoff(id: "hnd_1", deviceId: "dev_2", state: .open, at: 1)),
         ]
       case .approval:
         return [

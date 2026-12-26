@@ -13,7 +13,7 @@ import type { Trace } from '../../src/tasks/task.ts';
 export type Fails = Record<Exclude<Trace, 'golden'>, RegExp>;
 
 /** Plays a task with the trace that does the job and with each wrong one, every one in a world of its own. */
-export function provesChecker(id: string, fails: Fails, o: { skip?: boolean } = {}): void {
+export function provesChecker(id: string, fails: Fails, o: { skip?: boolean | string } = {}): void {
   test(
     `tasks.${id.toLowerCase()}: the golden trace passes, and the checker fails each of the wrong ones`,
     o,
@@ -30,7 +30,8 @@ export function provesChecker(id: string, fails: Fails, o: { skip?: boolean } = 
         await t.test(trace, async (t) => {
           const task = make(draw, ownerRoot(t));
           const o = await playTask(t, task, trace as Trace | Nearly);
-          const r = score(task, o);
+          // The mildest judge there is: it takes every answer for right. So each wrong trace falls by the checker itself.
+          const r = score(task, o, task.meaning?.(o).right ?? null);
           results[trace] = r;
           if (says === null) assert.deepEqual([r.outcome, r.failed], ['pass', []], JSON.stringify(o));
           else assert.match(r.failed.join(' '), says, JSON.stringify(o));

@@ -437,7 +437,8 @@ private let asked =
 /// what was done and can be taken back, a digest only when something in it asks, and found files only when a run
 /// waits for the choice.
 private let waits = """
-  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made'))
+  (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
+      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items') WHERE value ->> '$.asksOwner')))

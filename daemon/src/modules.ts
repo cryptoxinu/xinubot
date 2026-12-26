@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { accessModule } from './access/module.ts';
+import { attentionModule } from './attention/module.ts';
 import { backupModule } from './backup/module.ts';
 import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
+import { type BrowserOptions, browserModule } from './browser/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { macModule } from './desk/module.ts';
 import { documentsModule } from './documents/module.ts';
@@ -19,12 +21,14 @@ import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { moneyModule } from './money/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -70,6 +74,8 @@ export const modules = (o: {
   toTrash: ToTrash;
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: a Chrome without a window. */
+  browser?: Omit<BrowserOptions, 'folder'>;
   /** Only a test gives it: its stand-in for Apple's push service. */
   apple?: PushOptions;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
@@ -109,9 +115,14 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: documentsModule({ folder: o.dir.root }) }] : []),
     // The rows of the owner's trackers, and the lists that fill them (L24).
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
+    // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
+    ...(o.waits === undefined ? [{ module: moneyModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // A real Chrome for what plain requests cannot do (L17). It starts at the first use and rests after two minutes. A daemon
+    // that waits works on a copy, and leaves the sites where the owner is signed in alone.
+    ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
@@ -143,6 +154,8 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
+          { module: lookupsModule() },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
@@ -174,6 +187,8 @@ export const modules = (o: {
           { module: macModule(), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
+          // What the owner says about reminders (L91a), above the scheduler that keeps them.
+          { module: attentionModule() },
         ]
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.

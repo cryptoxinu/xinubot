@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Gate } from '../../src/gateway/push/gate.ts';
 import type { AttentionItem } from '../../src/gateway/push/types.ts';
@@ -28,6 +29,21 @@ test('attention: what waits for the owner is urgent, news is not, and the rest i
   );
 });
 
+test('attention: what the owner said is asked first, and can only take the sound away', () => {
+  const gate = new Gate(() => 5);
+  const heard: string[] = [];
+  gate.lower((i, asked) => {
+    heard.push(`${i.kind} ${asked}`);
+    return i.id === 'less';
+  });
+  gate.install((i, level) => (i.id === 'held' ? { as: 'card' } : { as: 'send', level }));
+  const of = (id: string, kind = 'result'): string => gate.offer(item(kind, { id })).channel;
+  assert.deepEqual([of('less'), of('other'), of('held')], ['card', 'notify', 'card']);
+  assert.equal(of('any', 'digest'), 'card', 'a card stays one, and nobody is asked');
+  assert.deepEqual(heard, ['result notify', 'result notify', 'result notify']);
+  assert.throws(() => gate.lower(() => false), { code: 'conflict' });
+});
+
 test('attention: one gate of a later part decides over every card, those of a tool too', async (t) => {
   const asked: string[] = [];
   const x = await pushLab(t, {
@@ -50,4 +66,13 @@ test('attention: one gate of a later part decides over every card, those of a to
   await x.told(1);
   assert.deepEqual(asked, ['question time_sensitive']);
   assert.throws(() => x.g.host.port('attention').install(() => ({ as: 'card' })), { code: 'conflict' });
+});
+
+test('attention.single_path: nothing outside the folder of the sender sends a push itself', () => {
+  const others = globSync('daemon/src/**/*.ts')
+    .filter((f) => !f.startsWith('daemon/src/gateway/push/'))
+    .filter((f) =>
+      /\bPushSender\b|push\/sender\.ts|\b(?:port|optional)\('push'\)/.test(readFileSync(f, 'utf8')),
+    );
+  assert.deepEqual(others, []);
 });

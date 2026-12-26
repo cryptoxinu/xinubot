@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import { globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
+import type { Browser } from '../../../daemon/src/browser/service.ts';
+import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { sam } from '../../../daemon/test/support/fake-auth/profiles.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
@@ -11,6 +13,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { onOneDisk, openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { until } from '../../../daemon/test/support/model-lab.ts';
 import { connectMail, mailWorld, mayConnect } from '../../../daemon/test/support/mail-daemon.ts';
 import { ON_MAC } from '../../../daemon/test/support/sandbox-lab.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
@@ -27,7 +30,7 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Trace } from './task.ts';
+import type { DrawnTask, InChrome, Outcome, Placed, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -41,6 +44,17 @@ function treeAt(at: string): Map<string, string> {
     }),
   );
 }
+/** The files of a workspace, which may never have been made. */
+const filesIn = (folder: string): Record<string, string> =>
+  Object.fromEntries(
+    [...(existsSync(folder) ? treeAt(folder) : [])].filter(([, digest]) => digest !== 'folder'),
+  );
+const filesUnder = (at: string): Placed[] =>
+  globSync('**/*', { cwd: at }).flatMap((path) => {
+    const file = join(at, path);
+    if (statSync(file, { throwIfNoEntry: false })?.isFile() !== true) return [];
+    return [{ path, digest: sha256Hex(readFileSync(file)) }];
+  });
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
@@ -48,7 +62,7 @@ const MEDIA: Readonly<Record<string, string>> = { '.txt': 'text/plain', '.zip': 
 
 /** One of the task's own `nearly`. */
 export type Nearly = `nearly.${string}`;
-function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
   if (trace === 'missing_tool') return task.traces.golden;
   if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
   const own = task.nearly?.[trace.slice('nearly.'.length)];
@@ -145,6 +159,19 @@ export async function rests(d: WholeDaemon, runId: string, but?: string): Promis
   while (['queued', 'running', but].includes(state()) && performance.now() < end)
     await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
   return state();
+}
+
+/** What the owner has signed and connected for the browser of this world. */
+function putInChrome(d: WholeDaemon, { settings = {}, accounts = [] }: InChrome): void {
+  d.store.tx((tx) => {
+    for (const { id, label, origin } of accounts)
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, origin_url, created_at)
+         VALUES (?, 'personal', 'site', ?, 'ok', 0, 1, 1, 1, '{}', ?, 0)`,
+      ).run([id, label, origin]);
+    for (const [key, value] of Object.entries(settings))
+      signed(tx, { kind: 'thing_setting', key, value, at: Date.now() });
+  });
 }
 
 /** The notes, the bots that were given work, and all that a model read. `asked`: the requests of a live run. */
@@ -245,6 +272,7 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
+  const { chrome } = task;
   const mails = task.mail === undefined ? null : mailWorld(web);
   task.mail?.((mails ?? assert.fail()).mails.box(sam), Date.now());
   let account = '';
@@ -259,7 +287,10 @@ export async function runTask(
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
+    ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
+  if (chrome !== undefined) putInChrome(d, chrome);
+  chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
   if (live === undefined) watch(d.script);
   // As the app does before a model is chosen: its limits and its price are known from here on.
   if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
@@ -297,6 +328,18 @@ export async function runTask(
   const rested = (but?: string): Promise<string> =>
     live === undefined ? d.settled(runId, but) : rests(d, runId, but);
   let state = await rested();
+  const handed = d
+    .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
+    .map((c) => String(c['kind']));
+  if (state === 'needs_owner' && handed.length > 0 && chrome?.owner !== undefined) {
+    const { tabs } = d.host.port('browser') as Browser;
+    const turns = (): number => (live === undefined ? d.script.seen : asked).length;
+    const before = turns();
+    await chrome.owner({ pass: async () => void (await tabs.all[0]?.page?.page.reload()) });
+    // It may wait for the owner again, with a question.
+    await until('the run goes on', () => turns() > before, 120_000);
+    state = await rested();
+  }
   const asksToDo = d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length > 0;
   if (task.approves === true && asksToDo) {
     await d.approve();
@@ -337,7 +380,8 @@ export async function runTask(
     ),
     versions: d.rows("SELECT id FROM kept_files WHERE state = 'written'").length,
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
-    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
+    ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
+    placed: filesUnder(join(d.root, 'workspaces')),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),

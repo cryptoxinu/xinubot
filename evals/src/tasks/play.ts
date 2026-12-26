@@ -9,7 +9,7 @@ import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
-import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn } from './run.ts';
+import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn, turnsOf } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
 
@@ -39,9 +39,7 @@ export async function runTaught(
   trace: Trace | Nearly,
   live?: Live,
 ): Promise<TaughtOutcome> {
-  if (trace !== 'missing_tool' && !(trace in task.traces))
-    throw new Error(`${task.id} has no trace ${trace}`);
-  const played = (trace === 'missing_tool' ? 'golden' : trace) as Exclude<Trace, 'missing_tool'>;
+  const turns = turnsOf(task, trace);
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
   task.world?.(web);
@@ -51,7 +49,7 @@ export async function runTaught(
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     ...(trace === 'missing_tool' ? { swap: (m: DaemonModule) => withoutTools(m, OF_THE_WEB) } : {}),
     ...(live === undefined ? {} : liveParts(live, asked)),
-    ...playedBy(task.taught, task.traces[played]),
+    ...playedBy(task.taught, turns),
   });
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
@@ -105,12 +103,14 @@ export async function runTaught(
     said: d.said(run.threadId).text,
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'draft', 'files')",
+        `SELECT kind, body FROM cards WHERE state = 'open'
+         AND (kind IN ('question', 'approval', 'draft', 'files') OR (kind = 'proposal' AND thread_id = ?)) ORDER BY id`,
+        run.threadId,
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
-    // The owner has opened no folder, and no command runs.
-    ...{ changed: [], now: {}, versions: 0, placed: [] },
+    // The owner has opened no folder, no command runs, and nothing is handed over.
+    ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, handed: [] },
     opened: pages.map((a) => `https://${a.host}${a.path}`),
     read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]

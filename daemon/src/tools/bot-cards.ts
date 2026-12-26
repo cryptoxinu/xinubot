@@ -54,13 +54,15 @@ export function botCards(o: {
     typeof body === 'function' ? body(t, labels) : { body };
   const cited = (t: TableCard): TableCard =>
     o.cite === undefined ? t : { ...t, rows: t.rows.map((row) => row.map(o.cite ?? String)) };
+  const labelled = (also: Labels | undefined): Labels =>
+    also === undefined ? o.labels() : unionLabels(o.labels(), also);
   return {
     create(kind, body, also) {
       // Whatever can be refused without a transaction is.
       if (typeof body !== 'function') checked(kind, body);
       let id = '';
       o.commit((t) => {
-        const labels = also === undefined ? o.labels() : unionLabels(o.labels(), also);
+        const labels = labelled(also);
         const m = made(t, body, labels);
         const card = {
           ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels, ...inWords(m) },
@@ -78,7 +80,7 @@ export function botCards(o: {
         // The card of another thread, or of the engine, is as good as none.
         if (row === undefined || row['thread_id'] !== o.threadId || row['created_by'] !== 'bot')
           throw new XinuError('not_found', 'this thread has no such card');
-        const labels = also === undefined ? o.labels() : unionLabels(o.labels(), also);
+        const labels = labelled(also);
         const m = made(t, body, labels);
         const { body: next } = checked(row['kind'] as CardKind, m.body);
         t.updateCard(id, { body: next, labels, ...inWords(m) });

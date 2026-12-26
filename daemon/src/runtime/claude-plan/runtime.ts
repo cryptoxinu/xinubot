@@ -15,7 +15,7 @@
  *    boundary (rule 11); a limit ends the turn rather than offering a second login of the same vendor (standing ruling).
  */
 import { mkdir, rm } from 'node:fs/promises';
-import type { ErrorBody, Labels } from '@xinu/proto';
+import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
@@ -345,7 +345,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       model: first.model,
       profile,
       // The system prompt leaves for the provider, so it passes the same outbound filter as native (N6, rule 11).
-      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider').text,
+      systemPrompt: this.#deps.redactor.redact(systemPromptOf(spec.prefix), 'provider', {
+        thread: spec.threadId,
+      }).text,
       loginDir: this.#deps.loginDir(profile),
       workDir: this.#deps.workDir(spec.threadId),
     };
@@ -1050,7 +1052,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // arguments never reaches a saved step (BR8-3). What the program is sent is already redacted on the way out, and
     // tool results are cleaned where they are recorded, so what is left here is the model's own text -- parity with the
     // native lane (answer.ts redactJson(.., 'store')).
-    const args = this.#deps.redactor.redactJson(report.args, 'store').value;
+    const whose = { thread: this.#here().spec.threadId, inMemory: true } as const;
+    // Under their own name, so that every field of them is looked at (`WHOLE`).
+    const { value } = this.#deps.redactor.redactJson({ args: report.args }, 'store', whose);
+    const { args } = value as { args: Json };
     this.#toolParts.push(
       part('bot', { type: 'tool_call', id: report.callId, name: report.name, args }, labels),
     );
@@ -1703,7 +1708,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const toolParts = this.#toolParts;
     // Store redaction on the answer text before it is recorded (BR8-3), on the whole accumulated string so a secret
     // split across two deltas is still caught. The tool-call arguments were cleaned as each tool finished.
-    const said = this.#deps.redactor.redact(turn.said, 'store').text;
+    const said = this.#deps.redactor.redact(turn.said, 'store', { thread: ctx.run.threadId }).text;
     const words = status === 'done' && said.trim() !== '' ? [textPart('bot', said, labels)] : [];
     const [at, run] = [this.#deps.clock.now(), ctx.run.id];
     const entryOf = (parts: Part[]): Entry | null =>
