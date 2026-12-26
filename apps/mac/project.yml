@@ -29,8 +29,13 @@ targets:
   XinuHost:
     type: application
     platform: macOS
-    # One icon for both Mac apps; the drawings are in docs/design/app-icon.
-    sources: [App, ../shared/Icon/Mac.xcassets]
+    sources:
+      - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
+      # The page that the window "Print" fills in.
+      - path: ../../docs/operations/loss-export-retirement.md
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost

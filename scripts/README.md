@@ -9,3 +9,11 @@ about two hours. The folder has to be outside every repository. `pnpm evals:gate
 on the host at the same commit, and the files that `live.yml` has left.
 
 The time of a start is taken from outside: it includes the client's own start, so the real one is a little shorter.
+
+Building Xinu Host, for a job of GitHub. Neither publishes anything.
+
+- `build-host.sh <folder> [version] [build number]` builds the release without a signature, with the daemon and the
+  embedder of memory in it, and checks its contents. Every job that needs the app uses it.
+- `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that
+  `node evals/memory/built-app.ts <app>` can ask the daemon in it the questions of memory. It runs on GitHub's machines
+  only, because it changes what a machine trusts.
