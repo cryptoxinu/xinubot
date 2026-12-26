@@ -160,6 +160,7 @@
       }
       let isNew = [.fresh, .new].contains(scenario)
       await daemon.set { $0 = isNew ? .fresh : Self.settings }
+      if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
       if case .scene(let name) = scenario { connections.fill(name) }

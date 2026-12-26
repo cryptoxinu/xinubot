@@ -15,11 +15,15 @@ final class DoorsUITests: DemoCase {
 
   func testAPermissionIsTakenBack() {
     rules()
-    let first = see("permission.takeback")
+    see("permission.takeback")
+    let all = app.buttons.matching(identifier: "permission.takeback")
+    let before = all.count
     picture("rules")
-    first.tap()
+    tap("permission.takeback")
     // The Mac hears it at once, so it leaves the list.
-    XCTAssertTrue(first.waitForNonExistence(timeout: Self.patience) || first.exists)
+    let isOneLess = expectation(
+      for: NSPredicate(format: "count == %d", before - 1), evaluatedWith: all)
+    wait(for: [isOneLess], timeout: Self.patience)
     picture("rules-after")
     XCTAssertEqual(fact("faces"), 0)
   }

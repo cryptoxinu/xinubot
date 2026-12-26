@@ -340,6 +340,52 @@
       ]
     }
 
+    /// What the bots know: from the owner, a bot, a mail and an import; for all, for some and for one; what is over, what
+    /// was forgotten, and one that is long.
+    public static func known(now: Date) -> [FakeMemory.Thing] {
+      let day: TimeInterval = 24 * 60 * 60
+      func thing(
+        _ n: Int, _ predicate: String, _ value: String, daysAgo: Double,
+        scope: String = "space:personal", source: String = "msg_known",
+        _ more: (inout FakeMemory.Thing) -> Void = { _ in }
+      ) -> FakeMemory.Thing {
+        var thing = FakeMemory.Thing(
+          "fct_\(n)", predicate, value, since: (now - daysAgo * day).millis, scope: scope,
+          source: source)
+        more(&thing)
+        return thing
+      }
+      return [
+        thing(1, "allergic to", "peanuts", daysAgo: 0) { $0.knownTo = ["poppy"] },
+        thing(2, "promise", "send Kim the pictures", daysAgo: 1) {
+          ($0.kind, $0.open) = ("promise", true)
+          $0.due = (now + 4 * day).formatted(
+            Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        },
+        thing(3, "role", "potter", daysAgo: 3) { $0.subject = "Orla Quist" },
+        thing(4, "drives", "a red van", daysAgo: 12) {
+          ($0.forgotten, $0.tombstoneId) = (true, "tmb_1")
+        },
+        thing(5, "preference", "trains to flights under five hours", daysAgo: 18) {
+          ($0.kind, $0.origin, $0.unsure) = ("preference", "agent", true)
+        },
+        thing(6, "lives in", "Harbour Street", daysAgo: 60) {
+          ($0.closed, $0.until) = (true, (now - 5 * day).millis)
+        },
+        thing(7, "favourite seat", "by the window", daysAgo: 80, scope: "bot:atlas@personal"),
+        thing(8, "birthday", "27 December", daysAgo: 90, scope: "owner", source: "op:phone:1"),
+        thing(9, "passport", "ends in 2031", daysAgo: 120, source: "prp_1") {
+          ($0.vaultRef, $0.knownTo) = ("itm_1", [])
+        },
+        thing(
+          10, "contract end",
+          "31 March. The landlord wants to hear three months before by letter, and the letter has to say who hands over the keys, when the walls are painted and where the deposit goes",
+          daysAgo: 200
+        ) { ($0.origin, $0.knownTo) = ("untrusted", ["poppy", "atlas"]) },
+        thing(11, "budget", "90 EUR a week for food", daysAgo: 30, scope: "space:work"),
+      ]
+    }
+
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
       code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open]
