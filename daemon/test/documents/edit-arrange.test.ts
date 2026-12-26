@@ -73,7 +73,7 @@ test('arrange.both: the cancelled ones go, the others stand by their date, and e
       'A2:D2: A-1 | open | 2026-03-09 | 40.00 > goes to row 5',
     ],
   );
-  assert.deepEqual([x.seen.counts, x.seen.stale], [{ removed: 2, moved: 4 }, []]);
+  assert.deepEqual([x.seen.counts, x.seen.stale], [{ removed: 2, moved: 4, derived: 0 }, []]);
   assert.deepEqual(x.told.notes, ['2 of 6 rows go, and 4 stay']);
 });
 
@@ -83,7 +83,7 @@ test('arrange.names: a name for all of the rows ends where they end now, and one
   const x = await arranged(oneSheet(ORDERS, { book: { names } }), TABLE, GONE);
   assert.match(await x.part('xl/workbook.xml'), />Data!\$A\$1:\$D\$5<.*>Data!\$A\$1:\$D\$1</);
   // Those that stay go up as they stood, so none of them has moved.
-  assert.deepEqual(x.seen.counts, { removed: 2, moved: 0 });
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 0, derived: 0 });
 });
 
 test('arrange.order: words stand as in a dictionary, and a row without a value comes last both ways', async () => {
@@ -121,6 +121,139 @@ test('arrange.csv: lines go and change places to the byte, and the end of the fi
   assert.deepEqual(y.seen.stale, ['Sheet1!B4 (9) is a typed total and still counts the rows that go']);
 });
 
+/** Each order with its sum, their total, and what else a workbook hangs on them. */
+const line = (at: number, qty: number, price: number): Content[] => [
+  ...(ORDERS[at] ?? []).slice(0, 3),
+  ...[qty, price],
+  {
+    v: qty * price,
+    ...(at === 1 ? { f: 'D2*E2', fa: 't="shared" ref="F2:F7" si="0"' } : { f: '', fa: 't="shared" si="0"' }),
+  },
+];
+const COUNTED: Content[][] = [
+  ['Order', 'Status', 'Date', 'Qty', 'Price', 'Sum'],
+  ...[line(1, 2, 20), line(2, 1, 15.5), line(3, 7, 1), line(4, 3, 40), line(5, 1, 1), line(6, 3, 11)],
+];
+const LAST = [
+  ['Total', null, null, { v: 17, f: 'SUM(D2:D7)' }, null, { v: 216.5, f: 'SUM(F2:F7)' }],
+  [],
+  ['Half of it', null, null, null, null, { v: 108.25, f: 'F8*0.5' }],
+  ['Checked by nobody'],
+] satisfies Content[][];
+const linked = (): Buffer => {
+  const book = makeBook({
+    sheets: [
+      {
+        ...{ name: 'Data', rows: [...COUNTED, ...LAST], merges: ['A11:B11'] },
+        after: '<hyperlinks><hyperlink ref="A10" location="Data!A8" display="x"/></hyperlinks>',
+      },
+      {
+        name: 'Sums',
+        rows: [
+          [{ v: 216.5, f: 'SUM(Data!F2:F7)' }],
+          [{ v: 216.5, f: 'Data!F8' }],
+          [{ v: 3, f: 'COUNTIF(Data!$B:$B,"open")' }],
+          [{ v: 2, f: '1+1' }],
+        ],
+      },
+    ],
+  });
+  const chain = [
+    ...['F10', 'F8', 'D8', 'F7', 'F6', 'F5', 'F4', 'F3', 'F2'].map((c, i) => [c, i === 0 ? ' i="1"' : '']),
+    ...['A1', 'A2', 'A3', 'A4'].map((c, i) => [c, i === 0 ? ' i="2"' : '']),
+  ];
+  return withParts(book, 'xl/workbook.xml', [
+    {
+      ...{ id: 'c1', type: 'calcChain', part: 'xl/calcChain.xml' },
+      content: `<calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${chain.map(([c = '', i = '']) => `<c r="${c}"${i}/>`).join('')}</calcChain>`,
+    },
+  ]);
+};
+const COUNTED_TABLE = { sheet: 'Data', range: 'A1:F7', headerRows: 1 };
+
+test('arrange.follows: formulas go with their rows, and totals, other sheets and all that stands below follow', async () => {
+  const x = await arranged(linked(), COUNTED_TABLE, CLEAN);
+  assert.deepEqual(await rowsIn(x, 9, 'ACDEF'), [
+    'Order|Date|Qty|Price|Sum',
+    'A-4|2026-03-01|3|40|=D2*E2',
+    'A-3|2026-03-04|7|1|=D3*E3',
+    'A-6|2026-03-04|3|11|=D4*E4',
+    'A-1|2026-03-09|2|20|=D5*E5',
+    'Total||=SUM(D2:D5)||=SUM(F2:F5)',
+    '||||',
+    'Half of it||||=F6*0.5',
+    'Checked by nobody||||',
+  ]);
+  const text = await x.part(SHEET);
+  // The sum of a row is what it was. What hangs on the rows that went has none until the app works it out.
+  assert.deepEqual(
+    [...text.matchAll(/<c r="([DF]\d)"[^>]*><f[^>]*>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?/g)].map(
+      ([, ref = '', v = 'none']) => `${ref} ${v}`,
+    ),
+    ['F2 120', 'F3 7', 'F4 33', 'F5 40', 'D6 none', 'F6 none', 'F8 none'],
+  );
+  assert.match(await x.part('xl/workbook.xml'), /<calcPr fullCalcOnLoad="1"/);
+  assert.match(text, /<mergeCell ref="A9:B9"\/>.*<hyperlink ref="A8" location="Data!A6"/);
+  assert.deepEqual(await Promise.all(['A1', 'A2', 'A3', 'A4'].map((c) => x.at('Sums', c))), [
+    ...['=SUM(Data!F2:F5)', '=Data!F6', '=COUNTIF(Data!$B:$B,"open")', '=1+1'],
+  ]);
+  const order = [...(await x.part('xl/calcChain.xml')).matchAll(/ r="([A-Z]+\d+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['F8', 'F6', 'D6', 'F4', 'F2', 'F3', 'F5', 'A1', 'A2', 'A3', 'A4']);
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 4, derived: 6 });
+  assert.deepEqual(
+    x.seen.diff.slice(6).map((d) => `${d.sheet}!${d.ref}: ${d.before} > ${d.after}${d.derived ?? ''}`),
+    [
+      'Data!D6: =SUM(D2:D7) > =SUM(D2:D5)',
+      'Data!F6: =SUM(F2:F7) > =SUM(F2:F5)',
+      'Sums!A1: =SUM(Data!F2:F7) > =SUM(Data!F2:F5)',
+      'Data!F8: 108.25 > value_removed',
+      'Sums!A2: 216.5 > value_removed',
+      'Sums!A3: 3 > value_removed',
+    ],
+  );
+});
+
+test('arrange.sorted: a total of all rows is the same in every order and keeps its value', async () => {
+  const x = await arranged(linked(), COUNTED_TABLE, BY_DATE);
+  assert.match(await x.part(SHEET), /<f[^>]*>SUM\(F2:F7\)<\/f><v>216\.5<\/v>/);
+  // Only a formula of which nobody can say that is worked out again.
+  assert.deepEqual(x.seen.counts, { removed: 0, moved: 5, derived: 1 });
+  assert.match(await x.part('xl/worksheets/sheet2.xml'), /<c r="A1"><f >SUM\(Data!F2:F7\)<\/f><v>216\.5</);
+});
+
+test('arrange.named: a named table keeps its total, and formulas that name its columns stay as they are', async () => {
+  const names = ['Order', 'Status', 'Date', 'Qty', 'Price', 'Sum'];
+  const own = 'Orders[[#This Row],[Qty]]*Orders[[#This Row],[Price]]';
+  const made = oneSheet(
+    [
+      ...COUNTED.map((r, i) => (i === 0 ? r : [...r.slice(0, 5), { ...(r[5] as object), f: own, fa: '' }])),
+      ['Total', null, null, null, null, { v: 216.5, f: 'SUBTOTAL(109,Orders[Sum])' }],
+      [{ v: 'Sum', f: 'Orders[[#Headers],[Sum]]' }],
+    ],
+    { tables: [{ name: 'Orders', ref: 'A1:F8', totals: 1 }] },
+  );
+  const part = 'xl/tables/table1.xml';
+  const columns = names.map((name, i) => {
+    const formula = i === 5 ? `<calculatedColumnFormula>${own}</calculatedColumnFormula>` : '';
+    return `<tableColumn id="${i + 1}" name="${name}">${formula}</tableColumn>`;
+  });
+  const old = withPart(
+    made,
+    part,
+    (await partIn(made, part)).replace(
+      /\/>$/,
+      `><autoFilter ref="A1:F7"/><tableColumns count="6">${columns.join('')}</tableColumns></table>`,
+    ),
+  );
+  const x = await arranged(old, 'Orders', CLEAN);
+  assert.match(await x.part(part), /<table [^>]*ref="A1:F6"[^>]*><autoFilter ref="A1:F5"\/>/);
+  assert.deepEqual(await rowsIn(x, 7, 'AF'), [
+    ...['Order|Sum', `A-4|=${own}`, `A-3|=${own}`, `A-6|=${own}`, `A-1|=${own}`],
+    ...['Total|=SUBTOTAL(109,Orders[Sum])', '=Orders[[#Headers],[Sum]]|'],
+  ]);
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 4, derived: 1 });
+});
+
 const LINK = '<hyperlinks><hyperlink ref="A3" location="Data!A1" display="x"/></hyperlinks>';
 const cells = (sqref: string, formula: string): string =>
   `<conditionalFormatting sqref="${sqref}"><cfRule type="expression" dxfId="0" priority="1"><formula>${formula}</formula></cfRule></conditionalFormatting>`;
@@ -143,14 +276,40 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
   const more = (...rows: Content[][]): Content[][] => [...ORDERS, ...rows];
   const cases: [says: string, old: Buffer, how: How, words: RegExp][] = [
     [
-      'a formula in a row',
-      oneSheet(ORDERS.map((r, i) => (i === 3 ? [...r.slice(0, 3), { v: 7, f: '3+4' }] : r))),
-      ...([BY_DATE, /Data!D4 is a formula in the rows/] as const),
+      'a formula that looks at the row above',
+      oneSheet(ORDERS.map((r, i) => (i === 3 ? [...r.slice(0, 3), { v: 17, f: 'D3+1.5' }] : r))),
+      ...([
+        BY_DATE,
+        /the formula Data!D4 reads some of the rows that would move or go, and not all/,
+      ] as const),
     ],
     [
-      'a sum below',
-      oneSheet(more(['Total', null, null, { v: 216.5, f: 'SUM(D2:D7)' }])),
-      ...([BY_DATE, /the formula Data!D8 reads the rows/] as const),
+      'a sum that has all rows of data and stands in one of them',
+      oneSheet(ORDERS.map((r, i) => (i === 3 ? [...r.slice(0, 3), { v: 216.5, f: 'SUM(D2:D7)' }] : r))),
+      ...([BY_DATE, /the formula Data!D4 reads some/] as const),
+    ],
+    [
+      'a sum of some',
+      oneSheet(more(['Total', null, null, { v: 62.5, f: 'SUM(D2:D4)' }])),
+      ...([BY_DATE, /the formula Data!D8 reads some of the rows/] as const),
+    ],
+    [
+      'a workbook that is worked out by hand',
+      oneSheet(more(['Total', null, null, { v: 216.5, f: 'SUM(D2:D7)' }]), {
+        book: { calc: '<calcPr calcMode="manual"/>' },
+      }),
+      ...([GONE, /calculates only by hand/] as const),
+    ],
+    [
+      'a comment',
+      withParts(oneSheet(ORDERS), SHEET, [
+        {
+          ...{ id: 'n1', type: 'comments', part: 'xl/comments1.xml' },
+          content:
+            '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><commentList><comment ref="B3" authorId="0"/></commentList></comments>',
+        },
+      ]),
+      ...([BY_DATE, /a comment stands in the rows/] as const),
     ],
     [
       'a formula of another sheet',
@@ -160,7 +319,7 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
           { name: 'Sums', rows: [[{ v: 15.5, f: 'Data!D3' }]] },
         ],
       }),
-      ...([BY_DATE, /the formula Sums!A1 reads the rows/] as const),
+      ...([BY_DATE, /the formula Sums!A1 reads some of the rows/] as const),
     ],
     [
       'a formula that finds its cells itself',
@@ -183,7 +342,7 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
     [
       'a format that looks at the row above',
       oneSheet(ORDERS, { after: cells('D2:D7', '$D2&gt;$D1') }),
-      ...([BY_DATE, /format with a rule on "Data" looks at the rows/] as const),
+      ...([BY_DATE, /format with a rule on "Data" looks at other rows/] as const),
     ],
     ['a link', oneSheet(ORDERS, { after: LINK }), BY_DATE, /A3 is a link/],
     [
@@ -199,7 +358,7 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
       BY_DATE,
       /F4/,
     ],
-    ['a picture over it', drawn(2, 5), BY_DATE, /a picture or a chart stands over/],
+    ['a picture over it', drawn(2, 5), BY_DATE, /a picture stands over/],
     [
       'a chart of it',
       withParts(drawn(20, 30), 'xl/drawings/drawing1.xml', [
@@ -207,7 +366,6 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
       ]),
       ...([BY_DATE, /the chart on "Data" shows the rows/] as const),
     ],
-    ['something below', oneSheet(more([], ['Checked'])), GONE, /something stands below the table/],
     [
       'names written once',
       oneSheet([
@@ -229,13 +387,20 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
         says === 'names written once' ? 'Data!A1:C5' : { sheet: 'Data', range: 'A1:D7', headerRows: 1 };
       await refuses(arranged(old, table, how), reason, 'needs_app');
     });
-  await t.test(
-    'a picture and a remark below the rows are no matter where rows only change places',
-    async () => {
-      await arranged(drawn(20, 30), TABLE, BY_DATE);
-      await arranged(oneSheet(more([], ['Checked'])), TABLE, BY_DATE);
-    },
-  );
+  await t.test('a picture below the rows goes up with the cells on which it stands', async () => {
+    const drawing = 'xl/drawings/drawing1.xml';
+    const places = async (how: How): Promise<string[]> =>
+      [...(await (await arranged(drawn(20, 30), TABLE, how)).part(drawing)).matchAll(/row>(\d+)</g)].map(
+        ([, row = '']) => row,
+      );
+    assert.deepEqual(
+      [await places(BY_DATE), await places(GONE)],
+      [
+        ['20', '30'],
+        ['18', '28'],
+      ],
+    );
+  });
 });
 
 test('arrange.unsure: conditions that meet nothing, everything, or a cell that says nothing are sent back', async () => {
@@ -276,6 +441,29 @@ test('arrange.checked: a row that lost something on its way, or stands elsewhere
   await refuses(spoiled('r="4"', 'r="6"'), /did not pass its check/, 'tool_failed');
 });
 
+test('arrange.checked: a formula that reads other cells than it should does not pass', async () => {
+  const old = linked();
+  const spoiled = (part: string, from: string, to: string): Promise<Added> =>
+    arranged(old, COUNTED_TABLE, CLEAN, {
+      spoil: async (bytes) => {
+        const text = await partIn(bytes, part);
+        assert.ok(text.includes(from), from);
+        return withPart(bytes, part, text.replace(from, to));
+      },
+    });
+  for (const [part, from, to] of [
+    [SHEET, 'D2*E2', 'D3*E3'],
+    [SHEET, '<v>120</v>', '<v>121</v>'],
+    [SHEET, 'SUM(F2:F5)', 'SUM(F2:F4)'],
+    [SHEET, 'F6*0.5', 'F8*0.5'],
+    [SHEET, 'ref="A9:B9"', 'ref="A8:B8"'],
+    [SHEET, 'location="Data!A6"', 'location="Data!A8"'],
+    ['xl/worksheets/sheet2.xml', 'Data!F2:F5', 'Data!F2:F7'],
+    ['xl/calcChain.xml', 'r="F8"', 'r="F7"'],
+  ] as const)
+    await refuses(spoiled(part, from, to), /did not pass its check/, 'tool_failed');
+});
+
 test('arrange.asks: the owner sees which rows go and which move before it happens, and Undo brings all back', async (t) => {
   const x = await editTools(t);
   const old = await orders();
@@ -291,7 +479,7 @@ test('arrange.asks: the owner sees which rows go and which move before it happen
   assert.deepEqual(x.bytes('orders.xlsx'), old, 'nothing has happened yet');
 
   const done = said(await x.answer(w, c));
-  assert.deepEqual([done['state'], done['counts']], ['done', { removed: 2, moved: 4 }]);
+  assert.deepEqual([done['state'], done['counts']], ['done', { removed: 2, moved: 4, derived: 0 }]);
   const all = said(
     await x.call(w, 'sheet', {
       ...{ op: 'query', source: { path } },

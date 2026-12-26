@@ -11,7 +11,7 @@ export const n = (digits: string | number): CellValue => ({ n: String(digits) })
 export interface Added {
   bytes: Buffer;
   told: { takenOut?: string[]; notes: string[]; notUpdated: string[]; asText: string[]; sends: string[] };
-  /** `counts`: of an edit that brings cells. One that arranges rows counts these. */
+  /** `counts`: of an edit that brings cells. One that arranges rows counts those that go and those that move. */
   seen: Omit<Verified, 'counts'> & { counts: { cells: number; derived: number } };
   /** The formula of a cell, or how it shows: `=B5*C5`, `12`, or nothing. */
   at: (sheet: string, ref: string) => Promise<string>;

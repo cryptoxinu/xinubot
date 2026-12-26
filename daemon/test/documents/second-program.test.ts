@@ -260,6 +260,30 @@ group('second: LibreOffice opens our workbooks, works them out and finds what we
     assert.deepEqual(await told(all), []);
   });
 
+  it('second.follow: sums that go with their rows, and totals and other sheets that read all of them', async () => {
+    const all = new Map<string, Meant>();
+    const noLamps = [{ field: 'Item', op: 'eq' as const, value: 'Lamp' }];
+    const byQty = [{ field: 'Qty', dir: 'asc' as const }];
+    // Of 10 rows the 3 with lamps go. The others are 36 pieces for 1,439.50.
+    const left = {
+      ...{ 'Data!B10': 36, 'Data!D10': 1439.5, 'Data!E10': 0, 'Summary!B1': 1439.5, 'Summary!B2': 36 / 7 },
+    };
+    for (const file of ['formats.xlsx', 'validations.xlsx', 'custom-xml.xlsx', 'macro.xlsm', 'table.xlsx']) {
+      const old = fixture(file);
+      const { id: table } = (await tablesIn(old))[0] ?? assert.fail('it has a table');
+      const more = file === 'table.xlsx' ? { 'Summary!B4': 36, 'Summary!C4': 502 } : {};
+      const both = await changed(old, [{ op: 'arrange', table, remove: noLamps, sort: byQty }], {
+        name: file,
+      });
+      const sorted = await changed(old, [{ op: 'arrange', table, sort: byQty }], { name: file });
+      all.set(`both-${file}`, { bytes: both.bytes, worked: { ...left, ...more } });
+      // The totals are what they were. Only the count of the lamps is worked out again.
+      all.set(`sorted-${file}`, { bytes: sorted.bytes, worked: { 'Data!D13': 1823.75, 'Data!E13': 3 } });
+      assert.deepEqual(await both.at('Data', 'D10'), '=SUM(D2:D8)');
+    }
+    assert.deepEqual(await told(all), []);
+  });
+
   it('second.broken: a file that is broken on purpose is found, whether it opens or not', async () => {
     const [good, worked] = [await withRows(fixture('table.xlsx'), 1), salesWith(1)];
     const sheet = 'xl/worksheets/sheet1.xml';
