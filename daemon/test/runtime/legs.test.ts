@@ -7,8 +7,8 @@ import { type LoopTest, calls, filler, loopLab, says, textOf } from '../support/
 import {
   type ProbeSession,
   type Step,
-  makePlanSignIn,
   planDaemon,
+  planSignIn,
   resultOk,
   say,
 } from '../support/plan-daemon.ts';
@@ -167,21 +167,23 @@ test('legs.boundary: a model that turns the work down in a later leg is named, w
 });
 
 test('legs.no_half: the last line of a checkpoint that reached its limit is cut in the middle, and is left out', async (t) => {
-  const cut = checkpoint('Two are read.').replace(/none$/, 'Is the sign Heron#La');
+  let stretch = 0;
+  const cut = (): string =>
+    checkpoint(`Stretch ${++stretch} is read.`).replace(/none$/, 'Is the sign Heron#La');
   const { x } = await reading(t, 4, {
     write: (_, s) =>
       textOf(s).includes(ASKS_CHECKPOINT)
         ? says('I am at it.')
-        : { events: [{ text: cut }, { stop: 'length' }] },
+        : { events: [{ text: cut() }, { stop: 'length' }] },
   });
   const thread = x.thread();
   const id = await x.ask(thread, 'Read all five.');
   assert.deepEqual([x.run(id).state, x.run(id).leg], ['succeeded', 3], errors(x));
   const notes = x.messages(thread).flatMap((m) => (m.text.includes('## Done') ? [m.text] : []));
   assert.equal(notes.length, 2);
-  for (const n of notes) {
-    assert.match(n, /- Two are read\./);
-    assert.doesNotMatch(n, /Heron/);
+  for (const [n, note] of notes.entries()) {
+    assert.ok(note.includes(`- Stretch ${n + 1} is read.`));
+    assert.doesNotMatch(note, /Heron/);
   }
 });
 
@@ -312,7 +314,7 @@ test('legs.used_up_plan: long work goes on with the owner’s next model where i
     ...{ force: false, tools: [desk], signIns: [{ ...SECOND, role: 'primary' }] },
     native: [{ expect: { provider: 'other' }, events: [{ text: 'All twelve are read.' }, { stop: 'end' }] }],
   });
-  makePlanSignIn(d);
+  planSignIn(d);
   const run = (await d.phone.send(await d.thread(), 'Read all twelve.'))['runId'] as string;
   assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-12).join(''));
   assert.equal(desk.ran.length, MANY);

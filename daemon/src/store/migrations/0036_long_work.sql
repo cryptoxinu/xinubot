@@ -28,6 +28,15 @@ BEGIN
   UPDATE run_legs SET checkpoint_digest = 'gone:' || leg WHERE run_id = OLD.run_id AND checkpoint_digest IS NOT NULL;
 END;
 
+-- A round is made of what the owner and the bot said. When words go out of a checkpoint alone, it stays.
+DROP TRIGGER messages_reworded;
+CREATE TRIGGER messages_reworded AFTER UPDATE OF blocks ON messages
+WHEN NEW.blocks <> OLD.blocks AND OLD.run_id IS NOT NULL AND NEW.role <> 'system'
+BEGIN
+  DELETE FROM chunks WHERE kind = 'round' AND file_sha = OLD.run_id;
+  UPDATE recall_log SET query = '' WHERE run_id = OLD.run_id;
+END;
+
 -- The hour that the owner named for the end of this run. Unlike `deadline_at` it does not move while the run waits.
 ALTER TABLE runs ADD COLUMN until_at INTEGER;
 

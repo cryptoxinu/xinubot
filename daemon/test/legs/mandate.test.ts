@@ -8,7 +8,7 @@ import type { RunContext, RunOutcome } from '../../src/engine/types.ts';
 import { automation, every } from '../support/automations.ts';
 import { type AtWork, type EngineTest, atWork, rest } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, legIn, legsOfRun, stepIn, toEndOf, writeIn } from '../support/legs-lab.ts';
-import { DAY, type MandateLab, mandateLab, reserve } from '../support/mandate-lab.ts';
+import { DAY, mandateLab, reserve } from '../support/mandate-lab.ts';
 import type { PolicyTest } from '../support/policy-start.ts';
 import { type SchedulerLab, id, jobMandate, schedulerLab } from '../support/scheduler-lab.ts';
 
@@ -24,6 +24,14 @@ const stands = (p: PolicyTest, runId: string): unknown[] => {
   const { state, needs, waitRef } = p.run(runId);
   return [state, needs, waitRef, legs(p, runId).length];
 };
+/** The number of the leg that a run opens when it has come back to work. */
+function opens({ ctx }: AtWork): number {
+  assert.equal(
+    legsOfRun(ctx).next(() => undefined),
+    null,
+  );
+  return ctx.run.leg ?? 0;
+}
 /** The next run that comes to work. */
 const next = (p: PolicyTest, start: () => unknown): Promise<AtWork> =>
   atWork(p as unknown as EngineTest, start);
@@ -143,7 +151,8 @@ test('legs.mandate: with too little left of its balance it waits, and only a sig
   assert.equal(offer?.why, 'more');
   const more = lab.sign(offer ?? assert.fail('it is not offered'));
   const again = await next(p, () => void lab.confirm(more));
-  assert.deepEqual([again.run.id, again.run.leg], [w.run.id, 3]);
+  assert.equal(again.run.id, w.run.id);
+  assert.equal(opens(again), 3);
   assert.deepEqual(
     holds(p).map((c) => c.state),
     ['resolved'],
@@ -156,7 +165,7 @@ test('legs.mandate: a firing that meets its limit in its first leg ends, as ever
   const mandate = await lab.made({ balance: { modelDayMicro: DOLLAR, modelMonthMicro: 20 * DOLLAR } });
   const w = await lab.bound(mandate);
   assert.equal(reserve(w.ctx, 2 * DOLLAR).ok, false);
-  const { state } = await w.end({ state: 'out_of_budget', reason: 'budget' });
+  const { state } = await w.end({ state: 'out_of_budget', limit: 'mandate_day' });
   assert.equal(state, 'out_of_budget');
   assert.deepEqual(holds(p), []);
 });
@@ -195,7 +204,8 @@ test('legs.mandate: an automation that is put on hold waits at the boundary, and
     [['stop_here']],
   );
   const again = await next(b, hold('end'));
-  assert.deepEqual([again.run.id, again.run.leg], [w.run.id, 3]);
+  assert.equal(again.run.id, w.run.id);
+  assert.equal(opens(again), 3);
   assert.deepEqual(
     holds(b).map((c) => c.state),
     ['resolved'],

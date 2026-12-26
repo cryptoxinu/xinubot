@@ -394,14 +394,17 @@ const legsOf = (stepLimit: number) => ({
 test('catch.long_work: a model has said the value in its own notes between two legs, and a later catch reaches those', async (t) => {
   const pages = desk();
   const value = 'Heron#Lamp';
+  let stretch = 0;
+  let isCaught = false;
   const d = await wholeDaemon(
     t,
     (seen) => {
-      const asked = JSON.stringify(seen);
-      if (asked.includes(ASKS_CHECKPOINT))
-        return says(checkpoint(`The sign ${value} hangs.`, `paint ${value}`));
-      if (asked.includes('It is in the vault now')) return says('I put it away.');
-      return pages.ran.length < 5 ? calls('desk', { op: 'read', n: pages.ran.length }) : catches(value);
+      if (JSON.stringify(seen).includes(ASKS_CHECKPOINT))
+        return says(checkpoint(`The sign ${value} hangs.\n- page ${++stretch}`, `paint ${value}`));
+      if (pages.ran.length < 5) return calls('desk', { op: 'read', n: pages.ran.length });
+      if (isCaught) return says('I put it away.');
+      isCaught = true;
+      return catches(value);
     },
     { tools: [pages], ...legsOf(4) },
   );
@@ -421,11 +424,12 @@ test('catch.long_work: notes that code has cut short hold no half of a value tha
   const pages = desk();
   const value = 'Heron#Lamp';
   const MANY = 14;
-  /** Long texts in which the value stands a little further from the end each time, so that any cut meets it once. */
+  let isCaught = false;
+  /** In each of these long texts the value stands a little further from both ends, so that any cut meets it once. */
   const all = Array.from({ length: MANY }, (_, n) => ({
     tool_call: {
       name: 'desk',
-      args: { op: 'read', n, note: `${'pine '.repeat(80)}${value}${'.'.repeat(n + 4)}` },
+      args: { op: 'read', n, text: `${'.'.repeat(n)}${'pine '.repeat(80)}${value}${'.'.repeat(n + 4)}` },
     },
   }));
   const d = await wholeDaemon(
@@ -434,10 +438,11 @@ test('catch.long_work: notes that code has cut short hold no half of a value tha
       const asked = JSON.stringify(seen);
       if (asked.includes(ASKS_CHECKPOINT) || asked.includes('Write only the five parts now'))
         return says('I am at it.');
-      if (asked.includes('It is in the vault now')) return says('I put it away.');
-      return pages.ran.length === 0
-        ? { events: [{ text: `${'fir '.repeat(120)}${value}` }, ...all, { stop: 'tool_calls' }] }
-        : catches(value);
+      if (pages.ran.length === 0)
+        return { events: [{ text: `${'fir '.repeat(120)}${value}` }, ...all, { stop: 'tool_calls' }] };
+      if (isCaught) return says('I put it away.');
+      isCaught = true;
+      return catches(value);
     },
     { tools: [pages], ...legsOf(MANY + 1) },
   );

@@ -291,15 +291,3 @@ export async function planDaemon(
   });
   return { ...d, probe, base };
 }
-
-/** Turns the one account into a plan sign-in at the `claude` program, so that the planner chooses the lane by itself. */
-export function makePlanSignIn(d: PlanDaemon): void {
-  const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] };
-  const provider = { slug: 'fake', kind: 'plan_login', runtime: 'claude', models: [model] };
-  const [account] = d.rows('SELECT id FROM accounts ORDER BY id');
-  d.store.tx((tx) =>
-    tx
-      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
-      .run([JSON.stringify({ provider }), String(account?.['id'])]),
-  );
-}
