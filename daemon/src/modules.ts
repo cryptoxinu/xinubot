@@ -152,6 +152,8 @@ export const modules = (o: {
         release: BUILD_KIND === 'release',
         ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
       }),
+      // It serves then too, and has the notices begin at once. The trial of a new build waits for them.
+      whenPaused: true,
     },
     // What waits for the owner is told while paused too. In the copy of a daemon that waits stand notices that went out
     // long ago, and nobody is told anything twice.
