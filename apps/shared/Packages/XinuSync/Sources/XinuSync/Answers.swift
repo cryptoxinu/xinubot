@@ -142,6 +142,8 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let label: String?
     public let access: String
     public let space: Slug
+    /// The service that copies it to other computers, by its name.
+    public let copiedBy: String?
   }
   public struct Change: Decodable, Sendable, Equatable, Identifiable {
     public let pendingId: String
@@ -158,7 +160,21 @@ public struct WaitingChanges: Decodable, Sendable, Equatable {
     public let automations: [AutomationRef]?
     /// A permission is signed on its own sheet.
     public let grant: JSONValue?
+    /// What the owner asked the permission to cover besides.
+    public let switches: Switches?
     public var id: String { pendingId }
+
+    /// The permission as it would be signed.
+    public var permission: GrantBody? {
+      guard var body: GrantBody = grant.flatMap(Lenient.decode) else { return nil }
+      body.coversTainted = switches?.tainted == true
+      body.coversDisclosure = switches?.disclosure == true
+      return body
+    }
+  }
+  public struct Switches: Decodable, Sendable, Equatable {
+    public let tainted: Bool
+    public let disclosure: Bool
   }
   public let policyVersion: Int
   public let pending: [Change]

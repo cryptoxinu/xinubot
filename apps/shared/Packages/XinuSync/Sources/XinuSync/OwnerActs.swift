@@ -30,6 +30,16 @@ extension Workspace {
     return staged
   }
 
+  /// Holds at once and needs no face: what is at work in the folder loses it.
+  public func close(folder id: FolderId) async throws {
+    try await now(Mutation(kind: .other, route: "POST /folders/\(id)/close"))
+  }
+
+  /// Bots ask first again. It needs no face either.
+  public func revoke(grant id: String) async throws {
+    try await now(Mutation(kind: .other, route: "POST /grants/\(id)/revoke"))
+  }
+
   public func tell(credit micro: Int, at provider: String) async throws {
     try await price([
       "kind": .string("credit"), "provider": .string(provider),

@@ -841,6 +841,10 @@
       guard case .grant(let body)? = try? parseSignedBody(signed.body, expected: [.grant]) else {
         throw refusal(.approvalMismatch)
       }
+      if let (offered, covers) = minted(body.grantId) {
+        try policy.take(signed, as: offered, covers: covers, by: device, at: now().millis)
+        return put(body)
+      }
       for card in cards where card.state == .open {
         guard case .grantRenewal(var renewal) = card.body,
           let index = renewal.grants.firstIndex(where: { $0.body.grantId == body.grantId })

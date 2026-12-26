@@ -171,6 +171,8 @@ public enum SigningRequest: Sendable {
   case owner(OwnerBody)
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
+  /// A permission that the owner asked for on a page, and the change with which it waits.
+  case grant(GrantBody, change: ProposalId)
   /// Prepare, verify, sign and decide.
   case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
 }

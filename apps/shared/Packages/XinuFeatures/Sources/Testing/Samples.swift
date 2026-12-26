@@ -279,6 +279,27 @@
     public static let change = PolicyNow.Change(
       pendingId: "prp_1", diff: ruleDiff, diffDigest: sha256Hex(ruleDiff), policyVersion: 3,
       words: ruleWords)
+    /// What the page of full access shows besides.
+    public static let folders = [
+      Rules.Folder(
+        folderId: "fld_1", space: "personal", label: "Taxes", path: "/Users/me/Documents/Taxes",
+        access: "read"),
+      Rules.Folder(
+        folderId: "fld_2", space: "work", label: "Plans", path: "/Users/me/Work/Plans",
+        access: "write"),
+    ]
+    public var grants: [Rules.Grant] {
+      let calendar = grant(
+        action(tool: "calendar", operation: "create"),
+        .account(AccountSubject(account: "me@example.com")))
+      var ended = grant(
+        action(tool: "files_write", operation: "write"), .folder(FolderSubject(folderId: "fld_2")))
+      ended.grantId = "grt_01JZ0000000000000000000002"
+      return [
+        Rules.Grant(id: calendar.grantId, counts: true, body: calendar),
+        Rules.Grant(id: ended.grantId, counts: false, body: ended),
+      ]
+    }
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"

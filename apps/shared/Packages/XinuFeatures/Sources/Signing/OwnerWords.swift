@@ -76,6 +76,7 @@ enum OwnerWords {
           ("Folder", folder.path),
           ("Access", folder.access == .write ? "Read and change" : "Read only"),
           ("Used for", Words.space(folder.space)),
+          ("Copied by", folder.copiedBy.map { Self.copied($0, folder.access) }),
         ]
       case .resolve(let resolve): [("Action", resolve.actionId)]
       case .device(let device):
@@ -94,6 +95,10 @@ enum OwnerWords {
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
     }
+  }
+
+  private static func copied(_ service: String, _ access: OwnerFolder.Access) -> String {
+    access == .write ? "\(service), so your bots ask before each change" : service
   }
 
   /// What the owner goes without after it, or what else they have to know before they sign.

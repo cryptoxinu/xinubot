@@ -282,6 +282,7 @@
       all.waiting = [
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
+      (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
       all.dates = [
