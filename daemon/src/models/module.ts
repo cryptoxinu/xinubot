@@ -3,6 +3,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
 import type { AuditSink } from '../ports.ts';
+import { planLanes } from '../runtime/runtimes.ts';
 import { type Store, openOf } from '../store/index.ts';
 import { RELEASED, loadAdapter } from './adapters/index.ts';
 import { Breakers } from './breakers.ts';
@@ -20,7 +21,7 @@ import { Profiles } from './profiles.ts';
 import { quietLog } from './quiet-log.ts';
 import { mountRoutes } from './routes.ts';
 import type { AllowedChain, ModelClient, ModelControl, Prices, SecretSource, Wire } from './types.ts';
-import { type KeptSecret, vendorKeys } from './vendor-keys.ts';
+import { type KeptSecret, type KeyDoor, vendorKeys } from './vendor-keys.ts';
 import { SHIPPED, type VendorList } from './vendor-list.ts';
 import type { AdapterLoader } from './wire.ts';
 
@@ -35,6 +36,8 @@ declare module '../host.ts' {
     modelFacts: ModelFacts;
     secretSource: SecretSource;
     keptSecret: KeptSecret;
+    /** Optional: the part that makes the sign-ins (L40). */
+    keyDoor: KeyDoor;
     /** Optional here: without it prices cannot be entered, and redactions are counted in the log alone. */
     audit: AuditSink;
   }
@@ -51,6 +54,7 @@ export interface ModelsOptions {
 /** Every bot's way to a model, on any provider. Tests give a loader, a list and a server of their own. */
 export function modelsModule(o: ModelsOptions = {}): DaemonModule {
   let catalogue: Catalogue;
+  let keys: KeptSecret;
   return {
     name: 'models',
     core: false,
@@ -88,7 +92,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       const chain: Chain = new Chain({
         ...{ ...parts, catalogue, secrets },
         // The lane that would run it answers this, by what it holds each turn to.
-        isPlanOnly: (profile) => h.optional('claudePlan')?.billingSafe(profile) ?? true,
+        isPlanOnly: ({ runtime, profile }) => planLanes.get(runtime)?.billingSafe(profile) ?? true,
       });
       const client = new FallbackClient({
         ...{ ...parts, list, catalogue, chain, load: o.load ?? loadAdapter, log },
@@ -115,23 +119,31 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       h.provide('modelFacts', modelFacts({ store, profiles, catalogue, prices, covering, list, wires }));
       const released = o.wires ?? RELEASED;
-      h.provide(
-        'keptSecret',
-        vendorKeys({
-          ...{ released, newId: idMaker(clock), now: () => clock.now(), profiles },
-          list: (p, key) => catalogue.look(p, key),
-          renewed: (t, ids, found) => {
-            if (found !== null) for (const id of ids) breakers.accepted(t, id);
-            openOf(t).afterCommit.push(() => {
-              for (const id of ids) catalogue.renewed(id, found);
-            });
-          },
+      keys = vendorKeys({
+        ...{ released, newId: idMaker(clock), now: () => clock.now(), profiles, store, audit },
+        secret: (name) => secrets().get(name),
+        door: () => h.optional('keyDoor'),
+        list: (p, key) => catalogue.look(p, key),
+        renewed: (t, ids, found) => {
+          if (found !== null) for (const id of ids) breakers.accepted(t, id);
+          openOf(t).afterCommit.push(() => {
+            for (const id of ids) catalogue.renewed(id, found);
+          });
+        },
+      });
+      h.provide('keptSecret', keys);
+      h.extend('hostAnswers', (host) =>
+        host.handle('daemon.secret_typed', ({ name }) => {
+          // The vendor is asked about it, and nobody at the Mac waits for that.
+          void keys.typed(name).catch((e: unknown) => log().error('models.typed_key', e));
+          return { ok: true };
         }),
       );
       mountRoutes({ clock, profiles, catalogue, prices, audit });
     },
-    work(_h, t) {
+    work(h, t) {
       catalogue.begin(t.signal);
+      void keys.found().catch((e: unknown) => h.log.error('models.typed_key', e));
       return Promise.resolve();
     },
   };

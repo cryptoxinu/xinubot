@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { DigestCard, DigestItem, Labels } from '@xinu/proto';
 import { registerBriefSection } from '../../src/scheduler/brief.ts';
+import { registerGate } from '../../src/scheduler/registries.ts';
 import { automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, type SchedulerLab, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
@@ -207,4 +208,28 @@ test('expected.next: only what is certain, and what the night holds back comes a
   assert.equal(next(), at(1, 7, 30));
   lab.b.tx((x) => lab.b.port('holds').add(x, id('morning'), 'owner'));
   assert.equal(next(), null);
+});
+
+test('gate.labels: a check that does not say what it has read counts as untrusted, and one that says it is taken at its word', async (t) => {
+  const own: Labels = { spaces: ['personal'], private: true, untrusted: true, privateSources: ['acc_1/t-1'] };
+  const clean: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+  const lab = await schedulerLab(t, {
+    wire() {
+      registerGate('says-nothing', () => Promise.resolve({ wake: true, context: 'Words.' }));
+      registerGate('says-it', () => Promise.resolve({ wake: true, context: 'Words.', labels: own }));
+      registerGate('read-nothing', () => Promise.resolve({ wake: true, context: '3', labels: clean }));
+    },
+  });
+  const names = ['says-nothing', 'says-it', 'read-nothing'];
+  for (const slug of names)
+    await lab.make(
+      automation({
+        ...{ slug, name: slug, prompt: 'Look.', trigger: every('0 10 * * *') },
+        gate: { builtin: slug, params: {} },
+      }),
+    );
+  await lab.pass(2 * HOUR, MINUTE);
+  const [silent, said, nothing] = names.map((slug) => lab.all(slug)[0]?.labels);
+  assert.deepEqual([silent?.untrusted, nothing?.untrusted], [true, false]);
+  assert.deepEqual([said?.untrusted, said?.private, said?.privateSources], [true, true, own.privateSources]);
 });

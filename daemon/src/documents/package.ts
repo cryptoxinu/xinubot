@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { crc32, createInflateRaw } from 'node:zlib';
-import { DocFault, LIMITS, broken, tooLarge } from './limits.ts';
+import { DocFault, LIMITS, broken, locked, tooLarge } from './limits.ts';
 import { type XmlReader, readXml } from './xml.ts';
 
 interface Entry {
@@ -24,9 +24,6 @@ export interface Relation {
 const [LOCAL, RECORD, END, END64, LOCATOR] = [0x04034b50, 0x02014b50, 0x06054b50, 0x06064b50, 0x07064b50];
 const FULL = 0xffffffff;
 const MB = 1024 * 1024;
-
-const locked = (): DocFault =>
-  new DocFault('unsupported', 'the file is protected with a password. Ask for a copy saved without one');
 
 /** The name under which two parts are the same one. */
 const keyOf = (name: string): string =>
@@ -123,7 +120,10 @@ function resolve(from: string, target: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith('//'))
     throw broken('a relation leaves the package');
   const joined = path.startsWith('/') ? path.slice(1) : posix.join(posix.dirname(from), path);
-  const whole = posix.normalize(joined);
+  const place = posix.normalize(joined);
+  // LibreOffice writes `../customXml/item1.xml` in the package's own list, which has nothing above it.
+  const isOwnList = !path.startsWith('/') && posix.dirname(from) === '.';
+  const whole = isOwnList ? place.replace(/^\.\.\/(?!\.\.(?:\/|$))/, '') : place;
   if (whole === '..' || whole.startsWith('../') || whole.startsWith('/'))
     throw broken('a relation leaves the package');
   return whole;

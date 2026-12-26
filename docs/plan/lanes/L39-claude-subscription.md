@@ -109,7 +109,8 @@ Only these. Do not load the rest of the plan.
   sends. They stay native-only (L14, L19). Behaviour rule 1 refuses them before a child starts.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
-- Other vendors' runtimes (Codex, Antigravity): L32, on demand, over ACP. This lane is Claude only, through the SDK.
+- Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
+  Antigravity stays on demand, over ACP.
 - The profile store, the cross-bot resolver, the switching modes and the Models screens: L40.
 - Vendor computer-use tools and the larger desktop prefix cap (R-072): a desktop session, L29/L32, not here.
 
@@ -158,8 +159,9 @@ with `trains`, which is `unknown` until the owner signs it (R-114). `usage`: `pr
 `units = { plan_turn: 1 }`, tokens and the cost **estimate** where the SDK reports them. `prices`: one row,
 `provider = claude-plan`, `source = owner`, all-zero, entered when the owner turns the plan on (R-117e).
 
-**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It provides the port `claudePlan`, a factory
-with `runtime(run, exec, policy)` (one `ClaudePlanRuntime` bound to a run on the `runtime` lane) and `ready()`. The
+**Module** (R-101): `claude-plan`, **not core**. `requires: ['redactor']`. It registers the lane of its program
+(`registerPlanLane`, R-565): `make` (one `ClaudePlanRuntime` bound to a run on the `runtime` lane), `ready`, `billingSafe`
+and `planLimited`. The
 engine (L05) hands the shared tool executor and policy in per turn, so the module wires cleanly in the current tree
 where L05/L06 are not built. `work()` loads the real SDK transport on first use; if the SDK is not installed the module
 is switched **off** (R-101) and a bot set to `claude-plan` falls back to its native model where policy allows. A fake
@@ -362,11 +364,14 @@ fallback lane with `begins: true`, so an approved send with a limit behind it st
 the mirror other→plan as a `buildHandover` unit test). A continued run checks the breaker hold **before** a child is
 opened, so a held plan is not asked again but handed to the owner's next model, opening no child (`runtime.test` LN-31).
 A login swapped **between runs** (each a fresh runtime) lapses the plan billing, because the last identity is kept in
-`meta` and read back (`runtime.test`/`billing.test` LN-4); the paid-use lapse itself is sticky across a restart until a
+`meta` and compared (`runtime.test`/`billing.test` LN-4), as digests under the key of the installation beside the masked
+address that the owner is shown (`billing.test`, OWN-9); the paid-use lapse itself is sticky across a restart until a
 plan-only statement is signed anew (`billing.test` `lapse_sticky`, LN-23). A sign-in is lost for the account, not one
 talk, so a second talk raises no second card and either talk clears the one card (`whole-daemon.test` LN-7). The cheap
 per-start install check self-heals a benign stat drift by confirming with the full content digest and rewriting the
-record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards, a
+record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). It holds the record itself
+against the pins (`fast_check_pins`, OWN-8), and when it finds the files gone, the owner can install them again without a
+new start of the daemon (`module.test`, OP-16). The two fallback guards, a
 limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 

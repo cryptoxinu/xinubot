@@ -1,9 +1,10 @@
 import type { JsonObject } from '@xinu/proto';
+import { tagOfBoth } from './answer.ts';
 import { type Separator, decoded, readCsv, shapeOf } from './csv/read.ts';
 import { mapOf, readWhole } from './describe.ts';
 import { openWord } from './docx/read.ts';
 import { type EntryDraft, bookEntries, docEntries } from './entries.ts';
-import { DocFault, LIMITS, broken } from './limits.ts';
+import { DocFault, LIMITS, broken, locked, wrong } from './limits.ts';
 import { Package } from './package.ts';
 import { openPdf } from './pdf/read.ts';
 import { isHtml, openHtml } from './plain/html.ts';
@@ -62,9 +63,6 @@ const saveAs = (what: string): DocFault =>
     'unsupported',
     `${what} cannot be read. Ask for a copy saved as .xlsx, .csv, .docx, .pptx or .pdf`,
   );
-
-const locked = (): DocFault =>
-  new DocFault('unsupported', 'the file is protected with a password. Ask for a copy saved without one');
 
 export type Opened = { book: Book } | { doc: Doc };
 /** How a file is opened: the day on which that is, and the mark between the fields of a CSV when somebody states it. */
@@ -135,6 +133,12 @@ async function rootOf(p: Package, part: string): Promise<string> {
   return root;
 }
 
+/** The other file that a lookup reads its table from. */
+interface Second {
+  book: Book;
+  tag: string;
+}
+
 /** Answers one question about one file, or about a table of it beside one of a second file. */
 export async function parse(
   request: Extract<Request, { ask: Ask }>,
@@ -150,15 +154,12 @@ export async function parse(
     return open(bytes, given.name, { ...given, today, separator, isExport });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
-  let other: Book | undefined;
+  let other: Second | undefined;
   if (files.other !== undefined) {
     const second = await read('other', ask.op === 'query' ? ask.query.lookup?.separator : undefined);
     if (!('book' in second))
-      throw new DocFault(
-        'unsupported',
-        'the second file has no table of cells, so nothing can be looked up in it',
-      );
-    other = second.book;
+      throw wrong('the second file has no table of cells, so nothing can be looked up in it');
+    other = { book: second.book, tag: files.other.tag };
   }
   const { kind } = 'doc' in opened ? opened.doc : opened.book;
   const { name = '', tag = '' } = files.input ?? {};
@@ -176,7 +177,7 @@ export async function parse(
 async function answer(
   opened: Opened,
   bytes: Buffer,
-  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Book },
+  { name, tag, withEntries, other }: { name: string; tag: string; withEntries: boolean; other?: Second },
   ask: Ask,
 ): Promise<Omit<Parsed, 'kind'>> {
   if ('doc' in opened) {
@@ -184,8 +185,7 @@ async function answer(
     const doc = 'scans' in ask ? withScans(opened.doc, ask.scans) : opened.doc;
     if (ask.op === 'index') return { answer: {}, entries: await docEntries(doc, name) };
     if (ask.op !== 'read')
-      throw new DocFault(
-        'unsupported',
+      throw wrong(
         `this is ${doc.kind === 'html' ? 'a web page' : `a ${doc.kind} file`} and has no table of cells. Use the tool doc`,
       );
     const read = await readDoc(doc, tag, ask);
@@ -209,18 +209,17 @@ async function answer(
       return { answer: {}, entries: bookEntries(name, await readWhole(book)) };
     case 'sample':
       return { answer: json(await sample(book, ask)) };
-    case 'query':
-      return { answer: json(await runQuery(book, tag, ask.query, other)) };
+    case 'query': {
+      const both = other === undefined ? tag : tagOfBoth(tag, other.tag);
+      return { answer: json(await runQuery(book, both, ask.query, other?.book)) };
+    }
     case 'find':
       return { answer: json(await find(book, ask)) };
     case 'rows':
       return { answer: json(await wholeTable(book, ask)) };
     case 'read':
     case 'bare':
-      throw new DocFault(
-        'unsupported',
-        `this is a ${book.kind} file. Use the tool sheet, which works out its figures`,
-      );
+      throw wrong(`this is a ${book.kind} file. Use the tool sheet, which works out its figures`);
   }
 }
 /** What we made ourselves is plain data. */

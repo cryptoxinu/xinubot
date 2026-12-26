@@ -161,7 +161,7 @@ test('owner-setup: what GitHub does not have is seen, and the next start only ha
   x.github.loses = undefined;
   x.apple.refuses = () => assert.fail('nothing is made a second time');
   await sitting(x.outside);
-  assert.equal(x.github.secrets.size, 22);
+  assert.equal(x.github.secrets.size, 23);
   assert.equal(existsSync(x.outside.folder), false);
 });
 
@@ -683,7 +683,7 @@ test('owner-setup: another model key takes the place of the first, here and afte
   const outside = { ...x.outside, gh: next.gh, repository: 'Someone/new' };
   await move({ ...outside, ask: () => Promise.resolve('delete') });
   assert.deepEqual([live('ANTHROPIC', next), live('OPENAI', next)], [fresh, second]);
-  assert.equal(next.secrets.size, 22);
+  assert.equal(next.secrets.size, 23);
   assert.deepEqual([x.keep.has(), x.newer.has()], [false, false]);
 
   // Without a copy only GitHub gets it.

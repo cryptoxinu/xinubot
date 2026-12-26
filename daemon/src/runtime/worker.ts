@@ -1,26 +1,31 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
+import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
-import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
+import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
+import { timeWords } from '../model-control/labels.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
-import type { ModelRef } from '../models/types.ts';
+import { ONLY_AT_ONCE } from '../models/plan-door.ts';
+import type { ModelRef, Skipped } from '../models/types.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
+import { IS_CHECKPOINT } from '../store/purge.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
+import type { Checkpoints } from './checkpoint.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { DECLINED, isTurnedDown, turnedDown } from './declined.ts';
-import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
+import { type Entry, type Part, UNKNOWN, has, labelsOf, noted, textPart, userEntry } from './history.ts';
 import {
   type Unread,
   againNote,
@@ -31,6 +36,7 @@ import {
   stoppedNote,
   taskOf,
   unread,
+  workedFrom,
 } from './input.ts';
 import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
@@ -41,7 +47,7 @@ import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
 import type { Opening, Session, SessionReason } from './session.ts';
 import type { TurnHandlers } from './turn-handlers.ts';
-import type { AgentRuntime, RuntimeEvent } from './types.ts';
+import type { AgentRuntime, RuntimeEvent, WhoAnswered } from './types.ts';
 
 /** So long after its last request a conversation starts afresh (rule 35). */
 const QUIET_MS = 30 * 60_000;
@@ -49,6 +55,7 @@ const QUIET_MS = 30 * 60_000;
 export interface WorkerParts extends OpeningParts {
   executor: Executor;
   contexts: Contexts;
+  checkpoints: Checkpoints;
   handlers: TurnHandlers;
   need: (module: string) => Promise<'ready' | 'off'>;
   whyOff: (module: string) => string | undefined;
@@ -70,11 +77,16 @@ export interface WorkerParts extends OpeningParts {
     history: Entry[],
   ) => Promise<{ session: Session; history: Entry[] } | null>;
   /**
-   * On the lane `runtime`: which model of the owner's plan is to answer this run now, and what makes its runtime. The
-   * runtime asks that model first of the chain, and the rest of the chain stays for the native fallback (BR8-1). Null:
-   * no plan stands behind `chain` here, so the runtime registered for the lane is used with the chain unchanged.
+   * On the lane `runtime`: which model of which of the owner's plans is to answer this run now, and what makes its
+   * runtime. Null: none of a plan does, and the run goes on on the lane `native`. Without this the runtime that is
+   * registered for the lane is used.
    */
   plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+  /**
+   * On the lane `native`: the model of a plan that would answer this run of the owner's, had it not come back from a break
+   * (R-584). `isAlone`: no other model can go on in its place.
+   */
+  passedPlan?: (run: Run) => { ref: ModelRef; isAlone: boolean } | null;
   /** Whether this model of a plan has turned something down, so that its program is not asked in this run (L42e). */
   passesOver?: (run: Run, ref: ModelRef, chain: readonly ModelRef[]) => boolean;
 }
@@ -98,13 +110,22 @@ export class Worker implements RunWorker {
     const screen = run.attended || run.link !== undefined ? new Screen(this.#p, ctx) : null;
     try {
       if (await this.#p.handlers.first(ctx)) return { state: 'succeeded' };
-      return await this.#execute(ctx, screen);
+      for (let again = false; ; again = true) {
+        // From rows, so that a crash in between leads to the same place.
+        const waits = ctx.legs === undefined ? null : await this.#between(ctx, ctx.legs, screen);
+        if (waits !== null) return waits;
+        try {
+          return await this.#execute(ctx, screen, again);
+        } catch (e) {
+          if (!(e instanceof LegEnded) || ctx.legs === undefined) throw e;
+        }
+      }
     } catch (e) {
       if (e instanceof LegEnded) throw e;
       if (e instanceof LeaseLost || ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       this.#p.log().error('runtime.run', e, { run: run.id });
       const known = e instanceof XinuError;
-      return this.#ended(screen, {
+      return this.#ended(ctx, screen, {
         code: known ? e.code : 'provider_error',
         message: known ? e.message : errorFields(e).error,
         retryable: false,
@@ -113,13 +134,62 @@ export class Worker implements RunWorker {
     }
   }
 
-  async #execute(ctx: RunContext, screen: Screen | null): Promise<RunOutcome> {
+  /**
+   * When a leg is over: its checkpoint, and then the next leg with a session of its own (L87). Null: a leg is open. Else
+   * the work waits for the owner.
+   */
+  async #between(ctx: RunContext, legs: Legs, screen: Screen | null): Promise<RunOutcome | null> {
+    const over = legs.closed();
+    if (over === null) return null;
+    screen?.end();
+    const { checkpoints, labels, sessions } = this.#p;
+    const { run } = ctx;
+    const { session, history } = await this.#talk(ctx, null);
+    const input = history
+      .filter((e) => e.run === run.id && e.role === 'user' && !has(e, 'result'))
+      .slice(0, 1);
+    const volatile = await this.#volatile(run, input);
+    const at = {
+      ...{ ctx, legs, session, history, volatile },
+      answered: (a: WhoAnswered) =>
+        this.#answered(ctx, { type: 'answered', ...a, seen: false, background: true }, null),
+    };
+    if (over.digest === undefined) await checkpoints.write(at, over.leg);
+    if (ctx.signal.aborted) throw new LeaseLost();
+    const opening = await checkpoints.opening(at, over.leg);
+    return legs.next((t) => {
+      labels.add(t, run.threadId, labelsOf(opening.entries), '');
+      const { threadId } = run;
+      const { prefix } = session;
+      sessions.open(t, {
+        ...{ threadId, reason: 'compaction', prefix, labels: labels.read(threadId).labels, opening },
+      });
+    });
+  }
+
+  /** The session in force with its conversation, or one made anew when a purge has taken a part of that. */
+  async #talk(ctx: RunContext, work: AutomationWork | null): Promise<{ session: Session; history: Entry[] }> {
+    const { contexts } = this.#p;
+    const { id } = ctx.run;
+    const session = await this.#session(ctx, work);
+    try {
+      return { session, history: await contexts.load(session, id) };
+    } catch (e) {
+      if (!isGone(e)) throw e;
+      const next = await this.#open(ctx, 'purge', hasExpired(e) ? session : null);
+      return { session: next, history: await contexts.load(next, id) };
+    }
+  }
+
+  /** `again`: a leg of this worker's went before. */
+  async #execute(ctx: RunContext, screen: Screen | null, again: boolean): Promise<RunOutcome> {
     const { run } = ctx;
     const { contexts, need, whyOff, pickModels, clock, log } = this.#p;
-    if (runtimes.get(run.lane) === undefined)
+    if (runtimes.get(run.lane) === undefined && this.#p.plan === undefined)
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
+    if (this.#passedPlan(run)?.isAlone === true) return this.#askToGoOn(ctx);
     const [talk, vision] = [await pickModels(roleOf(run), run), await pickModels('vision', run)];
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
@@ -128,13 +198,8 @@ export class Worker implements RunWorker {
       .catch((e: unknown) => log().error('runtime.citations', e));
 
     const work = this.#p.store().readTx((r) => (run.parentId === undefined ? automationWork(r, run) : null));
-    let session = await this.#session(ctx, work);
-    let history = await contexts.load(session, run.id).catch(async (e: unknown) => {
-      if (!isGone(e)) throw e;
-      session = await this.#open(ctx, 'purge', hasExpired(e) ? session : null);
-      return contexts.load(session, run.id);
-    });
-    if (ctx.resumed?.by === 'crash') screen?.repair(await contexts.said(run.id));
+    let { session, history } = await this.#talk(ctx, work);
+    if (ctx.resumed?.by === 'crash' && !again) screen?.repair(await contexts.said(run.id));
 
     // Before the plan lane starts, shorten a history that has grown too long, so the child's handover carries
     // summarized notes rather than a raw char-cut (N25/LN-17, LN-27). A compaction session inherits the old one's
@@ -161,57 +226,66 @@ export class Worker implements RunWorker {
       look = fn;
     };
     try {
-      const shared = { session, history, vision, tail, progress, setReader };
-      // On the plan lane, the worker chooses the model that answers now and has the runtime ask it first in the chain
-      // (BR8-1); null keeps the registered runtime and the chain as the resolver gave it.
-      const way = run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
-      const asked = way?.ref ?? talk.chain[0];
-      const isPassed =
-        run.lane === 'runtime' &&
-        asked !== undefined &&
-        this.#p.passesOver?.(run, asked, talk.chain) === true;
-      const first = isPassed
-        ? { fellBack: turnedDown([asked]) }
-        : await this.#driveLane(ctx, screen, run.lane, {
-            ...shared,
-            talk,
-            way,
-            begins: tail?.runId === run.id,
-            fallback: run.lane === 'runtime',
-          });
+      const shared = { session, vision, tail, progress, setReader };
+      const wayOf = (): PlanWay | null =>
+        run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
+      const reload = (): Promise<Entry[]> =>
+        contexts.load(session, run.id).catch((e: unknown) => {
+          log().error('runtime.fallback_reload', e);
+          return history;
+        });
+      // True only when a plan has already stored this run's step, so the owner's message stands once in the reloaded
+      // history. When it ended before that (a hung start, a changed account, a hold before the start), `begins: true`
+      // would make `Inbox.next` skip `leftOver` and the note that a run was stopped, and the owner's words would be lost.
+      // Asked after each reload (LN-38).
+      const isStored = async (): Promise<boolean> => (await contexts.tail(run.threadId))?.runId === run.id;
+      let way = wayOf();
+      const lane = way === null && this.#p.plan !== undefined ? 'native' : run.lane;
+      /** One whose model has turned something down is not asked in this run, whichever vendor's plan it is of. */
+      const drive = (
+        on: 'native' | 'runtime',
+        o: { history: Entry[]; begins: boolean },
+      ): Promise<RunOutcome | { fellBack: ErrorBody }> => {
+        const asked = way?.ref ?? talk.chain[0];
+        if (on === 'runtime' && asked !== undefined && this.#p.passesOver?.(run, asked, talk.chain) === true)
+          return Promise.resolve({ fellBack: turnedDown([asked]) });
+        return this.#driveLane(ctx, screen, on, { ...shared, ...o, talk, way, fallback: on === 'runtime' });
+      };
+      let first = await drive(lane, { history, begins: tail?.runId === run.id });
+      // One plan has reached its limit, and the owner's next model is one of another vendor's plan: that one is asked in
+      // the same way. Each plan has one try, so this ends. After an order was turned down it is up to the native lane.
+      for (const tried = new Set<string>(); 'fellBack' in first && way !== null;) {
+        tried.add(signInOf(way.ref));
+        const next = isTurnedDown(first.fellBack) ? null : wayOf();
+        if (next === null || tried.has(signInOf(next.ref))) break;
+        log().info('runtime.fell_back_to_plan', { run: run.id, reason: first.fellBack.message });
+        way = next;
+        first = await drive('runtime', { history: await reload(), begins: await isStored() });
+      }
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
-      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. The plan lane's step
-      // already recorded the owner's message (LN-29), so reload the history and start the native lane with `begins:
-      // true`: the owner's message stands once, in the reloaded history, not a second time from `leftOver` (LN-6). When
-      // no next model can answer, the native lane reports the reason.
+      // which is breaker-aware and so passes the held plan sign-in over to the owner's next model. A step of the plan lane
+      // has recorded the owner's message already (LN-29), so the history is loaded again, and the message stands in it
+      // once, not a second time from `leftOver` (LN-6). When no next model can answer, the native lane reports the
+      // reason.
       log().info('runtime.fell_back_to_native', {
         run: run.id,
         from: run.lane,
         reason: first.fellBack.message,
       });
-      const reloaded = await contexts.load(session, run.id).catch((e: unknown) => {
-        log().error('runtime.fallback_reload', e);
-        return history;
-      });
-      // `begins` is true only when the plan lane has already stored this run's step, so the owner's message stands once
-      // in the reloaded history. When the plan lane ended before storing a step (a hung start, a changed account, a hold
-      // before the start), there is no such step, and a hardcoded `begins: true` would make `Inbox.next` skip `leftOver`
-      // and the note that a run was stopped — losing the owner's words. Read the tail fresh, after the reload (LN-38).
-      const storedThisRun = (await contexts.tail(run.threadId))?.runId === run.id;
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
-        history: reloaded,
+        history: await reload(),
         talk,
         way: null,
-        begins: storedThisRun,
+        begins: await isStored(),
         fallback: false,
         // After an order was turned down the native lane says itself how it ends, as it knows by whom.
         ...(isTurnedDown(first.fellBack) ? {} : { fellBackFrom: first.fellBack }),
       });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
-      return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
+      return 'fellBack' in fell ? this.#ended(ctx, screen, first.fellBack) : fell;
     } finally {
       progress.stop();
     }
@@ -220,7 +294,7 @@ export class Worker implements RunWorker {
   /**
    * Drives the turns of one lane to an end on a prepared session and chain, showing and storing what comes of them.
    * Returns the run's outcome — or, only on the plan lane with `fallback` set, `fellBack` carrying the plan limit when
-   * the lane met a limit before anything was shown to the owner and before any tool ran: the signal to continue the
+   * a turn met a limit before anything of it was shown to the owner and before it ran any tool: the signal to continue the
    * same run on the native lane with the next model (LN-6).
    */
   async #driveLane(
@@ -239,7 +313,7 @@ export class Worker implements RunWorker {
       /** Only on the native fallback: the plan lane's own error, shown if this lane fails without asking any model. */
       fellBackFrom?: ErrorBody;
       setReader: (look: () => void) => void;
-      /** Only on the lane `runtime`: the model of a plan that is to answer, first in the chain the runtime asks. */
+      /** Only on the lane `runtime`: the model of a plan that is to answer. */
       way: PlanWay | null;
     },
   ): Promise<RunOutcome | { fellBack: ErrorBody }> {
@@ -253,8 +327,8 @@ export class Worker implements RunWorker {
     ctx.signal.addEventListener('abort', interrupt, { once: true });
     const reader = new Inbox(this.#p, ctx, runtime, { tail: o.tail, from: o.session.fromSeq });
     o.setReader(() => reader.look());
-    // Whether anything reached the owner or any tool ran this lane: a limit after either cannot be cleanly restarted.
-    const activity = { any: false };
+    /** Whether anything of an earlier turn or of this one has reached the owner, or any tool ran. */
+    let hasActed = false;
     try {
       const tools = executor.as({ progress: (summary) => o.progress.tell({ tool: '', summary }) });
       await runtime.start({
@@ -265,7 +339,7 @@ export class Worker implements RunWorker {
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       let begun = o.begins;
       for (;;) {
-        const input = reader.next(begun);
+        const input = goesOnFrom(lane, begun, reader.next(begun));
         // A purge can have taken them from a run at work, and its rules hold to its end.
         const there = begun && o.history.some((e) => e.run === run.id && has(e, 'volatile'));
         const volatile = there ? [] : await this.#volatile(run, input);
@@ -274,11 +348,15 @@ export class Worker implements RunWorker {
           look: () => reader.look(),
           take: (t) => reader.take(t),
         });
+        // The same of this turn alone: a limit after either cannot be cleanly restarted. A turn before it has ended and is
+        // in the history, so a message that came meanwhile still goes to the next model.
+        const activity = { any: false };
         const end = await this.#show(turn, screen, o.progress, {
           activity,
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
         });
+        hasActed ||= activity.any;
         // The plan runtime emits no `answered` event of its own. When its model was not already first of the chain
         // (BR8-1: a held model stood ahead of it), the choice bookkeeping would otherwise never learn which model
         // answered, so record it here once the turn has ended well.
@@ -294,7 +372,9 @@ export class Worker implements RunWorker {
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
         if (end.reason === 'error') {
           const err = end.error ?? { code: 'provider_error', message: '', retryable: false };
-          if (o.fallback && !activity.any && isPlanLimit(err)) return { fellBack: err };
+          // Long work goes on with the next model wherever it stands: its steps say what is done already (LN-29).
+          if (o.fallback && isPlanLimit(err) && (!activity.any || this.#isLong(run)))
+            return { fellBack: err };
           // An order that the plan's model turned down goes on likewise, whatever was shown and done: its words are gone,
           // and the work stands in the rows (L42e, rule 44).
           if (o.fallback && isTurnedDown(err)) return { fellBack: err };
@@ -307,12 +387,13 @@ export class Worker implements RunWorker {
           // a dead second model and no sign-in card for days (LN-36). The owner's own spending limit is the same: an
           // `out_of_budget` refusal of the next model must reach the owner so raising the limit resumes this very run,
           // not be masked by the plan's quota error, which would fail it terminally (BR8-4).
-          if (o.fellBackFrom !== undefined && !activity.any)
+          if (o.fellBackFrom !== undefined && !hasActed)
             return this.#ended(
+              ctx,
               screen,
               err.code === 'provider_auth' || err.code === 'out_of_budget' ? err : o.fellBackFrom,
             );
-          return this.#ended(screen, err);
+          return this.#ended(ctx, screen, err);
         }
         begun = true;
         // A message that came with the last word of the answer still belongs to this run (rule 26).
@@ -384,7 +465,8 @@ export class Worker implements RunWorker {
   ): AnsweredBy | undefined {
     if (ref === undefined) return undefined;
     try {
-      return this.#p.choice()?.answeredBy({ ref, passed, chain, ...(automatic && { automatic }) });
+      const why = this.#passed(ctx.run, passed);
+      return this.#p.choice()?.answeredBy({ ref, passed: why, chain, ...(automatic && { automatic }) });
     } catch (e) {
       this.#p.log().error('runtime.answered_by', e, { run: ctx.run.id });
       return undefined;
@@ -395,18 +477,19 @@ export class Worker implements RunWorker {
   async #answered(
     ctx: RunContext,
     { ref, passed, seen, background }: Extract<RuntimeEvent, { type: 'answered' }>,
-    { talk, vision }: { talk: Picked; vision: Picked },
+    picked: { talk: Picked; vision: Picked } | null,
   ): Promise<void> {
     try {
-      const own = seen && vision.wanted.length > 0 ? 'vision' : roleOf(ctx.run);
+      const own = seen && (picked?.vision.wanted.length ?? 0) > 0 ? 'vision' : roleOf(ctx.run);
       const role = background === true ? 'background' : own;
       const { wanted } =
-        background === true
+        background === true || picked === null
           ? await this.#p.pickModels('background', ctx.run)
           : own === 'vision'
-            ? vision
-            : talk;
-      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed });
+            ? picked.vision
+            : picked.talk;
+      const why = background === true ? passed : this.#passed(ctx.run, passed);
+      this.#p.choice()?.answered(ctx, { role, ref, wanted, passed: why });
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
       this.#p.log().error('runtime.stand_in', e, { run: ctx.run.id });
@@ -414,9 +497,19 @@ export class Worker implements RunWorker {
   }
 
   /** How a run ends that could not do its work. The owner of an attended one reads why. */
-  #ended(screen: Screen | null, { code, message, details }: ErrorBody): RunOutcome {
+  #ended(
+    { run }: RunContext,
+    screen: Screen | null,
+    { code, message, details, retryable }: ErrorBody,
+  ): RunOutcome {
     if (code === 'out_of_budget' && typeof details?.['limit'] === 'string')
       return { state: 'out_of_budget', limit: details['limit'] as LimitName };
+    // Long work does not end with a lost line or a plan that is used up: it waits, and tries again by itself.
+    if ((AWAY.has(code) || (code === 'provider_error' && retryable)) && this.#isLong(run)) {
+      const at = details?.['resetsAt'];
+      const until = typeof at === 'number' && at > this.#p.clock.now() ? at : null;
+      return { state: 'needs_owner', needs: 'limit', ref: PROVIDER, until };
+    }
     const reason = details?.['reason'];
     // `ownText`: the runtime wrote an owner-facing sentence truer than the generic one for this code — the plan lane's
     // "the plan limit is reached" / "needs bought credits" instead of the native "credit used up" (audit LN-20).
@@ -427,6 +520,14 @@ export class Worker implements RunWorker {
       reason === NO_RULES;
     screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
+  }
+
+  /** Work in legs that has come so far that its owner may be gone. Who waits for an answer is told at once. */
+  #isLong({ id, leg }: Run): boolean {
+    if (leg === undefined) return false;
+    if (leg > 1) return true;
+    const calls = "SELECT count(*) AS n FROM steps WHERE run_id = ? AND kind = 'tool'";
+    return Number(this.#p.store().readTx((r) => r.prepare(calls).get([id]))?.['n']) >= LONG_CALLS;
   }
 
   /** One line with the names of the models, and the others to try it with. */
@@ -440,8 +541,9 @@ export class Worker implements RunWorker {
 
   /** A crash after that line comes here once more. */
   #hasTold({ id }: Run): boolean {
-    const sql =
-      "SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system' LIMIT 1";
+    // What long work wrote down between two legs is no such line.
+    const sql = `SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system'
+      AND NOT ${IS_CHECKPOINT} LIMIT 1`;
     return this.#p.store().readTx((r) => r.prepare(sql).get([id])) !== undefined;
   }
   /** Whether anybody has something of this run to read. The owner of an attended one has watched it. */
@@ -453,6 +555,31 @@ export class Worker implements RunWorker {
       const said = "SELECT 1 AS n FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'bot' LIMIT 1";
       return r.prepare(said).get([run.id, run.threadId]) !== undefined;
     });
+  }
+
+  // -- After a break
+
+  #passedPlan(run: Run): { ref: ModelRef; isAlone: boolean } | null {
+    return run.lane === 'native' ? (this.#p.passedPlan?.(run) ?? null) : null;
+  }
+
+  /** The plan is not used unasked, and nothing else can go on: the run waits for a word of the owner's. */
+  #askToGoOn(ctx: RunContext): RunOutcome {
+    let ref = '';
+    ctx.commit((t) => {
+      ref = askToGoOn(t, ctx.run, timeWords(lastAtWork(t, ctx.run), this.#p.clock.now(), ownerZone(t)));
+    });
+    return { state: 'needs_owner', needs: 'question', ref, until: null };
+  }
+
+  /** What was passed over, with the plan that was not asked because of a break named as that. */
+  #passed(run: Run, passed: readonly Skipped[]): readonly Skipped[] {
+    const plan = this.#passedPlan(run)?.ref;
+    return plan === undefined
+      ? passed
+      : passed.map((s) =>
+          s.why === 'unsupported' && isSame(s.ref, plan) ? { ...s, detail: ONLY_AT_ONCE } : s,
+        );
   }
 
   // -- Which session
@@ -604,12 +731,22 @@ const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
 const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;
 const isFirst = (way: PlanWay, [first]: readonly ModelRef[]): boolean =>
   first !== undefined && isSame(first, way.ref);
-/** A runtime of a plan asks its chosen model first; the rest of the chain stays for the native fallback (BR8-1). */
+/** A runtime of a plan asks the first of its chain. */
 const chainFrom = (way: PlanWay | null, chain: ModelRef[]): ModelRef[] =>
   way === null || isFirst(way, chain) ? chain : [way.ref, ...chain.filter((r) => !isSame(r, way.ref))];
 
 /** The model that a run talks with: the one of its bot, or for a child that was given the small one, that. */
 const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ? 'background' : 'talk');
+
+/** So many calls make work long that is still in its first leg. */
+const LONG_CALLS = 10;
+/** The provider does not answer now, and may later. */
+const AWAY: ReadonlySet<string> = new Set(['provider_capacity', 'provider_quota', 'timeout']);
+const GOES_ON =
+  ': your work on this goes on from the record above. Do what comes next in it, and nothing that is done a second time.';
+/** On the subscription a turn begins with a message, also when nothing has come and the work only goes on. */
+const goesOnFrom = (lane: Run['lane'], begun: boolean, input: Entry[]): Entry[] =>
+  lane === 'runtime' && begun && input.length === 0 ? [userEntry(noted('told', GOES_ON, NONE))] : input;
 
 const FAILED = 'This could not be finished, because the model did not answer as it should.';
 const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
@@ -671,10 +808,11 @@ class Inbox {
   /** What a run begins with: what was stopped before it, words of the owner that were left over, its task or its order. */
   #first(r: Pick<Tx, 'prepare'>): Part[] {
     const { tail, from } = this.#old;
+    const { threadId } = this.#run;
     const after = Math.max(from, tail?.step.through ?? 0);
     return [
       ...(tail?.stopped === true ? [stoppedNote()] : []),
-      ...leftOver(r, { threadId: this.#run.threadId, after }),
+      ...leftOver(r, { threadId, after, since: Math.max(from, workedFrom(r, threadId, tail?.runId)) }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
       ...(takesUp(this.#run) ? [againNote()] : []),
     ];

@@ -58,6 +58,11 @@ const measure = object(
   },
   ['fn', 'as'],
 );
+/** A number of rules for the order of rows, the first one first. */
+const sort = list(
+  object({ field: name(), dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field', 'dir']),
+  5,
+);
 const query = object(
   {
     table,
@@ -70,10 +75,7 @@ const query = object(
       ['table', 'on', 'take'],
     ),
     columns: list(name(), 100),
-    sort: list(
-      object({ field: name(), dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field', 'dir']),
-      5,
-    ),
+    sort,
     visibleOnly: flag,
     read: list(
       object(
@@ -107,26 +109,41 @@ const cell: Json = {
     ]),
   ],
 };
-/** `set` has a sheet and cells, `append` a table and rows. `changesOf` holds them to it: a model follows one flat shape better. */
+/**
+ * `set` has a sheet and cells, `append` a table and rows and maybe `after`, `arrange` a table with `remove`, `sort` or
+ * both. `changesOf` holds them to it: a model follows one flat shape better.
+ */
 const changes = list(
   object(
     {
-      ...{ op: { type: 'string', enum: ['set', 'append'] }, sheet: name() },
+      ...{ op: { type: 'string', enum: ['set', 'append', 'arrange'] }, sheet: name() },
       cells: list(object({ ref: name(12), value: cell }, ['ref', 'value']), MOST_CELLS),
       ...{ table, rows: list({ type: 'object', minProperties: 1, additionalProperties: cell }, MOST_CELLS) },
+      after: { type: 'integer', minimum: 1 },
+      ...{ remove: list(condition, 20), sort },
     },
     ['op'],
   ),
   50,
 );
-const OF_CHANGE: Record<LocalChange['op'], string[]> = { set: ['sheet', 'cells'], append: ['table', 'rows'] };
+/** What each kind has, and of which it has at least one. */
+const OF_CHANGE: Record<LocalChange['op'], { all: string[]; some?: string[]; may?: string }> = {
+  set: { all: ['sheet', 'cells'] },
+  append: { all: ['table', 'rows'], may: 'after' },
+  arrange: { all: ['table'], some: ['remove', 'sort'] },
+};
 function changesOf(all: readonly LocalChange[]): LocalChange[] {
   for (const c of all) {
     const names = Object.keys(c).filter((n) => n !== 'op');
-    if (names.toSorted().join() !== OF_CHANGE[c.op].toSorted().join())
+    const { all: needed, some, may } = OF_CHANGE[c.op];
+    const isWhole =
+      needed.every((n) => names.includes(n)) &&
+      names.every((n) => n === may || needed.includes(n) || some?.includes(n) === true) &&
+      (some === undefined || some.some((n) => names.includes(n)));
+    if (!isWhole)
       throw new XinuError(
         'invalid_argument',
-        `a change with op "${c.op}" has ${OF_CHANGE[c.op].join(' and ')}`,
+        `a change with op "${c.op}" has ${needed.join(' and ')}${some === undefined ? '' : `, with ${some.join(' or ')} or both`}${may === undefined ? '' : `, and may have ${may}`}`,
       );
   }
   if (all.reduce((n, c) => n + valuesOf(c).length, 0) > MOST_CELLS)
@@ -230,7 +247,7 @@ export const sheetTool = (o: {
     ...{ files: o.files, editor: o.editor, writes: WRITES },
     name: 'sheet',
     description:
-      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When the owner asks for a total and a note says that a row equals the rows beside it or may hold others, say so with the other figure. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells (`set`) or adds rows behind the last one of a table (`append` with `rows` as {"name of a column": value}, alone in its edit; a formula goes on by itself, so leave its column out), and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
+      'Workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When a note says that a row equals the rows beside it or may hold others, say so with the other total. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` keeps all else of a file. It sets cells (`set`), adds rows to a table (`append`: `rows` as {"name of a column": value}, without columns of a formula, which goes on by itself; behind the last row, or behind row number `after`), or takes rows out and sorts the others (`arrange`: `remove`, conditions as in `where` that a row must all meet, and `sort`; tell the owner which rows went). `append` and `arrange` stand alone in an edit. Give `file.tag` as `baseTag`, and tell the owner what `why` (of a copy only with `first: true`), `notUpdated`, `stale` and `asText` say; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged: make the next changes in `path`. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
     schemas: {
       describe: object({ source: SOURCE, separator, after }, ['source']),
       sample: object(

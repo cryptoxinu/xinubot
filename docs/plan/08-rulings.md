@@ -21,7 +21,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
+| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 (Codex opened early, R-565) | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
 
 If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17 moves into Phase 3
 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. Spike E5 may authorise
@@ -1382,7 +1382,7 @@ key, subject to eligibility, remaining credit and the owner's spend settings - n
 paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
 binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
 resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
-on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+ACP runtime lane (Antigravity, on demand; Codex was opened on 2026-12-25 and is built on this lane's parts, R-565). There is no separate network endpoint: the daemon calls
 the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
 round-A audit removed the earlier optional loopback endpoint, L39-A10).
 
@@ -2555,10 +2555,9 @@ the data folder stays in that account's home, and "Set up" and Health say so in 
 "the owner's account" in SEC-015 to SEC-018 (D90).
 
 The posture check follows from this. That the installation's own account is an administrator is a fault. The
-administrators of the host are a list that Xinu Host shows at the Mac before pairing and that the owner signs once,
-right after pairing, as the policy item `host_admins`; system accounts whose names begin with `_` are left out. From
-then on a new administrator is the fault, and the list itself is not. Chrome, and every program the installation starts,
-belongs to root or to this account.
+administrators of the host are a list that Xinu Host shows at the Mac and that the owner confirms there once (R-622);
+system accounts whose names begin with `_` are left out. From then on a new administrator is the fault, and the list
+itself is not. Chrome, and every program the installation starts, belongs to root or to this account.
 
 **R-261. Composed addresses and typed text have limits in code and raise no question nobody can judge.** An address
 taken unchanged from the owner, a search result, or a page, mail, message or file already read is opened as before. For
@@ -2608,9 +2607,9 @@ device with the run and the policy engine caps it. The CLI is paired only in the
 of the owner's own, never in an account that other programs share.
 
 **R-265. A setting that widens authority is checked against its signature at every use.** A bot's mode, the spaces a bot
-has joined, approving on the host's Mac, the list of administrators and every other setting that only a signature may
-widen are stored with their signed body and checked as grants are. A row without a valid signature counts as the
-narrowest value, so a write to the database switches nothing on.
+has joined, approving on the host's Mac and every other setting that only a signature may widen are stored with their
+signed body and checked as grants are. A row without a valid signature counts as the narrowest value, so a write to the
+database switches nothing on.
 
 **R-266. "This Mac only".** Each space has one choice, "This Mac only". With it on, text of that space goes to a local
 model alone (R-273) and to no search provider and no page-reading provider; where no local model is allowed the run
@@ -2686,7 +2685,8 @@ lane is named. Decisions D09, D39 and D95 to D97 give the reasons.
 journal lines and the rounds of chats. A search runs the full-text query of L12 rule 14 and a scan of the vectors of
 one small local model, and joins the two lists by rank. The scopes a bot may read and "not named by a tombstone" are
 conditions of both searches, never a filter after them. Vectors get 120 of the 150 ms a recall may take; when they are
-late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. No
+late, missing or of another model, the words answer alone, and `<recall unavailable/>` stands only when both fail. A
+search that the bot makes by itself waits up to a second for its vector. No
 vector database, no reranker and no cloud embedding: every text is embedded on the host, for every space, "This Mac
 only" included. This replaces "no vectors at launch" (D09). Tests: `recall.hybrid`, `recall.fallback`,
 `recall.scope_before_rank`.
@@ -2849,7 +2849,7 @@ holds at all; any other row found by words is left to the vectors. The test: L12
 word, in its store filled to 50,000 rows by seed, with the measure and without it. It stays only if it finds at least
 two more of the 15 and loses at most one of the other questions; otherwise it is taken out, the bar for that part is 6
 of 15, and the brief says so. Keeping two places for the nearest vectors, which E8 proposed, gained nothing on its
-tuning part and is not built. The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
+tuning part and is not built; two places for the nearest facts among facts are (CHANGES 1120). The 24 questions carry an interval of 24 to 61 percent, so no promise is made beyond the
 test.
 
 **R-304. A secret is never a fact; memory may hold that it exists.** A password, a card number, an identity number
@@ -6158,6 +6158,7 @@ nothing pretends.
 | A pairing code that every device asked refuses | "That code did not work. Open pairing mode again; a code lasts 15 minutes." |
 | No device answers in time, also because the code is old | "The device did not answer in time. Open pairing mode again; a code lasts 15 minutes." |
 | No free place on the device | "This device has no room for one more controller. Remove one in its own settings." |
+| What fits the code gives only addresses that are none of the home (R-614) | "This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to." |
 | A device on Thread with no border router | "[Name] speaks Thread, and nothing in your home passes Thread on. An Apple TV, a HomePod or a hub of its maker would." |
 | A Bluetooth-only device before L92f | "Add [name] to Apple Home or its maker's app first. I take it from there." |
 | A bridge's button was not pressed in time | "I did not see the button. Press it, then tap Try again." |
@@ -7308,14 +7309,17 @@ time it was taken in time, and the first one, the answer and the fact that memor
 
 1. **One withdrawal for every road.** Once a value is taken, in time, with "Save this" or late, its stand-in is written
    wherever this daemon keeps the value in that space: older messages of the owner, answers of the bot, cards, proposals,
-   events, facts, tasks, steps and their files, and the other conversations, for the whole reading of the value and the shorter
-   one.
+   events, facts, tasks, steps and their files, drafts to other people with what the owner's edits taught, what was
+   read in pictures and said of them, the pages about people and matters, and the other conversations, for the whole reading
+   of the value and the shorter one.
 2. **In time and with "Save this" it is one transaction with the message.** What memory made of the value goes right after
    it by the purger of memory.
 3. **A value that is an ordinary word** ("sunshine") goes out of what was made after it was said, and elsewhere only where it
    stands as this secret: marked, or behind a word that names it. The answer says how many other places were left.
 4. **One space only.** The withdrawal of one owner never touches the space of another.
 5. **What waits is safe:** an approval that waits for something else keeps its words, and no other words of the owner change.
+6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
+   them alone. The owner is told which of these still have the value, and can take them back.
 
 Tests: `withdraw.space`, `reader.late` (L80b).
 
@@ -7921,22 +7925,56 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 7. **An older figure changes nothing** and is answered as `older`. One of more than 30 days ago carries its day wherever a bot
    reads it.
 8. **By hand the owner writes what they like.** The figure is then theirs and of today, unless they give a day.
+9. **One payment is one row, also when the owner said it and a file of the bank has it** (CHANGES 1143). It is a sure match when
+   amount and currency are the same, the bank's day lies from one day before to five days after, the account is not another one, a
+   word of the place stands in both, and nothing else could be meant on either side. Then code writes the bank's text, day
+   and mark beside the owner's own words, takes the bank's row away, and says so with an Undo. After that Undo they are two for good.
+10. **What is not sure is asked and never joined in silence.** The row that the owner said has a mark (`maybe_same_as`) until they
+    choose a line on the card or "None of them". At most five such questions are open at once. A row of the bank that the owner
+    has changed by hand is only asked about.
+11. **When the words of the owner are deleted,** the bank's line is a row of its own again, and the notice or the question goes. Of
+    a payment that was split, every line is.
+12. **Code adds up, not the bot** (CHANGES 1160). Each `query` of `money-transactions` and `money-accounts` answers with `sums` over all
+    rows that fit, not only its page, one for each currency. A row with the mark of point 10 is in none of them, and `leftOut` says how
+    many there were, their amounts and why. For a choice that no condition describes, such as "food", the bot gives the `ids` and
+    code adds those. `cost` of a holding is the price of one piece, so nothing of it is summed. In a view such a row has no amount
+    and says so beside it, so that the sum there reads "1 not known". A figure of over 30 days in a sum is told with it.
+13. **A payment that the bank booked in two or three lines is asked about and never sure** (CHANGES 1160). The lines are of one
+    account, go the same way, lie within the days of point 9 and make the amount to the cent. Among the lines of a week some do that by
+    chance, and a wrong mark would keep a real payment out of the sums. So one of them has to name the place, or all begin with
+    the same one; two that name nothing count only when they are of one day, the only such pair, nothing else could be
+    meant, and the owner has not said no to other lines of that payment. The answer on the card has every line with its day and
+    amount. The row then holds the marks of all of them, the same file again changes nothing, and one that the owner brings
+    back brings the others back as well.
+14. **So is a line in another currency** (CHANGES 1160), when a word of the place stands in both and the days fit. No part of the
+    train has a rate, so nothing says whether the amount fits, and the card shows it. The owner's amount stays the amount of the row
+    and is the one in the sums; what the bank booked is beside it as `bank_amount`.
+15. **An older tracker gets the fields that its template gained** at the next `fill` of one of the money trackers (CHANGES 1160). They
+    go as lines behind the last field, and no other sign of the file changes. A field that once stood in the file was taken
+    out by the owner and stays out, and one of theirs with that name stays theirs. A list of fields that is not written in lines is left
+    alone; then nobody is asked, as before.
 
-*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `daemon.money_views`.
+*Tests:* `rows.said`, `rows.which`, `rows.age` and `system.reads_money` in `daemon/test/money/rows.test.ts`; `pairs.*` in
+`daemon/test/money/pairs.test.ts`, with `sums.twice`; `daemon.money_views`, `daemon.money_everyday`, `daemon.money_sums`.
 
 **R-593. An export goes in whole or not at all.** L43 rule 29 with R-511. What the rows are read by, and what stops a file:
 
 1. **Only a file that the owner gave,** with a message, pasted, or in a folder that they opened, and only in a run that
    answers them. One that a mail or a page brought is refused, whoever asks.
-2. **Nine checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
-   there twice, a file without rows, and the date. The first that fails is named, and nothing at all is written.
+2. **Ten checks before the first row:** the columns, each cell, the account, the day, the currency, the total, a row that is
+   there twice, lots that are not their sum, a file without rows, and the date. The first that fails is named, and nothing at
+   all is written.
 3. **A total that the file states is worked out again,** for each currency, and an opening balance with the sum of what moved has
    to give the closing one. The value of holdings may differ by half of the smallest unit for each line, which is what
    rounding gives; nothing else may differ. A file whose total cannot be worked out, because it holds no value or several
    currencies with one sum, is written, and the line says that the total was not checked.
 4. **The file says how its numbers are written.** A cell such as `1.200` is settled by the other cells of the file, and
    refused when they do not settle it. A date with dots has the day first. One with slashes that can be read in two ways is
-   refused.
+   settled by, in this order (CHANGES 1143): the other days of the same file, where one 13/02 or one day that would still be to
+   come is enough; what is kept for this bank (`dates` of its accounts); the language of the column names, or the owner's
+   zone when the money is of there, and then the line says how the dates were read; and else the owner, on one card with both
+   days written out. What the file showed or the owner answered is kept for that bank, a guess from the zone is not. Which
+   language the owner speaks is stored nowhere on the Mac, so the language is that of the file.
 5. **What the file does not say, the owner does:** the account, the day and the currency go in as `every`, and only when they
    stand in the owner's words. What the file says goes before it.
 6. **A bank's own number of a payment is its mark** when each line has one and all differ. Otherwise the mark is made of the
@@ -7944,8 +7982,80 @@ its numbers and names stand in the owner's message. Building it (L43a, part 1) n
 7. **The closing balance goes into the accounts** when the file gives its day. It is part of the same change, and one Undo
    takes all of it back.
 8. **What is left out is counted** and said: lines of cash among holdings, which have no quantity.
+9. **Several lots of one instrument stay lots** (CHANGES 1143), each a row of `holding-lots` with its own day and price, and the
+   row in `holdings` is their sum. A price stands there only when the file gives one for all of them or every lot has the
+   same. A line for all of them, which many brokers write beside the lots, has to be their sum, or the file is refused and the
+   line is named. Two lines that say the very same count only when a total of the file holds both. Lots that a newer file does
+   not have were sold and go in the same change; an older file changes none.
 
-*Tests:* `rows.file` and what follows it in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
+*Tests:* `rows.file`, `days.*`, `lots.*` and what follows them in `daemon/test/money/files.test.ts`, with invented exports of two brokers and two banks in two languages.
+
+**R-601. An answer to another address than the sender's always asks.** A mail can say in `Reply-To` that it wants its answers
+at an address that did not write it. That is how a mailing program works, and also how somebody gets an answer that was meant
+for another person.
+
+1. A standing permission never sends such an answer. It becomes a card with the warning, every time.
+2. The warning says which address, and whether this draft goes there. It follows the people on the card.
+3. A bot does not choose that address. The owner names it in the request, or puts it on the card.
+
+Tests: `drafts.answers_elsewhere`, `grantMaySend`.
+
+**R-594. The sheet that a tracker follows wins, and nothing of it is guessed.** Adds to R-517. What building the step and the
+link (L94, parts 1 and 2) had to settle:
+
+1. **Who may ask.** A tracker follows a sheet when the owner says so in the words of the message that the run answers, or
+   taps "Keep in step" under a `fill`. Words that were pasted, or that a bot said, count for nothing (`policy_blocked`,
+   `not_said`). One tracker follows one sheet: the one that its last list came from, which has to be a file of the owner's
+   own in a folder that they opened. A file that a mail or a page brought is held as soon as it lies there, whatever its name.
+2. **What the first look does.** If the file is still the version that the list came from, its values are noted, so that
+   what was changed here since then stays. Only a field that nobody has ever filled in a row is filled now: a list leaves
+   the protected ones empty when the owner did not send the file along (L24, rule 42), and now they have said that the
+   sheet decides. If it is another version, it is a step. When nothing is left of the list as it came in, its card has no
+   "Undo" any more; the history of the rows has it.
+3. **For each cell,** the rule of L94 with two cases that it left open: an empty cell clears a value only when it was filled
+   at the last step, and a cell that cannot be read changes nothing.
+4. **What the bots may still do.** They write in such a tracker as before. The next change of that cell in the sheet replaces
+   it, and the owner is told only when something was replaced that somebody had changed here.
+5. **A row goes with its line** only when all that ever stood in it came from the sheet. One line may always go. More than a
+   fifth of them at once, or more than 200, holds the link, and so do a column that is gone, two lines of one name, and
+   more than a tenth of the lines without one.
+6. **A link that is held** waits for another version of the file, and says why once. "Use the sheet as it is now" takes the version
+   that is there, with an Undo of its own.
+7. **What is not there for a moment is no news.** Many apps save by putting another file in the place of the old one. So a file
+   that is missing is told at the second look, one that was written less than five seconds ago waits for the next one, and
+   one whose disk is not in the Mac waits in silence.
+8. **What is deleted for good does not come back.** A purge that touches the tracker, a row of a line or the file ends the link,
+   and the owner is told once. A link that a device made which was never the owner's ends with it.
+
+*Tests:* `daemon/test/sheet-links/`, with `step.three_way` over every case of a cell and 1,000 random histories, and
+`daemon.sheet_link` through the whole daemon.
+
+**R-614. A device on Thread counts as home, behind a router that the home itself has.** Adds to R-462 (3). A Thread device
+has no address in the prefixes of the home: a border router (an Apple TV, a HomePod, a Nest hub) announces a private
+network of its own and passes on what is sent there. Without a rule for it no Thread device could be reached.
+
+1. An announced network counts when all of this holds: its prefix is private (`fc00::/7`) and of 64 bits, no more and no
+   less; a router with a link-local address announced it on the interface of the home; and that word still holds. It goes
+   with the time that the router gave it, when the router takes it back, and with every change of the network.
+2. It counts for the driver `matter` alone, and there only for an address that a device gave: one that is a node of the
+   owner's own fabric, by what it announces or by where its last session was. No other driver, no search, no description of a
+   device and no made-up address reaches it, so what a stranger announces opens nothing else.
+3. While the owner adds a device it has no place in the fabric yet. So for that time the addresses count too that a
+   device which waits to be added (`_matterc._udp`) announces under the number that the owner's code holds, with the
+   port it announces. At most 8 such addresses are tried in one adding. With the eleven digits, which hold four bits of
+   the number, several devices can fit: each is begun one second after the one before, and all of them share the 15
+   seconds of the search. They get nothing but the opening of the pairing. What does not know the code ends there and
+   leaves no thing and no key; in a house without a device our own key goes too. The addresses end with the adding,
+   after 95 seconds at the latest.
+4. A global prefix on Thread stays refused, as every address that is none of the home. When all that fits the code lies
+   outside, the adding ends with the words of R-488 for it, not with "did not answer".
+5. What this does not hold off: names in the home network carry no signature, so a program in the home can say that one of
+   our devices is at an address of a network that it announces itself. It gets the opening of a session, which only the
+   device can answer, and it could have read as much in the home network before.
+
+*Tests:* `house.thread` (the rule in each part, the few addresses of an adding, a device added and used behind a router,
+another driver refused, the word of the router ended, a global address, a device without the code). Whether macOS takes the
+announced route is seen on the host (E25, Q9).
 
 ## 32. Keeping it growing
 
@@ -8308,6 +8418,65 @@ end of the time, another account).
 *Tests:* `view.sources` (the queries, the rows in a block, and the started daemon with a tracker, a table file and reminders;
 the walls: another space, a private tracker, a child without the tool, a query with more in it), `view.help`.
 
+**R-605. A file is found over a list of places, and what is built of L47 differs from its brief in these points.** The
+owner judges it by one sentence, such as "the lease from last spring": the right file first, with where it lies and why
+it is meant.
+
+1. **A place is a source with one port.** `search`, `check` and `fetch`, made anew at each search for the space of the
+   run: the chats and what bots have read, each mailbox, each account with cloud files, each folder that the owner
+   opened. Another place adds a source and changes nothing else. A place that is switched off, paused, signed out, late
+   or not there is named with that word. None is passed over, and the model cannot leave one out.
+2. **What a run may see decides.** Chats are searched only for the bot that had them (R-140), and a run that another bot
+   asked for sees none. A document that another bot of the space has read is found through the memory, by its own rules
+   (R-173). A folder of another space inside an open one is a closed place, and its files are not counted either.
+3. **A service is asked up to four small questions.** All words with the days and the person; when nothing came, the same
+   without them; then its two longest words, each alone. A service knows no "some of these words", and one question that
+   finds nothing would leave the owner with nothing.
+4. **The name goes before the text.** A file that has every word in its name stands before a newer one that only speaks
+   of it. When days were asked for, a file outside them gets nothing for being new. The version that is shown is the
+   newest of those that fit equally well.
+5. **The folders of this Mac are asked through `system.file_find`.** Spotlight gives paths and types. The daemon holds
+   each of them against the path guard, looks at size and date on the disk and opens nothing. A folder that the index
+   does not know, or an older Xinu Host, means one look at the names, at most 20,000 and two seconds, and the card says
+   "by name only". The daemon makes that look itself, since it has the guard and reads the folders anyway. Hidden files,
+   the inside of packages, keys and the files of password programs are never offered.
+6. **One tap is the choice.** It is bound as R-180 says. Without a run that waits, code brings the file into the chat and
+   no model is asked. A file that changed since is not taken: the card says so, and a second tap takes it as it is now.
+   A Google document comes as a PDF; a sheet of Google stays there. A file of more than 50 MB stays where it is, and for
+   one in a folder of this Mac the bot is told the path at which its tools read it.
+7. **A file goes to the chat, to the work of a run or to a draft.** An errand comes with L46. The command line shows the
+   card and cannot answer it.
+
+*Tests:* `find.fifty`, `find.rank.*`, `find.sources.*`, `find.accounts.*`, `find.folders.*`, `find.scope`, `find.card.*`,
+`find.pick.*`, `find.load`, `daemon.find.*`, `FileFindTests` and `FoundFiles` in Swift, and the task K32.
+
+**R-606. The owner's rules for a task stand in the policy engine, and what code cannot tell asks.** R-376, point 4, and
+rules 28 and 29 of L89 want the rules of a task held before every action of its run.
+
+1. **One place.** The rules are asked for when the policy engine judges an action, and again when it is sent. So one
+   place covers what the bot does itself and through a child, an action that waited for its yes, an address that a page
+   leads on to, and an action that a restart takes up again. L89 had `before` as a call of its own in the executor, which
+   sees none of the last three.
+2. **What it can say.** Nothing, "the owner is asked" or "forbidden". A rule never allows what the engine would refuse or
+   ask for. No mode, no standing permission and no yes lifts a rule that forbids. The owner lifts it by changing the task.
+3. **What code cannot tell asks.** One press on a page can be the booking, the payment or neither. Where it may be the act
+   that a rule names, the owner is asked on a card that quotes the rule, also when the rule forbids that act.
+4. **`act` is a list,** so "never book or buy anything" is one rule with one check for both. A task on the disk with a
+   single act is read as a list of one.
+5. **A banned address need be no place of the task.** "Never open example.net" holds there, and on what lies under it.
+6. **After the task.** For a day, or until the chat is reset, what the owner asks for next in the same chat may be about
+   what the task found. There a rule that forbids asks instead, and a rule that keeps to certain places says nothing.
+7. **The rules as they are now.** A rule that was said during the run holds from the next action on, and one that was
+   taken back holds no longer. When the tasks cannot be read, nothing goes on.
+
+8. **Looking something up is no act.** What code knows as a lookup on a site (R-540), and what is filled into a field, is
+   none of booking, buying, sending, submitting and deleting, whatever the control is called. A ban on the place itself
+   still holds for it.
+
+*Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
+leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
+browser).
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.
@@ -8395,6 +8564,61 @@ something up on a site goes without a card when the owner's yes for the task is 
 
 Tests: `errand.*`, `errands.asked` (ten everyday errands, and which presses ask), `lookup.*`, `account.*`, `dialog.*`,
 `act.unclear`, `site.session` (L17).
+
+**R-565. Codex is opened now, on the parts of L39.** A bot is to use OpenAI's models on the owner's own ChatGPT
+plan, at the owner's request. That replaces, for Codex alone, the condition of R-126 that a real task must have failed
+first. OpenAI's pages were read on 2026-12-25 (`spike-results/E2.md`): the documented way for another program is Codex's
+`app-server` with its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
+
+1. **One engine, two plans.** `ClaudePlanRuntime` drives any `SubscriptionSession`; Codex supplies one. Policy, labels, run
+   token, tool executor, limits and audit are the same code. Nothing changes for the Claude plan.
+2. **Attended only.** The plan answers a message that the owner has just written. For all else the resolver takes the next
+   allowed way and says so in the one line; it asks only when nothing is left.
+3. **Nothing of the owner goes in before the lock is seen to hold:** the real program's offer of tools is recorded at a
+   stand-in of ours, a call that was never offered must do nothing, and the real thread must confirm its isolation. Any
+   doubt ends the program.
+4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
+   sign-in to another happens by itself.
+5. **A conversation waits for the owner's word** that "Improve the model for everyone" is off (R-114). Until it is signed,
+   the plan gets public data alone, so in a space of the owner the next model answers. It is asked once, while signing
+   in. The program cannot confirm it.
+6. **The version is pinned and raised by a change of this repository,** checked on a runner and shipped with an update that
+   the owner signs (`dependencies.md`, L86).
+7. **Not in a hosted installation (L70):** OpenAI's terms bar it.
+8. **"Sign in with ChatGPT"** is OpenAI's advice for new applications. It is not built. It would replace the sign-in alone.
+
+*Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
+tool, adds one later, calls one that was never offered.
+
+**R-584. A run that the owner began stays theirs on a plan for as long as it works.** Legs, tools and children are work, not a
+break. After a break (the daemon was off, a wait has ended, or a message lay unread) the plan is used again only if
+
+1. the owner ended the break: a message, a tap, an answer to a card; or
+2. no more than 30 minutes have passed since their last act in that conversation or since the run last worked, whichever is
+   later.
+
+Otherwise the same run goes on with the next allowed model that is no plan, with what is left of its budget, and says so in the
+one line. If there is none, it waits with one card: "I was interrupted at 14:10. Shall I go on?" It holds for every plan.
+
+The engine decides it in the commit that takes the run up, so a crash right after it does not turn a long break into a short one.
+Only what a device of the owner's said counts. A run that has gone over to another model stays there to its end. A spending
+limit that was raised, or a sign-in that works again, leaves no sign of who did it, so these go by the time alone.
+
+*Tests:* `daemon/test/engine/after-break.test.ts`, and `codex.whole` with a yes, a card that ran out and a plan alone.
+
+**R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
+confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
+Only the first was built, and it is the one that counts. Settled:
+
+1. Xinu Host reads who may administer the Mac, shows the list in Setup, and keeps what the owner confirmed there in its
+   own state. Neither xinud nor a bot holds a copy, so neither can change it.
+2. From then on a new name is the critical fault of the posture check, and Xinu Host names it. A list that cannot be read
+   whole is unknown and shown as such. The owner takes the rights away, or confirms the list anew at the Mac.
+3. There is no signature on the phone for it, and no policy item.
+
+Tests: `HealthTests` of `HelperCore` (L08).
+
+## 36. OpenAI's models on the owner's own plan
 
 **R-623. What the bot calls done is on the disk.** A commit that the store reports survives a power cut.
 

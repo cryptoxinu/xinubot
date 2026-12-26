@@ -34,6 +34,7 @@ import type {
   TransportOptions,
 } from '../../src/runtime/claude-plan/transport.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { withShortLegs } from './checkpoints.ts';
 import type { SignIn } from './sign-in.ts';
 import { defaultInit } from './fake-subscription-transport.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
@@ -190,7 +191,10 @@ export class PlanProbe implements SubscriptionTransport {
   }
 }
 
-/** Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants. */
+/**
+ * Wraps the agent loop so the planner picks the `runtime` lane, standing in for the selection the audit (N1) wants, and
+ * the model of the harness counts as one of that plan.
+ */
 function forceLane(m: DaemonModule): DaemonModule {
   return {
     ...m,
@@ -199,6 +203,10 @@ function forceLane(m: DaemonModule): DaemonModule {
       h.extend('planner', (planner) => {
         const original = planner.plan.bind(planner);
         planner.plan = (run: Run): RunPlan => ({ ...original(run), lane: 'runtime' });
+      });
+      h.extend('modelControl', (control) => {
+        const original = control.runtimeOf.bind(control);
+        control.runtimeOf = (ref) => (ref.provider === 'fake' ? 'claude' : original(ref));
       });
     },
   };
@@ -255,6 +263,8 @@ export async function planDaemon(
      * that is not plan-safe; the signed-statement reading itself is covered in `billing.test.ts`.
      */
     billing?: () => { planOnly: boolean; overageEnabled: boolean };
+    /** After so many steps a leg of the run is over (L87). */
+    stepLimit?: number;
     /** More sign-ins than the plan's `fake`/`main` — e.g. a native model the plan lane falls to on a limit (LN-6). */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The part of Xinu Host that reads pictures. */
@@ -294,8 +304,9 @@ export async function planDaemon(
           loginRoot: join(base, 'login'),
           workDir: (thread) => join(base, 'work', thread),
         });
-      if (force && m.name === 'agent-loop') return forceLane(m);
-      return m;
+      if (m.name !== 'agent-loop') return m;
+      const loop = force ? forceLane(m) : m;
+      return o.stepLimit === undefined ? loop : withShortLegs(loop, o.stepLimit);
     },
   });
   if (o.eyes !== undefined) o.eyes.folder = dataDir(d.root).blobs;
