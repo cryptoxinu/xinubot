@@ -340,6 +340,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     L92d a bridge's button with its 30 seconds. The first list names a thing only as far as it says what it
     is: "5 things that speak Matter", "A bridge in Apple Home, '[model]'". A code goes in the body of
     `POST /house/pair` and is kept in no view state after the request. A step's words name the button it means.
+    When the request has left and no word comes back, the page says "Not known yet" and asks again with the same
+    id as soon as there is a way to the server; "Not added" is said only when the server has said so, or when
+    nothing left the device. Where an app shows the code, the words name that app.
 99. **Touch.** Every word or pill that acts ("Undo", "Not mine", "No", "Make it", a pill inside a sentence) has
     a touch area of at least 44 by 44 points and stands at least 12 points from the next thing that acts. The
     snapshot test measures both.

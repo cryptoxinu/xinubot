@@ -66,7 +66,7 @@ final class HouseUITests: DemoCase {
     XCTAssertEqual(see("part.name").label, "Front door")
     says("part.line", "Locked since")
     let words = NSPredicate(format: "label CONTAINS[c] 'unlock'")
-    XCTAssertFalse(app.buttons.containing(words).firstMatch.exists)
+    XCTAssertFalse(app.buttons.matching(words).firstMatch.exists)
   }
 
   func testAHoldOpensTheLampAndItsBarSetsTheLevel() {

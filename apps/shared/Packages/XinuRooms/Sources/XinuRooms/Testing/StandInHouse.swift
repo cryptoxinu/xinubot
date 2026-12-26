@@ -24,6 +24,10 @@
     @ObservationIgnored public var failures = 0
     /// Reads wait until this is off.
     @ObservationIgnored public var holdsReads = false
+    /// The id of each request to add a device.
+    @ObservationIgnored public private(set) var pairs: [UUID] = []
+    /// So the next of them fail, in order.
+    @ObservationIgnored public var pairFails: [HouseError] = []
     @ObservationIgnored public var pairing = HousePairAnswer(state: .added, words: "Added.")
     /// What a change says that it changed as well.
     @ObservationIgnored public var also: String?
@@ -82,8 +86,12 @@
       return also
     }
     public func findDevices() async throws -> Millis { view.asOf + 30_000 }
-    public func pair(candidate: String?, code: String?) async throws -> HousePairAnswer {
+    public func pair(
+      candidate: String?, code: String?, as op: UUID
+    ) async throws -> HousePairAnswer {
       codes.append(code)
+      pairs.append(op)
+      if !pairFails.isEmpty { throw pairFails.removeFirst() }
       return pairing
     }
     public func putAway(candidate key: String) async throws { putAway.append(key) }
