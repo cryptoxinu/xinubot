@@ -56,7 +56,9 @@
         AppView(
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
-        .preferredColorScheme(start.wantsContrast ? nil : start.isDark.map { $0 ? .dark : .light })
+        .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
+        // An app cannot ask AppKit for it: the appearances with more contrast have names, but none can be made.
+        .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }
         .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)
         .task { await arrange() }
@@ -69,11 +71,6 @@
     }
 
     private func arrange() async {
-      if start.wantsContrast {
-        NSApp.appearance = NSAppearance(
-          named: start.isDark == true
-            ? .accessibilityHighContrastDarkAqua : .accessibilityHighContrastAqua)
-      }
       await wait { desk.spot != nil || [.empty, .unpaired].contains(start.scenario) }
       let pairs = [["offer"], ["digits-here"]].contains(start.layers)
       if pairs { await demo?.pair(upTo: String(start.layers[0])) }

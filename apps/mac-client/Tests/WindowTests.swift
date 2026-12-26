@@ -106,20 +106,9 @@ final class TestWindow {
       with: "AXEnhancedUserInterface")
   }
 
-  /// The part of AppKit that carries this name. A Mac without a person before it shows no part of SwiftUI in here, so
-  /// what has to do with those is tested from outside, in `UITests`.
-  func element(_ id: String) -> (any NSAccessibilityProtocol)? {
-    if !isRead { read(true) }
-    func find(_ node: Any) -> (any NSAccessibilityProtocol)? {
-      guard let node = node as? any NSAccessibilityProtocol else { return nil }
-      if node.accessibilityIdentifier() == id { return node }
-      for child in node.accessibilityChildren() ?? [] {
-        if let found = find(child) { return found }
-      }
-      return nil
-    }
-    return window.contentView?.subviews.first.flatMap { find($0) }
-  }
+  /// Whether what is typed goes into a field. Which one, and what of SwiftUI has the keyboard, is tested from outside, in
+  /// `UITests`: a Mac without a person before it shows none of its parts in here.
+  var hasKeyboard: Bool { window.firstResponder is NSTextView }
 
   func press(_ characters: String, code: UInt16 = 0, _ flags: NSEvent.ModifierFlags = []) {
     for type in [NSEvent.EventType.keyDown, .keyUp] {
@@ -136,6 +125,7 @@ final class TestWindow {
 
   /// The messages on screen by how they begin, each with its place. Views are used again for other rows; words are not.
   func words() -> [String: CGFloat] {
+    if !isRead { read(true) }
     var found: [String: CGFloat] = [:]
     func walk(_ node: Any) {
       guard let node = node as? any NSAccessibilityProtocol else { return }
@@ -230,11 +220,11 @@ final class TestWindow {
     let before = app.lists.count
     app.desk.openCard()
     try await app.wait("the card is beside the talk") { app.lists.count > before }
-    #expect(app.window.attachedSheet == nil && app.element("composer.text") != nil)
+    #expect(app.window.attachedSheet == nil && app.hasKeyboard)
     app.session.send(.locked)
     try await app.wait("it is gone behind the lock") { app.lists.count <= before }
     app.session.send(.active)
-    try await app.wait("it is there again") { app.lists.count > before }
+    try await app.wait("it is there again") { app.lists.count > before && app.hasKeyboard }
     app.press(TestWindow.escape.0, code: TestWindow.escape.1)
     try await app.wait("Escape puts it away") { app.desk.isPlain }
   }
@@ -263,7 +253,7 @@ final class TestWindow {
       let found = moves()
       #expect(
         found.count > 2 && found.allSatisfy { $0 < 4 },
-        "\(when): \(found), of \(read.count) read and \(app.words().count) there")
+        "\(when): \(found), read \(read.keys.sorted()), there \(app.words().keys.sorted())")
     }
     app.desk.open("mara")
     try await app.settle()

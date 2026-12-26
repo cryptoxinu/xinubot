@@ -35,14 +35,30 @@ final class MacAuditTests: MacCase {
   private static let least = 4.5
   private static let fade: CGFloat = 80
 
-  func testInLight() throws { try audit(["XINU_DARK": "0"]) }
-  func testTheLists() throws { try audit(["XINU_DARK": "0"], Self.lists) }
-  func testInDark() throws { try audit(["XINU_DARK": "1"], for: .contrast) }
-  func testWithLargeLetters() throws { try audit(["XINU_DARK": "0", "XINU_TEXT": "2"]) }
+  /// The machine that runs this has a screen with one pixel for each point. A line of a small letter is thinner than
+  /// that and drawn paler than it is, so colours are measured where the lines are as wide as a pixel. They are the same
+  /// at every size.
+  private static let large = "2"
+
+  func testInLight() throws {
+    try audit(["XINU_DARK": "0"], for: .all.subtracting(.contrast))
+  }
+
+  func testTheLists() throws {
+    try audit(["XINU_DARK": "0"], Self.lists, for: .all.subtracting(.contrast))
+    try audit(["XINU_DARK": "0", "XINU_TEXT": Self.large], Self.lists, for: .contrast)
+  }
+
+  func testWithLargeLetters() throws { try audit(["XINU_DARK": "0", "XINU_TEXT": Self.large]) }
+
+  func testInDark() throws {
+    try audit(["XINU_DARK": "1", "XINU_TEXT": Self.large], for: .contrast)
+  }
 
   func testWithMoreContrast() throws {
     for dark in ["0", "1"] {
-      try audit(["XINU_DARK": dark, "XINU_CONTRAST": "1"], for: .contrast)
+      try audit(
+        ["XINU_DARK": dark, "XINU_CONTRAST": "1", "XINU_TEXT": Self.large], for: .contrast)
     }
   }
 

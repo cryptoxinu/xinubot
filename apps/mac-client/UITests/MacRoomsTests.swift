@@ -24,7 +24,8 @@ final class MacRoomsTests: MacCase {
     try see("tile.Big lamp").click()
     try see("part.name")
     XCTAssertEqual(app.sheets.count, 0)
-    try see("composer.text")
+    // As long as it is open, nothing around it is read.
+    isGone("composer.text")
     escape()
     isGone("part.name")
     try see("composer.text")

@@ -14,7 +14,10 @@ final class MacAccessTests: MacCase {
         try go("\(page)@\(size)")
         let parts = try reach()
         let acts = parts.filter(\.acts)
-        if acts.count < 3 { faults.insert("\(page) at \(size): only \(acts) can be used") }
+        // A decision is yes or no, and nothing else in the window can be used beside it.
+        if acts.count < (page.hasSuffix("+sign") ? 2 : 3) {
+          faults.insert("\(page) at \(size): only \(acts) can be used")
+        }
         for part in acts where part.words.isEmpty { faults.insert("\(page): no name: \(part)") }
         for part in acts where part.kind != .link && !part.isWritten && part.isSmall {
           faults.insert("\(page) at \(size): too small: \(part)")
@@ -75,13 +78,21 @@ final class MacAccessTests: MacCase {
       !places.contains(-1) && places == places.sorted(), "\(ids) at \(places)", line: line)
   }
 
-  /// Sidebar, talk, panel, and each of the three has a name.
+  private func parts(_ names: [String], _ line: UInt = #line) throws {
+    let found = try reach().map(\.words)
+    for name in names { XCTAssert(found.contains(name), "no part \(name)", line: line) }
+  }
+
+  /// Sidebar, talk, panel, and each of the three has a name. A window of the usual size has room for two of them.
   func testTheWindowIsReadFromTheSidebarToThePanel() throws {
-    try start("scene.mac.work", at: "bot.poppy", "computer")
+    try start("scene.mac.work", at: "bot.poppy")
+    try see("roster.search")
+    try order(["roster.search", "header.sidebar", "composer.text"])
+    try parts(["Bots", "Talk"])
+    try go("bot.poppy+computer")
     try see("panel.close")
-    try order(["roster.search", "header.sidebar", "composer.text", "panel.close"])
-    let names = try reach().map(\.words)
-    for name in ["Bots", "Talk", "Panel"] { XCTAssert(names.contains(name), "no part \(name)") }
+    try order(["header.sidebar", "composer.text", "panel.close"])
+    try parts(["Talk", "Panel"])
   }
 
   /// Also where the sidebar floats over the rest.
@@ -131,14 +142,14 @@ final class MacAccessTests: MacCase {
     let composer = try see("composer.text")
     app.typeKey("b", modifierFlags: [])
     try wait("the composer has the letter") { composer.value as? String == "b" }
-    XCTAssertFalse(element("answered.1").exists)
     // Between the edge of the card and the keys of its rows.
     let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'action.'"))
     XCTAssert(rows.count > 2, "\(rows.count) rows")
     rows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
       .withOffset(CGVector(dx: -8, dy: 0)).click()
     app.typeKey("b", modifierFlags: [])
-    try see("answered.1")
+    // The demo closes the question without a word of what was picked.
+    try wait("the question is answered") { rows.count == 0 }
     XCTAssertEqual(composer.value as? String, "b")
   }
 }

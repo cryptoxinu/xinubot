@@ -1,4 +1,6 @@
 import AppKit
+import Look
+import SwiftUI
 import Testing
 import XinuCompat
 import XinuFeatures
@@ -19,7 +21,6 @@ extension WindowTests {
     try await app.wait("the sheet is there") { app.desk.isSigning }
     try await app.settle()
     #expect(!(app.window.firstResponder is NSTextView), "the search still takes what is typed")
-    #expect(app.element("composer.text") == nil, "the composer is still read")
   }
 
   /// A panel that needs the room of the talk takes its keyboard too, and gives it back.
@@ -32,12 +33,24 @@ extension WindowTests {
       app.window.firstResponder is NSTextView
     }
     app.desk.togglePanel(Desk.computer)
-    try await app.wait("the talk is out of reach") { app.element("composer.text") == nil }
-    #expect(!(app.window.firstResponder is NSTextView))
+    try await app.wait("the talk is out of reach") {
+      !(app.window.firstResponder is NSTextView)
+    }
     app.press("x", code: 7)
     try await app.settle()
     app.desk.closePanel()
     try await app.wait("the composer has it again") { app.window.firstResponder is NSTextView }
     #expect((app.window.firstResponder as? NSTextView)?.string == "")
+  }
+
+  /// Whoever asks the system for more contrast gets it: the second colour of text and the lines are darker then.
+  @Test(arguments: [ColorScheme.light, .dark]) func moreContrastIsHeard(_ scheme: ColorScheme) {
+    var usual = EnvironmentValues()
+    usual.colorScheme = scheme
+    var more = usual
+    more._colorSchemeContrast = .increased
+    for colour in [Tint.text2, Tint.hairline] {
+      #expect(colour.resolve(in: more).opacity > colour.resolve(in: usual).opacity + 0.1)
+    }
   }
 }
