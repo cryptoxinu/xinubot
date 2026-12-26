@@ -24,6 +24,8 @@ const WORTH_KNOWING = new Set([
   ...['approval_lapsed', 'budget_reached', 'credit_low', 'disk_low', 'overage_on', 'quota_full'],
   // Work of hours waits for the owner, and for nothing that is in a hurry.
   'long_work_waits',
+  // An order of the owner's has no answer, and one tap sends it again.
+  'connection_broke',
   ...['sandbox_off', 'held_summary', 'away_report'],
 ]);
 

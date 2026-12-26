@@ -8,10 +8,22 @@ export interface Seen {
   isDraft: boolean;
 }
 
+/**
+ * Which run is meant. Whoever opens a request can bring a workflow of their own, with the same name, for the same commit
+ * and newer than ours. So what started the run, its branch and its repository have to be right as well.
+ */
+export interface Wanted {
+  by: readonly ('push' | 'workflow_dispatch' | 'pull_request')[];
+  /** Or the tag that it was started on. */
+  branch: string;
+  commit?: string;
+  title?: string;
+}
+
 /** GitHub, as far as a release needs it. The tests have a stand-in of it. */
 export interface Remote {
-  /** The newest run of this workflow for a commit, or with this title. */
-  run(workflow: string, of: { commit: string } | { title: string }): Run | undefined;
+  /** The newest run of this workflow that is the one that is meant. */
+  run(workflow: string, wanted: Wanted): Run | undefined;
   releases(): Seen[];
   /** What an installed Xinu Host is offered. */
   offered(): string | undefined;
@@ -36,6 +48,11 @@ interface RunSeen {
   conclusion: string | null;
   html_url: string;
   display_title: string;
+  event: string;
+  head_branch: string | null;
+  head_sha: string;
+  /** Nothing when a fork is gone. */
+  head_repository: { full_name: string } | null;
 }
 interface JobsSeen {
   jobs: { name: string; conclusion: string | null }[];
@@ -73,13 +90,23 @@ export class GitHubRemote implements Remote {
     this.#gh(['api', '--method', method, `${this.#at}/${path}`, '--input', '-'], JSON.stringify(body));
   }
 
-  run(workflow: string, of: { commit: string } | { title: string }): Run | undefined {
-    const query = 'commit' in of ? `head_sha=${of.commit}&per_page=1` : 'per_page=50';
-    // A workflow that was never on the first branch of the repository is not known there.
-    const { workflow_runs: runs } = this.#find<{ workflow_runs: RunSeen[] }>(
-      `actions/workflows/${workflow}/runs?${query}`,
-    ) ?? { workflow_runs: [] };
-    const seen = runs.find((r) => 'commit' in of || r.display_title === of.title);
+  run(workflow: string, wanted: Wanted): Run | undefined {
+    const { by, branch, commit, title } = wanted;
+    const runs = by.flatMap((event) => {
+      const query = new URLSearchParams({ event, branch, per_page: '100' });
+      if (commit !== undefined) query.set('head_sha', commit);
+      // A workflow that was never on the first branch of the repository is not known there.
+      const answer = this.#find<{ workflow_runs: RunSeen[] }>(
+        `actions/workflows/${workflow}/runs?${query.toString()}`,
+      );
+      return (answer?.workflow_runs ?? []).filter((r) => r.event === event);
+    });
+    const isMeant = (r: RunSeen): boolean =>
+      r.head_repository?.full_name.toLowerCase() === this.#repository.toLowerCase() &&
+      r.head_branch === branch &&
+      (commit === undefined || r.head_sha === commit) &&
+      (title === undefined || r.display_title === title);
+    const [seen] = runs.filter(isMeant).sort((a, b) => b.id - a.id);
     if (seen === undefined) return undefined;
     const run = { id: seen.id, url: seen.html_url, failed: [] };
     if (seen.status !== 'completed')
@@ -109,12 +136,17 @@ export class GitHubRemote implements Remote {
         number: number;
         html_url: string;
         state: string;
+        draft: boolean;
+        head: { sha: string };
         merged_at: string | null;
         merge_commit_sha: string | null;
       }[]
     >(`pulls?head=${head}&state=all&per_page=1`);
     if (seen === undefined) return undefined;
-    const pull = { number: seen.number, url: seen.html_url };
+    const pull = {
+      ...{ number: seen.number, url: seen.html_url },
+      ...{ head: seen.head.sha, isDraft: seen.draft },
+    };
     if (seen.merged_at === null) return { ...pull, state: seen.state === 'open' ? 'open' : 'closed' };
     return {
       ...pull,
@@ -157,6 +189,13 @@ export class GitHubRemote implements Remote {
     this.#send('POST', `actions/workflows/${workflow}/dispatches`, { ref, inputs });
   }
   take(run: number, name: string, folder: string): void {
+    const { artifacts } = this.#get<{ artifacts: { name: string; expired: boolean }[] }>(
+      `actions/runs/${run}/artifacts?per_page=100`,
+    );
+    if (!artifacts.some((a) => a.name === name && !a.expired))
+      throw new Error(
+        `GitHub has thrown away what it made, as it does after a week. Start "prove" again on that branch, and go on when it is green: https://github.com/${this.#repository}/actions/workflows/prove.yml`,
+      );
     this.#gh(['run', 'download', String(run), '--repo', this.#repository, '--name', name, '--dir', folder]);
   }
   offer(tag: string): void {

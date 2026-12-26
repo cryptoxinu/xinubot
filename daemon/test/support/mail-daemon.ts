@@ -167,8 +167,15 @@ export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv
   const ca = join(folder, 'authority.pem');
   writeFileSync(ca, web.ca);
   const way = new URL(WAY);
+  const beside = [...web.net.names].flatMap(([name, found]) => {
+    const [address] = typeof found === 'function' ? found(1) : found;
+    return [...web.net.places].flatMap(([place, here]) => {
+      const [at, port] = place.split(':');
+      return at === address && port !== undefined ? [[name, at, Number(port), here]] : [];
+    });
+  });
   way.search = new URLSearchParams({
-    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a },
+    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a, beside: JSON.stringify(beside) },
   }).toString();
   return { NODE_OPTIONS: `--import ${way.href}`, NODE_EXTRA_CA_CERTS: ca };
 }

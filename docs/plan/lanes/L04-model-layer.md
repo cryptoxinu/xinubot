@@ -86,7 +86,8 @@ type ModelEvent =
   | { type: 'stop'; ref: ModelRef; reason: 'end' | 'tool_calls' | 'length' | 'refused';
       skipped?: Skipped[] }                                             // those before it that did not answer
   | { type: 'error'; ref?: ModelRef; code: ErrorCode; retryable: boolean; hadOutput: boolean; detail: string;
-      skipped?: Skipped[] };                                            // contracts section 7; rule 9
+      skipped?: Skipped[];                                              // contracts section 7; rule 9
+      broke?: true; paid?: ModelRef[] };                                // a connection broke; who may bill for it: rule 8
 type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
 interface TokenUsage { input: number; cachedRead: number; cacheWrite: number; output: number;
   units: Partial<Record<UnitName, number>>;
@@ -177,7 +178,9 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    | From the provider | Code | Then |
    |---|---|---|
    | 429 | `provider_capacity` | cool the profile, next in chain |
-   | 503, 529, "overloaded", no connection | `provider_capacity` | cool the vendor, next in chain |
+   | 503, 529, "overloaded" | `provider_capacity` | cool the vendor, next in chain |
+   | No connection | `provider_capacity` | once more at once; then cool the vendor, for 5 seconds the first time, next in chain |
+   | A connection that broke before a byte of the answer, when the request had left | `provider_error` | once more at once if it cost nothing, else next in chain |
    | 402, credit or quota used up | `provider_quota` | cool the profile for 15 minutes or until the stated time, next in chain, health warning. A code for an empty account or a spending limit counts as this whatever short pause is named with it |
    | 401, 403, Google's 400 `API_KEY_INVALID` | `provider_auth` | next in chain, health warning |
    | Request longer than the window | `context_too_long` | stop; L05 compacts. Rule 9 finds most of them before the send |
@@ -191,10 +194,15 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    on. A stated wait is read with its seconds, its fraction rounded up first, and is kept in full, however long, also over
    a restart.
 8. **Moving on** happens inside one `stream()` call only while no text or tool call has been passed to the caller. After
-   that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The same model
-   is retried once only when the provider gives a wait of 5 seconds or less.
+   that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The error says
+   whether a connection broke after the request had left (`broke`) and who may bill a request without a whole answer
+   (`paid`): none of those is asked again unless the owner says so (L05 rule 12). The same model
+   is retried once only when the provider gives a wait of 5 seconds or less, or when the connection broke as in rule 7;
+   each try has a ticket of its own. When nobody has answered and an entry is back within 5 seconds, that is waited for
+   once, and the entries that were held back have their turn again.
 9. **Cooling.** A capacity error opens a `breakers` row until the provider's stated time, or 60 seconds doubling to 15
-   minutes. It is written before the reader of the stream gets the next event. An outage, a limit, an empty account and
+   minutes; one after which no connection came about has 5 seconds first, and is as any other from the second time on.
+   Requests that find nobody at the same moment are one failure. It is written before the reader of the stream gets the next event. An outage, a limit, an empty account and
    a lost sign-in are four rows with four ends; a later failure never shortens a hold that still runs. A row is for one
    profile or, after an outage, for the vendor's address. An entry whose profile or vendor is cooling is skipped, so the
    same model with another profile can answer. A profile is back when its own row and that of its vendor are over. A

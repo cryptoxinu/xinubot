@@ -124,6 +124,16 @@ export const safetyOf = (told: readonly Told[]): string | undefined =>
     .sort(byVersion)[0];
 
 /**
+ * Whether a release has told a note already. One that a repair took along with its commit still lies on `main` among
+ * those that wait.
+ */
+export function wasTold(root: string): (note: Note) => boolean {
+  const textOf = (n: Note): string => JSON.stringify([n.for, n.text]);
+  const told = new Set(toldBefore(root).flatMap(({ notes }) => notes.map(textOf)));
+  return (note) => told.has(textOf(note));
+}
+
+/**
  * The words that go out with a release. Those of the releases before it follow, as far as there is room, since an owner
  * may have skipped some. What does not fit is left out as a whole, and never in the middle of a sentence.
  */

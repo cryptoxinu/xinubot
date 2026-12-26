@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ROOT } from '../../src/lib.ts';
+import { checkReleased } from '../../src/released/check.ts';
+import { filesOfRelease, releasesIn } from '../../src/released/folder.ts';
 import {
   type Edit,
   cleanEdition,
@@ -14,7 +15,8 @@ import {
 } from '../../src/publish.ts';
 import { type Phrases, withoutCodes, withoutCodesInComments } from '../../src/publish/codes.ts';
 import { theyFor, theyInComments } from '../../src/publish/people.ts';
-import { scratchRepo } from '../helpers.ts';
+import { ROOT } from '../../src/lib.ts';
+import { scratchDir, scratchRepo } from '../helpers.ts';
 
 const PHRASES: Phrases = {
   lanes: { L06: ['the policy engine', 'policy'], L45: ['documents', 'documents'], L45a: ['reading', 'read'] },
@@ -190,4 +192,29 @@ test('publish.files: they are read from the commit, with their modes', (t) => {
       ['empty', '100644', ''],
     ],
   );
+});
+
+test('publish.releases: what a release left behind stays here, and the edition passes its own check', (t) => {
+  const root = scratchDir(t);
+  const at = 'releases/0.1.0';
+  const kept = [...filesOfRelease(ROOT, 'a'.repeat(40), Buffer.from('an installation'))];
+  const sources = filesOf(ROOT, 'HEAD').filter(({ path }) =>
+    /^(?:proto\/|recipes\/|docs\/plan\/|evals\/|daemon\/src\/(?:store\/migrations|features)\/)/.test(path),
+  );
+  const { files } = cleanEdition(
+    [
+      ...sources,
+      ...kept.map(([name, content]): Source => ({ path: `${at}/${name}`, mode: '100644', content })),
+      file(`${at}/notes.json`, '[{"for":"owner","text":"As R-101 says."}]\n'),
+      file('releases/next/one.md', 'for: owner\n\nYou can ask for a table of trips.\n'),
+    ],
+    PHRASES,
+    [],
+  );
+  for (const { path, content } of files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  assert.deepEqual([releasesIn(root), checkReleased(root)], [[], []]);
+  assert.ok(files.some((f) => f.path === 'releases/next/one.md'));
 });

@@ -134,6 +134,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /accounts/{id}/oauth/finish': 'write',
   'POST /accounts/{id}/reauth': 'write',
   'POST /accounts/{id}/pause': 'less',
+  'POST /accounts/{id}/stage': 'write',
+  'POST /accounts/{id}/fill': 'key',
   'GET /usage': 'read',
   'GET /models': 'read',
   'GET /prices': 'read',
@@ -178,6 +180,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /push/register': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
+  'POST /secrets/stage/{stageId}/{field}': 'write',
+  'DELETE /secrets/stage/{stageId}': 'write',
   // Each rewrites or removes what the owner said, so it is a tap in an app.
   'POST /vault/items/{id}/put-back': 'write',
   'POST /vault/items/{id}/use': 'write',

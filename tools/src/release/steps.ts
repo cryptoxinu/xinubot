@@ -34,6 +34,11 @@ export function nextRelease(used: readonly string[]): string {
   const [a, b] = partsOf(newest);
   return `${a}.${b + 1}.0`;
 }
+/** Whether `version` is a repair of `of`, or of a repair of it. */
+export function repairs(version: string, of: string): boolean {
+  const [[a, b, c], [x, y, z]] = [partsOf(version), partsOf(of)];
+  return a === x && b === y && c > z;
+}
 /** The last number goes up for a repair of this version. */
 export function nextRepair(of: string, used: readonly string[]): string {
   const [a, b, c] = partsOf(of);
@@ -61,12 +66,18 @@ export function decide(f: Facts, isAnew = false): Answer {
   if (now === undefined || (isAnew && canLeave(now))) return begins(f);
   const says = [draftLine(now.version)];
   const answer = (step: Step, ...more: string[]): Answer => ({ step, says: [...says, ...more] });
+  if (isAnew)
+    return answer(
+      { does: 'refuse' },
+      `${now.version} is not left: a new number is for one that has its place on main and can never be built.`,
+      'Nothing was done. Where it stands: pnpm release state. The next step: pnpm release.',
+    );
   if (now.tag !== undefined) return afterTag(f, now, answer);
-  return beforeTag(f, now, answer);
+  return beforeTag(now, answer);
 }
 
 /** A version that has its place in main or its tag, and can never be built as it was proved. */
-const canLeave = (now: UnderWay): boolean =>
+export const canLeave = (now: UnderWay): boolean =>
   now.build?.state === 'red' || (now.isOld && now.pull?.state === 'merged');
 
 type Says = (step: Step, ...more: string[]) => Answer;
@@ -104,7 +115,7 @@ function begins(f: Facts): Answer {
   };
 }
 
-function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
+function beforeTag(now: UnderWay, answer: Says): Answer {
   const proved = now.checks['prove'];
   const redProof = reds(now.checks, ['prove']);
   if (redProof.length > 0)
@@ -148,27 +159,50 @@ function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
       { does: 'refuse' },
       `Somebody closed ${now.pull.url}. Delete ${branchOf(now)} to begin again.`,
     );
+  if (now.pull.state === 'open' && now.pull.isDraft)
+    return answer(
+      { does: 'refuse' },
+      `${now.pull.url} is a draft, and in a draft next to nothing is tried. Mark it as ready.`,
+    );
   const waits = open(now.checks, now.pull.state === 'open' ? [...names, 'prove'] : names);
   if (waits.length > 0) return answer({ does: 'wait' }, `${waits.join(', ')} still run. ${now.pull.url}`);
   if (now.pull.state === 'open')
     return answer({ does: 'merge', pull: now.pull.number }, 'Everything is green. It goes into main.');
-  return answer(
-    { does: 'tag', version: now.version, at: now.pull.merged ?? f.main },
-    'main is green with it. It gets its tag.',
-  );
+  const { merged } = now.pull;
+  if (merged === undefined)
+    return answer(
+      { does: 'refuse' },
+      `GitHub does not say which commit of main came from ${now.pull.url}, and only that one was tried.`,
+      'Nothing gets a tag. Ask again in a moment.',
+    );
+  return answer({ does: 'tag', version: now.version, at: merged }, 'main is green with it. It gets its tag.');
 }
 
 function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
-  const { build, phone, version } = now;
+  const { build, phone, version, tag = '' } = now;
+  if (now.isTagRight !== true)
+    return answer(
+      { does: 'refuse' },
+      `${tagOf(version)} names ${tag.slice(0, 12)}, and that is not the commit that was proved. Somebody made it by hand.`,
+      'This command starts nothing from it. Delete that tag on GitHub, and go on: pnpm release.',
+    );
   // main gets what the repair left behind, and the next release is tried on it too.
   if (now.kind === 'repair' && now.pull === undefined)
     return answer({ does: 'ask' }, 'It asks to go into main.');
   if (build === undefined) return answer({ does: 'build', version }, 'GitHub builds and signs Xinu Host.');
   // The phone waits for nobody, and nobody waits for the phone: a part that fails goes out later under the same version.
   if (phone === undefined) return answer({ does: 'phone', version }, 'GitHub builds the app of the phone.');
-  if (now.kind === 'repair' && now.pull?.state === 'open' && open(now.checks, NEEDED).length === 0)
+  if (
+    now.kind === 'repair' &&
+    now.pull?.state === 'open' &&
+    !now.pull.isDraft &&
+    open(now.checks, NEEDED).length === 0
+  )
     return answer({ does: 'merge', pull: now.pull.number }, 'main takes over what the repair left behind.');
   const beside = [
+    ...(now.kind === 'repair' && now.pull?.state === 'open' && now.pull.isDraft
+      ? [`main takes over the repair when ${now.pull.url} is no draft any more. Mark it as ready.`]
+      : []),
     phone.state === 'red'
       ? `The phone does not have it: ${phone.failed.join(', ')} failed. Start testflight again for ${tagOf(version)}: ${phone.url}`
       : phone.state === 'waits'
