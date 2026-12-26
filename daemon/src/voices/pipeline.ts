@@ -54,6 +54,8 @@ export interface Asker {
   bot: string;
   space: string;
   signal: AbortSignal;
+  /** Addresses that the owner has chosen on a card of this run. No argument of a bot can say it. */
+  tapped?: readonly string[];
 }
 export interface Made {
   draft: Draft;
@@ -108,7 +110,7 @@ export class Pipeline {
       this.#mustBeHere(r, attachments, by.threadId);
       const at = {
         ...{ space: by.space, bot: by.bot, channel: builder.channel, account },
-        thread: excerpt?.people,
+        ...{ thread: excerpt?.people, tapped: by.tapped ?? [] },
       };
       const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
       const chosen = (old === null ? null : chosenFor(old)) ?? chosenBefore(r, account.id, conversation);
@@ -214,7 +216,7 @@ export class Pipeline {
       .readTx((r) =>
         this.#p.placing.find(
           r,
-          { space: by.space, bot: by.bot, channel, account: first },
+          { space: by.space, bot: by.bot, channel, account: first, tapped: by.tapped ?? [] },
           to,
           by.runId,
           null,

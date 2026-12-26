@@ -28,10 +28,11 @@ import { isTainted } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
 import type { Proposal } from './proposal.ts';
 import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
+import { type Did, wentWell } from './from-run.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
 import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
 import { wordsAt } from './evidence.ts';
-import { pointsAtWork } from './undoing.ts';
+import { pointsAtWork, savesWork } from './undoing.ts';
 import { type Brief, type WriterParts, isOfUse, writeUp } from './writer.ts';
 
 /** The homes that this part writes. The others have an owner of their own: memory, the vault, the routines. */
@@ -94,7 +95,9 @@ export class Teacher {
       ],
     };
     const doubts: Doubted[] = [];
-    const statements = said.flatMap((s) => {
+    const statements = said.flatMap((s): Placed[] => {
+      if (s.announced === undefined && s.items.length === 0 && savesWork(s.words))
+        return [{ home: 'task', sure: true, messageId: s.messageId, start: 0, end: s.words.length }];
       const read = readMessage(s.words, {
         ...around,
         ...{ hasMore: s.hasMore === true, isAnnounced: s.announced !== undefined },
@@ -163,13 +166,18 @@ export class Teacher {
    * the answer to the whole message. It waits for no longer than the writer may take.
    */
   async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
-    const making = all.filter(
-      (s) => s.home === 'task' && s.act === undefined && !pointsAtWork(wordsAt(said, s)),
-    );
+    const making = all.filter((s) => s.home === 'task' && s.act === undefined);
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
     const found = await Promise.all(
       making.map(async (s) => {
+        if (pointsAtWork(wordsAt(said, s))) {
+          const did = this.#p.store().readTx((r) => this.#p.keep.didBefore(r, w, s.messageId));
+          return [
+            s,
+            did === null || did.task !== null ? null : await this.#ofDone(w, did, names, signal),
+          ] as const;
+        }
         const own = said
           .filter((x) => x.messageId === s.messageId)
           .map((x) => ({ ...x, words: x.words.slice(s.start, s.end) }));
@@ -186,6 +194,21 @@ export class Teacher {
       }),
     );
     return new Map(found);
+  }
+
+  /** The proposal for work that is done: of the words that asked for it, and with no item of the vault to name. */
+  async #ofDone(
+    w: Where,
+    { said, places }: Did,
+    names: Pick<Brief, 'tools' | 'sites'>,
+    signal: AbortSignal,
+  ): Promise<Proposal | null> {
+    const brief = { ...w, said, task: null, ...names, items: [], did: { places } };
+    const p = await writeUp(this.#p.writer, brief, signal).catch((e: unknown) => {
+      this.#p.log().error('tasks.writer', e, { run: w.runId });
+      return null;
+    });
+    return p === null || p.when === '' ? null : p;
   }
 
   /**
@@ -341,8 +364,10 @@ export class Teacher {
       space: string;
       bot: string;
       items: { kind: string; start: number; end: number }[];
+      isEnd?: true;
     },
   ): void => {
+    if (m.isEnd === true) return this.#ended(t, m);
     let said: Said[];
     let statements: Placed[];
     try {
@@ -378,6 +403,24 @@ export class Teacher {
     }
     if (open) later(() => this.redo());
   };
+  /** The second reading of a talk has found work that may be wanted the same way again: a task by itself (rule 38). */
+  #ended(t: Tx, m: Parameters<Teacher['heard']>[1]): void {
+    const found = m.items.find((i) => i.kind === 'procedure');
+    const w = whereOf(t, m.messageId);
+    if (found === undefined || w === null || isInQuestion(t, m.messageId) || this.#wellDone(t, w) === null)
+      return;
+    const { start, end } = found;
+    markTaught(
+      t,
+      { messageId: m.messageId, start, end, home: 'task', state: 'open', isPickedUp: true },
+      this.#p.clock.now(),
+    );
+    later(() => this.redo());
+  }
+  #wellDone(r: Reader, w: Where): Did | null {
+    const did = this.#p.keep.didIn(r, w, w.runId);
+    return did !== null && wentWell(r, w, did) ? did : null;
+  }
   /** The places in a message that memory keeps nothing of, since they have another home (R-374). */
   readonly elsewhere = (r: Reader, messageId: string): { start: number; end: number }[] =>
     taughtOf(r, [messageId])
@@ -410,8 +453,11 @@ export class Teacher {
       if (!this.#stop.signal.aborted) this.#p.log().error('tasks.teach', e);
     });
   }
-  async #again(messageId: string, of: readonly TaughtRow[]): Promise<void> {
+  async #again(messageId: string, all: readonly TaughtRow[]): Promise<void> {
     const { store, clock } = this.#p;
+    for (const row of all) if (row.isPickedUp) await this.#pickUp(row);
+    const of = all.filter((x) => !x.isPickedUp);
+    if (of.length === 0) return;
     const seen = store().readTx((r) => {
       const w = tooOld(r, messageId, clock.now()) ? null : whereOf(r, messageId);
       if (w === null) return null;
@@ -433,6 +479,34 @@ export class Teacher {
     if (seen === null) return;
     const written = await this.#written(seen.w, seen.said, seen.todo, this.#stop.signal);
     store().tx((t) => void this.#settle(t, seen.w, seen.said, seen.todo, written));
+  }
+
+  async #pickUp(row: TaughtRow): Promise<void> {
+    const { store, clock, names, log } = this.#p;
+    const w = store().readTx((r) =>
+      tooOld(r, row.messageId, clock.now()) ? null : whereOf(r, row.messageId),
+    );
+    const did = w === null ? null : store().readTx((r) => this.#wellDone(r, w));
+    if (w === null || did === null) return;
+    const proposal = await this.#ofDone(w, did, await names(w.bot, w.space), this.#stop.signal);
+    store().tx((t) => {
+      // The owner may have said more about it since.
+      const now = this.#wellDone(t, w);
+      if (now === null) return;
+      let reply: Reply | null;
+      try {
+        reply = t.savepoint(() => this.#p.keep.pickUp(t, w, now, proposal));
+      } catch (e) {
+        if (!(e instanceof XinuError) || e.retryable) throw e;
+        // Nobody asked for it, so nobody is told that it could not be.
+        log().info('tasks.not_picked_up', { run: w.runId, error: e.code });
+        return;
+      }
+      if (reply === null) return;
+      markTaught(t, { ...row, state: 'done', task: reply.task ?? null }, clock.now());
+      this.#say(t, w, [reply]);
+      this.#tell(t, w, [reply], row.messageId);
+    });
   }
 
   /** The owner has answered a card of this part. The answer of a device in question waits like what it says (R-541). */

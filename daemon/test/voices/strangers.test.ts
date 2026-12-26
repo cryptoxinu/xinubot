@@ -161,6 +161,10 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
     ...([
       ['12@post.example', '1.2@post.example'],
       ['1.2@post.example', '12@post.example'],
+      // A sign at its beginning is a part of it, unless the same one closes it behind.
+      ...['~', "'", '*', '|', '{', '`', '_', '**', '~~'].map((s) => ['x@post.example', `${s}x@post.example`]),
+      ['x@post.example', "'~x@post.example'"],
+      ['x@post.example', '*x@post.example|'],
       ['x@post.example', 'x@post.example.net'],
       ['x@post.example', 'x@my-post.example'],
       ['x@b\u00fccher.example', 'x@bucher.example'],
@@ -181,6 +185,14 @@ test('voice.answers_elsewhere: an address is named by itself alone, whole, and h
       ['x@post.example', "'x@post.example'"],
       ['x@post.example', '<x@post.example>'],
       ['x@post.example', '**x@post.example**'],
+      ['x@post.example', '*x@post.example*'],
+      ['x@post.example', '`x@post.example`'],
+      ['x@post.example', '|x@post.example|'],
+      ['x@post.example', '{x@post.example}'],
+      ['x@post.example', "**'x@post.example'**"],
+      ['x@post.example', '**x@post.example.**'],
+      ['~x@post.example', '~x@post.example'],
+      ['~x@post.example', "'~x@post.example'"],
       ['1.2@post.example', '1.2@post.example'],
     ] as const
   ).entries()) {

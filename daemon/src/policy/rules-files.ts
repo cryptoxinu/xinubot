@@ -199,6 +199,42 @@ export class RulesFiles {
   }
 }
 
+/** The files of `home/rules/` with something of the owner's that has no answer yet, or that cannot be used. */
+export interface RulesEdits {
+  /** Made on the same rules as the older data has. So a way back brings the file along, and it asks again. */
+  edits: RulesFile[];
+  /** Made on others, or nobody can say so. A file holds all rules, and some of these are not in force there. */
+  lies: RulesFile[];
+}
+/** `r`: the data that was in force with this `home/`, `older` the data that comes back. Null: it cannot be read. */
+export function rulesEdits(r: Reader | null, older: Reader | null, home: string): RulesEdits {
+  const found: RulesEdits = { edits: [], lies: [] };
+  for (const file of RULES_FILES) {
+    try {
+      const text = readFile(join(home, 'rules', file));
+      if (text === null) continue;
+      const base = baseOf(r, file, sha256Hex(text));
+      if (base === 'untouched') continue;
+      const then = older === null ? null : (readState(older, file).written?.entries ?? null);
+      const isSameBase = base !== null && then !== null && sameJson(base, then);
+      found[isSameBase ? 'edits' : 'lies'].push(file);
+    } catch {
+      // What is no plain file was told, and is not brought along.
+      found.lies.push(file);
+    }
+  }
+  return found;
+}
+/** What a file with this text was made from. Null: the data says it in another way. */
+function baseOf(r: Reader | null, file: RulesFile, text: string): Written['entries'] | 'untouched' | null {
+  try {
+    const { written, next } = r === null ? { written: null } : readState(r, file);
+    return [written?.text, next?.text].includes(text) ? 'untouched' : (written?.entries ?? null);
+  } catch {
+    return null;
+  }
+}
+
 /** Null when there is no such file. A link, a folder or a huge file is no rules file. */
 function readFile(path: string): string | null {
   const s = lstatSync(path, { throwIfNoEntry: false });

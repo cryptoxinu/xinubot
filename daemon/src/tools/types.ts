@@ -9,7 +9,7 @@ import type {
   Origin,
   Receipt,
 } from '@xinu/proto';
-import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
+import type { Action, LookedUp, ResumedBy, RunContext } from '../engine/types.ts';
 import type { FeatureId } from '../features/list.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -98,7 +98,7 @@ export interface Tool {
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
-  lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  lookup?(op: string, action: Action): Promise<LookedUp>;
   /** The operations that `lookup` can say something of. Without it: each of them. */
   looksUp?: readonly string[];
   /** The progress line, written by code. */
@@ -150,7 +150,8 @@ export interface ToolContext {
 }
 
 export type ToolWait =
-  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; expiresAt: number }
+  /** `shown`: a digest of what a question was about, for a tool that acts on the answer only while that still holds. */
+  | { needs: Exclude<Needs, 'draft_review' | 'sign_in'>; shown?: string; expiresAt: number }
   /**
    * With an account the run goes on when that works again, whichever card or device brought it back. `binding`: whose
    * account it was, for a tool that must not go on with that of somebody else.

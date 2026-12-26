@@ -20,6 +20,9 @@ import { type Aim, MOST_AT_ONCE, aimSeen, calendarSubject, subjectsOf } from './
 
 const CHANGES = ['create', 'update', 'delete'] as const;
 const aimOf = (target: JsonObject): Partial<Aim> => target;
+/** All of a series changes or goes, one is made, or an event becomes one: what is done once is there again and again. */
+const isSeries = ({ scope, after }: Partial<Aim>): boolean =>
+  scope === 'all' || (after?.recurrence ?? '') !== '';
 
 /**
  * Why a change is asked about whatever the mode is (R-608). Each comes from the target that the owner signs, and who sees
@@ -34,7 +37,7 @@ function whyAsk({ target, store, effect }: ProposedAction): Ask[] {
   return [
     ...(isTold ? [term('invitation')] : []),
     ...(isOwners ? [] : [term('shared_calendar')]),
-    ...(aim.scope === 'all' ? [signature('whole_series')] : []),
+    ...(isSeries(aim) ? [signature('whole_series')] : []),
     ...((aim.ahead ?? Infinity) > MOST_AT_ONCE ? [signature('many_events')] : []),
     ...((aim.rooms ?? []).length > 0 ? [signature('books_room')] : []),
     ...((aim.hidden ?? []).length > 0 ? [signature('hidden_text')] : []),

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { idMaker } from '../../src/ids.ts';
+import { StoredPeople } from '../../src/memory/people.ts';
 import { accountId } from '../fakes/fixture-channel.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import type { VoicesTest } from '../support/voices-start.ts';
 import { voicesStart } from '../support/voices-start.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -172,6 +175,34 @@ test('voice.same_person: a known name on a new address asks, and nothing is join
   const e = await x.tap(d, { action: 'join', handle: 'mira@other.example', entity: id });
   assert.deepEqual([e.voice, x.card(e).body.samePerson], ['work-partner', undefined]);
   assert.equal(entity(x, 'mira@other.example')[0]?.['id'], id);
+});
+
+test('voice.same_person: a late Yes is for whom the card showed, and with somebody else there it asks again', async (t) => {
+  let people!: StoredPeople;
+  const register = fakeModule('people-of-the-owner', {
+    wire(h) {
+      people = new StoredPeople({
+        ...{ clock: h.clock, newId: idMaker(h.clock), own: () => [], divided: () => undefined },
+      });
+      h.provide('people', people);
+    },
+  });
+  const x = await voicesStart(t, { modules: [register] });
+  const id = x.person({ name: 'Mira Holt', handles: ['mira@holt.example'], audience: 'customer' });
+  const third = x.person({ name: 'Mira Falk', handles: ['mira@falk.example'], audience: 'investor' });
+  x.writes(PLAN);
+  const handle = 'mira@other.example';
+  const d = await x.draft(mail([`Mira Holt <${handle}>`]));
+  // Another run joins the one of the card to somebody whom the owner does not see there.
+  x.tx((tx) => people.merge(tx, third, id, 'owner'));
+  const asked = await x.tap(d, { action: 'join', handle, entity: id });
+  const holders = () => entity(x, handle).map((e) => e['id']);
+  assert.deepEqual(
+    [x.card(asked).body.samePerson, holders()],
+    [{ handle, entity: third, name: 'Mira Falk', known: 'mira@falk.example' }, []],
+  );
+  const e = await x.tap(asked, { action: 'join', handle, entity: third });
+  assert.deepEqual([x.card(e).body.samePerson, holders()], [undefined, [third]]);
 });
 
 test('voice.same_person: "somebody else" is kept, and the same address is not asked about again', async (t) => {

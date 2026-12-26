@@ -6,8 +6,10 @@ import { XinuError } from '../../errors.ts';
 import { MAIL_KEYS, type MailSwitch, mailKey, mailSwitchIn } from '../../policy/mail-items.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../../policy/registries.ts';
 import { dropSettings, settingKeysOf } from '../../policy/setting-rows.ts';
-import { signedItem } from '../../policy/signed-items.ts';
+import { signedId, signedItem } from '../../policy/signed-items.ts';
 import type { Tx } from '../../store/index.ts';
+import type { Drafts } from '../../voices/drafts.ts';
+import { notedFrom } from './index.ts';
 
 /**
  * Whether the owner has switched this on for this mail account. Nothing signed is a no, and so is a signature that does not
@@ -16,13 +18,31 @@ import type { Tx } from '../../store/index.ts';
 export const isOn = (r: Reader, account: string, of: MailSwitch): boolean =>
   signedItem(r, 'thing_setting', mailKey(account, of)) === true;
 
-function check(r: Reader, { key, value }: ChangedItem): void {
+/**
+ * The one time that the owner has switched it on which counts now: each has a name of its own. Null while it is off. What
+ * was found under one of them is nothing under the next.
+ */
+export function activationOf(r: Reader, account: string, of: MailSwitch): string | null {
+  return isOn(r, account, of) ? signedId(r, 'thing_setting', mailKey(account, of)) : null;
+}
+
+export interface SwitchParts {
+  drafts: () => Pick<Drafts, 'mayGoAgain'> | null;
+  /** Asks the service for the address of this account once more. */
+  read: (a: Account) => void;
+}
+function check(r: Reader, { key, value }: ChangedItem, p: SwitchParts): void {
   const named = mailSwitchIn(key);
   if (named === null) throw new XinuError('invalid_argument', 'there is no such setting');
   if (value === null) return;
   if (value !== true) throw new XinuError('invalid_argument', 'it is switched on, or it is not there');
-  if (findRow(r, named.account)?.kind !== 'mail')
-    throw new XinuError('invalid_argument', 'there is no such mail account');
+  const a = findRow(r, named.account);
+  if (a?.kind !== 'mail') throw new XinuError('invalid_argument', 'there is no such mail account');
+  // It is meant for one address. After another sign-in the one that is noted can be that of the person before.
+  if (notedFrom(a) !== null) return;
+  // It is asked for after a sign-in. That can have failed, and an older version kept no word of when it was.
+  p.read(a);
+  throw new XinuError('conflict', 'the address of this mail account is not read yet. Try again in a moment');
 }
 
 const ENDED: Readonly<Record<MailSwitch, string>> = {
@@ -46,8 +66,13 @@ export function endSwitches(t: Tx, { id, label }: Account, other: 'person' | 'ad
 }
 
 /** In `wire`. */
-export function registerMailSwitches(): void {
-  onPolicyChange('thing_setting', { check: (t, item) => check(t, item) }, MAIL_KEYS);
-  // What is stored is all there is to it: it is read before each send and at each look.
-  onPolicyConfirm('thing_setting', MAIL_KEYS, () => undefined);
+export function registerMailSwitches(p: SwitchParts): void {
+  onPolicyChange('thing_setting', { check: (t, item) => check(t, item, p) }, MAIL_KEYS);
+  // What is stored is all there is to it: it is read before each send and at each look. A draft whose last try met the
+  // switch says so, and has "Send" again once it is on.
+  onPolicyConfirm('thing_setting', MAIL_KEYS, (t, item) => {
+    const { key, value } = item as unknown as ChangedItem;
+    const named = mailSwitchIn(key);
+    if (value === true && named?.of === 'sends') p.drafts()?.mayGoAgain(t, named.account);
+  });
 }

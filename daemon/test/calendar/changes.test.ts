@@ -112,7 +112,7 @@ both('calendar.stale_version, a change elsewhere is a conflict, before the yes a
 });
 
 both(
-  'calendar.delete, one of the owner’s own comes back with Undo, and a series asks each time',
+  'calendar.delete, one of the owner’s own comes back with Undo, and a series asks each time, also when it is made',
   async (x) => {
     const book = x.book(sam);
     book.put({ title: 'Dentist', place: 'Main street', start: at('10:15') });
@@ -132,13 +132,13 @@ both(
       const made = await x.tool(w, 'create', {
         ...{ title: `Run ${n}`, start: { at: `${DAY}T07:00` }, recurrence: `FREQ=DAILY;COUNT=${n}` },
       });
-      // More than twenty events in one act are made only with a yes to just that.
-      assert.equal(asks(made), isMany, textOf(made));
-      if (isMany) {
-        assert.deepEqual(rulesOf(x, made), ['floor.many_events']);
-        assert.match(await x.shownFor(made), /These are more than 20 events/);
-        await x.answer(w, made);
-      }
+      assert.ok(asks(made), textOf(made));
+      assert.deepEqual(rulesOf(x, made).sort(), [
+        ...(isMany ? ['floor.many_events'] : []),
+        'floor.whole_series',
+      ]);
+      if (isMany) assert.match(await x.shownFor(made), /These are more than 20 events/);
+      assert.equal(factsOf(await x.answer(w, made))['done'], 'create');
       const c = await x.tool(w, 'delete', { ...(await named(x, w, `Run ${n}`)), scope: 'all' });
       assert.ok(asks(c));
       assert.equal(x.actionOf(c).decision.floor, true);

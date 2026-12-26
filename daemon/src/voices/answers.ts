@@ -2,9 +2,10 @@ import type { CardRecord, Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { idMaker } from '../ids.ts';
-import { type People, handleFrom, keepApart } from '../memory/people.ts';
+import { type People, areTwo, handleFrom, keepApart } from '../memory/people.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { isAmong } from './addresses.ts';
 import type { VoiceBook } from './book.ts';
 import type { StoredDrafts } from './drafts.ts';
 import { type Editor, accountOf } from './editing.ts';
@@ -98,21 +99,37 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     o.later(d.id);
     return 'stays';
   }
+  /** Who the people of a draft are today. The owner has them before them on the card. */
+  function lookedUp(t: Tx, d: Draft): ReturnType<Placing['find']> {
+    const people = d.context.recipients.map(({ kind, handle }) => ({ kind, handle }));
+    const at = { ...d, account: accountOf(t, d.accountId), tapped: people.map((p) => p.handle) };
+    return placing.find(t, at, people, d.runId, chosenFor(d));
+  }
+  /**
+   * The question as it would be asked now, when whoever it was about has changed since the card showed them: joined to
+   * somebody else, renamed or with another address. Undefined when they are as the owner saw them.
+   */
+  function askedAnew(t: Tx, space: string, same: SamePerson): SamePerson | null | undefined {
+    const stands = o.people()?.get(t, { space }, same.entity)?.entityId ?? same.entity;
+    const now = peopleOf(t, space).find((p) => p.id === stands);
+    if (now === undefined) return null;
+    if (isAmong(now.handles, same.handle)) return undefined;
+    // They have said so since, on another card.
+    if (areTwo(t, now.id, same.handle)) return null;
+    const { id: entity, name, handles } = now;
+    const next = { handle: same.handle, entity, name, known: handles[0] ?? '' };
+    return entity === same.entity && name === same.name && next.known === same.known ? undefined : next;
+  }
   /** The owner says that a new address belongs to somebody they know. Nobody else can (SEC-102). */
   function join(t: Tx, d: Draft, a: JsonObject): 'stays' {
     drafts.mustBeAt(t, d, d.rev);
     const same = d.context.samePerson;
     if (same === undefined || a['handle'] !== same.handle || a['entity'] !== same.entity)
       return wrong('entity');
+    const next = askedAnew(t, d.space, same);
+    if (next !== undefined) return change(t, d, placing.again(t, d, d.context.recipients, next));
     joinPeople(t, d.space, same, d.context.recipients.find((r) => r.handle === same.handle)?.entity);
-    const people = d.context.recipients.map(({ kind, handle }) => ({ kind, handle }));
-    const found = placing.find(
-      t,
-      { ...d, account: accountOf(t, d.accountId) },
-      people,
-      d.runId,
-      chosenFor(d),
-    );
+    const found = lookedUp(t, d);
     return change(t, d, placing.again(t, d, found.recipients, found.same));
   }
   function joinPeople(t: Tx, space: string, same: SamePerson, from: string | undefined): void {
@@ -141,14 +158,7 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
   function reopen(t: Tx, d: Draft): 'final' {
     if (d.state !== 'expired')
       throw new XinuError('conflict', 'the draft is not expired', { state: d.state });
-    const people = d.context.recipients.map(({ kind, handle }) => ({ kind, handle }));
-    const found = placing.find(
-      t,
-      { ...d, account: accountOf(t, d.accountId) },
-      people,
-      d.runId,
-      chosenFor(d),
-    );
+    const found = lookedUp(t, d);
     const next = placing.again(t, d, found.recipients, found.same);
     drafts.save(t, {
       ...{

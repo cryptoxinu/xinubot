@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Json, JsonObject, Labels, QuestionCard } from '@xinu/proto';
 import type { Proposals } from '../../bots/proposals.ts';
 import type { ContactsConnector } from '../../connectors/contacts/index.ts';
@@ -6,7 +7,7 @@ import { shownHandle } from '../../connectors/shared/handles.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { FromCard, People, Person } from '../../memory/people.ts';
-import type { Store, Tx } from '../../store/index.ts';
+import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { askEach, notGiven, underOf, whyNot } from '../account-answers.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -34,6 +35,12 @@ interface ProposalArgs {
   entityId: string;
   audience: string;
   reason: string;
+}
+
+/** The ids of two people. */
+interface Pair {
+  a: string;
+  b: string;
 }
 
 const id = { type: 'string', minLength: 1, maxLength: 64 };
@@ -154,7 +161,14 @@ export function contactsTool(p: ContactsParts): Tool {
 
   // -- One person or two (rule 30)
 
-  const questionFor = (r: Reader, ctx: ToolContext, a: string, b: string): string => {
+  /** Both of them as the question shows them: who they are, what they are called, and each address. Null: one is gone. */
+  const shownOf = (r: Reader, ctx: ToolContext, { a, b }: Pair): string | null => {
+    const two = [a, b].map((x) => people.get(r, { space: ctx.space }, x));
+    if (two.includes(null)) return null;
+    const seen = two.map((x) => [x?.entityId, x?.name, x?.handles.map((h) => [h.value, h.old === true])]);
+    return createHash('sha256').update(JSON.stringify(seen)).digest('hex');
+  };
+  const questionFor = (r: Reader, ctx: ToolContext, a: string, b: string, isAgain: boolean): string => {
     const lines = [a, b].map((x) => {
       const { name, handles } = inSpace(r, ctx, x);
       const each = handles.map(
@@ -164,17 +178,18 @@ export function contactsTool(p: ContactsParts): Tool {
     });
     const isTold = p.labels(ctx.threadId).untrusted;
     const from = isTold ? '\nThis comes up after a text from outside was read.' : '';
-    return `Same person?\n${lines.join('\n')}${from}`;
+    const again = isAgain ? '\nWhat is known of them has changed since you were asked.' : '';
+    return `Same person?\n${lines.join('\n')}${again}${from}`;
   };
-  function samePerson({ a, b }: { a: string; b: string }, ctx: ToolContext): ToolResult {
+  function samePerson({ a, b }: Pair, ctx: ToolContext, isAgain = false): ToolResult {
     const asked = read((r) => {
       const [x, y] = [inSpace(r, ctx, a), inSpace(r, ctx, b)];
       if (x.entityId === y.entityId) return { joined: true };
       // Their "No" is kept, so nobody asks for the same pair until it becomes a "Yes".
       if (people.areApart(r, x.entityId, y.entityId)) return { joined: false };
-      return questionFor(r, ctx, a, b);
+      return { prompt: questionFor(r, ctx, a, b, isAgain), shown: shownOf(r, ctx, { a, b }) ?? '' };
     });
-    if (typeof asked !== 'string')
+    if ('joined' in asked)
       return {
         ...said({
           ...asked,
@@ -182,16 +197,29 @@ export function contactsTool(p: ContactsParts): Tool {
         }),
         labels: own(ctx),
       };
-    const body: QuestionCard = { prompt: asked, options: [YES, NO], allowFreeText: false };
+    const body: QuestionCard = { prompt: asked.prompt, options: [YES, NO], allowFreeText: false };
     const cardId = ctx.cards.create('question', body as unknown as Json);
     return {
       ...said({ status: 'waiting', cardId }),
       labels: own(ctx),
-      wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      wait: { needs: 'question', shown: asked.shown, expiresAt: ctx.clock.now() + ANSWER_MS },
     };
   }
-  /** Joins on the owner's own tap on this very question, and on nothing that a bot says of it. */
-  function answered({ a, b }: { a: string; b: string }, ctx: ToolContext, by: WaitEnd['by']): ToolResult {
+  /**
+   * Joins on the owner's own tap on this very question, and on nothing that a bot says of it. Another run may have joined
+   * one of them to a third person meanwhile, or the owner has called them two: then the Yes was for somebody else, and
+   * they are asked anew with what is there now.
+   */
+  function answered({ a, b }: Pair, ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
+    const isOther = read((r) => {
+      const card = cardOf(r, ctx.runId, ctx.threadId);
+      if (by !== 'answer' || card === null || !isTapOn(card) || card.answer !== YES) return false;
+      const now = shownOf(r, ctx, { a, b });
+      if (now === null) return false;
+      return now !== (wait.needs === 'question' ? wait.shown : undefined) || people.areApart(r, a, b);
+    });
+    // Nothing else is written between this look and the join below: both are in one go.
+    if (isOther) return samePerson({ a, b }, ctx, true);
     return ctx.commit((t) => {
       const card = cardOf(t, ctx.runId, ctx.threadId);
       if (card?.state === 'open')
@@ -203,8 +231,7 @@ export function contactsTool(p: ContactsParts): Tool {
       const [x, y] = pair;
       if (x === null || y === null)
         return { ...said({ joined: false, note: 'one of them is gone' }), labels: own(ctx) };
-      const isTheirs = card?.state === 'resolved' && card.isByOwner && card.prompt.startsWith('Same person?');
-      if (!isTheirs || by !== 'answer')
+      if (card === null || !isTapOn(card) || by !== 'answer')
         return {
           ...said({ joined: false, note: 'Nobody has said so, and nothing was joined' }),
           labels: own(ctx),
@@ -262,11 +289,11 @@ export function contactsTool(p: ContactsParts): Tool {
           }),
         );
       if (op === 'set_audience_proposal') return propose(args as ProposalArgs, ctx);
-      return samePerson(args as { a: string; b: string }, ctx);
+      return samePerson(args as Pair, ctx);
     },
-    resume(op, args, ctx, { by }): Promise<ToolResult> {
-      if (op === 'same_person') return Promise.resolve(answered(args as { a: string; b: string }, ctx, by));
-      if (op !== 'search' || by !== 'answer')
+    resume(op, args, ctx, end): Promise<ToolResult> {
+      if (op === 'same_person') return Promise.resolve(answered(args as Pair, ctx, end));
+      if (op !== 'search' || end.by !== 'answer')
         return Promise.resolve({
           ...said({ note: 'Nobody has signed in to the address book. Go on without it, and say so' }),
           labels: own(ctx),
@@ -307,13 +334,18 @@ function labelsOf(r: Reader, entityId: string): Labels {
     untrusted: row?.['origin'] === 'untrusted',
   };
 }
+interface Asked {
+  id: string;
+  state: string;
+  prompt: string;
+  answer: string | null;
+  isByOwner: boolean;
+}
+const isTapOn = (c: Asked): boolean =>
+  c.state === 'resolved' && c.isByOwner && c.prompt.startsWith('Same person?');
 /** The question of this call. A command line may answer questions, and joins nobody: a bot can have one in its hand. A run asks one at a time, so it is the last one. */
-function cardOf(
-  t: Tx,
-  runId: string,
-  threadId: string,
-): { id: string; state: string; prompt: string; answer: string | null; isByOwner: boolean } | null {
-  const row = t
+function cardOf(r: Reader, runId: string, threadId: string): Asked | null {
+  const row = r
     .prepare(
       `SELECT c.id, c.state, c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer, d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
        FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'

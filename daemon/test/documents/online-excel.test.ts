@@ -204,6 +204,33 @@ test('online.excel: rows are put in, taken out and sorted by the service, and un
   assert.deepEqual(x.book.done, ['POST /insert', 'POST /delete', 'POST /delete', 'POST /sort/apply']);
 });
 
+test('online.excel: an undo that put the rows in and not what they held goes on where it stopped', async (t) => {
+  const [data] = STOCK;
+  const sums = [[], [null, null, { f: 'SUM(C2:C3)', v: 13 }], [null, null, { f: 'SUM(C3:C4)', v: 14 }]];
+  const x = await excelLab(t, {
+    sheets: [{ ...STOCK[0], name: 'Data', rows: [...(data?.rows ?? []), ...sums] }],
+  });
+  const gone = await allowed(x, await x.edit(x.w, x.source, structure('delete_rows', '3')));
+  assert.equal(gone['state'], 'done', JSON.stringify(gone));
+  assert.deepEqual([x.book.at('C5'), x.book.at('C6')], ['=SUM(C2:C2)', '=SUM(C3:C3)']);
+  x.excel.refuses = (n) => (n === 2 ? 400 : null);
+  const first = await x.unsure(x.undo(x.w, gone));
+  assert.ok(first === null || first.isError, first === null ? '' : words(first));
+  assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', null, 'A-3']);
+  x.excel.refuses = () => null;
+  // Nobody could say what came of it, so that run is over, and the owner asks again in the same conversation.
+  await x.w.end();
+  x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.run.threadId });
+  const again = done(await x.undo(x.w, gone));
+  assert.equal(again['state'], 'done', JSON.stringify(again));
+  assert.deepEqual(column(x, 'A', 5), ['Order', 'A-1', 'A-2', 'A-3', null]);
+  assert.deepEqual(
+    ['C3', 'E3', 'C6', 'C7'].map((ref) => x.book.at(ref)),
+    [10, '=C3*D3', '=SUM(C2:C3)', '=SUM(C3:C4)'],
+  );
+  assert.equal(x.book.done.filter((d) => d === 'POST /insert').length, 1);
+});
+
 test('online.excel: a lost answer is looked up, a part that was not taken is told, and nothing is sent twice', async (t) => {
   await t.test('it was carried out, and the file says so some seconds later', async (t) => {
     const x = await excelLab(t);
@@ -280,6 +307,25 @@ test('online.excel: a service that is busy gets a change that was planned anew',
   assert.deepEqual([isMoved, x.book.at('C4'), x.book.at('C3')], [true, 12, 3]);
 });
 
+test('online.excel: rows that the service took long to say are read again', async (t) => {
+  const x = await excelLab(t);
+  let state: 'asked' | 'said' | 'moved' | null = null;
+  x.one.instead = async (path, r) => {
+    if (state !== null || !path.endsWith('$batch') || !r.body.includes('"method":"GET"')) return null;
+    state = 'asked';
+    await x.p.clock.advance(10_000);
+    state = 'said';
+    return null;
+  };
+  x.turns = () => {
+    if (state !== 'said') return;
+    state = 'moved';
+    x.book.insert(2, 1);
+  };
+  assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+  assert.deepEqual([state, x.book.at('C4'), x.book.at('C3'), x.excel.reads], ['moved', 12, 3, 2]);
+});
+
 test('online.excel: a formula that is made longer has to be the one that was read', async (t) => {
   const [data] = STOCK;
   const sum = [null, null, { f: 'SUM(C2:C4)', v: 17 }];
@@ -329,6 +375,13 @@ test('online.outward: a name of the workbook that hands values on asks first', a
   const c = await x.edit(x.w, x.source, PIECES);
   assert.match(asked(x, c), /hand values to the outside/);
   assert.equal(x.book.batches, 0);
+  // Undo writes values, too, and rows that come or go move what such a name reads.
+  const back = await x.undo(x.w, await allowed(x, c));
+  assert.match(asked(x, back), /hand values to the outside.*Data!A6 \(WEBSERVICE\)/);
+  assert.equal(x.book.batches, 1);
+  assert.equal((await allowed(x, back))['state'], 'done');
+  const rows = await x.edit(x.w, x.source, structure('insert_rows', '3'));
+  assert.match(asked(x, rows), /hand values to the outside/);
 });
 
 test('online.excel: a shared workbook is changed after a yes, and a wish for a copy is kept', async (t) => {

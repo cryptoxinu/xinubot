@@ -851,6 +851,11 @@
         "covers": { "type": "array", "items": { "$ref": "cards.json#/$defs/GrantSwitch" } },
         "earlier": { "type": "array", "items": { "$ref": "cards.json#/$defs/EarlierCopy" } },
         "flags": { "type": "array", "items": { "$ref": "cards.json#/$defs/DraftFlag" } },
+        "notes": {
+          "description": "As on the card: what each flag means for this draft, in words.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftNote" }
+        },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }

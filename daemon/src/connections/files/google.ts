@@ -158,6 +158,7 @@ async function exported(
 /** Google Drive, version 3. */
 export const googleDrive: Drive = {
   id: 'google_files',
+  by: 'Google',
   suite: 'google',
   reads: 'the files in your Google Drive',
   scope: 'https://www.googleapis.com/auth/drive.readonly',

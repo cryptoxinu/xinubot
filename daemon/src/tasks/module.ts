@@ -16,6 +16,7 @@ import { takeValueBack, useOffered } from '../vault/items.ts';
 import { usedLine } from '../vault/replaced.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { closeLegOf, closeRunOf, mendedFor } from './ends/close.ts';
+import { answeredEnd, answeredEnds, closeOldEnds } from './ends/offer.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -90,7 +91,7 @@ export function tasksModule(): DaemonModule {
       const home = () => h.port('homeRepo');
       const writer = callParts(h, 'talk');
       const keep = new Keep({
-        ...{ clock, newId, home },
+        ...{ clock, newId, home, blobs: () => h.port('blobs') },
         takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),
         bots: (r) =>
           h
@@ -145,6 +146,7 @@ export function tasksModule(): DaemonModule {
             void clock.setTimer(0, () => {
               try {
                 teacher.redoAnswers();
+                redoEnds();
               } catch (e) {
                 h.log.error('tasks.vouched', e);
               }
@@ -252,6 +254,11 @@ export function tasksModule(): DaemonModule {
         return run === undefined || task === null ? null : { run, task };
       };
       h.provide('tasks', {
+        close(ctx, said) {
+          h.store.tx((t) => {
+            rules.close(t, ctx.runId, said, clock.now());
+          });
+        },
         async teach(ctx, ask) {
           const run = h.store.readTx((r) => readRun(r, ctx.runId));
           if (run.source !== 'owner' || run.parentId !== undefined || run.automation !== undefined)
@@ -404,10 +411,23 @@ export function tasksModule(): DaemonModule {
 
       // -- After a turn
 
+      /** A button at the end of a run was pressed. */
+      function endAnswered(cardId: string): void {
+        h.store.tx((t) => {
+          answeredEnd(t, cardId, (at, runId) => h.port('signals').goOn(at, runId));
+        });
+      }
+      function redoEnds(): void {
+        for (const id of h.store.readTx(answeredEnds)) endAnswered(id);
+      }
+      const isOver = (state: string | undefined): boolean =>
+        state !== undefined && !['queued', 'running', 'needs_owner'].includes(state);
+
       function saw(events: readonly EventRow[]): void {
         for (const e of events) {
           const p = e.payload as {
             card?: { id: string; kind: string; state: string };
+            state?: string;
             message?: {
               id: string;
               role: string;
@@ -416,9 +436,15 @@ export function tasksModule(): DaemonModule {
               blocks?: MessageBlock[];
             };
           };
-          if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state !== 'open')
+          if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state !== 'open') {
             teacher.answered(p.card.id);
-          else if (
+            endAnswered(p.card.id);
+          } else if (e.type === 'run.state' && isOver(p.state) && e.threadId !== undefined) {
+            const { threadId } = e;
+            h.store.tx((t) => {
+              closeOldEnds(t, threadId);
+            });
+          } else if (
             e.type === 'message.created' &&
             p.message?.role === 'owner' &&
             p.message.runId !== undefined
@@ -447,6 +473,7 @@ export function tasksModule(): DaemonModule {
           }
         });
         teacher.redoAnswers();
+        redoEnds();
         await teacher.redo();
       };
       stop = () => {

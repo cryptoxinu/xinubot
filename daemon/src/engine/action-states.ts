@@ -84,8 +84,9 @@ export class StoredActionStates implements ActionStates {
     this.#move(t, id, ['dispatched'], 'failed', { reason, gen });
   }
 
-  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner'): void {
-    const seen: Receipt = { level: 'read_back', ref: { by }, at: this.#e.clock.now() };
+  resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', isPart = false): void {
+    const ref = { by, ...(isPart ? { part: true } : {}) };
+    const seen: Receipt = { level: 'read_back', ref, at: this.#e.clock.now() };
     const set = to === 'confirmed' ? this.#receipt(t, id, seen) : {};
     this.#move(t, id, ['unconfirmed'], to, { reason: by, set });
   }

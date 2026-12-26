@@ -58,7 +58,11 @@ export class Placing {
   find(
     r: Reader,
     /** `thread`: who takes part in the conversation that is answered. */
-    at: Omit<Where, 'threadAudience'> & { thread?: readonly string[] | undefined },
+    at: Omit<Where, 'threadAudience'> & {
+      thread?: readonly string[] | undefined;
+      /** Addresses that the owner has chosen or left on a card. */
+      tapped?: readonly string[];
+    },
     to: readonly Named[],
     runId: string,
     chosen: Chosen | null,
@@ -68,7 +72,7 @@ export class Placing {
     const { recipients, same } = whoGets(r, {
       ...{ space, to, account, audiences: this.#o.book.voices(r).audiences, said: ownerWords(r, runId) },
       fits: (handle) => builder?.fits?.(handle) ?? true,
-      ...{ thread: at.thread ?? [], now: this.#o.clock.now() },
+      ...{ thread: at.thread ?? [], tapped: at.tapped ?? [], now: this.#o.clock.now() },
     });
     const threadAudience = chosen !== null && areSame(recipients, chosen.recipients) ? chosen.audience : null;
     const resolved = this.voiceFor(r, { ...at, threadAudience }, recipients);
