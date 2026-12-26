@@ -235,7 +235,9 @@ test('mandate.place: a sheet names a place by what it is, and another one of the
     });
   const [exact, titled] = [await writing(['calendar:acc_1/a']), await writing(['Work'])];
   const answers = async (id: string): Promise<string> => {
-    const d = await lab.p.judge((await lab.bound(id)).ctx, call);
+    const w = await lab.bound(id);
+    const d = await lab.p.judge(w.ctx, call);
+    await w.end();
     return d.answer === 'block' ? JSON.stringify(d.rules) : d.answer;
   };
   assert.deepEqual([await answers(exact), await answers(titled)], ['allow', 'ask']);

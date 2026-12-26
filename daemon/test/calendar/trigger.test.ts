@@ -12,7 +12,7 @@ import { type Watch, registerBehindKey, registerTriggerSource } from '../../src/
 import { automation } from '../support/automations.ts';
 import { calendarStart, factsOf, textOf } from '../support/calendar-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
-import { MINUTE } from '../support/scheduler-lab.ts';
+import { MINUTE, tells } from '../support/scheduler-lab.ts';
 import { ACCOUNTS, triggersLab, watches } from '../support/triggers-lab.ts';
 
 const HOUR = 60 * MINUTE;
@@ -441,28 +441,24 @@ test('trigger.calendar: once somebody else has signed in, what is near in their 
 
 test('trigger.calendar: a circle over two automations that put events in for each other ends', async (t) => {
   const { diary, lab, from } = await start(t);
-  await lab.make(watches('one', before(10)));
-  await lab.make(watches('two', before(20)));
+  lab.b.worker.usual = tells('Done.');
+  await lab.make(watches('one', before(10), { prompt: 'Plan what follows.' }));
+  await lab.make(watches('two', before(20), { prompt: 'Plan what follows.' }));
   await lab.pass(MINUTE);
-  // Its model has nothing for the owner in this lab, so this is how a run ends that did its work.
-  const RAN = 'nothing_to_do';
   /** What the work of this automation has put into the calendar, as its receipt says it. */
   let made = 0;
   const makes = (slug: string, title: string, minutes: number): void => {
     const e = diary.put(title, from + minutes * MINUTE);
-    const by = lab.all(slug).findLast((o) => o.state === RAN) ?? assert.fail(`${slug} has not run`);
+    const by = lab.all(slug).findLast((o) => o.state === 'done')?.runId ?? assert.fail(`${slug} has not run`);
     const receipt = { ref: { account: ACCOUNTS.calendar, event: e.id } };
     lab.b.tx((x) => {
-      const run = x
-        .prepare("SELECT id FROM runs WHERE occurrence_id = ?1 OR request_ref = 'occ:' || ?1")
-        .get([by.id]);
       x.prepare(
         `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, account, binding, target, machine,
            payload_blob, digest, labels, facts, policy_version, decision, epoch, state, receipt, expires_at, created_at)
          VALUES (?, ?, 'stp', 'primary', 'personal', 'calendar', 'create', ?, 1, '{}', 'mac', 'x', 'x', '{}', '{}', 1,
            '{}', 1, 'confirmed', ?, 0, 0)`,
       ).run([
-        ...[`act_${String((made += 1)).padStart(26, '0')}`, String(run?.['id'])],
+        ...[`act_${String((made += 1)).padStart(26, '0')}`, by],
         ...[ACCOUNTS.calendar, JSON.stringify(receipt)],
       ]);
     });
@@ -474,11 +470,11 @@ test('trigger.calendar: a circle over two automations that put events in for eac
       .map((o) => o.reason ?? o.state);
   diary.put('first', from + 60 * MINUTE);
   await lab.pass(60 * MINUTE, MINUTE);
-  assert.deepEqual([became('one', 'first'), became('two', 'first')], [[RAN], [RAN]]);
+  assert.deepEqual([became('one', 'first'), became('two', 'first')], [['done'], ['done']]);
   // What the one has made starts the other one, and not itself.
   makes('one', 'second', 120);
   await lab.pass(60 * MINUTE, MINUTE);
-  assert.deepEqual([became('one', 'second'), became('two', 'second')], [['chain'], [RAN]]);
+  assert.deepEqual([became('one', 'second'), became('two', 'second')], [['chain'], ['done']]);
   // What the other one makes of that would lead back to the first.
   makes('two', 'third', 180);
   await lab.pass(60 * MINUTE, MINUTE);
