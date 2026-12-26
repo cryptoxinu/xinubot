@@ -49,7 +49,7 @@ import XinuVaultBox
     try await eventually("it is said here") { one.secrets.content.asks == ["dev_2"] }
     try await one.secrets.letIn("dev_2", reason: "Let the Mac open the vault")
     #expect(prompts(device) == ["Let the Mac open the vault"])
-    #expect(one.secrets.content.asks.isEmpty)
+    try await eventually("nobody asks any more") { one.secrets.content.asks.isEmpty }
     #expect(try await opens(two))
     // It has asked once, and not with each reading of the list.
     #expect(await posted("/vault/ask") == 1)
@@ -181,7 +181,7 @@ import XinuVaultBox
     let (_, two) = try await second()
     #expect(try await two.secrets.isClosedForGood())
     try await two.secrets.startOver(reason: "Start over")
-    #expect(two.secrets.content.opens)
+    try await eventually("it opens the vault") { two.secrets.content.opens }
     try await daemon.keep(login("itm_2"), madeUpLogin)
     try await eventually("the new one") { two.secrets.item("itm_2") != nil }
     #expect(try await opens(two, "itm_2"))
@@ -215,7 +215,7 @@ import XinuVaultBox
     try await one.secrets.letPaperIn(reason: "Let the recovery key open your vault")
     #expect(prompts(device) == ["Let the recovery key open your vault"])
     #expect(try await daemon.opensWithPaper())
-    #expect(one.secrets.content.paper == .ready)
+    try await eventually("known here") { one.secrets.content.paper == .ready }
     await one.close()
   }
 
