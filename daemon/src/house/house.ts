@@ -120,15 +120,16 @@ export class House {
       moved: (part) => this.#say(part),
     });
     this.edits = new Edits(o);
-    this.#nears =
-      o.near === undefined
-        ? null
-        : new Nears({ host: o.near, clock, log, needHome: () => this.keeper.needHome() });
+    const home = (): string => {
+      this.keeper.needHome();
+      return this.keeper.mark ?? '';
+    };
+    this.#nears = o.near === undefined ? null : new Nears({ host: o.near, clock, log, home });
     this.#near =
       this.#nears === null
         ? null
         : new ByNear({
-            ...{ nears: this.#nears, clock },
+            ...{ nears: this.#nears, clock, home },
             where: (key) => this.keeper.using((c) => c.ask('where', { key }, WHERE_MS)),
             tx: (fn) => store().tx(fn),
             tell: (t, line) => this.#notice(t, line, []),

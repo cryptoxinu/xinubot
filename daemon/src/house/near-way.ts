@@ -14,12 +14,15 @@ import * as words from './words.ts';
 
 /** Where a thing is holds for as long as its process at most, and never past a silence. */
 const PLACE_MS = 60_000;
-type Place = Extract<Where, { found: 'here' }> & { at: number };
+/** `mark`: the network in which it was heard there. */
+type Place = Extract<Where, { found: 'here' }> & { at: number; mark: string };
 
 export interface NearWayOptions {
   nears: Nears;
   /** Asks the house where the thing with this key is now. Throws away from home. */
   where: (thing: string) => Promise<Where>;
+  /** The network in which the server stands. Throws away from home. */
+  home: () => string;
   tx: <T>(fn: (t: Tx) => T) => T;
   clock: Clock;
   /** One line for the owner, with what may be done. */
@@ -64,7 +67,8 @@ export class ByNear implements NearWay {
 
   #known(thing: string): Place | null {
     const place = this.#places.get(thing);
-    return place !== undefined && this.#o.clock.elapsed() - place.at < PLACE_MS ? place : null;
+    if (place === undefined || place.mark !== this.#o.home()) return null;
+    return this.#o.clock.elapsed() - place.at < PLACE_MS ? place : null;
   }
   async #send(thing: string, q: ServiceAsk): Promise<Answer> {
     const place = this.#known(thing) ?? (await this.#find(thing));
@@ -78,15 +82,17 @@ export class ByNear implements NearWay {
       headers: said === null ? headers : [...headers, ['content-type', 'application/json']],
       body: said?.toString('base64') ?? null,
     };
-    const a = await this.#o.nears.ask(thing, place.port, asked);
+    const a = await this.#o.nears.ask(thing, place, asked);
     if ('failed' in a) this.#places.delete(thing);
     return a;
   }
   async #find(thing: string): Promise<Place> {
+    // Asked before the thing is looked for: a network that changes meanwhile makes the answer worth nothing.
+    const mark = this.#o.home();
     const w = await this.#o.where(thing);
     if (w.found === 'none') throw silent();
     if (w.found === 'twice') throw this.#refused(thing, words.isTwice(nameOf(thing)));
-    const place = { ...w, at: this.#o.clock.elapsed() };
+    const place = { ...w, mark, at: this.#o.clock.elapsed() };
     this.#places.set(thing, place);
     return place;
   }

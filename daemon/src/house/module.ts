@@ -77,7 +77,7 @@ function xinuNear(h: Pick<Host, 'extend'>): NearSide {
   h.extend('nearHost', (p) => {
     host = p;
   });
-  return { start: (slot, port) => host.start(slot, port), stop: (slot) => host.stop(slot) };
+  return { start: (slot, port, mark) => host.start(slot, port, mark), stop: (slot) => host.stop(slot) };
 }
 /**
  * What the owner's Mac has not shown yet stays off (R-631): that macOS asks nothing a second time, that the profile holds,

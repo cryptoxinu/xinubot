@@ -101,9 +101,10 @@ function way(t: TestContext) {
     /** What comes back, in order; the last one stays. */
     answers: [] as (Why | string)[],
     looks: 0,
+    mark: 'home',
   };
   const nears = {
-    ask(_: string, port: number, q: Asked): Promise<Answer> {
+    ask(_: string, { port }: { port: number }, q: Asked): Promise<Answer> {
       sent.push({ port, q });
       const [next = '{}'] = s.answers.length > 1 ? s.answers.splice(0, 1) : s.answers;
       const isWhy = /^[a-z_]+$/.test(next) && next !== 'ok';
@@ -118,6 +119,7 @@ function way(t: TestContext) {
   } as unknown as Nears;
   const by = new ByNear({
     ...{ nears, clock, tx: (fn) => store.tx(fn), tell: (_, line) => void told.push(line) },
+    home: () => s.mark,
     where: () => {
       s.looks += 1;
       return Promise.resolve(s.place);
@@ -150,6 +152,9 @@ test('house.near.way: a thing is looked for once a minute, and asked with no mor
   await clock.advance(60_000);
   await ask();
   assert.equal(s.looks, 2);
+  s.mark = 'other home';
+  await ask();
+  assert.equal(s.looks, 3, 'in another network the same address is another thing');
   s.answers = ['ok'];
   assert.equal((await ask()).body, 'ok', 'a bare word');
   assert.deepEqual(told, []);

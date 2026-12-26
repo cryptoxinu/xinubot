@@ -13,9 +13,13 @@ Another device, or the same one at another port, is another process. At most fou
 
 | Method | Parameters | What it does |
 |---|---|---|
-| `near.start` | `slot` 1 to 4, `word` as in `house.start`, `port` 1 to 65535, a whole number | Ends what runs in that slot, waits for its end, checks the signature, connects to `run/near<slot>.sock`, says the word and starts the program with that connection. Answers `ok` |
+| `near.start` | `slot` 1 to 4, `word` as in `house.start`, `port` 1 to 65535, a whole number, `mark` as in `NetworkMark` | Ends what runs in that slot, waits for its end, checks the signature, connects to `run/near<slot>.sock`, says the word and starts the program with that connection. Answers `ok` |
 | `near.stop` | `slot` | SIGTERM, after 2 s SIGKILL. `ok` too when nothing runs. The program has nothing to write down |
 
+- `mark` is the network for which `xinud` asks. Xinu Host compares it with the one of this moment directly before the launch:
+  another one, or none known, is `conflict`, and nothing starts. It compares again at each change of the network and before each
+  line on descriptor 4. In another one it says `{"waysOut":null}` and ends the program; while none is known it says `null` and lets
+  it live. `xinud` keeps each process and each address that it has heard to the mark they belong to.
 - Errors as with `house.start`: `unsupported` (not in this build; said before anything in that slot is ended, and `near.stop`
   answers `ok` there), `conflict` (stopped, or the old one lives on), `tool_failed` (signature, door, start). Xinu Host starts none by itself and none a second time.
 - It ends all four with the daemon, and records each like `xinu-house`, so that Stop finds it.

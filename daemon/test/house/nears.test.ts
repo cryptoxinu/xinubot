@@ -13,6 +13,7 @@ import { until } from '../support/scripted-client.ts';
 interface Played {
   slot: number;
   port: number;
+  mark: string;
   keys: Set<string>;
   asked: Send[];
   answer: (a?: object) => void;
@@ -32,7 +33,7 @@ class PlayedHost implements NearSide {
   get running(): Played[] {
     return this.all.filter((p) => !p.hasEnded);
   }
-  async start(slot: number, port: number): ReturnType<NearSide['start']> {
+  async start(slot: number, port: number, mark: string): ReturnType<NearSide['start']> {
     this.starts += 1;
     await this.before;
     assert.ok(!this.running.some((p) => p.slot === slot), 'two processes in one place');
@@ -40,7 +41,7 @@ class PlayedHost implements NearSide {
     const ended = Promise.withResolvers<void>();
     const say = (m: object): void => void (its.writable && its.write(`${JSON.stringify(m)}\n`));
     const p: Played = {
-      ...{ slot, port, keys: new Set(), asked: [], hasEnded: false },
+      ...{ slot, port, mark, keys: new Set(), asked: [], hasEnded: false },
       answer: (a = { status: 200, type: 'text/plain', body: '' }) => say({ id: p.asked.at(-1)?.id, ...a }),
       end: () => {
         p.hasEnded = true;
@@ -71,21 +72,28 @@ function made(t: TestContext): {
   host: PlayedHost;
   clock: FakeClock;
   nears: Nears;
-  home: { isHere: boolean };
-  ask: (device: string, port?: number) => Promise<Answer>;
+  home: { isHere: boolean; mark: string };
+  ask: (device: string, port?: number, mark?: string) => Promise<Answer>;
 } {
-  const [host, clock, home] = [new PlayedHost(), new FakeClock(), { isHere: true }];
+  const [host, clock, home] = [new PlayedHost(), new FakeClock(), { isHere: true, mark: 'home' }];
   const log = () => ({ info: () => undefined, error: () => undefined });
-  const needHome = (): void => {
+  const where = (): string => {
     if (!home.isHere) throw new XinuError('house_not_home', 'not at home');
+    return home.mark;
   };
-  const nears = new Nears({ host, clock, log, needHome });
+  const nears = new Nears({ host, clock, log, home: where });
   t.after(() => nears.end());
   const q = (device: string): Asked => ({
     ...{ address: '192.0.2.20', interface: 'en0', method: 'GET', path: '/' },
     ...{ headers: [['x-key', `key of ${device}`]], body: null },
   });
-  return { host, clock, nears, home, ask: (device, port = 80) => nears.ask(device, port, q(device)) };
+  return {
+    host,
+    clock,
+    nears,
+    home,
+    ask: (device, port = 80, mark = home.mark) => nears.ask(device, { port, mark }, q(device)),
+  };
 }
 
 test('house.nears.ends: the process of a device starts with the first request and ends a minute after the last answer', async (t) => {
@@ -205,4 +213,29 @@ test('house.nears.leaves: a start that is under way is given up at once, and lea
     host.all.map((p) => [p.asked.length, p.hasEnded]),
     [[0, true]],
   );
+});
+
+test('house.nears.network: in another home of the owner nothing goes on of the one before, and what was heard there is asked nothing', async (t) => {
+  const { host, home, ask } = made(t);
+  await ask('lamp');
+  home.mark = 'other home';
+  await assert.rejects(ask('lamp', 80, 'home'), isAway);
+  assert.equal(host.all[0]?.asked.length, 1, 'it was heard in the network that is gone');
+  await ask('lamp');
+  assert.deepEqual(
+    host.all.map((p) => [p.mark, p.asked.length, p.hasEnded]),
+    [
+      ['home', 1, true],
+      ['other home', 1, false],
+    ],
+  );
+  // The network changes while a process starts.
+  const go = Promise.withResolvers<void>();
+  host.before = go.promise;
+  const late = assert.rejects(ask('fan'), isAway);
+  await until(() => host.starts === 3, 'the start');
+  home.mark = 'home';
+  go.resolve();
+  await late;
+  assert.equal(host.all[2]?.asked.length, 0);
 });

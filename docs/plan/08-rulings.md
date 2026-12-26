@@ -8890,7 +8890,8 @@ program of its own does it, `xinu-near`.
    the owner hears it.
 3. **One process for one thing.** Its port is a part of its profile, and it gets the key of that thing alone. Another thing, or
    the same one at another port, is another process, four at once at most. It starts with a request, and ends 60 seconds after
-   the last answer, when the server leaves the home, and when the connector goes.
+   the last answer, when the server leaves the network for which it was started, and when the connector goes. In another home
+   of the owner nothing of the one before is used: no process, and no address that was heard there.
 4. **The address is judged twice,** before the dial and at the open connection, before the first byte. Refused are: every
    router of the network, each address of this Mac on any interface, asked for anew each time, whatever is not on the network
    where the thing was heard, and everything while the routers are not known. No name is looked up and no redirect is
