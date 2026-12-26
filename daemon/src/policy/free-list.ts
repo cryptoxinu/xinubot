@@ -20,6 +20,8 @@ const isEmpty = (v: unknown): boolean =>
 /** An event that names anybody else tells them of it. */
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
+/** The change can be taken back, and the tool counts how many go unasked (R-608). */
+const comesBack = (a: ProposedAction): boolean => a.keepsEarlier === true && namesNobody(a);
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
 const keepsInFolder = (a: ProposedAction): boolean =>
   a.keepsEarlier === true && a.plain === true && a.subject?.kind === 'folder';
@@ -33,6 +35,8 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['mail.label', { item: 'label' }],
   ['mail.archive', { item: 'archive' }],
   ['calendar.create', { item: 'event', holds: namesNobody }],
+  ['calendar.update', { item: 'event', holds: comesBack }],
+  ['calendar.delete', { item: 'event', holds: comesBack }],
   ['reminders.create', { item: 'reminder' }],
   ['notes.create', { item: 'note' }],
   ['notes.append', { item: 'note' }],

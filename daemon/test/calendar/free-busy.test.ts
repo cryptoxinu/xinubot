@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { calendarStart, factsOf } from '../support/calendar-start.ts';
+import { sam } from '../support/fake-auth/profiles.ts';
+import { no } from '../support/fake-calendar/google.ts';
+
+const at = (day: string, time: string) => ({ at: `${day}T${time}`, zone: 'Europe/Vienna' });
+const whens = (all: unknown): string[] => (all as JsonObject[]).map((s) => String(s['when']));
+const guest = { address: sam.email, answer: 'none' as const };
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`calendar.free_busy, what takes time and what does not: ${p}`, async (t) => {
+    const x = await calendarStart(t);
+    await x.link(p, sam);
+    const book = x.book(sam);
+    const kim = book.calendar({
+      name: 'Kim',
+      id: 'kim@firm.example',
+      role: 'reader',
+      owner: 'kim@firm.example',
+    });
+    const day = '2027-01-18';
+    book.put({ start: at(day, '09:30'), end: at(day, '10:30') });
+    book.put({ start: at(day, '10:00'), end: at(day, '11:00') });
+    book.put({ start: at(day, '12:00'), end: at(day, '13:00'), free: true });
+    const by = 'dana@firm.example';
+    book.put({ start: at(day, '13:00'), by, guests: [{ ...guest, answer: 'declined' }] });
+    book.put({ start: at(day, '14:00'), end: at(day, '14:15'), by, guests: [guest] });
+    book.put({ start: at(day, '15:00'), gone: true });
+    book.put({ start: at(day, '16:00'), calendar: kim.id });
+    const one = factsOf(await x.alone('free_busy', { from: day, to: day }));
+    assert.deepEqual(whens(one['busy']), ['Mon 2027-01-18 09:30–11:00', 'Mon 2027-01-18 14:00–14:15']);
+    assert.deepEqual(whens(one['free']), [
+      ...['Mon 2027-01-18 09:00–09:30', 'Mon 2027-01-18 11:00–14:00', 'Mon 2027-01-18 14:15–18:00'],
+    ]);
+    assert.deepEqual([one['incomplete'], one['freeIsCertain']], [[], undefined]);
+    // A whole day takes the whole day.
+    book.put({ start: { date: '2027-01-19' }, end: { date: '2027-01-20' } });
+    const two = factsOf(await x.alone('free_busy', { from: '2027-01-19', to: '2027-01-19' }));
+    assert.deepEqual(two['free'], []);
+  });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`calendar.free_busy, an hour with Anna next week: ${p}`, async (t) => {
+    const x = await calendarStart(t);
+    await x.link(p, sam);
+    const book = x.book(sam);
+    book.put({ start: at('2027-01-18', '09:00'), end: at('2027-01-18', '15:30') });
+    const z = (text: string): number => Date.parse(`${text}:00+01:00`);
+    book.others.set('anna@firm.example', [
+      { start: z('2027-01-18T15:00'), end: z('2027-01-18T16:45') },
+      { start: z('2027-01-19T09:00'), end: z('2027-01-19T11:00') },
+    ]);
+    const week = { from: '2027-01-18', to: '2027-01-22', minMinutes: 60 };
+    const said = factsOf(await x.alone('free_busy', { ...week, with: ['Anna@firm.example'] }));
+    assert.deepEqual(whens(said['free']).slice(0, 2), [
+      ...['Mon 2027-01-18 16:45–18:00', 'Tue 2027-01-19 11:00–18:00'],
+    ]);
+    // Somebody who shows nothing is never taken for free.
+    const hidden = factsOf(await x.alone('free_busy', { ...week, with: ['kim@firm.example'] }));
+    assert.equal(hidden['freeIsCertain'], false);
+    assert.match(JSON.stringify(hidden['incomplete']), /kim@firm\.example does not let the owner see/);
+  });
+
+test('calendar.free_busy, two accounts, and one that does not answer is named and never counted as free', async (t) => {
+  const x = await calendarStart(t);
+  const mia = { ...sam, id: 'person-9', email: 'mia@home.example' };
+  await x.link('google', sam);
+  await x.link('microsoft', mia);
+  x.book(sam).put({ start: at('2027-01-18', '09:00'), end: at('2027-01-18', '12:00') });
+  x.book(mia).put({ start: at('2027-01-18', '13:00'), end: at('2027-01-18', '14:00') });
+  const day = { from: '2027-01-18', to: '2027-01-18' };
+  const all = factsOf(await x.alone('free_busy', day));
+  assert.deepEqual(whens(all['free']), ['Mon 2027-01-18 12:00–13:00', 'Mon 2027-01-18 14:00–18:00']);
+  x.calendars.refuse(no(403, 'forbidden'), { when: /calendarList$/ });
+  const part = factsOf(await x.alone('free_busy', day));
+  assert.equal(part['freeIsCertain'], false);
+  assert.equal((part['incomplete'] as string[]).length, 1);
+});

@@ -56,6 +56,11 @@ const ON: OnRow[] = [
   op('mail.search', 'mail.search', 'read', 'L20a'),
   op('mail.read', 'mail.read', 'read', 'L20a'),
   op('mail.thread', 'mail.thread', 'read', 'L20a'),
+  op('calendar.list', 'calendar.list', 'read', 'L21'),
+  op('calendar.free_time', 'calendar.free_busy', 'read', 'L21'),
+  op('calendar.create', 'calendar.create', 'by_call', 'L21', 'others'),
+  op('calendar.update', 'calendar.update', 'by_call', 'L21', 'others'),
+  op('calendar.delete', 'calendar.delete', 'by_call', 'L21', 'others'),
   op('skills.load', 'skill.load', 'read', 'L12'),
   op('skills.teach', 'skill.teach', 'internal_write', 'L89a'),
   op('skills.list', 'skill_admin.list', 'read', 'L12'),
@@ -130,6 +135,8 @@ const NEVER: NeverRow[] = [
   { what: 'schedule.create', rule: 'R-154' },
   { what: 'schedule.update', rule: 'R-154' },
   { what: 'schedule.enable', rule: 'R-154' },
+  // Text of an invitation asks for an answer, so each one is the owner's own word.
+  { what: 'calendar.respond', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
 ];

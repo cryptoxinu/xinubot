@@ -1,0 +1,98 @@
+import { registerConnection } from '../../connections/registry.ts';
+import { bringSuites } from '../../connections/suites/bring.ts';
+import { XinuError } from '../../errors.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
+import type { DaemonModule } from '../../host.ts';
+import type { Store } from '../../store/index.ts';
+import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
+import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
+import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
+import { registerAccountTool } from '../../web/accounts.ts';
+import { registerLinks } from '../../web/address-record.ts';
+import { Http } from '../../web/http.ts';
+import { type MaskSecrets, masker } from '../shared/mask.ts';
+import { CalendarClient } from './client.ts';
+import { calendarDescriptors } from './descriptors.ts';
+import { GOOGLE_CALENDAR, GoogleCalendar } from './google.ts';
+import { GRAPH_CALENDAR, GraphCalendar } from './graph.ts';
+import { CalendarConnector } from './index.ts';
+import { linksIn } from './links.ts';
+
+/** What this part gives to others. */
+export interface CalendarPort {
+  connector: CalendarConnector;
+}
+declare module '../../host.ts' {
+  interface PortMap {
+    calendar: CalendarPort;
+  }
+}
+
+/** The owner's calendars: read for any question, and changed only by actions that the policy allows one by one. */
+export function calendarModule(o: {
+  /** Only a test gives it: who signed the certificates of its internet. */
+  ca?: string;
+}): DaemonModule {
+  let undo: CalendarUndo | null = null;
+  return {
+    name: 'calendar-contacts',
+    core: false,
+    requires: ['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'],
+    wire(h) {
+      const { clock } = h;
+      const store = (): Store => h.store;
+      const http = new Http({
+        ...{ dialer: () => h.port('guardedDialer'), clock },
+        ...(o.ca === undefined ? {} : { ca: o.ca }),
+      });
+      const mask: MaskSecrets = (text) => masker(h.port('redactor'))(text);
+      const backends = {
+        google: new GoogleCalendar(new CalendarClient({ http, clock, provider: GOOGLE_CALENDAR })),
+        graph: new GraphCalendar(new CalendarClient({ http, clock, provider: GRAPH_CALENDAR })),
+      };
+      const calendar = new CalendarConnector({
+        ...{ clock, store, backends, mask },
+        connections: () => h.port('connections'),
+      });
+      const taking = new CalendarUndo({ clock, store, calendar, log: () => h.log });
+      undo = taking;
+
+      bringSuites(() => h.port('connections').ask);
+      for (const d of calendarDescriptors({
+        ...{ clock, store, calendar, backends, mask },
+        caughtUp: () => undefined,
+      }))
+        registerConnection(d);
+
+      const tool = calendarTool({
+        ...{ store, calendar, undo: taking },
+        askForMore: (id) => h.port('connections').reportFailure(id, 'more_access_needed'),
+        addressesOf: (_space, person) => {
+          throw new XinuError('not_found', `nobody here is known as ${person}. Give their mail address`);
+        },
+      });
+      h.extend('toolRegistry', (r) => r.register(tool));
+      registerCalendarPolicy(CALENDAR_TOOL, { store, calendar });
+      // An address in an invitation is one that a stranger chose, so no page is opened by itself to show it.
+      registerLinks(CALENDAR_TOOL, linksIn, { opens: false });
+      registerAccountTool('calendar', CALENDAR_TOOL);
+      onNoticeAction(
+        CALENDAR_CHANGED,
+        (t, card, action) => {
+          if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
+          return taking.press(t, card);
+        },
+        { alsoSettled: true },
+      );
+      h.provide('calendar', { connector: calendar });
+    },
+    work() {
+      // Not waited for: a service that does not answer must not keep the tools from their start.
+      void undo?.resume();
+      return Promise.resolve();
+    },
+    async stop() {
+      await undo?.stop();
+    },
+  };
+}

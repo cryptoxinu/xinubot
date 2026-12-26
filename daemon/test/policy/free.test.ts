@@ -237,7 +237,7 @@ test('free.claims', async (t) => {
   });
   await t.test('an operation of a listed tool that is not on the list', async (t) => {
     const x = await stores(t);
-    const c = await act(x, await x.p.atWork(), 'calendar', 'update');
+    const c = await act(x, await x.p.atWork(), 'calendar', 'respond');
     assert.equal(c.wait?.needs, 'approval');
     assert.deepEqual([rulesOf(x, c), x.s.reads], [['mode.ask'], 0]);
     assert.equal(x.actionOf(c).facts.store, undefined);

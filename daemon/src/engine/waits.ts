@@ -68,12 +68,20 @@ function answered(
   }
 }
 
-/** One that waits for an account goes on when that works again, whichever card or device brought it back. */
+/**
+ * One that waits for an account goes on when that works again, whichever card or device brought it back. An account that
+ * works and may not do what the run wants of it is waited for too, until the owner has allowed more.
+ */
 function signedIn(t: Pick<Tx, 'prepare'>, account: string): ResumedBy | null {
-  const row = t.prepare('SELECT state, paused FROM accounts WHERE id = ?').get([account]);
+  const row = t
+    .prepare(
+      "SELECT state, paused, json_extract(config, '$.connection.reason') AS reason FROM accounts WHERE id = ?",
+    )
+    .get([account]);
   // Nothing brings an account back that was removed, so the run hears it and says so.
   if (row === undefined || row['state'] === 'removing') return 'expired';
-  return row['state'] === 'ok' && row['paused'] === 0 ? 'answer' : null;
+  const works = row['state'] === 'ok' && row['reason'] !== 'more_access_needed';
+  return works && row['paused'] === 0 ? 'answer' : null;
 }
 
 /** The actions of the waiting step: a second asking has the same one, so it is the last that counts. */

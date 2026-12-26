@@ -7,12 +7,12 @@ import type { Tool } from '../../src/tools/types.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
 /**
- * The operations of R-155 that go to a store, by tool. `update` is one that is not on the list, and `trash` one that only
+ * The operations of R-155 that go to a store, by tool. `respond` is one that is not on the list, and `trash` one that only
  * full access does unasked.
  */
 const TOOLS: Readonly<Record<string, readonly string[]>> = {
   mail: ['label', 'archive', 'trash'],
-  calendar: ['create', 'update'],
+  calendar: ['create', 'respond'],
   reminders: ['create'],
   notes: ['create', 'append'],
 };

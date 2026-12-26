@@ -18,8 +18,11 @@ export type FolderPlace = (path: string) => Promise<{
   place: 'own' | 'copied' | 'shared' | 'unknown';
   copiedBy?: string;
 }>;
-/** Who gets it, from what the connector knows of the target. Called when an action is judged, and again at its dispatch. */
-export type AudienceRule = (target: JsonObject) => Audience;
+/**
+ * Who gets it, from what the connector knows of the target. Called when an action is judged, and again at its dispatch.
+ * Null: this one reaches nobody but the owner.
+ */
+export type AudienceRule = (target: JsonObject) => Audience | null;
 export type SubjectRule = (target: JsonObject, payload: Uint8Array) => Subject[];
 export type RepliedToRule = (t: SendTarget) => Promise<string[]>;
 export type GrantLimit = (t: Tx, a: ProposedAction, now: number) => { limit: string; retryAt: number } | null;

@@ -353,6 +353,51 @@
       "lane": "L20a"
     },
     {
+      "rowId": "calendar.list",
+      "kind": "operation",
+      "tool": "calendar",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L21"
+    },
+    {
+      "rowId": "calendar.free_time",
+      "kind": "operation",
+      "tool": "calendar",
+      "operation": "free_busy",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L21"
+    },
+    {
+      "rowId": "calendar.create",
+      "kind": "operation",
+      "tool": "calendar",
+      "operation": "create",
+      "reach": "others",
+      "effect": "by_call",
+      "lane": "L21"
+    },
+    {
+      "rowId": "calendar.update",
+      "kind": "operation",
+      "tool": "calendar",
+      "operation": "update",
+      "reach": "others",
+      "effect": "by_call",
+      "lane": "L21"
+    },
+    {
+      "rowId": "calendar.delete",
+      "kind": "operation",
+      "tool": "calendar",
+      "operation": "delete",
+      "reach": "others",
+      "effect": "by_call",
+      "lane": "L21"
+    },
+    {
       "rowId": "skills.load",
       "kind": "operation",
       "tool": "skill",
@@ -842,6 +887,10 @@
     },
     {
       "what": "schedule.enable",
+      "rule": "R-154"
+    },
+    {
+      "what": "calendar.respond",
       "rule": "R-154"
     },
     {

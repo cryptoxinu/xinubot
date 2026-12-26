@@ -1,0 +1,224 @@
+import type { CardRecord, Labels } from '@xinu/proto';
+import type { Account } from '../../connections/types.ts';
+import { findRow } from '../../connections/rows.ts';
+import {
+  type CalendarConnector,
+  type CalendarEvent,
+  type EventChanges,
+  type EventDraft,
+  type FoundEvent,
+  ownId,
+} from '../../connectors/calendar/index.ts';
+import { reasonIn } from '../../connectors/shared/account-work.ts';
+import { changedNothing } from '../../connectors/shared/api-writer.ts';
+import { putNotice } from '../../engine/health.ts';
+import { XinuError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
+import type { Clock } from '../../ports.ts';
+import { type Store, type Tx, openOf } from '../../store/index.ts';
+import type { Aim } from './change.ts';
+import { doneText } from './card.ts';
+
+/** The notice of a change that was made, with Undo. */
+export const CALENDAR_CHANGED = 'calendar_changed';
+/** What came of a press on it. */
+export const CALENDAR_PUT_BACK = 'calendar_put_back';
+
+/** What it takes to put one change back. It is kept beside its notice, and goes with the account. */
+interface Kept {
+  /** The action that did it: it is offered once, however often that is looked up. */
+  action: string;
+  act: 'create' | 'update' | 'delete';
+  account: string;
+  binding: number;
+  calendarId: string;
+  eventId: string;
+  /** Of the event as the change left it. Whatever was written since is not ours to take back. */
+  version: string | null;
+  before: EventChanges | null;
+  after: EventChanges | null;
+  title: string;
+  asked?: true;
+}
+type Ended = 'back' | 'changed' | 'gone' | 'unknown';
+
+const stream = (cardId: string): string => `card:${cardId}`;
+const TRIES = 5;
+const AGAIN_MS = 20_000;
+
+export interface UndoParts {
+  clock: Clock;
+  store: () => Store;
+  calendar: CalendarConnector;
+  log: () => Logger;
+}
+
+/** Puts back what a bot changed in the owner's own calendar, when the owner presses Undo, and across a restart too. */
+export class CalendarUndo {
+  readonly #p: UndoParts;
+  readonly #tries = new Map<string, number>();
+  #work: Promise<void> = Promise.resolve();
+  #again: { cancel(): void } | null = null;
+  #stopped = false;
+
+  constructor(p: UndoParts) {
+    this.#p = p;
+  }
+
+  /** In the transaction that keeps the receipt of the change. */
+  offer(
+    t: Tx,
+    aim: Aim,
+    made: Pick<CalendarEvent, 'id' | 'version'> | null,
+    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
+  ): void {
+    if (!aim.canUndo || aim.act === 'respond') return;
+    const eventId = made === null ? aim.eventId : ownId(made);
+    if (eventId === null || isOffered(t, o.action)) return;
+    const card = putNotice(t, {
+      ...{ code: CALENDAR_CHANGED, text: t.clean(doneText(aim, this.#p.calendar.zone())) },
+      ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
+      ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
+    });
+    if (card === null) return;
+    const kept: Kept = {
+      ...{ action: o.action, act: aim.act, account: aim.account, binding: o.binding },
+      ...{ calendarId: aim.calendarId, eventId },
+      ...{ version: made?.version ?? null, before: aim.before, after: aim.after, title: aim.title },
+    };
+    this.#keep(t, card, kept);
+  }
+  #keep(t: Tx, card: string, kept: Kept): void {
+    t.prepare(
+      'INSERT OR REPLACE INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)',
+    ).run([kept.account, stream(card), JSON.stringify(kept), this.#p.clock.now()]);
+  }
+
+  /** The press. The service is asked once this is kept. */
+  press(t: Tx, card: CardRecord): 'final' {
+    const row = t.prepare('SELECT position FROM cursors WHERE stream = ?').get([stream(card.id)]);
+    if (row === undefined) throw new XinuError('not_found', 'this cannot be taken back any more');
+    const kept = JSON.parse(String(row['position'])) as Kept;
+    if (kept.asked === true) throw new XinuError('conflict', 'it is being taken back already');
+    const a = findRow(t, kept.account);
+    if (a === null || a.binding !== kept.binding)
+      throw new XinuError('conflict', 'this calendar is that of another account since');
+    this.#keep(t, card.id, { ...kept, asked: true });
+    openOf(t).afterCommit.push(() => void this.resume());
+    return 'final';
+  }
+
+  /** Goes on with every press that nobody has answered yet. It never throws. */
+  resume(): Promise<void> {
+    this.#work = this.#work
+      .then(() => this.#goOn())
+      .catch((e: unknown) => this.#p.log().error('calendar.undo', e, {}));
+    return this.#work;
+  }
+  async stop(): Promise<void> {
+    this.#stopped = true;
+    this.#again?.cancel();
+    await this.#work;
+  }
+
+  async #goOn(): Promise<void> {
+    const rows = this.#p.store().readTx((r) =>
+      r
+        .prepare(
+          "SELECT stream, position FROM cursors WHERE stream LIKE 'card:%' AND position LIKE '%\"asked\":true%'",
+        )
+        .all([])
+        .map((x) => ({
+          card: String(x['stream']).slice(5),
+          kept: JSON.parse(String(x['position'])) as Kept,
+        })),
+    );
+    for (const { card, kept } of rows) {
+      if (this.#stopped) return;
+      const ended = await this.#one(card, kept);
+      if (ended !== null) this.#p.store().tx((t) => this.#tell(t, card, kept, ended));
+    }
+  }
+  /** Null: it is tried again soon, or when this starts the next time. */
+  async #one(card: string, kept: Kept): Promise<Ended | null> {
+    const a = this.#p.store().readTx((r) => findRow(r, kept.account));
+    if (a === null || a.state === 'removing' || a.binding !== kept.binding) return 'gone';
+    try {
+      const ended = await this.#putBack(a, card, kept);
+      this.#tries.delete(card);
+      return ended;
+    } catch (e) {
+      if (this.#stopped) return null;
+      if (e instanceof XinuError && e.code === 'conflict') return 'changed';
+      this.#p.log().error('calendar.undo', e, { card });
+      const n = (this.#tries.get(card) ?? 0) + 1;
+      this.#tries.set(card, n);
+      // A "no" of the service stays one. What it did not answer is looked at again before anything is written.
+      if (n >= TRIES || (changedNothing(e) && reasonIn(e) === null)) return 'unknown';
+      this.#again?.cancel();
+      this.#again = this.#p.clock.setTimer(AGAIN_MS * n, () => void this.resume());
+      return null;
+    }
+  }
+
+  /** Looks first, so that a second try after a crash does nothing twice. */
+  async #putBack(a: Account, card: string, k: Kept): Promise<Ended> {
+    const { calendar } = this.#p;
+    const under = { binding: k.binding };
+    const now = await calendar.now(a, k.calendarId, k.eventId, under);
+    if (k.act === 'delete') {
+      if (now === null)
+        await calendar.restore(a, k.calendarId, k.eventId, k.before as EventDraft, `undo-${card}`);
+      return 'back';
+    }
+    if (k.act === 'create') {
+      if (now === null) return 'back';
+      if (now.version !== k.version) return 'changed';
+      await calendar.remove(a, k.calendarId, { id: k.eventId, version: now.version }, under);
+      return 'back';
+    }
+    if (now === null) return 'changed';
+    const before = k.before ?? {};
+    if (now.version !== k.version) return isLike(now, before) ? 'back' : 'changed';
+    await calendar.update(a, k.calendarId, { id: k.eventId, version: now.version }, before, under);
+    return 'back';
+  }
+
+  #tell(t: Tx, cardId: string, k: Kept, ended: Ended): void {
+    t.prepare('DELETE FROM cursors WHERE stream = ?').run([stream(cardId)]);
+    const card = t.prepare('SELECT thread_id, run_id, labels FROM cards WHERE id = ?').get([cardId]);
+    if (card === undefined) return;
+    const name = k.title === '' ? 'The event' : `“${k.title}”`;
+    const text = {
+      back: `${name} is as it was before.`,
+      changed: `${name} was changed since, so nothing was put back.`,
+      gone: `${name} was not put back: its calendar is not connected any more.`,
+      unknown: `${name} could not be put back. Look at it in your calendar.`,
+    }[ended];
+    putNotice(t, {
+      ...{ code: CALENDAR_PUT_BACK, text: t.clean(text), threadId: String(card['thread_id']) },
+      ...(card['run_id'] === null ? {} : { runId: String(card['run_id']) }),
+      labels: JSON.parse(String(card['labels'])) as Labels,
+    });
+  }
+}
+
+const isOffered = (t: Tx, action: string): boolean =>
+  t
+    .prepare("SELECT 1 FROM cursors WHERE stream LIKE 'card:%' AND instr(position, ?) > 0")
+    .get([`"action":"${action}"`]) !== undefined;
+
+/** Whether an event has these values, as far as they are said. */
+export function isLike(e: FoundEvent, d: EventChanges): boolean {
+  const same = (x: unknown, y: unknown): boolean => JSON.stringify(x) === JSON.stringify(y);
+  const texts = (['title', 'location', 'notes', 'recurrence'] as const).every(
+    (k) => d[k] === undefined || (e[k] ?? '').trim() === d[k].trim(),
+  );
+  const invited = e.attendees.filter((x) => x.isMe !== true).map((x) => x.address.toLowerCase());
+  return (
+    texts &&
+    (d.start === undefined || same(e.start, d.start)) &&
+    (d.end === undefined || same(e.end, d.end)) &&
+    (d.attendees === undefined || same([...invited].sort(), d.attendees.map((x) => x.toLowerCase()).sort()))
+  );
+}

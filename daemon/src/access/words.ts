@@ -14,6 +14,9 @@ const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const CALENDAR = 'Look at your calendars and find free time';
+const EVENTS =
+  'Make, change and delete events in your calendars. Inviting or telling others goes by what you chose for sending';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const TRACKERS =
   'Keep tables for you, such as people, trips or payments, and fill, change and correct their rows. A value that you wrote changes only with your yes, and Undo takes a change back';
@@ -76,6 +79,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'mail.search': MAIL,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'calendar.list': CALENDAR,
+  'calendar.free_time': CALENDAR,
+  'calendar.create': EVENTS,
+  'calendar.update': EVENTS,
+  'calendar.delete': EVENTS,
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
@@ -144,6 +152,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'calendar.respond': 'Answering an invitation in your name',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask" or "Never"',
 };

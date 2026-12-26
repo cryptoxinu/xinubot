@@ -1,0 +1,111 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Clock } from '../../../src/ports.ts';
+import type { FakeAuth, Person } from '../fake-auth/server.ts';
+import { json } from '../fake-mail/box.ts';
+import { no as noGraph } from '../fake-mail/graph.ts';
+import type { Answer, Asked, FixtureWeb } from '../fixture-web.ts';
+import { Book } from './book.ts';
+import { type Question, answerGoogle } from './google.ts';
+import { answerGraph } from './graph.ts';
+
+export { Book, type Entry, type When } from './book.ts';
+
+export type CalendarProvider = 'google' | 'microsoft';
+const PLACES = {
+  google: { host: 'www.googleapis.com', below: '/calendar/v3' },
+  microsoft: { host: 'graph.microsoft.com', below: '/v1.0/me' },
+} as const;
+
+/** One question that came, and what was said to it. */
+export interface CalendarAsked {
+  provider: CalendarProvider;
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  body: JsonObject;
+  who: string | null;
+  status: number;
+}
+
+/**
+ * The calendars of made-up people at Google and Microsoft, on the internet of a test. It takes the tokens of the stand-in
+ * for sign-ins and keeps the scopes of both services, and writes down everything that it is asked.
+ */
+export class FakeCalendars {
+  readonly asked: CalendarAsked[] = [];
+  /** Said in the place of an answer, each once, to the questions whose path it names. Nothing is done then. */
+  readonly refusals: { answer: Answer; when?: RegExp }[] = [];
+  /** The next change is made, and its answer is lost on the way. */
+  losesNext = false;
+  /** Waited for before each answer, and after what was asked for has been done. */
+  before: (one: CalendarAsked) => Promise<void> = () => Promise.resolve();
+  after: (one: CalendarAsked) => Promise<void> = () => Promise.resolve();
+  /** The clock on the wall of whoever gets a calendar here. */
+  zone = 'Europe/Vienna';
+  readonly #books = new Map<string, Book>();
+  readonly #clock: Pick<Clock, 'now'>;
+  readonly #auth: Record<CalendarProvider, FakeAuth>;
+
+  constructor(web: FixtureWeb, clock: Pick<Clock, 'now'>, auth: Record<CalendarProvider, FakeAuth>) {
+    [this.#clock, this.#auth] = [clock, auth];
+    for (const p of ['google', 'microsoft'] as const)
+      web.set(`${PLACES[p].host}/*`, (_, r) => this.#answer(p, r));
+  }
+
+  /** The calendars of this person, one empty one at first. */
+  book(p: Person): Book {
+    const there = this.#books.get(p.id);
+    if (there !== undefined) return there;
+    const book = new Book(p, this.zone);
+    this.#books.set(p.id, book);
+    return book;
+  }
+  refuse(answer: Answer, o: { times?: number; when?: RegExp } = {}): void {
+    for (let n = 0; n < (o.times ?? 1); n += 1)
+      this.refusals.push({ answer, ...(o.when === undefined ? {} : { when: o.when }) });
+  }
+  /** Everything that could have changed something there, whether it did or not. */
+  writes(): CalendarAsked[] {
+    return this.asked.filter((a) => a.method !== 'GET' && !/freeBusy$|getSchedule$/.test(a.path));
+  }
+
+  async #answer(provider: CalendarProvider, r: Asked): Promise<Answer> {
+    const url = new URL(r.path, 'https://calendar.example');
+    const token = (r.headers.authorization ?? '').replace(/^Bearer /, '');
+    const grant = this.#auth[provider].grants.find((g) => g.access.has(token));
+    const works = grant?.alive === true && (grant.access.get(token) ?? 0) > this.#clock.now();
+    const { below } = PLACES[provider];
+    const one: CalendarAsked = {
+      ...{ provider, method: r.method, query: url.searchParams, status: 0 },
+      path: url.pathname.startsWith(below) ? url.pathname.slice(below.length) : `elsewhere ${url.pathname}`,
+      body: r.body === '' ? {} : (JSON.parse(r.body) as JsonObject),
+      who: works ? grant.person.id : null,
+    };
+    this.asked.push(one);
+    await this.before(one);
+    const isGoogle = provider === 'google';
+    const said = (): Answer => {
+      const at = this.refusals.findIndex((x) => x.when?.test(one.path) ?? true);
+      if (at >= 0) return this.refusals.splice(at, 1)[0]?.answer ?? {};
+      if (!works)
+        return isGoogle
+          ? json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, 401)
+          : noGraph(401, 'InvalidAuthenticationToken');
+      const ifMatch = r.headers['if-match'];
+      const q: Question = {
+        ...{ method: one.method, path: one.path, query: one.query, body: one.body },
+        ...{ ifMatch, scopes: grant.scopes },
+      };
+      const book = this.book(grant.person);
+      return isGoogle ? answerGoogle(book, q) : answerGraph(book, q, String(r.headers['prefer'] ?? ''));
+    };
+    const answer = said();
+    one.status = answer.status ?? 200;
+    await this.after(one);
+    if (this.losesNext && one.method !== 'GET' && one.status < 300) {
+      this.losesNext = false;
+      return { ...answer, body: `${String(answer.body ?? '')}${' '.repeat(100)}`, status: 200, stall: 'cut' };
+    }
+    return answer;
+  }
+}
