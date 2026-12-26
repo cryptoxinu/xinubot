@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { FILES, buildBundles, commitAt } from '../../src/build.ts';
@@ -24,6 +24,19 @@ for (const kind of ['development', 'release'] as const) {
     }
   });
 }
+
+test('build.browser_driver: what drives Chrome lies beside the bundle, with its licences and without its installers', async (t) => {
+  const outDir = scratchDir(t);
+  await buildBundles({ kind: 'release', outDir });
+  const at = join(outDir, 'node_modules/playwright-core');
+  const has = (name: string): boolean => existsSync(join(at, name));
+  assert.deepEqual(['LICENSE', 'NOTICE', 'ThirdPartyNotices.txt'].filter(has).length, 3);
+  assert.deepEqual(['bin', 'lib/vite', 'lib/xdg-open'].filter(has), []);
+  const code = `const { chromium } = await import('playwright-core'); console.log(chromium.name());`;
+  writeFileSync(join(outDir, 'ask.mjs'), code);
+  const run = spawnSync(process.execPath, ['ask.mjs'], { cwd: outDir, encoding: 'utf8', env: cleanEnv({}) });
+  assert.equal(run.stdout.trim(), 'chromium', run.stderr);
+});
 
 test('build.own_files: each text that a program reads beside itself is in the bundle, and it is its own', () => {
   const names = FILES.map(([, name]) => basename(name));

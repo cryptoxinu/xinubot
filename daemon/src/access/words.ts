@@ -13,6 +13,8 @@ const CHANGE =
 const MOVE =
   'Rename and move your files there, and put them into the Trash: up to 20 at once and 100 a day in all. Undo brings them back';
 const WEB = 'Search the web and read pages';
+const BROWSE =
+  'Open pages in a browser of its own, read them, and save documents from them into the workspace of the task';
 const LOOKUPS =
   'Look up the weather, and places with their opening hours, at free public services. Their switches are under Connections';
 const MAIL = 'Search and read the mail of the accounts you connected';
@@ -75,6 +77,11 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'browse.open': BROWSE,
+  'browse.read': BROWSE,
+  'browse.picture': BROWSE,
+  'browse.save': BROWSE,
+  'browse.close': BROWSE,
   'weather.forecast': LOOKUPS,
   'places.find': LOOKUPS,
   'mail.search': MAIL,
@@ -139,6 +146,9 @@ const NEVER: Readonly<Record<string, string>> = {
   house_guarded: 'Locks, garage doors, alarms, valves and heating at home',
   'house.act': ACTS,
   'house.scene': ACTS,
+  'browser.act':
+    'Pressing and filling in on websites, except for looking something up where you told it to look',
+  'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   outside_text:
     'What a bot wants to do after it has read a web page, a mail or a file from outside. Only plain documents, moves and the Trash go on',
   earlier_copy: 'Sending again when an earlier copy may have gone',
