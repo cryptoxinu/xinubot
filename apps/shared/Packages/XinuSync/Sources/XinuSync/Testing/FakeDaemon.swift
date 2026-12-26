@@ -817,6 +817,7 @@
         return try json(CancelAnswer(runId: words[1], stopped: true))
       case ("cards", "answer"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
+        if card.state == .expired, try comesBack(card, fields["answer"], device) { break }
         try requireOpen(card)
         try answered(card, fields["answer"], device)
       case ("cards", "seen"):
@@ -1043,6 +1044,28 @@
         socket.end(TransportError.closed(4401))
         sockets[socket.id] = nil
       }
+    }
+
+    /// The one answer that a card still takes when its time is over. What was asked stands on a new card then, and no
+    /// signature of the old one counts for it.
+    private func comesBack(_ card: CardRecord, _ answer: JSONValue?, _ device: DeviceId) throws
+      -> Bool
+    {
+      guard case .object(let said)? = answer else { return false }
+      var fresh = card
+      switch card.body {
+      case .approval(var body) where said["action"] == .string("ask_again"):
+        body.expiresAt = now().addingTimeInterval(60 * 60).millis
+        fresh.body = .approval(body)
+      case .draft(var body) where said["action"] == .string("reopen"):
+        (body.state, body.rev) = (.open, body.rev + 1)
+        fresh.body = .draft(body)
+      default: return false
+      }
+      (fresh.id, fresh.state) = (id("crd"), .open)
+      resolve(card.id, by: device)
+      add(card: fresh)
+      return true
     }
 
     private func requireOpen(_ card: CardRecord) throws {

@@ -15,4 +15,15 @@ final class SuggestionUITests: DemoCase {
     // It is sent when the time is over, and then the card is gone.
     isGone("suggestion.prp_1")
   }
+
+  /// What ran out stands by itself, and one tap asks it again without any signature.
+  func testWhatRanOutIsAskedAgain() {
+    start("scene.quiet", ["XINU_OPEN": "inbox"])
+    see("inbox.expired")
+    picture("inbox-expired")
+    tap("inbox.ask_again")
+    see("inbox.approval")
+    isGone("inbox.expired")
+    XCTAssertEqual(fact("faces"), 0)
+  }
 }

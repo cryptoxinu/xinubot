@@ -41,6 +41,21 @@ enum OwnerPiece: Equatable {
     return pieces
   }
 
+  /// Those of an answer on a card. What stands in the place of a thing has its name.
+  static func pieces(ofAnswer answer: String, _ ranges: [TextRange]) -> [OwnerPiece] {
+    let text = answer as NSString
+    let chips = ranges.compactMap { place -> VaultChip? in
+      guard place.kind == .vault, let item = place.item, 0 <= place.start,
+        place.start < place.end, place.end <= text.length
+      else { return nil }
+      let name = Self.name(
+        text.substring(with: NSRange(location: place.start, length: place.end - place.start)))
+      return name.isEmpty
+        ? nil : VaultChip(item: item, kind: .unknown("saved"), title: name, hint: VaultHint())
+    }
+    return pieces(TextBlock(text: answer, ranges: ranges), chips)
+  }
+
   private static func isEnd(_ letter: Character) -> Bool {
     letter.isWhitespace || ".,;:!?".contains(letter)
   }
@@ -117,31 +132,71 @@ struct OwnerText: View {
       Bubble(block.text, from: .owner)
     } else {
       Bubble(from: .owner) {
-        VStack(alignment: .leading, spacing: Space.tight) {
-          ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
-            switch piece {
-            case .words(let words): BubbleText(words)
-            case .saved(let chip): saved(chip)
-            case .gone(let name):
-              SavedMark(
-                "lock", name.isEmpty ? Text("Removed") : Text(verbatim: name), on: .owner)
-            }
-          }
-        }
-        // Without this the name of the message would stand in the place of the chip's.
-        .accessibilityElement(children: .contain)
+        SavedPieces(
+          pieces: pieces, side: .owner,
+          undo: message.map { message in { VaultAct.undo($0, in: message.id) } }, act: act
+        ) { BubbleText($0) }
       }
     }
   }
 
+  private func act(_ effect: ActionEffect) {
+    Task { await stage.perform(effect, card: nil) }
+  }
+}
+
+/// An answer to a question that went to the vault, or a part of it. The card brings the place and the name of each
+/// thing, and not its kind.
+struct SavedAnswer: View {
+  let answer: String
+  let ranges: [TextRange]
+  let context: CardContext
+
+  var body: some View {
+    let card = context.card.id
+    VStack(alignment: .leading, spacing: Space.tight) {
+      Text("Your answer").font(Letters.second).foregroundStyle(Tint.text2)
+      SavedPieces(
+        pieces: OwnerPiece.pieces(ofAnswer: answer, ranges), side: .bot,
+        undo: { VaultAct.undo($0, on: card) }, act: context.perform
+      ) { Text(verbatim: $0).exactly().font(Letters.message).foregroundStyle(Tint.ink) }
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("question.saved")
+  }
+}
+
+/// Words and chips below each other. A tap on a chip offers its way back.
+private struct SavedPieces<Said: View>: View {
+  let pieces: [OwnerPiece]
+  let side: Bubble<BubbleText>.Side
+  /// Nil as long as the Mac does not have the words.
+  let undo: ((ItemId) -> ActionEffect)?
+  let act: (ActionEffect) -> Void
+  @ViewBuilder let words: (String) -> Said
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.tight) {
+      ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+        switch piece {
+        case .words(let said): words(said)
+        case .saved(let chip): saved(chip)
+        case .gone(let name):
+          SavedMark("lock", name.isEmpty ? Text("Removed") : Text(verbatim: name), on: side)
+        }
+      }
+    }
+    // Without this the name of the message would stand in the place of the chip's.
+    .accessibilityElement(children: .contain)
+  }
+
   private func saved(_ chip: VaultChip) -> some View {
     SavedChip(
-      SavedMark(chip.symbol, Text("\(chip.name) · Saved"), on: .owner),
+      SavedMark(chip.symbol, Text("\(chip.name) · Saved"), on: side),
       id: "saved.\(chip.kind.rawValue)"
     ) {
-      if let message {
+      if let undo {
         Button {
-          act(VaultAct.undo(chip.item, in: message.id))
+          act(undo(chip.item))
         } label: {
           Text("Undo save")
           Text("Removes it from the vault and shows it in chat again.")
@@ -154,10 +209,6 @@ struct OwnerText: View {
         Text("Deletes it from the vault. The chat shows only that something was here.")
       }
     }
-  }
-
-  private func act(_ effect: ActionEffect) {
-    Task { await stage.perform(effect, card: nil) }
   }
 }
 

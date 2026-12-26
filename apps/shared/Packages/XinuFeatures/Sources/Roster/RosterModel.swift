@@ -143,6 +143,25 @@ public final class RosterModel {
   }
   public var earlier: [CardRecord] { content.earlier }
 
+  static let recently: TimeInterval = 7 * 24 * 60 * 60
+  /// What ran out in the last week. A draft does not say when it did, so it stays for as long as this device has it.
+  func ranOut(now: Date) -> [CardRecord] {
+    content.ranOut.filter { card in
+      card.endsAt.map { now.timeIntervalSince(Date(millis: $0)) < Self.recently } ?? true
+    }
+  }
+
+  /// Puts a request into the empty field of the talk of a card that ran out. What the owner has begun to write there
+  /// stays.
+  func prepareToAsk(about card: CardRecord) async {
+    guard let there = try? await workspace.store.composer(card.threadId).text,
+      there.text.isEmpty, there.attachments.isEmpty
+    else { return }
+    let words = NeedWords.askAgain(card, now: workspace.now())
+    await workspace.ownerState.type(
+      UnsentText(text: words, ranges: [], attachments: []), in: card.threadId)
+  }
+
   /// The bots that need the owner, each once.
   public var needing: [BotFace] {
     var seen: Set<Slug> = []

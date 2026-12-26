@@ -45,6 +45,8 @@ public struct RosterContent: Sendable, Equatable {
   public var waiting: [CardRecord] = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
+  /// Those that nobody answered in time, the newest first. One that is asked again leaves them.
+  public var ranOut: [CardRecord] = []
   /// The mirror was read from the daemon. Before that an empty list says nothing.
   public var isRead = false
 
@@ -132,7 +134,14 @@ extension Store {
       content.earlier = try rows(
         db,
         """
-        SELECT json FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        SELECT json FROM cards WHERE state IN ('resolved', 'dismissed')
+        AND \(asked) ORDER BY id DESC LIMIT 20
+        """
+      ).filter { (card: CardRecord) in shown.contains(card.threadId) }
+      content.ranOut = try rows(
+        db,
+        """
+        SELECT json FROM cards WHERE state IN ('expired', 'lost')
         AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }

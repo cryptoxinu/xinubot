@@ -53,6 +53,25 @@ import XinuSync
           ]), [chip]) == [.words(words)])
   }
 
+  /// The card of an answered question has only the places and what stands there, and no list of chips.
+  @Test func anAnswerToAQuestionHasItsChipsToo() {
+    let (visa, gone) = ("[vault: Visa ending 1111]", "[vault: removed]")
+    let answer = "It is \(visa) and \(gone)"
+    func place(_ words: String, _ item: ItemId) -> TextRange {
+      let at = (answer as NSString).range(of: words)
+      return TextRange(start: at.location, end: at.location + at.length, kind: .vault, item: item)
+    }
+    let pieces = OwnerPiece.pieces(
+      ofAnswer: answer,
+      [
+        place(visa, "itm_1"), place(gone, "itm_2"),
+        TextRange(start: 4, end: 900, kind: .vault, item: "itm_3"),
+      ])
+    let named = VaultChip(
+      item: "itm_1", kind: .unknown("saved"), title: "Visa ending 1111", hint: VaultHint())
+    #expect(pieces == [.words("It is"), .saved(named), .words("and"), .gone("")])
+  }
+
   private func talk() async throws -> (demo: Demo, workspace: Workspace, id: ThreadId) {
     let (demo, workspace) = try await open()
     let id = try #require(await demo.daemon.threads.first?.id)

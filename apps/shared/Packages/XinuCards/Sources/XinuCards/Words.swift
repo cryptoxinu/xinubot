@@ -222,7 +222,8 @@ public enum Words {
       return card.kind == "draft"
         ? "This draft expired. Nothing was sent." : "This request expired and nothing was done."
     case .superseded: return "Replaced by a newer one"
-    case .lost: return "This was lost when your Mac restarted"
+    case .lost:
+      return card.kind == "challenge" ? pageIsGone : "This was lost when your Mac restarted"
     case .dismissed: return who("Dismissed", card, thisDevice, status.now)
     // The picked answer is marked on the card itself.
     case .resolved
@@ -231,6 +232,8 @@ public enum Words {
     case .resolved: return who(done(card), card, thisDevice, status.now)
     }
   }
+
+  public static let pageIsGone = "The page with this check is gone"
 
   /// What became of a card that the owner answered. The card does not say what the answer was, and a refusal is one too,
   /// so nothing that was asked is ever called done.
