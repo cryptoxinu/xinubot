@@ -23,6 +23,8 @@ export interface Manners {
   sent: number;
   /** Where it says that it is, when that is not this machine: the dialer that plays its home knows what lies behind. */
   at?: string;
+  /** An address of the newer kind that it gives beside the one here. */
+  beside?: string;
 }
 
 /** The network of one device: a socket of its own on 127.0.0.1, and the group through the relay. */
@@ -41,10 +43,12 @@ export class DeviceNetwork extends Network {
     return [{ name: 'home', type: InterfaceType.Ethernet }];
   }
   getIpMac(): NetworkInterfaceDetails {
-    const { at } = this.#manners;
+    const { at, beside } = this.#manners;
     return {
       mac: this.#mac,
-      ...(at === undefined ? { ipV4: ['127.0.0.1'], ipV6: [] } : { ipV4: [], ipV6: [at] }),
+      ...(at === undefined
+        ? { ipV4: ['127.0.0.1'], ipV6: beside === undefined ? [] : [beside] }
+        : { ipV4: [], ipV6: [at] }),
     };
   }
 

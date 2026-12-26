@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { runningHouse } from './support/program.ts';
+import { type TestContext, test } from 'node:test';
+import { ARecord, AAAARecord, DnsCodec, DnsMessageType, SrvRecord } from '@matter/general';
+import { olderAlone } from '../../src/house/local/matter/network.ts';
+import { type Running, runningHouse } from './support/program.ts';
 
 /** Longer than the library waits before it gives up the one address and takes the next. */
 const SOON_MS = 8_000;
@@ -21,9 +23,45 @@ test('house.network: a device that gives a link-local address alone is reached t
   assert.ok(!r.log.said.some((l) => l.includes('house.dial_refused')));
 });
 
+/** The home of this computer without the newer kind of address. */
+const olderHome = (t: TestContext): Promise<Running> =>
+  runningHouse(t, { dialer: (d) => ({ ...d, own: () => ['127.0.0.1'] }) });
+
 test('house.network: a home where IPv6 is turned off adds a device all the same', async (t) => {
-  const r = await runningHouse(t, { dialer: (d) => ({ ...d, own: () => ['127.0.0.1'] }) });
+  const r = await olderHome(t);
   const lamp = await r.house.lamp('Lamp');
   assert.equal((await r.ask('pair', { proof: { code: lamp.code } })).devices.length, 1);
   assert.equal(lamp.controllers, 1);
+});
+
+test('house.network: a home where IPv6 is turned off does not wait at the address that every device gives in it', async (t) => {
+  const r = await olderHome(t);
+  const lamp = await r.house.lamp('Lamp', { beside: 'fe80::5' });
+  const began = performance.now();
+  await r.ask('pair', { proof: { code: lamp.code } });
+  const tookMs = Math.round(performance.now() - began);
+  t.diagnostic(`${tookMs} ms`);
+  assert.equal(lamp.controllers, 1);
+  assert.ok(tookMs < SOON_MS, `${tookMs} ms`);
+});
+
+test('house.network: of an announcement the newer address goes where the same name has an older one, and nothing else', () => {
+  const srv = SrvRecord('one', { priority: 0, weight: 0, port: 5540, target: 'LAMP' });
+  const said = DnsCodec.encode({
+    messageType: DnsMessageType.Response,
+    answers: [srv],
+    additionalRecords: [
+      AAAARecord('LAMP', 'fe80::5'),
+      ARecord('lamp', '127.0.0.1'),
+      AAAARecord('thread', 'fe80::6'),
+    ],
+  }) as Uint8Array;
+  const heard = DnsCodec.decode(olderAlone(said));
+  assert.deepEqual(heard?.answers[0]?.value, srv.value);
+  assert.deepEqual(
+    heard?.additionalRecords.map((r) => r.value as string),
+    ['127.0.0.1', 'fe80::6'],
+  );
+  const junk = new Uint8Array([1, 2, 3]);
+  assert.equal(olderAlone(junk), junk);
 });

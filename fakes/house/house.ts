@@ -44,10 +44,10 @@ export interface SimulatedHouse {
   readonly devices: MatterDevice[];
   /** Everything that announces itself and is no simulated device. */
   readonly others: Announcer;
-  /** `at`: the only address that it gives, for a home that a test plays. */
+  /** `at`: the only address that it gives, for a home that a test plays. `beside`: one that it gives beside the one here. */
   lamp(
     name: string,
-    o?: { delayMs?: number; lies?: boolean; dims?: boolean; at?: string },
+    o?: { delayMs?: number; lies?: boolean; dims?: boolean; at?: string; beside?: string },
   ): Promise<MatterDevice>;
   /** A lock on a door. It is open at first. */
   lock(name: string): Promise<SimulatedLock>;
@@ -55,7 +55,7 @@ export interface SimulatedHouse {
   /** `tellsEveryS`: how long it is silent at most when nothing changes. */
   device(
     name: string,
-    o?: { delayMs?: number; maker?: string; tellsEveryS?: number; at?: string },
+    o?: { delayMs?: number; maker?: string; tellsEveryS?: number; at?: string; beside?: string },
   ): Promise<MatterDevice>;
   /** A bridge with lamps behind it, each in a room that the bridge knows. */
   bridge(name: string, children: number, rooms?: readonly string[]): Promise<MatterDevice>;

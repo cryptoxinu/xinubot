@@ -50,13 +50,22 @@ export class MatterDevice {
   static async make(
     hub: Hub,
     nth: number,
-    o: { name: string; maker?: string; delayMs?: number; tellsEveryS?: number; memory?: Memory; at?: string },
+    o: {
+      name: string;
+      maker?: string;
+      delayMs?: number;
+      tellsEveryS?: number;
+      memory?: Memory;
+      at?: string;
+      beside?: string;
+    },
   ): Promise<MatterDevice> {
     const hex = nth.toString(16).padStart(4, '0');
     const mac = `02:00:00:00:${hex.slice(0, 2)}:${hex.slice(2)}`;
     const manners: Manners = {
       ...{ isOff: false, delayMs: o.delayMs ?? 0, received: 0, sent: 0 },
       ...(o.at === undefined ? {} : { at: o.at }),
+      ...(o.beside === undefined ? {} : { beside: o.beside }),
     };
     const env = new Environment(`device-${nth}`);
     const crypto = new NodeJsStyleCrypto(nodeCrypto);

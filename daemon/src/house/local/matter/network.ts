@@ -2,6 +2,9 @@ import {
   AddressInUseError,
   type Bytes,
   ChannelType,
+  DnsCodec,
+  type DnsRecord,
+  DnsRecordType,
   InterfaceType,
   Network,
   NetworkError,
@@ -63,8 +66,10 @@ export class HouseNetwork extends Network {
     // has a socket for it that reaches nobody.
     if (!own.includes(family) && (family === 4 || own.length === 0))
       throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
-    if (o.listeningPort === MDNS_PORT)
-      return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns', this.#on());
+    if (o.listeningPort === MDNS_PORT) {
+      const group = await this.#dialer.udp('mdns', { family });
+      return asMatterSocket(own.includes(6) ? group : withoutNewer(group), 'mdns', this.#on());
+    }
     try {
       const [port, given] = [o.listeningPort ?? 0, this.#given];
       const socket = await this.#dialer.udp('home', { family, port, given: given.has });
@@ -76,6 +81,39 @@ export class HouseNetwork extends Network {
       throw new AddressInUseError('another program has this port', { cause: e });
     }
   }
+}
+
+/** What can be written again as it was. All else, as the list of what a name does not have, may point into the old bytes. */
+const KEPT = new Set([DnsRecordType.A, DnsRecordType.PTR, DnsRecordType.TXT, DnsRecordType.SRV]);
+
+/**
+ * The group as a home without IPv6 hears it. Every device of Matter announces an address of the newer kind first, and
+ * matter.js waits ten seconds at each that is refused before it takes the next. So where a name has one of the older kind
+ * beside it, that one alone is heard. A device with nothing else is left as it is, and the adding says why it is not reached.
+ */
+function withoutNewer(group: DatagramSocket): DatagramSocket {
+  return {
+    ...{ port: group.port, family: group.family },
+    send: (data, to) => group.send(data, to),
+    close: () => group.close(),
+    onDatagram: (fn) => group.onDatagram((d) => fn({ ...d, data: olderAlone(d.data) })),
+  };
+}
+export function olderAlone(data: Uint8Array): Uint8Array {
+  const m = DnsCodec.decode(data as Bytes);
+  // A question may hold records too, and it is put together in another way. No address is learned from it.
+  if (m === undefined || m.queries.length > 0) return data;
+  const all = [...m.answers, ...m.additionalRecords] as DnsRecord[];
+  const older = new Set(all.filter((r) => r.recordType === DnsRecordType.A).map((r) => r.name.toLowerCase()));
+  const isDropped = (r: DnsRecord): boolean =>
+    r.recordType === DnsRecordType.AAAA && older.has(r.name.toLowerCase());
+  if (!all.some(isDropped)) return data;
+  const kept = (records: DnsRecord[]): DnsRecord[] =>
+    records.filter((r) => KEPT.has(r.recordType) || (r.recordType === DnsRecordType.AAAA && !isDropped(r)));
+  return DnsCodec.encode({
+    ...{ transactionId: m.transactionId, messageType: m.messageType },
+    ...{ answers: kept(m.answers), additionalRecords: kept(m.additionalRecords) },
+  }) as Uint8Array;
 }
 
 const isGroup = (address: string): boolean => address === '224.0.0.251' || /^ff02::fb(%|$)/i.test(address);
