@@ -300,14 +300,21 @@ test('home.settings: the form of a tracker is no secret, whatever its fields are
     valuesIn({ isKept: () => false }, 'spaces/personal/trackers/doors.yaml', text).map((f) =>
       text.slice(f.start, f.end),
     );
-  const nested = (name: string): string =>
-    `fields:\n  - name: place\n    type: text\n  - name: ${name}\n    type: select\n    options:\n      - blue\n      - red\nkey:\n  - place\nwriters:\n  - primary\n`;
-  const inOneLine = (name: string): string =>
-    `fields:\n  - { name: place, type: text }\n  - { name: ${name}, type: select, options: [blue, red] }\nkey: [place]\nwriters: [primary]\n`;
+  const nested = (name: string, more: string): string =>
+    `fields:\n  - name: ${name}\n    type: ${more}\n  - name: place\n    type: text\nkey:\n  - place\nwriters:\n  - primary\n`;
+  const inOneLine = (name: string, more: string): string =>
+    `fields:\n  - { name: ${name}, type: ${more} }\n  - { name: place, type: text }\nkey: [place]\nwriters: [primary]\n`;
+  const listed = 'select\n    options:\n      - blue\n      - red';
   for (const name of ['order_no', 'code', 'pin', 'login', 'password', 'wifi_password', 'account'])
-    for (const text of [nested(name), inOneLine(name)]) assert.deepEqual(read(text), [], text);
-  for (const text of [nested('note'), inOneLine('note')])
+    for (const text of [nested(name, 'text'), inOneLine(name, 'text')])
+      assert.deepEqual(read(text), [], text);
+  for (const name of ['order_no', 'code', 'pin', 'login'])
+    for (const text of [nested(name, listed), inOneLine(name, 'select, options: [blue, red]')])
+      assert.deepEqual(read(text), [], text);
+  for (const text of [nested('note', listed), inOneLine('note', 'text')])
     assert.deepEqual(read(`${text}# The wifi password is ${PASSWORD}\n`), [PASSWORD]);
+  // What is offered as a password in the list of a field of passwords may well be one.
+  assert.deepEqual(read(nested('password', listed.replace('blue', PASSWORD))), [PASSWORD]);
 });
 
 test('home.start: what the owner put back is known after a new start', async (t) => {
