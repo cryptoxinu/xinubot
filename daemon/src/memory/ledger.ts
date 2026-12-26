@@ -275,9 +275,18 @@ export class Ledger {
   #again(t: Tx, there: Fact, f: NewFact): Kept {
     t.prepare('UPDATE facts SET confidence = min(1, confidence + 0.1) WHERE id = ?').run([there.id]);
     if (f.origin === 'owner' && there.scope.startsWith('space:')) {
+      // With whose words did it, so that it can be taken back with them.
+      const { knownTo, source, runId } = f;
       if (f.knownBy === 'owner')
-        this.audience(t, [there.id], f.knownTo === null ? { to: 'all' } : only(f.knownTo), 'owner');
-      else if (f.knownTo !== null) this.widen(t, [there.id], f.knownTo, 'told_again');
+        this.audience(
+          t,
+          [there.id],
+          knownTo === null ? { to: 'all' } : only(knownTo),
+          'owner',
+          source,
+          runId,
+        );
+      else if (knownTo !== null) this.widen(t, [there.id], knownTo, 'told_again', runId, source);
     }
     return { status: 'duplicate', id: there.id };
   }
@@ -417,9 +426,10 @@ export class Ledger {
     a: Audience,
     cause: AudienceCause,
     messageId?: string,
+    runId?: string,
   ): { auditId: string } {
     const knownTo = a.to === 'all' ? null : [a.bot];
-    return this.#audience(t, refs, () => knownTo, cause, { messageId });
+    return this.#audience(t, refs, () => knownTo, cause, { messageId, runId });
   }
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
@@ -437,10 +447,11 @@ export class Ledger {
     bots: readonly string[],
     cause: AudienceCause,
     runId?: string,
+    messageId?: string,
   ): { auditId: string } {
     const next = (f: Fact): string[] | null =>
       f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])];
-    return this.#audience(t, refs, next, cause, { runId });
+    return this.#audience(t, refs, next, cause, { runId, messageId });
   }
   /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
   without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
@@ -535,7 +546,7 @@ export class Ledger {
 /** Where a change was asked for. */
 interface Said {
   runId?: string | undefined;
-  /** In whose words the owner asked for it. */
+  /** The words that asked for it: a message, or what a device sent from the sheet. */
   messageId?: string | undefined;
 }
 interface Noted {
