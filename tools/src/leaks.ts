@@ -189,7 +189,7 @@ export function scanCommits(repo: string, revs: readonly string[], clean?: Clean
 /** Every file of ours that this check runs, and what is allowed. `tools/test/remembered` compares it with the imports. */
 export const PROGRAM: readonly string[] = [
   ...['leaks.ts', 'leak-rules.ts', 'host-facts.ts', 'released/words.ts', 'released/xkeep.ts'],
-  ...['released/zip.ts', 'show.ts'],
+  ...['released/long-values.ts', 'released/zip.ts', 'show.ts'],
   ...['git.ts', 'lib.ts', 'clean-memory.ts', 'secrets.ts', 'secret-rules.ts', 'fetch-tools.ts'],
   '../leak-allow.json',
 ].map((f) => join(import.meta.dirname, f));
