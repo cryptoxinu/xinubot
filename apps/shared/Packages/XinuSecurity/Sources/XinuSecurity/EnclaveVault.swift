@@ -113,11 +113,36 @@ public struct EnclaveVault: KeyVault {
     return (EnclaveDeviceSigner(key: key), try approvalSigner(ref))
   }
 
+  // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
+  // owner has read a whole sheet.
+  public func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState {
+    guard try item(.approval, ref).read() != nil else { return .missing }
+    let context = LAContext()
+    var refusal: NSError?
+    let isReady = context.canEvaluatePolicy(
+      .deviceOwnerAuthenticationWithBiometrics, error: &refusal)
+    let (made, enrolled) = (
+      try item(.faces, ref).read(), context.domainState.biometry.stateHash
+    )
+    if isReady { return made == enrolled ? .usable : .changed }
+    // Without a sensor nothing can be compared, unless it says itself that nobody is enrolled any more.
+    if (refusal as? LAError)?.code == .biometryNotEnrolled { return .changed }
+    if let made, let enrolled, made != enrolled { return .changed }
+    return .resting
+  }
+
+  public func approvalKeyId(_ ref: KeyRef) throws -> String? {
+    guard let sealed = try item(.approval, ref).read() else { return nil }
+    let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
+    return base64url(Data(SHA256.hash(data: key.publicKey.x963Representation)))
+  }
+
+  public func destroyApproval(_ ref: KeyRef) throws {
+    for part in [Part.approval, .faces] { try item(part, ref).delete() }
+  }
+
   private func approvalSigner(_ ref: KeyRef) throws -> (any ApprovalSigner)? {
-    // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
-    // owner has read a whole sheet.
-    guard let sealed = try item(.approval, ref).read(),
-      try item(.faces, ref).read() == Self.enrolledState()
+    guard try approvalState(ref) == .usable, let sealed = try item(.approval, ref).read()
     else { return nil }
     let access = try accessControl(
       kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
@@ -201,7 +226,10 @@ private struct EnclaveApprovalSigner: ApprovalSigner, @unchecked Sendable {
     } catch let error as LAError {
       switch error.code {
       case .userCancel, .appCancel, .systemCancel: throw KeyVaultError.cancelled
-      case .biometryNotEnrolled, .biometryNotAvailable: throw KeyVaultError.noBiometry
+      case .biometryNotEnrolled: throw KeyVaultError.approvalKeyDead
+      case .biometryNotAvailable, .biometryLockout: throw KeyVaultError.sensorResting
+      // A keyboard with the sensor is not paired with this Mac, or is off. An iPhone has no name for either.
+      case _ where [-12, -13].contains(error.code.rawValue): throw KeyVaultError.sensorResting
       default: throw error
       }
     }

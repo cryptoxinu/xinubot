@@ -103,18 +103,19 @@ struct LinkBanner: View {
   }
 }
 
-/// The approval key of this device is dead, because the face it was made for changed (rule 25).
+/// The approval key of this device is dead, because the face or the fingers it was made for changed (rule 25). A device
+/// that approves nothing by its nature says so on its own page alone.
 struct KeyBanner: View {
   let workspace: Workspace
   @Environment(Client.self) private var client: Client?
   @State private var explains = false
 
   var body: some View {
-    if !workspace.canApprove {
+    if workspace.approving == .changed {
       Button {
         explains = true
       } label: {
-        Banner(Text("This \(Compat.deviceWord) cannot approve"), symbol: "faceid")
+        Banner(Text(Approving.changed.title), symbol: Compat.isPhone ? "faceid" : "touchid")
       }
       .buttonStyle(RowStyle())
       .accessibilityHint("Says what helps")
@@ -122,15 +123,13 @@ struct KeyBanner: View {
       .sheet(isPresented: $explains) {
         AskSheet {
           Avatar(.app, state: .waiting, size: Size.Avatar.sheet)
-          HeroWords(title: Text("This \(Compat.deviceWord) cannot approve"), line: nil)
-          Text(
-            "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
-          )
-          .font(Letters.message).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+          HeroWords(title: Text(Approving.changed.title), line: nil)
+          Text(Approving.changed.line).font(Letters.message).foregroundStyle(Tint.text2)
+            .multilineTextAlignment(.center)
         } buttons: {
           Pill(size: .large, id: "key.pair_again") {
             explains = false
-            client?.beginPairing(.newKeys)
+            client?.pairAgain()
           } words: {
             Text("Pair again")
           }
