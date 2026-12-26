@@ -58,6 +58,8 @@ interface Tree {
 interface World {
   document: object;
   location: { origin: string; href: string; pathname: string };
+  /** Whose document it is. `null` where a site has shut it away from itself, which its address does not show. */
+  origin: string;
   innerWidth: number;
   innerHeight: number;
   Document: { prototype: object };
@@ -85,7 +87,8 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
   const list = (x: unknown): El[] => Array.prototype.slice.call(x) as El[];
   const inDoc = (s: string): El[] => list(own(w.Document.prototype, 'querySelectorAll', doc, s));
   const said: LoginRead = { path: w.location.pathname, step: null, names: [], why: null, sent: false };
-  if (w.location.origin !== ask.origin || (ask.path !== null && w.location.pathname !== ask.path))
+  const isTheirs = (): boolean => w.origin === ask.origin && w.location.origin === ask.origin;
+  if (!isTheirs() || (ask.path !== null && w.location.pathname !== ask.path))
     return { ...said, why: 'wrong_page' };
 
   /** The document and every part of it with an open tree of its own. */
@@ -269,7 +272,7 @@ export async function loginStep(ask: LoginAsk): Promise<LoginRead> {
       now.form === found.form &&
       now.fields.length === found.fields.length &&
       now.fields.every((f, i) => f.el === found.fields[i]?.el) &&
-      w.location.origin === ask.origin &&
+      isTheirs() &&
       (ask.path === null || w.location.pathname === ask.path) &&
       typed.every(({ el, value }) => el.type !== 'password' || el.value === value);
     if (!isSame) return stop('unsafe_page');

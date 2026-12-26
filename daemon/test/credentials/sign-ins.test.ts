@@ -210,7 +210,9 @@ void test('fill.superseded: an account that became another one, or a pause, gets
   const token = await x.enter(a.stageId);
   x.store.tx((r) => r.prepare('UPDATE accounts SET binding = binding + 1').run([]));
   await assert.rejects(x.fill(x.body(a, token)), codeIs('superseded'));
-  x.store.tx((r) => r.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('paused', '1')").run([]));
+  x.store.tx((r) =>
+    r.prepare("INSERT OR REPLACE INTO meta (key, value, created_at) VALUES ('paused', '1', 0)").run([]),
+  );
   await assert.rejects(x.fill(x.body(a, token)), codeIs('paused'));
   await assert.rejects(x.begin(), codeIs('paused'));
   assert.deepEqual(x.typed, []);

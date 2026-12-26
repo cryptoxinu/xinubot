@@ -6,6 +6,7 @@ import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browse
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { PUBLIC } from '../support/fake-network.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { type AtWork, until } from '../support/engine-start.ts';
 
 const HOST = 'shop.example.org';
@@ -79,7 +80,7 @@ describe('signing in by hand', { skip: noChrome }, () => {
     const page = pageOf(o);
     await page.click('#door');
     await page.waitForURL(`https://${DOOR}/**`);
-    refusedWith(await x.b(w, 'snapshot', { tab: o.id }), 'lease_limit', /something else/);
+    await assert.rejects(x.browser.snapshot(x.browser.tabs.view(o)), codeIs('lease_limit'));
     assert.deepEqual(
       [x.browser.tabs.view(o).url, x.browser.tabs.view(o).title],
       [`https://${HOST}/login`, ''],
@@ -88,7 +89,7 @@ describe('signing in by hand', { skip: noChrome }, () => {
     await page.click('button');
     await page.waitForURL(`https://${HOST}/back**`);
     assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
-    refusedWith(await x.b(w, 'snapshot', { tab: o.id }), 'lease_limit', /something else/);
+    await assert.rejects(x.browser.snapshot(x.browser.tabs.view(o)), codeIs('lease_limit'));
     assert.deepEqual(said(await x.goOn(w, call, 'answer')), { ok: true, how: 'owner', tab: o.id });
 
     const seen = await x.b(w, 'snapshot', { tab: o.id });
@@ -148,6 +149,7 @@ describe('signing in by hand', { skip: noChrome }, () => {
     // They said in the talk that it is done, and it is: the same question is enough then.
     isIn = true;
     await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
     const third = await signIn();
     assert.deepEqual(said(third), { ok: true, how: 'owner', tab: o.id });
     assert.doesNotMatch(kept(), /canary/i);

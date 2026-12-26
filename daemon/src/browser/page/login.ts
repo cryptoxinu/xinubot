@@ -43,7 +43,7 @@ export class LoginPage {
     const { session, frame } = this.#tab.guard;
     if (session === null) throw gone();
     const { frameTree } = await withDeadline(this.#clock, TELL_MS, session.send('Page.getFrameTree'), gone);
-    // One that is shut away from its own site has no origin of its own.
+    // Chrome makes this origin from the address. Whether the page is shut away from its site is seen in the page itself.
     const { securityOrigin, url } = frameTree.frame;
     if (frameTree.frame.id !== frame || !URL.canParse(url)) return { origin: '', path: '' };
     const { origin, pathname } = new URL(url);

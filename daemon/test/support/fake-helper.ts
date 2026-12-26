@@ -261,9 +261,9 @@ export class FakeHelper {
   #stage(method: HelperMethod, p: Json): Json {
     const as = <M extends HelperMethod>(): HelperParams[M] => p as unknown as HelperParams[M];
     try {
-      if (method === 'cred.stage_begin') return this.stage.begin(as<'cred.stage_begin'>());
+      if (method === 'cred.stage_begin') return { ...this.stage.begin(as<'cred.stage_begin'>()) };
       if (method === 'cred.stage_put') return this.stage.put(as<'cred.stage_put'>());
-      if (method === 'cred.stage_seal') return this.stage.seal(as<'cred.stage_seal'>());
+      if (method === 'cred.stage_seal') return { ...this.stage.seal(as<'cred.stage_seal'>()) };
       if (method === 'cred.release_for_fill')
         return this.stage.release(as<'cred.release_for_fill'>()) as unknown as Json;
       if (method === 'cred.stage_drop') return this.stage.drop(as<'cred.stage_drop'>());

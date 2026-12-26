@@ -15,9 +15,9 @@ import type { Helper } from '../../src/helper/client.ts';
 import type { ComputerId } from '../../src/computers/types.ts';
 import { type BrowserLab, SPACE, browserLab, outlineOf } from '../support/browser-lab.ts';
 import { FakeStage } from '../support/fake-stage.ts';
-import { DEVICE } from '../support/temp-store.ts';
+import { DEVICE, codeIs } from '../support/temp-store.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
-import { refusedWith, said, words } from '../support/core-tools.ts';
+import { said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import type { Answer, Asked } from '../support/fixture-web.ts';
 
@@ -59,6 +59,7 @@ describe('typing a login', { skip: noChrome }, () => {
   });
   beforeEach(async () => {
     [isIn, given] = [false, []];
+    x.web.asked.length = 0;
     x.web.set(`${HOST}/`, () => ({ body: isIn ? '<title>Club</title><h1>Your orders</h1>' : LINK }));
     x.web.set(`${HOST}/me`, () => ({ body: isIn ? '<p id=who>Alex@example.com</p>' : LINK }));
     x.web.set(`${HOST}/login`, () => ({ body: LOGIN }));
@@ -98,6 +99,12 @@ describe('typing a login', { skip: noChrome }, () => {
   };
   const login = release({ username: NAME, password: PASSWORD });
 
+  /** A run waits for one card at a time. */
+  const nextRun = async (): Promise<void> => {
+    await x.clear();
+    await w.end();
+    w = await x.p.atWork();
+  };
   /** The bot has asked, the card is there, and the tab waits at the page to sign in at. */
   async function waiting(): Promise<{ call: Awaited<ReturnType<BrowserLab['call']>>; tab: OpenTab }> {
     const call = await x.call(w, 'sign_in', { op: 'sign_in', account });
@@ -251,7 +258,7 @@ describe('typing a login', { skip: noChrome }, () => {
       const { tab } = await waiting();
       assert.equal(reasonOf(await run(tab)), 'unsafe_page', name);
       assert.equal(await tab.page?.holdsPassword(), false, name);
-      await x.clear();
+      await nextRun();
     }
     // Between the look and the value another page came.
     x.web.set(`${HOST}/login`, { body: LOGIN });
@@ -300,8 +307,7 @@ describe('typing a login', { skip: noChrome }, () => {
         ['/login', 'mail'],
         ['/password', 'pass'],
         ['/session', 'otp'],
-        ['/code', 'otp'],
-      ].slice(0, (done as { flow: FlowStep[] }).flow.length),
+      ],
     );
     const bodies = x.web.asked.map((a) => [a.path, decodeURIComponent(a.body)]);
     assert.ok(bodies.every(([path, body]) => path === '/session' || !body?.includes(PASSWORD)));
@@ -363,8 +369,9 @@ describe('typing a login', { skip: noChrome }, () => {
     const seen: string[] = [];
     let isDark = true;
     const look = async (when: string): Promise<void> => {
-      for (const op of ['snapshot', 'screenshot'])
-        refusedWith(await x.b(w, op, { tab: tab.id }), 'lease_limit', /something else/);
+      const lease = x.browser.tabs.view(tab);
+      await assert.rejects(x.browser.snapshot(lease), codeIs('lease_limit'));
+      await assert.rejects(x.browser.screenshot(lease), codeIs('lease_limit'));
       isDark &&=
         pcs.shown(COMPUTER) === null && (await pcs.target(COMPUTER, tab.id, { x: 50, y: 20 })) === null;
       isDark &&= !(await pcs.allowed(COMPUTER, 'challenge', { at: tab.id, signed: true }));
@@ -439,7 +446,7 @@ describe('typing a login', { skip: noChrome }, () => {
     };
     const { browser } = x;
     const signIns = new SignIns({
-      ...{ clock: x.p.clock, log: x.p.f.log, store: () => x.p.store, fill },
+      ...{ clock: x.p.clock, log: x.p.f.log, store: () => x.p.f.store ?? assert.fail('no store'), fill },
       helper: () =>
         ({ call: (m: string, p: never) => Promise.resolve(calls[m]?.(p)) }) as unknown as Pick<
           Helper,
@@ -461,7 +468,7 @@ describe('typing a login', { skip: noChrome }, () => {
     await tab.page?.page.goto(`${SITE}/login?next=canary-place#x`);
     const a = await signIns.begin(account, card, 'sheet', DEVICE);
     assert.deepEqual([a.address, a.isNew], [`${SITE}/login`, true], 'without what else stood in the address');
-    assert.equal(browser.isWatchable(tab), false, 'nobody watches while the owner types');
+    assert.equal(x.p.port('browserComputers').shown(COMPUTER), null, 'nobody watches while the owner types');
     await signIns.put(a.stageId, 'username', NAME, DEVICE);
     const { token = '' } = await signIns.put(a.stageId, 'password', PASSWORD, DEVICE);
     const body = {

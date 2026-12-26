@@ -149,6 +149,7 @@ class Attempt {
   #given: Released | null = null;
   #isTyped = false;
   #hasSentPassword = false;
+  #hasSentCode = false;
   /** One for each page of the browser: what was looked at in one is not typed into another. */
   readonly #pages = new WeakMap<PageView, LoginPage>();
 
@@ -222,8 +223,9 @@ class Attempt {
     for (let at = first; ;) {
       const { step } = at;
       const page: FlowStep = { path: at.path, fields: at.names };
-      // The same page once more is the next try of a code.
-      const isNew = !same(this.#flow.at(-1), page);
+      // The next try of a code is no page of its own, also where the site asks for it at another address.
+      const isNextTry = step === 'code' && this.#hasSentCode && this.#o.flow === null;
+      const isNew = !isNextTry && !same(this.#flow.at(-1), page);
       if (step === null || this.#p.clock.elapsed() > end) return this.#end(no('unconfirmed'));
       if (isNew && this.#flow.length === MOST_PAGES) return this.#end(no('unconfirmed'));
       if (isNew && !this.#isKnown(at)) return this.#end(no('flow_changed'));
@@ -237,6 +239,7 @@ class Attempt {
       const done = await this.#in((p) => p.type(this.#origin, at, values));
       if (!done.sent) return this.#end(no(done.why ?? 'unsafe_page'));
       this.#hasSentPassword ||= step === 'password';
+      this.#hasSentCode ||= step === 'code';
       if (isNew) this.#flow.push(page);
       const answer = await this.#in((p) => p.answered(at));
       if (this.#p.browser.wasKeptOut(this.#o.tab)) return this.#end(no('unsafe_page'));
