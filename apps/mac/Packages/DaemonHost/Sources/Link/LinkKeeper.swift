@@ -158,12 +158,20 @@ public actor LinkKeeper {
   /// What the code for a new phone says of the way to this Mac. Nil in a build without the library.
   public nonisolated func place() throws -> LinkPlace? {
     guard let health else { return nil }
-    let id = seen.withLock { $0.id }
-    guard health == .on, let id, let relay = parts.state.now.freeRelay else {
-      // On, and yet without its key or its relay: that lasts for a moment.
-      throw HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
+    guard health == .on, let known else { throw notYet(health) }
+    return known
+  }
+
+  /// The key of this Mac and its relay, also while that relay cannot be reached.
+  private nonisolated var known: LinkPlace? {
+    guard let id = seen.withLock({ $0.id }), let relay = parts.state.now.freeRelay else {
+      return nil
     }
     return LinkPlace(id: id, relays: [LinkRelay(kind: .free, url: relay)])
+  }
+  /// On, and yet without its key or its relay: that lasts for a moment.
+  private nonisolated func notYet(_ health: LinkHealth) -> HelperFailure {
+    HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
   }
 
   /// `system.link_admit`: the whole list, as the daemon has it now. With `off` nothing answers behind the link, so it
@@ -181,9 +189,11 @@ public actor LinkKeeper {
     start()
   }
 
-  /// `system.link_dial`: whether a new Mac answered there. Its key is on the list already, for the pairing routes alone.
-  public func dial(_ to: OfferedLink) async -> Bool {
-    guard process != nil else { return false }
+  /// `system.link_dial`: where a new Mac finds this one from now on, once it has answered there. Nil when it did not. Its
+  /// key is on the list already, for the pairing routes alone. A relay that is out for the moment does not count: they
+  /// have found each other, and a phone that is to scan a code has not.
+  public func dial(_ to: OfferedLink) async throws -> LinkPlace? {
+    guard process != nil else { return nil }
     dialled += 1
     let (n, answer) = (dialled, Once<Bool>())
     dials[n] = answer
@@ -195,7 +205,9 @@ public actor LinkKeeper {
       dials[n] = nil
     }
     send(LinkOrder(dial: .init(n: n, to: to)))
-    return await answer.wait() ?? false
+    guard await answer.wait() == true else { return nil }
+    guard let known else { throw notYet(health ?? .starting) }
+    return known
   }
 
   /// Ends the link and keeps it off, over restarts too (SEC-129). Access is cut also when that could not be written down.

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
@@ -87,8 +88,10 @@ private struct Spy: NamespaceHandling {
   private let mac = TestDevice("5")
   private let link = OfferedLink(
     id: String(repeating: "0a", count: 32),
+    relays: [OfferedRelay(kind: .free, url: "https://relay.example")])
+  private let place = LinkPlace(
+    id: String(repeating: "0b", count: 32),
     relays: [LinkRelay(kind: .free, url: "https://relay.example")])
-  private let place = LinkPlace(id: String(repeating: "0b", count: 32), relays: [])
 
   private func params(
     _ id: String, _ host: TestHost, key: P256.Signing.PrivateKey? = nil, link: OfferedLink? = nil
@@ -113,12 +116,10 @@ private struct Spy: NamespaceHandling {
   @Test func onlyTheKeyOfASignedOfferIsDialledAndOnce() async throws {
     let dialled = Mutex<[OfferedLink]>([])
     let place = place
-    let host = try TestHost(
-      place: { place },
-      dial: { to in
-        dialled.withLock { $0.append(to) }
-        return true
-      })
+    let host = try TestHost(dial: { to in
+      dialled.withLock { $0.append(to) }
+      return place
+    })
     try host.add(phone)
     let wire = Wire(host.service)
     try await wire.greet()
@@ -162,7 +163,7 @@ private struct Spy: NamespaceHandling {
   @Test func whoWasNotReachedGetsNoWayAndMayTryAgain() async throws {
     let place = place
     let answers = Mutex(false)
-    let host = try TestHost(place: { place }, dial: { _ in answers.withLock { $0 } })
+    let host = try TestHost(dial: { _ in answers.withLock { $0 } ? place : nil })
     try host.add(phone)
     let wire = Wire(host.service)
     try await wire.greet()
@@ -178,11 +179,25 @@ private struct Spy: NamespaceHandling {
     await wire.close()
   }
 
+  @Test func aMacThatAnsweredAndCannotBeToldTheWayHearsWhy() async throws {
+    // What the code for a phone would say plays no part in it.
+    let host = try TestHost(
+      place: { throw HelperFailure(.conflict, "no code now") },
+      dial: { _ in throw HelperFailure(.conflict, LinkHealth.noRelay.sentence) })
+    try host.add(phone)
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let answer = try await wire.call("system.link_dial", try jsonValue(try params("o1", host)))
+    #expect(errorCode(answer) == "conflict")
+    #expect(answer["error"]?["message"] == .string(LinkHealth.noRelay.sentence))
+    await wire.close()
+  }
+
   @Test func aMacThatWasRemovedIsNotDialled() async throws {
     let dials = Mutex(0)
     let host = try TestHost(dial: { _ in
       dials.withLock { $0 += 1 }
-      return true
+      return nil
     })
     try host.add(phone)
     let wire = Wire(host.service)

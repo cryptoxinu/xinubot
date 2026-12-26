@@ -170,7 +170,7 @@ struct TestHost {
     handlers: [String: any NamespaceHandling] = [:],
     admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
     place: @escaping @Sendable () throws -> LinkPlace? = { nil },
-    dial: @escaping @Sendable (OfferedLink) async -> Bool = { _ in false },
+    dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
     signer: (any HostSigning)? = nil
   ) throws {
     state = try StateBox(storage: storage)

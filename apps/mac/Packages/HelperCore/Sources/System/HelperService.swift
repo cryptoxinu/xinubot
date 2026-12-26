@@ -30,8 +30,8 @@ public final class HelperService: Sendable {
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
-    /// Whether a new Mac was reached there.
-    public var dial: @Sendable (OfferedLink) async -> Bool
+    /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
+    public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
     public var signer: (any HostSigning)?
 
     public init(
@@ -43,7 +43,7 @@ public final class HelperService: Sendable {
       updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
-      dial: @escaping @Sendable (OfferedLink) async -> Bool = { _ in false },
+      dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
       signer: (any HostSigning)? = nil
     ) {
       self.state = state
@@ -307,9 +307,10 @@ final class HelperSession: Sendable {
       let p = try fromJSON(DeviceEnrolParams.self, params)
       // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
       try service.enrolment.check(p)
-      guard let to = service.offered.take(p.offer, now: parts.clock.millis()), await parts.dial(to)
-      else { return .object([:]) }
-      return try jsonValue(LinkDialed(link: try? parts.place()))
+      guard let to = service.offered.take(p.offer, now: parts.clock.millis()) else {
+        return .object([:])
+      }
+      return try jsonValue(LinkDialed(link: try await parts.dial(to)))
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)
