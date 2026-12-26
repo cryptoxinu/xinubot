@@ -19,13 +19,14 @@ import { registerFacts } from '../../src/policy/registries.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
 import { item } from '../support/capture-lab.ts';
 import { columnsWith, traces } from '../support/canary.ts';
+import { ASKS_CHECKPOINT, checkpoint, shortLegs } from '../support/checkpoints.ts';
 import { allowed, atWork } from '../support/engine-start.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt, reasonOf, settled } from '../support/race.ts';
-import { calls, filler, says } from '../support/loop-lab.ts';
+import { calls, filler, says, textOf } from '../support/loop-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { fakeTool } from '../support/tool-start.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
 
 const SAID = 'Orla Quist rents the boathouse at quokkatown.';
 const NOTE = 'bots/primary/notes/orla.md';
@@ -172,6 +173,42 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
   assert.ok(!/Orla Quist rents|hut by/.test(request));
   assert.equal(x.sessions(thread).length, first + 1);
   assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
+});
+
+test('purge.long_work: the lines and the card of long work are named by what was asked, and go with it', async (t) => {
+  const { x, thread, message } = await told(t);
+  const runId = String(
+    x.store.readTx((r) => r.prepare('SELECT run_id FROM messages WHERE id = ?').get([message]))?.['run_id'],
+  );
+  // One run read the order, and another one took it up again.
+  const again = `run_${'2'.padStart(26, '0')}`;
+  x.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+         spent_micro, generation, created_at, ended_at)
+       SELECT ?, id, thread_id, bot, space, source, mode, attended, 'failed', model, lane, 0, 0, 1, created_at, created_at
+       FROM runs WHERE id = ?`,
+    ).run([again, runId]);
+    for (const id of [runId, again])
+      tx.append({
+        ...{ type: 'run.leg', threadId: thread },
+        payload: {
+          ...{ runId: id, leg: 1, line: 'Nine letters are read.', task: SAID },
+          ...{ spentMicro: 0, limitMicro: 5_000_000, startedAt: 0 },
+        },
+      });
+    tx.putCard({
+      ...{ kind: 'notice', threadId: thread, runId, createdBy: 'engine', labels: NO_LABELS },
+      body: {
+        ...{ code: 'long_work_waits', actions: ['go_on', 'stop_here'] },
+        text: `“${SAID}” waits for you after 2 h.`,
+      },
+    });
+  });
+  await purge(x, [message]);
+  assert.equal(x.count('SELECT count(*) FROM events WHERE instr(payload, ?) > 0', 'Nine letters'), 0);
+  assert.equal(x.count('SELECT count(*) FROM events WHERE instr(payload, ?) > 0', 'waits for you'), 0);
+  assert.equal(x.count('SELECT count(*) FROM cards WHERE instr(body, ?) > 0', 'waits for you'), 0);
 });
 
 test('purge.held: what a tool answer keeps beside itself goes with it, and what another chat has too stays there', async (t) => {
@@ -831,4 +868,54 @@ test('purge.while_read: what is purged while a model reads it leaves no row, no 
   assert.deepEqual(x.rows(), []);
   assert.equal(x.count('SELECT count(*) FROM recall_fts WHERE recall_fts MATCH ?', 'Pipit'), 0);
   assert.equal(news(), before);
+});
+
+test('purge.checkpoint: what a model noted between two legs goes with what it had read, in whatever words, and no more', async (t) => {
+  const PAGES = 5;
+  const desk = fakeTool('desk', { read: { does: ({ n }) => words(`page ${JSON.stringify(n)}`) } });
+  let isAtWork = false;
+  const x = await memoryStart(t, {
+    tools: [desk],
+    // Not a word of what was said, which the owner could look for.
+    answer: (s) =>
+      textOf(s).includes(ASKS_CHECKPOINT)
+        ? says(checkpoint(`The woman by the lake is on page ${desk.ran.length}.`))
+        : isAtWork && desk.ran.length < PAGES
+          ? calls({ name: 'desk', args: { op: 'read', n: desk.ran.length } })
+          : undefined,
+    extend(h) {
+      registerFacts('desk', '*', []);
+      shortLegs(h, 4);
+    },
+  });
+  const [thread, other] = [x.chat(), x.chat()];
+  await x.tell(thread, SAID, says('Noted.'));
+  isAtWork = true;
+  await x.tell(thread, 'Read all five.', says('All are read.'));
+  desk.ran.length = 0;
+  await x.tell(other, 'Read them here too.', says('All are read.'));
+  const lake = (where: string, of = thread): number =>
+    x.count(`SELECT count(*) FROM ${where} AND thread_id = ?`, 'by the lake', of);
+  const [NOTES, EVENTS] = ['messages WHERE instr(blocks, ?) > 0', 'events WHERE instr(payload, ?) > 0'];
+  assert.ok(lake(NOTES) >= 2 && lake(EVENTS) >= 4, 'the notes, and the lines about them');
+  const [here, there] = [lake(NOTES), lake(NOTES, other)];
+  const order = messageOf(x, 'Read all five.');
+  const rounds = (): number => x.count('SELECT count(*) FROM chunks WHERE path = ?', order);
+  const before = rounds();
+  assert.ok(before > 0);
+
+  const card = await x.port('purger').card([messageOf(x, SAID)], '');
+  const along = card.items.filter((i) => i.title === 'What was noted in long work');
+  assert.deepEqual([along.length, along.every((i) => i.goesWith === true)], [here, true]);
+  await purge(x, [messageOf(x, SAID)]);
+  assert.deepEqual([lake(NOTES), lake(EVENTS)], [0, 0]);
+  assert.equal(lake(NOTES, other), there, 'another chat has never read it');
+  // The rest of that run stays, and the apps go on leaving out what is left of the notes.
+  assert.equal(messageOf(x, 'Read all five.'), order);
+  assert.equal(rounds(), before);
+  const left = `SELECT count(*) FROM messages WHERE thread_id = ? AND role = 'system'
+    AND json_extract(blocks, '$[#-1].checkpoint') = 1`;
+  assert.equal(x.count(left, thread), here);
+  isAtWork = false;
+  assert.doesNotMatch(await x.tell(thread, 'And how are you?'), /by the lake/);
 });

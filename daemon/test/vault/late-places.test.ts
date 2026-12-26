@@ -70,6 +70,7 @@ const HOME = 'read again out of its file in `home/`, in which the vault looks fo
 const FILE = 'names a file of the owner, which is still called so, until its Undo has ended';
 const SIGNED =
   'the owner signed it, so it stays word for word, and they are told where the value still stands';
+const TOOL = 'out of the table of the tool itself, and no words of anybody';
 /** Nothing is taken out of these, and why that is right. */
 const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   vault_items: { title: VAULT, person: VAULT, places: VAULT, hint: VAULT, plain: VAULT },
@@ -101,6 +102,7 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     old_blob: 'the bytes of a file of the owner, for its Undo',
   },
   tombstones: { reason: 'one of a few words of ours, and never what somebody said' },
+  wishes: { tool: TOOL, operation: TOOL },
   cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
