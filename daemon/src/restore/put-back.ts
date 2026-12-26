@@ -9,7 +9,7 @@ import type { Host } from '../host.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import { UNREAD, lastRestore, noteSeen, readWith, restoreToRead } from './restored.ts';
+import { RESTORE_UNREAD, lastRestore, noteSeen, readWith, restoreToRead } from './restored.ts';
 
 /**
  * The restore that is still to be read, or else the newest, as the page `put-back` shows it (rule 41). Nothing of it is
@@ -61,7 +61,7 @@ export function mountPutBack(h: Host): void {
     if (noteSeen(t, epoch, by, h.clock.now()))
       h.port('audit').append(t, { kind: 'restore.seen', body: { epoch, by } });
   };
-  registerResumeGuard('restore', (r) => (restoreToRead(r) === undefined ? null : UNREAD));
+  registerResumeGuard('restore', (r) => (restoreToRead(r) === undefined ? null : RESTORE_UNREAD));
 
   mount<RouteInput, RestoreAnswer>('GET /restore', {
     handle(t) {
