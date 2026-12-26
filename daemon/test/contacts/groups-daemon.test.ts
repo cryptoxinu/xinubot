@@ -10,7 +10,7 @@ import { textOf } from '../support/loop-lab.ts';
 import { connectPart, knowsWhose } from '../support/mail-daemon.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { factsOf, fakeTool } from '../support/tool-start.ts';
+import { asSend, factsOf, fakeTool } from '../support/tool-start.ts';
 
 const DOLLAR = 1_000_000;
 const TEAM = 'contactGroups/a1';
@@ -58,6 +58,7 @@ async function withTeam(t: TestContext) {
     ...{ zone: 'Europe/Vienna', tools: [letters] },
     rules: () => registerSubjectRule('letters', 'send', null, subjectOfSend),
   });
+  asSend('letters', 'send');
   const book = x.calendars.book(sam);
   book.cardGroups.push({ id: TEAM, name: 'Team' });
   book.people.push({ name: 'Dana Reed', mails: [DANA], groups: [TEAM] }, { name: 'Ivo Marsh', mails: [IVO] });
@@ -98,7 +99,7 @@ test('daemon.contact_group: a letter to one of the group goes by itself, and one
   const said = (): string => `${textOf(d.script.seen.at(-1))}\n${d.lines.slice(-8).join('')}`;
   next.push(writes(DANA), says('Dana knows.'));
   assert.equal(await d.ask(thread, 'Tell the team when we start.'), 'succeeded', said());
-  assert.equal(letters.ran.length, 1);
+  assert.equal(letters.ran.length, 1, said());
 
   next.push(writes(IVO));
   assert.equal(await d.ask(thread, 'Tell Ivo as well.'), 'needs_owner', said());
@@ -113,6 +114,8 @@ test('daemon.contact_group: a letter to one of the group goes by itself, and one
 
 test('daemon.contact_group_killed: killed while the book is read, the owner hears of somebody new all the same, and once', async (t) => {
   const { d, calendars, book, app, stage, told, asProcess } = await withTeam(t);
+  // Somewhere the owner has to be able to read it.
+  await d.thread();
   await app.confirm(app.sign(await stage()));
   book.people.push({ name: 'Rex Holt', mails: [REX], groups: [TEAM] });
 

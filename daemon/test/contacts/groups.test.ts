@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
+import { floorsOfSend } from '../../src/outbound/floors.ts';
 import { GROUP_CHANGED } from '../../src/policy/mandates/groups.ts';
+import { registerFloor } from '../../src/policy/registries.ts';
 import { mail as letterTo, send } from '../fakes/fixture-tools.ts';
 import { type CalendarTest, calendarStart } from '../support/calendar-start.ts';
 import { ADDRESS, davStart } from '../support/dav-start.ts';
@@ -76,8 +78,8 @@ async function together(x: CalendarTest, provider: 'google' | 'microsoft', perso
   return v.parts?.find((p) => p.service === parts[0])?.id ?? assert.fail('there is no calendar');
 }
 /** Dana and Kim are of the team, and Ivo is only known. */
-async function team(t: TestContext) {
-  const x = await calendarStart(t);
+async function team(t: TestContext, wire: () => void = () => undefined) {
+  const x = await calendarStart(t, { wire });
   const account = await together(x, 'google', sam);
   const book = x.book(sam);
   book.cardGroups.push({ id: TEAM, name: 'Team' });
@@ -130,8 +132,9 @@ for (const [name, provider, put] of [
     );
     const w = await x.atWork({ mandate: await l.sign(offer) });
     assert.deepEqual([await l.says(w, DANA), await l.says(w, KIM)], ['allow', 'allow']);
-    // One letter to several people asks, as with every permission that does not name exactly those.
-    assert.deepEqual([await l.says(w, IVO), await l.says(w, DANA, KIM)], ['ask', 'ask']);
+    // Everybody whom a letter goes to has to be of the group.
+    assert.deepEqual([await l.says(w, DANA, KIM), await l.says(w, DANA, IVO)], ['allow', 'ask']);
+    assert.equal(await l.says(w, IVO), 'ask');
 
     // For a burst of messages the book is read once.
     const asked = x.calendars.asked.length;
@@ -170,13 +173,21 @@ test('group.reach: the lists and the words of a book at Apple are groups too', a
   }
 });
 
+test('group.reach: where a letter to several people asks, as with a new mail, a group does not answer that', async (t) => {
+  const rule = floorsOfSend(() => false);
+  const { allowed, says } = await team(t, () => registerFloor('fixture_send', 'send', null, rule));
+  const w = await allowed('Team');
+  assert.deepEqual([await says(w, DANA), await says(w, DANA, KIM)], ['allow', 'ask']);
+  await w.end();
+});
+
 // -- Whatever is not certain makes it nobody
 
 const LATER = 2 * MINUTE;
 for (const [what, change] of [
   [
     'the book cannot be read',
-    (b, x) =>
+    (_, x) =>
       x.calendars.refuse({ status: 403, body: '{}' }, { times: 50, when: /contactGroups|connections/ }),
   ],
   ['the group has another name now', (b) => void (group(b).name = 'Old team')],
@@ -278,7 +289,8 @@ test('group.grows: it is looked at every hour too, and a group that is gone is s
   book.people.push({ name: 'Rex Holt', mails: ['rex@holt.example'], groups: [TEAM] });
   await x.clock.advance(61 * MINUTE);
   await upkeep();
-  assert.equal(told().length, 1);
+  const grants = x.read((r) => r.prepare('SELECT state, subject FROM grants').all());
+  assert.equal(told().length, 1, `${JSON.stringify(grants)}\n${x.f.lines.slice(-6).join('')}`);
   book.cardGroups.splice(0);
   for (let n = 0; n < 2; n += 1) {
     await x.clock.advance(61 * MINUTE);

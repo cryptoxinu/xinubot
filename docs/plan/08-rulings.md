@@ -7850,9 +7850,9 @@ names a group of the owner's own address book. The group changes after the sheet
 6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
    transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
    Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
-7. A permission for a group covers a message to one person of it. A message to several asks, as with every permission that
-   does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the owner's drafts of mail
-   still go by their own signature.
+7. Everybody whom a message goes to has to be in the group. A new mail to several people asks all the same, as with every
+   permission that does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the
+   owner's drafts of mail still go by their own signature.
 8. Beside a term stand only digests of the addresses. They go with the term and with the account, and a restore drops them.
 
 Tests: `group.reach`, `group.closed`, `group.count`, `group.grows`, `group.sheet`, `group.dispatch`, `group.forget`,
