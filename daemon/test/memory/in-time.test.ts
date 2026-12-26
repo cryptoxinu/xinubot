@@ -18,12 +18,14 @@ async function asked(t: TestContext, isUp = true) {
       }),
   });
   const { answer } = x.embedder;
+  // It is made at its first use. A sleeping one has been asked to wake as well, and is not there yet.
+  x.port('embedder').wake();
   if (isUp) x.woken();
-  await x.wait(1);
+  await x.wait(3_000);
   return {
     x,
     /** So many questions, one each `every` milliseconds. */
-    async ask(times: number, inTime: boolean, every = 1_000): Promise<void> {
+    ask: async (times: number, inTime: boolean, every = 1_000): Promise<void> => {
       x.embedder.answer = inTime ? answer : () => new Promise(() => undefined);
       for (let i = 0; i < times; i++) {
         const q = { ctx: contextOf(), text: 'where is the boiler man', limit: 10, maxTokens: 900 };
@@ -55,7 +57,7 @@ test('in_time.appears: when most questions get no vector in time for ten minutes
 test('in_time.dip: a slow moment is no news', async (t) => {
   const { x, ask, row } = await asked(t);
   await ask(20, true);
-  // Eleven of twenty, and well again before the ten minutes are over.
+  // Eleven of twenty, and all in time from then on.
   await ask(11, false);
   await ask(10, true, 5 * MINUTE);
   assert.equal(row(), undefined);
