@@ -12,11 +12,15 @@ public struct RestoreJournal: Codable, Sendable, Equatable {
   let startedAt: Int
   var step = "begun"
   var error: String?
+  /// The version that made the backup, when it is newer than the one here.
+  var newer: String?
   /// The owner's word: go on without these files.
   var without: [String]?
 
   /// Nothing is in its place yet, so another set can be taken.
   var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
+  /// Why it has stopped, if it has.
+  var trouble: String? { error.map { RestoreTrouble.sentence($0, newer: newer) } }
   /// The way back of an update has the same journal and no disk.
   var isRestore: Bool { kind == "restore" }
 }
@@ -75,7 +79,7 @@ public struct RestoreFiles: Sendable {
     return switch look {
     case .none: nil
     case .damaged: RestoreTrouble.sentence("journal_damaged")
-    case .underWay(let journal): journal.error.map(RestoreTrouble.sentence)
+    case .underWay(let journal): journal.trouble
     }
   }
   public var isUnderWay: Bool { look() != .none }
@@ -121,7 +125,7 @@ enum RestoreTrouble {
   /// It waits for a word on files that are damaged, or that the disk does not give just now.
   static let ofFiles: Set = ["files_lost", "files_unread"]
 
-  static func sentence(_ reason: String) -> String {
+  static func sentence(_ reason: String, newer: String? = nil) -> String {
     switch reason {
     case "destination_missing": "The disk with the backup is not connected."
     case "destination_unreadable":
@@ -130,7 +134,9 @@ enum RestoreTrouble {
       "The disk with the backup does not answer. macOS may be asking for permission on this Mac's screen."
     case "destination_full", "disk_low": "This Mac has too little room for the backup."
     case "schema_newer", "format_newer":
-      "This backup is from a newer Xinu Bot. Update Xinu Host first."
+      newer.map {
+        "This backup is from version \($0) of Xinu Bot, and this Mac has an older one. Update Xinu Host first."
+      } ?? "This backup is from a newer Xinu Bot. Update Xinu Host first."
     case "other_key", "wrong_key", "key_damaged": "This backup is under another key."
     case "data_present": "This Mac already holds an Xinu Bot."
     case "journal_damaged": "The notes of this restore cannot be read, so nothing was started."

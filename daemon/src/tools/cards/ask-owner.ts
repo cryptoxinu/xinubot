@@ -34,7 +34,7 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
   return {
     name: 'ask_owner',
     description:
-      'Ask the owner one question and wait. `missing` names what you would have needed. An answer approves nothing.',
+      'Ask the owner one question and wait. `missing` names what you needed. An answer approves nothing.',
     load: 'always',
     operations: {
       ask: {

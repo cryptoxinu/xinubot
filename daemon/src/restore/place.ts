@@ -28,7 +28,7 @@ import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
 export async function placeRestore(
   helper: Helper,
   root: string,
-  o: { log?: Logger; free?: () => Promise<number> } = {},
+  o: { version: string; log?: Logger; free?: () => Promise<number> },
 ): Promise<void> {
   emptyFolders(join(root, 'backup'));
   const files = new RestoreFiles(root);
@@ -40,7 +40,7 @@ export async function placeRestore(
   const worker = new WorkerLink();
   try {
     await place(files, {
-      ...{ worker, ...(o.free === undefined ? {} : { free: o.free }) },
+      ...{ worker, version: o.version, ...(o.free === undefined ? {} : { free: o.free }) },
       async open() {
         const { value } = await helper.call('system.secret_get', { name: 'backup.key' });
         const key = await parseBundle(value);
@@ -69,6 +69,8 @@ export interface PlaceParts {
   /** A test finds what is damaged and asks nobody. */
   isTest?: true;
   free?: () => Promise<number>;
+  /** The version that restores, for a set that a newer one has made. */
+  version?: string;
 }
 
 /** The steps `fetched`, `verified` and `placed`. Each can run twice, and the journal moves when one is on the disk. */
@@ -134,6 +136,7 @@ async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<
       ...(p.sample === undefined ? {} : { sample: p.sample }),
       ...(p.free === undefined ? {} : { free: p.free }),
       ...(p.isTest === undefined ? {} : { isTest: p.isTest }),
+      ...(p.version === undefined ? {} : { version: p.version }),
     });
   return fetchSnapshot({
     ...{ worker, files },

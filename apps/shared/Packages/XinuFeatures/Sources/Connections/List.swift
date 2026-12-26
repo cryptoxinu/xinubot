@@ -96,11 +96,8 @@ private struct OpenedConnection: View {
 
   var body: some View {
     ConnectionSheet(flow: flow)
-      .task {
-        await flow.model.load()
-        if let row = flow.model.row(ruledBy: thing) { flow.show(account: row.id) }
-        if repairs || (thing != nil && flow.row?.pendingId != nil) { await flow.repair() }
-        await flow.model.follow()
+      .task(id: flow.model.host.link.isLive) {
+        await flow.follow(ruledBy: thing, repairs: repairs)
       }
   }
 }

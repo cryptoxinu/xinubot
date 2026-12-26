@@ -1,6 +1,7 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PDFDocument } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import { makeBook, makeCsv } from '../../../src/documents/make/book.ts';
 import { checkMade } from '../../../src/documents/make/check.ts';
 import { makeDeck } from '../../../src/documents/make/deck.ts';
@@ -65,4 +66,22 @@ export async function madeForm(change: (pdf: PDFDocument) => void = () => undefi
   f.updateFieldAppearances();
   change(pdf);
   return Buffer.from(await pdf.save({ useObjectStreams: false, updateFieldAppearances: false }));
+}
+
+/** Such forms have a field and its place on the page in one, and no value where nobody wrote one. */
+export function inOne(pdf: PDFDocument, name: string): PDFDict {
+  const over = pdf.getPage(0).node.Annots() ?? assert.fail('it has fields');
+  const { dict, ref } = pdf.getForm().getField(name).acroField;
+  const [kid] = dict.lookup(PDFName.of('Kids'), PDFArray).asArray();
+  for (const [key, x] of pdf.context.lookup(kid, PDFDict).entries())
+    if (key !== PDFName.of('Parent')) dict.set(key, x);
+  over.set(over.indexOf(kid ?? assert.fail(name)) ?? assert.fail(name), ref);
+  for (const key of ['Kids', 'V']) dict.delete(PDFName.of(key));
+  return dict;
+}
+/** Describes the form a second time, in the older way. */
+export function addOlder(pdf: PDFDocument, data: string): void {
+  const all = `<xfa:datasets xmlns:xfa="x"><xfa:data>${data}</xfa:data></xfa:datasets>`;
+  const older = [PDFString.of('datasets'), pdf.context.register(pdf.context.flateStream(all))];
+  pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj(older));
 }

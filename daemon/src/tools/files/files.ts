@@ -146,7 +146,7 @@ export function filesTool(p: FileParts): Tool {
   return {
     name: 'files',
     description:
-      'Read texts by lines, pictures and folders, and search them. Paths are absolute or relative to your workspace; `list` of `.` also names the folders opened to you.',
+      'Read texts by lines, pictures and folders, and search them. Paths may be relative to your workspace; `list` of `.` also names opened folders.',
     load: 'always',
     operations: {
       read: { ...common, schema: object({ path, offset: whole(1), limit: whole(1, 2000) }, ['path']) },

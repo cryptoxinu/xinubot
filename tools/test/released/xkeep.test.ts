@@ -99,6 +99,17 @@ test('leaks.kept: what is packed in another way is read, and what nobody can rea
     'email home/.git/objects/b',
   ]);
 
+  // A made-up picture is a head with words behind it. A real one holds what no check reads.
+  for (const head of ['89504e470d0a1a0a', 'ffd8ffe0']) {
+    const picture = (...behind: (string | Buffer)[]): Buffer =>
+      Buffer.concat([Buffer.from(head, 'hex'), ...behind.map((b) => Buffer.from(b))]);
+    assert.deepEqual(found({ 'data/blobs/p': picture('picture 1') }), []);
+    assert.deepEqual(found({ 'data/blobs/p': picture(PRIVATE_ADDRESS) }), ['email data/blobs/p']);
+    assert.deepEqual(found({ 'data/blobs/p': picture('picture 1', Buffer.from([0, 7])) }), [
+      'opaque-file data/blobs/p',
+    ]);
+  }
+
   // Of any size, and also when a zip holds it, or is cut.
   const small = brotliCompressSync(Buffer.from(`Write to ${PRIVATE_ADDRESS}\n`.repeat(40)));
   for (const content of [randomBytes(8192), small, writeZip([['a', small]]), book('North').subarray(0, -9)])

@@ -23,6 +23,8 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   let automationsHeld: Int
   let accountsToSignIn: [String]
   let settingsToSign: [String]
+  /// The version that made the backup, when it is newer than the one here.
+  let newer: String?
   let resumedAt: Int?
 
   /// Of an update. It asks for nothing.
@@ -53,6 +55,12 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
         "The list of what you deleted is missing. Your devices bring it back when they pair again. Until each has, or "
           + "you revoked it, Xinu Bot stays paused.")
     }
+    add(
+      "arrow.up.circle",
+      newer.map {
+        "This backup is from version \($0) of Xinu Bot, and this Mac has an older one. What only the newer one knows "
+          + "does not show until you update Xinu Host."
+      })
     add(
       "envelope",
       Self.count(unconfirmed.count, "message", "messages") {

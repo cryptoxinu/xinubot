@@ -14,6 +14,7 @@ export interface BackupManifest {
   epoch: number;
   headSeq: number;
   schemaVersion: number;
+  /** The version that made it. `0.0.0`: a build of somebody who is at work on it, or one from before this was told. */
   appVersion: string;
   homeCommit: string;
   auditHead: { n: number; hash: string };

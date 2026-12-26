@@ -19,6 +19,7 @@ import { dictatedIn } from '../route/dictated.ts';
 import { mayTakeBack } from '../route/taking-back.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
+import { holdsTask, sentencesAsked } from './asked.ts';
 import { leftOver, saysNothingElse } from './items.ts';
 import { MAX_OWN } from '../../skills/library.ts';
 import type { Home, Statement } from '../schema/types.ts';
@@ -311,8 +312,7 @@ export class Teacher {
       const seen = this.#p.store().readTx((r) => {
         const read = this.read(r, w, ask.messageIds);
         const { tasks } = this.#p.keep.around(r, w);
-        if (ask.task !== undefined && !tasks.some((t) => t.name === ask.task))
-          throw new XinuError('not_found', 'this bot has no task of that name');
+        holdsTask(ask, tasks);
         const isFromOutside = isTainted(r, w.threadId);
         const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
         const todo = read.said.flatMap((s) =>
@@ -547,9 +547,7 @@ function meantIn(
   isFromOutside: boolean,
   tasks: readonly KnownTask[],
 ): Placed[] {
-  const all = sentencesIn(s.words);
-  if (sentence !== undefined && all[sentence - 1] === undefined)
-    throw new XinuError('invalid_argument', `that message has ${all.length} sentences`);
+  const all = sentencesAsked(s.words, sentence);
   // A text for somebody else teaches nothing, whoever says that it does. What only may be one, the model decides.
   const taken = [
     ...known.filter((k) => k.messageId === s.messageId),

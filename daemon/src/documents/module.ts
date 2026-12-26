@@ -131,6 +131,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       const parser = new ParserProcess({
         ...{ folder: o.folder, clock: h.clock, sandbox: () => o.sandbox ?? proven(h) },
         isOurFlag: (tag) => journal.isOurFlag(tag),
+        onNoAnswer: (why, at) => h.log.info('documents.no_answer', { why, at }),
       });
       const made = new DocumentReader({
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },

@@ -30,7 +30,8 @@ async function lab(
     fakeTool(name, { read: { does: () => (read.push(name), words(`the ${name} is blue`)) } });
   const x = await wholeDaemon(t, turns, {
     ...o,
-    tools: [tool('lamp'), tool('door'), ...(o.tools ?? [])],
+    // Every request holds the bot's own tools, and there is room for two more.
+    tools: o.tools ?? [tool('lamp'), tool('door')],
   });
   const versions = (): Versions => x.host.port('automations') as Versions;
   assert.equal(await x.host.need('scheduler'), 'ready', x.lines.slice(-5).join(''));

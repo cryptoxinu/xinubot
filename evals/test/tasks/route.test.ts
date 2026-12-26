@@ -16,7 +16,7 @@ const right = (s: Routed, note: string): TeachAs | null =>
     ? ((/ Perhaps (remove_task|remove_rule|rename_task|undo)/.exec(note)?.[1] as TeachAs | undefined) ?? null)
     : (AS[s.home] ?? null);
 
-type Teaching = { messageIds?: string[]; sentence?: number; as?: string; words?: string };
+type Teaching = { messageIds?: string[]; sentence?: number; task?: string; as?: string; words?: string };
 /**
  * Asks a model that answers from the note alone; `errs` says where it is wrong, and `makes` what becomes of a teaching
  * call before it goes out.
@@ -97,6 +97,28 @@ test('tasks.live_routes: a call that the tool refuses keeps nothing, so it is wr
     assert.ok(report.wrong.some((w) => w.includes('refused (')));
     assert.equal(report.taken, 0);
   }
+});
+
+test('tasks.live_routes: what the teacher refuses is wrong here too: a sentence past the end and a task that is not there', async (t) => {
+  for (const [names, says] of [
+    [{ sentence: 200 }, /refused \(.*that message has \d+ sentences\)/],
+    [{ task: 'no-such-task' }, /refused \(.*this bot has no task of that name\)/],
+  ] as const) {
+    const { report, sent } = await ask(
+      t,
+      () => undefined,
+      (args) => [{ ...args, ...names }],
+    );
+    assert.equal(routed(report), false, table([report]));
+    assert.ok(sent > 0 && report.wrong.length > 0);
+    for (const w of report.wrong) assert.match(w, says);
+  }
+  const { report } = await ask(
+    t,
+    () => undefined,
+    (args) => [{ ...args, task: 'trip-search' }],
+  );
+  assert.equal(routed(report), true, table([report]));
 });
 
 test('tasks.live_routes: the table names the homes that are not measured', () => {

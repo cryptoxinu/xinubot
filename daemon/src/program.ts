@@ -155,8 +155,9 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
         try {
           await emptyTemp(own, { log });
           if (waits === null) {
-            await turnBack(own.root, opened().health.appVersion);
-            await placeRestore(opened().client, own.root, { log });
+            const version = opened().health.appVersion;
+            await turnBack(own.root, version);
+            await placeRestore(opened().client, own.root, { log, version });
           } else await openListener(waits, log);
         } catch (e) {
           lock.release();

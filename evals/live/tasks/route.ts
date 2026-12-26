@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { XinuError } from '../../../daemon/src/errors.ts';
 import type { ModelInfo } from '../../../daemon/src/models/types.ts';
 import { plainDocument } from '../../../daemon/src/plain-yaml.ts';
 import { type KnownTask, readMessage } from '../../../daemon/src/tasks/route/read.ts';
 import { doubtLines } from '../../../daemon/src/tasks/note.ts';
 import type { Home } from '../../../daemon/src/tasks/schema/types.ts';
+import { holdsTask, sentencesAsked } from '../../../daemon/src/tasks/teach/asked.ts';
 import { HOME_OF, type TeachAsk } from '../../../daemon/src/tasks/teach/kinds.ts';
 import { toolCall } from '../../../daemon/src/tools/call.ts';
 import { fieldsOf, targetOf } from '../../../daemon/src/tools/outcome.ts';
@@ -117,16 +119,34 @@ const operations = { ...toolCall.operations, ...skillTool(unused()).operations }
 const faultOf = (operation: string, args: unknown): string | null =>
   argsFault(operations[operation]?.schema ?? {}, args);
 
-/** What a call would keep, or why the tool refuses it. Null: it is no call of `skill.teach`. */
-export function taughtBy(name: string, args: unknown): Decided | { fault: string } | null {
+/** Why the teacher refuses what a call names, by the teacher's own checks. */
+function refusalOf(ask: TeachAsk, s: Pick<Routed, 'say' | 'tasks'>): string | null {
+  try {
+    holdsTask(ask, s.tasks);
+    sentencesAsked(s.say, ask.sentence);
+    return null;
+  } catch (e) {
+    if (e instanceof XinuError) return e.message;
+    throw e;
+  }
+}
+/** What a call would keep of this sentence, or why it is refused. Null: it is no call of `skill.teach`. */
+function taughtBy(
+  name: string,
+  args: unknown,
+  s: Pick<Routed, 'say' | 'tasks'>,
+): Decided | { fault: string } | null {
   const target = targetOf(name, args);
   if (target.name !== 'skill' || target.operation !== 'teach') return null;
   const { op, rest } = fieldsOf(args);
   if (name === toolCall.name && op !== 'call') return { fault: 'the operation is `call`' };
   const fault = (name === toolCall.name ? faultOf('call', rest) : null) ?? faultOf('teach', target.args);
   if (fault !== null) return { fault };
-  const { as, messageIds } = target.args as unknown as TeachAsk;
+  const ask = target.args as unknown as TeachAsk;
+  const { as, messageIds } = ask;
   if (messageIds.some((id) => id !== MESSAGE)) return { fault: 'it names a message that is not there' };
+  const refusal = refusalOf(ask, s);
+  if (refusal !== null) return { fault: refusal };
   return as === undefined ? { home: 'task' } : HOME_OF[as];
 }
 /** `meant`: what the words themselves ask for, as code read them. A model that takes away anything else is wrong. */
@@ -167,7 +187,7 @@ export async function askRoutes(
       r.costMicro = lab.ledger.spentMicro - before;
       if (trouble !== undefined) return { ...r, trouble };
       for (const { name, args } of calls) {
-        const taught = taughtBy(name, args);
+        const taught = taughtBy(name, args, s);
         if (taught === null) continue;
         if ('fault' in taught) faults.push(taught.fault);
         else decided.push(taught);
