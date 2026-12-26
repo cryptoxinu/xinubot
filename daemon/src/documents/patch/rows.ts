@@ -56,8 +56,8 @@ const nameOf = ({ main }: Pick<Work, 'main'>, f: Pick<Formula, 'sheet' | 'row' |
 
 /**
  * Adds rows to a table, behind its last one or between two others (rule 15a). Their formulas and formats are those of the
- * row above. Where there is no room, what stands below goes down with everything that speaks of it. What cannot be followed is refused before
- * anything is written.
+ * row above. Where there is no room, what stands below goes down with everything that speaks of it. What cannot be
+ * followed is refused before anything is written.
  */
 export function patchRows(
   bytes: Buffer,

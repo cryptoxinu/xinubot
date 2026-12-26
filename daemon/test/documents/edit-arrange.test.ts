@@ -69,12 +69,12 @@ test('arrange.both: the cancelled ones go, the others stand by their date, and e
       'A3:D3: A-2 | Cancelled | 2026-03-02 | 15.50 > taken out',
       'A6:D6: A-5 | cancelled | 2026-03-03 | 1.00 > taken out',
       'A5:D5: A-4 | paid | 2026-03-01 | 120.00 > goes to row 2',
-      'A4:D4: A-3 | open | 2026-03-04 | 7.00 > goes to row 3',
+      // A-3 is the second of those that stay, before and afterwards.
       'A7:D7: A-6 | open | 2026-03-04 | 33.00 > goes to row 4',
       'A2:D2: A-1 | open | 2026-03-09 | 40.25 > goes to row 5',
     ],
   );
-  assert.deepEqual([x.seen.counts, x.seen.stale], [{ removed: 2, moved: 4, derived: 0 }, []]);
+  assert.deepEqual([x.seen.counts, x.seen.stale], [{ removed: 2, moved: 3, derived: 0 }, []]);
   assert.deepEqual(x.told.notes, ['2 of 6 rows go, and 4 stay']);
 });
 
@@ -133,12 +133,12 @@ const line = (at: number, qty: number, price: number): Content[] => [
 ];
 const COUNTED: Content[][] = [
   ['Order', 'Status', 'Date', 'Qty', 'Price', 'Sum'],
-  ...[line(1, 2, 20), line(2, 1, 15.5), line(3, 7, 1), line(4, 3, 40), line(5, 1, 1), line(6, 3, 11)],
+  ...[line(1, 2, 20.25), line(2, 1, 15.5), line(3, 7, 1), line(4, 3, 40), line(5, 2, 0.5), line(6, 3, 11)],
 ];
 const LAST = [
-  ['Total', null, null, { v: 17, f: 'SUM(D2:D7)' }, null, { v: 216.5, f: 'SUM(F2:F7)' }],
+  ['Total', null, null, { v: 18, f: 'SUM(D2:D7)' }, null, { v: 217, f: 'SUM(F2:F7)' }],
   [],
-  ['Half of it', null, null, null, null, { v: 108.25, f: 'F8*0.5' }],
+  ['Half of it', null, null, null, null, { v: 108.5, f: 'F8*0.5' }],
   ['Checked by nobody'],
 ] satisfies Content[][];
 const linked = (): Buffer => {
@@ -151,8 +151,8 @@ const linked = (): Buffer => {
       {
         name: 'Sums',
         rows: [
-          [{ v: 216.5, f: 'SUM(Data!F2:F7)' }],
-          [{ v: 216.5, f: 'Data!F8' }],
+          [{ v: 217, f: 'SUM(Data!F2:F7)' }],
+          [{ v: 217, f: 'Data!F8' }],
           [{ v: 3, f: 'COUNTIF(Data!$B:$B,"open")' }],
           [{ v: 2, f: '1+1' }],
         ],
@@ -179,7 +179,7 @@ test('arrange.follows: formulas go with their rows, and totals, other sheets and
     'A-4|2026-03-01|3|40|=D2*E2',
     'A-3|2026-03-04|7|1|=D3*E3',
     'A-6|2026-03-04|3|11|=D4*E4',
-    'A-1|2026-03-09|2|20|=D5*E5',
+    'A-1|2026-03-09|2|20.25|=D5*E5',
     'Total||=SUM(D2:D5)||=SUM(F2:F5)',
     '||||',
     'Half of it||||=F6*0.5',
@@ -191,7 +191,7 @@ test('arrange.follows: formulas go with their rows, and totals, other sheets and
     [...text.matchAll(/<c r="([DF]\d)"[^>]*><f[^>]*>[^<]*<\/f>(?:<v>([^<]*)<\/v>)?/g)].map(
       ([, ref = '', v = 'none']) => `${ref} ${v}`,
     ),
-    ['F2 120', 'F3 7', 'F4 33', 'F5 40', 'D6 none', 'F6 none', 'F8 none'],
+    ['F2 120', 'F3 7', 'F4 33', 'F5 40.5', 'D6 none', 'F6 none', 'F8 none'],
   );
   assert.match(await x.part('xl/workbook.xml'), /<calcPr fullCalcOnLoad="1"/);
   assert.match(text, /<mergeCell ref="A9:B9"\/>.*<hyperlink ref="A8" location="Data!A6"/);
@@ -200,15 +200,15 @@ test('arrange.follows: formulas go with their rows, and totals, other sheets and
   ]);
   const order = [...(await x.part('xl/calcChain.xml')).matchAll(/ r="([A-Z]+\d+)"/g)].map((m) => m[1]);
   assert.deepEqual(order, ['F8', 'F6', 'D6', 'F4', 'F2', 'F3', 'F5', 'A1', 'A2', 'A3', 'A4']);
-  assert.deepEqual(x.seen.counts, { removed: 2, moved: 4, derived: 6 });
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 3, derived: 6 });
   assert.deepEqual(
     x.seen.diff.slice(6).map((d) => `${d.sheet}!${d.ref}: ${d.before} > ${d.after}${d.derived ?? ''}`),
     [
       'Data!D6: =SUM(D2:D7) > =SUM(D2:D5)',
       'Data!F6: =SUM(F2:F7) > =SUM(F2:F5)',
       'Sums!A1: =SUM(Data!F2:F7) > =SUM(Data!F2:F5)',
-      'Data!F8: 108.25 > value_removed',
-      'Sums!A2: 216.5 > value_removed',
+      'Data!F8: 108.5 > value_removed',
+      'Sums!A2: 217 > value_removed',
       'Sums!A3: 3 > value_removed',
     ],
   );
@@ -216,10 +216,10 @@ test('arrange.follows: formulas go with their rows, and totals, other sheets and
 
 test('arrange.sorted: a total of all rows is the same in every order and keeps its value', async () => {
   const x = await arranged(linked(), COUNTED_TABLE, BY_DATE);
-  assert.match(await x.part(SHEET), /<f[^>]*>SUM\(F2:F7\)<\/f><v>216\.5<\/v>/);
+  assert.match(await x.part(SHEET), /<f[^>]*>SUM\(F2:F7\)<\/f><v>217<\/v>/);
   // Only a formula of which nobody can say that is worked out again.
   assert.deepEqual(x.seen.counts, { removed: 0, moved: 5, derived: 1 });
-  assert.match(await x.part('xl/worksheets/sheet2.xml'), /<c r="A1"><f >SUM\(Data!F2:F7\)<\/f><v>216\.5</);
+  assert.match(await x.part('xl/worksheets/sheet2.xml'), /<c r="A1"><f >SUM\(Data!F2:F7\)<\/f><v>217</);
 });
 
 test('arrange.named: a named table keeps its total, and formulas that name its columns stay as they are', async () => {
@@ -228,7 +228,7 @@ test('arrange.named: a named table keeps its total, and formulas that name its c
   const made = oneSheet(
     [
       ...COUNTED.map((r, i) => (i === 0 ? r : [...r.slice(0, 5), { ...(r[5] as object), f: own, fa: '' }])),
-      ['Total', null, null, null, null, { v: 216.5, f: 'SUBTOTAL(109,Orders[Sum])' }],
+      ['Total', null, null, null, null, { v: 217, f: 'SUBTOTAL(109,Orders[Sum])' }],
       [{ v: 'Sum', f: 'Orders[[#Headers],[Sum]]' }],
     ],
     { tables: [{ name: 'Orders', ref: 'A1:F8', totals: 1 }] },
@@ -252,7 +252,7 @@ test('arrange.named: a named table keeps its total, and formulas that name its c
     ...['Order|Sum', `A-4|=${own}`, `A-3|=${own}`, `A-6|=${own}`, `A-1|=${own}`],
     ...['Total|=SUBTOTAL(109,Orders[Sum])', '=Orders[[#Headers],[Sum]]|'],
   ]);
-  assert.deepEqual(x.seen.counts, { removed: 2, moved: 4, derived: 1 });
+  assert.deepEqual(x.seen.counts, { removed: 2, moved: 3, derived: 1 });
 });
 
 const LINK = '<hyperlinks><hyperlink ref="A3" location="Data!A1" display="x"/></hyperlinks>';
@@ -286,17 +286,17 @@ test('arrange.refused: what names some of the rows, or would be torn from them, 
     ],
     [
       'a sum that has all rows of data and stands in one of them',
-      oneSheet(ORDERS.map((r, i) => (i === 3 ? [...r.slice(0, 3), { v: 216.5, f: 'SUM(D2:D7)' }] : r))),
+      oneSheet(ORDERS.map((r, i) => (i === 3 ? [...r.slice(0, 3), { v: 216.75, f: 'SUM(D2:D7)' }] : r))),
       ...([BY_DATE, /the formula Data!D4 reads some/] as const),
     ],
     [
       'a sum of some',
-      oneSheet(more(['Total', null, null, { v: 62.5, f: 'SUM(D2:D4)' }])),
+      oneSheet(more(['Total', null, null, { v: 62.75, f: 'SUM(D2:D4)' }])),
       ...([BY_DATE, /the formula Data!D8 reads some of the rows/] as const),
     ],
     [
       'a workbook that is worked out by hand',
-      oneSheet(more(['Total', null, null, { v: 216.5, f: 'SUM(D2:D7)' }]), {
+      oneSheet(more(['Total', null, null, { v: 216.75, f: 'SUM(D2:D7)' }]), {
         book: { calc: '<calcPr calcMode="manual"/>' },
       }),
       ...([GONE, /calculates only by hand/] as const),
@@ -480,7 +480,7 @@ test('arrange.asks: the owner sees which rows go and which move before it happen
   assert.deepEqual(x.bytes('orders.xlsx'), old, 'nothing has happened yet');
 
   const done = said(await x.answer(w, c));
-  assert.deepEqual([done['state'], done['counts']], ['done', { removed: 2, moved: 4, derived: 0 }]);
+  assert.deepEqual([done['state'], done['counts']], ['done', { removed: 2, moved: 3, derived: 0 }]);
   const all = said(
     await x.call(w, 'sheet', {
       ...{ op: 'query', source: { path } },
