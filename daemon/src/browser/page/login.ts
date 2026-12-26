@@ -1,4 +1,4 @@
-import type { CDPSession } from 'playwright-core';
+import type { CDPSession, Request } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -13,7 +13,7 @@ import {
   loginAfter,
   loginStep,
 } from './login-in-page.ts';
-import type { Tab } from './tab.ts';
+import { type Tab, isOneSite, siteOf } from './tab.ts';
 
 export type { LoginField } from './login-in-page.ts';
 /** What a page asks for, and the document that says so. `page_changed`: another one came while it was looked at. */
@@ -29,8 +29,9 @@ const ANSWER_MS = 15_000;
 const LOOK_AGAIN_MS = 150;
 /** So long a page has to bring the next step, after the one before went. */
 const NEXT_MS = 10_000;
-/** The same after the password, when a new page has come: that one has all it asks for soon. */
-const NEXT_OF_NEW_MS = 3000;
+/** A page often allows its button only a moment after the last character: so often it is looked at again, and so long apart. */
+const MOST_LOOKS = 20;
+const BUTTON_MS = 50;
 const WORLD = 'xinu-login';
 
 /** The library of the browser writes every message to the browser down when this is set (rule 34). */
@@ -41,6 +42,15 @@ const NOWHERE: LoginSeen = {
   ...{ path: '', step: null, names: [], fields: [], why: 'wrong_page', sent: false, document: '' },
 };
 const code = CODE_WORDS.source;
+
+/** Whether a script of the page may have sent the code with this: it changes something at the site, or the code is in it. */
+function maySend(q: Request, value: string): boolean {
+  if (q.isNavigationRequest()) return false;
+  const [url, body] = [q.url(), q.postData() ?? ''];
+  if (value !== '' && (url.includes(value) || body.includes(value))) return true;
+  const onlyAsks = ['GET', 'HEAD', 'OPTIONS'].includes(q.method());
+  return !onlyAsks && isOneSite(siteOf(url), siteOf(q.frame().url()));
+}
 
 /**
  * The page to sign in at, for code alone. It works in one document: when another one is loaded, nothing that was looked
@@ -127,15 +137,13 @@ export class LoginPage {
 
   /**
    * After the password: a field for a code that comes late, or the form once more. Else what stands there when the time is
-   * over, which is short on a page that was loaded since `before`.
+   * over. A new page takes nothing from that time: many a site loads one and brings the field after it (rule k).
    */
-  async later(origin: string, before: string): Promise<LoginSeen> {
-    const most = this.#clock.elapsed() + NEXT_MS;
-    for (let [document, end] = [before, most]; ;) {
+  async later(origin: string): Promise<LoginSeen> {
+    const end = this.#clock.elapsed() + NEXT_MS;
+    for (;;) {
       const now = await this.look(origin, null, false).catch(() => null);
       if (now?.step === 'code' || now?.step === 'password' || now?.why === 'new_account') return now;
-      if (now !== null && now.document !== document)
-        [document, end] = [now.document, Math.min(most, this.#clock.elapsed() + NEXT_OF_NEW_MS)];
       if (this.#clock.elapsed() >= end) return now ?? NOWHERE;
       await this.#tab.pause(LOOK_AGAIN_MS);
     }
@@ -145,6 +153,9 @@ export class LoginPage {
    * Types and sends in one call, after the same function has looked at all of it once more. An answer that does not come
    * says nothing: the page can be gone because the form was sent, so it counts as sent. `may` is asked last of all: no wait
    * lies between its answer and the call.
+   *
+   * A code is good once, and many a page sends it by itself with the last character. So it is typed first, and the form is sent
+   * only when no request has left the page since that may have had it. Where one has, the site has the word.
    */
   async type(
     origin: string,
@@ -159,12 +170,32 @@ export class LoginPage {
     // Another document came: nothing was typed into it.
     if ((await this.#after(true).catch(() => null)) === null) return { ...seen, why: 'unsafe_page' };
     const type = { step, names: seen.names, values };
-    const ask: LoginAsk = { origin, path: seen.path, code, isFirst, type };
-    if (!may()) return { ...seen, why: 'unsafe_page' };
-    return this.#call(loginStep, ask).then(
-      (done) => ({ ...done, document }),
-      () => ({ ...seen, sent: true }),
-    );
+    const ask = (part: 'type' | 'send' | null): LoginAsk => ({
+      ...{ origin, path: seen.path, code, isFirst, type: { ...type, part } },
+    });
+    const sent = { ...seen, sent: true };
+    const go = (part: 'type' | 'send' | null): Promise<LoginSeen> =>
+      this.#call(loginStep, ask(part)).then(
+        (done) => ({ ...done, document }),
+        () => sent,
+      );
+    if (step !== 'code') return may() ? go(null) : { ...seen, why: 'unsafe_page' };
+
+    let isOut = false;
+    const watch = (q: Request): void => void (isOut ||= maySend(q, values.code ?? ''));
+    const { page } = this.#tab;
+    page.on('request', watch);
+    try {
+      if (!may()) return { ...seen, why: 'unsafe_page' };
+      let done = await go('type');
+      for (let n = 0; done.isTyped === true && !isOut && n < MOST_LOOKS; n++) {
+        if (n > 0) await this.#tab.pause(BUTTON_MS);
+        if (!isOut) done = await go('send');
+      }
+      return done.isTyped === true ? sent : done;
+    } finally {
+      page.off('request', watch);
+    }
   }
 
   #after(isBefore = false): Promise<LoginAfter> {

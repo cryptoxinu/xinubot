@@ -159,7 +159,11 @@ export const modules = (o: {
     // that waits works on a copy, and leaves the sites where the owner is signed in alone.
     // Beside it, the hands that type a login of the owner's into the page it belongs to (L18a).
     ...(o.waits === undefined
-      ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }, { module: credentialsModule() }]
+      ? [
+          { module: browserModule({ folder: o.dir.root, ...o.browser }) },
+          // While paused it begins nothing, and closes what the last process had under way.
+          { module: credentialsModule(), whenPaused: true as const },
+        ]
       : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),

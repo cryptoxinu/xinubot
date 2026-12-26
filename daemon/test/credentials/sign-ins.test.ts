@@ -2,17 +2,18 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
-import type { CardEnd } from '../../src/browser/challenges.ts';
-import type { Claimed, Site } from '../../src/browser/sites.ts';
+import { type CardEnd, Challenges } from '../../src/browser/challenges.ts';
+import type { Seen, Site } from '../../src/browser/sites.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
 import { SignIns } from '../../src/credentials/sign-ins.ts';
+import { CODES_SPENT } from '../../src/credentials/words.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import { FakeStage, StageRefusal } from '../support/fake-stage.ts';
-import { CARD, DEVICE, codeIs, tempStore } from '../support/temp-store.ts';
+import { CARD, DEVICE, NO_LABELS, codeIs, tempStore } from '../support/temp-store.ts';
 
 const ACCOUNT = 'acc_01JZ0000000000000000000001';
 const OTHER = 'dev_01JZ0000000000000000000009';
@@ -21,18 +22,19 @@ const NAME = 'canary-robin';
 const CANARY = 'canary-7312-Quill';
 const FLOW = [stepOf('/login', ['mail', 'pass'])];
 
-/** The `binding` of the account at the beginning. A site without a name raises it by one. */
-const AS: Claimed = { from: 3, to: 3 };
-const ok: Filled = { result: { ok: true, how: 'owner' }, flow: FLOW, claimed: AS };
+const ROBIN = { service: 'https://shop.example.org', principal: 'robin', shown: 'Robin' };
+/** The `binding` of the account is 3 at the beginning. A site without a name raises it by one. */
+const as = (binding: number, who: Seen['who'] = null): Seen => ({ account: ACCOUNT, binding, who });
+const ok: Filled = { result: { ok: true, how: 'owner' }, flow: FLOW, seen: as(3, ROBIN) };
 const toConfirm: Filled = { result: { ok: false, reason: 'to_confirm' }, flow: FLOW };
 const no = (reason: Exclude<SignInFailure, 'needs_code' | 'to_confirm'>): Filled => ({
   result: { ok: false, reason },
 });
 /**
  * Where the sign-in waits for something: the page is looked at before a stage and once more, the helper is asked for the
- * stage and for the login, the login is there, it was sent.
+ * stage, for a field and for the login, the login is there, it was sent.
  */
-type At = 'open' | 'stage' | 'looked' | 'release' | 'given' | 'sent';
+type At = 'open' | 'stage' | 'put' | 'looked' | 'release' | 'given' | 'sent';
 /** What the others may do goes through a microtask or two. */
 const settled = (): Promise<void> => new Promise((r) => setImmediate(r));
 
@@ -54,6 +56,7 @@ function bench(t: TestContext) {
     call: async (m: HelperMethod, p: unknown): Promise<unknown> => {
       order.push(m);
       if (m === 'cred.stage_begin') await at.stage?.();
+      if (m === 'cred.stage_put') await at.put?.();
       if (m === 'cred.release_for_fill') await at.release?.();
       if (isLocked && m === 'cred.release_for_fill') throw new XinuError('host_locked', 'locked');
       try {
@@ -69,7 +72,7 @@ function bench(t: TestContext) {
     },
   } as unknown as Pick<Helper, 'call'>;
   const site = { account: ACCOUNT, space: 'work', origin: 'https://shop.example.org' } as unknown as Site;
-  const tab = { id: 'lse_1', runId: null, hold: 'owner_sign_in' } as unknown as OpenTab;
+  const tab = { id: 'lse_1', runId: null, hold: 'owner_sign_in', covered: null } as unknown as OpenTab;
   const typed: Record<string, string>[] = [];
   const bytes: Uint8Array[] = [];
   const x = {
@@ -79,6 +82,9 @@ function bench(t: TestContext) {
     /** What the page makes of the login. */
     page: (): Filled => ok,
     opens: { address: PAGE } as { address: string } | { why: 'unsafe_page' },
+    /** The card that the tab waits for, where a test has real ones. */
+    cards: null as Challenges | null,
+    cardId: CARD,
   };
   const light = (): void => void (tab.hold = 'owner_sign_in');
   const over = (o: FillOrder, done: Filled): Filled => {
@@ -134,11 +140,24 @@ function bench(t: TestContext) {
         return take(o, () => o.release(['username', 'password']));
       },
     },
-    tabOf: (card) => (card === CARD ? tab : null),
+    tabOf: (card) => (card === x.cardId && x.cards?.isWaiting(tab.id) !== false ? tab : null),
     siteOf: () => site,
     lighten: light,
-    signedIn: () => (x.answered += 1),
-    refused: () => (x.refused += 1),
+    signedIn(tx) {
+      x.answered += 1;
+      x.cards?.signedIn(tx, tab.id);
+    },
+    claim(tx, { binding: from, who }) {
+      const to = who === null ? from + 1 : from;
+      const { changes } = tx
+        .prepare("UPDATE accounts SET binding = ?, state = 'ok' WHERE id = ? AND binding = ?")
+        .run([to, ACCOUNT, from]);
+      return Number(changes) === 0 ? null : { from, to };
+    },
+    refused(tx) {
+      x.refused += 1;
+      tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([ACCOUNT]);
+    },
   });
   /** A page that asks for a code, `more` times again. */
   const asksCode = (more = 0): Filled => ({
@@ -154,7 +173,7 @@ function bench(t: TestContext) {
     },
   });
   const begin = (from: 'sheet' | 'code' = 'sheet', device = DEVICE) =>
-    signIns.begin(ACCOUNT, CARD, from, device);
+    signIns.begin(ACCOUNT, x.cardId, from, device);
   const enter = async (id: string, device = DEVICE): Promise<string> => {
     assert.deepEqual(await signIns.put(id, 'username', NAME, device), {});
     return (await signIns.put(id, 'password', CANARY, device)).token ?? assert.fail('no token');
@@ -188,12 +207,28 @@ function bench(t: TestContext) {
       .map((r) => `${String(r['phase'])} ${String(r['outcome'])}`);
   const change = (sql: string): void => void store.tx((r) => r.prepare(sql).run([]));
   /** Its card has an end, in the transaction of that card. */
-  const card = (end: CardEnd['end'], by: CardEnd['by'], claimed: Claimed | null = null): void => {
-    store.tx((r) => {
-      signIns.cardEnded(r, { tab: tab.id, end, by, claimed });
-    });
+  const card = (end: CardEnd['end'], by: CardEnd['by'], seen: Seen | null = null): boolean | null =>
+    store.tx((r) => signIns.cardEnded(r, { tab: tab.id, end, by, seen }));
+  /** What the account says: its state, and which one it is. */
+  const stands = (): string => {
+    const row = store.readTx((r) => r.prepare('SELECT state, binding FROM accounts').get());
+    return `${String(row?.['state'])} ${String(row?.['binding'])}`;
   };
-  const more = { signIns, card, begin, enter, body, accept, fill, whole, asksCode, config, rows, change };
+  const more = {
+    signIns,
+    card,
+    begin,
+    enter,
+    body,
+    accept,
+    fill,
+    whole,
+    asksCode,
+    config,
+    rows,
+    change,
+    stands,
+  };
   return Object.assign(x, more);
 }
 type Bench = ReturnType<typeof bench>;
@@ -410,16 +445,22 @@ void test('attempt.killed: what the last process had under way is over, and is n
   const phases = ['waiting', 'released', 'sent', 'code', 'confirm'] as const;
   store.tx((tx) => {
     for (const phase of phases) {
-      const row = { id: phase, account: `acc-${phase}`, card: CARD, device: DEVICE, run: null, lease: 'l' };
+      const row = {
+        id: phase,
+        account: `acc-${phase}`,
+        card: CARD,
+        device: DEVICE,
+        run: `run-${phase}`,
+        lease: 'l',
+      };
       insertAttempt(tx, { ...row, document: 'd', binding: 1, stage: `s-${phase}`, endsAt: 9 }, clock.now());
       if (phase !== 'waiting') changeAttempt(tx, phase, { phase });
     }
   });
   // A run that goes on before the start has closed them reads the same.
-  const early = phases.map((p) => {
-    store.tx((tx) => tx.prepare('UPDATE sign_ins SET card_id = ? WHERE id = ?').run([`crd-${p}`, p]));
-    return store.readTx((r) => outcomeFor(r, { card: `crd-${p}` }));
-  });
+  const heard = (): unknown[] =>
+    phases.map((p) => store.readTx((r) => outcomeFor(r, { run: `run-${p}`, account: `acc-${p}` })));
+  const early = heard();
   store.tx((tx) => {
     endLeft(tx, clock.now());
   });
@@ -428,7 +469,12 @@ void test('attempt.killed: what the last process had under way is over, and is n
       .readTx((r) => r.prepare('SELECT outcome FROM sign_ins ORDER BY rowid').all())
       .map((r) => r['outcome']);
   assert.deepEqual(read(), ['expired', 'expired', 'unconfirmed', 'unconfirmed', 'unconfirmed']);
-  assert.deepEqual(early, read());
+  assert.deepEqual(
+    early,
+    [null, null, 'unconfirmed', 'unconfirmed', 'unconfirmed'],
+    'what went, and no more',
+  );
+  assert.deepEqual(heard(), early);
   assert.throws(
     () => {
       store.tx((tx) => {
@@ -503,48 +549,65 @@ void test('fill.to_confirm: a site that shows no name is confirmed by the owner,
   x.page = () => toConfirm;
   assert.equal((await x.whole()).why, 'to_confirm');
   assert.deepEqual([x.rows(), x.config(), x.answered], [['confirm null'], '{}', 0]);
-  x.change('UPDATE accounts SET binding = 4');
-  x.card('solved', 'owner', { from: 3, to: 4 });
-  assert.deepEqual(x.rows(), ['over ok']);
+  assert.equal(x.card('solved', 'owner', as(3)), true);
+  assert.deepEqual(
+    [x.rows(), x.stands()],
+    [['over ok'], 'ok 4'],
+    'and the account says so from the same moment',
+  );
   assert.deepEqual(JSON.parse(x.config()), { loginUrl: PAGE, flow: FLOW });
   // Nobody else can say it, not in time, and not for an account that became another one meanwhile.
-  const claimed = { from: 4, to: 5 };
-  const others: Record<string, () => unknown> = {
-    'a run that looks': () => {
-      x.change('UPDATE accounts SET binding = 5');
-      x.card('solved', 'run', claimed);
-    },
-    'the owner gives up': () => {
-      x.card('expired', 'owner');
-    },
-    'its time': () => x.clock.advance(300_000),
-    'another account': () => {
-      x.card('solved', 'owner', { from: 5, to: 6 });
-    },
-    'one that it became right after': () => {
-      x.change('UPDATE accounts SET binding = 9');
-      x.card('solved', 'owner', claimed);
-    },
+  const others: Record<string, [boolean | null, string, () => unknown]> = {
+    'a run that looks': [false, 'needs_sign_in 4', () => x.card('solved', 'run', as(4))],
+    'the owner gives up': [null, 'needs_sign_in 4', () => x.card('expired', 'owner')],
+    'its time': [null, 'needs_sign_in 4', () => x.clock.advance(300_000).then(() => null)],
+    'another account': [
+      false,
+      'needs_sign_in 5',
+      () => {
+        x.change('UPDATE accounts SET binding = 5');
+        return x.card('solved', 'owner', as(5));
+      },
+    ],
+    'one that it became right after': [
+      false,
+      'needs_sign_in 9',
+      () => {
+        x.change('UPDATE accounts SET binding = 9');
+        return x.card('solved', 'owner', as(4));
+      },
+    ],
+    // A Mac that slept: the time is over, and no timer has said so yet. "Done" is then one by hand.
+    'its time, before anybody was told': [
+      null,
+      'needs_sign_in 4',
+      () => {
+        x.clock.set(300_000);
+        return x.card('solved', 'owner', as(4));
+      },
+    ],
   };
-  for (const [name, go] of Object.entries(others)) {
-    x.change("UPDATE accounts SET config = '{}', binding = 4");
+  for (const [name, [decides, account, go]] of Object.entries(others)) {
+    x.change("UPDATE accounts SET config = '{}', binding = 4, state = 'needs_sign_in'");
     await x.whole();
-    await go();
+    const said = await go();
     await settled();
-    assert.deepEqual([x.rows().at(-1), x.config()], ['over unconfirmed', '{}'], name);
+    const all = [x.rows().at(-1), x.config(), said, x.stands()];
+    assert.deepEqual(all, ['over unconfirmed', '{}', decides, account], name);
   }
 });
 
 void test('fill.account_changed: an account that became another one while the site answered gets nothing of it', async (t) => {
-  for (const claimed of [AS, { from: 4, to: 4 }, null]) {
+  for (const seen of [as(3, ROBIN), as(4, ROBIN), null]) {
     const x = bench(t);
-    x.page = () => ({ ...ok, claimed: claimed ?? AS });
-    // The row is another one: with the first the sign-in was noted for the old one, with the second for the new one.
-    if (claimed !== null) x.at.sent = () => x.change('UPDATE accounts SET binding = 4');
+    x.page = () => ({ ...ok, seen: seen ?? as(3, ROBIN) });
+    // The row is another one: with the first they were seen for the old one, with the second for the new one.
+    if (seen !== null) x.at.sent = () => x.change('UPDATE accounts SET binding = 4');
     const done = await x.whole();
-    assert.equal(done.ok, claimed === null);
-    assert.equal(x.answered, claimed === null ? 1 : 0);
-    if (claimed !== null) assert.deepEqual([done.why, x.config()], ['unconfirmed', '{}']);
+    assert.equal(done.ok, seen === null);
+    assert.equal(x.answered, seen === null ? 1 : 0);
+    if (seen === null) assert.equal(x.stands(), 'ok 3');
+    else assert.deepEqual([done.why, x.config(), x.stands()], ['unconfirmed', '{}', 'needs_sign_in 4']);
   }
 });
 
@@ -558,12 +621,12 @@ void test('fill.code_repeated: an old request hears of its own sign-in, and of n
     first ||= stageId;
     await x.signIns.put(stageId, 'code', '000000', DEVICE);
   }
-  assert.equal(x.signIns.answerOf(first, DEVICE)?.why, 'codes_spent');
+  assert.equal(x.signIns.answerOf(first, DEVICE)?.why, 'unconfirmed');
   x.page = () => ok;
   let meanwhile: FillAnswer | null = null;
   x.at.sent = () => (meanwhile = x.signIns.answerOf(first, DEVICE));
   assert.equal((await x.whole()).ok, true);
-  for (const said of [meanwhile, x.signIns.answerOf(first, DEVICE)]) assert.equal(said?.why, 'codes_spent');
+  for (const said of [meanwhile, x.signIns.answerOf(first, DEVICE)]) assert.equal(said?.why, 'unconfirmed');
 });
 
 void test('attempt.one_end_in_time: two minutes from the tap, however long the page and the helper take', async (t) => {
@@ -657,10 +720,15 @@ void test('fill.codes_spent: three codes, and then the owner signs in anew', asy
   const x = bench(t);
   x.page = () => x.asksCode(9);
   await x.whole();
-  for (const why of ['needs_code', 'needs_code', 'codes_spent']) {
+  let words = '';
+  // The password and the codes went, so nobody says less than that; the sentence says more.
+  for (const why of ['needs_code', 'needs_code', 'unconfirmed']) {
     const { stageId } = await x.begin('code');
-    assert.equal((await x.signIns.put(stageId, 'code', '000000', DEVICE)).result?.why, why);
+    const { result } = await x.signIns.put(stageId, 'code', '000000', DEVICE);
+    assert.equal(result?.why, why);
+    words = result.words;
   }
+  assert.equal(words, CODES_SPENT);
   assert.equal(x.gaveUp, 1);
   isOver(x);
 });
@@ -698,4 +766,203 @@ void test('attempt.no_value: the row has no login, no token and no address', asy
   x.opens = { address: 'https://shop.example.org/login/9f8e7d6c5b4a39281706' };
   await x.whole();
   assert.equal((JSON.parse(x.config()) as { loginUrl: unknown }).loginUrl, null);
+});
+
+void test('fill.durable: once the row says that it was sent, no end says that nothing was typed', async (t) => {
+  for (const reason of ['unsafe_page', 'no_form', 'new_account', 'cancelled', 'expired'] as const) {
+    const x = bench(t);
+    // The part that types has lost sight of what it sent.
+    x.page = () => no(reason);
+    assert.equal((await x.whole()).why, 'unconfirmed', reason);
+    assert.deepEqual(x.rows(), ['over unconfirmed'], reason);
+    isOver(x);
+  }
+});
+
+void test('stage.code_twice: while a code is on its way no other stage takes its place, in either order', async (t) => {
+  const isBusy = (e: XinuError): boolean => e.code === 'conflict' && e.details === undefined;
+  const x = bench(t);
+  x.page = () => x.asksCode();
+  await x.whole();
+  const first = await x.begin('code');
+  x.at.put = async () => {
+    await assert.rejects(x.begin('code'), isBusy);
+  };
+  assert.equal((await x.signIns.put(first.stageId, 'code', '481516', DEVICE)).result?.ok, true);
+  isOver(x);
+
+  const y = bench(t);
+  y.page = () => y.asksCode();
+  await y.whole();
+  const older = await y.begin('code');
+  y.at.stage = async () => {
+    await assert.rejects(y.signIns.put(older.stageId, 'code', '481516', DEVICE), isBusy);
+  };
+  const newer = await y.begin('code');
+  assert.equal((await y.signIns.put(newer.stageId, 'code', '481516', DEVICE)).result?.ok, true);
+  isOver(y);
+});
+
+/** The same with the real card of a run, and what the run is told by it: now, and by a process that saw nothing of it. */
+function withCard(t: TestContext) {
+  const x = bench(t);
+  const run = 'run_01JZ0000000000000000000001';
+  x.store.tx((r) => {
+    r.prepare(
+      `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
+       VALUES ('thr_01JZ0000000000000000000001', 'primary', 'work', 'Work', 1, ?, '[]', 1)`,
+    ).run([JSON.stringify(NO_LABELS)]);
+    r.prepare(
+      `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+         spent_micro, generation, created_at)
+       VALUES (?, ?, 'thr_01JZ0000000000000000000001', 'primary', 'work', 'owner', 'ask', 1, 'needs_owner', '', 'native', 0, 0, 0, 1)`,
+    ).run([run, run]);
+  });
+  Object.assign(x.tab, { runId: run, space: 'work', address: PAGE });
+  let looks: () => Seen | boolean = () => as(3);
+  const cards = new Challenges({
+    ...{ clock: x.clock, store: () => x.store, pin: () => undefined, unpin: () => undefined },
+    isOver: () => Promise.resolve(looks()),
+    claim: (r, { binding }) =>
+      Number(
+        r
+          .prepare("UPDATE accounts SET binding = binding + 1, state = 'ok' WHERE id = ? AND binding = ?")
+          .run([ACCOUNT, binding]).changes,
+      ) > 0,
+  });
+  cards.onEnd((r, e) => x.signIns.cardEnded(r, e));
+  x.cards = cards;
+  x.cardId = cards.signIn(x.tab, ACCOUNT).cardId;
+  return {
+    ...{ x, cards, sees: (fn: typeof looks) => void (looks = fn) },
+    done: () => cards.look(x.tab.id, { asked: 'owner' }),
+    /** As the route of the card does it. */
+    giveUp() {
+      x.store.tx((r) => {
+        cards.giveUp(r, x.cardId);
+        r.updateCard(x.cardId, { state: 'resolved', resolvedBy: DEVICE });
+      });
+    },
+    /** By its card, and by the run alone, as after a restart. */
+    heard(): string {
+      const [now, later] = x.store.readTx((r) => [outcomeFor(r, { card: x.cardId }), outcomeFor(r, { run })]);
+      assert.equal(now, later, 'the same in both');
+      return String(now);
+    },
+    state: () =>
+      String(
+        x.store.readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([x.cardId]))?.['state'],
+      ),
+  };
+}
+
+void test('end.one_place: account, attempt, link and card say the same, whoever ends it', async (t) => {
+  // The owner's word, for the account that it began with.
+  const a = withCard(t);
+  a.x.page = () => toConfirm;
+  await a.x.whole();
+  assert.equal(await a.done(), true);
+  assert.deepEqual([a.x.rows(), a.x.stands(), a.state(), a.heard()], [['over ok'], 'ok 4', 'resolved', 'ok']);
+  assert.deepEqual(JSON.parse(a.x.config()), { loginUrl: PAGE, flow: FLOW });
+
+  // It became another account meanwhile, and "Done" was seen for that one: nothing of it says that it worked.
+  const b = withCard(t);
+  b.x.page = () => toConfirm;
+  await b.x.whole();
+  b.x.change('UPDATE accounts SET binding = 8');
+  b.sees(() => as(8));
+  assert.equal(await b.done(), false);
+  assert.deepEqual(
+    [b.x.rows(), b.x.stands(), b.state(), b.heard(), b.x.config(), b.cards.endOf(b.x.cardId)],
+    [['over unconfirmed'], 'needs_sign_in 8', 'expired', 'unconfirmed', '{}', 'expired'],
+  );
+
+  // Code saw the name. The card is answered with the same commit.
+  const c = withCard(t);
+  assert.equal((await c.x.whole()).ok, true);
+  assert.deepEqual([c.x.stands(), c.state(), c.heard()], ['ok 3', 'resolved', 'ok']);
+
+  // The commit fails: then none of them says anything.
+  const d = withCard(t);
+  d.x.page = () => toConfirm;
+  await d.x.whole();
+  d.x.store.tx((r) =>
+    r
+      .prepare(
+        "CREATE TRIGGER no_card BEFORE UPDATE ON cards WHEN NEW.state = 'resolved' BEGIN SELECT RAISE (ABORT, 'no'); END",
+      )
+      .run([]),
+  );
+  assert.equal(await d.done(), false);
+  assert.deepEqual([d.x.rows(), d.x.stands(), d.state()], [['confirm null'], 'needs_sign_in 3', 'open']);
+});
+
+void test('end.by_hand: after a login that did not work the owner signs in by hand or gives up, and every reader hears that', async (t) => {
+  for (const reason of ['rejected', 'unconfirmed'] as const) {
+    const a = withCard(t);
+    a.x.page = () => no(reason);
+    await a.x.whole();
+    assert.deepEqual([a.state(), a.x.stands()], ['open', 'needs_sign_in 3']);
+    assert.equal(await a.done(), true);
+    assert.deepEqual([a.state(), a.heard(), a.x.stands()], ['resolved', 'ok', 'ok 4'], reason);
+    assert.deepEqual(a.x.rows(), [`over ${reason}`], 'what became of the login stands');
+
+    const b = withCard(t);
+    b.x.page = () => no(reason);
+    await b.x.whole();
+    b.giveUp();
+    assert.deepEqual([b.state(), b.heard()], ['resolved', reason]);
+  }
+  // Nothing was sent: then their word is all there is.
+  const c = withCard(t);
+  c.giveUp();
+  assert.equal(c.heard(), 'denied');
+  // The time of the login is over, and "Done" comes later: it is one by hand.
+  const d = withCard(t);
+  d.x.page = () => toConfirm;
+  await d.x.whole();
+  await d.x.clock.advance(300_000);
+  assert.equal(await d.done(), true);
+  assert.deepEqual([d.x.rows(), d.heard(), d.x.stands()], [['over unconfirmed'], 'ok', 'ok 4']);
+  // The account is another one than the one that was seen, and no login of code's is there: the card stays.
+  const e = withCard(t);
+  e.sees(() => as(2));
+  assert.equal(await e.done(), false);
+  assert.deepEqual([e.state(), e.cards.isWaiting(e.x.tab.id)], ['open', true]);
+});
+
+void test('end.last_sent: a sheet that was closed later hides no login that went', async (t) => {
+  const { x, heard, giveUp } = withCard(t);
+  x.page = () => no('rejected');
+  await x.whole();
+  await x.signIns.cancel((await x.begin()).stageId, DEVICE);
+  assert.deepEqual(x.rows(), ['over rejected', 'over cancelled']);
+  const run = 'run_01JZ0000000000000000000001';
+  assert.equal(
+    x.store.readTx((r) => outcomeFor(r, { run, account: ACCOUNT })),
+    'rejected',
+  );
+  giveUp();
+  assert.equal(heard(), 'rejected');
+  // One that worked after it is the last word.
+  const y = withCard(t);
+  y.x.page = () => no('rejected');
+  await y.x.whole();
+  y.x.page = () => ok;
+  await y.x.whole();
+  assert.equal(y.heard(), 'ok');
+});
+
+void test('end.covered: a page on which the owner goes on by hand is never the one that the bot gets', async (t) => {
+  const x = bench(t);
+  x.at.sent = () => {
+    x.tab.covered = 'doc-9';
+    x.change('UPDATE accounts SET binding = 4');
+  };
+  assert.equal((await x.whole()).why, 'unconfirmed');
+  assert.equal(x.tab.covered, '');
+  const y = bench(t);
+  y.at.sent = () => (y.tab.covered = 'doc-9');
+  assert.equal((await y.whole()).ok, true);
+  assert.equal(y.tab.covered, 'doc-9');
 });

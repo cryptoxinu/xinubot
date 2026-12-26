@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FillAnswer, HelperParams, OwnerSigned, StageAnswer, StageFieldAnswer } from '@xinu/proto';
 import type { CardEnd } from '../browser/challenges.ts';
 import type { LoginField } from '../browser/page/login.ts';
-import type { Claimed, Site } from '../browser/sites.ts';
-import type { OpenTab } from '../browser/tabs.ts';
+import type { Claimed, Seen, Site } from '../browser/sites.ts';
+import { NO_PAGE, type OpenTab } from '../browser/tabs.ts';
 import type { SignInFailure } from '../browser/types.ts';
 import { type Reader, isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -24,7 +24,7 @@ import {
   endedBy,
   insertAttempt,
 } from './rows.ts';
-import { SIGNED_IN, wordsOf } from './words.ts';
+import { CODES_SPENT, SIGNED_IN, wordsOf } from './words.ts';
 
 /** So long the owner has from the tap to their signature, and the helper holds a stage. */
 const STAGE_MS = 120_000;
@@ -97,8 +97,10 @@ export interface SignInsParts {
   lighten(tab: OpenTab, dark: Dark): void;
   /** The card is answered in this transaction, and the run goes on after it. */
   signedIn(t: Tx, tab: OpenTab): void;
-  /** The site said in clear words that the login is wrong. */
-  refused(account: string): void;
+  /** Notes at the account who was seen. Null: it is another one since, and nothing is written. */
+  claim(t: Tx, seen: Seen): Claimed | null;
+  /** The site said in clear words that the login is wrong, and the account says so from this transaction on. */
+  refused(t: Tx, account: string): void;
 }
 
 /**
@@ -172,7 +174,7 @@ export class SignIns {
       const row = { id, account, card, device, document, binding: link.binding, endsAt, stage: stage.id };
       this.#p.store().tx((t) => {
         const why = old?.device === device ? 'cancelled' : 'replaced';
-        if (old !== undefined) endAttempt(t, old.id, endedBy(old.phase, why), clock.now());
+        if (old !== undefined) endAttempt(t, old.id, why, clock.now());
         insertAttempt(t, { ...row, run: tab.runId, lease: tab.id }, clock.now());
       });
       if (old !== undefined) this.#leave(old);
@@ -199,7 +201,8 @@ export class SignIns {
     const waits = (): boolean => a?.phase === 'code' && a.work === null;
     if (a === undefined || !waits() || a.card !== card || a.device !== device)
       throw new XinuError('conflict', 'the site waits for no code', { reason: 'no_code' });
-    if (a.isStaging) throw busy();
+    // The helper lets the stage before go for a new one, so none is made while something of that one is on its way.
+    if (a.isStaging || a.stage?.isBusy === true) throw busy();
     a.isStaging = true;
     try {
       const stage = await this.#stage(a, 'code', ['code']);
@@ -249,7 +252,7 @@ export class SignIns {
     const s = a.stage;
     if (s?.id !== stage) throw gone('expired');
     const takes = a.phase === 'waiting' ? !a.yields : a.phase === 'code';
-    if (!takes || a.work !== null || s.isBusy) throw busy();
+    if (!takes || a.work !== null || a.isStaging || s.isBusy) throw busy();
     const field = s.fields.find((f) => f === name);
     const isWrong = field === undefined || s.token !== null;
     if (isWrong || value === '' || Buffer.byteLength(value) > MOST_BYTES) {
@@ -412,7 +415,7 @@ export class SignIns {
   #over(a: Attempt, done: Filled): void {
     if (a.phase === 'over' || a.phase === 'confirm' || 'code' in done) return;
     if ('flow' in done) a.flow = done.flow;
-    if (done.result.ok) return this.#end(a, 'ok', 'claimed' in done ? done.claimed : null);
+    if (done.result.ok) return this.#end(a, 'ok', 'seen' in done ? done.seen : null);
     const { reason } = done.result;
     if (reason !== 'to_confirm') return this.#end(a, reason);
     // Nothing of the login is left, and the page is the owner's. Their time stays the one that began with the release.
@@ -427,7 +430,7 @@ export class SignIns {
       .catch((e: unknown) => {
         // What went wrong could name what was typed, so only its kind is written down.
         this.#p.log.error('credentials.fill', new Error(e instanceof XinuError ? e.code : 'failed'));
-        this.#end(a, endedBy(a.phase, this.#halted(a) ?? 'expired'));
+        this.#end(a, this.#halted(a) ?? 'expired');
       })
       .finally(() => (a.work = null));
     return a.work;
@@ -448,7 +451,7 @@ export class SignIns {
       return;
     }
     // The site says itself that nobody is signed in: it wants a code that will not come.
-    this.#end(a, 'codes_spent');
+    this.#end(a, 'unconfirmed');
     await done.giveUp();
   }
 
@@ -467,7 +470,8 @@ export class SignIns {
     if (row?.outcome === null && ![...this.#open.values()].some((a) => a.id === id))
       why = endedBy(phase, 'expired');
     else if (phase === 'code' || phase === 'confirm') why = waits[phase];
-    return { ok: false, why, words: wordsOf(why) };
+    const isSpent = why === 'unconfirmed' && row?.codes === MOST_CODES;
+    return { ok: false, why, words: isSpent ? CODES_SPENT : wordsOf(why) };
   }
   /** The same for a code that was sent before, by the stage that it was typed into. Null: it is still under way. */
   answerOf(stage: string, device: string): FillAnswer | null {
@@ -487,15 +491,19 @@ export class SignIns {
   }
   /**
    * The card of this tab has its end, and in the same transaction the sign-in gets its own. "Done" of the owner on a page
-   * that asks for nothing is their word that it is them; no look of a run and no clock says that for them.
+   * that asks for nothing is their word that it is them; no look of a run and no clock says that for them. What is given back
+   * decides the card: whether this sign-in worked, or null when it has no say, as once its time is over.
    */
-  cardEnded(t: Tx, { tab, end, by, claimed }: CardEnd): void {
+  cardEnded(t: Tx, { tab, end, by, seen }: CardEnd): boolean | null {
     for (const b of this.#beginning.values()) if (b.tab?.id === tab) b.halt ??= 'challenge_lost';
     const a = [...this.#open.values()].find((x) => x.tab.id === tab);
-    if (a === undefined || a.phase === 'over') return;
-    if (end === 'solved' && by === 'owner' && a.phase === 'confirm')
-      return this.#endIn(t, a, 'ok', { claimed, hasCard: true });
-    this.#endIn(t, a, endedBy(a.phase, end === 'lost' ? 'challenge_lost' : 'cancelled'));
+    if (a === undefined || a.phase === 'over' || by === 'code') return null;
+    if (end === 'solved' && this.#p.clock.now() < a.endsAt) {
+      const isTheirWord = by === 'owner' && a.phase === 'confirm';
+      return this.#endIn(t, a, isTheirWord ? 'ok' : 'cancelled', { seen, hasCard: true }) === 'ok';
+    }
+    this.#endIn(t, a, end === 'lost' ? 'challenge_lost' : 'cancelled');
+    return null;
   }
   /** Its device may do nothing more here. */
   deviceEnded(device: string): void {
@@ -516,41 +524,48 @@ export class SignIns {
 
   /** Somebody wants it to end, and it does. What was sent cannot be taken back, so then nobody knows how it went. */
   async #stop(a: Attempt, why: SignInFailure): Promise<void> {
-    if (a.phase !== 'over') this.#end(a, endedBy(a.phase, why));
+    this.#end(a, why);
     await a.dropped;
   }
-  #end(a: Attempt, outcome: Outcome, claimed: Claimed | null = null): void {
+  #end(a: Attempt, outcome: Outcome, seen: Seen | null = null): void {
     if (a.phase === 'over') return;
-    this.#p.store().tx((t) => {
-      this.#endIn(t, a, outcome, { claimed });
-    });
+    this.#p.store().tx((t) => this.#endIn(t, a, outcome, { seen }));
   }
   /**
-   * Written once: what comes later finds the end that is there. It is `ok` only for the account that it began with, and then
-   * the card has its answer in the same transaction. `hasCard`: whoever calls settles that.
+   * The one place where an attempt ends. Written once: what comes later finds the end that is there. It is `ok` only in its time
+   * and for the account that it began with, and then the account, its link and the card say so from the same transaction on.
+   * `hasCard`: whoever calls settles that. Gives the outcome that is written.
    */
   #endIn(
     t: Tx,
     a: Attempt,
     wanted: Outcome,
-    { claimed = null, hasCard = false }: { claimed?: Claimed | null; hasCard?: boolean } = {},
-  ): void {
-    const isOk =
-      wanted === 'ok' &&
-      claimed?.from === a.binding &&
-      writeLink(t, a.account, { loginUrl: a.address, flow: a.flow, binding: claimed.to });
-    const outcome = wanted === 'ok' && !isOk ? 'unconfirmed' : wanted;
-    if (!endAttempt(t, a.id, outcome, this.#p.clock.now())) return;
+    { seen = null, hasCard = false }: { seen?: Seen | null; hasCard?: boolean } = {},
+  ): Outcome | null {
+    const now = this.#p.clock.now();
+    if (attemptOf(t, a.id)?.outcome !== null) return null;
+    const isOk = wanted === 'ok' && now < a.endsAt && this.#isNoted(t, a, seen);
+    const outcome = endAttempt(t, a.id, wanted === 'ok' && !isOk ? 'unconfirmed' : wanted, now);
     if (isOk && !hasCard) this.#p.signedIn(t, a.tab);
-    const isRefused = outcome === 'rejected' && bindingOf(t, a.account) === a.binding;
+    if (outcome === 'rejected' && bindingOf(t, a.account) === a.binding) this.#p.refused(t, a.account);
     openOf(t).afterCommit.push(() => {
       const { forCode, phase, work } = a;
       this.#leave(a);
       // Whoever is at work in the page sees it at its next step, and gives the tab back.
       if (work === null && ['waiting', 'released'].includes(phase)) this.#p.lighten(a.tab, a.dark);
       if (forCode !== null) a.dropped = Promise.all([a.dropped, this.#giveUp(forCode)]).then(() => undefined);
-      if (isRefused) this.#p.refused(a.account);
+      // The page is the owner's again, and what they type there is not for the bot (R-618).
+      if (!isOk && a.tab.covered !== null) a.tab.covered = NO_PAGE;
     });
+    return outcome;
+  }
+  /** Who was seen is noted for the account that it began with, and with them how to sign in there. */
+  #isNoted(t: Tx, a: Attempt, seen: Seen | null): boolean {
+    if (seen?.account !== a.account || seen.binding !== a.binding) return false;
+    const claimed = this.#p.claim(t, seen);
+    return (
+      claimed !== null && writeLink(t, a.account, { loginUrl: a.address, flow: a.flow, binding: claimed.to })
+    );
   }
   async #giveUp(waiting: NonNullable<Attempt['forCode']>): Promise<void> {
     await waiting.giveUp().catch((e: unknown) => {

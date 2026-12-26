@@ -139,7 +139,6 @@ export type SignInFailure =
   | 'account_changed'
   /** The form may make a new account, or a new password. */
   | 'new_account'
-  | 'codes_spent'
   /** The site asks for no login any more and says no name: the owner has to say that it is them. */
   | 'to_confirm'
   | 'not_kept_yet';

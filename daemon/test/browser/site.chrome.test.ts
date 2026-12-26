@@ -161,8 +161,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       [{ accountId: account, rev: 1 }],
     );
     // The owner signs in on the page and says that this is their account: the site shows no name to go by.
-    x.connections.onSignedIn = (id) => {
-      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    x.connections.onSignedIn = (id, t) => {
+      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
     };
     const { tab } = said(c) as { tab: string };
     assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), true);
@@ -397,8 +397,8 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
   };
   /** A site that has no place for a name, where the owner has signed in for the bot that he named it to. */
   const named = async (): Promise<{ thread: string; account: string; w: AtWork; tab: string }> => {
-    x.connections.onSignedIn = (id) => {
-      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    x.connections.onSignedIn = (id, t) => {
+      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
     };
     const thread = x.p.thread();
     x.p.say(thread, `Compare https://${HOST}/prices with others, I sign in there myself`);

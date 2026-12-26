@@ -59,7 +59,11 @@ export function claimOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>): { claimed: b
   if (!ROUTES[op.route].transient) fail('invalid_argument', 'only a transient route is claimed');
   const row = o.db.prepare(FIND).get([op.deviceId, op.clientOpId]);
   if (row !== undefined) {
-    if (row['route'] !== op.route) fail('conflict', 'this operation id was used for another request');
+    // Of its body nothing is kept, not even a digest. Which address it was for is no secret, and one operation has one.
+    const { body_digest: address } = row;
+    const isSame = address === null || op.blindDigest === undefined || address === op.blindDigest;
+    if (row['route'] !== op.route || !isSame)
+      fail('conflict', 'this operation id was used for another request');
     return {
       claimed: false,
       op: {
@@ -71,9 +75,9 @@ export function claimOp(o: Open, op: Omit<ClientOp, 'bodyDigest'>): { claimed: b
   }
   o.db
     .prepare(
-      'INSERT INTO client_ops (device_id, client_op_id, route, status, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO client_ops (device_id, client_op_id, route, body_digest, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .run([op.deviceId, op.clientOpId, op.route, 'claimed', o.clock.now()]);
+    .run([op.deviceId, op.clientOpId, op.route, op.blindDigest ?? null, 'claimed', o.clock.now()]);
   return { claimed: true, op: { status: 'claimed' } };
 }
 

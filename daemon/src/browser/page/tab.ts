@@ -152,9 +152,10 @@ const noPicture = (): XinuError =>
 const stale = (): XinuError =>
   new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
 const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
-const siteOf = (url: string): string => (URL.parse(url)?.hostname ?? '').replace(/^www\./, '');
+export const siteOf = (url: string): string => (URL.parse(url)?.hostname ?? '').replace(/^www\./, '');
 /** One host, or one below the other, as `api.example.com` is below `www.example.com`. */
-const isOneSite = (a: string, b: string): boolean => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
+export const isOneSite = (a: string, b: string): boolean =>
+  a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
 /** How strict a class is, for the comparison of what was judged with what is there now. */
 const RANK: Readonly<Record<ControlClass, number>> = {
   ...{ read: 0, lookup: 1, write: 2, unclassified: 3, password_change: 4, sign: 4, order: 4 },

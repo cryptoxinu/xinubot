@@ -56,8 +56,8 @@ describe('typing a login', { skip: noChrome }, () => {
   before(async () => {
     x = await browserLab(ends, { ads: [] });
     fill = new Fill({ browser: x.browser, clock: systemClock });
-    x.connections.onSignedIn = (id) => {
-      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+    x.connections.onSignedIn = (id, t) => {
+      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
     };
   });
   beforeEach(async () => {
@@ -121,8 +121,9 @@ describe('typing a login', { skip: noChrome }, () => {
       ...more,
     });
     // Whoever keeps the row of the sign-in answers the card with it.
-    if (done.result.ok)
+    if ('seen' in done)
       x.p.tx((t) => {
+        assert.ok(x.browser.sites.claim(t, done.seen));
         x.browser.challenges.signedIn(t, tab.id);
       });
     return done;
@@ -281,7 +282,8 @@ describe('typing a login', { skip: noChrome }, () => {
     for (const [name, script] of Object.entries(swaps)) {
       x.web.set(`${HOST}/login`, { body: `${LOGIN}<script>${script}</script>` });
       const { tab } = await waiting();
-      assert.equal(reasonOf(await run(tab)), 'unsafe_page', name);
+      // It stood in the page for a moment, so nobody says that it was never typed.
+      assert.equal(reasonOf(await run(tab)), 'unconfirmed', name);
       assert.equal(await tab.page?.holdsPassword(), false, name);
       await nextRun();
     }
@@ -301,7 +303,7 @@ describe('typing a login', { skip: noChrome }, () => {
   test('fill.no_address: a form that would put the password into its address does not go there', async () => {
     x.web.set(`${HOST}/login`, { body: form(field('who') + field('pw'), 'action=/session') });
     const { tab } = await waiting();
-    assert.equal(reasonOf(await run(tab)), 'unsafe_page');
+    assert.equal(reasonOf(await run(tab)), 'unconfirmed');
     assert.equal(x.web.asked.filter((a) => a.path.startsWith('/session')).length, 0);
     isClean(kept() + (tab.page?.url ?? '') + tab.address);
   });
@@ -411,6 +413,30 @@ describe('typing a login', { skip: noChrome }, () => {
     isWiped();
   });
 
+  test('fill.by_hand_after: what the owner does in the covered page is not for the bot, though no other page was loaded', async () => {
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+    account = x.site('club', HOST, { state: 'needs_sign_in', identity: {} });
+    const mine = '<h1>Your orders</h1><p>canary-of-the-owner</p>';
+    for (const works of [false, true]) {
+      isIn = false;
+      const { call, tab } = await waiting();
+      const page = tab.page?.page ?? assert.fail('no page');
+      if (!works) x.web.set(`${HOST}/session`, { body: LOGIN });
+      else x.web.set(`${HOST}/session`, (_n, r) => session(r));
+      assert.equal(reasonOf(await run(tab)), works ? 'to_confirm' : 'unconfirmed');
+      // A site of scripts: they sign in, or look at something of theirs, and the document is the same.
+      await page.evaluate((html) => void (document.body.innerHTML = html), mine);
+      isIn = true;
+      x.web.set(`${HOST}/`, { body: '<title>Club</title><h1>Hello</h1>' });
+      assert.equal(await x.browser.challenges.look(tab.id, { asked: 'owner' }), true);
+      assert.match(await page.content(), /canary-of-the-owner/, 'nothing else was loaded');
+      const next = await x.goOn(w, call, 'answer');
+      assert.deepEqual([said(next)['ok'], page.url()], [true, 'about:blank']);
+      isClean(words(next) + kept());
+      await nextRun();
+    }
+  });
+
   test('fill.same_document: only the page that the owner had in front of them is typed into', async () => {
     const { tab } = await waiting();
     const page = tab.page?.page ?? assert.fail('no page');
@@ -499,6 +525,8 @@ describe('typing a login', { skip: noChrome }, () => {
       'a button that is no submit': `<title>Shop</title><div>Create your account</div><form method=post action=/session>${pw}<button type=button>Create account</button></form>`,
       'a part that is a button': `<title>Shop</title><form method=post action=/session>${pw}<div role=button tabindex=0>Register</div></form>`,
       'the name of the form': `<title>Sign in or register</title><form id=registerForm method=post action=/session>${pw}<button>Continue</button></form>`,
+      'its name beside a heading for both': `<title>Shop</title><h1>Sign in or register</h1><form name=registerForm method=post action=/session>${pw}<button>Continue</button></form>`,
+      'its name beside a hint for the browser': `<title>Shop</title><form class=signup-form method=post action=/session><input name=pass type=password autocomplete=current-password aria-label=Password><button>Continue</button></form>`,
       'its own words alone': `<title>Shop</title><div>Create your account</div><form method=post action=/save>${pw}<button>Continue</button></form>`,
     };
     for (const [name, body] of Object.entries(pages)) {
@@ -523,9 +551,9 @@ describe('typing a login', { skip: noChrome }, () => {
     }
   });
 
-  test('fill.late_code: a field for a code that comes two seconds after the password is waited for', async () => {
+  test('fill.late_code: a field for a code that comes six seconds after a new page is waited for', async () => {
     const otp = JSON.stringify(form(field('otp'), 'method=post action=/code'));
-    const late = `<script>setTimeout(() => { document.body.innerHTML = ${otp} }, 2000)</script>`;
+    const late = `<script>setTimeout(() => { document.body.innerHTML = ${otp} }, 6000)</script>`;
     x.web.set(`${HOST}/session`, { body: `<title>One moment</title><p>We look at it.</p>${late}` });
     const { tab } = await waiting();
     assert.equal(reasonOf(await run(tab)), 'needs_code');
@@ -560,6 +588,63 @@ describe('typing a login', { skip: noChrome }, () => {
       isIn = false;
       x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
     }
+  });
+
+  test('fill.code_by_script: a code that the page sends by itself goes once, and where nothing comes of it nobody says so', async () => {
+    const otp = `<title>Code</title><div>${field('otp')}<button type=button>Verify</button></div>`;
+    const script = (then: string): string => `<script>
+      const i = document.querySelector('input');
+      const send = async () => { const r = await fetch('/code', { method: 'POST', body: JSON.stringify({ digits: i.value }) }); ${then} };
+      i.addEventListener('input', () => { if (i.value.length >= 6) send() });
+      document.querySelector('button').onclick = send;</script>`;
+    for (const [then, outcome] of [
+      ["location.href = '/'", 'ok'],
+      ['', 'unconfirmed'],
+    ] as const) {
+      x.web.asked.length = 0;
+      x.web.set(`${HOST}/session`, { body: otp + script(then) });
+      // The site takes its time, and its button stays as it was meanwhile.
+      x.web.set(`${HOST}/code`, async () => {
+        await new Promise((ok) => setTimeout(ok, 1500));
+        isIn = then !== '';
+        return { body: '{}' };
+      });
+      const { tab } = await waiting();
+      const asks = await run(tab);
+      assert.ok('code' in asks);
+      assert.equal(reasonOf(await asks.code(release({ code: CODE }))), outcome);
+      assert.deepEqual(
+        x.web.asked.filter((a) => a.path === '/code').map((a) => a.body),
+        [JSON.stringify({ digits: CODE })],
+      );
+      await nextRun();
+      isIn = false;
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([account]));
+    }
+  });
+
+  test('fill.code_button: a button that wakes up a moment after the code is pressed, once', async () => {
+    const wakes = `<script>const f = document.forms[0], b = f.querySelector('button'); b.disabled = true;
+      f.otp.addEventListener('input', () => setTimeout(() => { b.disabled = false }, 600))</script>`;
+    x.web.set(`${HOST}/session`, { body: form(field('otp'), 'method=post action=/code') + wakes });
+    x.web.set(`${HOST}/code`, () => {
+      isIn = true;
+      return { body: '<h1>Hello</h1>' };
+    });
+    const { tab } = await waiting();
+    const asks = await run(tab);
+    assert.ok('code' in asks);
+    assert.equal(reasonOf(await asks.code(release({ code: CODE }))), 'ok');
+    assert.equal(x.web.asked.filter((a) => a.path === '/code').length, 1);
+  });
+
+  test('fill.code_refused: a word against the code is none against the login', async () => {
+    x.web.set(`${HOST}/session`, { body: form(field('otp'), 'method=post action=/code') });
+    x.web.set(`${HOST}/code`, { body: `${LOGIN}<p role=alert>The code is invalid.</p>` });
+    const { tab } = await waiting();
+    const asks = await run(tab);
+    assert.ok('code' in asks);
+    assert.equal(reasonOf(await asks.code(release({ code: CODE }))), 'unconfirmed');
   });
 
   test('fill.halted: what ends it while the login comes is asked for right before that is typed', async () => {
@@ -755,6 +840,23 @@ describe('typing a login', { skip: noChrome }, () => {
     isClean(words(next) + kept());
   });
 
+  test('fill.last_look: a page that goes on while its way back is forgotten is not the one that the bot gets', async () => {
+    const told = `<h1>Your password is ${PASSWORD.replace('&', '&amp;')}</h1>`;
+    x.web.set(`${HOST}/told`, { body: told });
+    const { call, tab } = await waiting();
+    assert.equal(reasonOf(await run(tab)), 'ok');
+    assert.equal(tab.page?.url, `${SITE}/`);
+    const forgets = mock.method(LoginPage.prototype, 'forgetWay', async function (this: LoginPage) {
+      forgets.mock.restore();
+      await this.forgetWay();
+      await tab.page?.page.goto(`${SITE}/told`);
+    });
+    const next = await x.goOn(w, call, 'answer');
+    assert.equal(forgets.mock.callCount(), 1);
+    assert.equal(tab.page.url, 'about:blank');
+    isClean(words(next) + kept());
+  });
+
   test('fill.no_cover: when nobody can say what stands there, the tab is closed and nothing is promised', async () => {
     const { tab } = await waiting();
     const { browser } = x;
@@ -837,8 +939,9 @@ describe('typing a login', { skip: noChrome }, () => {
       signedIn: (t, tab) => {
         browser.challenges.signedIn(t, tab.id);
       },
-      refused: (id) => {
-        browser.sites.refused(id);
+      claim: (t, seen) => browser.sites.claim(t, seen),
+      refused: (t, id) => {
+        browser.sites.refused(t, id);
       },
     });
     const { call, tab } = await waiting();
