@@ -158,7 +158,7 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
 | L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
-| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Needs a migration number of its own: 0040 went to L95a |
+| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
 | L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents

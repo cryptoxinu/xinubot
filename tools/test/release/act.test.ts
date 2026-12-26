@@ -3,10 +3,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Said, go, goBack, goRepair } from '../../src/release/act.ts';
-import { type MadeFrom, MADE_FROM, digestOf } from '../../src/released/folder.ts';
+import { type MadeFrom, MADE_FROM, digestOf, releasesIn } from '../../src/released/folder.ts';
+import { buildable } from '../../src/released/versions.ts';
 import { type Lab, releaseLab } from './stand-in.ts';
 
-const NOTE = 'for: owner\n\nYou can ask for a table of trips.\n';
+const noteOf = (what: string): string => `for: owner\n\nYou can ask for a table of ${what}.\n`;
+const NOTE = noteOf('trips');
 const DRAFT = /^Still a draft\. No Mac is offered 0\.1\.0 yet\.$/;
 
 const last = ({ remote }: Lab): string | undefined => remote.did.at(-1);
@@ -174,8 +176,19 @@ test('release.refuses: every reason is named, and all of them at once', async (t
   l.there.commit('feat: one');
   l.there.git('switch', '--quiet', 'main');
   l.there.git('merge', '--quiet', '--no-ff', '-m', 'Merge t3/silent (abc) into the train', 't3/silent');
+  // A request that GitHub has made one commit of, and one that was joined by its button.
+  l.lands({ 'apps/ios/Two.swift': '1' }, 'feat: two (#12)');
+  l.there.git('switch', '--quiet', '-c', 't3/plain');
+  l.there.write('apps/ios/Three.swift', '1');
+  l.there.commit('feat: three');
+  l.there.git('switch', '--quiet', 'main');
+  l.there.git('merge', '--quiet', '--no-ff', '-m', 'Merge pull request #13 from x/t3/plain', 't3/plain');
   l.lands({ 'releases/next/bad.md': 'for: nobody\n\nThe daemon has a new migration.\n' });
   l.there.git('rm', '-r', '--quiet', 'releases/0.1.0');
+  l.there.write(
+    'daemon/src/features/list.ts',
+    "export const FEATURES = {\n  lists: {\n    since: '2026-01-01',\n    until: '2026-05-01',\n  },\n} as const;\n",
+  );
   const bad = l.lands({});
   l.remote.ends(`ci.yml push main ${bad}`, 'red', ['supply']);
   l.remote.shown.push({ version: '0.0.9', isDraft: true });
@@ -185,10 +198,13 @@ test('release.refuses: every reason is named, and all of them at once', async (t
   assert.equal(said.isRefused, true);
   for (const pattern of [
     /^- t3\/silent changed an app or a bot and has no note/,
+    /^- #12 changed an app or a bot and has no note/,
+    /^- t3\/plain changed an app or a bot and has no note/,
     /bad\.md: nobody is called nobody$/,
     /bad\.md: it has a word of our code$/,
     /^- releases\/0\.1\.0\/proto\.json: release-lost$/,
     /^- 0\.0\.9 is still a draft/,
+    /^- The switch "lists" was to go by 2026-05-01\./,
     /^- The environment "release" on GitHub has no XINU_DEVELOPER_ID\.$/,
     /^- "ci" failed \(supply\): https/,
   ])
@@ -196,9 +212,10 @@ test('release.refuses: every reason is named, and all of them at once', async (t
   assert.equal(last(l), 'start testflight.yml main mac-v0.1.0');
 
   // A line that says why is enough.
-  l.lands({ 'releases/next/silent.md': 'for: none\nbranch: t3/silent\n\nIt only moves a file.\n' });
+  for (const [i, name] of ['t3/silent', '#12', 't3/plain'].entries())
+    l.lands({ [`releases/next/silent-${i}.md`]: `for: none\nbranch: ${name}\n\nIt only moves a file.\n` });
   const { says } = await go(l.desk);
-  assert.ok(!says.some((s) => s.includes('t3/silent')));
+  assert.ok(!says.some((s) => s.includes('has no note')), says.join('\n'));
 });
 
 test('release.refuses: a red proof, a main that has moved, and a build that fails', async (t) => {
@@ -214,10 +231,16 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   // A text of the plan changes nothing that was proved, and the code does.
   l.lands({ 'docs/plan/a.md': 'x' });
   hears(await go(l.desk), /asks to go into main/);
-  l.lands({ 'daemon/src/one.ts': '2' });
-  const old = await go(l.desk);
-  assert.equal(old.isRefused, true);
-  hears(old, /main has changed since the kept installation was made/);
+  // An app, a package and the code: `prove` has seen none of them as it is now.
+  for (const path of ['apps/ios/One.swift', 'pnpm-lock.yaml', 'daemon/src/two.ts']) {
+    l.lands({ [path]: '2' });
+    const old = await go(l.desk);
+    assert.equal(old.isRefused, true);
+    hears(old, /main has changed since the kept installation was made/);
+    l.there.git('rm', '--quiet', path);
+    l.lands({});
+    hears(await go(l.desk), /still run/);
+  }
 
   const m = releaseLab(t);
   m.lands({ 'releases/next/table.md': NOTE });
@@ -230,7 +253,7 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   hears(failed, /Xinu Host failed: host_app/);
   hears(failed, /pnpm release anew/);
   // The number is used up. Whoever goes on takes the next one.
-  m.lands({ 'releases/next/more.md': NOTE });
+  m.lands({ 'releases/next/more.md': noteOf('rooms') });
   hears(await go(m.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
   assert.equal(last(m), 'branch release/0.2.0');
 });
@@ -407,13 +430,162 @@ test('release.draft: going back offers the version before, and deletes nothing',
   const first = goBack(l.desk, '0.1.0');
   assert.equal(first.isRefused, true);
   hears(first, /is the first one/);
-  l.lands({ 'releases/next/more.md': NOTE });
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
   await release(l, '0.2.0');
   assert.equal(goBack(l.desk, '0.1.0').isRefused, true);
   hears(goBack(l.desk, '0.2.0'), /0\.1\.0 is offered again/);
   assert.equal(last(l), 'offer mac-v0.1.0');
   assert.equal(l.remote.shown.length, 2);
   // The one that was taken back is not under way, and its number is not used again.
-  l.lands({ 'releases/next/third.md': NOTE });
+  l.lands({ 'releases/next/third.md': noteOf('plants') });
   hears(await go(l.desk), /^Release 0\.3\.0 begins\.$/);
+});
+
+/** From the branch of a repair to its two builds. */
+async function repairs(l: Lab, version: string): Promise<void> {
+  const branch = `repair/${version}`;
+  proves(l, branch);
+  await go(l.desk);
+  proves(l, branch);
+  greens(l, branch);
+  // The tag, the request, the build and the phone.
+  for (let step = 0; step < 4; step += 1) await go(l.desk);
+  assert.equal(last(l), `start testflight.yml main mac-v${version}`);
+}
+const startsOf = ({ remote }: Lab, workflow: string): number =>
+  remote.did.filter((d) => d.startsWith(`start ${workflow}`)).length;
+
+test('release.repair: of the version that is offered again, while a newer one is withdrawn', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  await release(l, '0.2.0');
+  goBack(l.desk, '0.2.0');
+  const fix = l.lands({ 'daemon/src/one.ts': '1 repaired' });
+  hears(goRepair(l.desk, [fix]), /It repairs 0\.1\.0/);
+  const next = await go(l.desk);
+  assert.equal(next.says[0], 'Still a draft. No Mac is offered 0.1.1 yet.');
+  hears(next, /^GitHub proves it\./);
+  await repairs(l, '0.1.1');
+  await go(l.desk);
+  assert.equal(last(l), 'merge repair/0.1.1');
+
+  // It cannot be built either, so the next number goes on and nothing older comes back.
+  l.remote.ends(buildOf(l.there, '0.1.1'), 'red', ['host_app']);
+  hears(await go(l.desk), /Xinu Host failed: host_app/);
+  l.lands({ 'releases/next/third.md': noteOf('plants') });
+  hears(await go(l.desk, { isAnew: true }), /^Release 0\.3\.0 begins\.$/);
+  assert.equal((await go(l.desk)).says[0], 'Still a draft. No Mac is offered 0.3.0 yet.');
+});
+
+test('release.repair: while a newer version can never be built, and what it told is not told again', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await release(l, '0.1.0');
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  await release(l, '0.2.0');
+  l.remote.shown.shift();
+  l.remote.latest = '0.1.0';
+  const fix = l.lands({
+    'daemon/src/one.ts': '1 repaired',
+    'releases/next/fix.md': 'for: owner\n\nA table no longer loses its last row.\n',
+  });
+  hears(goRepair(l.desk, [fix]), /0\.2\.0 is under way/);
+  l.remote.ends(buildOf(l.there, '0.2.0'), 'red', ['host_app']);
+  hears(goRepair(l.desk, [fix]), /It repairs 0\.1\.0/);
+  await repairs(l, '0.1.1');
+  const told = JSON.parse(l.there.git('show', 'mac-v0.1.1:releases/0.1.1/notes.json')) as unknown;
+  assert.deepEqual(told, [{ for: 'owner', text: 'A table no longer loses its last row.' }]);
+  await go(l.desk);
+  assert.equal(last(l), 'merge repair/0.1.1');
+  offers(l, '0.1.1');
+  // Its note still lies on main. Nobody is told the same twice.
+  assert.ok(l.there.git('ls-files', 'releases/next').includes('fix.md'));
+  assert.equal((await go(l.desk)).says[0], 'Still a draft. No Mac is offered 0.2.0 yet.');
+  hears(await go(l.desk, { isAnew: true }), /Nobody has said what is new/);
+});
+
+test('release.anew: a version that main has overtaken is kept, and no later proof asks for its program', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  const branch = 'release/0.1.0';
+  await asks(l, branch);
+  greens(l, branch);
+  const merge = l.remote.merge.bind(l.remote);
+  l.remote.merge = (...args) => {
+    l.lands({ 'daemon/src/one.ts': 'in the last moment' });
+    merge(...args);
+  };
+  hears(await go(l.desk), /goes into main\.$/);
+  l.remote.merge = merge;
+  greens(l, 'main');
+  const late = await go(l.desk);
+  assert.equal(late.isRefused, true);
+  hears(late, /^main changed in the moment/);
+  l.lands({ 'releases/next/more.md': noteOf('rooms') });
+  hears(await go(l.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
+  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir)], [['0.1.0'], []]);
+  await release(l, '0.2.0');
+  assert.deepEqual([releasesIn(l.there.dir), buildable(l.there.dir)], [['0.2.0', '0.1.0'], ['0.2.0']]);
+});
+
+test('release.refuses: a tag that somebody made by hand, and a merge whose commit nobody knows', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  l.there.git('tag', 'mac-v0.2.0');
+  const said = await go(l.desk);
+  assert.equal(said.isRefused, true);
+  hears(said, /^mac-v0\.2\.0 names [0-9a-f]{12}, and that is not the commit that was proved/);
+  assert.deepEqual(l.remote.did, []);
+  // Once it is gone at GitHub it is gone, whatever this clone has seen.
+  l.there.git('tag', '--delete', 'mac-v0.2.0');
+  const branch = 'release/0.1.0';
+  await asks(l, branch);
+  greens(l, branch);
+  await go(l.desk);
+  const pull = l.remote.pulls.get(branch) ?? assert.fail();
+  l.remote.pulls.set(branch, { ...pull, merged: undefined as unknown as string });
+  const unknown = await go(l.desk);
+  assert.equal(unknown.isRefused, true);
+  hears(unknown, /^GitHub does not say which commit of main came from/);
+  assert.equal(last(l), `merge ${branch}`);
+
+  // Also one that is moved after the proof.
+  l.remote.pulls.set(branch, pull);
+  greens(l, 'main');
+  await go(l.desk);
+  assert.equal(last(l), 'tag mac-v0.1.0');
+  const other = l.lands({ 'daemon/src/one.ts': '2' });
+  l.there.git('tag', '--force', 'mac-v0.1.0', other);
+  assert.equal((await go(l.desk)).isRefused, true);
+  assert.equal(last(l), 'tag mac-v0.1.0');
+});
+
+test('release.goes_on: one that ended right after it had started a build starts no second one', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  const branch = 'release/0.1.0';
+  await asks(l, branch);
+  greens(l, branch);
+  await go(l.desk);
+  greens(l, 'main');
+  await go(l.desk);
+  const start = l.remote.start.bind(l.remote);
+  l.remote.start = (...args) => {
+    start(...args);
+    throw new Error('the lid was closed');
+  };
+  await assert.rejects(go(l.desk), /the lid was closed/);
+  l.remote.start = start;
+  // GitHub names the run a moment after the next act has looked.
+  const run = l.remote.run.bind(l.remote);
+  let looks = 0;
+  l.remote.run = (workflow, its) => {
+    if (workflow === 'release-mac.yml') looks += 1;
+    return workflow === 'release-mac.yml' && looks === 1 ? undefined : run(workflow, its);
+  };
+  await go(l.desk);
+  assert.equal(looks, 2);
+  assert.equal(startsOf(l, 'release-mac.yml'), 1);
 });

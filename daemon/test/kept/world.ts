@@ -137,6 +137,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'backup',
     'push',
     'scheduler',
+    'shipped',
     'attention',
   ])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${latest(d)}`);

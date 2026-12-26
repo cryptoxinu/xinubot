@@ -189,6 +189,13 @@ export class GitHubRemote implements Remote {
     this.#send('POST', `actions/workflows/${workflow}/dispatches`, { ref, inputs });
   }
   take(run: number, name: string, folder: string): void {
+    const { artifacts } = this.#get<{ artifacts: { name: string; expired: boolean }[] }>(
+      `actions/runs/${run}/artifacts?per_page=100`,
+    );
+    if (!artifacts.some((a) => a.name === name && !a.expired))
+      throw new Error(
+        `GitHub has thrown away what it made, as it does after a week. Start "prove" again on that branch, and go on when it is green: https://github.com/${this.#repository}/actions/workflows/prove.yml`,
+      );
     this.#gh(['run', 'download', String(run), '--repo', this.#repository, '--name', name, '--dir', folder]);
   }
   offer(tag: string): void {

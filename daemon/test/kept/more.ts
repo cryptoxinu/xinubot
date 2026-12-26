@@ -25,6 +25,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /accounts/{id}/oauth/start': NEEDS_OTHER,
   'POST /accounts/{id}/oauth/finish': NEEDS_OTHER,
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
+  'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
