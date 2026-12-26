@@ -37,7 +37,9 @@ struct YouPage: View {
           PageCard(
             "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
           ) { go(.memory(nil)) }
-          PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {
+          PageCard(
+            "dollarsign.circle", "Models", line: "Who answers, and what it costs", id: "you.models"
+          ) {
             go(.models)
           }
           PageCard(

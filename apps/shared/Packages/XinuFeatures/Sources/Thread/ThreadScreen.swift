@@ -25,8 +25,8 @@ public struct ThreadScreen: View {
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
   @State private var kept: CGFloat = 0
-  /// What another model means for the cost of this talk.
-  @State private var cost: String?
+  /// Which model answers here, as the Mac said it last.
+  @State private var models: ModelPickerAnswer?
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
@@ -57,13 +57,15 @@ public struct ThreadScreen: View {
         VStack(spacing: Space.ten) {
           header
           LinkBanner(workspace: workspace, stage: stage)
+          if !isBlocked { modelPill }
         }
         .padding(.bottom, Space.s)
       }
       // Not `safeAreaBar`: that one belongs to the scroll view, and while the talk scrolls by itself the system drops
       // every touch on it. One tap on Send in four did nothing while the banner came and went.
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        Group {
+        VStack(spacing: Space.s) {
+          if let line = stage.done { DoneBanner(stage: stage, line: line) }
           if isBlocked {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
               .padding(.horizontal, Space.composer)
@@ -77,14 +79,9 @@ public struct ThreadScreen: View {
       }
       .background(Tint.canvas)
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
-      .alert(
-        "Xinu Bot", isPresented: Binding(get: { cost != nil }, set: { if !$0 { cost = nil } }),
-        presenting: cost
-      ) { _ in
-        Button("OK") {}
-      } message: {
-        Text(verbatim: $0)
-      }
+      .readsModels(
+        for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
+      )
       .task { await model.follow() }
       .onChange(of: stage.wish, initial: true) { _, wish in
         guard let wish, wish.bot == bot.slug else { return }
@@ -134,8 +131,10 @@ public struct ThreadScreen: View {
         if model.hidKey {
           EventLine(Text("What looked like a key was taken out before a bot read it."))
             .padding(.top, space(.app)).id("hid key")
-          Pill("Hand the key to my Mac", .pale, id: "thread.key") { go(.key) }
-            .frame(maxWidth: .infinity).padding(.top, Space.s)
+          Pill("Hand the key to my Mac", .pale, id: "thread.key") {
+            go(.surface(SignInsSurface.list))
+          }
+          .frame(maxWidth: .infinity).padding(.top, Space.s)
         }
         if model.goesOn {
           EventLine(
@@ -272,12 +271,6 @@ public struct ThreadScreen: View {
       Menu {
         Button("New thread", systemImage: "square.and.pencil") { startThread() }
           .disabled(!workspace.link.isLive)
-        Button(
-          isStronger ? "Use the usual model" : "Use the stronger model",
-          systemImage: isStronger
-            ? "gauge.with.dots.needle.33percent" : "gauge.with.dots.needle.67percent"
-        ) { use(stronger: !isStronger) }
-        .disabled(!workspace.link.isLive)
         Button(TaskWords.title(bot.name), systemImage: "list.bullet.rectangle") {
           Task { await stage.perform(CanDoSurface.open(bot), card: nil) }
         }
@@ -305,32 +298,21 @@ public struct ThreadScreen: View {
     }
   }
 
-  private var isStronger: Bool { model.content.thread?.modelChoice == "writing" }
-
-  /// What the daemon says about a day's cost is told right away, because the owner decides by it.
-  private func use(stronger: Bool) {
-    Task {
-      do {
-        let change = try await workspace.use(stronger: stronger, in: model.id)
-        cost = Self.words(change.extraDayMicro, stronger)
-      } catch { stage.problem = Words.problem(error) }
+  private var modelPill: some View {
+    let name = PickerWords.short(models)
+    return Pill(.pale, size: .small, id: "thread.model") {
+      let opens = PickerSurface.route(thread: model.id, bot: bot.slug)
+      Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
+    } words: {
+      Text(verbatim: name).exactly()
     }
-  }
-
-  static func words(_ extra: Int, _ isStronger: Bool) -> String {
-    let start =
-      isStronger ? "The stronger model answers here now." : "The usual model answers here again."
-    if extra == 0 { return start }
-    let amount = Money.words(abs(extra))
-    return
-      "\(start) That is about \(amount) \(extra > 0 ? "more" : "less") on a day like the last ones."
+    .accessibilityLabel(Text("Model: \(name)"))
+    .accessibilityHint("Opens the choice of the model")
   }
 
   /// What the bot works on, while it does. The line of progress names the step.
   private var task: String? {
-    guard model.isRunning, model.content.run?.state != .queued else {
-      return isStronger ? "Stronger model" : nil
-    }
+    guard model.isRunning, model.content.run?.state != .queued else { return nil }
     let title = model.content.thread?.title ?? ""
     return title.isEmpty ? "Working" : title
   }
@@ -365,6 +347,10 @@ private struct TimelineRowView: View {
         MessageView(message: message, bot: bot, stage: stage, quote: model.quote)
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
+    case .answered(_, let answered):
+      AnsweredLine(
+        answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
+        stage: stage)
     case .card(let card):
       TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
     case .waiting(let item):

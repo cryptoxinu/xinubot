@@ -534,11 +534,11 @@ private final class HeldClock: Clock {
     #expect(scene.demo.connections.turn { $0.pages } == 1)
   }
 
-  /// Any other account is still at the Mac, and this page is not offered for it.
+  /// The sign-in of a model has a sheet of its own, and this page is not offered for it.
   @Test func aCardWithoutAConnectionKeepsItsOwnWay() {
     let card = Samples().card(.signIn(SignInCard(accountId: "someone", reason: "expired")))
     let actions = Catalog(registrations).actions(card, CardStatus())
-    #expect(actions.map(\.id) == ["done", "give_up"])
+    #expect(actions.map(\.id) == ["sign_in", "give_up"])
   }
 
   // MARK: Offered in a talk

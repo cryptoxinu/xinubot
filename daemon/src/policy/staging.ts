@@ -90,7 +90,15 @@ export function wholeEntry(r: Reader, i: SettingItem): SettingItem {
   if (!isObject(before)) return i;
   // Nor does a suggestion that says nothing of what the owner chose for this space take that away.
   const chosen = i.value['chosen'] ?? before['chosen'];
-  const value = { ...i.value, ...(chosen === undefined ? {} : { chosen }) };
+  // Of its own sign-in it can take the yes for every model back with null; that of the others stays (R-563).
+  const { everyModel: every } = i.value;
+  const had = before['everyModel'];
+  const everyModel = { ...(isObject(had) ? had : {}), ...(isObject(every) ? every : {}) };
+  const value = {
+    ...i.value,
+    ...(chosen === undefined ? {} : { chosen }),
+    ...(Object.keys(everyModel).length === 0 ? {} : { everyModel }),
+  };
   const said = before['profiles'];
   if (!isObject(said)) return { ...i, value };
   const { profiles = {} } = i.value;

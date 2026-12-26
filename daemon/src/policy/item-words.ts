@@ -166,14 +166,14 @@ function permission(key: string, value: Json): string {
   return `${bot}, ${named(right.replaceAll('.', ' '))}: ${said(value)}`;
 }
 
-function provider(key: string, value: Json): string {
+function provider(key: string, value: Json, called?: string): string {
   const [space = '', slug = ''] = key.split('/');
   const { trains, models } = (value ?? {}) as { trains?: unknown; models?: unknown };
   const names = Array.isArray(models)
     ? (models as { model?: unknown }[]).flatMap((m) => (typeof m.model === 'string' ? [m.model] : []))
     : [];
   const which = names.length === 0 ? '' : `, with ${and([...new Set(names)].map(modelName))}`;
-  const vendor = vendorName(slug);
+  const vendor = called ?? vendorName(slug);
   const privacy =
     trains === 'no'
       ? `You confirm that ${vendor} does not train on what you send.`
@@ -181,16 +181,16 @@ function provider(key: string, value: Json): string {
   return `${vendor} may answer in ${upper(named(space))}${which}. ${privacy}`;
 }
 
-const KINDS: Readonly<Record<string, (key: string, value: Json) => string>> = {
+const KINDS: Readonly<Record<string, (key: string, value: Json, called?: string) => string>> = {
   ...{ limit, provider_entry: provider, bot_permission: permission, thing_setting: setting },
 };
 
 /**
  * A rule in a plain sentence, for a list that somebody reads. What the owner signs is the exact line beside it: this
- * sentence is never signed, and never the only thing that is shown at a signature.
+ * sentence is never signed, and never the only thing that is shown at a signature. `called`: see `ChangeRule`.
  */
-export function itemWords(kind: string, key: string, value: Json): string {
-  const words = KINDS[kind]?.(key, value) ?? (typeof value === 'string' ? value : named(key));
+export function itemWords(kind: string, key: string, value: Json, called?: string): string {
+  const words = KINDS[kind]?.(key, value, called) ?? (typeof value === 'string' ? value : named(key));
   return upper(words);
 }
 

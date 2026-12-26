@@ -121,6 +121,7 @@
     public let links = TestLinks()
     public let desk: NoticeDesk
     public let connections: DemoConnections
+    public let models: DemoModels
     private static let device = "dev_01JZ0000000000000000000001"
 
     private static let relays = LinkView(
@@ -144,6 +145,7 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       connections = DemoConnections(daemon)
+      models = DemoModels(daemon)
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
@@ -202,7 +204,12 @@
       await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
-      if case .scene(let name) = scenario { connections.fill(name) }
+      await models.install()
+      if isNew { models.fill("models_none") }
+      if case .scene(let name) = scenario {
+        connections.fill(name)
+        models.fill(name)
+      }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

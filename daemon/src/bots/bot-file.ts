@@ -39,12 +39,16 @@ export interface BotModels {
   then?: Partial<Record<Exclude<ModelRole, 'primary'>, ModelRef[]>>;
   /** The roles whose models take turns by the room they have, and how much of a limit is kept free, in percent. */
   balanced?: Partial<Record<ModelRole, number>>;
+  /** The roles for which the daemon chooses by the task (R-563). The file says `automatic` in the place of a model. */
+  automatic?: ModelRole[];
 }
 /** A role of a bot, whole. */
 export interface OwnChoice {
   refs: ModelRef[];
   /** Null: in the order in which they stand. */
   balanced: number | null;
+  /** Then it names no model. */
+  automatic?: true;
 }
 export interface VoiceOverride {
   space: string;
@@ -81,6 +85,7 @@ class Fields {
   }
 
   name = (key: string): string => (this.#path === '' ? key : `${this.#path}.${key}`);
+  says = (key: string, word: string): boolean => this.#of[key] === word;
   /** A field that stands there without a value counts as missing. */
   has = (key: string): boolean => this.#of[key] !== undefined && this.#of[key] !== null;
 
@@ -141,15 +146,18 @@ function modelAt(v: unknown, name: string): ModelRef {
 const modelText = (m: ModelRef): string =>
   `${m.provider}/${m.model}${m.profile === undefined ? '' : `#${m.profile}`}`;
 const MAX_MODELS = 10;
+const AUTOMATIC = 'automatic';
 /** The part `model` of the file. */
 function modelsIn(f: Fields): BotModels {
-  const roles = MODEL_ROLES.filter((role) => role !== 'primary' && f.has(role));
+  const automatic = MODEL_ROLES.filter((role) => f.says(role, AUTOMATIC));
+  const named = MODEL_ROLES.filter((role) => f.has(role) && !automatic.includes(role));
+  const roles = named.filter((role) => role !== 'primary');
   const lists = roles.map((role) => [role, f.oneOrMore(role, MAX_MODELS, modelAt)] as const);
   const longer = lists.filter(([, refs]) => refs.length > 1);
   const balanced = f.below('balanced', MODEL_ROLES);
   const shares = MODEL_ROLES.filter((role) => balanced.has(role));
   return {
-    ...(f.has('primary') ? { primary: modelAt(f.text('primary', /^/), f.name('primary')) } : {}),
+    ...(named.includes('primary') ? { primary: modelAt(f.text('primary', /^/), f.name('primary')) } : {}),
     ...Object.fromEntries(lists.map(([role, [first]]) => [role, first])),
     fallback: f.list('fallback', MAX_MODELS, modelAt),
     ...(longer.length === 0
@@ -158,10 +166,12 @@ function modelsIn(f: Fields): BotModels {
     ...(shares.length === 0
       ? {}
       : { balanced: Object.fromEntries(shares.map((role) => [role, balanced.percent(role)])) }),
+    ...(automatic.length === 0 ? {} : { automatic }),
   };
 }
 /** What a bot has of its own for a role. Null: nothing, so what is wider counts. */
 export function ownModels(m: BotModels, role: ModelRole): OwnChoice | null {
+  if (m.automatic?.includes(role) === true) return { refs: [], balanced: null, automatic: true };
   const first = m[role];
   if (first === undefined) return null;
   const rest = role === 'primary' ? m.fallback : (m.then?.[role] ?? []);
@@ -267,7 +277,7 @@ export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }
 
 /** The fields of `model` that say this of a role; null takes one away. */
 export function modelFields(role: ModelRole, choice: OwnChoice | null): Record<string, Json> {
-  const texts = choice?.refs.map(modelText) ?? [];
+  const texts = choice?.automatic === true ? [AUTOMATIC] : (choice?.refs.map(modelText) ?? []);
   const [first = null, ...rest] = texts;
   if (role === 'primary') return { primary: first, fallback: rest.length === 0 ? null : rest };
   return { [role]: rest.length === 0 ? first : texts };
