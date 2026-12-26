@@ -238,7 +238,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 | 12 | **Sessions, caps, idle.** At most 2 live runtime sessions (shared with L32's cap); a third stops the longest-idle one. An idle session (10 minutes) is stopped and resumed on the next owner message; if resume fails, a new session starts from the handover and the thread says so. The first prompt carries the frozen prefix; volatile context rides on the newest message. A new session after 30 quiet minutes opens with the digest and the last two exchanges (R-117). |
 | 13 | **Usage, readiness, limit signal.** Readiness comes from `initialize`. Each turn's `usage`/`modelUsage`/`total_cost_usd` becomes a `usage` row (`plan_turn: 1`, tokens where reported, cost marked estimated). A plan-limit or rate-limit result ends the turn `provider_quota` with the reset time where given; an auth failure → `needs_sign_in` with a `sign_in` card (rule 15); a capacity error → `provider_capacity`. The daemon never accepts an offer to continue on paid credit. L40 reads these signals to switch. |
 | 14 | **No separate endpoint.** The daemon calls the runtime in its own process. There is no network endpoint, loopback or socket; a bot reaches the runtime only through the engine, like the native lane. (The round-A audit, L39-A10, removed the earlier optional loopback endpoint: it added no capability the in-process call lacks and would have been another door to guard.) |
-| 15 | **Login.** On an expired login the account becomes `needs_sign_in`, the run waits `needs: sign_in`, and an engine `sign_in` card appears. The owner signs in at the Mac with Claude Code's own `claude /login` in this account's settings folder (`xinu models login claude-plan <account>`), then answers "done at the Mac". The daemon learns only "signed in" or "not", from the program's status; it never opens the login file (SEC-094). |
+| 15 | **Login.** On an expired login the account becomes `needs_sign_in`, the run waits `needs: sign_in`, and an engine `sign_in` card appears. The owner signs in again through the door of the picker or with `xinu runtime login claude`: both start the program's own sign-in in this account's settings folder, with its page in the owner's browser (R-579). The daemon learns only who is signed in, from the program's status; it never opens the login file (SEC-094). |
 | 16 | **Crash and purge.** After a daemon crash, start-up kills `claude-plan` children by recorded pid and start time before any new session. A purge that touches a thread stops its session and deletes its folder; the next turn starts a new session from the handover; a restore brings none of it back (SEC-101). Pause and stop kill all children. |
 | 17 | **Account switching is L40's, and for Claude plan it is a card.** This lane never rotates between two plan logins by itself. The owner may pick a login per bot by hand; moving to a different plan login on a limit is a one-tap card (R-147). Moving plan→API, or to another provider, is automatic and is L40's. |
 
@@ -408,6 +408,28 @@ leading `notes` entries are always carried, and the two exchanges are counted on
 runtime-unit level against `buildHandover` directly (`handover.test`): a typed, a fully pasted, a mixed and a
 frame-imitating owner message for EN-19, and a digest with two exchanges and the clock thirty-one minutes on for EN-20.
 
+**The sixth-look follow-up is built and tested** (CHANGES entry 836), each behaviour first held as a red test. LN-44: a
+reached limit is reported to the L04 breaker once per turn, so the child's exit after the result frame does not double a
+no-reset hold. Fifth look point 7: a start that fails before `init` reports no fixed reset, so the breaker's own hold
+backs off on a start that keeps hanging (1 minute, then 2, up to 15) rather than a fixed minute that costs 60 silent
+seconds again and again. LN-35: an approved send that ran this turn before a limit ended it is named as done, so the
+owner does not ask for it a second time. Fifth look point 9: the 5-second limit-wait is held while a tool is in flight
+and re-armed when the last call returns, so a limit does not cut off a running tool, as the idle deadline does not.
+LN-41 point a: a plan statement with no numeric `billing.at` of its own is refused, not fallen back to the entry signing
+time, so a re-signed entry that copied old billing cannot lift a paid-use pause after a lapse or a restore. LN-45: a
+frame before `init` that reports paid overage lapses the plan billing, and a bought-credits requirement there pauses the
+plan, as the post-init paths do. Fifth look point 11: `GET /runtime/status` uses the cheap per-file stat check, not the
+whole-tree content digest. LN-43: the three overstating texts (`backup/set.ts`, `07-contracts.md`, CHANGES 824) are
+corrected to say the account is not yet signed out on a restore, a way-back or a purge; that wiring is LN-3's.
+
+Still open, and tied to the LN-3 sign-in commit (sixth look point 3 and fifth look point 6, both marked soon there, and
+LN-3 merge-row 8): the whole-daemon guard test for LN-38 (message 1 hangs at the start, stop, message 2 hangs too, the
+second model must receive both) and the coverage for LN-37's four connections. The LN-38 code is right already
+(`worker.ts` `begins: storedThisRun`, CHANGES 815), but a guard needs a hung-start-then-native-fallback drive the
+`plan-daemon` harness does not yet expose without a never-resolving start and a stop race, which would make a
+timing-fragile test; it belongs with the LN-3 whole-daemon case ("create, sign, message, limit, next model, remove,
+nothing left"). The pause-guard half of LN-37 is now unit-covered by the `billing.at` test.
+
 ## Security requirements
 
 | Id | How |
@@ -438,7 +460,7 @@ frame-imitating owner message for EN-19, and a digest with two exchanges and the
 | Idle stop; cold-start limit | 10 minutes; 30 seconds then `provider_error` |
 | Approval wait before `needs_approval` | 45 seconds (as L32 rule 11) |
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
-| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), named to the owner by the login route, **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
+| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), started by the sign-in of the door (R-579), **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
 
 ## SDK API verified (part 2)

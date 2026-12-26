@@ -6,8 +6,11 @@ export type Said =
       kind: 'change';
       scope: 'thread' | 'bot' | 'space' | 'everyone';
       role: Role;
-      /** `other`: not the one of now. `any`: they want to choose. Else the words of a name. */
-      target: 'other' | 'any' | { name: string };
+      /**
+       * `other`: not the one of now. `any`: they want to choose. `automatic`: the daemon is to choose. Else the words of
+       * a name.
+       */
+      target: 'other' | 'any' | 'automatic' | { name: string };
       /**
        * What says that a model is meant: the command or the word itself; a sentence as it is said of models (`switch
        * to`, `for everyone`); or nothing but the name.
@@ -31,6 +34,7 @@ const SCOPES = [
   [/ (?:in|for) (?:this|the whole) space$/, 'space'],
   [/ (?:in|for) (?:this|our) (?:talk|chat|thread|conversation)$/, 'thread'],
   [/ (?:here|now|from now on|instead|please)$/, null],
+  [/ for this(?: one)?$/, null],
 ] as const;
 const ROLES = [
   [
@@ -45,6 +49,9 @@ const ROLES = [
 const CHANGE =
   /^(?:use|take|go with|try|switch(?: over)? to|change(?: over)? to|move to|change (?:the |your )?models? to) (.+)$/;
 const SWITCHES = /^(?:switch|change|move)/;
+/** That the choice is left to the bot. The word model has to be there, for a bot decides many things. */
+const LEAVES =
+  /^(?:let (?:the bot|it|yourself|the bots) (?:decide|choose|pick) (?:the|which) models?(?: to use)?|(?:you )?(?:decide|choose|pick) the models?(?: yourself)?|(?:change|switch|set) (?:the |your )?models? to auto(?:matic)?)$/;
 const YES =
   /^(?:yes|yep|yeah|ok|okay|sure|do it|go ahead|yes,? (?:please|do it|do that|go ahead)|please do|confirm|apply(?: it)?)$/;
 const NO =
@@ -68,12 +75,9 @@ export function read(message: string): Said | null {
   if (UNDO_NAMED.test(said)) return { kind: 'undo', named: true };
   if (UNDO.test(said)) return { kind: 'undo', named: false };
   if (WHICH.test(said)) return { kind: 'which' };
-  // "Always use X" is said of the bot, and not of this talk alone.
+  // "Always use X" is said of the bot, unless a place is said with it.
   const always = /^always (.+)$/.exec(said)?.[1];
-  const found = change(always ?? said, false);
-  return always !== undefined && found?.kind === 'change' && found.scope === 'thread'
-    ? { ...found, scope: 'bot' }
-    : found;
+  return change(always ?? said, false, always === undefined || / here\b/.test(always) ? 'thread' : 'bot');
 }
 
 /** The wish of the owner as a bot passes it on. That it is about a model is certain then, as behind the command. */
@@ -97,13 +101,14 @@ const withoutManners = (words: string): string =>
 
 function anyOf(rest: string): Said {
   const { scope, role } = parts(rest);
-  return { kind: 'change', scope, role, target: 'any', by: 'word', isCommand: true };
+  return { kind: 'change', scope: scope ?? 'thread', role, target: 'any', by: 'word', isCommand: true };
 }
 
-/** Takes who and what it is for off the end, in whatever order they stand. */
-function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space' | 'everyone'; role: Role } {
+type Place = Extract<Said, { kind: 'change' }>['scope'];
+/** Takes who and what it is for off the end, in whatever order they stand. `scope`: null when no place was said. */
+function parts(words: string): { rest: string; scope: Place | null; role: Role } {
   let rest = ` ${words}`;
-  let scope: 'thread' | 'bot' | 'space' | 'everyone' | null = null;
+  let scope: Place | null = null;
   let role: Role | null = null;
   for (let before = ''; before !== rest;) {
     before = rest;
@@ -118,15 +123,19 @@ function parts(words: string): { rest: string; scope: 'thread' | 'bot' | 'space'
         role = means;
       }
   }
-  return { rest: rest.trim(), scope: scope ?? 'thread', role: role ?? 'talk' };
+  return { rest: rest.trim(), scope, role: role ?? 'talk' };
 }
 
-function change(said: string, isCommand: boolean): Said | null {
+/** `preset`: the place when none was said. */
+function change(said: string, isCommand: boolean, preset: Place = 'thread'): Said | null {
   const { rest, scope, role } = parts(said);
-  const of = { kind: 'change', scope, role, isCommand } as const;
+  const of = { kind: 'change', scope: scope ?? preset, role, isCommand } as const;
   if (/^(?:change|switch) (?:the |your )?models?$/.test(rest)) return { ...of, target: 'any', by: 'word' };
+  if (LEAVES.test(rest)) return { ...of, target: 'automatic', by: 'word' };
   const wanted = CHANGE.exec(rest)?.[1];
   if (wanted === undefined) return null;
+  if (/^(?:the )?auto(?:matic)?(?: models?| mode)?$/.test(wanted))
+    return { ...of, target: 'automatic', by: isCommand || / model/.test(rest) ? 'word' : 'form' };
   if (/^(?:the |an)?other models?$/.test(wanted) || (isCommand && /^(?:the )?other(?: one)?$/.test(wanted)))
     return { ...of, target: 'other', by: 'word' };
   if (/^(?:a |some )?(?:different|new) models?$/.test(wanted)) return { ...of, target: 'other', by: 'word' };
@@ -136,7 +145,9 @@ function change(said: string, isCommand: boolean): Said | null {
     .replace(/ models?$/, '');
   if (name === '') return null;
   const isWord = isCommand || name !== wanted.replace(/^the /, '') || / models? to /.test(rest);
-  const isForm = SWITCHES.test(rest) || scope !== 'thread';
+  // Whoever says for whom or where it is speaks of a setting, and not of a thing to use.
+  const isPlaced = scope !== null || / here\b/.test(said);
+  const isForm = SWITCHES.test(rest) || isPlaced || / for this(?: one)?$/.test(said);
   return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
 }
 
@@ -173,9 +184,35 @@ export function isAboutModels(text: string, models: readonly string[]): boolean 
   return models.some((m) => split(m).some((p) => isOwnWord(p) && said.has(p)));
 }
 
-/** `large 5.6` names `some-large-5-6`: each part of what was said is a part of the name. Whole: nothing of it is missing. */
+const isNumber = (part: string): boolean => /^\d+$/.test(part);
+/** Whether a version was said, and not a family alone. */
+export const saysVersion = (said: string): boolean => split(said).some(isNumber);
+
+/** The numbers of a version. A date behind it is none of them. */
+const versionOf = (name: string): string =>
+  split(name)
+    .filter((p) => /^\d{1,3}$/.test(p))
+    .join('.');
+/**
+ * Of those that a name fits, the ones that it means: whose name it is whole, else those of exactly the version that was
+ * said, so that "5" is not 5.6. When neither says more, all of them.
+ */
+export function closest<T>(name: string, found: T[], modelOf: (x: T) => string): T[] {
+  const whole = found.filter((x) => matches(name, modelOf(x)) === 'whole');
+  if (whole.length > 0) return whole;
+  const said = versionOf(name);
+  const exact = said === '' ? [] : found.filter((x) => versionOf(modelOf(x)) === said);
+  return exact.length > 0 ? exact : found;
+}
+
+/**
+ * `large 5.6` names `some-large-5-6`: each word that was said is a part of the name, and the numbers are its version, from
+ * the first on. Whole: nothing of it is missing.
+ */
 export function matches(said: string, name: string): 'whole' | 'part' | null {
   const [asked, has] = [split(said), split(name)];
-  if (asked.length === 0 || !asked.every((p) => has.includes(p))) return null;
+  const version = has.filter(isNumber);
+  const isVersion = asked.filter(isNumber).every((n, i) => n === version[i]);
+  if (asked.length === 0 || !isVersion || !asked.every((p) => has.includes(p))) return null;
   return asked.length === has.length ? 'whole' : 'part';
 }

@@ -1,0 +1,441 @@
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { TableRef } from '../../documents/types.ts';
+import type { Workbooks } from '../../documents/reader.ts';
+import { putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { staysInside } from '../../memory/rounds.ts';
+import type { Clock } from '../../ports.ts';
+import type { BlobStore, Store, Tx } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
+import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
+import { evidenceFor } from '../../trackers/evidence.ts';
+import { MOST_ROWS, fillRows, mapped, pastedIn, separatorOf } from '../../trackers/fill.ts';
+import { askOwner } from '../../trackers/proposals.ts';
+import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
+import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
+import { askedBy } from '../../trackers/said.ts';
+import { checkedValues, conditionsOf, refuse, sortOf } from '../../trackers/schema.ts';
+import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
+import {
+  FIELD_TYPES,
+  OPS,
+  type Collection,
+  type FieldDef,
+  type Values,
+  textOf,
+} from '../../trackers/types.ts';
+import { BULK } from '../files/files-write.ts';
+import { bytes } from '../files/parts.ts';
+import { NONE } from '../labels.ts';
+import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
+
+/** The notice after a `fill`, whose Undo takes back all of it. */
+export const FILLED = 'tracker_filled';
+const PASTED = 'pasted';
+/** For the turn of the file, and for reading and writing it. */
+const FILL_MS = 150_000;
+const MOST_REASON = 300;
+
+export interface TrackerToolParts extends DefineParts {
+  store: () => Store;
+  records: () => RecordStore;
+  blobs: () => BlobStore;
+  labels: () => Pick<LabelStore, 'read'>;
+  workbooks: () => Promise<Workbooks>;
+  clock: Clock;
+}
+
+const TEXT = { type: 'string' };
+const object = (properties: JsonObject, required: string[]): JsonObject => ({
+  ...{ type: 'object', properties, required, additionalProperties: false },
+});
+const list = (items: Json, maxItems: number): Json => ({ type: 'array', items, maxItems });
+const FIELD = object(
+  {
+    ...{ name: TEXT, type: { type: 'string', enum: [...FIELD_TYPES] } },
+    options: list(TEXT, 100),
+    also: { ...(list(TEXT, 20) as JsonObject), description: 'other names of its column in a file' },
+  },
+  ['name', 'type'],
+);
+const WHERE = list(
+  object({ field: TEXT, op: { type: 'string', enum: [...OPS] }, value: {} }, ['field', 'op']),
+  20,
+);
+const SORT = list(object({ field: TEXT, dir: { type: 'string', enum: ['asc', 'desc'] } }, ['field']), 5);
+const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
+
+const inWords = (f: FieldDef): string =>
+  `${f.name}: ${f.type}${f.options === undefined ? '' : ` (${f.options.join(', ')})`}`;
+const answer = (value: JsonObject, labels: Labels): ToolResult => ({
+  content: [{ type: 'text', text: JSON.stringify(value) }],
+  ...{ origin: labels.untrusted ? 'untrusted' : 'system', labels },
+});
+
+/** The typed tables of a space. Code keeps the rights, the types and where each value is from; the bot only asks. */
+export function trackerTool(o: TrackerToolParts): Tool {
+  const read = <T>(fn: (r: Reader) => T): T => o.store().readTx(fn);
+  /** A result that names no row: private, and of this space. */
+  const ofSpace = (ctx: ToolContext, name: string): Labels => ({
+    ...{ ...NONE, private: true, spaces: [ctx.space] },
+    privateSources: [sourceOf({ space: ctx.space, slug: name })],
+  });
+
+  function listAll(ctx: ToolContext): ToolResult {
+    return read((r) => {
+      const there = collectionsIn(r, ctx.space).filter((c) => maySee(r, c, ctx.bot));
+      const withRows = there.flatMap((c) => {
+        const rows = countRows(r, c);
+        return rows === 0 ? [] : [{ c, rows }];
+      });
+      const labels = withRows.map(({ c }) => labelsOfRows(r, c, [])).reduce(unionLabels, ofSpace(ctx, '*'));
+      const templates = o.files.templates.filter((x) => findCollection(r, ctx.space, x.slug) === null);
+      return answer(
+        {
+          trackers: withRows.map(({ c, rows }) => ({
+            ...{ collection: c.slug, rows, fields: c.schema.fields.map(inWords), key: c.schema.key },
+            ...{ views: c.schema.views.map((v) => v.name), writes: c.schema.writers.includes(ctx.bot) },
+          })),
+          // One of these begins with its first row.
+          ready: templates.map((x) => ({
+            ...{ collection: x.slug, fields: x.fields.map(inWords), key: x.key },
+          })),
+        },
+        labels,
+      );
+    });
+  }
+
+  function queryRows(a: JsonObject, ctx: ToolContext): ToolResult {
+    const slug = textOf(a['collection']);
+    return read((r) => {
+      const found = findCollection(r, ctx.space, slug);
+      if (found === null && o.files.template(slug) !== null)
+        return answer({ records: [], total: 0, draftsLeftOut: 0 }, ofSpace(ctx, slug));
+      const c = requireSight(r, found, slug, ctx.bot);
+      const { fields } = c.schema;
+      const wanted = a['fields'] as string[] | undefined;
+      const odd = wanted?.find((f) => !fields.some((x) => x.name === f));
+      if (odd !== undefined) refuse('fields', `are some of ${fields.map((f) => f.name).join(', ')}`);
+      const got = query(r, c, {
+        ...{ where: conditionsOf(a['where'], fields), sort: sortOf(a['sort'], fields) },
+        ...{ limit: Number(a['limit'] ?? 25), includeDraft: a['includeDraft'] === true },
+        ...(typeof a['after'] === 'string' ? { after: a['after'] } : {}),
+      });
+      const shows = (data: Values): Values =>
+        wanted === undefined ? data : Object.fromEntries(wanted.map((f) => [f, data[f] ?? null]));
+      return answer(
+        {
+          records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => ({
+            ...{ id, collection, data: shows(data), rev, origin, updatedAt },
+            ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+          })),
+          ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
+          ...(got.next === undefined ? {} : { next: got.next }),
+        },
+        got.labels,
+      );
+    });
+  }
+
+  function upsert(a: JsonObject, ctx: ToolContext): ToolResult {
+    const slug = textOf(a['collection']);
+    const { labels } = o.labels().read(ctx.threadId);
+    const [key, values] = [a['key'] as Values, a['values'] as Values];
+    const source = a['source'] as string | undefined;
+    return ctx.commit((t) =>
+      t.savepoint(() => {
+        const records = o.records();
+        const changeId = records.newChange();
+        const c = requireSight(
+          t,
+          records.collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
+          ...([slug, ctx.bot] as const),
+        );
+        requireRight(t, c, ctx.bot);
+        const all = checkedValues(c, { ...key, ...values });
+        const from = evidenceFor(t, o.blobs(), {
+          ...{ collection: c, values: all, source, runId: ctx.runId, labels, now: ctx.clock.now() },
+        });
+        const odd = from.unsaid.find((f) => c.schema.key.includes(f));
+        if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
+        const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
+        const { record, proposals, empty } = records.write(t, {
+          ...{ space: ctx.space, collection: slug, key, values: said, changeId },
+          ...{ origin: from.origin, evidence: from.evidence, labels, runId: ctx.runId },
+        });
+        return answer(
+          { records: [{ ...record }], proposals, empty: [...empty, ...from.unsaid] },
+          unionLabels(labelsOfRows(t, c, []), labels),
+        );
+      }),
+    );
+  }
+
+  function remove(a: JsonObject, ctx: ToolContext): ToolResult {
+    const slug = textOf(a['collection']);
+    const { labels } = o.labels().read(ctx.threadId);
+    return ctx.commit((t) => {
+      const c = requireSight(t, findCollection(t, ctx.space, slug), slug, ctx.bot);
+      requireRight(t, c, ctx.bot);
+      const { origin, evidence } = evidenceFor(t, o.blobs(), {
+        ...{ collection: c, values: {}, source: undefined, runId: ctx.runId, labels, now: ctx.clock.now() },
+      });
+      o.records().remove(t, c, {
+        ...{ recordId: textOf(a['recordId']), origin, evidence, labels, runId: ctx.runId },
+      });
+      return answer({ ok: true }, labelsOfRows(t, c, []));
+    });
+  }
+
+  function defineOne(a: JsonObject, ctx: ToolContext): ToolResult {
+    const { labels } = o.labels().read(ctx.threadId);
+    return ctx.commit((t) => {
+      const words = askedBy(t, ctx.runId).flatMap((m) => (m.isTheirs ? [m.words] : []));
+      const got = t.savepoint(() =>
+        define(t, o, a as unknown as Wanted, {
+          ...{ bot: ctx.bot, space: ctx.space, threadId: ctx.threadId, runId: ctx.runId, labels },
+          sentence: words.length === 0 ? null : words.join('\n'),
+        }),
+      );
+      return answer({ ...got }, unionLabels(ofSpace(ctx, textOf(a['collection'])), labels));
+    });
+  }
+
+  async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
+    const slug = textOf(a['collection']);
+    const source = textOf(a['source']);
+    const { labels: before } = o.labels().read(ctx.threadId);
+    const asked = read((r) => askedBy(r, ctx.runId)).filter((m) => m.isTheirs);
+    // Whoever may not write is told so before a file is read.
+    read((r) => {
+      const c = findCollection(r, ctx.space, slug);
+      if (c !== null) requireRight(r, requireSight(r, c, slug, ctx.bot), ctx.bot);
+      else if (o.files.template(slug) === null) requireSight(r, null, slug, ctx.bot);
+    });
+    const table = a['table'] as TableRef | undefined;
+    const ask = { most: MOST_ROWS, ...(table === undefined ? {} : { table }) };
+    const isPasted = source === PASTED;
+    const pasted = isPasted ? pastedIn(asked) : null;
+    if (isPasted && pasted === null) refuse('source', 'is "pasted", and the owner has pasted nothing here');
+    const got =
+      pasted === null
+        ? await (await o.workbooks()).rows(source, ask, ctx)
+        : await readPasted(Buffer.from(pasted), before, ask, ctx);
+    if ('fault' in got) {
+      const { code, message } = got.fault;
+      return { ...got.known, isError: true, content: [{ type: 'text', text: `${code}: ${message}` }] };
+    }
+    const { known, tag } = got;
+    // Giving it with the message that asks for it is the owner's yes to what it holds.
+    const isGiven =
+      isPasted || asked.some((m) => m.blocks.some((b) => b.type === 'attachment' && b.blob === tag));
+    const labels = unionLabels(o.labels().read(ctx.threadId).labels, {
+      ...known.labels,
+      untrusted: known.labels.untrusted || known.origin === 'untrusted',
+    });
+    return ctx.commit((t) =>
+      t.savepoint(() => {
+        const records = o.records();
+        const changeId = records.newChange();
+        const c = requireSight(
+          t,
+          records.collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
+          ...([slug, ctx.bot] as const),
+        );
+        requireRight(t, c, ctx.bot);
+        const { fields, unmapped } = mapped(
+          c,
+          got.table.columns,
+          (a['columns'] ?? {}) as Record<string, string>,
+        );
+        const done = fillRows(t, records, c, {
+          ...{ table: got.table, fields, tag, given: isGiven, labels, changeId, runId: ctx.runId },
+          ...{ asked: asked.at(-1)?.id ?? null, now: ctx.clock.now() },
+        });
+        const proposal = askOwner(t, o.proposals(), c, done.asks, { runId: ctx.runId });
+        const text = wordsOf(c, done, isPasted);
+        const isDone = done.written + done.changed > 0;
+        const notice = isDone ? tell(t, c, { text, changeId, ctx }) : null;
+        const { written, changed, unchanged, leftOut, emptied } = done;
+        return answer(
+          {
+            ...{ written, changed, unchanged, leftOut, emptied },
+            proposals: proposal === null ? [] : [proposal],
+            undo: notice ?? (isDone ? changeId : ''),
+            ...(unmapped.length === 0 ? {} : { unmapped }),
+            says: text,
+          },
+          unionLabels(labels, labelsOfRows(t, c, [])),
+        );
+      }),
+    );
+  }
+  async function readPasted(
+    text: Buffer,
+    labels: Labels,
+    ask: { most: number; table?: TableRef },
+    ctx: ToolContext,
+  ): ReturnType<Workbooks['rows']> {
+    const known = { origin: 'imported', labels: unionLabels(labels, { ...NONE, untrusted: true }) } as const;
+    return (await o.workbooks()).rows({ text, known }, { ...ask, separator: separatorOf(text) }, ctx);
+  }
+  /** The line of the owner with its Undo. From then on the change goes by the name of that card. */
+  function tell(
+    t: Tx,
+    c: Collection,
+    w: { text: string; changeId: string; ctx: ToolContext },
+  ): string | null {
+    const card = putNotice(t, {
+      ...{ code: FILLED, text: w.text, actions: ['undo', 'ack'], labels: { ...NONE, spaces: [c.space] } },
+      ...{ threadId: w.ctx.threadId, runId: w.ctx.runId },
+    });
+    if (card !== null) o.records().rename(t, w.changeId, card);
+    return card;
+  }
+
+  return {
+    name: 'tracker',
+    description:
+      'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. For a file or a pasted list use fill and copy nothing.',
+    load: 'deferred',
+    operations: {
+      list: { schema: object({}, []), effect: 'read', labels: 'per_result' },
+      query: {
+        schema: object(
+          {
+            ...{ collection: COLLECTION, where: WHERE, sort: SORT, fields: list(TEXT, 40) },
+            includeDraft: { type: 'boolean', description: 'also what the owner has not approved' },
+            ...{ limit: { type: 'integer', minimum: 1, maximum: 100 }, after: TEXT },
+          },
+          ['collection'],
+        ),
+        ...{ effect: 'read', labels: 'per_result' },
+      },
+      upsert: {
+        schema: object(
+          {
+            collection: COLLECTION,
+            ...{ key: { type: 'object' }, values: { type: 'object', description: 'null clears a field' } },
+            source: { ...TEXT, minLength: 3, maxLength: 500, description: 'id or address from a result' },
+          },
+          ['collection', 'key', 'values'],
+        ),
+        ...{ effect: 'internal_write', labels: 'per_result' },
+      },
+      remove: {
+        schema: object(
+          { collection: COLLECTION, recordId: TEXT, reason: { ...TEXT, maxLength: MOST_REASON } },
+          ['collection', 'recordId', 'reason'],
+        ),
+        ...{ effect: 'internal_write', labels: 'per_result' },
+      },
+      define: {
+        schema: object(
+          {
+            ...{ collection: COLLECTION, fields: list(FIELD, 40), key: list(TEXT, 40) },
+            ...{ protected: list(TEXT, 40), private: { type: 'boolean' } },
+            views: list(
+              object({ name: TEXT, columns: list(TEXT, 40), where: WHERE, sort: SORT }, ['name', 'columns']),
+              20,
+            ),
+          },
+          ['collection', 'fields', 'key'],
+        ),
+        ...{ effect: 'internal_write', labels: 'per_result' },
+      },
+      fill: {
+        schema: object(
+          {
+            collection: COLLECTION,
+            source: { ...TEXT, minLength: 1, maxLength: 4096, description: 'path, digest, or "pasted"' },
+            columns: {
+              ...{ type: 'object', additionalProperties: TEXT },
+              description: 'column to field, only where the names differ; "" leaves a column out',
+            },
+            table: {
+              anyOf: [
+                { ...TEXT, maxLength: 400 },
+                object(
+                  { sheet: TEXT, range: TEXT, headerRows: { type: 'integer', minimum: 0, maximum: 5 } },
+                  [...['sheet', 'range', 'headerRows']],
+                ),
+              ],
+              description: 'as in `sheet`, when there are several',
+            },
+          },
+          ['collection', 'source'],
+        ),
+        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: FILL_MS },
+      },
+    },
+    notYet: {
+      private_chat: {
+        kind: 'not_allowed',
+        what: 'This chat is private to one of your devices, so nothing said here is kept outside it. Say it in another chat to have it kept.',
+      },
+    },
+    async run(op, given, ctx) {
+      const a = given as JsonObject;
+      if (op === 'list') return listAll(ctx);
+      if (op === 'query') return queryRows(a, ctx);
+      if (read((r) => staysInside(r, ctx.threadId)))
+        return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
+      switch (op) {
+        case 'upsert':
+          return upsert(a, ctx);
+        case 'remove':
+          return remove(a, ctx);
+        case 'define':
+          return defineOne(a, ctx);
+        case 'fill':
+          return fill(a, ctx);
+        default:
+          throw new XinuError('unsupported', 'the tracker has no such operation');
+      }
+    },
+    facts(op, given, ctx) {
+      const a = given as JsonObject;
+      const about = read((r): { target: JsonObject; removed: number } => {
+        const target = { collection: textOf(a['collection']) };
+        if (op !== 'remove') return { target, removed: 0 };
+        const row = findRow(r, textOf(a['recordId']));
+        const c = findCollection(r, ctx.space, target.collection);
+        const isThere = row !== null && c !== null && row.space === c.space && row.collection === c.slug;
+        const n = r
+          .prepare("SELECT count(*) AS n FROM record_history WHERE run_id = ? AND after = 'null'")
+          .get([ctx.runId])?.['n'];
+        return {
+          target: isThere && maySee(r, c, ctx.bot) ? { ...target, row: titleOf(c, row.data) } : target,
+          removed: Number(n ?? 0),
+        };
+      });
+      return Promise.resolve({
+        ...{ subject: null, account: null, machine: 'host', target: about.target },
+        risks: op === 'remove' && about.removed >= BULK ? ['bulk_trash' as const] : [],
+        payload: bytes(JSON.stringify(a)),
+      });
+    },
+    summary: (op) => SUMMARY[op] ?? 'Looking at a tracker',
+  };
+}
+const SUMMARY: Readonly<Record<string, string>> = {
+  ...{ list: 'Looking which trackers there are', query: 'Looking at a tracker' },
+  ...{ upsert: 'Writing into a tracker', remove: 'Taking a row out of a tracker' },
+  ...{ define: 'Setting up a tracker', fill: 'Filling a tracker from a list' },
+};
+
+const named = (slug: string): string => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' ');
+const some = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** The one line of rule 43. */
+function wordsOf(c: Collection, d: ReturnType<typeof fillRows>, isPasted: boolean): string {
+  const from = isPasted ? 'the list' : 'the file';
+  const rest = [
+    ...(d.leftOut === 0 ? [] : [`${d.leftOut} left out`]),
+    ...(d.emptied === 0 ? [] : [`${some(d.emptied, 'value', 'values')} left empty`]),
+    ...(d.asks.length === 0 ? [] : [`${d.asks.length} would change what you decide`]),
+  ];
+  return `${some(d.written + d.changed, 'row', 'rows')} into ${named(c.slug)} from ${from}.${rest.length === 0 ? '' : ` ${rest.join(', ')}.`}`;
+}
