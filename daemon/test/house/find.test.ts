@@ -380,7 +380,7 @@ test('house.find.where: the place and the name of a thing count only when one an
   let hear: (d: Datagram) => void = () => undefined;
   let asked = 0;
   const dialer: LocalDialer = {
-    own: () => [],
+    own: () => ['192.0.2.10'],
     interface: () => null,
     udp: (to) =>
       Promise.resolve({
