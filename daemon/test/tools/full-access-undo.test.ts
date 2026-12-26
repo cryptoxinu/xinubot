@@ -260,3 +260,56 @@ test('access.undo_apart: two presses in one moment are told of apart, each in it
     assert.doesNotMatch(told[n] ?? '', new RegExp(`Papers/${name === 'a' ? 'b' : 'a'}\\.txt`));
   }
 });
+
+test('access.undo_again_there: a folder that is made again at once does not end Undo of the Trash', async (t) => {
+  const x = await full(t);
+  t.after(() => watchFaults(null));
+  x.put('papers/site/index.txt', 'old');
+  watchFaults((point) => {
+    if (point === 'kept_after_place') x.put('papers/site/index.txt', 'new');
+  });
+  await trashed(x, 'site');
+  watchFaults(null);
+  assert.equal(x.rows().at(-1)?.['state'], 'written');
+  await x.undo();
+  assert.deepEqual(names(x), ['site', 'site (new)']);
+  assert.deepEqual([text(x.path('site/index.txt')), text(x.path('site (new)/index.txt'))], ['old', 'new']);
+
+  await t.test('and one that could not go there has no Undo, though it was changed meanwhile', async () => {
+    const before = x.rows().length;
+    x.beforeTrash = () => {
+      x.put('papers/site/index.txt', 'changed');
+      return Promise.reject(new Error('no'));
+    };
+    const c = await alone(x, (w) => x.trashAll(w, 'site'));
+    assert.equal(c.isError, true, words(c));
+    assert.equal(x.rows().length, before);
+  });
+});
+
+test('access.undo_whole: a copy that is not whole any more is not said to be what was there', async (t) => {
+  const x = await full(t);
+  for (const name of ['a.txt', 'b.txt']) x.put(`papers/site/${name}`, name);
+  const id = await trashed(x, 'site');
+  const root = join(x.p.f.dir.root, 'kept');
+  const copy = readdirSync(root).find((name) => name.startsWith(`${id}-`)) ?? assert.fail('no copy');
+  rmSync(join(root, copy, 'site/b.txt'));
+  x.put('papers/site/new.txt', 'a new one');
+  await x.undo();
+  const said = textIn(x.notices('files_put_back').at(-1));
+  assert.match(said, /Not back yet: Papers\/site\. The version before could not be read\./);
+  assert.doesNotMatch(said, /As before/);
+  // Nothing made room for half of it.
+  assert.deepEqual([names(x), names(x, 'site')], [['site'], ['new.txt']]);
+
+  x.put('b.txt', 'b.txt');
+  renameSync(join(x.owner, 'b.txt'), join(root, copy, 'site/b.txt'));
+  await kept(x).resume();
+  assert.deepEqual(
+    [names(x), names(x, 'site')],
+    [
+      ['site', 'site (new)'],
+      ['a.txt', 'b.txt'],
+    ],
+  );
+});

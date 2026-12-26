@@ -247,14 +247,16 @@ export class KeptFiles {
       return rowOf(made);
     });
     this.#busy.add(row.id);
+    let hasFailed = true;
     try {
       FAULT: await faultAt('kept_after_row');
       if (c.kind === 'trash') await keepCopy(this.#p.folder, row, c.stop);
       await act();
+      hasFailed = false;
       FAULT: await faultAt('kept_after_place');
     } finally {
       // Whether it was done or not, the files say it best.
-      await this.#look(row);
+      await this.#look(row, hasFailed);
       this.#busy.delete(row.id);
     }
   }
@@ -348,11 +350,11 @@ export class KeptFiles {
   }
 
   /** What became of a file that was to be written: the file itself says it. While nobody can read it, the row waits. */
-  async #look(row: Row): Promise<Seen> {
+  async #look(row: Row, hasFailed = false): Promise<Seen> {
     try {
       if (row.kind !== 'change') {
         if (this.#closed(row) !== null) return 'unseen';
-        const state = await placeState(row);
+        const state = await placeState(row, { kept: this.#p.folder, hasFailed });
         this.#p.store().tx((t) => {
           if (state === null) this.#drop(t, row);
           else this.#tell(t, row, state);

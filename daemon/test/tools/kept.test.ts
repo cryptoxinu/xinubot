@@ -553,3 +553,32 @@ test('kept.killed_between_names: a file that a kill left with both names gets on
     },
   );
 });
+
+test('kept.killed_and_made_again: a new thing of the old name does not end Undo of the Trash', async (t) => {
+  for (const [name, makes, state, why] of [
+    // A file is not put in the place of a new file, and the notice says so.
+    ['a file', (at: string) => writeFileSync(at, 'a new one'), 'left', 'taken'],
+    ['the same bytes', (at: string) => writeFileSync(at, 'old'), undefined, undefined],
+  ] as const)
+    await t.test(name, async (t) => {
+      const { s, kept, rows, file } = await killed(t, 'kept_after_place', 'old', 'trash');
+      makes(file);
+      await kept.resume();
+      assert.deepEqual(
+        rows().map((r) => r['state']),
+        state === undefined ? [] : ['written'],
+      );
+      if (state === undefined) return;
+      assert.equal(readdirSync(keptIn(s.dir.root)).length, 1, 'the copy is there');
+      s.store.tx((tx) => kept.undo(tx, String(rows()[0]?.['card_id']), false));
+      await kept.resume();
+      assert.deepEqual([rows()[0]?.['state'], rows()[0]?.['why']], [state, why]);
+      assert.equal(textOf(file), 'a new one');
+    });
+  await t.test('but one that was changed before it went there was never trashed', async (t) => {
+    const { kept, rows, now, file } = await killed(t, 'kept_after_row', 'old', 'trash');
+    writeFileSync(file, 'changed by the owner');
+    await kept.resume();
+    assert.deepEqual([rows(), now()], [[], 'changed by the owner']);
+  });
+});

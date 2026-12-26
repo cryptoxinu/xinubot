@@ -13,6 +13,9 @@ import { nameBeside } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 import { treeDigest } from './tree.ts';
 
+/** How long a copy may be read, on a disk that has other work too. */
+const COPY_MS = 10 * 60_000;
+
 const POINTS = ['kept_beside'] as const;
 FAULT: defineFaultPoints('L42b', POINTS);
 
@@ -87,9 +90,32 @@ export async function keepCopy(
   requireNoStop(stop);
 }
 
+/** Whether the copy is there with all that was in it, for nobody but its maker has looked at it since. */
+async function isWhole(kept: string, row: Row): Promise<boolean> {
+  const copy = copyOf(kept, row);
+  if (!isThere(copy)) return false;
+  const real = join(realpathSync.native(dirname(copy)), basename(copy));
+  return (await treeDigest(real, COPY_MS)) === row.newDigest;
+}
+
+/** Whether what was to go to the Trash never went there. Else something new has its name, and Undo still needs the copy. */
+async function isNotTrashed(row: Row, { kept, hasFailed }: PlaceParts): Promise<boolean> {
+  if (!isThere(row.path)) return false;
+  // Nothing goes before its copy is whole.
+  return hasFailed || (await treeDigest(row.path)) === row.newDigest || !(await isWhole(kept, row));
+}
+
+interface PlaceParts {
+  kept: string;
+  /** The act said so itself. After a kill nobody can say it. */
+  hasFailed: boolean;
+}
 /** What the files say has become of the act, or null when nothing was done. */
-export async function placeState(row: Row): Promise<Extract<State, 'written' | 'crossed'> | null> {
-  if (row.kind === 'trash') return isThere(row.path) ? null : 'written';
+export async function placeState(
+  row: Row,
+  o: PlaceParts,
+): Promise<Extract<State, 'written' | 'crossed'> | null> {
+  if (row.kind === 'trash') return (await isNotTrashed(row, o)) ? null : 'written';
   const at = row.kind === 'move' ? (row.movedTo ?? row.path) : row.path;
   if (row.kind === 'move' && isSameEntry(row.path, at)) return hasName(at) ? 'written' : null;
   if (row.kind === 'move') finishMove(row.path, at);
@@ -130,9 +156,11 @@ export async function putPlaceBack(row: Row, o: BackParts): Promise<Became> {
     if ((row.kind === 'trash' || isGone) && (await treeDigest(row.path)) === row.newDigest) return done;
     if (isGone && row.kind === 'move') return left('moved');
     if (isGone || !isFolder(from)) return left('taken');
-    await putAside(row.path, o);
   }
-  if (!isThere(from)) return { state: 'undo', why: row.kind === 'move' ? 'gone' : 'lost' };
+  if (row.kind === 'move' && !isThere(from)) return { state: 'undo', why: 'gone' };
+  // Before anything makes room for it: half of a folder is not what was there.
+  if (row.kind === 'trash' && !(await isWhole(o.kept, row))) return { state: 'undo', why: 'lost' };
+  if (isThere(row.path)) await putAside(row.path, o);
   await mkdir(dirname(row.path), { recursive: true, mode: 0o700 });
   if (row.kind === 'move') await moveTo(from, row.path);
   else await bringBack(from, row.path, o);
