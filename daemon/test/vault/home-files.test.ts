@@ -305,12 +305,20 @@ test('home.settings: the form of a tracker is no secret, whatever its fields are
   const inOneLine = (name: string, more: string): string =>
     `fields:\n  - { name: ${name}, type: ${more} }\n  - { name: place, type: text }\nkey: [place]\nwriters: [primary]\n`;
   const listed = 'select\n    options:\n      - blue\n      - red';
-  for (const name of ['order_no', 'code', 'pin', 'login', 'password', 'wifi_password', 'account'])
-    for (const text of [nested(name, 'text'), inOneLine(name, 'text')])
-      assert.deepEqual(read(text), [], text);
-  for (const name of ['order_no', 'code', 'pin', 'login'])
-    for (const text of [nested(name, listed), inOneLine(name, 'select, options: [blue, red]')])
-      assert.deepEqual(read(text), [], text);
+  const plain = [
+    ...['order_no', 'code', 'pin', 'login', 'password', 'wifi_password', 'account'].flatMap((name) => [
+      nested(name, 'text'),
+      inOneLine(name, 'text'),
+    ]),
+    ...['order_no', 'code', 'pin', 'login'].flatMap((name) => [
+      nested(name, listed),
+      inOneLine(name, 'select, options: [blue, red]'),
+    ]),
+  ];
+  assert.deepEqual(
+    plain.flatMap((text) => (read(text).length === 0 ? [] : [[text, read(text)]])),
+    [],
+  );
   for (const text of [nested('note', listed), inOneLine('note', 'text')])
     assert.deepEqual(read(`${text}# The wifi password is ${PASSWORD}\n`), [PASSWORD]);
   // What is offered as a password in the list of a field of passwords may well be one.

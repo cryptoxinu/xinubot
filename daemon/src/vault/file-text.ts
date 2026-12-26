@@ -34,6 +34,19 @@ const FORM = new RegExp(
   'gm',
 );
 const withoutForm = (text: string): string => text.replace(FORM, (m) => ' '.repeat(m.length));
+/** Where a field, a view or a part of the file begins. A field called "password" says nothing of the one after it. */
+const PART = /^(?:[ \t]*- +(?:\{ *)?name:|\w+:)/gm;
+function inTracker(text: string): Found[] {
+  const starts = [0, ...[...text.matchAll(PART)].map((m) => m.index), text.length];
+  const read = withoutForm(text);
+  return starts.slice(1).flatMap((end, i) => {
+    const start = starts[i] ?? 0;
+    return recognise(read.slice(start, end)).map((f) => ({
+      ...f,
+      ...{ start: start + f.start, end: start + f.end },
+    }));
+  });
+}
 
 /** The lines of a text that the one before it does not have, as places with their numbers. */
 export function newLines(
@@ -57,7 +70,8 @@ export function newLines(
 export const readingOf =
   (path: string, inForce?: string | null) =>
   (text: string): Found[] => {
-    if (WORDS.test(path)) return recognise(TRACKER.test(path) ? withoutForm(text) : text);
+    if (TRACKER.test(path)) return inTracker(text);
+    if (WORDS.test(path)) return recognise(text);
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
     const code = [...text.matchAll(FENCED)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
