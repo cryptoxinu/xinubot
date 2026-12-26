@@ -2,7 +2,6 @@ import type { ErrorCode } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, RedactHit, Redactor } from '../ports.ts';
-import type { BlobStore } from '../store/index.ts';
 import { type Breakers, profileKey } from './breakers.ts';
 import type { Catalogue, Denial } from './catalogue.ts';
 import { type Chain, type Target, effortFor } from './chain.ts';
@@ -61,7 +60,7 @@ interface Job {
   clean: Clean;
   /** Null when no shape was asked for. */
   check: ShapeCheck | null;
-  pictures: Map<string, Uint8Array>;
+  pictures: Map<string, { bytes: Uint8Array; mediaType: string }>;
   signal: AbortSignal;
 }
 
@@ -78,7 +77,8 @@ interface FallbackClientOptions {
   clock: Clock;
   log: () => Logger;
   redactor: () => Redactor;
-  blobs: () => Pick<BlobStore, 'open'>;
+  /** The one place that gives the bytes of a picture: a copy made for models, never what came (L48, rule 14). */
+  picture: (blob: string) => Promise<{ bytes: Uint8Array; mediaType: string }>;
   breakers: Breakers;
   prices: PriceBook;
   catalogue: Catalogue;
@@ -273,9 +273,7 @@ export class FallbackClient implements ModelClient {
   async #call(t: Target, { req, clean, pictures }: Job, transport: Transport) {
     for (const blob of clean.messages.flatMap((m) => images(m.content))) {
       if (pictures.has(blob)) continue;
-      const chunks: Uint8Array[] = [];
-      for await (const c of this.#o.blobs().open(blob)) chunks.push(c);
-      pictures.set(blob, Buffer.concat(chunks));
+      pictures.set(blob, await this.#o.picture(blob));
     }
     const { profile, entry, key } = t;
     const to = targetOf(profile, entry.model, key);
@@ -304,7 +302,10 @@ export class FallbackClient implements ModelClient {
     maxOutputTokens: number,
   ): Made['size'] {
     const shown = clean.messages.flatMap((m) => images(m.content));
-    const pictureBytes = shown.reduce((n, b) => n + Math.ceil((pictures.get(b)?.length ?? 0) / 3) * 4, 0);
+    const pictureBytes = shown.reduce(
+      (n, b) => n + Math.ceil((pictures.get(b)?.bytes.length ?? 0) / 3) * 4,
+      0,
+    );
     const requestBytes = Math.max(0, bytes - pictureBytes);
     // The plain estimate, not the cautious one of the hold: that would send back requests that fit.
     const tokens = Math.ceil(requestBytes * PLAIN_RATIO) + shown.length * IMAGE_TOKENS;

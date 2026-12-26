@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import { SEPARATORS, type Separator } from '../../documents/csv/read.ts';
-import { MOST_CELLS, type SetCells } from '../../documents/edits.ts';
+import { type LocalChange, MOST_CELLS, valuesOf } from '../../documents/edits.ts';
 import type { DocumentEditor } from '../../documents/editor.ts';
 import type { NewSheet } from '../../documents/make/spec.ts';
 import { OPS } from '../../documents/query/conditions.ts';
@@ -107,16 +107,32 @@ const cell: Json = {
     ]),
   ],
 };
+/** `set` has a sheet and cells, `append` a table and rows. `changesOf` holds them to it: a model follows one flat shape better. */
 const changes = list(
   object(
     {
-      ...{ op: { type: 'string', enum: ['set'] }, sheet: name() },
+      ...{ op: { type: 'string', enum: ['set', 'append'] }, sheet: name() },
       cells: list(object({ ref: name(12), value: cell }, ['ref', 'value']), MOST_CELLS),
+      ...{ table, rows: list({ type: 'object', minProperties: 1, additionalProperties: cell }, MOST_CELLS) },
     },
-    ['op', 'sheet', 'cells'],
+    ['op'],
   ),
   50,
 );
+const OF_CHANGE: Record<LocalChange['op'], string[]> = { set: ['sheet', 'cells'], append: ['table', 'rows'] };
+function changesOf(all: readonly LocalChange[]): LocalChange[] {
+  for (const c of all) {
+    const names = Object.keys(c).filter((n) => n !== 'op');
+    if (names.toSorted().join() !== OF_CHANGE[c.op].toSorted().join())
+      throw new XinuError(
+        'invalid_argument',
+        `a change with op "${c.op}" has ${OF_CHANGE[c.op].join(' and ')}`,
+      );
+  }
+  if (all.reduce((n, c) => n + valuesOf(c).length, 0) > MOST_CELLS)
+    throw new XinuError('invalid_argument', `one edit names at most ${MOST_CELLS} cells`);
+  return [...all];
+}
 const newCell: Json = {
   anyOf: [...(cell['anyOf'] as Json[]), object({ formula: name(4_000) }, ['formula'])],
 };
@@ -163,17 +179,21 @@ const WRITES: Record<string, WriteOperation> = {
       const a = args as unknown as {
         source: Given;
         baseTag: string;
-        changes: SetCells[];
+        changes: LocalChange[];
         separator?: Separator;
         to?: string;
         signed?: OwnersWord;
       };
       const at = localPath(a.source);
       if (at === null) return null;
-      if (a.changes.reduce((n, c) => n + c.cells.length, 0) > MOST_CELLS)
-        throw new XinuError('invalid_argument', `one edit names at most ${MOST_CELLS} cells`);
       return {
-        ...{ op: 'cells', path: at, baseTag: a.baseTag, changes: a.changes, isCopy: a.to === 'copy' },
+        ...{
+          op: 'cells',
+          path: at,
+          baseTag: a.baseTag,
+          changes: changesOf(a.changes),
+          isCopy: a.to === 'copy',
+        },
         ...(a.separator === undefined ? {} : { separator: a.separator }),
         ...(a.signed === undefined ? {} : { onSigned: a.signed }),
       };
@@ -210,7 +230,7 @@ export const sheetTool = (o: {
     ...{ files: o.files, editor: o.editor, writes: WRITES },
     name: 'sheet',
     description:
-      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When the owner asks for a total and a note says that a row equals the rows beside it or may hold others, say so with the other figure. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
+      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. When the owner asks for a total and a note says that a row equals the rows beside it or may hold others, say so with the other figure. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells (`set`) or adds rows behind the last one of a table (`append` with `rows` as {"name of a column": value}, alone in its edit; a formula goes on by itself, so leave its column out), and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
     schemas: {
       describe: object({ source: SOURCE, separator, after }, ['source']),
       sample: object(

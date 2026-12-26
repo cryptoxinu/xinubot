@@ -4,6 +4,7 @@ import { compare, parse } from '../documents/decimal.ts';
 import { numberText } from '../documents/numbers.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { BlobStore } from '../store/index.ts';
+import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall } from '../tools/stored.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
@@ -17,6 +18,7 @@ const KINDS: readonly [RegExp, Evidence['kind']][] = [
   [/^slack$/, 'slack'],
   [/^(?:web_search|web_fetch|browser)$/, 'web'],
   [/^(?:files|sheet|doc)$/, 'file'],
+  [/^look$/, 'picture'],
   [/^(?:mcp:|contacts$|reminders$|notes$)/, 'connection'],
 ];
 /** What a bot wrote itself, or has read out of a tracker, is no place that a value is from. */
@@ -52,6 +54,14 @@ function resultWith(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string,
   return null;
 }
 
+/** The message in which the owner gave this picture to the run, or null. */
+export const givenIn = (r: Reader, runId: string, blob: string): string | null =>
+  askedBy(r, runId).findLast(
+    (m) =>
+      m.isTheirs &&
+      m.blocks.some((b) => b.type === 'attachment' && b.blob === blob && isPictureFile(b.name, b.mediaType)),
+  )?.id ?? null;
+
 /** Whether a text says this value. Only what can be compared is: a day has too many forms to say that it does not. */
 function says(text: string, f: FieldDef, v: Json): boolean {
   switch (f.type) {
@@ -83,7 +93,7 @@ const sameNumber = (a: string, b: string): boolean => {
   return x !== null && y !== null && compare(x, y) === 0;
 };
 /** Every number in a text, in each way that it can be read. */
-const numbersIn = (text: string): string[] =>
+export const numbersIn = (text: string): string[] =>
   [...text.matchAll(/[-−]?\d[\d.,'’\u00a0\u202f ]*\d|\d/gu)].flatMap(([m]) => {
     const all = [m, ...m.split(/\s+/)];
     return all.flatMap((x) => {
@@ -101,7 +111,8 @@ export interface Found {
 }
 
 /**
- * The evidence of what a bot writes (rule 10). With `source` it is the result of this run in which that reference stands.
+ * The evidence of what a bot writes (rule 10). With `source` it is the result of this run in which that reference stands,
+ * or a picture that the owner gave with what the run answers. `photo`: all that was read in that one, else null.
  * Without one it is the message of the owner that the run answers. In a talk that has read something from outside nobody
  * can tell whose value it is, so a protected one then needs a source, or to stand in the words of the owner.
  */
@@ -112,12 +123,13 @@ export function evidenceFor(
     collection: Collection;
     values: Values;
     source: string | undefined;
+    photo?: string | null;
     runId: string;
     labels: Labels;
     now: number;
   },
 ): Found {
-  const { collection, values, source, runId, labels, now } = w;
+  const { collection, values, source, photo = null, runId, labels, now } = w;
   const origin: Origin = labels.untrusted ? 'untrusted' : 'agent';
   const fields = Object.entries(values).flatMap(([name, v]) => {
     const f = collection.schema.fields.find((x) => x.name === name);
@@ -130,7 +142,11 @@ export function evidenceFor(
       return isEmpty(v) || holds(f, v) ? [{ ...of, field: name }] : [];
     });
   if (source !== undefined) {
-    const found = resultWith(r, blobs, runId, source);
+    const message = photo === null ? null : givenIn(r, runId, source);
+    const found: Source | null =
+      message !== null && photo !== null
+        ? { kind: 'picture', text: photo, at: now }
+        : resultWith(r, blobs, runId, source);
     if (found === null)
       return refuse('source', 'is a reference that a result of this run gave, such as the id of a mail');
     const of: Evidence = {
@@ -138,7 +154,15 @@ export function evidenceFor(
       observedAt: found.at === 0 ? now : found.at,
     };
     const unsaid = fields.flatMap(({ f, v }) => (says(found.text, f, v) ? [] : [f.name]));
-    return { origin, evidence: [of, ...protectedOnes(of, () => true)], unsaid };
+    // What was read in a picture goes with the message that brought it.
+    const brought: Evidence[] =
+      message === null ? [] : [{ kind: 'owner', ref: message, digest: '', observedAt: now }];
+    return {
+      // What a model or this Mac has read in a picture is nobody's word, so a protected value waits for the owner.
+      origin: message === null ? origin : 'untrusted',
+      evidence: [of, ...brought, ...protectedOnes(of, () => true)],
+      unsaid,
+    };
   }
   const asked = askedBy(r, runId).filter((m) => m.isTheirs);
   const last = asked.at(-1);

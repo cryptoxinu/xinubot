@@ -10,7 +10,7 @@
 import type { SystemBlock } from '../../models/types.ts';
 import type { Prefix } from '../../prompt/types.ts';
 import { type Entry, type Part, inWords, isText, plainText } from '../history.ts';
-import type { NoteOf } from '../pictures.ts';
+import type { NoteHere } from '../pictures.ts';
 
 /** After this long quiet, only the last exchanges are handed over, not the whole talk (rule 35 / ruling 1b). */
 const QUIET_MS = 30 * 60_000;
@@ -20,7 +20,7 @@ const QUIET_EXCHANGES = 2;
 const END = '[end of these words]';
 const FENCE = '——————————';
 const HEAD =
-  'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to the newest message, which comes after the record.';
+  'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to what comes after the record, and to every message there.';
 const OMITTED = '[earlier of this conversation is left out here to keep within the limit]';
 /** The default char budget for the handover record; also the bound the worker compacts to avoid overflowing (LN-27). */
 export const HANDOVER_MAX_CHARS = 120_000;
@@ -80,7 +80,7 @@ function framedWithSpans(p: Part): string {
   return `[${wroteOf(p.kind)}:]\n${body}\n${END}`;
 }
 
-function partLines(p: Part, noteOf: NoteOf): string[] {
+function partLines(p: Part, noteOf: NoteHere): string[] {
   const b = p.block;
   if (b.type === 'provider_state') return []; // another provider's opaque state is never carried (rule 5)
   if (b.type === 'image') {
@@ -99,7 +99,7 @@ function partLines(p: Part, noteOf: NoteOf): string[] {
   return [framed(wroteOf(p.kind), b.text)];
 }
 
-function renderEntry(e: Entry, noteOf: NoteOf): string {
+function renderEntry(e: Entry, noteOf: NoteHere): string {
   return e.parts.flatMap((p) => partLines(p, noteOf)).join('\n');
 }
 
@@ -138,7 +138,7 @@ function keptAfterQuiet(history: readonly Entry[], n: number): Entry[] {
  */
 function layout(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf: NoteOf },
+  o: { now: number; maxChars: number; noteOf: NoteHere },
 ): { kept: string[]; dropped: boolean; cutByChars: boolean } {
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
   const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
@@ -172,7 +172,7 @@ function layout(
  */
 export function buildHandover(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf?: NoteOf },
+  o: { now: number; maxChars: number; noteOf?: NoteHere },
 ): string | null {
   if (history.length === 0) return null;
   const { kept, dropped } = layout(history, {
@@ -192,7 +192,7 @@ export function buildHandover(
  */
 export function handoverWouldCut(
   history: readonly Entry[],
-  o: { now: number; maxChars: number; noteOf?: NoteOf },
+  o: { now: number; maxChars: number; noteOf?: NoteHere },
 ): boolean {
   if (history.length === 0) return false;
   return layout(history, {
