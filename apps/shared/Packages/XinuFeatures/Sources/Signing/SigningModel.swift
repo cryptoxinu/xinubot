@@ -235,8 +235,17 @@ final class SigningModel {
     if on { covering.insert(kind) } else { covering.remove(kind) }
   }
 
+  /// The word for an update goes also to a Mac that takes nothing else.
+  private var isReached: Bool {
+    if case .owner(.rollback, _, _) = content {
+      workspace.link.takesUpdate
+    } else {
+      workspace.link.isLive
+    }
+  }
+
   var canSign: Bool {
-    guard wasReadToTheEnd, !isSigning, !isDone, workspace.link.isLive, workspace.canApprove
+    guard wasReadToTheEnd, !isSigning, !isDone, isReached, workspace.canApprove
     else { return false }
     switch content {
     case .decision(let approval, _):
@@ -258,7 +267,7 @@ final class SigningModel {
     if case .refused = content { return nil }
     if isDone { return nil }
     if !workspace.canApprove { return "This device cannot approve. Pair it again to change that." }
-    if !workspace.link.isLive { return "This needs a connection to your Mac." }
+    if !isReached { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
     if approval != nil, approval?.payloadText == nil {
       return "This cannot be shown in full, so it can only be denied."

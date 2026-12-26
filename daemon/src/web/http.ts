@@ -30,6 +30,10 @@ export interface Ask {
   idleMs?: number;
   /** Of the answer when it is unpacked. More than this is an error, and nothing of it is kept. */
   maxBytes: number;
+  /** Takes the answer as it comes, and then nothing of it is kept here. */
+  into?: (part: Buffer) => Promise<void>;
+  /** The owner has just signed for it, so a pause does not stand in its way. */
+  whilePaused?: true;
   /** Called with the status and the headers before the body is read: false leaves the body. */
   wants?: (status: number, headers: IncomingHttpHeaders) => boolean;
   /**
@@ -97,7 +101,10 @@ export class Http {
     try {
       const host = a.url.hostname.replace(/^\[|\]$/g, '');
       const port = a.url.port === '' ? HTTPS : Number(a.url.port);
-      socket = await this.#dialer().connect(host, port, { ...a.asker, client: 'fetch', signal });
+      socket = await this.#dialer().connect(host, port, {
+        ...{ ...a.asker, client: 'fetch', signal },
+        ...(a.whilePaused === true ? { whilePaused: true } : {}),
+      });
       if (signal.aborted) throw broken();
       return await this.#exchange(a, socket, host, signal, armIdle);
     } catch (e) {
@@ -164,7 +171,7 @@ export class Http {
 /** `failed` hears of an answer that is too large before the end of the connection, which follows from it. */
 async function collect(
   res: IncomingMessage,
-  { maxBytes: most, read }: Pick<Ask, 'maxBytes' | 'read'>,
+  { maxBytes: most, into, read }: Pick<Ask, 'maxBytes' | 'into' | 'read'>,
   failed: (e: XinuError) => void,
   tick: () => void,
 ): Promise<Buffer> {
@@ -178,8 +185,10 @@ async function collect(
       failed(tooLarge());
       throw tooLarge();
     }
-    if (read === undefined) parts.push(part);
-    else if (!read(part)) return Buffer.alloc(0);
+    if (read !== undefined) {
+      if (!read(part)) return Buffer.alloc(0);
+    } else if (into === undefined) parts.push(part);
+    else await into(part);
   }
   if (!res.complete) throw broken();
   return Buffer.concat(parts);

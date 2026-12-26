@@ -408,6 +408,7 @@ private func newClient(
     try await workspace.send([.attachment(file)], in: thread)
     try await eventually("sent") { await daemon.messages.count == 1 }
     let paths = await daemon.seen.filter { $0.method == "POST" }.map(\.path)
+      .filter { $0 != "/devices/continuity" }
     #expect(paths == ["/blobs", "/threads/\(thread)/messages"])
   }
 }

@@ -20,6 +20,7 @@ import { epochOf } from './meta.ts';
 import { type Offers, isPublicKey } from './offers.ts';
 import type { Owners } from './owners.ts';
 import type { PairingService } from './ports.ts';
+import { formerOf } from './succession.ts';
 
 const CODE_MS = 5 * 60_000;
 /** The owner's time to compare the digits, from the claim. */
@@ -236,13 +237,10 @@ export class Pairing implements PairingService {
     }
     if (b.deviceKind === 'node') throw new XinuError('unsupported', 'a node cannot pair yet');
     const signKeyId = keyIdOf(b.signPub);
+    if ([...this.#waiting.values()].some((w) => w.signKeyId === signKeyId))
+      throw new XinuError('conflict', 'this device is pairing already');
     const there = this.#devices.bySignKey(r, signKeyId);
-    if (
-      (there !== null && !there.revoked) ||
-      [...this.#waiting.values()].some((w) => w.signKeyId === signKeyId)
-    ) {
-      throw new XinuError('conflict', 'this device is paired already');
-    }
+    const silent = this.#devices.placeOf(r, { signKeyId, former: b.rePair?.deviceId });
     const ledger = this.#h().optional('ledgerPort');
     if (b.rePair !== undefined && b.rePair.epoch >= epochOf(r)) {
       throw new XinuError('conflict', 'nothing was restored since this device was paired');
@@ -260,7 +258,7 @@ export class Pairing implements PairingService {
       ended: Promise.withResolvers<Outcome>(),
     };
     try {
-      if (b.linkPub !== undefined) this.#checkLinkKey(r, b.linkPub);
+      if (b.linkPub !== undefined) this.#checkLinkKey(r, b.linkPub, silent);
       if (b.approvePub !== undefined) w.approveKeyId = this.#checkApprovalKey(r, formerId, b);
     } catch (e) {
       w.timer.cancel();
@@ -269,11 +267,11 @@ export class Pairing implements PairingService {
     return w;
   }
 
-  #checkLinkKey(r: Parameters<Devices['find']>[0], key: string): void {
+  #checkLinkKey(r: Parameters<Devices['find']>[0], key: string, own: string | null): void {
     // The key of a code is known to whoever saw the screen.
     if (!isLinkKey(key) || key === this.#linkKey)
       throw new XinuError('invalid_argument', 'the link key is not a key of its own');
-    this.#devices.refuseLinkKey(r, key);
+    this.#devices.refuseLinkKey(r, key, own ?? undefined);
   }
 
   #checkApprovalKey(r: Parameters<Devices['find']>[0], formerId: string, b: PairingBody): string {
@@ -361,9 +359,13 @@ export class Pairing implements PairingService {
   #write(w: Waiting): Outcome {
     const h = this.#h();
     const { deviceId, offer, request } = w;
+    let silent: string | null;
     try {
-      h.store.tx((t) => {
+      silent = h.store.tx((t) => {
         const isNew = this.#devices.find(t, deviceId) === null;
+        const claim = { signKeyId: w.signKeyId, former: request?.body.rePair?.deviceId };
+        // Looked at again: the device whose place it takes can have called while the digits were compared.
+        const before = request === undefined ? null : this.#devices.placeOf(t, claim);
         this.#devices.enrol(t, {
           ...{
             id: deviceId,
@@ -378,9 +380,11 @@ export class Pairing implements PairingService {
           const pub = request?.body.approvePub ?? '';
           this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
         }
-        this.#devices.replaced(t, { id: request?.body.rePair?.deviceId, signKeyId: w.signKeyId });
+        if (before !== null) this.#devices.revokeIn(t, before, 'host');
+        this.#devices.succeeds(t, { id: deviceId, ...claim });
         this.#devices.tellEnrolled(t, deviceId, { by: 'host', isNew });
         this.#offers.clearNote(t, deviceId);
+        return before;
       });
     } catch (e) {
       h.log.error('pairing.not_saved', e);
@@ -392,6 +396,7 @@ export class Pairing implements PairingService {
     this.#waiting.delete(deviceId);
     this.#letGo();
     w.ended.resolve('active');
+    if (silent !== null) this.#devices.sendHostCalls();
     return 'active';
   }
 
@@ -517,9 +522,15 @@ export class Pairing implements PairingService {
   keyFor(signKeyId: string): { pub: string; device: Device | null } | 'ended' | null {
     for (const w of this.#waiting.values())
       if (w.signKeyId === signKeyId) return { pub: w.signPub, device: null };
-    const device = this.#h().store.readTx((r) => this.#devices.bySignKey(r, signKeyId));
+    const { device, isSilent } = this.#h().store.readTx((r) => {
+      const d = this.#devices.bySignKey(r, signKeyId);
+      return { device: d, isSilent: d !== null && formerOf(r, d.id) !== null };
+    });
+    const hasEnded = (this.#ended.get(signKeyId) ?? 0) > this.#h().clock.now();
+    // A second claim for the same place that came to nothing is not answered with the first one: its keys are others.
+    if (hasEnded && isSilent) return 'ended';
     if (device !== null && !device.revoked) return { pub: device.signPub, device };
-    if ((this.#ended.get(signKeyId) ?? 0) > this.#h().clock.now()) return 'ended';
+    if (hasEnded) return 'ended';
     return device === null ? null : { pub: device.signPub, device };
   }
 

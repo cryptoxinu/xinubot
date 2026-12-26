@@ -27,6 +27,11 @@ export const forgotten = (name: string, removeBy: string | undefined): string =>
   `Xinu Bot has forgotten ${name}.${removeBy === undefined ? '' : ` To end it at ${name} too: ${removeBy}`}`;
 export const leftAtService = (name: string): string =>
   `An unfinished sign-in may still be listed at ${name}. Ending it there can end this connection too.`;
+/** Before the owner removes a connection whose access is not ended at the service, in one sentence. */
+export const staysAtService = (name: string, removeBy: string | undefined): string => {
+  const how = removeBy === undefined ? '' : `; to end it yourself: ${removeBy.replace(/\.$/, '')}`;
+  return `The access is deleted here, but it still exists at ${name}, because ending it could end another connection too${how}.`;
+};
 /** The way there as a sentence of its own. */
 export const whereToEnd = (removeBy: string): string => removeBy.charAt(0).toUpperCase() + removeBy.slice(1);
 export const movedIssuer = (name: string): string =>

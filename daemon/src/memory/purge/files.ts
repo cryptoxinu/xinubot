@@ -16,6 +16,7 @@ import { placesOf, plain, wordsOnly } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { fileNamed, lineIn } from './names.ts';
 import type { Digest } from './rows.ts';
+import { stillASkill } from './skill-words.ts';
 import { type Finder, LEAST, finderOf, isOwnText, preview } from './texts.ts';
 
 const LARGEST = 8 * 1024 * 1024;
@@ -141,7 +142,9 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
              (SELECT max(m.started_at) FROM steps made JOIN steps m ON m.run_id = made.run_id
                WHERE made.id = d.step_id AND m.kind = 'model' AND m.started_at <= made.started_at),
              (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at)
-           FROM drafts d WHERE d.id IN ${REFS})
+           FROM drafts d WHERE d.id IN ${REFS}
+         UNION ALL SELECT r.thread_id, s.started_at FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE s.id IN ${REFS})
        GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])
@@ -434,6 +437,8 @@ export async function removeFromHome(
     lines: readonly string[];
     blocks: readonly string[];
     digest: Digest;
+    /** What a version of a file with fields says now; undefined for every other file. */
+    says?: (path: string, text: string) => string | null | undefined;
   },
   also: (t: Tx, r: Rewritten) => void,
 ): Promise<void> {
@@ -454,16 +459,20 @@ export async function removeFromHome(
         paths.add(path);
         return null;
       }
+      const says = o.says?.(path, text);
+      if (says === null) return null;
+      const now = says ?? text;
       const file = homeRef(digest, path);
       const single = some.get(file)?.map((x) => x.slice(file.length + 1)) ?? [];
-      const isWhole = objects.has(blobId) || refs.has(file);
-      if (!isWhole && single.length === 0) return text;
-      const left = without(text, digest, {
+      const isWhole = says === undefined && (objects.has(blobId) || refs.has(file));
+      if (!isWhole && single.length === 0) return now;
+      const left = without(now, digest, {
         lines: new Set([...(isWhole ? own.lines : []), ...single]),
         blocks: isWhole ? own.blocks : none,
       });
-      if (left === text && objects.has(blobId)) return null;
-      return left !== text && EXAMPLE.test(path) && HEAD_ALONE.test(left) ? null : left;
+      if (isWhole && left === text && objects.has(blobId)) return null;
+      if (left !== text && EXAMPLE.test(path) && HEAD_ALONE.test(left)) return null;
+      return stillASkill(path, text, left);
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);
@@ -513,11 +522,14 @@ export interface FolderPlace {
 export const FOLDERS: readonly FolderPlace[] = [
   ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
   { name: 'logs/', emptied: true },
-  // A copy of the database from before an update.
-  { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
+  // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
+  { name: 'update/', always: /[/\\]listener[/\\]/ },
 ];
-/** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
-export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
+/**
+ * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
+ * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
+ */
+export const WHOLE = ['previous/', 'profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
 /** Is told of what a purge cannot do, by its path below the data folder. */
 export interface Told {
@@ -547,11 +559,14 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
-/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
-export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+/**
+ * The files of these runs, as `removeFiles` knows them, or those in one folder of each. What is closed is told by the
+ * search of the folders.
+ */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest, below = ''): string[] {
   const told = { closed: () => undefined };
   return runs.flatMap((run) =>
-    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
+    filesIn(root, { name: join('workspaces', run, below), jobs: true }, told).map((path) =>
       fileRef(digest, root, path),
     ),
   );

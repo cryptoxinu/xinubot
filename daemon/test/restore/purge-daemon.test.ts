@@ -115,7 +115,7 @@ test('restore.purged: words, file and history that were purged after the set do 
   // In the order of a purge, so that each start comes one step further than the one before.
   const points = [
     ...['purge_after_record', 'purge_after_ledger', 'purge_after_places', 'purge_before_rows_commit'],
-    ...['purge_after_rows', 'purge_after_history', 'purge_after_compact'],
+    ...['purge_after_rows', 'purge_after_undo', 'purge_after_history', 'purge_after_compact'],
   ];
   assert.deepEqual(
     faultPoints()

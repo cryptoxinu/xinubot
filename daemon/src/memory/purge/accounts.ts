@@ -1,13 +1,16 @@
 import type { Labels } from '@xinu/proto';
 import type { HomeRepo, HomeView } from '../../bots/home-repo.ts';
 import type { Tx } from '../../store/index.ts';
+import { skillFolders } from '../../skills/vouch.ts';
 import { reaches } from '../forget.ts';
 import { plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { type HomeHit, blobRef, homeRef, pathRef } from './files.ts';
+import type { Copied } from './copies.ts';
 import { type Digest, type RowPlace, refsWhere } from './rows.ts';
 import { type Commit, isOfSkill, signedSkills, wordsOfSkill } from './skill-words.ts';
 import { LEAST, preview } from './texts.ts';
+import { BY_PURGE, type Undone, undoneBy } from './undo.ts';
 
 /** Named in a purge: everything that came from this account, whether the account is still here or not. */
 const FROM = /^from:(acc_[0-9A-Z]{26})$/;
@@ -35,6 +38,7 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
+  doc_files: NAMES,
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
@@ -115,15 +119,16 @@ export const runsOf = (r: Reader, accounts: readonly string[]): string[] =>
 function changesBy(
   r: Reader,
   runs: readonly string[],
-): { theirs: Commit[]; all: Commit[]; others: Set<string> } {
+): { theirs: Commit[]; ids: string[]; all: Commit[]; others: Set<string> } {
   const rows = r
     .prepare(
-      `SELECT c.commit_id, p.path, coalesce(c.run_id IN (SELECT value FROM json_each(?1)), 0) OR c.proposal_id IN (
+      `SELECT c.change_id, c.commit_id, p.path, c.actor = ?2 AS by_purge,
+           coalesce(c.run_id IN (SELECT value FROM json_each(?1)), 0) OR c.proposal_id IN (
            SELECT id FROM proposals WHERE source ->> 'runId' IN (SELECT value FROM json_each(?1))) AS theirs
          FROM home_changes c JOIN home_paths p ON p.n = c.n ORDER BY c.n`,
     )
-    .all([JSON.stringify(runs)]);
-  const [theirs, all] = [new Map<string, Commit>(), new Map<string, Commit>()];
+    .all([JSON.stringify(runs), BY_PURGE]);
+  const [theirs, all, ids] = [new Map<string, Commit>(), new Map<string, Commit>(), new Set<string>()];
   const put = (to: Map<string, Commit>, commit: string, path: string): void => {
     const known = to.get(commit) ?? { commit, paths: [] };
     known.paths.push(path);
@@ -133,10 +138,12 @@ function changesBy(
   for (const row of rows) {
     const [commit, path] = [String(row['commit_id']), String(row['path'])];
     put(all, commit, path);
-    if (row['theirs'] === 1) put(theirs, commit, path);
-    else others.add(path);
+    if (row['theirs'] === 1) {
+      put(theirs, commit, path);
+      ids.add(String(row['change_id']));
+    } else if (row['by_purge'] !== 1) others.add(path);
   }
-  return { theirs: [...theirs.values()], all: [...all.values()], others };
+  return { theirs: [...theirs.values()], ids: [...ids], all: [...all.values()], others };
 }
 
 const FRONT = /^---\n[\s\S]*?\n?---(?:\n|$)/;
@@ -144,28 +151,49 @@ const linesIn = (path: string, text: string | null): string[] =>
   (isOfSkill(path) ? wordsOfSkill(text ?? '') : (text ?? '').replace(FRONT, '').split('\n')).filter(
     (line) => plain(line).length >= LEAST,
   );
+/** A bot without one begins as any other, so it stays when all of it goes. */
+const isSoul = (path: string): boolean => /^bots\/[^/]+\/SOUL\.md$/u.test(path);
+/** What stands behind the name of a field, as it stands in other places too. */
+const valueOf = (line: string): string =>
+  line
+    .replace(/^\s*[\w-]+:\s+/u, '')
+    .trim()
+    .replace(/^(["'])(.*)\1$/u, '$2');
 
+export interface Written {
+  hits: HomeHit[];
+  /** The changes that are undone in files with fields, by their ids. */
+  undo: string[];
+  /** Runs of tasks that go whole. */
+  taskRuns: string[];
+  /** What is looked for in the copies. */
+  copied: Copied;
+}
 /**
- * The lines that these runs, or suggestions of theirs, have put into notes and skills. A file that nobody else wrote in
- * goes whole. A skill that the owner has signed is their own text, and stays as they signed it.
+ * What these runs, or suggestions of theirs, have put into the texts of the bots, notes and skills: lines, and in
+ * `BOT.yaml` and a task the fields. A file that nobody else wrote in goes whole. A skill that the owner has signed is
+ * their own text, and stays as they signed it.
  */
 export async function writtenBy(
   read: <T>(fn: (r: Reader) => T) => T,
   home: Pick<HomeRepo, 'sides' | 'versions'>,
   runs: readonly string[],
   digest: Digest,
-): Promise<HomeHit[]> {
-  if (runs.length === 0) return [];
-  const { lines, whole } = read((r) => {
+): Promise<Written> {
+  const nothing = { hits: [], undo: [], taskRuns: [], copied: { texts: [], skills: [] } };
+  if (runs.length === 0) return nothing;
+  const { lines, whole, undo, units, unitOf } = read((r) => {
     const put = new Map<string, Set<string>>();
-    const { theirs, all: commits, others } = changesBy(r, runs);
+    const { theirs, ids, all: commits, others } = changesBy(r, runs);
+    const undoes = undoneBy(r, home, ids);
     const touched = theirs.flatMap((c) => c.paths);
-    const signed = signedSkills(r, home, touched, commits);
+    const signed = signedSkills(r, home, touched, commits).texts;
     for (const { commit, paths } of theirs) {
       const { before, after } = home.sides(r, commit);
       const text = (v: HomeView | null, path: string): string[] => linesIn(path, v?.read(path) ?? null);
       for (const path of paths) {
-        if (!reaches(path, 'owner') && !isOfSkill(path)) continue;
+        if (!reaches(path, 'owner') && !isOfSkill(path) && !isSoul(path)) continue;
+        if (/\/task\.json$/u.test(path) && undoes.unitOf(path) !== undefined) continue;
         const stays = linesIn(path, signed.get(path) ?? null);
         const old = new Set([...text(before, path), ...stays].map(digest));
         const all = put.get(path) ?? new Set();
@@ -173,37 +201,65 @@ export async function writtenBy(
         put.set(path, all);
       }
     }
+    const isAlone = (path: string): boolean =>
+      ![others.has(path), signed.has(path), isSoul(path)].includes(true) &&
+      !(path.endsWith('/SKILL.md') && undoes.unitOf(path) !== undefined);
     return {
-      lines: put,
-      whole: new Set([...put.keys()].filter((path) => !others.has(path) && !signed.has(path))),
+      ...{ lines: put, whole: new Set([...put.keys()].filter(isAlone)) },
+      ...{ undo: undoes.units.length === 0 ? [] : ids, ...undoes },
     };
   });
   const hits = new Map<string, HomeHit>();
-  for await (const { path, blobId, text } of home.versions()) {
-    const mine = lines.get(path);
-    if (mine === undefined) continue;
-    const found = linesIn(path, text).filter((line) => mine.has(digest(line)));
-    const [first = path] = found;
-    const isWhole = whole.has(path);
-    if (found.length === 0 && !isWhole) continue;
-    const ref = isWhole ? pathRef(digest, path) : homeRef(digest, path);
+  const texts = new Set(units.flatMap((u) => u.gone));
+  const put = (ref: string, path: string, blobId: string, words: string, found: string[] = []): void => {
     const hit = hits.get(ref) ?? {
-      ref,
-      path,
-      preview: preview(first),
-      versions: [],
-      lines: [],
-      blocks: [],
-      all: [],
+      ...{ ref, path, preview: preview(words), versions: [], lines: [], blocks: [], all: [] },
     };
-    const more = isWhole ? [] : found.map(digest);
-    const all = [...new Set([...hit.lines, ...more])];
+    const lines = [...new Set([...hit.lines, ...found])];
     hits.set(ref, {
       ...hit,
       versions: [...hit.versions, blobId],
-      lines: all,
-      all,
+      ...{ lines, all: lines },
     });
+  };
+  for await (const { path, blobId, text } of home.versions()) {
+    const unit = unitOf(path);
+    if (unit?.whole === true) {
+      put(pathRef(digest, unit.at), unit.at, blobId, namedAs(unit));
+      continue;
+    }
+    const says = unit?.says(path, text);
+    if (says !== undefined) {
+      if (says !== text) put(homeRef(digest, path), path, blobId, unit?.gone[0] ?? path);
+      continue;
+    }
+    const mine = lines.get(path);
+    if (mine === undefined) continue;
+    const isWhole = whole.has(path);
+    const found = linesIn(path, text).filter((line) => mine.has(digest(line)));
+    // A heading, such as "Steps", stands in what others wrote too.
+    for (const line of found) if (!line.startsWith('#')) texts.add(valueOf(line));
+    const [first = path] = found;
+    if (isWhole) put(pathRef(digest, path), path, blobId, first);
+    else if (found.length > 0) put(homeRef(digest, path), path, blobId, first, found.map(digest));
   }
-  return [...hits.values()];
+  const skills = skillFolders([...hits.values()].map((h) => `${h.path}/`));
+  const gone = units.filter((u) => u.whole);
+  return {
+    ...{ hits: [...hits.values()], undo },
+    taskRuns: read((r) => runsOfTasks(r, gone)),
+    copied: {
+      texts: [...texts],
+      skills: skills.map(({ folder, name }) => ({
+        ...{ bot: /^bots\/([^/]+)\//u.exec(folder)?.[1] ?? null, name },
+        whole: gone.some((u) => u.at === folder) || whole.has(`${folder}/SKILL.md`),
+      })),
+    },
+  };
 }
+const namedAs = (u: Undone): string => `The whole task ${u.at.slice(u.at.lastIndexOf('/') + 1)}`;
+const runsOfTasks = (r: Reader, tasks: readonly Undone[]): string[] =>
+  r
+    .prepare('SELECT id FROM task_runs WHERE task IN (SELECT value FROM json_each(?)) ORDER BY id')
+    .all([JSON.stringify(tasks.flatMap((u) => u.ids))])
+    .map((x) => String(x['id']));

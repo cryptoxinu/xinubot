@@ -21,15 +21,19 @@ final class AccessibilityUITests: DemoCase {
 
   /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first.
   private func audit(
-    _ screen: String, with part: String, without left: XCUIAccessibilityAuditType = []
+    _ screen: String, with part: String, without left: XCUIAccessibilityAuditType = [],
+    small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
   ) throws {
     comesToRest(part)
     // The look at growing text moves everything, so contrast is measured before it.
     try audit(screen, for: .contrast)
-    try audit(screen, for: .all.subtracting(.contrast).subtracting(left))
+    try audit(screen, for: .all.subtracting(.contrast).subtracting(left), small: small)
   }
 
-  private func audit(_ screen: String, for types: XCUIAccessibilityAuditType) throws {
+  private func audit(
+    _ screen: String, for types: XCUIAccessibilityAuditType,
+    small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
+  ) throws {
     let clear = clear
     try app.performAccessibilityAudit(for: types) { issue in
       guard let element = issue.element else { return true }
@@ -43,6 +47,9 @@ final class AccessibilityUITests: DemoCase {
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
         return true
+      case .dynamicType where small != nil:
+        small?(element.label, frame.height)
+        return true
       default:
         XCTFail("\(screen): \(issue.compactDescription): \(element.label.prefix(60)) \(frame)")
         return true
@@ -54,7 +61,36 @@ final class AccessibilityUITests: DemoCase {
     start("talks", ["XINU_FACTS": "0"])
     try audit("bots", with: "bot.poppy")
     open("poppy")
-    try audit("talk", with: "composer.text")
+    var small: [String: CGFloat] = [:]
+    try audit("talk", with: "composer.text") { small[$0] = $1 }
+    guard !small.isEmpty else { return }
+    // The audit changes the letters and looks a moment later. A busy computer has not drawn the whole talk anew by then,
+    // and the audit names all of it. So what it names is measured in a talk that began with large letters.
+    app.launchArguments = Self.largeText
+    start("talks", ["XINU_FACTS": "0"])
+    open("poppy")
+    comesToRest("composer.text")
+    for (label, height) in small {
+      let large = text(like: label)
+      // The talk is longer than the screen now. First back to its beginning, then to its end.
+      for _ in 0..<6 where !large.exists { app.swipeDown() }
+      for _ in 0..<6 where !large.exists { app.swipeUp() }
+      guard large.exists else {
+        XCTFail("talk: with large letters there is no “\(label.prefix(60))”")
+        continue
+      }
+      let grown = large.frame.height
+      XCTContext.runActivity(named: "“\(label.prefix(30))” is \(height), then \(grown) high") { _ in
+      }
+      XCTAssertGreaterThan(grown, height * 1.25, "talk: “\(label.prefix(60))” does not grow")
+    }
+  }
+
+  /// The numbers may have changed since: a talk says the time, and how long an answer still counts.
+  private func text(like label: String) -> XCUIElement {
+    let pattern = NSRegularExpression.escapedPattern(for: label)
+      .replacingOccurrences(of: "[0-9]+", with: "[0-9]+", options: .regularExpression)
+    return app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", pattern)).firstMatch
   }
 
   /// The system draws a sheet of part of the height a little smaller, and the audit then takes its letters for too small.
