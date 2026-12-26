@@ -227,7 +227,7 @@ final class ConnectionFlow {
     await run {
       if isOn { return try await self.signIn(part, use: .readWrite) }
       _ = try await self.host.now(
-        .connection(part, "reauth", ["mode": "check", "use": "read"]))
+        .connection(part, "reauth", ["mode": .string("check"), "use": .string("read")]))
       await self.model.load()
       self.page = .detail
     }
