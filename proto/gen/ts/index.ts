@@ -1320,6 +1320,13 @@ export interface Receipt {
 
 export type CanSend = "ok" | "host_locked" | "permission_missing" | "unsupported" | "reply_window" | "out_of_scope" | "no_right" | "copy_only";
 
+/** The talk that this one goes on from, up to and with that message. `seq`: the event of the message. */
+export interface ThreadFork {
+  threadId: ThreadId;
+  messageId: MessageId;
+  seq: number;
+}
+
 export interface ThreadRecord {
   id: ThreadId;
   bot: Slug;
@@ -1330,6 +1337,7 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
 
@@ -2588,6 +2596,7 @@ export interface ThreadRequest {
   bot: Slug;
   space: Slug;
   title?: string;
+  from?: MessageId;
 }
 
 export interface ThreadAnswer {

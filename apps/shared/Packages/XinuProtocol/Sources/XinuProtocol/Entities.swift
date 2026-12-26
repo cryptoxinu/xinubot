@@ -887,6 +887,19 @@ public enum CanSend: OpenEnum {
   }
 }
 
+/// The talk that this one goes on from, up to and with that message. `seq`: the event of the message.
+public struct ThreadFork: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var messageId: MessageId
+  public var seq: Int
+
+  public init(threadId: ThreadId, messageId: MessageId, seq: Int) {
+    self.threadId = threadId
+    self.messageId = messageId
+    self.seq = seq
+  }
+}
+
 public struct ThreadRecord: Codable, Sendable, Equatable {
   public var id: ThreadId
   public var bot: Slug
@@ -897,9 +910,10 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
   public var labels: Labels
   public var privateTo: DeviceId?
   public var archivedAt: Millis?
+  public var forkedFrom: ThreadFork?
   public var createdAt: Millis
 
-  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, createdAt: Millis) {
+  public init(id: ThreadId, bot: Slug, space: Slug, title: String, sessionNo: Int, modelChoice: String? = nil, labels: Labels, privateTo: DeviceId? = nil, archivedAt: Millis? = nil, forkedFrom: ThreadFork? = nil, createdAt: Millis) {
     self.id = id
     self.bot = bot
     self.space = space
@@ -909,11 +923,12 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = labels
     self.privateTo = privateTo
     self.archivedAt = archivedAt
+    self.forkedFrom = forkedFrom
     self.createdAt = createdAt
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, createdAt
+    case id, bot, space, title, sessionNo, modelChoice, labels, privateTo, archivedAt, forkedFrom, createdAt
   }
 
   public init(from decoder: any Decoder) throws {
@@ -928,6 +943,7 @@ public struct ThreadRecord: Codable, Sendable, Equatable {
     self.labels = try values.decode(Labels.self, forKey: .labels)
     self.privateTo = try values.decodeIfPresent(DeviceId.self, forKey: .privateTo)
     self.archivedAt = try values.decodeIfPresent(Millis.self, forKey: .archivedAt)
+    self.forkedFrom = try values.decodeIfPresent(ThreadFork.self, forKey: .forkedFrom)
     self.createdAt = try values.decode(Millis.self, forKey: .createdAt)
   }
 }

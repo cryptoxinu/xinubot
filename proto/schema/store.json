@@ -80,6 +80,9 @@
         "taint_sources": { "type": "json", "mark": "metadata" },
         "private_to": { "type": "text", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "forked_from": { "type": "text", "optional": true, "mark": "metadata" },
+        "forked_message": { "type": "text", "optional": true, "mark": "metadata" },
+        "forked_seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

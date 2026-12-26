@@ -25,6 +25,7 @@ import {
   taskOf,
   unread,
 } from './input.ts';
+import { entriesBefore, openingOfFork } from './forked.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
@@ -449,7 +450,10 @@ export class Worker implements RunWorker {
     // The blobs of the old one can go at any time before the new one stands.
     const old = reason === 'new' ? null : await this.#before(ctx.run, before);
     const { prefix, labels: fixed } = await sessions.build(bot, space);
-    const opening = old === null ? null : await openingAfter(this.#p, { threadId, runId, ...old });
+    const opening =
+      old === null
+        ? openingOfFork(this.#p, threadId)
+        : await openingAfter(this.#p, { threadId, runId, ...old });
     const carried = unionLabels(
       opening === null ? labels.read(threadId).labels : labelsOf(opening.entries),
       fixed,
@@ -492,7 +496,11 @@ export class Worker implements RunWorker {
     const after = sessions.fromSeq(threadId);
     const since =
       old === null ? {} : { since: { at: old.startedAt, wholeRuns: old.reason !== 'compaction' } };
-    const rows = store().readTx((r) => entriesFromRows(r, { threadId, after, upTo, about, ...since }));
+    const rows = store().readTx((r) => [
+      // What the first session of a talk that goes on from another one had begun with.
+      ...(old === null && after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
+      ...entriesFromRows(r, { threadId, after, upTo, about, ...since }),
+    ]);
     if (old === null) return { entries: rows, earlier: null, about, gone: 'purge' };
     const entries = [...(old.opening?.entries ?? []), ...rows];
     return { entries, earlier: old.opening, about, gone: 'idle' };

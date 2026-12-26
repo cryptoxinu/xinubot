@@ -191,6 +191,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "ReceiptLevel": ReceiptLevel.self,
   "Receipt": Receipt.self,
   "CanSend": CanSend.self,
+  "ThreadFork": ThreadFork.self,
   "ThreadRecord": ThreadRecord.self,
   "MessageRecord": MessageRecord.self,
   "RunRecord": RunRecord.self,

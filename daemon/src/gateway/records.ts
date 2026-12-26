@@ -13,7 +13,18 @@ export const threadRecord = (r: Row): ThreadRecord => ({
   ...maybe('modelChoice', r['model_choice']),
   ...maybe('privateTo', r['private_to']),
   ...maybe('archivedAt', r['archived_at']),
+  ...forkedFrom(r),
 });
+/** What a talk goes on from, as the apps are told of it. */
+export const forkedFrom = (r: Row): Pick<ThreadRecord, 'forkedFrom'> =>
+  typeof r['forked_from'] !== 'string'
+    ? {}
+    : {
+        forkedFrom: {
+          ...{ threadId: r['forked_from'], messageId: String(r['forked_message']) },
+          seq: Number(r['forked_seq']),
+        },
+      };
 
 /** `rows`: where the items are read that the message names. */
 export function messageRecord(rows: Pick<SqlDriver, 'prepare'>, r: Row): MessageRecord {

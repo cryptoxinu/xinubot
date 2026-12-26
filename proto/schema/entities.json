@@ -260,6 +260,17 @@
         "copy_only"
       ]
     },
+    "ThreadFork": {
+      "description": "The talk that this one goes on from, up to and with that message. `seq`: the event of the message.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "seq"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "seq": { "type": "integer", "minimum": 0 }
+      }
+    },
     "ThreadRecord": {
       "type": "object",
       "additionalProperties": false,
@@ -274,6 +285,7 @@
         "labels": { "$ref": "common.json#/$defs/Labels" },
         "privateTo": { "$ref": "common.json#/$defs/DeviceId" },
         "archivedAt": { "$ref": "common.json#/$defs/Millis" },
+        "forkedFrom": { "$ref": "#/$defs/ThreadFork" },
         "createdAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
