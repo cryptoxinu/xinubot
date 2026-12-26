@@ -34,20 +34,13 @@ public enum PairingFailure: Error, Equatable {
   case refused
 }
 
-/// The Mac that this device belonged to, while a restored one takes its place (L34 rule 32). Two that work at once would
-/// do things twice, so the owner is told when the earlier one still answers with its key.
-public enum EarlierMac: Sendable, Equatable {
-  /// It did not answer, or was not asked.
-  case quiet
-  case answers, pausing, paused, notPaused
-}
-
 /// What the pairing asks of the device as it was before.
 struct FormerMac: Sendable {
   /// How many messages stay here until the owner sends them.
   let waiting: @Sendable () async -> Int
+  /// How many talks have words that were never sent.
+  let unsent: @Sendable () async -> Int
   let answers: @Sendable () async -> Bool
-  /// The same id again pauses once.
   let pause: @Sendable (UUID) async throws -> Void
 }
 
@@ -69,12 +62,18 @@ public final class Pairing {
   /// After a restore: the messages that wait here, and whether the earlier Mac still answers.
   public private(set) var waiting = 0
   public private(set) var earlier = EarlierMac.quiet
+  /// Beside the messages that wait: the texts that nobody sent. Both would go with this pairing.
+  public private(set) var unsent = 0
+  /// The same Mac signs with another key than the one this device knows.
+  public private(set) var hasNewSigningKey = false
 
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
   @ObservationIgnored private let former: FormerMac?
   @ObservationIgnored private let pauseId = UUID()
+  /// So long the digits wait for the earlier Mac to answer.
+  private static let patience: Duration = .seconds(3)
   @ObservationIgnored private var looking: Task<Void, Never>?
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
@@ -138,19 +137,18 @@ public final class Pairing {
       step = .failed(.notACode)
       return
     }
+    step = .claiming
     // Nobody else gets a word, a greeting included, unless it could be the same Mac after a restore. That one is asked
     // for its proof before it hears who this is.
     guard current.map({ code.names($0.daemonPub) || $0.gaveSecret == true }) ?? true else {
-      step = .failed(.notTheSameMac)
-      return
+      return await fail(PairingFailure.notTheSameMac)
     }
-    step = .claiming
     listen(to: transport)
     do {
       try await claim(code, at: place, transport, name: deviceName, kind: kind)
     } catch {
       closeWays()
-      fail(error)
+      await fail(error)
     }
   }
 
@@ -165,7 +163,6 @@ public final class Pairing {
     for task in listening { task.cancel() }
     for way in ways { way.close() }
     (listening, ways) = ([], [])
-    looking?.cancel()
   }
 
   /// The app is in front again. The connection from before may be dead without a word.
@@ -215,6 +212,8 @@ public final class Pairing {
       reason = isSame ? .newKeys : .afterRestore
       before = isSame ? nil : current
     }
+    // Asked now, so that the answer is here before the owner can say yes to a second Mac.
+    if before != nil, let former { look(at: former) }
     let keys =
       current.flatMap { before == nil ? KeyRef(for: $0.pairing) : nil } ?? KeyRef(with: daemonPub)
     try onKeys(self, keys)
@@ -264,9 +263,12 @@ public final class Pairing {
     }
     if before != nil, let former {
       waiting = await former.waiting()
+      await hearEarlier()
       try checkOwnerIsHere()
-      look(at: former)
     }
+    hasNewSigningKey =
+      before == nil && current?.hostSignPub != nil && code.hostSignPub != nil
+      && current?.hostSignPub != code.hostSignPub
     claim = Claim(
       daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash,
       hostSignPub: code.hostSignPub)
@@ -274,10 +276,28 @@ public final class Pairing {
   }
 
   private func look(at former: FormerMac) {
+    looking?.cancel()
     looking = Task { [weak self] in
       guard await former.answers(), !Task.isCancelled else { return }
       self?.earlier = .answers
     }
+  }
+
+  /// Waits a moment for the answer of the earlier Mac. One that comes later still shows, and after the move
+  /// `EarlierMacWatch` asks again.
+  private func hearEarlier() async {
+    let (heard, finish) = AsyncStream<Void>.makeStream()
+    let asked = Task { [looking] in
+      await looking?.value
+      finish.finish()
+    }
+    let limit = Task { [clock] in
+      try? await clock.sleep(for: Self.patience)
+      finish.finish()
+    }
+    for await _ in heard {}
+    limit.cancel()
+    asked.cancel()
   }
 
   /// The one button beside "Your earlier Mac still answers".
@@ -334,7 +354,7 @@ public final class Pairing {
       closeWays()
     } catch {
       closeWays()
-      fail(error)
+      await fail(error)
     }
   }
 
@@ -392,6 +412,10 @@ public final class Pairing {
     identity.auditHash = current?.auditHash
     identity.hostSignPub =
       claim.hostSignPub ?? (reason == .newKeys ? current?.hostSignPub : nil)
+    if reason == .afterRestore, let current, earlier != .paused {
+      identity.earlier = EarlierPairing(
+        current, linkSecret: try? vault.linkSecret(current.keys), since: now().millis)
+    }
     try await onDone(self, identity)
     step = .done
   }
@@ -400,11 +424,17 @@ public final class Pairing {
     if isOver { throw PairingFailure.declined }
   }
 
-  private func fail(_ error: any Error) {
+  private func fail(_ error: any Error) async {
     if let keys { onFailed(keys) }
     (claim, keys) = (nil, nil)
-    (waiting, earlier) = (0, .quiet)
-    step = .failed(Self.failure(error))
+    looking?.cancel()
+    (waiting, unsent, earlier, hasNewSigningKey) = (0, 0, .quiet, false)
+    let failure = Self.failure(error)
+    // The way out may be to unpair, and the owner knows first what that takes along.
+    if failure == .notTheSameMac, let former {
+      (waiting, unsent) = await (former.waiting(), former.unsent())
+    }
+    step = .failed(failure)
   }
 
   private static func failure(_ error: any Error) -> PairingFailure {
@@ -431,6 +461,7 @@ public final class Pairing {
   /// Ends it here without a word to anybody.
   func abandon() {
     isOver = true
+    looking?.cancel()
     closeWays()
   }
 }

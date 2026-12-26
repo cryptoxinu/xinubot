@@ -116,7 +116,9 @@ public struct PairingScreen: View {
   private func match(_ digits: String) -> some View {
     ViewThatFits(in: .vertical) {
       // With large letters the words about a restore would end behind the buttons.
-      if !(textSize.isAccessibilitySize && pairing.reason == .afterRestore) {
+      if !(textSize.isAccessibilitySize
+        && (pairing.reason == .afterRestore || pairing.hasNewSigningKey))
+      {
         FirstPlace.number { number(digits) }.ignoresSafeArea()
       }
       ScrollView { number(digits).padding(.vertical, Space.xl) }
@@ -144,6 +146,14 @@ public struct PairingScreen: View {
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
       if pairing.reason == .afterRestore { restored }
+      if pairing.hasNewSigningKey {
+        Text(
+          "Your Mac signs with a new key. That is right if you made one there. If you did not, choose No."
+        )
+        .font(Letters.second).foregroundStyle(Tint.ink)
+        .fixedSize(horizontal: false, vertical: true).padding(.top, Space.l)
+        .accessibilityIdentifier("pairing.new_key")
+      }
     }
     .multilineTextAlignment(.center).padding(.horizontal, Space.xl)
     .frame(maxWidth: .infinity)
@@ -206,10 +216,25 @@ public struct PairingScreen: View {
       Hero(.app, state: .waiting, title: Text("Another Mac"))
       Text(Self.words(failure)).foregroundStyle(Tint.text2)
         .accessibilityIdentifier("pairing.failure")
+      if let lost = Self.lost(messages: pairing.waiting, texts: pairing.unsent) {
+        Text(lost).foregroundStyle(Tint.ink).accessibilityIdentifier("pairing.lost")
+      }
     } buttons: {
       Pill("Scan another code", size: .large, id: "pairing.again") { pairing.again() }
       Unpair(id: "pairing.remove", remove: remove)
     }
+  }
+
+  /// What goes with the pairing, said before the owner chooses that way out.
+  static func lost(messages: Int, texts: Int) -> LocalizedStringKey? {
+    var parts: [String] = []
+    if messages > 0 { parts.append(messages == 1 ? "1 message" : "\(messages) messages") }
+    if texts > 0 {
+      parts.append(texts == 1 ? "1 text you did not send" : "\(texts) texts you did not send")
+    }
+    guard !parts.isEmpty else { return nil }
+    return
+      "Unpairing also removes what waits here: \(parts.joined(separator: " and ")). Copy first what you want to keep."
   }
 
   static func words(_ failure: PairingFailure) -> LocalizedStringKey {
@@ -220,7 +245,7 @@ public struct PairingScreen: View {
     case .alreadyPaired:
       "This \(Compat.deviceWord) still belongs to a Mac. Unpair it first, then scan again."
     case .notTheSameMac:
-      "This Mac did not prove that it is the one you paired with, so it was told nothing about this \(Compat.deviceWord). To start afresh with it, unpair first."
+      "This Mac could not show that it is the one you paired with, so it was told nothing about this \(Compat.deviceWord). If it came back from a backup, that backup may be older than this pairing. Then unpair here, and scan its code again."
     case .unreachable:
       "Cannot reach your bot’s computer. Check that it is on, and that this \(Compat.deviceWord) has internet."
     case .declined: "One side said no, or the time ran out. The new keys are gone."

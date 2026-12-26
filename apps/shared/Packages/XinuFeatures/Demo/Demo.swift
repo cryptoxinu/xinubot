@@ -75,6 +75,8 @@
       public static let replacedMac = Trouble(rawValue: 2048)
       /// The other one was made from its backup, and the first still answers.
       public static let twoMacs = Trouble(rawValue: 4096)
+      /// The backup of which the other one was made has no talk with the first bot yet.
+      public static let oldBackup = Trouble(rawValue: 8192)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -82,7 +84,7 @@
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "replaced-mac": .replacedMac,
-        "two-macs": .twoMacs,
+        "two-macs": .twoMacs, "old-backup": .oldBackup,
       ]
 
       public init(_ text: String) {
@@ -176,7 +178,10 @@
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
       if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
-        await otherMac.restore(from: daemon.backup)
+        let young =
+          await trouble.contains(.oldBackup)
+          ? daemon.threads.filter { $0.bot == "poppy" }.map(\.id) : []
+        await otherMac.restore(from: daemon.backup, without: Set(young))
         await otherMac.turn { $0.macSaysYes = true }
       }
     }

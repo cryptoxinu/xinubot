@@ -209,13 +209,16 @@
         messages: messages)
     }
 
-    /// This one comes from the backup of another, with its own key and the next epoch.
-    public func restore(from backup: Backup) {
+    /// This one comes from the backup of another, with its own key and the next epoch. The backup is older than the
+    /// talks that are named.
+    public func restore(from backup: Backup, without young: Set<ThreadId> = []) {
       epoch = backup.epoch + 1
       bots = backup.bots
       for (id, pub) in backup.devices { former[id] = (pub, backup.secrets[id]) }
-      for thread in backup.threads { add(thread: thread) }
-      for message in backup.messages { add(message: message) }
+      for thread in backup.threads where !young.contains(thread.id) { add(thread: thread) }
+      for message in backup.messages where !young.contains(message.threadId) {
+        add(message: message)
+      }
     }
 
     public func revoke(signed: Bool = true) {
