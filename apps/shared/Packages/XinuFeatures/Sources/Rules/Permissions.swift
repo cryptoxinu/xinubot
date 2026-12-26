@@ -70,6 +70,7 @@ struct PermissionWords: Equatable {
     if let most = signed.sameText {
       all.append("The same text to at most \(most) \(most == 1 ? "person" : "people") a day.")
     }
+    if case .calendar(let calendar) = signed.subject { all.append(GrantWords.seen(calendar) + ".") }
     for condition in signed.covers ?? [] where condition != .sameText || signed.sameText == nil {
       all.append(GrantWords.sentence(condition) + ".")
     }
@@ -92,6 +93,7 @@ struct PermissionWords: Equatable {
     case .wroteFirst: "to whoever wrote to you first\(from)"
     case .packages: "for one list of packages"
     case .errand: "for one errand"
+    case .calendar(let calendar): "in the calendar “\(calendar.name)”\(from)"
     case .site, .command, .app, .job: GrantWords.subject(subject)
     }
   }

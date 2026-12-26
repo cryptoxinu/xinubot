@@ -163,7 +163,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `record_history` | `id`, `record_id`, `rev`, `change_id` (the same for all rows of one `fill` or one call), `before` (json) and `after` (json; only the fields that changed: `before` is null for a row that was added, `after` for one that was removed), `labels`, `device_id?`, `evidence` (json: source kind, reference, sender domain for mail, digest, time observed; one record for the revision and one for each protected field changed), `undone_by?`, `run_id?`, `origin`, `at` |
 | `sheet_links` | `space`, `collection` (one for a tracker), `state` (`known`: a list came from it and nobody asked for more; `on`; `held`; `ended`: purged, or something that came by it is in the vault. With `rel_path` it can go on from another version of the file; without, it goes once the owner was told. `held` without `why`: it waits for that version), `why?` (gone, unreadable, outside, shape, undone, and of a sheet online shared, review, account), `next` (first, fresh, step), either `folder_id?` or `account_id?` with `file_id?`, `rel_path` (the way in the folder, or the name of the sheet online), `place` (json: which table of the file), `columns` (json: column to field), `fills` (json: the changes by which its lists came in), `seen?` (size and time at the last look, or the version at the service), `tag` (the digest dealt with last), `agreed?` (what the owner has said to what others may have written: none, nobody else could open it; empty, they have to see it; `?<digest>`, it was shown; `<digest>`, their yes to just that), `last?` (json: the last step that wrote), `thread_id?`, `card_id?`, `asked_by?` (the run or the device) (L94, R-594, R-629) |
 | `sheet_base` | `space`, `collection`, `key`, `data?` (json: what the line held at the last step; null: it went with that step), `record_id?`, `rev` (the revision that the step left), `is_own` (all that ever stood in the row came from the sheet), `change_id`, `was?` (json: the line before that step, for its Undo) (L94) |
-| `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, files, slack, telegram, site, mcp, provider, apple_messages, apple_contacts, apple_calendar, apple_reminders, apple_notes, house_maker; an open list in code, as the registry stops a start with a kind that nobody registered), `label`, `origin_url?`, `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
+| `accounts` | `id`, `space`, `kind` (suite, mail, calendar, contacts, files, slack, telegram, site, mcp, provider, apple_messages, apple_reminders, apple_notes, house_maker; an open list in code, as the registry stops a start with a kind that nobody registered), `label`, `origin_url?`, `state` (ok, needs_sign_in, removing), `paused`, `identity_key?` (unique over all rows; an HMAC under `digest_key` over service, tenant and principal, or server and login), `binding`, `generation`, `rev`, `config` (json, no secrets; `config.connection` holds the connection's state, and on a part's row `config.connection.suite` is the id of its `suite` row, which owns the bundle and the identity key, R-098). `paused` is set by the owner, or by code on a changed issuer, on a suite or on one part, and only its own signed resume clears it. `binding` rises when a sign-in cannot be shown to be the same principal. `generation` rises at pause, resume, removal, restore and when a new bundle comes into force (R-105, R-110); for `site`, unique (`space`, `origin_url`) (R-061) |
 | `sign_ins` | `id` (the attempt that the owner signs for), `account_id`, `card_id`, `device_id`, `run_id?`, `lease_id` and `document` (the tab, and what stood in it when the owner tapped), `binding`, `generation`, `stages` (json: the names of all its stages), `codes`, `is_to_keep`, `phase` (`waiting`, `released`: the signature is spent, `sent`: written before the password or a code goes into the page, `code`, `confirm`: the owner has yet to say that it is them, `over`), `outcome?` (`ok` or the reason; written once), `ends_at`, `created_at`, `ended_at?`. One sign-in with a login that the owner gives on their device (L18a, rules a to n). No value, token, text or address. At most one that is not over for an account. The start of the daemon ends what is left: `unconfirmed` from `sent` on, else `expired`. A row goes 30 days after its end and is in no backup |
 | `telegram_messages` | `seq`, `account_id`, `chat_id`, `message_id`, `at`, `sender`, `chat_title`, `text`, `edited_at?`, `attachment?` (json), `labels` (json), `withheld` (after a gap or a change of rights, until that chat delivers again or the owner says "Keep"; no read, search or recall returns it, R-114); unique (`account_id`, `chat_id`, `message_id`). Kept `keepDays` (90); a row is deleted when the message is deleted at the service (L37a) |
 | `folders` | `id`, `space`, `label`, `path` (the real path the owner chose), `opened_by` (daemon, helper), `access` (read, write), `device_id`, `body`, `key_id`, `signature`, `revoked_at?`, `file_no?` (the number that the disk gives to the folder: what is closed, or open for reading only, stays closed in an open folder when the owner gives it another name or place there). `Subject.folder` and helper places name a folder by this `id`; the helper keeps its own copy of the folders it opens |
@@ -626,7 +626,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `look` | deferred | read: `at` | per_result: those of the file, always `untrusted` | L48b |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
-| `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
+| `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal`, `same_person` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
@@ -650,7 +650,7 @@ tool. A message to another person exists only as a draft, and its send is the ac
 | L23 | `draft_message.send` from `apple_messages` | every text until `text_grants` is in force |
 | L37a | `draft_message.send` from `telegram` | every send, always |
 | L13b | `draft_message.send` | a group text, always; a new mail to more than one person; a reply whose recipients differ from its thread's; an unattended send to a handle the owner has never written to, even when it wrote first |
-| L21 | `calendar` | `respond`, and any `create`, `update` or `delete` with attendees |
+| L21 | `calendar` | `respond`, always. `create`, `update` and `delete` with attendees or in a calendar that others see, until a standing permission names them. A whole series, also a new one and an event that becomes one, more than 20 events at once, what cannot be brought back, a booked room and a hidden text for somebody new, always (R-608) |
 
 A reply to exactly the known people of its thread follows the mode and the grants.
 
@@ -675,7 +675,7 @@ the destination conversation (R-023).
 - The approval of a first post to a Slack conversation also sets that conversation to `write`, and says so (R-123).
 - A search refused for a site account is reported and never repeated in public. The last search try is kept for
   `browser` (R-121).
-- `calendar` answers `unsupported` for attendees and `respond` on the Mac calendar store (R-066).
+- `calendar` answers a `notYet` row of kind `no_route` for attendees and `respond` on a calendar over DAV (R-520).
 
 ## 7. Interfaces (TypeScript, in `daemon/src`)
 
@@ -691,6 +691,9 @@ type Subject =                                                               // 
   | { kind: 'command'; prefix: string[] } | { kind: 'account'; account: string }
   | { kind: 'app'; bundleId: string; nodeId: string }                        // nodeId: 'host' or a device id
   | { kind: 'job'; bot: string; name: string } | { kind: 'packages'; digest: string }   // job: an automation or a system
+  // readers: whoever sees it beside the owner. It fits only while nobody more does (R-608)
+  | { kind: 'calendar'; account: string; calendar: string; name: string;
+      audience: 'only_owner' | 'shared' | 'unknown'; readers: string[] }
   | { kind: 'recipients'; account: string; handles: string[] } | { kind: 'errand'; digest: string }   // the exact set
   // Classes, only for a term of a mandate: at most 200 handles
   | { kind: 'people'; account: string; handles: string[] } | { kind: 'domain'; account: string; domain: string }
@@ -767,7 +770,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
       report: 'each' | 'brief' | 'weekly' | 'failures'; awayDays: number; notAfter: number });
 // What a term may cover, R-154.
 type Condition = 'automation' | 'package' | 'first_contact' | 'several_people' | 'group' | 'invitation' | 'text'
-  | 'same_text' | 'desktop_commit' | 'bulk_trash' | 'bulk_move' | 'errand' | 'new_bot';
+  | 'same_text' | 'desktop_commit' | 'bulk_trash' | 'bulk_move' | 'errand' | 'new_bot' | 'shared_calendar';
 type Use = { name: string; origin: string; operation: { method: 'GET'; pathPrefix: string };
   credential?: { secret: string; place: string } };    // one line of a sheet's reach
 type MandateSelection = { pendingId: string; sheet: OwnerSigned; terms: SignedAuthority[]; access?: OwnerSigned };
@@ -897,7 +900,7 @@ function registerFloor(tool: string, operation: string, kind: AccountKind | null
   fn: (a: ProposedAction) => readonly Ask[]): void;
 // How a tool's store says who has access to it. A failure and a wait of too long are `unknown`. An `own` effect on a store
 // whose tool registered none is refused by the registry test.
-interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string }
+interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; readers?: readonly string[]; version: string }
 function registerStoreAccess(tool: string, fn: (target: JsonObject) => Promise<StoreAccess>): void;
 // Who gets an effect that reaches others, from what the connector knows of the target. Called when it is judged and again
 // at dispatch; any difference supersedes the action and one new card shows it (R-163). Without one, a message is judged by
@@ -1184,9 +1187,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `cred` | `stage_begin`, `stage_put`, `stage_seal`, `release_for_fill(stageId, authority)`, `stage_keep`, `stage_drop` (section 13.12); `otp_latest(match, content, payload, authority)`, which refuses until L18b. It has no store and, like `vault`, no switch (R-493) |
 | `vault` | `seal`, `seal_more`, `put_back`, `forget`, `settle`. No switch: it is on from the first start. Section 13.16 |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
-| `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
 | `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` |
-| `apple.contacts` | `search`, `get` |
 | `apple.notes` | `list`, `get`, `create`, `append` (no other change to a note) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
@@ -1535,7 +1536,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | Slice | Kind | Name | Holds |
 |---|---|---|---|
 | L42a | facts | `ActionFacts.reach`, `.keepsEarlier`, `.store` | `own`, `others` or `money`, none meaning `others`; whether the earlier state can be put back; for a store, what its connector read when the action is judged and again just before dispatch: `ref`, `access` (`only_owner`, `shared`, `unknown`) and `version` of the access list (R-269). They count only for the operations in `free-list.ts`, never for `mcp:*` |
-| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `other_people` (L13b: a reply that goes to others than its conversation has), `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526 and R-543), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
+| L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`, `shared_calendar`. What only a signature meets: `answers_invitation`, `whole_series`, `many_events`, `no_way_back`, `hidden_text`, `books_room` (L21, R-608), `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `other_people` (L13b: a reply that goes to others than its conversation has), `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526 and R-543), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
 | L42a | rule ids | `free.<item>`, `store.shared`, `store.unknown` | `free.<item>`: an answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect`. The other two: the ask of one that would be free, were it known that nobody else can read its place. The card names the place |
 | L42b | facts | `ActionFacts.plain`, `.starts`, `.trashes` | A document that no program runs; `itself` when something starts the file unasked, `later` when somebody has to; how many things go to the Trash or out of their place. With full access an act on own files asks when `keepsEarlier` is not stated or `starts` is `itself` (R-535). The target of a move to the Trash holds `keepsEarlier`, and the act is refused when that is no longer true. `modules()` and `runProgram` take `toTrash`, which has no value of its own |
 | L45c | facts | `ActionFacts.asksEachTime` | Rows go from a sheet at a service, or change places in it. It asks in every mode and with full access, and no grant answers it (rule 31) |
@@ -2290,8 +2291,7 @@ Each is added to the schema by its lane, not before.
 | `file_job.start` and `.status` hold their answer | L50a | `start` up to 50 seconds and `status` up to ten minutes, so no request is spent on waiting; `notYet` rows for a kind of L50b, a row that is off, a locked host |
 | `looked[].state` `not_allowed_yet` | L47b | A paired Mac whose switch is off, named once on the card of a search that found too little |
 | `daemon/src/compose/default-style/` | L51a | The look that ships, with no font file |
-| `config.backend: 'dav'`; the descriptor `dav` | L21b | CalDAV and CardDAV with an app-specific password, `signIn: 'key'` (R-520) |
-| `apple.calendar.*`, `apple.contacts.*`; the account kinds `apple_calendar`, `apple_contacts` | L21 | Taken out of the schema and of the tables above in L21's first commit: the Mac's own store is not built (R-520) |
+| `config.backend: 'dav'`; the descriptors `dav` and `dav_contacts` | L21b | CalDAV for calendars and CardDAV for address books, each with an app-specific password, `signIn: 'key'` (R-520). Two, because an account is of one kind |
 | `apple.reminders.*`, `apple.notes.*`; the account kinds `apple_reminders`, `apple_notes` | L23 | Taken out in L23's first commit. The tool `reminders` is L91b's, through his devices; the tool `notes` answers the `notYet` row `icloud` |
 | The gather of Slack with `notify: brief` | L22 | 07:25 on weekdays, into the one morning card; no card of its own |
 | Tool `connections` with `state` (read) and `offer` (internal_write), deferred | L36d | A service is offered by name and the rows of the bot's space are read (R-521). No operation changes a row |

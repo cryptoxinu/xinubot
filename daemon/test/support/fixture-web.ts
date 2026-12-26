@@ -67,7 +67,10 @@ const SIGN_INS = [
   ...['auth.example.com', 'own.example.com', 'key.example.com', 'api.example.com'],
   // Their files (`fake-cloud.ts`), and where they keep the mail (`fake-mail`).
   ...['www.googleapis.com', 'graph.microsoft.com', 'files.1drv.com', 'files.sharepoint.com'],
-  ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'sheets.googleapis.com'],
+  ...['gmail.googleapis.com', 'mail.me.com', 'mail.yahoo.com', 'people.googleapis.com'],
+  'sheets.googleapis.com',
+  // Calendars and address books beside those of the two suites (`fake-dav.ts`).
+  'icloud.com',
 ];
 /** The makers of things whose accounts the house can use. */
 const MAKERS = ['api.lifx.com'];

@@ -40,6 +40,8 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   wiki_sources: ['ref', 'title', 'text'],
   wiki_lines: ['text'],
   watches: ['state'],
+  // A place in what a service sends, and beside a notice how an event was before.
+  cursors: ['position'],
   mandate_drafts: ['draft', 'source'],
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
@@ -106,7 +108,6 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
   tombstones: { reason: 'one of a few words of ours, and never what somebody said' },
   wishes: { tool: TOOL, operation: TOOL },
-  cursors: { position: 'a place in what a service sends' },
   house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
   house_devices: { maker: DEVICE, model: DEVICE },
   house_seen: { key: DEVICE },
