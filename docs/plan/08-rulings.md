@@ -8184,6 +8184,30 @@ registry: status, install, sign-in, each to its end), `runtime.stranger` (a devi
 (the same from the paired command line, and a node is refused), `claude_sign_in.*` (the page, a code that does not fit, the
 end of the time, another account).
 
+**R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
+Mac holds the next reminders so that they come without a network (R-165, R-448). One that was moved, done or removed on
+another device would still ring there at the old time.
+
+1. **At once.** With the change the daemon looks at what each device holds of that reminder. What is wrong is told to the
+   phone in a push without a sound, which takes the notice away and lets the app read the list anew, and to the Mac over
+   its open line.
+2. **Until it is known.** A phone says so by saying anew what it holds, a Mac by its word on the line. Without that it is
+   told again after 15 minutes, then each time after twice as long, and at once when a Mac listens again or the daemon
+   starts anew.
+3. **No reminder is lost by it.** From the moment on which a firing is wrong the daemon says it itself, also when the change
+   is taken back. Each notice of the device names the list that it comes from, so a word that comes late takes away nothing
+   that the device has set since then.
+4. **The right words in the place of the wrong ones.** Apple brings no push without a sound to an app that its owner has
+   swiped away, and may hold one back for hours on low power or when there were many. Then the phone rings at the old time.
+   Five seconds later the same notice says what is true, without a sound: that the reminder was removed or is done, or when
+   it comes next. After an hour nothing is said any more.
+5. **What rang without a network** is looked at when the device reports what it holds: it names what it still shows, and the
+   answer names what of that is over.
+
+*Tests:* `push.held` (moved, done and removed while the app is closed; no word from the phone; a Mac that is deaf, asleep and
+awake; what is held and shown), and in the apps `whatIsWrongByNowGoesHoweverItIsHeard`,
+`theMacSaysWhatIsWrongOfWhatIsHeldAndShown`, `whatTheMacHoldsAndIsWrongGoesAndItSaysSo`.
+
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
 credential that the service limits to reading, and spike E28 proves it with a write that is refused on a test
 environment. Two kinds of service do not fit that. R-507 and R-158 stay as they are.

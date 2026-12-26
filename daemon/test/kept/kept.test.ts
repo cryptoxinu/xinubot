@@ -34,6 +34,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
   },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
   { letter: 'e', part: 'automations', does: "UPDATE automations SET holds = '[]' WHERE slug = 'tide'" },
+  { letter: 'e', part: 'reminders', does: 'DELETE FROM attention_rates' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
