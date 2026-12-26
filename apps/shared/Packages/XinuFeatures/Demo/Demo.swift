@@ -194,7 +194,8 @@
         if trouble.contains(.goesAway) {
           Task {
             while !daemon.isWatched { try? await Task.sleep(for: .milliseconds(20)) }
-            // Long enough for the first load.
+            // The house is read once before, however slow the computer is, and the rest has some time.
+            while daemon.house?.reads == 0 { try? await Task.sleep(for: .milliseconds(20)) }
             try? await Task.sleep(for: .milliseconds(700))
             daemon.unreachable = .hostSilent
             daemon.cut()
