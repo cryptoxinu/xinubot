@@ -13,7 +13,7 @@ import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
 import { HOUSE_STEP, Helped } from './helped.ts';
-import { filesKept } from './describe/own.ts';
+import { CONNECTORS, connectorFile, filesKept } from './describe/own.ts';
 import { Describing } from './describing.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
@@ -32,8 +32,8 @@ declare module '../host.ts' {
 }
 
 const ROOMS = 'house/rooms.json';
-const CONNECTORS = 'house/connectors';
-const connectorFile = (slug: string): string => `${CONNECTORS}/${slug}.json`;
+/** Who writes these copies, as the history of `home/` names it. */
+const OURS = 'system:house';
 /** A connector that the owner signed and has connected nothing with goes after this time. */
 const UNUSED_MS = 7 * 24 * 60 * 60_000;
 
@@ -178,14 +178,20 @@ function rooms(h: Host, t: Tx): void {
   const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
   copy(h, t, ROOMS, text);
 }
-/** A copy that could not be written or taken away at its time is made right here: a file for each connector, and no other. */
+/**
+ * A copy that could not be written or taken away at its time is made right here. A file that somebody else has put beside
+ * them is no copy of ours: it does nothing, and it stays.
+ */
 function connectorFiles(h: Host, t: Tx): void {
   const there = h.optional('homeRepo')?.view(t) ?? null;
   if (there === null) return;
   const kept = new Map([...filesKept(t)].map(([slug, text]) => [connectorFile(slug), text]));
   for (const path of new Set([...there.list(CONNECTORS), ...kept.keys()])) {
     const text = kept.get(path) ?? null;
-    if (there.read(path) !== text) copy(h, t, path, text);
+    if (there.read(path) === text) continue;
+    const isOurs = text !== null || h.port('homeRepo').lastChange(t, path)?.actor === OURS;
+    if (isOurs) copy(h, t, path, text);
+    else h.log.info('house.not_a_copy', { path });
   }
 }
 /** What counts is in the database, and `home/` has a copy to read. With a full disk, say, it waits for the next change. */
