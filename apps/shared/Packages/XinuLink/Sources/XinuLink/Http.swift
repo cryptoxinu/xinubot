@@ -315,7 +315,7 @@ final class LinkSocket: Socket {
   private func send(_ code: UInt8, _ data: Data) async throws {
     let mask = (0..<4).map { _ in UInt8.random(in: .min ... .max) }
     let frame = Self.frame(code, data, mask: mask)
-    await turn.take()
+    try await turn.take()
     defer { turn.give() }
     try await http.write(frame)
   }
