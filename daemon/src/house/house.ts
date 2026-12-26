@@ -71,6 +71,10 @@ export interface HouseOptions {
   onRooms?: (t: Tx) => void;
   /** Who looks at the house now. `make` is called only when somebody does. */
   live?: (key: string, make: () => HouseNow | null) => void;
+  /** A new thing stands ready to be added. */
+  onReady?: (t: Tx) => void;
+  /** The owner has added one. */
+  onAdded?: (t: Tx) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -199,7 +203,10 @@ export class House {
       if (setReach(t, device, state, since)) this.#say(...partsOf(t, device));
     } else if (e.event === 'paired') this.#adopted(t, e.paired);
     else if (e.event === 'candidate') {
-      if (this.#heard.took(t, e.candidate, e.gone === true)) this.#say(null);
+      if (this.#heard.took(t, e.candidate, e.gone === true)) {
+        this.#say(null);
+        if (e.candidate.sign === 'matter_new' && e.gone !== true) this.#o.onReady?.(t);
+      }
     } else if (JSON.stringify(this.#heard.counted) !== JSON.stringify(e.heard)) {
       this.#heard.counted = e.heard;
       this.#say(null);
@@ -497,6 +504,7 @@ export class House {
       line,
       added.map((p) => p.id),
     );
+    this.#o.onAdded?.(t);
     return { state: 'added', words: line };
   }
 

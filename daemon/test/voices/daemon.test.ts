@@ -191,7 +191,8 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
   const [one] = bots;
   const offered = (one?.head ?? []).filter((h) => one?.tools.some((n) => h.body.includes(`"name":"${n}"`)));
   assert.ok(offered.length > 0);
-  assert.ok(textTokens(offered.map((h) => h.body).join('')) <= PART_FIGURES.tools);
+  const sizes = offered.map((h) => `${textTokens(h.body)} ${h.body.slice(0, 40)}`).join('\n');
+  assert.ok(textTokens(offered.map((h) => h.body).join('')) <= PART_FIGURES.tools, sizes);
 
   await again.phone.answer(plan.cardId, { action: 'discard', rev: 2 });
   assert.equal(

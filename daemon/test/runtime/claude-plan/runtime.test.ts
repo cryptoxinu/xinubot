@@ -18,6 +18,7 @@ import type { Pictures } from '../../../src/pictures/types.ts';
 import type { RedactPlace, Redactor } from '../../../src/ports.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
+import { accountDiffers } from '../../../src/runtime/claude-plan/billing.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
@@ -164,7 +165,10 @@ function makeRuntime(o: {
     ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
     ...(o.reportModelRefused === undefined ? {} : { reportModelRefused: o.reportModelRefused }),
     ...(o.rememberAccount === undefined ? {} : { rememberAccount: o.rememberAccount }),
-    ...(o.lastAccount === undefined ? {} : { lastAccount: o.lastAccount }),
+    isOtherAccount: (profile, account) => {
+      const last = o.lastAccount?.(profile) ?? null;
+      return last !== null && accountDiffers(last, account);
+    },
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
     ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),

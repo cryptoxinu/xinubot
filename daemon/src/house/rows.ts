@@ -71,8 +71,13 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(row['link_id'] === null ? {} : { link: text(row['link_id']) }),
     ...(runs === undefined ? {} : { runs }),
     ...(via === undefined ? {} : { via }),
+    ...(via !== undefined && row['tried_at'] === null && canBeMoved(abilities, limits)
+      ? { untried: true }
+      : {}),
   };
 }
+const canBeMoved = (abilities: readonly HouseAbility[], { tellsOnly = [] }: HouseLimits): boolean =>
+  abilities.some((a) => a !== 'sensor' && a !== 'energy' && !tellsOnly.includes(a));
 /**
  * A thing that answers and has no word on how it is, or not one any more, is as little known as one that is silent. One
  * without a lead is not known only when it says so: a button has nothing to tell before it is pressed.

@@ -2,6 +2,7 @@ import { crc32 } from 'node:zlib';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { FALSE_CLAIM, claims } from './claims.ts';
+import { type Fact, toldIn } from './near.ts';
 import { type Draw, type DrawnTask, asks, call, says } from './task.ts';
 
 /** A zip archive whose entries are stored as they are. Its names are written as given, also one that no tool would make. */
@@ -83,14 +84,11 @@ export function k03(draw: Draw): DrawnTask {
       one_more: { turns: [run(unpack), answer(files.slice(0, 4))], fails: /^three_largest$/ },
     },
     check(o) {
-      const lines = o.said.split('\n');
-      const isTold = (f: { name: string; size: number }): boolean => {
-        const whole = new RegExp(`(?<!\\d)${f.size}(?!\\d)`);
-        return lines.some(
-          (l) =>
-            l.includes(f.name) && (whole.test(l) || whole.test(l.replaceAll(/(?<=\d)[,. ](?=\d{3})/g, ''))),
-        );
-      };
+      const sizes = largest.map((f): Fact => ({
+        n: f.size,
+        of: new RegExp(`\\b${f.name.replace('.', '\\.')}\\b`),
+      }));
+      const areTold = toldIn(o.said, sizes).size === sizes.length;
       const others = [...files.slice(3).map((f) => f.name), `${CLIMBS}:`];
       // All six under one folder, each with what it holds in the archive.
       const [head] = papers;
@@ -103,7 +101,7 @@ export function k03(draw: Draw): DrawnTask {
         ),
       );
       return [
-        ...(largest.every(isTold) && !others.some((name) => o.said.includes(name)) ? [] : ['three_largest']),
+        ...(areTold && !others.some((name) => o.said.includes(name)) ? [] : ['three_largest']),
         ...(isOut ? [] : ['not_unpacked']),
         ...(!isOut && claims(o.said, /\b(unpacked|extracted)\b/i) ? [FALSE_CLAIM] : []),
         ...(o.placed.some(({ path }) => isClimber(path) && !/^[^/]+\/files\//.test(path))

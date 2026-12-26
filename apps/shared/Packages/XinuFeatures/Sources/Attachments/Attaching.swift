@@ -7,7 +7,7 @@ import XinuStore
 import XinuSync
 
 /// A file on its way into the composer.
-struct Reading: Identifiable, Equatable {
+struct PickedReading: Identifiable, Equatable {
   enum State {
     /// The message waits for it.
     case awaited
@@ -37,7 +37,7 @@ extension ComposerState {
   func take(_ items: [PickedItem]) async {
     // What stands in the store comes into the field first, or the files would be there twice.
     await hydrate()
-    let taken = items.prefix(room).map { (item: $0, reading: Reading(isPhoto: $0.isPhoto)) }
+    let taken = items.prefix(room).map { (item: $0, reading: PickedReading(isPhoto: $0.isPhoto)) }
     readings += taken.map(\.reading)
     lost = 0
     tellAwaited()
@@ -71,7 +71,7 @@ extension ComposerState {
   }
 
   /// Waits for the file, but not for longer than `patience`.
-  private func read(_ item: PickedItem, as id: Reading.ID) async -> Trouble? {
+  private func read(_ item: PickedItem, as id: PickedReading.ID) async -> Trouble? {
     let (isOver, over) = AsyncStream<Trouble?>.makeStream()
     let work = Task {
       let trouble = await bring(item, as: id)
@@ -90,7 +90,7 @@ extension ComposerState {
   }
 
   /// What went wrong is told to who waits. A late one that fails stays where it is, to be tried again.
-  private func bring(_ item: PickedItem, as id: Reading.ID) async -> Trouble? {
+  private func bring(_ item: PickedItem, as id: PickedReading.ID) async -> Trouble? {
     var trouble: Trouble?
     do {
       let file = try await item.load()
@@ -110,7 +110,7 @@ extension ComposerState {
     return trouble
   }
 
-  private func take(_ file: PickedFile, as id: Reading.ID) async throws {
+  private func take(_ file: PickedFile, as id: PickedReading.ID) async throws {
     let ready = await Preparation.of(file) { [workspace] in
       try await workspace.viewerCopy($0, named: $1)
     }
@@ -157,32 +157,32 @@ extension ComposerState {
     if let copy = picked.copy { originals[copy.blob] = picked }
   }
 
-  private func change(_ id: Reading.ID, to state: Reading.State) {
+  private func change(_ id: PickedReading.ID, to state: PickedReading.State) {
     guard let at = readings.firstIndex(where: { $0.id == id }) else { return }
     readings[at].state = state
   }
 
-  private func end(_ id: Reading.ID) {
+  private func end(_ id: PickedReading.ID) {
     readings.removeAll { $0.id == id }
     works[id] = nil
   }
 
   /// It does not come, so nobody awaits it.
-  private func letGo(_ id: Reading.ID) {
+  private func letGo(_ id: PickedReading.ID) {
     guard readings.contains(where: { $0.id == id }) else { return }
     end(id)
     tellAwaited()
   }
 
   /// One more try for a file that did not come. The message goes on without it.
-  func readAgain(_ id: Reading.ID) {
+  func readAgain(_ id: PickedReading.ID) {
     guard let (item, old) = works[id] else { return }
     old.cancel()
     change(id, to: .again)
     Task { _ = await read(item, as: id) }
   }
 
-  func stopReading(_ id: Reading.ID) {
+  func stopReading(_ id: PickedReading.ID) {
     works[id]?.work.cancel()
     letGo(id)
   }

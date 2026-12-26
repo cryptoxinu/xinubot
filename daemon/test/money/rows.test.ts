@@ -1,49 +1,12 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
-import { dayOf, ownerZone } from '../../src/engine/zone.ts';
-import { moneyModule } from '../../src/money/module.ts';
 import { SaidWords } from '../../src/money/views/said.ts';
 import { shippedTemplates } from '../../src/trackers/templates.ts';
 import { type Values, textOf } from '../../src/trackers/types.ts';
 import { codeIs, typed } from '../support/temp-store.ts';
-import { type TrackerLab, eur, trackerLab } from '../trackers/support/lab.ts';
-
-const DAY = 86_400_000;
-type Call = [tool: string, JsonObject];
-const upsert = (collection: string, key: Values, values: Values, more: JsonObject = {}): Call => [
-  'tracker',
-  { op: 'upsert', collection, key, values, ...more },
-];
-const hold = (key: Values, values: Values, more: JsonObject = {}): Call =>
-  upsert('holdings', key, values, more);
-const pay = (values: Values, key: Values = {}): Call => upsert('money-transactions', key, values);
-const LARKWING = { instrument: 'Larkwing' };
-
-interface MoneyLab extends TrackerLab {
-  talk: string;
-  /** The owner says it, the bot makes one call. `ok`, or why it was refused. */
-  tries(text: string | MessageBlock[], c: Call): Promise<string>;
-  /** The rows of a tracker, without what code adds to each. */
-  held(slug: string): Values[];
-  today(ago?: number): string;
-}
-async function moneyLab(t: TestContext): Promise<MoneyLab> {
-  const x = (await trackerLab(t, { modules: [moneyModule()] })) as MoneyLab;
-  x.talk = x.chat();
-  x.tries = async (text, c) => {
-    const [said] = await x.does(x.talk, text, c);
-    assert.ok(said);
-    return said.isError ? said.text : said.value['older'] === undefined ? 'ok' : 'older';
-  };
-  x.held = (slug) =>
-    x
-      .records(slug)
-      .filter((r) => r.deletedAt === null)
-      .map((r) => r.data);
-  x.today = (ago = 0) => x.store.readTx((r) => dayOf(x.clock.now() - ago * DAY, ownerZone(r)).name);
-  return x;
-}
+import { eur } from '../trackers/support/lab.ts';
+import { type Call, DAY, LARKWING, hold, moneyLab, pay, upsert } from './support.ts';
 
 test('rows.words: code finds a figure, a name and a currency in a sentence, and no other', () => {
   const amounts: [string, number, string, boolean][] = [
@@ -287,7 +250,7 @@ test('rows.hand: what the owner changes by hand is theirs and of today, and hold
 
 test('words.no_return: no text of the money trackers says what to buy or what it will bring', () => {
   const own = shippedTemplates().filter((x) => x.keptBy === 'money');
-  assert.equal(own.length, 3);
+  assert.equal(own.length, 4);
   for (const x of own) {
     assert.equal(x.private, true, x.slug);
     assert.deepEqual(x.writers, ['primary'], x.slug);

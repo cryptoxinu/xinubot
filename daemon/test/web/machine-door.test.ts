@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
-import { type Login, type PaceWord, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
+import { type Login, type PaceWord, PRIME_HOST, Proxy, type ProxyParts } from '../../src/web/egress/proxy.ts';
 import { FakeClock } from '../support/fake-clock.ts';
-import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
+import { FakeNetwork, NONE_HELD, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
 
-function lab(t: TestContext, o: { hasDoor: boolean } = { hasDoor: true }) {
+function lab(t: TestContext, o: { hasDoor?: boolean; ports?: ProxyParts['ports'] } = {}) {
   const folder = scratch(t);
   const [path, socket] = [join(folder, 'egress.jsonl'), join(folder, 'web.sock')];
   const [net, clock] = [new FakeNetwork(), new FakeClock()];
@@ -21,7 +21,8 @@ function lab(t: TestContext, o: { hasDoor: boolean } = { hasDoor: true }) {
   let n = 0;
   const proxy = new Proxy({
     ...{ dialer, log, newId: () => `egr_${++n}`, paused: () => s.paused, localEndpoint: () => null },
-    ...(o.hasDoor ? { socket } : {}),
+    ports: o.ports ?? NONE_HELD,
+    ...(o.hasDoor === false ? {} : { socket }),
   });
   t.after(() => {
     proxy.stop();
@@ -112,9 +113,15 @@ test('relay.no_port: what a crash left in its place goes, and what is no socket 
   const far = new Proxy({
     ...{ dialer: { connect: () => Promise.reject(new Error('no')) }, log: {} as EgressLog },
     ...{ newId: () => 'e', paused: () => false, localEndpoint: () => null },
+    ports: NONE_HELD,
     socket: join(long, 'x'.repeat(90), 'web.sock'),
   });
   await assert.rejects(far.issueToMachine({ space: 'work' }), codeIs('tool_failed'));
+});
+
+test('relay.no_port: whoever comes in by the socket waits for no look at the ports of this Mac', async (t) => {
+  const x = lab(t, { ports: { ...NONE_HELD, ready: () => new Promise(() => undefined) } });
+  assert.equal((await x.proxy.issueToMachine({ space: 'personal' })).id, 'egr_1');
 });
 
 test('machine.ports: every public name on the two ports of the web, and no other port', async (t) => {

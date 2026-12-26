@@ -506,7 +506,21 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "run_now", "go_on"]
+      "enum": [
+        "ack",
+        "undo",
+        "undo_all",
+        "keep",
+        "raise",
+        "open",
+        "answer_now",
+        "not_me",
+        "run_now",
+        "go_on",
+        "follow",
+        "unfollow",
+        "use_now"
+      ]
     },
     "NoticeCard": {
       "type": "object",

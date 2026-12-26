@@ -12,7 +12,7 @@ about: >-
   What the owner holds. Write what the owner says and nothing you worked out: each figure and name has to stand in their
   own message, with its currency. cost is for one piece: leave it out when they only say what all of it cost. Leave out
   account when they do not say it, and source always. as_of only when they name a day. A file they export goes in with
-  fill.
+  fill. What was bought at several times or prices has its lots in holding-lots.
 kept_by: money
 fields:
   - { name: account, type: text }

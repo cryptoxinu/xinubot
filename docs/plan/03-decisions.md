@@ -215,6 +215,10 @@ not a general permission: for two of the three vendors the wording on driving it
 unclear and steers automation to API keys. Adapters that speak ACP exist for two vendors and the third speaks it
 natively. One subscription tier includes a monthly API credit, which the native lane can use.
 
+**Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. OpenAI's
+terms were read the same day (`spike-results/E2.md`), and OpenAI's own program is driven through its documented
+`app-server`, not over ACP, on the parts that L39 built. Attended turns only. Other vendors stay on demand.
+
 **Revisit when.** The terms or spike E2 make the runtime lane not worth it. Then it is dropped and nothing else changes.
 
 ## D06. A provider library behind our own model interface
@@ -273,9 +277,14 @@ every call through the policy engine). It draws from the plan and is refused if 
 "none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
 2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
 agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
-Phase-1 native-lane provider, distinct from L32's on-demand ACP runtime lane, which keeps Codex and Antigravity.
+Phase-1 native-lane provider, distinct from L32's ACP runtime lane.
 Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
 plan→plan move is a one-tap owner card (R-147, R-148).
+
+**Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
+second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does
+that in its own folder. "Sign in with ChatGPT", which OpenAI recommends to new applications, is not built; it could
+later replace the sign-in alone (`spike-results/E2.md`).
 
 ## D08. A frozen, cached prompt prefix
 
@@ -2079,7 +2088,7 @@ change later were judged, each on evidence and none for taste.
 | One daemon, one SQLite writer, one installation for each person (D03, D80, D90) | **Right** | Every fault journey (OJ14, OJ16, OJ18) ends in a rule that already holds because there is one writer and one log. Two people are two daemons in two accounts, so no code path can mix them; the capacity measurement of 2026-12-23 admits two |
 | The event log with a cursor, and a mirror on each device (D03, R-010) | **Right** | It is what makes the first row cheap: sync is by `seq` and `clientOpId` and knows nothing of the carrier, so the way to the host can change under it. OJ19 to OJ21 pass on it as designed |
 | The policy engine as the only door, with the helper checking signatures again (D13, D45) | **Right** | No journey needed a way round it. Where it nagged the owner's own request (a question for each package, a failure at 50 steps) the repair was a wider signed sheet or a limit read by code, never a second door (R-336, R-338) |
-| Our own model interface and loop, vendors' runtimes on demand (D05, D06) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
+| Our own model interface and loop, vendors' runtimes on demand, Codex opened early (D05, D06, R-565) | **Right** | OJ15 is answered by the fallback chain alone. The one weakness, that long building work may need a stronger coding loop, has a named trigger already (a system whose build fails twice opens L32) and now a list that records it (R-339) |
 
 **What the first row asks of the lanes in work** is one seam and the pinned key in every installation (R-343, point
 1). Nothing else of the five is touched.

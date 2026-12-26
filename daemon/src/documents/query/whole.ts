@@ -34,6 +34,11 @@ export interface WholeArgs {
    * holds the most of these names. With them no row is left out as a total: the caller knows the table and says so itself.
    */
   names?: string[];
+  /**
+   * The table that was read before from this sheet, with these columns: lines were added since, so its range is another.
+   * Of several the one with the most of these columns.
+   */
+  like?: { sheet: string; columns: string[] };
   /** More rows than this are refused, as a part of them would look like all. */
   most: number;
 }
@@ -122,9 +127,24 @@ function aroundOf(t: Table): { line: number; cells: WholeCell[] }[] {
   return out;
 }
 
+/** The id of the table that a sheet has now in the place of an earlier one. */
+async function tableLike(book: Book, like: NonNullable<WholeArgs['like']>): Promise<string> {
+  // The only sheet of a file is meant by whatever name.
+  const [only, ...more] = book.entries;
+  const sheet = await book.sheet(more.length === 0 && only !== undefined ? only.name : like.sheet);
+  if (sheet === null) throw wrong(`there is no sheet "${like.sheet}" any more`);
+  const known = new Set(like.columns.map(plainName));
+  const [best] = tablesOf(book, sheet)
+    .tables.map((t) => ({ id: t.id, hits: t.names.filter((n) => known.has(plainName(n))).length }))
+    .sort((a, b) => b.hits - a.hits);
+  if (best === undefined) throw wrong('there is no table in this sheet any more');
+  return best.id;
+}
+
 /** The one table that is meant. With several, somebody has to say which. */
-async function theTable(book: Book, given: TableRef | undefined, names?: readonly string[]): Promise<Table> {
+async function theTable(book: Book, { table: given, names, like }: WholeArgs): Promise<Table> {
   const check = new SumCheck(book);
+  if (like !== undefined) return tableBy(book, await tableLike(book, like), check);
   const ref = given ?? (names === undefined ? null : await tableUnder(book, names));
   if (ref !== null) return tableBy(book, ref, check);
   const ids: string[] = [];
@@ -146,7 +166,7 @@ async function theTable(book: Book, given: TableRef | undefined, names?: readonl
 
 /** Every row of one table, for code that writes them down (L24, rule 41). Nothing is cut and nothing is guessed. */
 export async function wholeTable(book: Book, o: WholeArgs): Promise<WholeTable> {
-  const t = await theTable(book, o.table, o.names);
+  const t = await theTable(book, o);
   const isAll = o.names !== undefined;
   const out = new Set(
     isAll ? [] : [...t.totalRows, ...t.unsure.flatMap((u) => (u.isOut || u.kind === 'total' ? u.rows : []))],

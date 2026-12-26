@@ -8,6 +8,7 @@ import { XinuError } from '../../errors.ts';
 import { clearForSocket } from '../../own-socket.ts';
 import { hostOf } from './addresses.ts';
 import type { DialOpts, GuardedDialer } from './dialer.ts';
+import type { HeldPorts } from './held-ports.ts';
 import type { EgressLog } from './log.ts';
 
 export interface Login {
@@ -132,6 +133,8 @@ const digestOf = (secret: string): Buffer => Buffer.from(sha256Hex(secret), 'hex
 export interface ProxyParts {
   dialer: GuardedDialer;
   log: EgressLog;
+  /** Keeps from the clients of the proxy the port numbers from which they would not reach it. */
+  ports: Pick<HeldPorts, 'ready' | 'stop'>;
   newId: () => string;
   paused: () => boolean;
   /** The model server of a provider entry that the owner's signature confirms at this moment, else null. */
@@ -221,7 +224,11 @@ export class Proxy implements EgressProxy, MachineProxy {
       ...{ id, door, digest: digestOf(password), open: new Set(), told: new Set() },
     });
     try {
-      const { port } = await (this.#doors[door] ??= this.#listen(door));
+      const [{ port }] = await Promise.all([
+        (this.#doors[door] ??= this.#listen(door)),
+        // Who comes in by the socket has no port that could be blocked.
+        door === 'port' ? this.#p.ports.ready() : undefined,
+      ]);
       if (!this.#issued.has(id)) throw new XinuError('tool_failed', 'it was taken back');
       return { login: { id, username: id, password }, port };
     } catch (e) {
@@ -256,6 +263,7 @@ export class Proxy implements EgressProxy, MachineProxy {
     for (const id of [...this.#issued.keys()]) this.revoke(id);
     this.#close('port');
     this.#close('socket');
+    this.#p.ports.stop();
   }
 
   async #listen(door: DoorName): Promise<Open> {
@@ -317,7 +325,8 @@ export class Proxy implements EgressProxy, MachineProxy {
   }
 
   async #dial(c: Issued, given: string, port: number, signal: AbortSignal): Promise<Socket> {
-    const { log, dialer, localEndpoint } = this.#p;
+    const { log, dialer, localEndpoint, ports } = this.#p;
+    void ports.ready();
     const host = hostOf(given);
     const { id: credentialId, client, runId } = c;
     const asker = { client, credentialId, ...(runId === undefined ? {} : { runId }) };

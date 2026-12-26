@@ -228,6 +228,8 @@ public final class Stage {
       }
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
+      // On the phone both are sheets, and one of them goes before the other comes.
+      open(nil)
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)
     case .system(let action):
       // One effect may follow, and only one, so that no chain can grow behind the owner's back.

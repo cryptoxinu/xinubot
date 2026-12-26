@@ -135,6 +135,20 @@ import XinuSync
     #expect(choices.items.map(\.key) == ["mcp:tasks:delete_task", "mcp:tasks:list_tasks"])
   }
 
+  /// The menu stands over the whole list, so it leaves no tool as it was.
+  @Test func setAllReachesTheToolsThatAreSignedAlready() throws {
+    let tools = DemoRule.tools(Self.thing)
+    var choices = try waiting([tools[2]], items: tools.prefix(2).map(\.item))
+    #expect(choices.tools.map(\.waits) == [true, false, false])
+    choices.setAll(.off)
+    #expect(choices.tools.map(\.rule.setting) == [.off, .off, .off])
+    // All three are asked for, so the sheet for the signature names all three.
+    let items = choices.items
+    #expect(
+      items.map(\.key) == ["mcp:tasks:delete_task", "mcp:tasks:add_task", "mcp:tasks:list_tasks"])
+    #expect(items.map { ToolRule($0.value)?.setting } == [.off, .off, .off])
+  }
+
   @Test func aChangeThatDoesNotMatchItsDigestStopsHere() throws {
     var change = DemoRule.change("prp_9", DemoRule.tools(Self.thing))
     change.diff += " "

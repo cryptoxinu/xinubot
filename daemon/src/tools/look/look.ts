@@ -181,6 +181,7 @@ export function lookTool(p: LookParts): Tool {
       question,
       chain,
       policy,
+      threadId: ctx.threadId,
       runId,
       stepId,
       signal,

@@ -5,7 +5,7 @@ import { type TestContext, test } from 'node:test';
 import { Breakers } from '../../../src/models/breakers.ts';
 import type { PlanDoor } from '../../../src/models/plan-door.ts';
 import { isRefusedInPlan } from '../../../src/models/plan-refusals.ts';
-import { lastAccount, rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
+import { digested, lastAccount, rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
 import { claudeDoor, signedInAs } from '../../../src/runtime/claude-plan/door.ts';
 import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { programEnv } from '../../../src/runtime/claude-plan/lockdown.ts';
@@ -109,7 +109,7 @@ test('claude_sign_in.whole: the page is handed on, the code goes to the program,
   assert.deepEqual(x.door.signIn(ID), SIGNED);
   assert.deepEqual(
     x.store.readTx((r) => lastAccount(r, ID)),
-    { email: OWNER },
+    x.store.readTx((r) => ({ ...digested(r, { email: OWNER }), shown: 'o…@example.test' })),
   );
   assert.equal(x.lapsed(), undefined, 'nobody was there before, so nothing that was signed has ended');
   const kept = x.everything();
@@ -191,7 +191,7 @@ test('claude_sign_in.other: when somebody else signs in, what was signed of the 
   assert.notEqual(x.lapsed(), undefined);
   assert.deepEqual(
     x.store.readTx((r) => lastAccount(r, ID)),
-    { email: OWNER },
+    x.store.readTx((r) => ({ ...digested(r, { email: OWNER }), shown: 'o…@example.test' })),
   );
 
   // Whoever came in at the page and is not named can be anybody.

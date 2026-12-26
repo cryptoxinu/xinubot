@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
@@ -355,6 +356,36 @@ test('install.fast_check: the cheap per-start check catches a changed file', asy
   writeFileSync(sdkFile, readFileSync(sdkFile, 'utf8') + '\n// tampered');
   const bad = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
   assert.equal(bad.ready, false, 'a changed file fails the fast check');
+});
+
+test('install.fast_check_pins: a record that vouches for other files than the pinned is refused at once (OWN-8)', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const dir = versionDir(dataDir, '1.0.0');
+  const manifestPath = join(dir, 'xinu-install.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    digest: string;
+    files: Record<string, { sha256: string }>;
+  };
+  const pinned = { ...pins, digest: manifest.digest };
+  const isReady = async (): Promise<boolean> =>
+    (await checkInstalledFast({ dataDir, pins: pinned, platform: 'test-plat' })).ready;
+  assert.equal(await isReady(), true);
+
+  // Another file, and a record that fits it in everything.
+  const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+  const rel = 'node_modules/@acme/sdk/sdk.mjs';
+  const other = Buffer.from('export const ok = 2;');
+  writeFileSync(join(dir, rel), other);
+  const { size, mtimeMs, ctimeMs, ino } = statSync(join(dir, rel));
+  const files = { ...manifest.files, [rel]: { sha256: sha256(other), size, mtimeMs, ctimeMs, ino } };
+  const list = Object.entries(files).map(([name, { sha256: sum }]) => `${name}\0${sum}\n`);
+  const digest = sha256(Buffer.from(list.sort().join('')));
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, digest, files }));
+  assert.equal(await isReady(), false, 'its digest is not the pinned one');
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, files }));
+  assert.equal(await isReady(), false, 'the pinned digest is not that of its files');
 });
 
 // -- LN-26: a planted symlink is refused, and a change-time edit survives an mtime reset

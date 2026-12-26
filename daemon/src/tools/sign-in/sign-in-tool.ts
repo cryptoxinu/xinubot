@@ -88,7 +88,7 @@ export function signInTool(p: SignInParts): Tool {
   return {
     name: SIGN_IN_TOOL,
     description:
-      'The owner signs in to a site by hand: `account` of its connection, or else `site` as https://name. Gives a `tab`.',
+      'The owner signs in to a site by hand: `account` of its connection, or `site` as https://name. Gives a `tab`.',
     load: 'always',
     operations: {
       sign_in: {
