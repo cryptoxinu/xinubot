@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
-import { type Login, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
+import { type Login, type PaceWord, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeNetwork, PUBLIC, listener, scratch } from '../support/fake-network.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -253,4 +253,67 @@ test('machine.kept_places: no spelling of a kept name gets through, and made-up 
   for (let i = 0; i < 510; i++) assert.equal(await status(`n${i}.bank.example:443`), 403);
   assert.equal(told.length, 500);
   assert.equal(x.lines().filter((l) => l['reason'] === 'kept_place').length, 500);
+});
+
+test('pace.held: too much cuts what is open, stands in the log once, and lasts over the next credential', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example', 'other.example', 'bank.example');
+  let word: PaceWord = 'goes';
+  const seen: (string | number)[] = [];
+  const pace = {
+    tries: (host: string): PaceWord => {
+      seen.push(host);
+      return word;
+    },
+    sent: (bytes: number): PaceWord => {
+      seen.push(bytes);
+      return word;
+    },
+  };
+  const keeps = { has: (host: string) => host === 'bank.example', refused: () => undefined };
+  const mac = await x.proxy.issueToMachine({ space: 'work', keeps, pace });
+  const status = async (who: Login, to: string): Promise<number> =>
+    (await tunnel(t, x.socket, who, to)).status;
+  const reasons = (): unknown[] => x.lines().flatMap((l) => (l['reason'] === undefined ? [] : [l['reason']]));
+  const { s } = await tunnel(t, x.socket, mac, 'site.example:443');
+  s.write('ping');
+  await once(s, 'data');
+  assert.deepEqual(seen, ['site.example', 4]);
+  // A page asks for a refused bank hundreds of times. That goes nowhere, so it does not count.
+  assert.equal(await status(mac, 'bank.example:443'), 403);
+  assert.equal(seen.length, 2);
+
+  word = 'over';
+  const cut = once(s, 'close');
+  s.write('pong');
+  await cut;
+  word = 'held';
+  assert.equal(await status(mac, 'other.example:443'), 403);
+  assert.deepEqual(reasons(), ['kept_place', 'pace']);
+  assert.deepEqual(x.net.opened, [`${PUBLIC.a}:443`], 'nobody was called after it');
+  x.proxy.revoke(mac.id);
+  const next = await x.proxy.issueToMachine({ space: 'work', keeps, pace });
+  assert.equal(await status(next, 'other.example:443'), 403);
+  // The browser on this host is counted by nobody.
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  assert.equal((await tunnel(t, chrome.port, chrome, 'other.example:443')).status, 200);
+  word = 'goes';
+  assert.equal(await status(next, 'other.example:443'), 200);
+});
+
+test('pace.held: the try that is too much is cut with the others', async (t) => {
+  const x = lab(t);
+  await site(t, x, 'site.example');
+  const words: PaceWord[] = ['goes', 'over'];
+  const pace = { tries: () => words.shift() ?? 'held', sent: (): PaceWord => 'goes' };
+  const mac = await x.proxy.issueToMachine({ space: 'work', pace });
+  const { s } = await tunnel(t, x.socket, mac, 'site.example:443');
+  const cut = once(s, 'close');
+  const login = Buffer.from(`${mac.username}:${mac.password}`).toString('base64');
+  const late = connect({ path: x.socket });
+  late.on('error', () => undefined);
+  late.write(`CONNECT site.example:443 HTTP/1.1\r\nHost: x\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
+  await Promise.all([cut, once(late, 'close')]);
+  assert.equal(x.net.opened.length, 1);
+  assert.equal(x.lines().at(-1)?.['reason'], 'pace');
 });

@@ -472,7 +472,7 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me"]
+      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me", "go_on"]
     },
     "NoticeCard": {
       "type": "object",

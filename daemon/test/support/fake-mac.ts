@@ -176,4 +176,9 @@ export class FakeProxy implements MacProxy {
   revoke(id: string): void {
     this.open.delete(id);
   }
+  /** Somebody can say by which address the internet sees the home. */
+  isHomeKnown = true;
+  knowsHome(): Promise<boolean> {
+    return Promise.resolve(this.isHomeKnown);
+  }
 }

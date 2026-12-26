@@ -31203,7 +31203,7 @@ return errors === 0;
 }
 
 const schema281 = {"type":"object","additionalProperties":false,"required":["code","text","actions"],"properties":{"code":{"type":"string"},"text":{"type":"string"},"actions":{"type":"array","items":{"$ref":"#/$defs/NoticeAction"}},"device":{"$ref":"#/$defs/NoticeDevice"},"opens":{"$ref":"#/$defs/NoticePlace"},"chips":{"type":"array","items":{"$ref":"#/$defs/VaultChip"},"maxItems":200}}};
-const schema282 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me"]};
+const schema282 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me","go_on"]};
 
 function validate859(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -31212,7 +31212,7 @@ if(typeof data !== "string"){
 validate859.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me"))){
+if(!(((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on"))){
 validate859.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema282.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -42522,7 +42522,7 @@ if(typeof data !== "string"){
 validate1134.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me"))){
+if(!(((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "go_on"))){
 validate1134.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema282.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -89851,7 +89851,7 @@ return errors === 0;
 }
 
 const checkMacCheckRow = validate2263;
-const schema815 = {"type":"object","additionalProperties":false,"required":["name","ok"],"properties":{"name":{"type":"string","enum":["role","licence","count","enabled","memory","room","volume","disk","os","link","shares"]},"ok":{"type":"boolean"},"have":{"type":"string"},"need":{"type":"string"},"code":{"$ref":"#/$defs/ErrorCode"}}};
+const schema815 = {"type":"object","additionalProperties":false,"required":["name","ok"],"properties":{"name":{"type":"string","enum":["role","licence","count","enabled","memory","room","volume","disk","os","link","home","shares"]},"ok":{"type":"boolean"},"have":{"type":"string"},"need":{"type":"string"},"code":{"$ref":"#/$defs/ErrorCode"}}};
 
 function validate2263(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -89880,7 +89880,7 @@ if(typeof data0 !== "string"){
 validate2263.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((((data0 === "role") || (data0 === "licence")) || (data0 === "count")) || (data0 === "enabled")) || (data0 === "memory")) || (data0 === "room")) || (data0 === "volume")) || (data0 === "disk")) || (data0 === "os")) || (data0 === "link")) || (data0 === "shares"))){
+if(!((((((((((((data0 === "role") || (data0 === "licence")) || (data0 === "count")) || (data0 === "enabled")) || (data0 === "memory")) || (data0 === "room")) || (data0 === "volume")) || (data0 === "disk")) || (data0 === "os")) || (data0 === "link")) || (data0 === "home")) || (data0 === "shares"))){
 validate2263.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema815.properties.name.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

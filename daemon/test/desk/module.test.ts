@@ -8,6 +8,7 @@ import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto'
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { macModule } from '../../src/desk/module.ts';
 import { REST_MS } from '../../src/desk/lifecycle.ts';
+import { MOST_HOSTS } from '../../src/desk/pace.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
@@ -38,7 +39,8 @@ class VmHost {
         ...(this.run === null ? {} : { attempt: this.run.attempt }),
         ...this.about,
       }) as unknown as Json,
-    'vm.status': () => (this.run === null ? { stage: 'off' } : { ...this.run, volumeFree: 30e9 }),
+    'vm.status': () =>
+      (this.run === null ? { stage: 'off' } : { ...this.run, volumeFree: 30e9 }) as unknown as Json,
     'vm.start': (p) => {
       const asked = p as unknown as HelperParams['vm.start'];
       this.starts.push(asked);
@@ -85,7 +87,6 @@ interface LabOptions {
   /** A way to the web that the test sees into. Without it, the one that ships, to an internet of the test. */
   hasWay: boolean;
   root?: string;
-  without?: string[];
 }
 /** The daemon with every module that ships. */
 async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<Lab> {
@@ -94,7 +95,6 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
   const d = await wholeDaemon(t, () => says('Here I am.'), {
     fixtures: vm.fixtures,
     ...(o.root === undefined ? {} : { root: o.root }),
-    ...(o.without === undefined ? {} : { without: o.without }),
     ...(o.hasWay
       ? { swap: (m) => (m.name === 'mac' ? macModule({ proxy }) : m) }
       : { web: await startFixtureWeb(t) }),
@@ -307,8 +307,12 @@ async function asks(t: TestContext, { d, vm }: Lab, to: string): Promise<{ statu
   s.on('error', () => undefined);
   const login = Buffer.from(`${username}:${password}`).toString('base64');
   s.write(`CONNECT ${to}:443 HTTP/1.1\r\nHost: ${to}\r\nProxy-Authorization: Basic ${login}\r\n\r\n`);
-  const [first] = (await once(s, 'data')) as [Buffer];
-  return { status: Number(String(first).split(' ')[1]), s };
+  // One that is cut gets no answer.
+  const first = await Promise.race([
+    once(s, 'data').then(([b]) => String(b)),
+    once(s, 'close').then(() => ''),
+  ]);
+  return { status: Number(first.split(' ')[1] ?? 0), s };
 }
 
 test('daemon.mac: as it ships, the guest gets out by the socket of the proxy alone, and a Pause ends that', async (t) => {
@@ -350,7 +354,7 @@ test('machine.kept_places: no bank and no mail for the guest, from each of the f
     tx.prepare(
       `INSERT INTO accounts (id, space, kind, label, origin_url, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'personal', 'mail', 'Mail', 'https://shop.example.org/mail', 'ok', 0, 1, 1, 1, '{}', 1)`,
-    ).run([`acc_${'0'.repeat(26)}`]);
+    ).run([`acc_${'7'.repeat(26)}`]);
   });
   // And what the owner adds.
   assert.match(await set(d, 'mac:kept_places', ['news.example.net']), /never opens “?"?news\.example\.net/);
@@ -370,8 +374,72 @@ test('machine.kept_places: no bank and no mail for the guest, from each of the f
   assert.match(String((await once(s, 'data'))[0]), /^HTTP\/1\.1 200/);
 });
 
-test('daemon.mac: while the web is not there, no guest has a way out, so none starts and none is made', async (t) => {
-  const { d, vm } = await lab(t, { hasWay: false, without: ['web'] });
+test('pace.held: a guest that does too much loses its way out, and one tap or a start at the Mac opens it again', async (t) => {
+  const x = await lab(t, { hasWay: false });
+  const { d } = x;
+  await allowed(d);
+  await d.thread();
+  await awake(x);
+  const held = (): Record<string, unknown>[] =>
+    d.rows(
+      "SELECT id, state, body FROM cards WHERE json_extract(body, '$.code') = 'own_mac_pace' ORDER BY id",
+    );
+  const tooMuch = async (): Promise<void> => {
+    const open = await asks(t, x, 'www.example.com');
+    assert.equal(open.status, 200);
+    const cut = once(open.s, 'close');
+    // Names that lead nowhere are tries too, and nobody outside is called for them.
+    for (let i = 0; i <= MOST_HOSTS; i += 50)
+      await Promise.all(Array.from({ length: 50 }, (_, n) => asks(t, x, `n${i + n}.nowhere.test`)));
+    await cut;
+  };
+  await tooMuch();
+  assert.equal((await asks(t, x, 'www.example.com')).status, 403);
+  assert.equal(held().length, 1, 'it is said once');
+  assert.match(String(held()[0]?.['body']), /called more than 600 different sites in one minute/);
+  assert.match(JSON.stringify(await row(d)), /"degraded".*its way out is closed until you let it go on/);
+
+  await d.phone.change('POST', `/cards/${String(held()[0]?.['id'])}/answer`, { answer: { action: 'go_on' } });
+  assert.equal((await asks(t, x, 'www.example.com')).status, 200);
+  assert.equal(held()[0]?.['state'], 'resolved');
+  assert.equal((await row(d))?.['state'], 'ok');
+
+  await tooMuch();
+  assert.deepEqual(
+    held().map((c) => c['state']),
+    ['resolved', 'open'],
+  );
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  assert.equal((await asks(t, x, 'www.example.com')).status, 200);
+  assert.ok(held().every((c) => c['state'] === 'resolved'));
+});
+
+test('home.unknown: Health says it in one line, and after a day no guest starts', async (t) => {
+  const x = await lab(t);
+  const { d, vm, proxy } = x;
+  await allowed(d);
+  proxy.isHomeKnown = false;
+  await awake(x);
+  assert.match(JSON.stringify(await row(d)), /"degraded".*which address your home has on the internet/);
+  await d.mac.call('daemon.mac_stop', { force: false });
+  await until('it is off', () => d.host.port('ownMac').state === 'off');
+  d.later(25 * 60 * 60_000);
+  freeMemory(d, 30 * GIB);
+  await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
+  const { checks } = await d.mac.call('daemon.mac_look', { space: 'work', op: 'start' });
+  assert.deepEqual(
+    checks.filter((c) => !c.ok).map((c) => c.name),
+    ['home'],
+  );
+  assert.equal(vm.starts.length, 1);
+  proxy.isHomeKnown = true;
+  await d.mac.call('daemon.mac_start', { space: 'work' });
+  assert.equal(vm.starts.length, 2);
+});
+
+test('daemon.mac: while there is no way to the web, no guest starts and none is made', async (t) => {
+  const { d, vm, proxy } = await lab(t);
+  proxy.isUp = false;
   await allowed(d);
   await assert.rejects(d.mac.call('daemon.mac_start', { space: 'work' }), refused('tool_failed'));
   vm.about = EMPTY;
@@ -444,12 +512,10 @@ test('ready.short_inside: Health says it, and on the third short day of a week t
   for (let day = 0; day < 3; day++) {
     assert.equal(notices().length, 0, `day ${day}`);
     if (vm.run !== null) vm.run = { attempt: vm.run.attempt, stage: 'ready', inside: short };
-    const known = (): number =>
-      (
-        JSON.parse(
-          String(d.rows("SELECT value FROM meta WHERE key = 'own_mac_short_days'")[0]?.['value'] ?? '[]'),
-        ) as []
-      ).length;
+    const known = (): number => {
+      const kept = d.rows("SELECT value FROM meta WHERE key = 'own_mac_short_days'")[0]?.['value'];
+      return typeof kept === 'string' ? (JSON.parse(kept) as number[]).length : 0;
+    };
     await until('it is short', () => known() === day + 1);
     if (day === 0) assert.match(JSON.stringify(await row(d)), /short of memory/);
     if (vm.run !== null) vm.run.inside = { ...short, level: 'normal', swapBytes: 0 };
@@ -457,7 +523,7 @@ test('ready.short_inside: Health says it, and on the third short day of a week t
     assert.equal((await row(d))?.['state'], 'ok', 'it is over');
     d.later(24 * 60 * 60_000);
   }
-  assert.match(String(notices()[0]?.['body']), /needs more memory .*This Mac has no room for that now/);
+  assert.match(String(notices()[0]?.['body']), /needs more memory .*Choose 8 GB for it in Xinu Host/);
 });
 
 test('daemon.mac: without the module, and with a Xinu Host that runs no guest, everything else works', async (t) => {

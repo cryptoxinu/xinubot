@@ -2204,7 +2204,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "go_on";
 
 export interface NoticeCard {
   code: string;
@@ -4913,7 +4913,7 @@ export interface MacLookParams {
 
 /** One check for the page at the Mac. have and need are words for the owner; code is there when it failed. */
 export interface MacCheckRow {
-  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "shares";
+  name: "role" | "licence" | "count" | "enabled" | "memory" | "room" | "volume" | "disk" | "os" | "link" | "home" | "shares";
   ok: boolean;
   have?: string;
   need?: string;

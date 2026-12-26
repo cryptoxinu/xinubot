@@ -172,6 +172,12 @@ import XinuSync
     #expect(ids(waits, CardStatus(state: .resolved)) == [])
   }
 
+  @Test func whatWasTooMuchGoesOnWithOneTap() {
+    let held = Samples.notice("Its way is closed.", code: "own_mac_pace", [.goOn])
+    #expect(ids(held) == ["go_on"])
+    #expect(ids(held, CardStatus(state: .resolved)) == [])
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

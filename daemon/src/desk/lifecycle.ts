@@ -13,7 +13,7 @@ import type {
   MachineStatus,
   Stage,
 } from './ports.ts';
-import { type MacFacts, precheck, standingChecks } from './precheck.ts';
+import { type MacFacts, NO_HOME, precheck, standingChecks } from './precheck.ts';
 import { VOLUME_LEAST, roomFor } from './room.ts';
 import { mostMemory, sizeFor } from './size.ts';
 import type { MacOp, MacPrecheck, MacSize } from './types.ts';
@@ -45,6 +45,8 @@ export interface MacParts {
   machine: MacMachine;
   kept: MacKept;
   isPaused(): boolean;
+  /** False: for more than a day nobody could say by which address the internet sees this home (R-604). */
+  mayGoOut?: () => Promise<boolean>;
   /** Null, or a keeper without a size: the guest runs in spare hours. */
   keeper?: () => MacKeeper;
   /** The third attempt in a row has failed: one card names the page "Reset" at the Mac. */
@@ -85,6 +87,7 @@ interface Attempt {
 }
 
 const refuse = (code: ErrorCode, why: string): Refusal => ({ ok: false, code, why });
+const HOMELESS: Refusal = refuse('tool_failed', `${NO_HOME[0]}; it needs ${NO_HOME[1]}`);
 const GOING: Refusal = refuse('host_busy', 'it is shutting down; try again in a minute');
 const firstFault = (table: MacPrecheck): Refusal => {
   const fault = table.checks.find((c) => !c.ok);
@@ -186,6 +189,7 @@ export class MacLife {
     return precheck(op, facts, {
       room: place.ok ? { ok: true } : { ok: false, code: place.code, why: place.why },
       link: this.#p.proxy.isUp,
+      home: op === 'create' || (await this.#mayGoOut()),
     });
   }
 
@@ -344,6 +348,10 @@ export class MacLife {
     this.#p.kept.failures = 0;
   }
 
+  #mayGoOut(): Promise<boolean> {
+    return this.#p.mayGoOut?.() ?? Promise.resolve(true);
+  }
+
   get #keeper(): MacKeeper | null {
     const keeper = this.#p.keeper?.() ?? null;
     return keeper === null || keeper.memoryMb === null ? null : keeper;
@@ -385,7 +393,9 @@ export class MacLife {
     const from = this.#cuts;
     const isCut = (): boolean => this.#cuts !== from || this.#now !== of || !isStill(of);
     await of.halt;
+    const mayGoOut = await this.#mayGoOut();
     if (isCut()) return this.#cuts === from ? GOING : this.#cutBy;
+    if (!mayGoOut) return HOMELESS;
     let credential: MacCredential;
     try {
       credential = await proxy.issue(space);
@@ -445,6 +455,7 @@ export class MacLife {
     if (!standing.ok) return firstFault(standing);
     // A guest that nobody can start is not made either, and nothing is asked for in vain.
     if (!this.#p.proxy.isUp) return refuse('tool_failed', 'there is no way to the web for it');
+    if (op === 'start' && !(await this.#mayGoOut())) return HOMELESS;
     const size = this.#sizeOn(op, facts);
     if (size === null) return refuse('unsupported', 'this Mac is too small');
     const place = await this.#take(op, facts);

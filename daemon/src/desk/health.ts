@@ -29,8 +29,20 @@ const STATES: Readonly<Record<Exclude<MacState, 'not_configured'>, string>> = {
   failed: 'It did not start three times in a row. Choose Reset in Xinu Host, at the Mac.',
 };
 
-/** Its line in Health. Without a guest there is nothing to say. */
-export function healthRows(life: MacLife, ready: MacReady): HealthComponent[] {
+/** What is the matter with its way to the internet. */
+export const wayLines = (o: { isHomeUnknown: boolean; isHeld: boolean }): string[] => [
+  ...(o.isHeld
+    ? ['It did more on the internet than a person does, so its way out is closed until you let it go on.']
+    : []),
+  ...(o.isHomeUnknown
+    ? [
+        'Nobody can say now which address your home has on the internet, so that one is not kept from it. After a day it does not start.',
+      ]
+    : []),
+];
+
+/** Its line in Health. Without a guest there is nothing to say. `way`: what is the matter with its way out. */
+export function healthRows(life: MacLife, ready: MacReady, way: readonly string[] = []): HealthComponent[] {
   const { facts, state } = life;
   const row = (is: 'ok' | 'degraded', detail: string): HealthComponent[] => [
     { component: 'mac', title: "The bot's own Mac", state: is, detail },
@@ -39,7 +51,7 @@ export function healthRows(life: MacLife, ready: MacReady): HealthComponent[] {
     return row('degraded', 'Its volume is not open, so it does not start. Everything else works.');
   if (state === 'not_configured') return [];
   if (state === 'failed') return row('degraded', STATES[state]);
-  const worst = shortcomings(ready);
+  const worst = [...way, ...shortcomings(ready)];
   return worst.length > 0 ? row('degraded', worst.join(' ')) : row('ok', STATES[state]);
 }
 

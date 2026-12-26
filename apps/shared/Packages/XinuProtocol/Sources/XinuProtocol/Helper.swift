@@ -3046,10 +3046,11 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
     case disk
     case os
     case link
+    case home
     case shares
     case unknown(String)
 
-    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .shares]
+    public static let known: [Self] = [.role, .licence, .count, .enabled, .memory, .room, .volume, .disk, .os, .link, .home, .shares]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -3063,6 +3064,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
       case "disk": self = .disk
       case "os": self = .os
       case "link": self = .link
+      case "home": self = .home
       case "shares": self = .shares
       default: self = .unknown(rawValue)
       }
@@ -3080,6 +3082,7 @@ public struct MacCheckRow: Codable, Sendable, Equatable {
       case .disk: "disk"
       case .os: "os"
       case .link: "link"
+      case .home: "home"
       case .shares: "shares"
       case .unknown(let value): value
       }

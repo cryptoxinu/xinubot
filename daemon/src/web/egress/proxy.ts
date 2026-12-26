@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { type IncomingMessage, type Server, type ServerResponse, createServer, request } from 'node:http';
 import { type AddressInfo, type ListenOptions, type Socket, isIP } from 'node:net';
-import type { Duplex } from 'node:stream';
+import type { Duplex, Readable } from 'node:stream';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import { clearForSocket } from '../../own-socket.ts';
@@ -44,6 +44,19 @@ export interface MachineRequest {
   space: string;
   /** Names that a bot's Mac never gets. `refused` hears of each once. */
   keeps?: { has(host: string): boolean; refused(host: string): void };
+  pace?: Pace;
+}
+/**
+ * `goes`: nothing is wrong. `over`: this was too much, so all that is open ends, and it is said once. `held`: it was too
+ * much before, and nobody has let it go on yet.
+ */
+export type PaceWord = 'goes' | 'over' | 'held';
+/** What a bot's Mac may do in a time (R-222). Whoever makes it keeps it from one credential to the next. */
+export interface Pace {
+  /** Before each try to reach a host. */
+  tries(host: string): PaceWord;
+  /** After so many bytes have gone out. */
+  sent(bytes: number): PaceWord;
 }
 /**
  * The same way out for the bot's own Mac (L60a): every public name on the ports of the web. It comes in by a Unix
@@ -53,6 +66,8 @@ export interface MachineRequest {
 export interface MachineProxy {
   issueToMachine(s: MachineRequest): Promise<Login>;
   revoke(id: string): void;
+  /** False: nobody can say by which address the internet sees this home, so that one is not refused (R-604). */
+  knowsHome(): Promise<boolean>;
 }
 
 /** `port`: on the loopback, for programs of this Mac. `socket`: for the program that runs a guest. */
@@ -74,12 +89,15 @@ interface Issued {
    */
   told: Set<string>;
   open: Set<Duplex>;
+  pace?: Pace;
 }
 
 const WEB_PORTS: readonly number[] = [80, 443];
 const MOST_CONNECTIONS = 256;
 const HEADERS_MS = 10_000;
 const MOST_TOLD = 500;
+/** The reason in the log and in the answer when a bot's Mac did too much. */
+const PACE = 'pace';
 /** Between two parties that talk to each other these say something about their own connection only. */
 const HOP_HEADERS = new Set([
   ...['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection'],
@@ -120,6 +138,7 @@ export interface ProxyParts {
   localEndpoint: (entry: string) => { host: string; port: number } | null;
   /** Where the socket for a bot's Mac lies. Without it there is no way out for one. */
   socket?: string;
+  knowsHome?: () => Promise<boolean>;
 }
 
 /**
@@ -166,9 +185,10 @@ export class Proxy implements EgressProxy, MachineProxy {
     this.#refuseShut();
     if (this.#p.socket === undefined)
       throw new XinuError('unsupported', "there is no way out for a bot's Mac here");
-    const { keeps } = s;
+    const { keeps, pace } = s;
     const { login } = await this.#admit('socket', {
       ...{ client: 'machine', hosts: null },
+      ...(pace === undefined ? {} : { pace }),
       ...(keeps === undefined
         ? {}
         : {
@@ -179,6 +199,10 @@ export class Proxy implements EgressProxy, MachineProxy {
           }),
     });
     return login;
+  }
+
+  knowsHome(): Promise<boolean> {
+    return this.#p.knowsHome?.() ?? Promise.resolve(false);
   }
 
   #refuseShut(): void {
@@ -301,7 +325,6 @@ export class Proxy implements EgressProxy, MachineProxy {
       log.refuse({ ...asker, host: host ?? given, port }, reason);
       throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
     };
-    if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
     if (host !== null && c.refuses?.has(host) === true) {
       const { as: reason, tell } = c.refuses;
       if (!c.told.has(host) && c.told.size < MOST_TOLD) {
@@ -311,6 +334,14 @@ export class Proxy implements EgressProxy, MachineProxy {
       }
       throw new XinuError('policy_blocked', 'this address is not open to it', { reason });
     }
+    if (c.pace !== undefined) {
+      const word = c.pace.tries(host ?? given);
+      if (word !== 'goes') {
+        this.#over(c, word, given, port);
+        throw new XinuError('policy_blocked', 'it did too much, so its way out is closed', { reason: PACE });
+      }
+    }
+    if (c.open.size > MOST_CONNECTIONS) return refuse('too_many');
     if (client === 'machine') {
       // A bank that is asked for by its number could not be told from any other place.
       if (host !== null && isIP(host) !== 0) return refuse('no_name');
@@ -326,6 +357,22 @@ export class Proxy implements EgressProxy, MachineProxy {
     return dialer.connect(given, port, o);
   }
 
+  /** The try that was too much stands in the log. Those after it would only fill it. */
+  #over(c: Issued, word: PaceWord, given: string, port: number): void {
+    if (word !== 'over') return;
+    const { id: credentialId, client } = c;
+    cut(c);
+    this.#p.log.refuse({ client, credentialId, host: hostOf(given) ?? given, port }, PACE);
+  }
+  /** Counts what goes out on `s`, which its reader takes at the same time. `sent`: so much has gone out already. */
+  #counts(c: Issued, s: Readable, { host, port, sent }: { host: string; port: number; sent: number }): void {
+    const { pace } = c;
+    if (pace === undefined) return;
+    const count = (bytes: number): void => this.#over(c, pace.sent(bytes), host, port);
+    if (sent > 0) count(sent);
+    s.on('data', (chunk: Buffer) => count(chunk.length));
+  }
+
   async #tunnel(door: DoorName, req: IncomingMessage, from: Duplex, head: Buffer): Promise<void> {
     from.on('error', () => from.destroy());
     const c = this.#holder(door, req);
@@ -334,12 +381,14 @@ export class Proxy implements EgressProxy, MachineProxy {
     const { gone, done } = this.#kept(c, from);
     try {
       if (target === null) throw new XinuError('invalid_argument', 'no host and port');
-      const to = await this.#dial(c, target[1] ?? '', Number(target[2]), gone);
+      const [host, port] = [target[1] ?? '', Number(target[2])];
+      const to = await this.#dial(c, host, port, gone);
       if (from.destroyed) return void to.destroy();
       joined(from, to);
       from.write('HTTP/1.1 200 Connection established\r\n\r\n');
       if (head.length > 0) to.write(head);
       from.pipe(to);
+      this.#counts(c, from, { host, port, sent: head.length });
       to.pipe(from);
     } catch (e) {
       const status = statusOf(e);
@@ -377,6 +426,7 @@ export class Proxy implements EgressProxy, MachineProxy {
       });
       out.on('error', () => res.destroy());
       req.pipe(out);
+      this.#counts(c, req, { host: url.hostname, port, sent: 0 });
     } catch (e) {
       res.writeHead(statusOf(e), { 'content-length': 0, connection: 'close' }).end();
       done();

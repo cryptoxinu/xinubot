@@ -6,7 +6,7 @@ import { GB } from '../../src/desk/room.ts';
 import type { CheckName, MacOp, ShareKind } from '../../src/desk/types.ts';
 import { newGuest, readyFacts } from './facts.ts';
 
-const YES: MacGrants = { room: { ok: true }, link: true };
+const YES: MacGrants = { room: { ok: true }, link: true, home: true };
 const emptyVolume = newGuest({ liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } });
 const factsFor = (op: MacOp, o: Partial<MacFacts> = {}): MacFacts =>
   op === 'start' ? readyFacts(o) : readyFacts({ guestSpace: null, guestOs: null, disk: emptyVolume, ...o });
@@ -44,6 +44,7 @@ const ROWS: Row[] = [
     code: 'disk_low',
     facts: { disk: { ...emptyVolume, startDiskFree: 172 * GB } },
   },
+  { op: 'start', name: 'home', code: 'tool_failed', grants: { home: false } },
   { op: 'start', name: 'licence', code: 'policy_blocked', facts: { space: 'personal' } },
   { op: 'start', name: 'count', code: 'not_found', facts: { guestSpace: null } },
   { op: 'start', name: 'count', code: 'conflict', facts: { isAwake: true } },
@@ -61,7 +62,7 @@ test('precheck_table: with everything in place both pass, each with its own rows
     return found.checks.map((c) => c.name).join(' ');
   };
   assert.equal(names('create'), 'role licence count memory volume disk os room link');
-  assert.equal(names('start'), 'role licence count enabled memory volume disk os shares room link');
+  assert.equal(names('start'), 'role licence count enabled memory volume disk os shares room link home');
 });
 
 test('precheck_table: each fault alone refuses, by its own check, with what is there and what is needed', () => {

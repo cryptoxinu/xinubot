@@ -1768,6 +1768,7 @@
             "disk",
             "os",
             "link",
+            "home",
             "shares"
           ]
         },

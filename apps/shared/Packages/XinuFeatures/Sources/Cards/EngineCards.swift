@@ -226,12 +226,13 @@ public enum NoticeModule: CardModule {
         case .raise: "Raise"
         case .open: "Open"
         case .answerNow: "Answer now"
+        case .goOn: "Let it go on"
         case .notMe, .unknown: nil
         }
       return title.map {
         CardAction(
           id: action.rawValue, title: $0,
-          style: [.ack, .answerNow].contains(action) && !ofConnections.contains(model.code)
+          style: [.ack, .answerNow, .goOn].contains(action) && !ofConnections.contains(model.code)
             ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))

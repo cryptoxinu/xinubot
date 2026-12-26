@@ -3,7 +3,7 @@ import { type Socket, connect as connectTo, isIP } from 'node:net';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type OwnNetwork, hostOf, ownNetworks, refusedAddress, refusedHost } from './addresses.ts';
-import { homeAddresses } from './home-address.ts';
+import { homeAddresses, isOutside } from './home-address.ts';
 import type { Asker, EgressLog, OpenLine } from './log.ts';
 
 export interface DialOpts extends Asker {
@@ -36,6 +36,13 @@ export const realNetwork: NetworkParts = {
 const reachesAll = (client: Asker['client']): boolean => client === 'chrome' || client === 'machine';
 /** A provider gives a home another address now and then. */
 const HOME_KEPT_MS = 10 * 60_000;
+/** What is known of the home's outer addresses. */
+interface Home {
+  networks: OwnNetwork[];
+  /** Somebody has just said which one it is. */
+  isKnown: boolean;
+}
+const NOWHERE: Home = { networks: [], isKnown: false };
 
 /** Ten seconds until the connection stands, the look-up included (rule 20). */
 const CONNECT_MS = 10_000;
@@ -57,7 +64,8 @@ export class Dialer implements GuardedDialer {
   readonly #open = new Set<Socket>();
   /** Counts the pauses, so that a connection begun before one does not come up after it. */
   #pauses = 0;
-  #home: { at: number; asked: Promise<OwnNetwork[]> } | null = null;
+  /** `on`: the networks that this Mac was in when it was asked for. */
+  #home: { at: number; on: string; asked: Promise<Home> } | null = null;
   readonly #isPaused: () => boolean;
 
   constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
@@ -90,7 +98,12 @@ export class Dialer implements GuardedDialer {
     try {
       const addresses = isLocalEndpoint(host, port, o)
         ? [host === 'localhost' ? '127.0.0.1' : host]
-        : await this.#checked(host, over.signal, refuse, reachesAll(client) ? await this.home() : []);
+        : await this.#checked(
+            host,
+            over.signal,
+            refuse,
+            reachesAll(client) ? (await this.#homeNow()).networks : [],
+          );
       let last: unknown;
       for (const [i, address] of addresses.entries()) {
         if (this.#pauses !== pauses) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
@@ -110,17 +123,29 @@ export class Dialer implements GuardedDialer {
     }
   }
 
-  /** Empty when neither the router nor the private network could say it. */
-  home(): Promise<OwnNetwork[]> {
+  /** False when neither the router nor the private network could say by which address the internet sees this home. */
+  async knowsHome(): Promise<boolean> {
+    return (await this.#homeNow()).isKnown;
+  }
+
+  /** Asked for again after ten minutes, and at once when this Mac is in another network (R-604). */
+  #homeNow(): Promise<Home> {
     const now = this.#clock.now();
-    if (this.#home !== null && now - this.#home.at < HOME_KEPT_MS) return this.#home.asked;
-    const before = this.#home?.asked ?? Promise.resolve([]);
+    const on = JSON.stringify(this.#net.own());
+    if (this.#home !== null && this.#home.on === on && now - this.#home.at < HOME_KEPT_MS)
+      return this.#home.asked;
+    const before = this.#home?.asked ?? Promise.resolve(NOWHERE);
     const asked = (this.#net.home?.(this.#clock) ?? Promise.resolve([])).then(
-      // One that is no longer answered for stays refused: nobody said that it is another's now.
-      async (all) => (all.length === 0 ? before : all.map(alone)),
-      () => before,
+      async (all) => {
+        const networks = all.map(alone);
+        if (all.some(isOutside)) return { networks, isKnown: true };
+        // One that is no longer answered for stays refused: nobody said that it is another's now.
+        const older = (await before).networks.filter((n) => !all.includes(n.address));
+        return { networks: [...older, ...networks], isKnown: false };
+      },
+      async () => ({ ...(await before), isKnown: false }),
     );
-    this.#home = { at: now, asked };
+    this.#home = { at: now, on, asked };
     return asked;
   }
 

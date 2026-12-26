@@ -109,6 +109,7 @@ export function webModule(o: WebOptions): DaemonModule {
       const way = new Proxy({
         ...{ dialer: guarded, log: egress, paused, newId: randomUUID },
         ...{ localEndpoint: localEndpoint(h), socket: join(o.folder, 'run', 'web.sock') },
+        knowsHome: () => guarded.knowsHome(),
       });
       [log, dialer, proxy] = [egress, guarded, way];
 

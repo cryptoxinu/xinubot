@@ -6,7 +6,13 @@ import { type AddressInfo, type Socket, connect } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { Dialer } from '../../src/web/egress/dialer.ts';
-import { gatewayIn, outerAddressIn, ownAddressesIn } from '../../src/web/egress/home-address.ts';
+import {
+  gatewayIn,
+  isOutside,
+  outerAddressIn,
+  ownAddressesIn,
+  seenIn,
+} from '../../src/web/egress/home-address.ts';
 import { EgressLog } from '../../src/web/egress/log.ts';
 import { type EgressCredential, PRIME_HOST, Proxy } from '../../src/web/egress/proxy.ts';
 import { until } from '../support/engine-start.ts';
@@ -230,6 +236,40 @@ test('proxy.home_address: no page reaches the address of the home itself', async
     '2a00::1',
   ]);
   assert.deepEqual(ownAddressesIn('no json'), []);
+  assert.deepEqual(seenIn('{"UDP":true,"GlobalV4":"45.20.0.2:41641","GlobalV6":"[2a00::1]:41641"}'), [
+    PUBLIC.b,
+    '2a00::1',
+  ]);
+  assert.deepEqual([seenIn('{"UDP":false,"GlobalV4":"","GlobalV6":""}'), seenIn('no json')], [[], []]);
+  assert.deepEqual([PUBLIC.b, '192.168.1.5', '100.100.100.100', '2a00::1'].map(isOutside), [
+    ...[true, false, false, false],
+  ]);
+});
+
+test('proxy.home_address: in another network it is asked for at once, and what only the home knows is not known', async (t) => {
+  const x = lab(t);
+  let [known, asked] = [[PUBLIC.b], 0];
+  x.net.home = () => {
+    asked += 1;
+    return Promise.resolve(known);
+  };
+  x.net.near = [{ address: '192.168.1.5', prefix: 24 }];
+  assert.equal(await x.dialer.knowsHome(), true);
+  assert.equal(await x.dialer.knowsHome(), true);
+  assert.equal(asked, 1);
+  x.net.near = [{ address: '10.8.0.5', prefix: 24 }];
+  // A router behind another router names an address that is none of the internet.
+  known = ['192.168.1.77'];
+  assert.equal(await x.dialer.knowsHome(), false);
+  assert.equal(asked, 2);
+  const site = await listener(t);
+  x.net.places.set(PUBLIC.a, site.port).set(PUBLIC.b, site.port);
+  const chrome = await x.proxy.issue({ client: 'chrome' });
+  assert.equal((await tunnel(t, chrome, `${PUBLIC.b}:443`)).status, 403, 'the last one stays refused');
+  assert.equal((await tunnel(t, chrome, `${PUBLIC.a}:443`)).status, 200);
+  x.net.home = () => Promise.reject(new Error('no'));
+  await x.clock.advance(11 * 60_000);
+  assert.equal(await x.dialer.knowsHome(), false);
 });
 
 test('proxy.plain_http', async (t) => {

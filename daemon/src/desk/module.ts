@@ -7,16 +7,17 @@ import type { BigPieces } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
-import { healthRows, metaOf, putMeta, shortInside } from './health.ts';
+import { healthRows, metaOf, putMeta, shortInside, wayLines } from './health.ts';
+import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
-import { wayOut } from './way-out.ts';
+import { homeKept, wayOut, wayPace } from './way-out.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -43,6 +44,7 @@ const BROKEN =
 export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
   let life: MacLife;
   let ready: MacReady;
+  let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
   let again: { cancel(): void } | null = null;
@@ -54,7 +56,10 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
     try {
       const facts = await life.look(space);
       ready.look();
+      const wasThere = isThere;
       isThere = facts.guestSpace !== null || facts.place === 'closed';
+      // Only for a guest it matters by which address the internet sees this home.
+      if (isThere && wasThere !== true) void home.begin();
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
       isThere = false;
@@ -68,8 +73,14 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
     requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges'],
     wire(h) {
       const store = (): Store => h.store;
+      const way = wayPace(h, store);
+      const proxy = o.proxy ?? wayOut(h, store, way.pace);
+      home = new HomeSeen({
+        ...{ clock: h.clock, kept: homeKept(store, h.clock) },
+        ask: () => proxy.knowsHome(),
+      });
       life = new MacLife({
-        ...{ clock: h.clock, log: h.log, proxy: o.proxy ?? wayOut(h, store) },
+        ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
           helper: { call: (m, p) => h.port('helper').call(m, p) },
           word: (space) => store().readTx((r) => macWord(r, space)),
@@ -103,8 +114,12 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
           return isThere ?? true;
         }),
       );
-      h.extend('healthParts', (health) => health.also(() => healthRows(life, ready)));
-      answer(h, () => ({ life, ready }), look);
+      h.extend('healthParts', (health) =>
+        health.also(() =>
+          healthRows(life, ready, wayLines({ isHomeUnknown: home.isUnknown, isHeld: way.pace.isHeld })),
+        ),
+      );
+      answer(h, () => ({ life, ready, letGoOn: way.letGoOn }), look);
     },
     work(h) {
       unhook();
@@ -129,6 +144,7 @@ export function macModule(o: { proxy?: MacProxy } = {}): DaemonModule {
       isStopped = true;
       again?.cancel();
       unhook();
+      home.close();
       ready.close();
       const stopping = life.stop();
       life.close();
@@ -176,7 +192,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 /** What Xinu Host asks for the page at the Mac. */
 function answer(
   h: Host,
-  own: () => { life: MacLife; ready: MacReady },
+  own: () => { life: MacLife; ready: MacReady; letGoOn(t: Tx): void },
   look: (space?: string) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {
@@ -220,6 +236,8 @@ function answer(
       attemptOf(await own().life.reserveForMaking(spaceIn(space))),
     );
     host.handle('daemon.mac_start', async ({ space }) => {
+      // Only the owner's tap at the Mac comes this way.
+      h.store.tx((t) => own().letGoOn(t));
       own().ready.wanted();
       return attemptOf(await own().life.start(spaceIn(space)));
     });

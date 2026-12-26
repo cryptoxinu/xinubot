@@ -21,13 +21,14 @@ function lab(wish: AlwaysReady | null = FOUR) {
   const proxy = new FakeProxy();
   const kept = { failures: 0 };
   const x = {
-    ...{ clock, mac, room, proxy, kept, wish, isPaused: false, broken: 0, short: 0 },
+    ...{ clock, mac, room, proxy, kept, wish, isPaused: false, mayGoOut: true, broken: 0, short: 0 },
     memory: { level: 'calm' as 'calm' | 'tight' | 'short', quietMs: Infinity, freeBytes: 30 * GIB },
   };
   const log = { info: () => undefined, error: () => undefined };
   const life: MacLife = new MacLife({
     ...{ clock, log, admission: room, proxy, machine: mac, kept },
     ...{ isPaused: () => x.isPaused, onBroken: () => void x.broken++, keeper: () => ready },
+    mayGoOut: () => Promise.resolve(x.mayGoOut),
   });
   const ready: MacReady = new MacReady({
     ...{ clock, log, life: () => life, word: () => x.wish, isPaused: () => x.isPaused },
@@ -259,6 +260,34 @@ test('ready.pause: a Pause halts it and it stays halted, without a way out, unti
   const answer = await waking;
   assert.ok(!answer.ok && answer.code === 'paused');
   assert.deepEqual([orders(y), y.proxy.open.size, y.life.state], [['start', 'rest'], 0, 'resting']);
+
+  // One that is not there is not waited for, so Health has nothing to say of it.
+  const z = lab();
+  z.isPaused = true;
+  await begin(z);
+  await z.clock.advance(3 * MINUTE);
+  assert.deepEqual([orders(z), z.ready.waitsFor], [[], null]);
+});
+
+test('home.unknown: after a day without the address of the home nothing starts and nothing wakes', async () => {
+  const x = lab();
+  x.mayGoOut = false;
+  await begin(x);
+  assert.deepEqual(
+    [orders(x), x.ready.waitsFor?.code, x.proxy.issued, x.room.taken],
+    [[], 'tool_failed', 0, 0],
+  );
+  assert.match(x.ready.waitsFor?.why ?? '', /which address your home has/);
+  x.mayGoOut = true;
+  await x.clock.advance(MINUTE);
+  await desktop(x);
+  await x.clock.advance(REST_MS);
+  x.mayGoOut = false;
+  const no = await x.life.start('work');
+  assert.ok(!no.ok && no.code === 'tool_failed');
+  assert.deepEqual([orders(x), x.life.state, x.proxy.open.size], [['start', 'rest'], 'resting', 0]);
+  x.mayGoOut = true;
+  assert.ok((await x.life.start('work')).ok);
 });
 
 test('ready.stop: a Stop ends it and it stays off until somebody needs it', async () => {

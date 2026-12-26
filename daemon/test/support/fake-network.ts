@@ -9,7 +9,7 @@ import type { NetworkParts } from '../../src/web/egress/dialer.ts';
 import type { OwnNetwork } from '../../src/web/egress/addresses.ts';
 
 /** Public addresses that the test network gives out. They stand in no list of documentation, which the guard refuses. */
-export const PUBLIC = { a: '45.20.0.1', b: '45.20.0.2', c: '45.20.0.3' };
+export const PUBLIC = { a: '45.20.0.1', b: '45.20.0.2', c: '45.20.0.3', home: '45.20.0.9' };
 
 /**
  * The internet of a test: which name has which addresses, and what listens at an address. Whatever is not here cannot

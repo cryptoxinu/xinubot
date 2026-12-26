@@ -7922,3 +7922,19 @@ work. Health and `docs/operations` say so.
    three that such a network can open to everybody.
 
 Tests: `watch.*`, `alarm.*`, `open.*` (L08).
+
+**R-604. The home's outer address is kept from the bot's Mac.** Behind a router no network card of the host shows the address by
+which the internet sees the home. A guest that calls it reaches what the router opens to everybody, from the inside.
+
+1. **Who says it.** The router, and the private network from what it knows. When neither names a public address, the private
+   network looks with its own check, which asks only the servers that it speaks with all day. No other service is asked.
+2. **When.** Before each start and each wake of the guest, at the first connection after the host is in another network, after
+   ten minutes with a connection, and every six hours without one.
+3. **What it is good for.** It is refused to the guest and to the browser like the home net. One that nobody names any more
+   stays refused until another one is named.
+4. **While nobody can say it** the guest may run, and Health says so in one line. After a day without it no guest starts and
+   none wakes; one that is awake stays until its next rest. The day goes on over a restart of the bot.
+5. **What this does not cover:** a second line to the internet that the router uses beside the first, and a host that sends all
+   its traffic through a provider of private connections. There the address that is named is the one its own traffic comes from.
+
+Tests: `home.unknown`, `home.looked`, `proxy.home_address`, the check `home` in `precheck_table`.

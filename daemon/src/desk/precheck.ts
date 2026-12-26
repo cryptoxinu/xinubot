@@ -30,6 +30,8 @@ export interface MacFacts {
 export interface MacGrants {
   room: { ok: true } | { ok: false; code: ErrorCode; why: string };
   link: boolean;
+  /** The home's outer address is known, or was within the last day (R-604). */
+  home: boolean;
 }
 
 const pass = (name: CheckName): MacCheck => ({ name, ok: true });
@@ -58,7 +60,13 @@ export const precheck = (op: MacOp, f: MacFacts, g: MacGrants): MacPrecheck =>
     ...standingChecks(op, f).checks,
     g.room.ok ? pass('room') : fail('room', g.room.code, g.room.why, 'room for one more large part'),
     g.link ? pass('link') : fail('link', 'tool_failed', 'no way to the web', 'the filtering proxy'),
+    ...(op === 'start' ? [g.home ? pass('home') : fail('home', 'tool_failed', ...NO_HOME)] : []),
   ]);
+/** What is there, and what is needed. */
+export const NO_HOME = [
+  'nobody has known for a day which address your home has on the internet',
+  'that address, to keep it from the bot’s Mac',
+] as const;
 
 const role = (f: MacFacts): MacCheck =>
   f.role === 'operator'

@@ -26,6 +26,8 @@ export interface MacProxy {
   issue(space: string): Promise<MacCredential>;
   /** Also closes its open connections. */
   revoke(id: string): void;
+  /** Whether somebody can say by which address the internet sees this home. It is asked for anew when that is old. */
+  knowsHome(): Promise<boolean>;
 }
 
 /**

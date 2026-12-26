@@ -237,6 +237,7 @@ extension MacCheckRow.Name {
     case .disk: "There is room on the disk"
     case .os: "The macOS fits this Mac"
     case .link: "Its only way out is ready"
+    case .home: "It is kept away from your home’s own address"
     case .shares: "It shares nothing with this Mac"
     case .unknown(let other): other
     }
