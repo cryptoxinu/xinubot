@@ -61,6 +61,12 @@ export function decide(f: Facts, isAnew = false): Answer {
   if (now === undefined || (isAnew && canLeave(now))) return begins(f);
   const says = [draftLine(now.version)];
   const answer = (step: Step, ...more: string[]): Answer => ({ step, says: [...says, ...more] });
+  if (isAnew)
+    return answer(
+      { does: 'refuse' },
+      `${now.version} is not left: a new number is for one that has its place on main and can never be built.`,
+      'Nothing was done. Where it stands: pnpm release state. The next step: pnpm release.',
+    );
   if (now.tag !== undefined) return afterTag(f, now, answer);
   return beforeTag(f, now, answer);
 }
@@ -148,6 +154,11 @@ function beforeTag(f: Facts, now: UnderWay, answer: Says): Answer {
       { does: 'refuse' },
       `Somebody closed ${now.pull.url}. Delete ${branchOf(now)} to begin again.`,
     );
+  if (now.pull.state === 'open' && now.pull.isDraft)
+    return answer(
+      { does: 'refuse' },
+      `${now.pull.url} is a draft, and in a draft next to nothing is tried. Mark it as ready.`,
+    );
   const waits = open(now.checks, now.pull.state === 'open' ? [...names, 'prove'] : names);
   if (waits.length > 0) return answer({ does: 'wait' }, `${waits.join(', ')} still run. ${now.pull.url}`);
   if (now.pull.state === 'open')
@@ -166,9 +177,17 @@ function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
   if (build === undefined) return answer({ does: 'build', version }, 'GitHub builds and signs Xinu Host.');
   // The phone waits for nobody, and nobody waits for the phone: a part that fails goes out later under the same version.
   if (phone === undefined) return answer({ does: 'phone', version }, 'GitHub builds the app of the phone.');
-  if (now.kind === 'repair' && now.pull?.state === 'open' && open(now.checks, NEEDED).length === 0)
+  if (
+    now.kind === 'repair' &&
+    now.pull?.state === 'open' &&
+    !now.pull.isDraft &&
+    open(now.checks, NEEDED).length === 0
+  )
     return answer({ does: 'merge', pull: now.pull.number }, 'main takes over what the repair left behind.');
   const beside = [
+    ...(now.kind === 'repair' && now.pull?.state === 'open' && now.pull.isDraft
+      ? [`main takes over the repair when ${now.pull.url} is no draft any more. Mark it as ready.`]
+      : []),
     phone.state === 'red'
       ? `The phone does not have it: ${phone.failed.join(', ')} failed. Start testflight again for ${tagOf(version)}: ${phone.url}`
       : phone.state === 'waits'

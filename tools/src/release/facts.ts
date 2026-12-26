@@ -14,6 +14,10 @@ export interface Pull {
   number: number;
   url: string;
   state: 'open' | 'merged' | 'closed';
+  /** Its last commit. */
+  head: string;
+  /** `ci` and `mac` try next to nothing in a draft and are green. */
+  isDraft: boolean;
   /** Where `main` stood after it was merged. */
   merged?: string;
 }

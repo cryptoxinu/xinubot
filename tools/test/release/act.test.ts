@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { type Said, go, goBack, goRepair } from '../../src/release/act.ts';
-import { titleOf } from '../../src/release/state.ts';
+import { type MadeFrom, MADE_FROM, digestOf } from '../../src/released/folder.ts';
 import { type Lab, releaseLab } from './stand-in.ts';
 
 const NOTE = 'for: owner\n\nYou can ask for a table of trips.\n';
@@ -17,13 +19,21 @@ const hears = ({ says }: Said, pattern: RegExp): void => {
 const headOf = ({ there }: Lab, branch: string): string => there.git('rev-parse', `refs/heads/${branch}`);
 /** `prove` ends for the branch as it is now. */
 const proves = (l: Lab, branch: string): void =>
-  l.remote.ends(titleOf.prove(branch, headOf(l, branch)), 'green');
-const greens = (l: Lab, commit: string): void => {
-  for (const name of ['ci.yml', 'mac.yml']) l.remote.ends(`${name} ${commit}`, 'green');
+  l.remote.ends(`prove.yml push ${branch} ${headOf(l, branch)}`, 'green');
+/** So do `ci` and `mac`: for the request of a release, or for a push. */
+const greens = (
+  l: Lab,
+  branch: string,
+  by = branch.startsWith('release/') ? 'pull_request' : 'push',
+): void => {
+  for (const name of ['ci.yml', 'mac.yml'])
+    l.remote.ends(`${name} ${by} ${branch} ${headOf(l, branch)}`, 'green');
 };
+const buildOf = (there: Lab['there'], version: string): string =>
+  `release-mac.yml workflow_dispatch mac-v${version} ${there.git('rev-parse', `mac-v${version}^{commit}`)}`;
 /** What the last job of the build does, once the owner has said yes. */
 function offers({ remote, there }: Lab, version: string): void {
-  remote.ends(`release-mac.yml ${there.git('rev-parse', `mac-v${version}^{commit}`)}`, 'green');
+  remote.ends(buildOf(there, version), 'green');
   remote.shown.unshift({ version, isDraft: false });
   remote.latest = version;
 }
@@ -36,9 +46,9 @@ async function release(l: Lab, version: string): Promise<void> {
   await go(l.desk);
   proves(l, branch);
   await go(l.desk);
-  greens(l, headOf(l, branch));
+  greens(l, branch);
   await go(l.desk);
-  greens(l, l.there.git('rev-parse', 'HEAD'));
+  greens(l, 'main');
   // The tag, the build and the phone.
   for (let step = 0; step < 3; step += 1) await go(l.desk);
   offers(l, version);
@@ -93,11 +103,11 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
 
   hears(await go(desk), /asks to go into main/);
   hears(await go(desk), /ci, mac, prove still run/);
-  greens(l, headOf(l, branch));
+  greens(l, branch);
   proves(l, branch);
   hears(await go(desk), /goes into main\.$/);
   hears(await go(desk), /ci, mac still run/);
-  greens(l, there.git('rev-parse', 'HEAD'));
+  greens(l, 'main');
   await go(desk);
   assert.equal(last(l), 'tag mac-v0.1.0');
   assert.equal(there.git('rev-parse', 'mac-v0.1.0'), there.git('rev-parse', 'HEAD'));
@@ -134,9 +144,9 @@ test('release.goes_on: two at once make one version, and a run that is slow to s
   await go(l.desk);
   proves(l, 'release/0.1.0');
   await go(l.desk);
-  greens(l, headOf(l, 'release/0.1.0'));
+  greens(l, 'release/0.1.0');
   await go(l.desk);
-  greens(l, l.there.git('rev-parse', 'HEAD'));
+  greens(l, 'main');
   await go(l.desk);
   const start = l.remote.start.bind(l.remote);
   l.remote.start = (...args) => {
@@ -171,7 +181,7 @@ test('release.refuses: every reason is named, and all of them at once', async (t
     "export const FEATURES = {\n  lists: {\n    since: '2026-01-01',\n    until: '2026-05-01',\n  },\n} as const;\n",
   );
   const bad = l.lands({});
-  l.remote.ends(`ci.yml ${bad}`, 'red', ['supply']);
+  l.remote.ends(`ci.yml push main ${bad}`, 'red', ['supply']);
   l.remote.shown.push({ version: '0.0.9', isDraft: true });
   l.remote.rooms.delete('offer');
   l.remote.rooms.set('release', ['XINU_SENTINEL']);
@@ -201,7 +211,7 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   l.lands({ 'releases/next/table.md': NOTE });
   await go(l.desk);
   const branch = 'release/0.1.0';
-  l.remote.ends(titleOf.prove(branch, headOf(l, branch)), 'red', ['installations']);
+  l.remote.ends(`prove.yml push ${branch} ${headOf(l, branch)}`, 'red', ['installations']);
   hears(await go(l.desk), /"prove" failed \(installations\)/);
   proves(l, branch);
   await go(l.desk);
@@ -219,7 +229,7 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   await release(m, '0.1.0');
   m.remote.shown.length = 0;
   m.remote.latest = undefined;
-  m.remote.ends(`release-mac.yml ${m.there.git('rev-parse', 'mac-v0.1.0^{commit}')}`, 'red', ['host_app']);
+  m.remote.ends(buildOf(m.there, '0.1.0'), 'red', ['host_app']);
   const failed = await go(m.desk);
   assert.equal(failed.isRefused, true);
   hears(failed, /Xinu Host failed: host_app/);
@@ -228,6 +238,114 @@ test('release.refuses: a red proof, a main that has moved, and a build that fail
   m.lands({ 'releases/next/more.md': NOTE });
   hears(await go(m.desk, { isAnew: true }), /^Release 0\.2\.0 begins\.$/);
   assert.equal(last(m), 'branch release/0.2.0');
+});
+
+/** As far as the request to go into main. */
+async function asks(l: Lab, branch: string): Promise<void> {
+  await go(l.desk);
+  proves(l, branch);
+  await go(l.desk);
+  proves(l, branch);
+  await go(l.desk);
+  assert.equal(last(l), `ask ${branch}`);
+}
+const closes = ({ remote }: Lab, branch: string): void => {
+  const pull = remote.pulls.get(branch) ?? assert.fail(branch);
+  remote.pulls.set(branch, { ...pull, state: 'closed' });
+};
+
+test('release.goes_on: what the act tells the owner to do leads on, also under the same number', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  const branch = 'release/0.1.0';
+  await asks(l, branch);
+  // Nobody tries much in a draft, and it is green.
+  const pull = l.remote.pulls.get(branch) ?? assert.fail();
+  l.remote.pulls.set(branch, { ...pull, isDraft: true });
+  greens(l, branch);
+  const draft = await go(l.desk);
+  assert.equal(draft.isRefused, true);
+  hears(draft, /is a draft, and in a draft next to nothing is tried/);
+  l.remote.pulls.set(branch, pull);
+
+  l.lands({ 'daemon/src/one.ts': '2' });
+  hears(await go(l.desk), /^Close the request .*, delete release\/0\.1\.0, and begin again\.$/);
+  closes(l, branch);
+  l.there.git('branch', '-D', '--quiet', branch);
+  await asks(l, branch);
+  assert.equal(l.remote.did.filter((d) => d === `ask ${branch}`).length, 2);
+  greens(l, branch);
+  hears(await go(l.desk), /goes into main\.$/);
+
+  // One that somebody closed without beginning again is still named.
+  const m = releaseLab(t);
+  m.lands({ 'releases/next/table.md': NOTE });
+  await asks(m, branch);
+  closes(m, branch);
+  hears(await go(m.desk), /^Somebody closed /);
+});
+
+test('release.refuses: a new number while the version can still go on, and nothing else is done instead', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  const branch = 'release/0.1.0';
+  const stages = [
+    ...[() => undefined, () => proves(l, branch), () => proves(l, branch)],
+    // To the request, into main, the tag, the build and the phone.
+    ...[() => greens(l, branch), () => greens(l, 'main')],
+    ...[() => undefined, () => undefined, () => undefined],
+  ];
+  for (const ends of stages) {
+    await go(l.desk);
+    ends();
+    const before = [...l.remote.did];
+    const at = l.there.git('for-each-ref');
+    const said = await go(l.desk, { isAnew: true });
+    assert.equal(said.isRefused, true);
+    hears(said, /^0\.1\.0 is not left: /);
+    assert.deepEqual([l.remote.did, l.there.git('for-each-ref')], [before, at]);
+  }
+  assert.equal(last(l), 'start testflight.yml main mac-v0.1.0');
+});
+
+test('release.refuses: files that the commit does not give, also when their digests fit each other', async (t) => {
+  const l = releaseLab(t);
+  l.lands({ 'releases/next/table.md': NOTE });
+  await go(l.desk);
+  const branch = 'release/0.1.0';
+  proves(l, branch);
+  const at = headOf(l, branch);
+  const take = l.remote.take.bind(l.remote);
+  const brings = (changes: (from: MadeFrom, file: (name: string) => string) => void): void => {
+    l.remote.take = (run, name, folder) => {
+      take(run, name, folder);
+      const file = (its: string): string => join(folder, its);
+      const from = JSON.parse(readFileSync(file(MADE_FROM), 'utf8')) as MadeFrom;
+      changes(from, file);
+      writeFileSync(file(MADE_FROM), `${JSON.stringify(from, null, 1)}\n`);
+    };
+  };
+  for (const name of ['proto.json', 'migrations.json', 'recipes.json']) {
+    brings((from, file) => {
+      writeFileSync(file(name), '[]\n');
+      from.files[name] = digestOf('[]\n');
+    });
+    await assert.rejects(
+      go(l.desk),
+      new RegExp(`^Error: ${name.replace('.', '\\.')} from GitHub is not what`),
+    );
+  }
+  brings((from) => {
+    from.sources['daemon/src'] = digestOf('');
+  });
+  await assert.rejects(go(l.desk), /made-from\.json from GitHub is not what/);
+  brings((from) => {
+    from.commit = 'f'.repeat(40);
+  });
+  await assert.rejects(go(l.desk), /made-from\.json from GitHub is not what/);
+  assert.equal(headOf(l, branch), at);
+  l.remote.take = take;
+  hears(await go(l.desk), /^It is proved\./);
 });
 
 test('release.repair: only commits of main that change no table, no words between the parts, no right and no bot', async (t) => {
@@ -260,11 +378,6 @@ test('release.repair: only commits of main that change no table, no words betwee
   hears(goRepair(l.desk, [first]), /0\.1\.1 is under way/);
 
   // Its own commit is tried and gets the tag, and main takes over what it left behind.
-  l.remote.take = ((take) => (run: number, _name: string, folder: string) => {
-    l.there.git('update-ref', 'refs/heads/release/0.1.1', branch);
-    take(run, 'kept-0.1.1', folder);
-    l.there.git('update-ref', '-d', 'refs/heads/release/0.1.1');
-  })(l.remote.take.bind(l.remote));
   proves(l, branch);
   await go(l.desk);
   const notes = JSON.parse(l.there.git('show', `${branch}:releases/0.1.1/notes.json`)) as { text: string }[];
@@ -274,7 +387,10 @@ test('release.repair: only commits of main that change no table, no words betwee
   );
   hears(await go(l.desk), /ci, mac, prove still run/);
   proves(l, branch);
-  greens(l, headOf(l, branch));
+  // Only what ran for the push of it counts, and not a request with the same commit.
+  greens(l, branch, 'pull_request');
+  hears(await go(l.desk), /ci, mac still run/);
+  greens(l, branch);
   await go(l.desk);
   assert.equal(last(l), 'tag mac-v0.1.1');
   assert.equal(l.there.git('rev-parse', 'mac-v0.1.1'), headOf(l, branch));

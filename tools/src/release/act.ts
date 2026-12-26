@@ -6,7 +6,7 @@ import type { Facts, UnderWay } from './facts.ts';
 import { keep } from './keep.ts';
 import type { Remote } from './remote.ts';
 import { refusals, repair } from './repair.ts';
-import { BUILD, PHONE, read, titleOf } from './state.ts';
+import { BUILD, PHONE, read, wanted } from './state.ts';
 import { type Step, branchOf, decide, draftLine, tagOf } from './steps.ts';
 
 export interface Desk {
@@ -69,11 +69,11 @@ async function does(desk: Desk, facts: Facts, step: Step): Promise<void> {
     case 'build': {
       remote.start(BUILD, tagOf(step.version), {});
       const { tag = '' } = now();
-      return appears(desk, () => remote.run(BUILD, { commit: tag }));
+      return appears(desk, () => remote.run(BUILD, wanted.build(step.version, tag)));
     }
     case 'phone':
       remote.start(PHONE, 'main', { tag: tagOf(step.version) });
-      return appears(desk, () => remote.run(PHONE, { title: titleOf.phone(step.version) }));
+      return appears(desk, () => remote.run(PHONE, wanted.phone(step.version)));
     case 'wait':
     case 'refuse':
       return;
