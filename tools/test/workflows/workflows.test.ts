@@ -85,6 +85,7 @@ const good: [string, string, Parts][] = [
     'release-mac.yml',
     { on: MANUAL, job: env('release', TAG), steps: SECRET },
   ],
+  ['the room that only waits for a word', 'release-mac.yml', { on: MANUAL, job: env('offer', TAG) }],
 ];
 
 const uses = (v: string): Parts => ({ steps: `\n      - uses: ${v}` });
@@ -184,6 +185,24 @@ const bad: [string, string, Parts, string][] = [
     'release without its tag',
     'release-mac.yml',
     { on: MANUAL, job: env('release', MAIN), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'a secret in the room that only waits for a word',
+    'release-mac.yml',
+    { on: MANUAL, job: env('offer', TAG), steps: SECRET },
+    'secret-not-allowed',
+  ],
+  [
+    'that room without its tag',
+    'release-mac.yml',
+    { on: MANUAL, job: env('offer', MAIN) },
+    'secret-not-allowed',
+  ],
+  [
+    'that room in another workflow',
+    'testflight.yml',
+    { on: MANUAL, job: env('offer', MAIN) },
     'secret-not-allowed',
   ],
   [

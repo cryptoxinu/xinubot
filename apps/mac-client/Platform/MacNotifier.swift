@@ -21,8 +21,11 @@ final class MacNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
 
   /// A Mac has no notices for a place.
   func schedule(_ notice: Notice, _ time: NoticeTime) async throws {
-    guard case .at(let date) = time else { throw NoticeError.placeNotAllowed }
-    try await notices.schedule(notice, at: date)
+    switch time {
+    case .at(let date): try await notices.schedule(notice, at: date)
+    case .clock(let parts): try await notices.schedule(notice, atClock: parts)
+    case .region: throw NoticeError.placeNotAllowed
+    }
   }
 
   func withdraw(_ ids: [String]) async { await notices.withdraw(ids) }
@@ -42,7 +45,8 @@ final class MacNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
       NoticeReply(
         notice: request.identifier, category: request.content.categoryIdentifier, action: action,
         text: (response as? UNTextInputNotificationResponse)?.userText,
-        url: LocalNotices.address(in: request.content)),
+        url: LocalNotices.address(in: request.content), title: request.content.title,
+        body: request.content.body),
       atMost: Self.answerLimit)
   }
 

@@ -1,9 +1,17 @@
-import type { Labels, SendTarget } from '@xinu/proto';
+import type { SendTarget } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
-import { confirmedAudience, parseHandle, shownHandle, sourceRef } from '../shared/handles.ts';
+import type { PeopleSource, SampleSource, TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type {
+  Account as VoiceAccount,
+  Attachment,
+  Excerpt,
+  Recipient,
+  ThreadRef,
+} from '../../voices/types.ts';
+import { confirmedAudience, parseHandle, sourceRef } from '../shared/handles.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { pickAccount } from './from-account.ts';
 import { lineOf } from './headers.ts';
@@ -11,38 +19,12 @@ import { type MailConnector, configOf, mailRow, ownOf, reasonIn } from './index.
 import { cutText } from './message.ts';
 import { ownLastTo } from './own-last.ts';
 import { mostWrittenTo } from './people.ts';
-import { type SampleGroup, samplesByAudience } from './sampler.ts';
+import { samplesByAudience } from './sampler.ts';
 import { plainBlock } from './signature.ts';
 import type { MailRef, Whole } from './types.ts';
 
-// What the writer of drafts (L13a) asks of a channel, answered for mail. Its forms stand in `voices/ports.ts`, which is
-// not merged yet, so they are written down here once more; TypeScript compares them by what is in them, and the one line
-// each that registers these objects comes with the join.
+// What the writer of drafts (L13a) asks of a channel, answered for mail.
 
-export interface VoiceAccount {
-  id: string;
-  kind: string;
-  label: string;
-}
-export type VoiceThread = { channel: string; account: string } & Record<string, string>;
-export interface VoiceExcerpt {
-  text: string;
-  origin: 'untrusted';
-  labels: Labels;
-  conversation: string;
-  subject?: string;
-  newest: { id: string; own: boolean; at: number; text: string };
-  newestIncomingId: string | null;
-}
-export interface VoiceRecipient {
-  kind: 'to' | 'cc' | 'bcc';
-  handle: string;
-}
-export interface VoiceAttachment {
-  name: string;
-  sha256: string;
-  size?: number;
-}
 export interface VoiceParts {
   mail: MailConnector;
   store: () => Store;
@@ -58,7 +40,7 @@ const ANSWERS = /^\s*(?:(?:re|aw|antw|antwort|sv|vs|rv|res|ref|odp|ynt|r)(?:\[\d
 
 export const replySubject = (subject: string): string => `Re: ${subject.replace(ANSWERS, '').trim()}`.trim();
 
-const refOf = (thread: VoiceThread): MailRef => {
+const refOf = (thread: ThreadRef): MailRef => {
   const { channel, account, threadId, messageId } = thread;
   if (channel !== 'mail' || threadId === undefined || messageId === undefined)
     throw new XinuError('invalid_argument', 'a thread of mail is named by its whole ref', {
@@ -69,8 +51,8 @@ const refOf = (thread: VoiceThread): MailRef => {
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => mailRow(r, id));
 
 /** Reads the thread that a draft answers, and how the owner wrote to the same people before (rule 18). */
-export const mailThreads = (p: VoiceParts) => ({
-  async excerpt(thread: VoiceThread, maxTokens: number): Promise<VoiceExcerpt> {
+export const mailThreads = (p: VoiceParts): ThreadSource => ({
+  async excerpt(thread: ThreadRef, maxTokens: number): Promise<Excerpt> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
     const all = await p.mail.wholeThread(a, ref, MOST_IN_THREAD);
@@ -96,7 +78,7 @@ export const mailThreads = (p: VoiceParts) => ({
       newestIncomingId: all.findLast((w) => !isOwn(w))?.id ?? null,
     };
   },
-  async ownLast(account: VoiceAccount, to: string[], thread?: VoiceThread): Promise<string[]> {
+  async ownLast(account: VoiceAccount, to: string[], thread?: ThreadRef): Promise<string[]> {
     const a = rowOf(p, account.id);
     try {
       return await ownLastTo(p.mail, a, to, {
@@ -131,17 +113,17 @@ function within(texts: readonly string[], most: number): string {
 }
 
 /** Makes the target of a mail out of what the owner and code have chosen. Nothing here can send it. */
-export const mailTargets = (p: VoiceParts) => ({
-  channel: 'mail' as const,
+export const mailTargets = (p: VoiceParts): Required<TargetBuilder> => ({
+  channel: 'mail',
   fits: (handle: string): boolean => parseHandle('email', handle) !== null,
   async build(
     account: VoiceAccount,
-    to: VoiceRecipient[],
+    to: Recipient[],
     subject?: string,
-    thread?: VoiceThread,
-    attachments: VoiceAttachment[] = [],
+    thread?: ThreadRef,
+    attachments: Attachment[] = [],
   ): Promise<SendTarget> {
-    const of = (kind: VoiceRecipient['kind']): string[] => [
+    const of = (kind: Recipient['kind']): string[] => [
       ...new Set(to.filter((r) => r.kind === kind).map((r) => addressOf(r.handle))),
     ];
     const rest = {
@@ -174,17 +156,21 @@ export const mailTargets = (p: VoiceParts) => ({
     const rows = accounts.map((a) => rowOf(p, a.id));
     return pickAccount(p.mail, rows, to, { now: p.clock.now() }).then((a) => a?.id ?? null);
   },
-  /** What the card must say when an answer would go somewhere else than to whoever wrote (rule 18). */
-  async warning(thread: VoiceThread): Promise<string | null> {
+  /**
+   * A `Reply-To` that names somebody else than who wrote it (rule 18): of the mail that is answered, and of the newest one
+   * that came in, whichever of them the bot has named.
+   */
+  async answersTo(thread: ThreadRef): Promise<string[]> {
     const ref = refOf(thread);
     const a = rowOf(p, ref.account);
-    const w = await p.mail.whole(a, ref);
-    const others = w.replyTo.filter(
-      ({ handle }) => handle.value !== w.from?.handle.value && !ownOf(a).includes(handle.value),
+    const all = await p.mail.wholeThread(a, ref, MOST_IN_THREAD);
+    const named = all.find((w) => w.id === ref.messageId) ?? (await p.mail.whole(a, ref));
+    const found = [named, all.findLast((w) => !w.sent)].flatMap((w) =>
+      w === undefined || w.sent
+        ? []
+        : w.replyTo.map(({ handle }) => handle.value).filter((v) => v !== w.from?.handle.value),
     );
-    if (others.length === 0 || w.sent) return null;
-    const shown = others.map(({ handle }) => shownHandle(handle)).join(', ');
-    return `This mail asks for answers to ${shown}, which is not who wrote it. The draft goes to the sender.`;
+    return [...new Set(found)].filter((v) => !ownOf(a).includes(v));
   },
 });
 function addressOf(handle: string): string {
@@ -194,21 +180,15 @@ function addressOf(handle: string): string {
 }
 
 /** Whom the owner writes to most, by the headers of what they sent (rule 39). */
-export const peopleWrittenTo = (p: VoiceParts) => ({
+export const peopleWrittenTo = (p: VoiceParts): PeopleSource => ({
   top: (account: VoiceAccount, since: number, limit: number) =>
     mostWrittenTo(p.mail, rowOf(p, account.id), { since, limit, mask: p.mask }),
 });
 
-/**
- * The owner's own mails of a time, for `importSamples`. Nobody calls it by itself: it runs when the owner asks for it, and
- * what comes of it are proposals.
- */
+/** The owner's own mails of a time, by who they were written to. What comes of them are proposals (rule 19). */
 export const mailSamples =
-  (p: VoiceParts) =>
-  (
-    account: VoiceAccount,
-    o: { since: number; limit: number; signal?: AbortSignal },
-  ): Promise<SampleGroup[]> => {
+  (p: VoiceParts): SampleSource =>
+  (account, o) => {
     const a = rowOf(p, account.id);
     const audienceOf = (handle: string): string | null =>
       p.store().readTx((r) => confirmedAudience(r, a.space, handle));

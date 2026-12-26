@@ -80,6 +80,7 @@ struct SetUpPage: View {
     case .modelKey: "Add a sign-in"
     case .ask: "Ask something"
     case .access: "Choose"
+    case .secondDevice: "Add a device"
     default: "Look again"
     }
   }
@@ -90,6 +91,7 @@ struct SetUpPage: View {
     case .modelKey: go(.surface(SignInsSurface.list))
     case .ask: ask()
     case .access: go(.access(nil))
+    case .secondDevice: go(.device)
     default: Task { await model.read(from: workspace) }
     }
   }

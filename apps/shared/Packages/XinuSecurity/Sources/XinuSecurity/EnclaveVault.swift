@@ -71,6 +71,8 @@ public struct EnclaveVault: KeyVault {
     guard biometry != .none else { throw KeyVaultError.noBiometry }
     let access = try Self.presence()
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
+    // The one of the earlier enrolment opens nothing any more, so the vault gets a new one too.
+    try item(.vault, ref).delete()
     try item(.approval, ref).write(key.dataRepresentation)
     if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
     return EnclaveApprovalSigner(key: key, access: access, prompt: prompt)
@@ -116,21 +118,52 @@ public struct EnclaveVault: KeyVault {
     return (EnclaveDeviceSigner(key: key), try approvalSigner(ref))
   }
 
+  // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
+  // owner has read a whole sheet.
+  public func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState {
+    guard try item(.approval, ref).read() != nil else { return .missing }
+    let context = LAContext()
+    var refusal: NSError?
+    let isReady = context.canEvaluatePolicy(
+      .deviceOwnerAuthenticationWithBiometrics, error: &refusal)
+    let (made, enrolled) = (
+      try item(.faces, ref).read(), context.domainState.biometry.stateHash
+    )
+    if isReady { return made == enrolled ? .usable : .changed }
+    // Without a sensor nothing can be compared, unless it says itself that nobody is enrolled any more.
+    if (refusal as? LAError)?.code == .biometryNotEnrolled { return .changed }
+    if let made, let enrolled, made != enrolled { return .changed }
+    return .resting
+  }
+
+  public func approvalKeyId(_ ref: KeyRef) throws -> String? {
+    guard let sealed = try item(.approval, ref).read() else { return nil }
+    let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
+    return base64url(Data(SHA256.hash(data: key.publicKey.x963Representation)))
+  }
+
+  public func destroyApproval(_ ref: KeyRef) throws {
+    for part in [Part.approval, .faces, .vault] { try item(part, ref).delete() }
+  }
+
   private func approvalSigner(_ ref: KeyRef) throws -> (any ApprovalSigner)? {
-    guard let sealed = try approvalKey(ref) else { return nil }
+    guard try approvalState(ref) == .usable, let sealed = try item(.approval, ref).read()
+    else { return nil }
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
     return EnclaveApprovalSigner(key: key, access: try Self.presence(), prompt: prompt)
   }
 
-  /// The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
-  /// owner has read a whole sheet.
-  private func approvalKey(_ ref: KeyRef) throws -> Data? {
-    guard try item(.faces, ref).read() == Self.enrolledState() else { return nil }
-    return try item(.approval, ref).read()
+  private func approvalKey(_ ref: KeyRef) throws -> Data {
+    let state = try approvalState(ref)
+    if state == .resting { throw KeyVaultError.sensorResting }
+    guard state == .usable, let sealed = try item(.approval, ref).read() else {
+      throw KeyVaultError.approvalKeyDead
+    }
+    return sealed
   }
 
   public func vaultKey(_ ref: KeyRef) throws -> String {
-    guard try approvalKey(ref) != nil else { throw KeyVaultError.approvalKeyDead }
+    _ = try approvalKey(ref)
     if let sealed = try item(.vault, ref).read() {
       return base64url(try Self.opener(sealed).publicKey.x963Representation)
     }
@@ -142,7 +175,7 @@ public struct EnclaveVault: KeyVault {
   public func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws
     -> any OwnerGesture
   {
-    guard let approval = try approvalKey(ref) else { throw KeyVaultError.approvalKeyDead }
+    let approval = try approvalKey(ref)
     guard let vault = try item(.vault, ref).read() else { throw KeyVaultError.noKeys }
     let access = try Self.presence()
     let (signing, opening): (LAContext, LAContext)
@@ -276,7 +309,10 @@ private enum Owner {
     } catch let error as LAError {
       switch error.code {
       case .userCancel, .appCancel, .systemCancel: throw KeyVaultError.cancelled
-      case .biometryNotEnrolled, .biometryNotAvailable: throw KeyVaultError.noBiometry
+      case .biometryNotEnrolled: throw KeyVaultError.approvalKeyDead
+      case .biometryNotAvailable, .biometryLockout: throw KeyVaultError.sensorResting
+      // A keyboard with the sensor is not paired with this Mac, or is off. An iPhone has no name for either.
+      case _ where [-12, -13].contains(error.code.rawValue): throw KeyVaultError.sensorResting
       default: throw error
       }
     }

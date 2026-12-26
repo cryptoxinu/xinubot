@@ -86,7 +86,8 @@ const withChannels = (m: DaemonModule): DaemonModule => {
   const channels = new FixtureChannel().module();
   return { ...m, wire: (h) => void (channels.wire(h), m.wire(h)) };
 };
-const o = { swap: withChannels, spaces: ['personal', 'work'] };
+// Its mail is made up, so the one that ships stays away.
+const o = { swap: withChannels, spaces: ['personal', 'work'], without: ['mail'] };
 
 const ask = async (d: WholeDaemon, text: string, space: string): Promise<DraftCard & { cardId: string }> => {
   const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space });

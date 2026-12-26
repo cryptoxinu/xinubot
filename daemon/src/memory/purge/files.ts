@@ -341,7 +341,7 @@ export async function searchHome(
     short: readonly string[];
     taught?: TaughtBy;
     refs?: readonly string[];
-    along?: ReadonlyMap<string, readonly Said[]>;
+    along?: ReadonlyMap<string, { said: readonly Said[]; only: string | null }>;
   },
   digest: Digest,
 ): Promise<{ hits: HomeHit[]; lines: HomeLine[]; tasks: string[]; ids: string[]; folders: string[] }> {
@@ -400,8 +400,8 @@ export async function searchHome(
             .join(' '),
         );
       // Of a line that can only be of another space the owner is asked.
-      const ofFacts = (along?.get(path) ?? []).flatMap((v) => {
-        const isOf = ofSpace(path, text, v.space);
+      const ofFacts = (along?.get(path)?.said ?? []).flatMap((v) => {
+        const isOf = ofSpace(path, text, v.space, along?.get(path)?.only ?? null);
         return spansOf(lines, wordsIn([v.text])).filter(
           (s) => isOneLine(s) && isOf(lines[s.from]?.raw ?? ''),
         );

@@ -146,6 +146,13 @@ export interface Proof {
   account: string;
   item: string;
 }
+export interface Proved extends Proof {
+  /**
+   * Writes what the proof has read into the row, in the transaction that puts this access in force. Until then it may
+   * be that of somebody else, and access that comes to nothing leaves nothing behind.
+   */
+  keep?: (t: Tx) => void;
+}
 export interface Entry {
   name: string;
   label: string;
@@ -183,7 +190,7 @@ export interface ConnectionDescriptor {
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
-  proof(a: Account, c: Credentials): Promise<Proof>;
+  proof(a: Account, c: Credentials): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;

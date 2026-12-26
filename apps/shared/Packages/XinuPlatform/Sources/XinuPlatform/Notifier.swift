@@ -27,18 +27,21 @@ public struct Notice: Sendable, Equatable {
   /// The row of the table of categories, which has its actions.
   public let category: String?
   public let level: Level
+  /// With the sound of the system. A reminder that nobody hears is none.
+  public let rings: Bool
   /// Where a tap leads in the app.
   public let url: URL?
 
   public init(
     id: String, title: String, body: String, category: String? = nil, level: Level = .active,
-    url: URL? = nil
+    rings: Bool = false, url: URL? = nil
   ) {
     self.id = id
     self.title = title
     self.body = body
     self.category = category
     self.level = level
+    self.rings = rings
     self.url = url
   }
 
@@ -53,6 +56,8 @@ public enum NoticeError: Error { case placeNotAllowed }
 /// When a notice of this device comes.
 public enum NoticeTime: Sendable, Equatable {
   case at(Date)
+  /// When the clock of this device shows it, in whichever zone the device is by then: year, month, day, hour, minute.
+  case clock(DateComponents)
   /// In metres around a point. Refused with `placeNotAllowed` while the owner has not let the app know the place of the
   /// device; who schedules the first one asks for that.
   case region(latitude: Double, longitude: Double, radius: Double, entering: Bool)
@@ -97,10 +102,13 @@ public struct NoticeReply: Sendable, Equatable {
   /// What the notice led to. Of a push only what was in its box, which nobody but the daemon can fill.
   public let url: URL?
   public let actionId: String?
+  /// What the notice said, for one of this device that takes its place. It says no more than the owner lets it.
+  public let title: String?
+  public let body: String?
 
   public init(
     notice: String, category: String, action: String, text: String? = nil, url: URL? = nil,
-    actionId: String? = nil
+    actionId: String? = nil, title: String? = nil, body: String? = nil
   ) {
     self.notice = notice
     self.category = category
@@ -108,6 +116,8 @@ public struct NoticeReply: Sendable, Equatable {
     self.text = text
     self.url = url
     self.actionId = actionId
+    self.title = title
+    self.body = body
   }
 }
 

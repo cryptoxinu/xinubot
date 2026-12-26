@@ -141,6 +141,10 @@
         try? await Task.sleep(for: .milliseconds(20))
       }
       if step == "offer" || step == "digits-here" {
+        // One that is paired asks for a new key on a live line.
+        while case .open(let workspace) = client.phase, !workspace.link.isLive {
+          try? await Task.sleep(for: .milliseconds(50))
+        }
         while client.beginOffer(name: "Desk Mac") != .begun {
           try? await Task.sleep(for: .milliseconds(50))
         }

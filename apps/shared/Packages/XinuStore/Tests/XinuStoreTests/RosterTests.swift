@@ -27,6 +27,7 @@ import XinuProtocol
           card(6, question, in: otherThread),
           card(7, .notice(NoticeCard(code: "budget", text: "Half is spent", actions: [.ack]))),
           card(8, .notice(NoticeCard(code: "files_changed", text: "Two files", actions: [.undo]))),
+          card(10, .notice(NoticeCard(code: "reminder_changed", text: "Moved", actions: [.undo]))),
           card(9, .proposal(ProposalCard(proposalId: "prp_1", diff: "+ tea"))),
         ]))
     var contents = store.observeRoster().makeAsyncIterator()

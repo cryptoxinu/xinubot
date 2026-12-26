@@ -144,7 +144,8 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
   assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
   assert.ok(!d.lines.join('').includes('a-key-of-the-test'));
 
-  // What waits for the owner's signature is told in plain words too.
+  // What waits for the owner's signature is told in plain words too, and an address that is no company's stands in it.
+  const called = `${new URL(d.server.baseUrl('anthropic')).host} (you call it Anthropic)`;
   const item = { kind: 'provider_entry', key: 'personal/anthropic' };
   const value = { slug: 'anthropic', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' };
   const models = [{ model: 'some-model', role: 'primary' }];
@@ -154,7 +155,7 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
     pending.map((p) => p.words),
     [
       [
-        'Anthropic may answer in Personal, with Some Model. You confirm that Anthropic does not train on what you send.',
+        `${called} may answer in Personal, with Some Model. You confirm that ${called} does not train on what you send.`,
       ],
     ],
   );

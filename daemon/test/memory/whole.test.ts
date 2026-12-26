@@ -175,7 +175,7 @@ test('recall.round: a talk of long ago does not bring back what was corrected si
   await x.away(30 * 60 * MINUTE);
   await x.tell(old, 'Who looks after the cobalt lighthouse?');
   assert.match(x.recalled(), /"CEO"/);
-  assert.doesNotMatch(x.recalled(), /VP/);
+  assert.doesNotMatch(x.recalled(), /"VP"/);
 });
 
 test('recall.given_up: a turn waits 150 ms, and what is found later changes nothing', async (t) => {

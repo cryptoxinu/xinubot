@@ -393,7 +393,7 @@ export class Flow {
         },
         open: suite === undefined ? (good.d.entries ?? []).filter((e) => !e.secret).map((e) => e.name) : [],
         ...(registration === undefined ? {} : { registration }),
-        proof: shownProof(proof, identity),
+        ...{ proof: shownProof(proof, identity), keep: proof.keep },
       };
       const claim = this.#p.store().readTx((r) => claims(r, rowOf(r, root.id), identity, person));
       if (claim.kind === 'refused') throw new ConnectionError('already_connected', claim.details);
@@ -410,7 +410,10 @@ export class Flow {
 
   /** A fresh proof of an account that works, for the one answer that asked for it. */
   async proofOf(d: ConnectionDescriptor, a: Account, c: Credentials): Promise<Proof> {
-    return shownProof(await d.proof(a, c), null);
+    const proof = await d.proof(a, c);
+    const { keep } = proof;
+    if (keep !== undefined) this.#p.store().tx(keep);
+    return shownProof(proof, null);
   }
 }
 /** One line of plain text each, and short (rule 8). */
@@ -423,6 +426,8 @@ const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
 const SAYS_NOTHING_OF_THE_KEY: ReadonlySet<ConnectionReason> = new Set([
   ...(['server_unreachable', 'no_server', 'moved', 'bad_answer', 'folder_closed'] as const),
   'turned_away',
+  // Something is to be added to it, such as the server of an address that does not tell it.
+  'key_missing',
   // It wants a sign-in as well, and the values go along with that.
   'setup_incomplete',
 ]);

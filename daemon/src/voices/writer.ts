@@ -51,6 +51,7 @@ class CountedGate extends BudgetGate {
 }
 export interface WriteAsk {
   runId: string;
+  threadId: string;
   /** Names the requests in what they cost. */
   key: string;
   chain: ModelRef[];
@@ -91,7 +92,7 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     calls.mayRepeat = false;
     return may;
   };
-  const clean = (text: string): string => p.redactor().redact(text, 'provider').text;
+  const clean = (text: string): string => p.redactor().redact(text, 'provider', { thread: q.threadId }).text;
   const user = [
     q.request,
     ...(q.revise === undefined ? [] : [revisionOf(q.revise.draft, q.revise.failures)]),
@@ -111,7 +112,8 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     try {
       const answer = p.client().stream(
         {
-          ...{ chain, policy: q.policy, tools: [], cacheTtl: 'short', attempts: gate, repeatsBroken },
+          ...{ threadId: q.threadId, chain, policy: q.policy, tools: [] },
+          ...{ cacheTtl: 'short', attempts: gate, repeatsBroken },
           maxOutputTokens:
             Math.ceil(q.length * 2 * TOKENS_A_WORD + Buffer.byteLength(q.kept) / BYTES_A_TOKEN) + ROOM,
           system: [{ text: clean(q.prefix), cacheMark: true }],

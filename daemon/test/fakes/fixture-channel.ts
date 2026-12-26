@@ -1,5 +1,6 @@
 import type { JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
+import { sourceRef } from '../../src/connections/registry.ts';
 import { registerRepliedTo } from '../../src/policy/registries.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
@@ -69,7 +70,7 @@ export class FixtureChannel {
       if (newest === undefined) throw new Error('an empty thread');
       const labels: Labels = {
         ...{ spaces: [], private: true, untrusted: t.messages.some((m) => m.from !== null) },
-        privateSources: [`account:${ref.account}`],
+        privateSources: [sourceRef(ref.account, t.conversation)],
       };
       const lines = t.messages.map((m) => `${m.from ?? 'you'}: ${m.text}`).join('\n');
       return {

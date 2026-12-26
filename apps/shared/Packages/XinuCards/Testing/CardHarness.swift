@@ -315,6 +315,15 @@
       kept[view] = kept[view].map { KeptView(view: $0.view, state: state) }
     }
 
+    /// What was begun on a card, and how often it was written down.
+    public var halfWritten: [CardId: JSONObject] = [:]
+    public private(set) var writes = 0
+    public func halfWritten(on card: CardId) async -> JSONObject? { halfWritten[card] }
+    public func keep(halfWritten words: JSONObject?, on card: CardId) async {
+      writes += 1
+      halfWritten[card] = words
+    }
+
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
       let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {

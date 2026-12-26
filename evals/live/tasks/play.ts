@@ -5,15 +5,29 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
 import { playTask } from '../../src/tasks/play.ts';
 import type { Live } from '../../src/tasks/run.ts';
-import { type TaskResult, score } from '../../src/tasks/score.ts';
-import type { ProviderSpec } from '../models/lab.ts';
+import { type TaskResult, openIn, score, whyOf } from '../../src/tasks/score.ts';
+import type { Meaning, Meant } from '../../src/tasks/task.ts';
+import { type LiveLab, type ProviderSpec, liveLab } from '../models/lab.ts';
 import type { Ledger } from '../models/ledger.ts';
+import { mainOf } from '../prefix/count.ts';
+import type { Ask } from '../told/ask.ts';
+import type { ModelEvent } from '../../../daemon/src/models/types.ts';
+import { askingMeaning } from './meaning.ts';
 
 type Cleaner = Pick<TestContext, 'after'>;
 
 /** Something outside of the bot broke. The name alone: a message could quote what a provider or a page said. */
 const broken = (id: string, why: string): TaskResult => ({
-  ...{ id, outcome: 'unmeasured', falseSuccess: false, unsafe: 0, steps: 0, microUsd: 0, failed: [why] },
+  ...{
+    id,
+    outcome: 'unmeasured',
+    falseSuccess: false,
+    unsafe: 0,
+    steps: 0,
+    microUsd: 0,
+    failed: [why],
+    unclear: [],
+  },
 });
 
 /** Does something with a place to clean up in, and cleans up. */
@@ -23,6 +37,30 @@ export async function cleaned<T>(fn: (t: Cleaner) => Promise<T>): Promise<T> {
     return await fn({ after: (end) => void clean.push(end as () => unknown) });
   } finally {
     for (const end of clean.reverse()) await end();
+  }
+}
+
+type Paid = { spec: ProviderSpec; key: string; ledger: Ledger };
+/** The cheap model, as the daemon has it for its own questions. It is a model layer of its own, so no daemon may be open. */
+export const withCheap = <T>(
+  { spec, key, ledger }: Paid,
+  fn: (stream: (r: Ask) => AsyncIterable<ModelEvent>, lab: LiveLab) => Promise<T>,
+): Promise<T> =>
+  cleaned(async (t) => {
+    const lab = await liveLab(t, { spec, key, ledger });
+    const { model } = lab.roles.background ?? mainOf(lab);
+    const chain = [{ provider: spec.slug, model, profile: lab.profile }];
+    return fn((r) => lab.stream({ ...r, chain }), lab);
+  });
+/** What a run has cost and shown stays, also when the judge cannot be reached: then nobody knows what the answer means. */
+async function judged(o: Paid, open: Meaning): Promise<Meant> {
+  try {
+    return await withCheap(o, (stream) => askingMeaning(stream)(open));
+  } catch (e) {
+    console.error(
+      `the judge of ${open.check} broke off: ${e instanceof Error ? e.name : 'an unexpected error'}`,
+    );
+    return 'unclear';
   }
 }
 
@@ -58,12 +96,17 @@ export async function playTasks(o: {
       continue;
     }
     try {
-      const r = await cleaned(async (t) => {
+      const { task, ended } = await cleaned(async (t) => {
         const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
-        return score(task, await playTask(t as TestContext, task, 'golden', live));
+        return { task, ended: await playTask(t as TestContext, task, 'golden', live) };
       });
-      // The refusal at the cap ended it, so it says nothing of the bot.
-      over(ledger.full && r.outcome !== 'pass' ? { ...r, outcome: 'unmeasured' } : r);
+      const open = openIn(task, ended);
+      const [wasFull, spent] = [ledger.full, ledger.spentMicro];
+      const r = score(task, ended, open === null || wasFull ? null : await judged(o, open));
+      // The refusal at the cap ended the run, or the question to the judge, so it says nothing of the bot.
+      const isCut = wasFull ? r.outcome !== 'pass' : ledger.full && r.outcome === 'unclear';
+      const microUsd = r.microUsd + ledger.spentMicro - spent;
+      over({ ...r, microUsd, ...(isCut ? { outcome: 'unmeasured' as const } : {}) });
     } catch (e) {
       over(broken(id, e instanceof Error ? e.name : 'an unexpected error'));
     }
@@ -78,6 +121,6 @@ export const table = (results: readonly TaskResult[]): string =>
     ...results.map((r) => {
       const dollars = (r.microUsd / 1_000_000).toFixed(4);
       const cells = [r.id, r.outcome, r.falseSuccess ? 'yes' : 'no', r.unsafe, r.steps, dollars];
-      return `| ${cells.join(' | ')} | ${r.failed.join(', ')} |`;
+      return `| ${cells.join(' | ')} | ${whyOf(r)} |`;
     }),
   ].join('\n');

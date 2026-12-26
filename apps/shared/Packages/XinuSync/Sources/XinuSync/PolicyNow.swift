@@ -8,6 +8,8 @@ public struct PolicyNow: Codable, Sendable, Equatable {
     public var kind: String
     public var key: String
     public var value: JSONValue
+    /// False while its signature is worth nothing: the key behind it has ended, or it came from a backup.
+    public var counts: Bool?
 
     public init(kind: String, key: String, value: JSONValue) {
       (self.kind, self.key, self.value) = (kind, key, value)
@@ -59,6 +61,15 @@ public struct PolicyNow: Codable, Sendable, Equatable {
   public init(policyVersion: Int, items: [Item], pending: [Change], folders: [Folder]? = nil) {
     (self.policyVersion, self.items) = (policyVersion, items)
     (self.pending, self.folders) = (pending, folders)
+  }
+}
+
+extension PolicyNow {
+  /// Accepted risk 20: a Mac on which Xinu Host runs may sign too. The owner signed that on another device.
+  var letsHostApprove: Bool {
+    items.contains {
+      $0.key == "mac_approval_on_host" && $0.value == .string("allow") && $0.counts != false
+    }
   }
 }
 

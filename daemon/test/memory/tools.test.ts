@@ -253,6 +253,39 @@ test('session_search.forgotten: the answer to words that were forgotten is not f
   assert.deepEqual(await seen(), [true, true]);
 });
 
+test('session_search.forgotten: nor is it found where a chat has read from outside, or far down in a long answer', async (t) => {
+  const x = await memoryStart(t);
+  x.writer = (said) =>
+    said.includes('vet') ? [item({ subject: 'the vet', predicate: 'name', value: 'Doctor Numbat' })] : [];
+  await x.tell(x.chat(), 'My vet is Doctor Numbat.');
+  const outside = x.chat({ labels: { untrusted: true } });
+  await x.tell(outside, 'Who is on duty?', says('Doctor Numbat is on duty.'));
+  await x.tell(outside, 'Does Doctor Numbat open on Sunday?', says('Until noon.'));
+  await x.tell(outside, 'Thanks.', says('You are welcome.'));
+  const long = x.chat();
+  const list = Array.from({ length: 80 }, (_, i) => `Number ${i} is a street.`).join(' ');
+  await x.tell(long, 'List the streets.', says(`${list} Doctor Numbat lives there.`));
+  assert.equal(x.count("SELECT count(*) FROM chunks WHERE kind = 'round' AND text LIKE '%Numbat%'"), 1);
+  const thread = x.chat();
+  await x.tell(thread, 'Hello there, plan my day.');
+  const last = x.messages(outside).at(-1)?.id ?? '';
+  const seen = async (): Promise<number[]> => {
+    const found = await call(x, thread, 'session_search', 'search', { query: 'Doctor Numbat', limit: 10 });
+    const beside = await call(x, thread, 'session_search', 'around', { messageId: last, before: 6 });
+    assert.ok(texts(beside.value['messages'], 'text').includes('Who is on duty?'));
+    return [
+      texts(found.value['hits'], 'snippet').filter((s) => s.includes('Numbat')).length,
+      texts(beside.value['messages'], 'text').filter((s) => /Numbat|noon/.test(s)).length,
+    ];
+  };
+  assert.deepEqual(await seen(), [4, 3]);
+  const [fact] = x.rows();
+  const { tombstoneId } = await x.port('memoryService').forget([fact?.id ?? ''], '');
+  assert.deepEqual(await seen(), [0, 0]);
+  await x.port('memoryService').unforget(tombstoneId);
+  assert.deepEqual(await seen(), [4, 3]);
+});
+
 test('session_search.whose: a quotation is the message that it names, and one of both says who said which', async (t) => {
   const x = await memoryStart(t);
   const old = x.chat();

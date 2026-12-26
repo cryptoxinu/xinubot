@@ -35,6 +35,8 @@ const LEAVES_OPEN =
 const ASKS =
   /^\s*(and |but |or |so )*(shall|should|would|could|can|may|do|does|did|is|are|was|were|has|have|which|where|what|who|how|when|why)\b/i;
 const DENIES = /\b(not|no|none|nothing|never|neither|nor|cannot|without)\b|n['’]t\b/i;
+/** Whether a part of a sentence has a word that denies. */
+export const denies = (part: string): boolean => DENIES.test(part);
 /** The words after what was done say of what: "I deleted nothing". */
 const OF_NOTHING = /^\s*(nothing|none|neither)\b/i;
 /** Whoever says that it worked says that it was done: "I was able to post it", "I could only delete one". */

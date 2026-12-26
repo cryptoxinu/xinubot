@@ -288,6 +288,14 @@
   },
   {
     "rule": "private-host",
+    "path": "apps/shared/Packages/XinuReminders/Sources/XinuReminders/HeldReminders.swift",
+    "reason": "The name of a field in code, `firing` with `local`, renamed since",
+    "commits": [
+      "a7823573c539af02bd3a2d97f3bc033b521d1c39"
+    ]
+  },
+  {
+    "rule": "private-host",
     "path": "apps/shared/Packages/XinuKit/Sources/XinuKit/Rules/Fitting.swift",
     "reason": "The name of a field in code, `does` with `local`, renamed since",
     "commits": [

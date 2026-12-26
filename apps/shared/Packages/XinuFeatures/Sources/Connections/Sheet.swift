@@ -27,8 +27,8 @@ struct ConnectionSheet: View {
         } else {
           ClosedPage(flow: flow, service: service)
         }
-      } else if let missing = flow.missing {
-        SaidPage(flow: flow, words: missing)
+      } else if let notThere = flow.notThere {
+        SaidPage(flow: flow, words: notThere)
       }
     case .work: if let service = flow.service { WorkPage(flow: flow, service: service) }
     case .detail: DetailPage(flow: flow)

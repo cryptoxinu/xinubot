@@ -1,0 +1,59 @@
+import CryptoKit
+import Foundation
+import XinuProtocol
+
+/// One firing of a reminder as its notice knows it. What the device sets itself and what the daemon pushes for the same
+/// firing have one id, so that the later takes the place of the earlier and it is there once.
+public struct FiringNotice: Sendable, Equatable {
+  public static let prefix = "rem_"
+  private static let place = "reminder"
+
+  public let bot: Slug
+  public let slug: Slug
+  public let firing: String
+
+  public init(bot: Slug, slug: Slug, firing: String) {
+    self.bot = bot
+    self.slug = slug
+    self.firing = firing
+  }
+
+  /// The id of a firing may be longer than the 64 bytes that Apple takes, so the notice has the start of its digest. The
+  /// daemon makes the same one.
+  public static func id(of firing: String) -> String {
+    let digest = SHA256.hash(data: Data(firing.utf8))
+    return prefix + digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+  }
+
+  public var id: String { Self.id(of: firing) }
+  public var route: String { "POST /reminders/\(bot)/\(slug)/state" }
+
+  /// It goes with a notice, beside what a tap on it opens.
+  public init?(_ url: URL) {
+    guard url.scheme == AppLink.scheme,
+      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+      let named = items.first(where: { $0.name == Self.place })?.value,
+      let firing = items.first(where: { $0.name == "firing" })?.value, !firing.isEmpty
+    else { return nil }
+    let parts = named.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+    guard parts.count == 2, parts.allSatisfy(Self.isSlug) else { return nil }
+    self.init(bot: parts[0], slug: parts[1], firing: firing)
+  }
+
+  /// Of one that this device set itself. No card is here yet, so a tap opens the app as it is.
+  public var url: URL {
+    var address = URLComponents()
+    address.scheme = AppLink.scheme
+    address.host = Self.place
+    address.queryItems = [
+      URLQueryItem(name: Self.place, value: "\(bot)/\(slug)"),
+      URLQueryItem(name: "firing", value: firing),
+    ]
+    return address.url!
+  }
+
+  private static func isSlug(_ part: String) -> Bool {
+    !part.isEmpty && part.count <= 64
+      && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }
+  }
+}

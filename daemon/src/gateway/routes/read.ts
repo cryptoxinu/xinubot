@@ -187,6 +187,6 @@ export function mountReads(p: Parts): void {
   });
 
   mount<RouteInput, unknown>('GET /devices', {
-    handle: (t) => ok(asJson({ devices: p.devices.listIn(t) })),
+    handle: (t, _q, c) => ok(asJson({ devices: p.devices.listIn(t), ...p.newcomers.whatWaits(t, c) })),
   });
 }

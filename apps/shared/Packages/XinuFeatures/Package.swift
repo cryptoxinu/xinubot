@@ -16,14 +16,14 @@ let package = Package(
     .package(path: "../XinuSync"),
     .package(path: "../XinuCards"), .package(path: "../Look"), .package(path: "../XinuSeal"),
     .package(path: "../XinuKit"),
-    .package(path: "../XinuRooms"),
+    .package(path: "../XinuRooms"), .package(path: "../XinuReminders"),
   ],
   targets: [
     .target(
       name: "XinuFeatures",
       dependencies: [
         "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards", "XinuKit",
-        "XinuRooms",
+        "XinuRooms", "XinuReminders",
         .product(name: "XinuCardsTesting", package: "XinuCards"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuWords", package: "XinuProtocol"),
@@ -44,7 +44,7 @@ let package = Package(
       name: "XinuFeaturesTests",
       dependencies: [
         "XinuFeatures", "XinuDemo", "Look", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
-        "XinuKit", "XinuRooms",
+        "XinuKit", "XinuRooms", "XinuReminders",
         .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
         .product(name: "XinuCardsTesting", package: "XinuCards"),

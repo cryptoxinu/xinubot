@@ -89,27 +89,7 @@ private struct RecordChanges: View {
           Text(RecordWords.title).font(Letters.second).foregroundStyle(Tint.text2)
         }
         .padding(.vertical, Space.l)
-        if let history = model.history {
-          ForEach(Array(history.revisions.enumerated()), id: \.element.rev) { index, revision in
-            if index > 0 { Hairline() }
-            RevisionView(
-              revision: revision, undo: revision.rev == history.canUndo ? undo : nil,
-              open: model.open)
-          }
-          if history.revisions.isEmpty {
-            Text(RecordWords.nothing).font(Letters.second).foregroundStyle(Tint.text2)
-          }
-          if history.next != nil {
-            QuietAction(to: Text("Older changes"), id: "record.more") {
-              Task { await model.readMore() }
-            }
-            .padding(.vertical, Space.m)
-          }
-        } else if let problem = model.problem {
-          Text(problem).font(Letters.message).foregroundStyle(Tint.text2)
-        } else {
-          ProgressView().frame(maxWidth: .infinity)
-        }
+        changes
       }
       .padding(.horizontal, Space.page).padding(.bottom, Space.xl)
     }
@@ -128,14 +108,38 @@ private struct RecordChanges: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("record.changes")
   }
 
+  @ViewBuilder private var changes: some View {
+    if let history = model.history {
+      ForEach(Array(history.revisions.enumerated()), id: \.element.rev) { index, revision in
+        if index > 0 { Hairline() }
+        RevisionView(
+          revision: revision, undo: undo(revision, in: history), open: { model.open($0) })
+      }
+      if history.revisions.isEmpty {
+        Text(RecordWords.nothing).font(Letters.second).foregroundStyle(Tint.text2)
+      }
+      if history.next != nil {
+        QuietAction(to: Text("Older changes"), id: "record.more") {
+          Task { await model.readMore() }
+        }
+        .padding(.vertical, Space.m)
+      }
+    } else if let problem = model.problem {
+      Text(problem).font(Letters.message).foregroundStyle(Tint.text2)
+    } else {
+      ProgressView().frame(maxWidth: .infinity)
+    }
+  }
+
   private var title: String {
     let known = model.history?.title ?? name
     return known.isEmpty ? name : known
   }
 
-  private func undo() {
-    guard let rev = model.history?.canUndo else { return }
-    Task { await model.undo(rev) }
+  /// Nil for all but the change that can be taken back now.
+  private func undo(_ revision: RecordRevision, in history: RecordHistoryAnswer) -> (() -> Void)? {
+    guard let rev = history.canUndo, rev == revision.rev else { return nil }
+    return { Task { await model.undo(rev) } }
   }
 }
 

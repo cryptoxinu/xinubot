@@ -63,7 +63,7 @@ final class RecordChangesModel {
   /// Closes the page and shows the talk in which it was said.
   func open(_ thread: ThreadId) {
     stage.surface = nil
-    stage.opened = nil
+    stage.open(nil)
     stage.talk = thread
   }
 }

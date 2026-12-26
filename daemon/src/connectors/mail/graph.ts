@@ -15,7 +15,15 @@ import {
   textIn,
 } from './client.ts';
 import { nameless, wordsOf } from './gmail.ts';
-import { type HeaderLine, isAutomatic, lineOf, nameOf, provedBy, subjectOf } from './headers.ts';
+import {
+  type HeaderLine,
+  isAutomatic,
+  lineOf,
+  nameOf,
+  provedBy,
+  saidByMicrosoft,
+  subjectOf,
+} from './headers.ts';
 import type {
   Changes,
   Head,
@@ -158,13 +166,17 @@ export class Graph implements MailBackend {
     return this.#whole(c, m, folders);
   }
   async thread(c: Credentials, id: string, limit: number): Promise<Whole[]> {
+    // It goes into a filter, so nothing but an id gets that far.
+    if (!CONVERSATION.test(id)) throw new XinuError('not_found', 'there is no such mail in this account');
     const folders = await this.#folders(c);
     // Sorted here: Microsoft refuses a filter by conversation together with an order.
-    const query = { $filter: `conversationId eq '${literal(id)}'`, $select: HEADS, $top: PAGE };
+    const query = { $filter: `conversationId eq '${id}'`, $select: HEADS, $top: PAGE };
     const all: Head[] = [];
     for await (const m of this.#all(c, `${ME}/messages`, query)) all.push(headOf(m, folders));
-    if (all.length === 0) throw new XinuError('not_found', 'there is no such mail in this account');
-    const newest = all
+    // What is read is of this thread, whatever the filter let through.
+    const own = all.filter((h) => h.threadId === id);
+    if (own.length === 0) throw new XinuError('not_found', 'there is no such mail in this account');
+    const newest = own
       .filter((h) => !h.draft && !h.away)
       .sort((a, b) => a.date - b.date)
       .slice(-limit);
@@ -326,8 +338,8 @@ const NO_FOLDERS: Folders = { sentitems: '', deleteditems: '', junkemail: '', dr
 const pageOf = (limit: number): number => Math.max(1, Math.min(limit, PAGE));
 const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 'YYYY-MM-DD'.length);
 const timeOf = (at: number): string => new Date(at).toISOString().replace(/\.\d+Z$/, 'Z');
-/** A text in a filter of OData. A quote in it is written twice, and an id has none. */
-const literal = (s: string): string => s.replaceAll("'", "''");
+/** The id of a conversation is written in the letters of Base64, in one of its two forms. */
+const CONVERSATION = /^[\w+/=-]{1,500}$/;
 
 /** The search of Microsoft (KQL). Each value stands in quotes, so that no word in it is a command. */
 export function queryOf(q: MailQuery): string {
@@ -382,7 +394,6 @@ function headOf(m: JsonObject, folders: Folders): Head {
     ...{ draft: m['isDraft'] === true || isIn('drafts'), away: isIn('deleteditems') || isIn('junkemail') },
     labels: Array.isArray(categories) ? categories.filter((x) => typeof x === 'string') : [],
     automatic: isAutomatic(lines, who),
-    // Exchange Online does not write its own name in front. A line that came in with a mail it calls by another name.
-    authenticated: provedBy(lines, who, null),
+    authenticated: provedBy(lines, who, saidByMicrosoft),
   };
 }

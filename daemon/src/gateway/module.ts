@@ -32,6 +32,7 @@ import { mountTalk } from './routes/talk.ts';
 import { mountVault } from './routes/vault.ts';
 import { mountVaultItems } from './routes/vault-items.ts';
 import { GatewayServer } from './server.ts';
+import { fewApprovers } from './setup.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
 
@@ -228,7 +229,11 @@ export function gatewayModule(o: {
         health.also(() => {
           const detail = linkFault();
           const fault = { component: 'link', title: 'Connection', state: 'off' } as const;
-          return [...(detail === null ? [] : [{ ...fault, detail }]), ...link.health()];
+          return [
+            ...(detail === null ? [] : [{ ...fault, detail }]),
+            ...link.health(),
+            ...fewApprovers(host),
+          ];
         }),
       );
       host.extend('dates', (dates) => dates.register('link', () => link.dates()));

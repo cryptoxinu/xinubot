@@ -101,11 +101,15 @@ test('install-kit: it starts out of a downloaded image, where macOS marks every 
   // The line of the page, from where the image is opened.
   const words = ['-quiet', '-readonly', '-nobrowse', '-mountpoint', place, image];
   execFileSync('/usr/bin/hdiutil', ['attach', ...words]);
-  t.after(() => spawnSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', place]));
-  // It comes as far as its first question, which another of its scripts asks: this kit has no names of a builder.
-  const r = spawnSync('/bin/bash', [join(place, 'scripts/install-mac.sh'), '--dry-run', l.image('host')], {
-    encoding: 'utf8',
-  });
+  let r;
+  try {
+    // It comes as far as its first question, which another of its scripts asks: this kit has no names of a builder.
+    const start = [join(place, 'scripts/install-mac.sh'), '--dry-run', l.image('host')];
+    r = spawnSync('/bin/bash', start, { encoding: 'utf8' });
+  } finally {
+    // Before the folder around it goes: what is mounted there cannot be deleted.
+    spawnSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', place]);
+  }
   assert.equal(r.status, 1);
   assert.match(r.stderr, /verify-release: names: .*is missing\ninstall-mac: nothing was installed/);
 });

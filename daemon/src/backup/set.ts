@@ -42,6 +42,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'kept_back',
   'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
+  // Without it what the owner wants less of would ring again after a restore.
+  'attention_rates',
   ...['mandates', 'mandate_drafts', 'periods', 'held_firings'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],

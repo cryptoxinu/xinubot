@@ -367,6 +367,34 @@ private func card(
     vault.state.withLock { $0.changeFaces() }
     #expect(try vault.signers(keys).approval == nil)
   }
+
+  /// The Enclave no longer opens anything with a key of the faces of before, so the vault gets a new one beside the new
+  /// approval key, and the owner lets that one in.
+  @Test func aNewApprovalKeyBringsANewKeyForTheVault() async throws {
+    _ = vault.makeDeviceKey(keys)
+    _ = try vault.makeApprovalKey(keys)
+    let before = try vault.vaultKey(keys)
+    #expect(try vault.vaultKey(keys) == before)
+    vault.state.withLock { $0.changeFaces() }
+    #expect(throws: KeyVaultError.approvalKeyDead) { try vault.vaultKey(keys) }
+    _ = try vault.makeApprovalKey(keys)
+    await #expect(throws: KeyVaultError.noKeys) {
+      _ = try await vault.ask(keys, for: .open, reason: "Show it")
+    }
+    #expect(try vault.vaultKey(keys) != before)
+    vault.destroyApproval(keys)
+    #expect(vault.state.withLock { $0.opening.isEmpty })
+  }
+
+  /// A closed lid ends no key: the vault stays shut until the sensor is back, and then opens with the same one.
+  @Test func aRestingSensorKeepsTheKeyOfTheVault() throws {
+    _ = try vault.makeApprovalKey(keys)
+    let key = try vault.vaultKey(keys)
+    vault.state.withLock { $0.isResting = true }
+    #expect(throws: KeyVaultError.sensorResting) { try vault.vaultKey(keys) }
+    vault.state.withLock { $0.isResting = false }
+    #expect(try vault.vaultKey(keys) == key)
+  }
 }
 
 @Suite struct PreparedDraft {

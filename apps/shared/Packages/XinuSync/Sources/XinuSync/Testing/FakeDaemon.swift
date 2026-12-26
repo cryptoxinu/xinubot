@@ -287,7 +287,9 @@
       }
       guard offer.expiresAt > now().millis else { throw refusal(.approvalExpired) }
       guard spentOffers.insert(offer.offerId).inserted else { throw refusal(.conflict) }
-      let id = id("dev")
+      // One that is known by its key stays the device that it is.
+      let id = devices.first { $0.value == offer.signPub }?.key ?? id("dev")
+      if offer.hostInstalled { besideHost.insert(id) }
       enrol(id, signPub: offer.signPub, approvePub: offer.approvePub)
       names[id] = offer.name
       offered[id] = (asked.hostTag, Self.place)
@@ -297,6 +299,9 @@
       return try json(EnrolAnswer(deviceId: id))
     }
     private var spentOffers: Set<String> = []
+    /// Devices on which Xinu Host is too, as they said themselves.
+    public private(set) var besideHost: Set<DeviceId> = []
+    func approvalKey(of device: DeviceId) -> String? { policy.keyId(of: device) }
 
     /// The Mac shows a code again, after an earlier one was used.
     public func showCode() { claim = nil }
@@ -1026,6 +1031,14 @@
         }
         if let words = request.words { say(words, chip, device, request.clientOpId) }
         return try json(answer)
+      case ("devices", "drop-approval"):
+        let request = try read(DropApprovalRequest.self, body)
+        guard words[1] == device, policy.keyId(of: device) == request.keyId else {
+          throw refusal(.notFound)
+        }
+        _ = policy.drop(device)
+        if request.hostInstalled == true { besideHost.insert(device) }
+        return try json(["deviceId": device])
       case ("mandates", "pending"):
         return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):

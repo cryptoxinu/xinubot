@@ -46,7 +46,7 @@ export const ownOf = (a: Pick<Account, 'config'>): string[] => {
   const { address, ownAddresses = [] } = configOf(a);
   return [...new Set([...(address === undefined ? [] : [address]), ...ownAddresses])];
 };
-const BACKENDS: readonly string[] = ['gmail', 'graph'] satisfies MailBackend['id'][];
+const BACKENDS: readonly string[] = ['gmail', 'graph', 'imap'] satisfies MailBackend['id'][];
 /** A row of mail that somebody here can read. */
 const isMail = (a: Account): boolean => a.kind === 'mail' && BACKENDS.includes(configOf(a).backend);
 export function mailRow(r: Reader, id: string, space?: string): Account {

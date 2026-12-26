@@ -135,7 +135,9 @@ test('billing.other_space: a statement that names the login counts in whichever 
   store.tx((tx) => lapseBilling(tx, ACCOUNT, 100));
   assert.deepEqual(read(), { planOnly: false, overageEnabled: false });
   const again = { kind: 'provider_entry', key: 'work/anthropic', at: 200 } as const;
-  store.tx((tx) => signed(tx, { ...again, value: { slug: 'anthropic', kind: 'model', billing: plan } }));
+  store.tx((tx) =>
+    signed(tx, { ...again, value: { slug: 'anthropic', kind: 'model', billing: { ...plan, at: 200 } } }),
+  );
   assert.deepEqual(read(), { planOnly: true, overageEnabled: false }, 'and so does one signed after a lapse');
 
   // What one space says of paid use holds for the login, and so everywhere.

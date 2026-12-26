@@ -45,8 +45,21 @@ public enum KeyVaultError: Error, Equatable {
   /// The owner closed the Face ID prompt.
   case cancelled
   case noBiometry
+  /// The lid is closed, or it rests after too many tries. The key is still good.
+  case sensorResting
   case noKeys
   case keychain(Int32)
+}
+
+/// What the approval key of this device is good for now.
+public enum ApprovalKeyState: Sendable, Equatable {
+  case usable
+  /// The enrolled face or fingers are others now. It never signs again.
+  case changed
+  /// The sensor cannot be reached for now: the lid is closed, or it rests after too many tries.
+  case resting
+  /// It was never made, or it was given up.
+  case missing
 }
 
 /// Names one pairing of this device with one daemon: a hash of the pinned key and a random part. Everything kept here
@@ -90,13 +103,19 @@ public protocol KeyVault: Sendable {
   func carry(from: KeyRef, to: KeyRef) throws
   /// Puts all keys of a name under another one. A Mac makes its keys before it knows for which daemon (R-519).
   func give(_ from: KeyRef, to: KeyRef) throws
-  /// `approval` is nil when there is none or when it is dead.
+  /// `approval` is nil unless it can be used now.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   /// The public half of the key that the owner's key is sealed for on this device, as it travels. It is made when it is
   /// first asked for, under the face or the fingers of the approval key, and never without that key.
   func vaultKey(_ ref: KeyRef) throws -> String
   /// Asks for the face or the finger once, with no way around it by a code.
   func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture
+  /// Read anew each time: a lid closes and a finger is added without a word to the app.
+  func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState
+  /// The name of that key at the daemon, also of one that no longer signs. Nil when there is none.
+  func approvalKeyId(_ ref: KeyRef) throws -> String?
+  /// Gives the right to approve up, and with it the key that opens the vault. The other keys stay.
+  func destroyApproval(_ ref: KeyRef) throws
   /// The key of the pushes, or nil before one was made. The notification extension reads this one and no other.
   func pushKey(_ ref: KeyRef) throws -> (any PushKey)?
   func makePushKey(_ ref: KeyRef) throws -> any PushKey

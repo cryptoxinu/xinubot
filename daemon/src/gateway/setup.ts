@@ -1,4 +1,4 @@
-import type { ModelRef, SetupAnswer, SetupRow } from '@xinu/proto';
+import type { HealthComponent, ModelRef, SetupAnswer, SetupRow } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import { ceilingOf, itemsInForce } from '../policy/signed-items.ts';
@@ -6,12 +6,22 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { SetupName, SetupRead } from './ports.ts';
 
 const ORDER: SetupName[] = [
-  ...(['host', 'pair', 'limits', 'model_key', 'ask', 'access', 'permissions'] as const),
-  ...(['backup', 'accounts', 'voices'] as const),
+  ...(['host', 'pair', 'limits', 'model_key', 'ask'] as const),
+  ...(['second_device', 'access', 'permissions', 'backup', 'accounts', 'voices'] as const),
 ];
 type Read = Omit<SetupRow, 'name'>;
 const DONE: Read = { state: 'done' };
 const next = (reason: string): Read => ({ state: 'next', reason });
+/** The way to a second device that can approve, for "Set up" and for Health. */
+const ADD_ONE = 'Add a phone, or a Mac with Touch ID. If you lose one, the other still approves.';
+const approvers = (h: Host): number => h.store.readTx((r) => h.optional('devices')?.approvers(r) ?? 0);
+/** The line of Health for as long as fewer than two devices can approve (R-333). */
+export function fewApprovers(h: Host): HealthComponent[] {
+  const count = approvers(h);
+  if (count > 1) return [];
+  const title = count === 0 ? 'No device can approve' : 'Only one device can approve';
+  return [{ component: 'second_device', title, state: 'off', detail: ADD_ONE }];
+}
 /** What can have moved a row. A signed change has no event; the device that signed it reads the rows again itself. */
 const MOVES = new Set(['device.enrolled', 'device.changed', 'run.state', 'health.changed']);
 
@@ -48,6 +58,8 @@ export function setupRows(h: Host): () => SetupRow[] {
         ? next('Ask your first question.')
         : { state: 'later', reason: 'After a model can answer.' };
     },
+    // Without a second one the owner has to go to the Mac when the first is lost (R-333).
+    second_device: () => (approvers(h) > 1 ? DONE : next(ADD_ONE)),
   };
 
   const read = (): SetupRow[] =>

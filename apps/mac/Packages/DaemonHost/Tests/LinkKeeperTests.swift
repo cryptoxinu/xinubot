@@ -206,7 +206,8 @@ private struct Bench {
   @Test("link.relays: what the daemon did not take is told again after a while, and then once")
   func toldAgain() async throws {
     let b = try await Bench()
-    let (calls, fails) = (Mutex(0), Mutex(true))
+    let calls = Mutex(0)
+    let fails = Mutex(true)
     await b.keeper.tells { seen in
       calls.withLock { $0 += 1 }
       if fails.withLock({ $0 }) { throw CocoaError(.fileReadUnknown) }

@@ -14,7 +14,7 @@ import type { LocalServers, LocalSpec } from './local.ts';
 import { OwnKey } from './own-key.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { Challenge, Forgotten, RemoteLine } from './remote.ts';
-import type { Server } from './rows.ts';
+import { type Server, hasWorked } from './rows.ts';
 
 export interface ReachParts {
   http: Http;
@@ -83,7 +83,9 @@ export class Reach {
     fn: (client: McpClient, isNew: boolean) => Promise<T>,
   ): Promise<T> {
     const key = `${s.digest} ${s.account.binding}`;
-    const known = this.#met.get(s.server);
+    // Access that is tried beside one that works may be that of somebody else: neither goes on where the other was.
+    const isBeside = o.isTried === true && hasWorked(s);
+    const known = isBeside ? undefined : this.#met.get(s.server);
     const before = known?.key === key ? known : undefined;
     const line = new RemoteLine({
       ...{ http: this.#p.http, server: s.server, definition, secrets: headersOf(definition, c) },
@@ -99,7 +101,7 @@ export class Reach {
     const client = new McpClient(line, before?.met);
     await client.connect({ signal: o.signal, timeoutMs: definition.startupTimeoutSec * 1000 });
     const { met } = client;
-    if (met !== null) this.#met.set(s.server, { key, met, session: line.session });
+    if (met !== null && !isBeside) this.#met.set(s.server, { key, met, session: line.session });
     return fn(client, before === undefined);
   }
 

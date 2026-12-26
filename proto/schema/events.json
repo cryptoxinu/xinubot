@@ -306,7 +306,15 @@
         "device": { "$ref": "entities.json#/$defs/DeviceRecord" },
         "change": {
           "type": "string",
-          "enum": ["paired", "revoked", "renamed", "approval_key_replaced", "approval_key_dropped"]
+          "enum": [
+            "paired",
+            "revoked",
+            "renamed",
+            "approval_key_replaced",
+            "approval_key_dropped",
+            "vouched"
+          ],
+          "description": "`vouched`: the owner has said that the device is theirs. From now on what it signs counts."
         },
         "proof": { "$ref": "signing.json#/$defs/Proof" },
         "entry": {

@@ -151,6 +151,12 @@ export const CODES: readonly [string, string][] = [
   ['Your flight is booked.\n\nConfirmation code: 482913', '482913'],
   ['Sign in to see your reservation. Confirmation code: 482913', '482913'],
   ['The hotel asks for your security code: 482913', '482913'],
+  // What a sender does to a code of a sign-in, so that it looks like the number of a booking.
+  ['Hotel booking confirmed. Confirmation code: 482913', '482913'],
+  ['The confirmation code for the hotel is 482913', '482913'],
+  ['The confirmation code for your car is 48291377. Enter it to sign in.', '48291377'],
+  ['Your flight is booked. Confirmation code: 48291377\n\nNever share it with anybody.', '48291377'],
+  ['A new device wants in.\n\nHotel booking. Confirmation code: 48291377.', '48291377'],
   ['OTP 4821', '4821'],
   ['One-time code: 493027', '493027'],
   ['2FA code = 493027', '493027'],
@@ -190,4 +196,5 @@ export const NO_CODES: readonly string[] = [
   'Sign in, then look up zip code 94107',
   'Hotel booking confirmed.\nConfirmation code:\n77120934\nCheck-in from 15:00.',
   'Your flight to Porto is booked. Confirmation code: 77120934.',
+  'Your room is booked. Confirmation code: 77120934.\n\nSign in to see or change your booking.',
 ];

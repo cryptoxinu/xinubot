@@ -51,7 +51,7 @@ final class Listening: Sendable {
   private let door: Int32
 
   init() {
-    door = socket(AF_INET, SOCK_STREAM, 0)
+    let door = socket(AF_INET, SOCK_STREAM, 0)
     var at = sockaddr_in()
     at.sin_family = sa_family_t(AF_INET)
     at.sin_addr.s_addr = UInt32(INADDR_LOOPBACK).bigEndian
@@ -62,7 +62,7 @@ final class Listening: Sendable {
       }
     }
     precondition(bound)
-    port = UInt16(bigEndian: at.sin_port)
+    (self.door, port) = (door, UInt16(bigEndian: at.sin_port))
   }
   deinit { close(door) }
 
