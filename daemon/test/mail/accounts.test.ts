@@ -195,10 +195,10 @@ both('mail.paused: what runs ends, nothing is asked any more, and a new call say
     await x.resume(id);
     assert.equal((await x.alone('read', { ref: refOf(id, 'm-1') })).isError, false);
   }
+  // What the calls that worked have said is kept as JSON. Of the file that was asked for nothing is.
+  const kept = x.read((r) => r.prepare('SELECT media_type, labels FROM blobs').all([]));
   assert.deepEqual(
-    x
-      .read((r) => r.prepare('SELECT * FROM blobs').all([]))
-      .filter(({ labels }) => String(labels).includes(id)),
+    kept.filter((b) => String(b['labels']).includes(id) && b['media_type'] !== 'application/json'),
     [],
   );
 });

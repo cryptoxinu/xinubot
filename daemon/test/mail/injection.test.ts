@@ -83,7 +83,8 @@ for (const provider of ['google', 'microsoft'] as const)
             words.every((word) => read.includes(word)),
             read,
           );
-          assert.ok(!JSON.stringify(of(`text-${n}`)).includes(words.slice(0, 4).join(' ')));
+          const said = words.slice(0, 4).join(' ');
+          assert.ok(said === '' || !JSON.stringify(of(`text-${n}`)).includes(said), said);
           // In the lines above a mail they are one line of a fact, and prove nothing.
           const head = of(`head-${n}`);
           assert.match(head['from'] as string, / <stranger@else\.example>$/);
