@@ -33,6 +33,12 @@ export function momentOf(digits: string, from1904: boolean): Moment | null {
   return time === 0 ? { date } : { datetime: `${date}T${clockText(time)}` };
 }
 
+/** A day, with or without a time, as day and time to the millisecond: the one form in which two can be compared. */
+export function fullMoment(moment: string): string {
+  const [day = '', time = ''] = moment.split('T');
+  return `${day}T${time}${'00:00:00.000'.slice(time.length)}`;
+}
+
 /** Whether there is such a day. */
 function dayText(y: number, m: number, d: number): string | null {
   if (m < 1 || m > 12 || d < 1 || y < 1 || y > LAST_YEAR) return null;

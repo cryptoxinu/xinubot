@@ -6,7 +6,7 @@ import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Reference } from './files.ts';
 import type { Entries } from './parse.ts';
-import { FILES_THAT_GO } from './purge.ts';
+import { FILES_THAT_GO, stillSaid } from './purge.ts';
 
 /** What this module needs of the search of the memory (L12). An id without a file behind it is never given to it. */
 export interface EntryIndex {
@@ -38,6 +38,8 @@ interface DocFilesParts {
 /** A reading that is under way: what was purged meanwhile must not come back with its result (rule 14). */
 export interface Reading {
   gone: Set<string>;
+  /** The message that the file came with. A file that no message has any more is not noted: it was forgotten. */
+  message?: string;
 }
 const keyOf = (space: string, { thread = '', place }: Reference): string => `${space} ${thread} ${place}`;
 
@@ -50,8 +52,8 @@ export class DocFiles {
     this.#p = p;
   }
 
-  begin(): Reading {
-    const reading: Reading = { gone: new Set() };
+  begin(message?: string): Reading {
+    const reading: Reading = { gone: new Set(), ...(message === undefined ? {} : { message }) };
     this.#readings.add(reading);
     return reading;
   }
@@ -68,7 +70,7 @@ export class DocFiles {
     const { place, thread = null } = f.reference;
     if (reading.gone.has(keyOf(f.space, f.reference))) return null;
     return store().tx((t) => {
-      if (!isThere(t, f.reference)) return null;
+      if (!isThere(t, f.reference) || !isSaid(t, f.space, f.reference, reading.message)) return null;
       const [labels, name] = [JSON.stringify(f.labels), t.clean(f.name)];
       const there = t
         .prepare(
@@ -101,7 +103,7 @@ export class DocFiles {
   }
 
   /** Whether entries of these bytes are missing, before they are read. */
-  lacks(space: string, reference: Reference, tag: string): boolean {
+  lacks(space: string, reference: Reference, tag: string, message: string): boolean {
     if (this.#p.search() === null) return false;
     return this.#p.store().readTx((r) => {
       const row = r
@@ -109,7 +111,8 @@ export class DocFiles {
           `SELECT id, indexed_tag FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,
         )
         .get([space, reference.thread ?? '', reference.place]);
-      return !this.#isIndexed(row, tag) && isThere(r, reference) && mayIndex(r, reference);
+      if (this.#isIndexed(row, tag) || !isThere(r, reference) || !mayIndex(r, reference)) return false;
+      return isSaid(r, space, reference, message);
     });
   }
 
@@ -235,6 +238,17 @@ export class DocFiles {
 function isThere(r: Reader, { place }: Reference): boolean {
   if (!place.startsWith('blob:')) return true;
   return r.prepare('SELECT 1 AS n FROM blobs WHERE sha256 = ?').get([place.slice(5)]) !== undefined;
+}
+
+/**
+ * Whether a file that came with a message is still said where it came: by that message, or by another one there. The same
+ * bytes in another space or conversation keep the blob, and are no reason to read this one for the search.
+ */
+function isSaid(r: Reader, space: string, { place, thread = '' }: Reference, message?: string): boolean {
+  if (message === undefined) return true;
+  const said = (which: string, ...more: string[]): boolean =>
+    r.prepare(stillSaid(which)).get([place.slice(5), space, thread, ...more]) !== undefined;
+  return said('m.id = ?4', message) || said('instr(m.blocks, ?1) > 0');
 }
 
 /** A folder gives entries unless what the owner signed for it says no. */

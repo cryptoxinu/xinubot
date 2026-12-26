@@ -4,7 +4,7 @@ import { type Ask, parse } from '../../src/documents/parse.ts';
 import { DocFault } from '../../src/documents/limits.ts';
 import { type Content, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makePdf, makeWord, para, run } from '../fixtures/workbooks/docs.ts';
-import { TODAY, csv, tagOf } from './support/books.ts';
+import { TODAY, ask, csv, tagOf } from './support/books.ts';
 
 /** What one operation says of one file: refused, exact, or not exact with its lines. */
 async function said(
@@ -166,4 +166,14 @@ test('exact: a file that is wholly understood gives exact answers, in every oper
       const r = await said(bytes, ask);
       assert.deepEqual([r.refused, r.exact], [undefined, true], `${name}, ${op}: ${r.lines.join()}`);
     }
+});
+
+test('exact: a page of a list with one row says that the number of all of them is in doubt', async () => {
+  const page = async (...rows: Content[][]) =>
+    ask(oneSheet([K_V, ...rows]), { table: 'Data!A1:B3', limit: 1 });
+  const cut = await page(['a', 1], ['b', 5], [], ['c', 7]);
+  assert.deepEqual([cut.rows.length, cut.total, cut.exact], [1, 3, false]);
+  assert.match(cut.notes.join(), /there are 2 rows/);
+  const whole = await ask(oneSheet([K_V, ['a', 1], ['b', 5], ['c', 7]]), { table: 'Data!A1:B4', limit: 1 });
+  assert.deepEqual([whole.rows.length, whole.total, whole.exact], [1, 3, true], whole.notes.join());
 });
