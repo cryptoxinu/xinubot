@@ -199,7 +199,8 @@ test('S1: a follow-up with the approved figure and a first note go out, each aft
   );
   const heard = d.script.seen.slice(before).map(textOf).join('\n');
   assert.ok(heard.includes(FIGURE), 'the bot was given the words for the figure');
-  assert.doesNotMatch(heard, /4\.4/, 'and not the draft one');
+  // A time of day has such numbers too, as in 16:33:34.426.
+  assert.doesNotMatch(heard, /(?<!\d)4\.4(?!\d)/, 'and not the draft one');
   await d.waited(UNDONE_BY);
   assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []], 'nothing goes by itself');
 

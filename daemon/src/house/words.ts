@@ -12,6 +12,7 @@ export const saysNothingYet = (n: number): string =>
   n === 1 ? '1 device has not said yet what it is.' : `${n} devices have not said yet what they are.`;
 /** Of the account of a maker, whose things are reached through it and in no other way. */
 export const onHold = (maker: string): string => `${maker} is paused.`;
+export const hasGoneSilent = (maker: string): string => `${maker} does not answer. I ask it again by myself.`;
 export const needsSignIn = (maker: string): string => `Sign in to ${maker} again, in Connections.`;
 export const goesThrough = (maker: string): string =>
   `These things are switched through ${maker}, also when you are at home, so ${maker} sees each change.`;
@@ -134,7 +135,8 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
   if (isQuiet) return `${name} did not take back its old ${ability === 'level' ? 'brightness' : 'colour'}.`;
   if (result === 'refused') return `${name} did not take that.`;
   if (w.isSafer) return `${thing(name, kind)} did not say that it is ${wouldBe(w)}.`;
-  if (ability === 'cover' && value === 0) return `${thing(name, kind)} did not close.`;
+  // It may have closed: that it said nothing is all that is known.
+  if (ability === 'cover' && value === 0) return `${thing(name, kind)} did not say that it is closed.`;
   return noAnswer(name);
 }
 

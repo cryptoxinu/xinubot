@@ -16,7 +16,11 @@ const OFF: Readonly<Record<string, RegExp>> = {};
 /** An extension of a port that a later lane provides, and the lane. Its row goes when the port is there. */
 const WAITS: Readonly<Record<string, string>> = {};
 /** A journey whose tools are there and whose lane still works on it. Its row goes when the journey is whole. */
-const OWED: Readonly<Record<string, string>> = {};
+const OWED: Readonly<Record<string, string>> = {
+  S1: 'L24, with the meeting of Tuesday from the calendar',
+  S3: 'L24, with the rows from seeded mail and calendar',
+  S4: 'L24, with the trip from a booking mail and its place in the calendar',
+};
 
 test('modules.real: the list that ships starts with no stand-in, every extension ran, and nothing is off that need not be', async (t) => {
   const wanted: { module: string; port: string; ran: boolean }[] = [];

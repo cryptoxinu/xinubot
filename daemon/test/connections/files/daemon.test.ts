@@ -128,8 +128,10 @@ test('daemon.cloud_files: a bot finds and takes a file, what stands in it moves 
     services: { id: string; parts?: { id: string }[] }[];
   };
   const parts = services.flatMap((s) => (s.parts ?? []).map((p) => p.id));
-  // Mail is another module with a part of the same suites, and each of the two brings them.
-  assert.deepEqual(parts.sort(), ['google_files', 'google_mail', 'microsoft_files', 'microsoft_mail']);
+  // Mail, the calendar and the contacts are parts of the same suites, and each module brings them.
+  const both = (suite: string): string[] =>
+    ['calendar', 'contacts', 'files', 'mail'].map((part) => `${suite}_${part}`);
+  assert.deepEqual(parts.sort(), [...both('google'), ...both('microsoft')]);
   const g = await connect(d, 'google', google);
   const m = await connect(d, 'microsoft', microsoft);
   since();
