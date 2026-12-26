@@ -328,6 +328,12 @@
       "operations": {},
       "privateWhen": "set by the owner"
     },
+    "connections": {
+      "load": "deferred",
+      "lane": "L36d",
+      "labels": ["per_result"],
+      "operations": { "state": { "effect": "read" }, "offer": { "effect": "internal_write" } }
+    },
     "house": {
       "load": "deferred",
       "lane": "L92a",
