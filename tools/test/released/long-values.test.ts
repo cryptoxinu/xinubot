@@ -81,6 +81,11 @@ test('released.long_values: a page that lies there alone and holds a piece of an
   assert.deepEqual(found(OURS, middle), []);
   assert.deepEqual(foundAt(0x41, OURS, middle.slice(1)), []);
   assert.deepEqual(found(middle), ['account-id'], 'nothing says that it is ours');
+  // The last figures of a moment, behind a page whose number ends in a letter.
+  const [whole, figures] = ['"at":1798324700000,', '24779539'];
+  assert.deepEqual(foundAt(0x44, whole, `${figures},`), []);
+  assert.deepEqual(foundAt(0x44, `${figures},`), ['account-id'], 'no moment stands there whole');
+  assert.deepEqual(foundAt(0x44, '"at":1798360000000,', `${figures},`), ['account-id'], 'of another hour');
 });
 
 test('released.long_values: what belongs to no whole value stays where it is, and nothing is lost', (t) => {

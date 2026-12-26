@@ -19,6 +19,10 @@ const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
 /** One of our ids, and a word that may be a piece of one. */
 const ID = /01[0-9A-HJKMNP-TV-Z]{24}/g;
 const PIECE_OF_ID = /(?<!\w)[0-9A-Z]{8,26}(?!\w)/g;
+/** A moment in milliseconds, and the last figures of one behind a letter. */
+const TIME = /(?<!\d)1\d{12}(?!\d)/g;
+const END_OF_TIME = /^[A-Z](\d{8,10})$/;
+const HOUR_MS = 60 * 60_000;
 /** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
 /** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
@@ -164,8 +168,16 @@ export function textsOfKeep(packed: Buffer): { path: string; text: string; isRea
   // one, and its last byte can be a sign or a letter, which then stands right before the piece.
   const isPiece = (word: string): boolean =>
     ids.some((id) => id.includes(word) || id.includes(word.slice(1)));
+  // A moment is cut in the same way, and the letter before its last figures makes an account of them. It is one when it
+  // lies within an hour of a moment that stands whole somewhere: whatever was written then names more than one.
+  const times = [...new Set(all.flatMap((f) => f.texts.flatMap((text) => text.match(TIME) ?? [])))];
+  const isEndOfTime = (word: string): boolean => {
+    const end = END_OF_TIME.exec(word)?.[1];
+    if (end === undefined) return false;
+    return times.some((at) => Math.abs(Number(at.slice(0, -end.length) + end) - Number(at)) <= HOUR_MS);
+  };
   const withoutPieces = (text: string): string =>
-    text.replace(PIECE_OF_ID, (word) => (isPiece(word) ? '' : word));
+    text.replace(PIECE_OF_ID, (word) => (isPiece(word) || isEndOfTime(word) ? '' : word));
   return all.map(({ path, texts, isRead }) => ({
     path,
     // Its folders one a line: `data/home/bots` is no folder of somebody's machine.
