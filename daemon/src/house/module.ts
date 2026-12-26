@@ -44,6 +44,20 @@ const NO_HOST: HostSide = {
   stop: () => Promise.resolve(),
 };
 
+/** Xinu Host, which another module provides. The modules are still being wired here, so it is known a moment later. */
+export function xinuHost(h: Pick<Host, 'extend'>): HostSide {
+  let host = NO_HOST;
+  h.extend('houseHost', (p) => {
+    host = p;
+  });
+  return {
+    mark: () => host.mark(),
+    onMark: (fn) => host.onMark(fn),
+    start: () => host.start(),
+    stop: () => host.stop(),
+  };
+}
+
 /** The things of the home: found, added, switched and shown (R-460 to R-476). */
 export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonModule {
   let house: House | null = null;
@@ -53,7 +67,7 @@ export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonMod
     core: false,
     requires: ['toolRegistry', 'labels', 'connections'],
     wire(h) {
-      let host = given ?? h.optional('houseHost') ?? NO_HOST;
+      let host = given ?? xinuHost(h);
       let isSimulated = false;
       SIMULATED: if (given === undefined) {
         const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });

@@ -9,6 +9,8 @@ import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { Keeper } from '../../src/house/keeper.ts';
+import { xinuHost } from '../../src/house/module.ts';
+import { linesOf } from '../../src/house/lines.ts';
 import { FABRIC_SECRET, type HostSide } from '../../src/house/ports.ts';
 import { onEnd } from '../support/on-end.ts';
 import { until } from '../support/scripted-client.ts';
@@ -57,6 +59,8 @@ test('house.host: start, fall, another network and stop of the program over the 
     onOther: () => undefined,
   });
   onEnd(t, () => keeper.end());
+  // What is heard is of the program that runs now.
+  xinu.before = () => Promise.resolve(void (events.length = 0));
   await keeper.begin();
   assert.equal(xinu.programs.length, 0, 'nothing is ours, so nothing runs');
 
@@ -75,15 +79,24 @@ test('house.host: start, fall, another network and stop of the program over the 
   /** Once more all of it: the same device, not added again, that does what it is told and tells what is done to it. */
   const isWhole = async (nth: number): Promise<void> => {
     await until(() => ups.length === nth, `the start ${nth}`);
-    assert.deepEqual(
-      ups[nth - 1]?.paired.flatMap((p) => p.devices.map((d) => d.id)),
-      [device.id],
-    );
+    const up = ups[nth - 1];
+    // What a kill left half written it asks the device for, and names it when it knows it whole again.
+    const known = () => [
+      ...(up?.paired ?? []),
+      ...events.flatMap((e) => (e.event === 'paired' ? [e.paired] : [])),
+    ];
+    await until(() => known().length > 0, 'the device is known');
+    assert.deepEqual(new Set(known().flatMap((p) => p.devices.map((d) => d.id))), new Set([device.id]));
+    const reaches = () => [
+      ...(up?.reach ?? []),
+      ...events.flatMap((e) => (e.event === 'reach' ? [e.reach] : [])),
+    ];
+    await until(() => reaches().some((r) => r.device === device.id && r.state === 'ok'), 'it is reached');
     assert.equal(lamp.controllers, 1);
     assert.deepEqual(store.held.get(FABRIC_SECRET), key);
     const act = (value: string) =>
       keeper.client.ask('act', { part, ability: 'power', value, deadlineMs: 10_000 }, 15_000);
-    await until(() => keeper.reach === 'here', 'it is reached');
+    assert.equal(keeper.reach, 'here');
     assert.equal((await act('on')).result, 'confirmed');
     assert.equal(lamp.is('onOff')['onOff'], true);
     events.length = 0;
@@ -131,12 +144,12 @@ test('house.host: only the one that says the word gets in, and only this account
       c.write(said);
     }
   };
-  const { stream, onEnd: over } = await side.start();
+  const channel = await side.start();
   await Promise.all(strangers);
   assert.equal(existsSync(door), false);
-  const first = await new Promise<string>((resolve) => stream.once('data', (d) => resolve(String(d))));
+  const first = await new Promise<string>((resolve) => linesOf(channel.stream, resolve));
   assert.match(first, /"event":/, 'the program itself is at the other end');
-  const ended = new Promise<void>((resolve) => over(resolve));
+  const ended = new Promise<void>((resolve) => channel.onEnd(resolve));
   await side.stop();
   await ended;
   assert.equal(xinu.running, undefined);
@@ -174,6 +187,16 @@ test('house.host: the started daemon asks Xinu Host for the network, and hears w
   await d.mac.call('daemon.network_moved', { mark: markOf('o') });
   await d.mac.call('daemon.network_moved', {});
   assert.deepEqual(heard, [markOf('o'), null]);
+});
+
+test('house.host: the house of a release asks the Xinu Host that the daemon has, and without one it is nowhere', async (t) => {
+  const { xinu, side } = await host(t);
+  xinu.mark = HOME;
+  const found = xinuHost({ extend: (k, fn) => void (k === 'houseHost' && fn(side as never)) });
+  assert.deepEqual(await found.mark(), HOME);
+  const none = xinuHost({ extend: () => undefined });
+  assert.equal(await none.mark(), null);
+  await assert.rejects(none.start(), /nothing here can start/);
 });
 
 test('house.host: without an answer of Xinu Host no network is known, and the daemon goes on', async (t) => {
