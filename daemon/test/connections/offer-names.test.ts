@@ -119,6 +119,7 @@ test('offer.names: a connector of a bot is found by its bare name only where not
     'Goo gle',
     'S1ack',
     'Google Mail Plus',
+    'G\u043e\u043egle Plus',
     'Microsoft',
   ])
     assert.deepEqual(free(name), [], name);
