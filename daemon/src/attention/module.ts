@@ -13,6 +13,7 @@ export function attentionModule(): DaemonModule {
     wire(h) {
       const talk = new ReminderTalk({
         clock: h.clock,
+        store: () => h.store,
         home: () => h.port('homeRepo'),
         reminders: () => h.port('reminders'),
       });

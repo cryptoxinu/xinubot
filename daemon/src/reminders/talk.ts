@@ -14,7 +14,7 @@ import type { Reminders } from '../scheduler/reminders.ts';
 import type { Stored } from '../scheduler/rows.ts';
 import type { Asked } from '../scheduler/versions.ts';
 import { timeWords } from '../scheduler/words.ts';
-import type { Tx } from '../store/index.ts';
+import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { remindersStore } from '../tools/schedule/index.ts';
 import { behind, remember, tellMade } from '../tools/schedule/notices.ts';
@@ -33,6 +33,8 @@ const NAME_CHARS = 60;
 export interface TalkParts extends Pick<Parts, 'home'> {
   clock: Clock;
   reminders: () => Reminders;
+  /** Only the store itself reads what the owner has set. */
+  store: () => Pick<Store, 'ownerState'>;
 }
 interface Here extends FirstMessage {
   deviceId: string;
@@ -55,7 +57,7 @@ export class ReminderTalk {
       if (remindersStore(r) === 'apple') return 'pass';
       const deviceId = senderOf(r, m.id);
       const here: Here = { ...m, deviceId, now: this.#p.clock.now(), zone: ownerZone(r) };
-      const parts = partsOf(r);
+      const parts = this.#parts();
       const said = grammar.read(m.words, here.now, here.zone, parts, m.space);
       if (said === null || 'held' in said) return 'pass';
       const write =
@@ -77,6 +79,8 @@ export class ReminderTalk {
   readonly #asked = ({ bot, runId, threadId, deviceId }: Here): Asked => ({
     ...{ bot, by: 'owner', provenance: 'user', labels: NONE, given: [], runId, threadId, deviceId },
   });
+
+  readonly #parts = (): DayParts => partsOf(this.#p.store().ownerState({ key: DAYPARTS })[0]?.value);
 
   // -- A new one
 
@@ -190,7 +194,7 @@ export class ReminderTalk {
       .get([DAYPARTS, `card:${card.id}`]);
     if (row === undefined) throw new XinuError('conflict', 'this is too old to be taken back');
     const kept = JSON.parse(String(row['position'])) as { part: DayPart; before: string; time: string };
-    const now = partsOf(t);
+    const now = this.#parts();
     if (now.times[kept.part] !== kept.time)
       throw new XinuError('conflict', 'this hour was changed again since then');
     putTime(t, now, { part: kept.part, time: kept.before }, c.deviceId);

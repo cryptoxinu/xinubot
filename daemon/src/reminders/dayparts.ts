@@ -1,5 +1,4 @@
 import type { JsonObject } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
 import { type BareHour, type DayPart, type DayParts, PARTS } from './form.ts';
 import { EN } from './words.ts';
 
@@ -30,10 +29,9 @@ const isTime = (x: unknown): x is string => typeof x === 'string' && TIME.test(x
 const objectOf = (x: unknown): JsonObject =>
   typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as JsonObject) : {};
 
-/** The hours that the owner has, each that is missing or no time from the table. */
-export function partsOf(r: Reader): DayParts {
-  const row = r.prepare('SELECT value FROM owner_state WHERE key = ?').get([DAYPARTS]);
-  const kept = objectOf(row === undefined ? null : JSON.parse(String(row['value'])));
+/** The hours in the value of that row. One that is missing, or is no time, is that of the table. */
+export function partsOf(value: unknown): DayParts {
+  const kept = objectOf(value);
   const usual = usualParts();
   const [times, alone] = [objectOf(kept['times']), objectOf(kept['dayAlone'])];
   const { otherHalf } = kept;
