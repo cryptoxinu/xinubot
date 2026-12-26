@@ -180,6 +180,9 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
         case 'sheetProtection':
           facts.protected = isTrue(a['sheet']);
           return;
+        case 'hyperlink':
+          facts.hasLinks = true;
+          return;
         default: {
           const kept = KEEPS[tag];
           if (kept !== undefined) facts.keeps.add(kept);

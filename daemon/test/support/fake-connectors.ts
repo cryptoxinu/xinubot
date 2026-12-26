@@ -65,6 +65,7 @@ const slackScopes = (use: Use): string[] => [
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
  * a directory, and three that take a key. Each brings one descriptor and nothing else. `without`: those that this build
  * does not have. `mail: 'ships'`: the module that reads mail is there, and brings both suites and its own part of each.
+ * `files: 'ships'`: the same for the files at both.
  */
 export function registerFakes(
   ask: AskService,
@@ -73,7 +74,10 @@ export function registerFakes(
     waits,
     without = [],
     mail = 'made_up',
-  }: { told: Told[]; waits: Waits; without?: readonly string[]; mail?: 'made_up' | 'ships' },
+    files = 'made_up',
+  }: { told: Told[]; waits: Waits; without?: readonly string[] } & Partial<
+    Record<'mail' | 'files', 'made_up' | 'ships'>
+  >,
 ): void {
   const { registerGuide } = registry;
   const registerConnection = (d: ConnectionDescriptor): void => {
@@ -212,7 +216,7 @@ export function registerFakes(
     ['microsoft', ['Mail', 'Calendar']],
   ] as const)
     for (const name of names)
-      if (name !== 'Mail' || mail === 'made_up')
+      if ({ Mail: mail, Files: files, Calendar: 'made_up' }[name] === 'made_up')
         registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
   registerConnection({
     ...common('slack', 'slack', ask),

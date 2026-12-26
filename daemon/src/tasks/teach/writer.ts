@@ -34,6 +34,8 @@ export interface Brief {
   said: readonly Said[];
   /** The task as it stands, when one is taught anew. */
   task: TaskJson | null;
+  /** The words asked for work that is done already: the sites that it read, by the record of code. */
+  did?: { places: readonly string[] };
   /** Names of tools and connections of the bot. */
   tools: readonly string[];
   /** Titles of items in the vault of this space. */
@@ -68,7 +70,7 @@ const OUTPUT = record({
 const SYSTEM = readFileSync(join(import.meta.dirname, 'teach-prompt.md'), 'utf8').trim();
 
 const marked = (name: string, body: string): string =>
-  `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|task|names))/gi, '(')}\n</${name}>`;
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:owner_said|task|names|done))/gi, '(')}\n</${name}>`;
 
 /** The one request of a teaching: no tools, no conversation, and nothing that the owner did not say. */
 export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Promise<Proposal | null> {
@@ -82,6 +84,7 @@ export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Pr
   const body = [
     ...(b.task === null ? [] : [marked('task', JSON.stringify(plainly(b.task)))]),
     ...(names.length === 0 ? [] : [marked('names', names.join('\n'))]),
+    ...(b.did === undefined ? [] : [marked('done', readFor(b.did.places))]),
     marked(
       'owner_said',
       b.said
@@ -99,6 +102,10 @@ export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Pr
   );
   return said === null ? null : proposalIn(said);
 }
+const readFor = (places: readonly string[]): string =>
+  places.length === 0
+    ? 'It is done. No site was read for it.'
+    : `It is done. The sites that were read, in this order: ${places.map((x) => new URL(x).host).join(', ')}`;
 /** Of the task as it stands, what the writer needs to know: its words, and no id. */
 const plainly = (t: TaskJson): Json => ({
   ...{ title: t.title, when: t.when, sources: t.sources.map((s) => s.label) },

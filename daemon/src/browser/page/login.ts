@@ -1,7 +1,9 @@
+import type { CDPSession } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import {
+  CODE_WORDS,
   type LoginAfter,
   type LoginAsk,
   type LoginField,
@@ -9,7 +11,6 @@ import {
   clearLogin,
   loginAfter,
   loginStep,
-  showsAny,
 } from './login-in-page.ts';
 import type { Tab } from './tab.ts';
 
@@ -20,10 +21,16 @@ const TELL_MS = 5000;
 /** So long the site has to answer the form (rule 21). */
 const ANSWER_MS = 15_000;
 const LOOK_AGAIN_MS = 150;
+/** So long a page has to bring the next step, after the one before went. */
+const NEXT_MS = 10_000;
 const WORLD = 'xinu-login';
 
+/** The library of the browser writes every message to the browser down when this is set (rule 34). */
+export const isTraced = (): boolean => /pw:|\*/.test(process.env['DEBUG'] ?? '');
+
 const gone = (): XinuError => new XinuError('tool_failed', 'the page does not answer');
-const NOWHERE: LoginRead = { path: '', step: null, names: [], why: 'wrong_page', sent: false };
+const NOWHERE: LoginRead = { path: '', step: null, names: [], fields: [], why: 'wrong_page', sent: false };
+const code = CODE_WORDS.source;
 
 /**
  * The page to sign in at, for code alone. It works in one document: when another one is loaded, nothing that was looked
@@ -39,15 +46,19 @@ export class LoginPage {
   }
 
   /** The document as the browser knows it, whatever a script in it says of itself. */
-  async #top(): Promise<{ origin: string; path: string }> {
+  async #top(): Promise<{ origin: string; path: string; document: string }> {
     const { session, frame } = this.#tab.guard;
     if (session === null) throw gone();
     const { frameTree } = await withDeadline(this.#clock, TELL_MS, session.send('Page.getFrameTree'), gone);
     // Chrome makes this origin from the address. Whether the page is shut away from its site is seen in the page itself.
-    const { securityOrigin, url } = frameTree.frame;
-    if (frameTree.frame.id !== frame || !URL.canParse(url)) return { origin: '', path: '' };
+    const { securityOrigin, url, loaderId: document } = frameTree.frame;
+    if (frameTree.frame.id !== frame || !URL.canParse(url)) return { origin: '', path: '', document };
     const { origin, pathname } = new URL(url);
-    return { origin: securityOrigin === origin ? origin : '', path: pathname };
+    return { origin: securityOrigin === origin ? origin : '', path: pathname, document };
+  }
+  /** The name that Chrome gives to the document that is there. One that is loaded anew has another. */
+  async document(): Promise<string> {
+    return (await this.#top()).document;
   }
   async #call<A, T>(fn: (a: A) => T | Promise<T>, a: A): Promise<T> {
     const { session, frame } = this.#tab.guard;
@@ -75,30 +86,49 @@ export class LoginPage {
     return result.value as T;
   }
 
-  /** What the page asks for. A new look, so whatever stood there before is forgotten. */
-  async look(origin: string, path: string | null): Promise<LoginRead> {
+  /**
+   * What the page asks for. A new look, so whatever stood there before is forgotten. `isFirst`: nothing says yet that
+   * somebody signs in here but the page.
+   */
+  async look(origin: string, path: string | null, isFirst: boolean): Promise<LoginRead> {
     this.#world = null;
     const at = await this.#top();
     if (!origin.startsWith('https://') || at.origin !== origin) return NOWHERE;
     if (path !== null && at.path !== path) return { ...NOWHERE, path: at.path };
-    return this.#call(loginStep, { origin, path, type: null });
+    return this.#call(loginStep, { origin, path, code, isFirst, type: null });
+  }
+  /** The next step. Many a page brings it a while after it was loaded. */
+  async next(origin: string): Promise<LoginRead> {
+    const end = this.#clock.elapsed() + NEXT_MS;
+    for (;;) {
+      const now = await this.look(origin, null, false).catch(() => null);
+      // A field that nobody can see is often one that is still on its way.
+      const isComing =
+        now === null || (now.step === null && ['no_form', 'unsafe_page'].includes(now.why ?? ''));
+      if (!isComing || this.#clock.elapsed() >= end) return now ?? NOWHERE;
+      await this.#tab.pause(LOOK_AGAIN_MS);
+    }
   }
 
   /**
    * Types and sends in one call, after the same function has looked at all of it once more. An answer that does not come
-   * says nothing: the page can be gone because the form was sent, so it counts as sent.
+   * says nothing: the page can be gone because the form was sent, so it counts as sent. `may` is asked last of all: no wait
+   * lies between its answer and the call.
    */
   async type(
     origin: string,
     seen: LoginRead,
     values: Partial<Record<LoginField, string>>,
+    { isFirst, may }: { isFirst: boolean; may: () => boolean },
   ): Promise<LoginRead> {
     const { step } = seen;
     if (step === null || this.#world === null || (await this.#top()).origin !== origin)
       return { ...seen, why: 'unsafe_page' };
     // Another document came: nothing was typed into it.
     if ((await this.#after(true).catch(() => null)) === null) return { ...seen, why: 'unsafe_page' };
-    const ask: LoginAsk = { origin, path: seen.path, type: { step, names: seen.names, values } };
+    const type = { step, names: seen.names, values };
+    const ask: LoginAsk = { origin, path: seen.path, code, isFirst, type };
+    if (!may()) return { ...seen, why: 'unsafe_page' };
     return this.#call(loginStep, ask).catch(() => ({ ...seen, sent: true }));
   }
 
@@ -106,13 +136,19 @@ export class LoginPage {
     return this.#call(loginAfter, { isBefore });
   }
   /** Until the site has answered: another page, another step, or a word that the login is wrong. */
-  async answered(before: LoginRead): Promise<'next' | 'refused' | 'silent'> {
+  async answered(before: LoginRead & { origin: string }): Promise<'next' | 'refused' | 'silent'> {
     const end = this.#clock.elapsed() + ANSWER_MS;
     while (this.#clock.elapsed() < end) {
       await this.#tab.pause(LOOK_AGAIN_MS);
       const now = await this.#after().catch(() => null);
       if (now?.isRefused === true) return 'refused';
-      if (now?.isThere === true && (await this.#top()).path === before.path) continue;
+      if (now?.isThere === true && (await this.#top()).path === before.path) {
+        // The name often stays, and the field for the password comes under it.
+        const ask: LoginAsk = { origin: before.origin, path: null, code, isFirst: false, type: null };
+        const step = before.step === 'username' ? await this.#call(loginStep, ask).catch(() => null) : null;
+        if (step?.step === 'password') return 'next';
+        continue;
+      }
       // A page that only hides its form is often still waiting for the site.
       await this.#settle();
       return 'next';
@@ -135,15 +171,46 @@ export class LoginPage {
   clear(): Promise<boolean> {
     return this.#call<null, boolean>(clearLogin, null).catch(() => false);
   }
-  /** One of these stands on the page. A page that does not answer counts as one that shows them. */
-  shows(secrets: readonly string[]): Promise<boolean> {
-    this.#world = null;
-    return this.#call(showsAny, secrets).catch(() => true);
+  /**
+   * All that stands in the page and in every frame of it, as Chrome holds it: texts, addresses, what is in its fields and
+   * in the closed parts, scripts too. The page is not asked, and what is looked for is not told to it. For code alone.
+   */
+  async everything(): Promise<string[]> {
+    const { page, guard } = this.#tab;
+    if (guard.session === null) throw gone();
+    const all = [await this.#held(guard.session)];
+    for (const frame of page.frames().slice(1)) {
+      // A frame that runs in the process of the page is a part of what was read already, and has no session of its own.
+      const own = await page
+        .context()
+        .newCDPSession(frame)
+        .catch((e: unknown) => {
+          if (e instanceof Error && e.message.includes('part of the parent frame')) return null;
+          throw gone();
+        });
+      if (own === null) continue;
+      all.push(await this.#held(own).finally(() => void own.detach().catch(() => undefined)));
+    }
+    return all.flat();
+  }
+  async #held(session: CDPSession): Promise<string[]> {
+    const asked = session.send('DOMSnapshot.captureSnapshot', { computedStyles: [] });
+    const { strings, documents } = await withDeadline(this.#clock, TELL_MS, asked, gone);
+    // A value can be spread over several parts of one line.
+    const lines = documents.map((d) =>
+      (d.nodes.nodeValue ?? []).map((n) => (n < 0 ? '' : (strings[n] ?? '').trim())).join(''),
+    );
+    return [...strings, ...lines];
   }
 
-  /** Nobody comes back from here to a page on which something was typed, not by the page's own script either. */
+  /**
+   * Nobody comes back from here to a page on which something was typed, not by the page's own script either. It throws
+   * when Chrome does not do it, and then the tab has to go.
+   */
   async forgetWay(): Promise<void> {
-    await this.#tab.guard.session?.send('Page.resetNavigationHistory').catch(() => undefined);
+    const { session } = this.#tab.guard;
+    if (session === null) throw gone();
+    await withDeadline(this.#clock, TELL_MS, session.send('Page.resetNavigationHistory'), gone);
   }
   /** Whoever was taking pictures of this page gets no more of them. */
   async stopPictures(): Promise<void> {

@@ -79,6 +79,10 @@ test('closing: every step that was not done has its line, with the reason that c
   ]);
   assert.equal(says(task, with_({ state: 'done' }, { state: 'closed', why: 'sign_in' }))[0], 'needs_you');
   assert.deepEqual(
+    says(task, with_({ state: 'done' }, { state: 'closed', why: 'nothing_found', isSaid: true }))[1].at(-1),
+    'Not done: step 2 ("Then Wayline"). The bot says: nothing was found.',
+  );
+  assert.deepEqual(
     says(task, with_({ state: 'done' }, { state: 'unknown' }))[1].at(-1),
     'Nobody knows whether step 2 ("Then Wayline") was done.',
   );

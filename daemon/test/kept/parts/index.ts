@@ -14,6 +14,7 @@ import { limits } from './limits.ts';
 import { longWork } from './long-work.ts';
 import { mail } from './mail.ts';
 import { memory } from './memory.ts';
+import { onlineSheets } from './online-sheets.ts';
 import { pictures } from './pictures.ts';
 import { reminders } from './reminders.ts';
 import { rules } from './rules.ts';
@@ -44,6 +45,7 @@ export const PARTS: readonly Part[] = [
     found,
     pictures,
     sheets,
+    onlineSheets,
     views,
     vault,
     connection,

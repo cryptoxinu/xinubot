@@ -51,6 +51,7 @@ const OUTWARD = new Set(
   EXECUTE POKE INITIATE REQUEST CUBEKPIMEMBER CUBEMEMBER CUBEMEMBERPROPERTY CUBERANKEDMEMBER CUBESET CUBESETCOUNT
   CUBEVALUE`.split(/\s+/),
 );
+export const handsOn = (name: string): boolean => OUTWARD.has(name);
 const WORDS =
   /"(?:[^"]|"")*"|'(?:[^']|'')*'!?|\[(?<link>\d+)\]|(?<word>[\p{L}_\\][\p{L}\p{N}_.\\]*)(?<call>\s*\()?/gu;
 

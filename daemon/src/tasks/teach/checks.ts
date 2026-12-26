@@ -427,6 +427,21 @@ export function unclearIn(words: string, sources: readonly TaskSource[]): Unclea
 
 const isHeld = (b: Bound, check: RuleCheck | undefined): boolean =>
   check?.kind === 'limit' && b.field === check.field && b.way === check.op;
+/**
+ * "Leave out anything with 2 stops": the check that leaves out these rows holds the amount too. The amount has to be of
+ * the field that it looks at, and to be left out by it: one that leaves out more than 2 stops says nothing of 2.
+ */
+function isLeftOutBy(check: RuleCheck | undefined, field: string | undefined, amount: Amount): boolean {
+  if (check?.kind !== 'leave_out' || field === undefined || !isOneField(check.field, field)) return false;
+  const [than, ...others] = amountsIn(inDigits(check.value));
+  if (than === undefined || others.length > 0) return false;
+  if (than.currency !== undefined && than.currency !== amount.currency) return false;
+  const over = Number(amount.value) - Number(than.value);
+  return check.op === 'gt' ? over > 0 : check.op === 'lt' ? over < 0 : check.op !== 'ne' && over === 0;
+}
+const PRICES = ['price', 'total'];
+const isOneField = (x: string, y: string): boolean =>
+  x.toLowerCase().replace(/s$/u, '') === y.replace(/s$/u, '') || [x, y].every((f) => PRICES.includes(f));
 /** What a rule says beside its check: other limits as they were said, and clauses that refuse or ask for more. */
 export function besideCheck({ words, check }: Pick<TaskRule, 'words' | 'check'>): {
   limits: string[];
@@ -470,6 +485,8 @@ const isNumberLeft = (spoken: string, bounds: readonly Bound[]): boolean =>
   [...inDigits(spoken).matchAll(/\p{Nd}[\p{Nd}.,]*/gu)].some(
     (m) => !bounds.some((b) => b.start < m.index + m[0].length && m.index < b.start + b.said.length),
   );
+const fieldOf = (a: Amount, rest: string): string | undefined =>
+  a.currency === undefined ? UNIT.find(([form]) => form.test(rest))?.[1] : 'price';
 /** "Cap it at 900 euros", "nicht länger als 10 Stunden": amounts that no known word bounds, and that may be limits. */
 function unreadIn(spoken: string, bounds: readonly Bound[], check: RuleCheck | undefined): string[] {
   if (isForeign(spoken) || CONDITION.test(spoken) || ASK.test(spoken)) return [];
@@ -482,6 +499,7 @@ function unreadIn(spoken: string, bounds: readonly Bound[], check: RuleCheck | u
         /(?<!\p{L})(?:als|than)\s+$/iu.test(words.slice(0, a.start)),
     )
     .filter((a) => !bounds.some((b) => b.start >= a.start && b.start < a.end))
+    .filter((a) => !isLeftOutBy(check, fieldOf(a, words.slice(a.end)), a))
     .filter((a) => check?.kind !== 'limit' || check.value !== withCurrency(a.value, a))
     .map((a) => words.slice(a.start, a.end));
 }

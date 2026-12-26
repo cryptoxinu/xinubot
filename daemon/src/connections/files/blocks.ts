@@ -17,6 +17,12 @@ export interface Area {
   right: number;
 }
 
+const letters = (n: number): string =>
+  (n > 26 ? letters(Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + ((n - 1) % 26));
+export const refOf = (row: number, column: number): string => `${letters(column)}${row}`;
+export const addressOf = ({ top, bottom, left, right }: Omit<Area, 'sheetId'>): string =>
+  `${refOf(top, left)}:${refOf(bottom, right)}`;
+
 /** Cells of one request, with those between them that are not touched. */
 const MOST_CELLS = 5_000;
 /** Microsoft takes 20 requests in one batch. */
@@ -26,7 +32,7 @@ const MOST_QUESTIONS = 10;
 
 const sizeOf = (a: Area): number => (a.bottom - a.top + 1) * (a.right - a.left + 1);
 /** Puts places together, from the top down, as long as one request can hold them. */
-function together(all: readonly Area[]): Area[] {
+function together(all: readonly Area[], most = MOST_CELLS): Area[] {
   const out: Area[] = [];
   for (const a of all.toSorted((x, y) => x.sheetId - y.sheetId || x.top - y.top || x.left - y.left)) {
     const last = out.at(-1);
@@ -35,7 +41,7 @@ function together(all: readonly Area[]): Area[] {
         ...{ sheetId: a.sheetId, top: last.top, bottom: Math.max(last.bottom, a.bottom) },
         ...{ left: Math.min(last.left, a.left), right: Math.max(last.right, a.right) },
       };
-      if (sizeOf(both) <= MOST_CELLS) {
+      if (sizeOf(both) <= most) {
         Object.assign(last, both);
         continue;
       }
@@ -86,14 +92,23 @@ export function partsOf(steps: readonly Step[]): (Block | Exclude<Step, Put>)[] 
   return [...out, ...blocksOf(puts)];
 }
 /** What has to be read of a workbook to know that these rows are what they were. */
-export const areasOf = (rows: readonly RowHolds[]): Area[] =>
+export const areasOf = (rows: readonly RowHolds[], most = MOST_CELLS): Area[] =>
   together(
     rows
       .filter((r) => r.holds.length > 0)
       .map(({ sheetId, row, left, holds }) => ({
         ...{ sheetId, top: row, bottom: row, left, right: left + holds.length - 1 },
       })),
+    most,
   );
+/** The same in so few places that one address can name them, with more between them the further they lie apart. */
+export function fewAreas(rows: readonly RowHolds[], count: number): Area[] {
+  const sheets = new Set(rows.map((r) => r.sheetId)).size;
+  for (let most = MOST_CELLS; ; most *= 4) {
+    const areas = areasOf(rows, most);
+    if (areas.length <= Math.max(count, sheets)) return areas;
+  }
+}
 
 /** Whether all of it goes out in one batch, after few enough questions. */
 export const fitsOneBatch = (steps: readonly Step[], rows: readonly RowHolds[]): boolean =>
