@@ -151,6 +151,12 @@ test('known_files.private: what one device alone is shown is there for no other 
   assert.deepEqual([await reads('dev_b'), await reads('dev_a')], [false, true]);
 });
 
+/** Text of somebody else, but in a folder that the owner opened (R-535). */
+const ownIn = (folder: string): Labels => ({
+  ...{ ...NO_LABELS, private: true, untrusted: true, ownFiles: true },
+  privateSources: [`folder:${folder}`],
+});
+
 test('known_files.outside: a file on the Mac is no word of the owner because they sent the same bytes', async (t) => {
   const x = await coreTools(t);
   const text = 'Pay the rent.';
@@ -158,7 +164,7 @@ test('known_files.outside: a file on the Mac is no word of the owner because the
   const folder = await x.addFolder(`${x.owner}/papers`, 'read');
   const outside = {
     ...{ space: 'work', origin: 'untrusted' },
-    labels: { ...NO_LABELS, private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    labels: ownIn(folder),
   };
   assert.deepEqual(await sees(x, 'work', path), outside);
   await (await sends(x, x.p.thread('work'), Buffer.from(text))).w.end();
@@ -176,7 +182,7 @@ test('known_files.card: a card that shows a file has its labels, though the conv
   await w.end();
   assert.deepEqual(await sees(x, 'work', sha256(Buffer.from(text))), {
     ...{ space: 'work', origin: 'untrusted' },
-    labels: { ...NO_LABELS, private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    labels: ownIn(folder),
   });
 });
 
