@@ -1,6 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { faultPoints, watchFaults } from '../../src/engine/fault.ts';
+import { XinuError } from '../../src/errors.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import type { StillTrue } from '../../src/scheduler/registries.ts';
@@ -82,6 +83,8 @@ export interface TriggersLab extends SchedulerLab {
   /** The firings that started something, each with all it stands for. */
   groups(slug: string): Occurrence[][];
   putBots(...slugs: string[]): Promise<void>;
+  /** What Xinu Host keeps. It outlives the daemon. */
+  secrets: Map<string, string>;
   /** One of another bot, with the signature of the owner. */
   makeFor(bot: string, a: Automation): Promise<void>;
 }
@@ -97,10 +100,23 @@ export async function triggersLab(
     isOffline?: () => boolean;
   } = {},
 ): Promise<TriggersLab> {
+  const secrets = new Map<string, string>();
   const lab = await schedulerLab(t, {
     needs: ['triggers'],
-    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir })],
+    modules: (dir) => [...(o.modules?.(dir) ?? []), triggersModule({ ...o, dir, hookPort: 0 })],
     wire(h) {
+      h.provide('secretSource', {
+        get(name) {
+          const value = secrets.get(name);
+          return value === undefined
+            ? Promise.reject(new XinuError('not_found', 'no such secret'))
+            : Promise.resolve(value);
+        },
+      });
+      h.provide('secretCarrier', {
+        put: (name, value) => Promise.resolve(void secrets.set(name, value)),
+        aside: () => Promise.reject(new Error('nobody asks for it here')),
+      });
       for (const [name, source] of Object.entries(sources) as [SourceName, TriggerSource][])
         registerTriggerSource(name, source);
       o.wire?.(h);
@@ -115,6 +131,7 @@ export async function triggersLab(
       ).run([account, kind, `My ${kind}`]);
   });
   const more: Omit<TriggersLab, keyof SchedulerLab> = {
+    secrets,
     async tell(name) {
       b.port('sourceChanged')(name);
       await rest();

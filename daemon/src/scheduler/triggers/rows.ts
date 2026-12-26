@@ -33,11 +33,13 @@ export const watching = (r: Reader): (Watched & { space: string })[] =>
     )
     .all([])
     .map((x) => ({ ...watchedOf(x), space: String(x['space']) }));
-export const placesOf = (r: Reader, source: SourceName): string[] =>
+/** The one that came first before the others. */
+export const watchedBy = (r: Reader, source: SourceName): Watched[] =>
   r
-    .prepare('SELECT * FROM watches WHERE source = ?')
+    .prepare('SELECT * FROM watches WHERE source = ? ORDER BY created_at, bot, automation, member')
     .all([source])
-    .map((x) => placeOf(watchedOf(x)));
+    .map(watchedOf);
+export const placesOf = (r: Reader, source: SourceName): string[] => watchedBy(r, source).map(placeOf);
 /** Those that are asked only when their source says so, whether something holds them or not. */
 export const withoutTime = (r: Reader): string[] =>
   r

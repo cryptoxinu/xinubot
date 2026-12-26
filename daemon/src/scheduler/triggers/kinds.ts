@@ -57,6 +57,7 @@ export function sourceNameOf(r: Reader, { trigger: t }: Watch): SourceName | nul
     case 'file':
       return t.kind;
     case 'webhook':
+      return `webhook:${t.hook}`;
     case 'group':
       return null;
   }
@@ -91,17 +92,16 @@ export function nextLook(source: TriggerSource, w: Watch, state: unknown, now: n
 }
 
 const OURS: readonly SourceName[] = ['bot', 'time', 'tracker'];
-const folderOf = (t: Trigger): string | null =>
-  t.kind === 'file'
-    ? t.path.folderId
-    : t.kind === 'event_source' && t.source.type === 'file'
-      ? t.source.path.folderId
-      : null;
-/** An event from outside is untrusted, and one of a connection or a folder is private to it, whatever its source says (rule 34). */
+/** What the owner's own things stand behind: a connection, a folder, or a program that they gave the key of a hook. */
+function privateOf(t: Trigger): string | null {
+  if (t.kind === 'file') return `folder:${t.path.folderId}`;
+  if (t.kind === 'event_source' && t.source.type === 'file') return `folder:${t.source.path.folderId}`;
+  return t.kind === 'webhook' ? `hook:${t.hook}` : accountOf(t);
+}
+/** An event from outside is untrusted, and one of the owner's own things is private, whatever its source says (rule 34). */
 export function labelsFrom(name: SourceName, w: Watch, given: Labels): Labels {
   if (OURS.includes(name)) return given;
-  const folder = folderOf(w.trigger);
-  const from = accountOf(w.trigger) ?? (folder === null ? null : `folder:${folder}`);
+  const from = privateOf(w.trigger);
   const own = { ...NONE, untrusted: true };
   return unionLabels(
     given,

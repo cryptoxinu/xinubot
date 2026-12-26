@@ -13,6 +13,7 @@ import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
+import { hooksOf } from './triggers/hooks.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
@@ -40,6 +41,7 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   const isOn = a !== null && s.enabled && s.holds.length === 0;
   const limit = isOn && cost.form !== 'code' ? waitsFor(r, s, p.clock.now()) : null;
   const again = a !== null && s.approvedVersion !== null ? mayNot(p, r, versions, s) : {};
+  const hooks = hooksOf(r, s);
   return {
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },
     ...(s.approvedVersion === null ? {} : { approvedVersion: s.approvedVersion }),
@@ -53,6 +55,7 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
     ...lastOf(r, s),
     ...(waiting === null ? {} : { waiting: waiting.sheet }),
     ...again,
+    ...(hooks.length === 0 ? {} : { hooks }),
   };
 }
 const costOf = (versions: Versions, a: Automation, bot: string): CostLine => {

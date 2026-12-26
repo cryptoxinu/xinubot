@@ -487,6 +487,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "AutomationSheet": AutomationSheet.self,
   "AutomationLast": AutomationLast.self,
   "AutomationView": AutomationView.self,
+  "HookView": HookView.self,
+  "HookKey": HookKey.self,
   "AutomationsAnswer": AutomationsAnswer.self,
   "AutomationPutAnswer": AutomationPutAnswer.self,
   "ReminderRequest": ReminderRequest.self,

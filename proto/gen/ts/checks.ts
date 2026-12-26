@@ -108,6 +108,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /automations/{bot}/{slug}/state": { body: validateAutomationStateRequest, query: null, whole: [] },
   "POST /automations/enable": { body: validateSignedOperation, query: null, whole: [] },
   "POST /automations/{bot}/{slug}/run": { body: validateOperation, query: null, whole: [] },
+  "POST /automations/{bot}/{slug}/hooks/{hook}/key": { body: validateOperation, query: null, whole: [] },
   "POST /reminders": { body: validateReminderRequest, query: null, whole: [] },
   "POST /reminders/{bot}/{slug}/state": { body: validateReminderStateRequest, query: null, whole: [] },
   "GET /reminders/upcoming": { body: null, query: validateUpcomingQuery, whole: ["limit","days"] },

@@ -14,6 +14,7 @@ export type SourceName =
   | `message:${string}`
   | `calendar:${string}`
   | `registered:${string}`
+  | `webhook:${string}`
   | 'tracker'
   | 'bot'
   | 'time'
@@ -82,7 +83,10 @@ const sources = new Registry<SourceName, TriggerSource>('source of a trigger');
 /** In `wire`. */
 export const registerTriggerSource = <T extends Trigger>(name: SourceName, source: TriggerSource<T>): void =>
   sources.add(name, source);
-export const findSource = (name: SourceName): TriggerSource | null => sources.get(name) ?? null;
+/** One source stands for the hooks of every name. */
+export const ANY_HOOK: SourceName = 'webhook:*';
+export const findSource = (name: SourceName): TriggerSource | null =>
+  sources.get(name.startsWith('webhook:') ? ANY_HOOK : name) ?? null;
 
 /** Who brings what is not here yet. */
 const LANES: Readonly<Record<string, string>> = {

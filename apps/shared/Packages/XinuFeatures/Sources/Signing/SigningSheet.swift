@@ -82,6 +82,7 @@ struct SigningPage: View {
     case .refused(let why):
       SheetQuestion(question: "This cannot be signed")
       Text(why).exactly().font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    case .keys(let keys): HookKeyPage(keys: keys)
     case .decision(let approval, let differences):
       let bot = bots.first { $0.slug == approval.content.bot }
       if let grant = model.grant {
@@ -427,6 +428,8 @@ struct SigningFoot: View {
           .multilineTextAlignment(.center).padding(.bottom, Space.s)
           .accessibilityIdentifier("signing.note")
         Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .keys = model.content {
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
       } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
@@ -541,7 +544,7 @@ struct SigningFoot: View {
     case .mandate(let sheets): return MandateWords.act(sheets.map(\.offer))
     case .limits: return "Allow these amounts"
     case .owner(let body, let change, _, _): return OwnerWords.act(body, change)
-    case .loading, .refused: return "One moment"
+    case .loading, .keys, .refused: return "One moment"
     }
   }
 }

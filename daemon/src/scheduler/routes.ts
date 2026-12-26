@@ -49,7 +49,7 @@ interface RouteParts {
 }
 
 /** An automation that was asked for, or that works, in a thread of another device is nobody else's to see. */
-const isShown = (seen: Visibility, s: Stored): boolean =>
+export const isShown = (seen: Visibility, s: Stored): boolean =>
   [s.threadId, s.originThread].every((x) => x === null || seen.thread(x));
 /** The automations among what waits for the owner. */
 export const waitingItems =

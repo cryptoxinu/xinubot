@@ -178,7 +178,7 @@ export const AUTOMATION: JSONSchema = only(
     trigger: {
       type: 'object',
       description:
-        '{kind:"cron", expr, tz: IANA zone or "owner", window?: minutes} | {kind:"once", at: ms} | {kind:"bot", bot, event:"run_succeeded"|"run_failed"|"task_done"} | {kind:"event_source", source, extract, state, filter?, cooldown} and {kind:"file", path}, both as `guide` says | {kind:"group", any:[2 to 5 of these]}.',
+        '{kind:"cron", expr, tz: IANA zone or "owner", window?: minutes} | {kind:"once", at: ms} | {kind:"bot", bot, event:"run_succeeded"|"run_failed"|"task_done"} | {kind:"event_source", source, extract, state, filter?, cooldown}, {kind:"file", path} and {kind:"webhook", hook}, all three as `guide` says | {kind:"group", any:[2 to 5 of these]}.',
     },
     gate: {
       type: 'object',

@@ -302,7 +302,7 @@ export async function wholeDaemon(
     entries: [
       ...shipped(
         {
-          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...{ dir, redactor, address, hookPort: 0, ...(web === undefined ? {} : { web }) },
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
