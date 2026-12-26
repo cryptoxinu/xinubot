@@ -27,9 +27,7 @@ struct ToolChoices: Equatable {
   /// Neither the text nor its digest can be believed, so nothing of it is shown.
   struct Unreadable: Error {}
 
-  let server: String
   let change: PolicyNow.Change?
-  let text: ChangeText?
   let policyVersion: Int
   var tools: [Tool]
 
@@ -54,8 +52,7 @@ struct ToolChoices: Equatable {
       else { return nil }
       return Tool(name: name, key: item.key, given: rule, rule: rule)
     }
-    server = String(thing.dropFirst("mcp:".count))
-    (self.change, self.text, policyVersion) = (change, text, policy.policyVersion)
+    (self.change, policyVersion) = (change, policy.policyVersion)
     tools = new + signed.sorted { $0.name < $1.name }
   }
 
@@ -64,10 +61,9 @@ struct ToolChoices: Equatable {
   /// Without its line a bot would never find a tool.
   var canGoOn: Bool { (change != nil || isEdited) && tools.allSatisfy(\.rule.hasLine) }
 
+  /// Every tool of the list, also one that is signed already: what is asked for is read once more before it is signed.
   mutating func setAll(_ setting: ToolRule.Setting?) {
-    for index in tools.indices where tools[index].waits || waiting.isEmpty {
-      tools[index].rule.setting = setting
-    }
+    for index in tools.indices { tools[index].rule.setting = setting }
   }
 
   /// What is asked for in place of the change that waits: the same with what the owner chose.

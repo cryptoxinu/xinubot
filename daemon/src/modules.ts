@@ -29,6 +29,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
+import { sheetLinksModule } from './sheet-links/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
@@ -141,6 +142,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: trackersModule() }] : []),
     // What the owner holds and what moved in their accounts, in three of those trackers (L43a).
     ...(o.waits === undefined ? [{ module: moneyModule() }] : []),
+    // Trackers that stay in step with a sheet that the owner keeps (L94).
+    ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
@@ -203,7 +206,10 @@ export const modules = (o: {
           { module: memoryModule({ dir: o.dir }) },
           // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
           { module: delegationModule({ dir: o.dir }) },
-          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+          {
+            module: backupModule({ dir: o.dir, version: () => o.link().health.appVersion }),
+            whenPaused: true as const,
+          },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule(), whenPaused: true as const },

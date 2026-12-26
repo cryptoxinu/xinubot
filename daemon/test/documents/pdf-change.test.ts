@@ -10,7 +10,7 @@ import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { TODAY, readFile, refuses, tagOf } from './support/books.ts';
 import { carried } from './support/hands.ts';
-import { madeForm, keepToLookAt } from './support/made.ts';
+import { addOlder, inOne, keepToLookAt, madeForm } from './support/made.ts';
 
 const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
   fillPdf(old, fields, await ownersPart(old));
@@ -28,24 +28,6 @@ async function filled(old: Buffer, fields: FieldValues): Promise<Buffer> {
     (name) => (name === 'next' ? made : old),
   );
   return made;
-}
-
-/** Such forms have a field and its place on the page in one, and no value where nobody wrote one. */
-function inOne(pdf: PDFDocument, name: string): PDFDict {
-  const over = pdf.getPage(0).node.Annots() ?? assert.fail('it has fields');
-  const { dict, ref } = pdf.getForm().getField(name).acroField;
-  const [kid] = dict.lookup(PDFName.of('Kids'), PDFArray).asArray();
-  for (const [key, x] of pdf.context.lookup(kid, PDFDict).entries())
-    if (key !== PDFName.of('Parent')) dict.set(key, x);
-  over.set(over.indexOf(kid ?? assert.fail(name)) ?? assert.fail(name), ref);
-  for (const key of ['Kids', 'V']) dict.delete(PDFName.of(key));
-  return dict;
-}
-/** Describes the form a second time, in the older way. */
-function addOlder(pdf: PDFDocument, data: string): void {
-  const all = `<xfa:datasets xmlns:xfa="x"><xfa:data>${data}</xfa:data></xfa:datasets>`;
-  const older = [PDFString.of('datasets'), pdf.context.register(pdf.context.flateStream(all))];
-  pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj(older));
 }
 
 describe('pdf.fill', () => {
@@ -180,6 +162,23 @@ describe('pdf.fill', () => {
     const told = await withGroups('by the lake');
     assert.equal((await valuesIn(told)).get('answer.answer'), 'by the lake');
     await refuses(filled(told, { name: 'Ana Moreau' }), /"answer.answer" has changed/, 'tool_failed');
+  });
+  it('a form with a page that nobody can read stays as it is, and its other pages are read', async () => {
+    const whole = makePdf([[[50, 700, 'one']], [[50, 700, 'two']]], {
+      over: ['/Subtype /Widget /Rect [50 600 200 620] /FT /Tx /T (name)'],
+    }).toString('latin1');
+    // The list of the pages leads to the drawing of the second one, which is no page.
+    const old = Buffer.from(
+      whole.replace(/(\/Kids \[\d+ 0 R )(\d+)/, (_, first: string, n: string) => `${first}${Number(n) - 1}`),
+      'latin1',
+    );
+    assert.equal(old.length, whole.length);
+    await refuses(filled(old, { name: 'x' }), /page 2 of the PDF is damaged/, 'invalid_file');
+    for (const part of ['text', 'form'] as const) {
+      const read = await readFile(old, { part });
+      assert.match(read.text ?? '', part === 'text' ? /one/ : /"name" text: empty/, part);
+      assert.match(read.notes?.join() ?? '', /1 page is damaged.*: 2\./, part);
+    }
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();

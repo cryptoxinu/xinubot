@@ -88,6 +88,8 @@ const NOT_YET: Readonly<Record<string, readonly string[]>> = {
   occurrences: ['event_blob'],
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
+  sheet_links: ['rel_path', 'place', 'columns'],
+  sheet_base: ['key', 'data', 'was'],
   accounts: ['label', 'config'],
   telegram_messages: ['sender', 'chat_title', 'text', 'attachment'],
   folders: ['label', 'path', 'body'],

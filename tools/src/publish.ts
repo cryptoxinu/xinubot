@@ -24,7 +24,7 @@ import { type Phrases, withoutCodes, withoutCodesInComments } from './publish/co
 import { theyFor, theyInComments } from './publish/people.ts';
 import { LANES, LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, SENTENCES, VERBATIM } from './publish/plan.ts';
 
-interface Edit {
+export interface Edit {
   path: string;
   from: string;
   to: string;
@@ -133,6 +133,12 @@ export function cleanEdition(
       })),
   );
   return { files: [...files, ...pages], toRead };
+}
+
+/** The files that an edit names and that are not there, by their paths in this repository: nobody would miss the edit. */
+export function editsOfNothing(paths: readonly string[], edits: readonly Edit[]): string[] {
+  const there = new Set([...paths, ...MOVED.filter((m) => paths.includes(m.from)).map((m) => m.to)]);
+  return [...new Set(edits.map((e) => e.path).filter((path) => !there.has(path)))];
 }
 
 /** Words that speak of our work and not of the product. */

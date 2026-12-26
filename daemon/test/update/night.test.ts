@@ -188,6 +188,35 @@ test('quiet_line: a release that waits is told once in a morning card, and only 
   assert.deepEqual(line(u), ['Version 1.4.0 of Xinu Bot is there']);
 });
 
+test('quiet_line: a repair of a fault in safety is told on the day it is out, and all else keeps its week', async (t) => {
+  const u = await atNoon(t);
+  const { d, shelf } = u;
+  const offered = async (): Promise<string | undefined> => (await u.status()).available?.version;
+  const asked = (): string[] =>
+    shelf.web.asked.filter((a) => a.host === 'github.com').map((a) => a.path.replace(/^.*\/releases/, ''));
+  assert.deepEqual(d.rows("SELECT schedule FROM system_jobs WHERE name = 'update-safety'"), [
+    { schedule: 'daily@10:10' },
+  ]);
+  d.store.tx(morningTold);
+  shelf.put('1.2.0');
+  const before = asked().length;
+  await d.host.port('updates').lookForSafety();
+  assert.deepEqual(asked().slice(before), [
+    '/latest/download/release.json',
+    '/download/mac-v1.2.0/release.json',
+  ]);
+  assert.deepEqual([line(u), notices(u, 'update_safety')], [[], []]);
+  assert.equal(await offered(), '1.1.0', 'what is no repair waits for the look of the week');
+
+  shelf.put('1.2.1', { entry: { safety: '1.2.1' } });
+  await d.host.port('updates').lookForSafety();
+  assert.match(notices(u, 'update_safety')[0] ?? '', /^Version 1\.2\.1 .* repairs a fault in its safety/);
+  assert.equal(await offered(), '1.2.1');
+  await d.host.port('updates').lookForSafety();
+  assert.equal(notices(u, 'update_safety').length, 1, 'once');
+  assert.deepEqual(line(u), []);
+});
+
 test('a release with a field of a later version is still a release', () => {
   const host = {
     ...{ bundleId: 'org.example.host', version: '1.1.0', build: 7, commit: 'c0'.repeat(20) },

@@ -67,7 +67,10 @@ export function figureIn(c: WholeCell | undefined, mark: Mark | null = null): Re
   return { size, ...(currency === undefined ? {} : { currency }) };
 }
 
-export function dayIn(c: WholeCell | undefined): Read<string> {
+/** Which comes first in a day that is written with three numbers. */
+export type Order = 'dmy' | 'mdy';
+/** A day, or `open`: the text is one day or another, by an order that the file has yet to show. */
+export function dayIn(c: WholeCell | undefined, order: Order | null = null): Read<string> {
   if (c === undefined || isBlank(c)) return null;
   if (!isSure(c)) return 'bad';
   const { value } = c;
@@ -75,14 +78,29 @@ export function dayIn(c: WholeCell | undefined): Read<string> {
     if ('date' in value) return value.date;
     return 'datetime' in value ? value.datetime.slice(0, 10) : 'bad';
   }
-  return typeof value === 'string' ? (dayOfText(value) ?? 'bad') : 'bad';
+  return typeof value === 'string' ? (dayOfText(value, order) ?? 'bad') : 'bad';
 }
-/** The day that a text says in every way that it can be read. Between points the day stands first, as in 2.4.24. */
-export function dayOfText(text: string): string | null {
+/** The day that a text says. Between points the day stands first, as in 2.4.24. Null when it says none, `open` as above. */
+export function dayOfText(text: string, order: Order | null = null): string | null {
   const said = dateText(text.trim());
-  if (/^\d{1,2}\.\d{1,2}\.\d{2}(?:\d{2})?$/.test(text.trim())) return said?.days.dmy ?? null;
-  const [day, ...others] = new Set(Object.values(said?.days ?? {}));
-  return said === null || day === undefined || others.length > 0 || said.isShort === true ? null : day;
+  if (said === null) return null;
+  if (/^\d{1,2}\.\d{1,2}\.\d{2}(?:\d{2})?$/.test(text.trim())) return said.days.dmy ?? null;
+  const both = bothWays(text);
+  if (both === null) {
+    const [day, ...others] = new Set(Object.values(said.days));
+    return day === undefined || others.length > 0 || said.isShort === true ? null : day;
+  }
+  if (both.dmy === both.mdy) return both.dmy ?? null;
+  return order === null ? 'open' : (both[order] ?? null);
+}
+
+/** `05/04/2024` and `5-4-24`, with a time behind it or without: the day in each order, where there is one. */
+const NUMBERS = /^\d{1,2}([/-])\d{1,2}\1(?:\d{2}|\d{4})(?:[T ,].*)?$/;
+export function bothWays(text: string): Partial<Record<Order, string>> | null {
+  const said = NUMBERS.test(text.trim()) ? dateText(text.trim()) : null;
+  if (said === null) return null;
+  const { dmy, mdy } = said.days;
+  return { ...(dmy === undefined ? {} : { dmy }), ...(mdy === undefined ? {} : { mdy }) };
 }
 
 /** In the smallest unit of its currency. Null when it has parts of that. */
