@@ -409,6 +409,7 @@ private func newClient(
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     try await eventually("away") { await daemon.presence.last?.presence == .idle }
+    #expect(await daemon.presence.allSatisfy { $0.kit == 1 })
     await device.client.take(.input)
     try await eventually("there, and away again") {
       await daemon.presence.map(\.presence).suffix(3) == [.idle, .active, .idle]
