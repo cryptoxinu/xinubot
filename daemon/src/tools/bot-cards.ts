@@ -2,7 +2,7 @@ import type { CardKind, Json, Labels, TableCard } from '@xinu/proto';
 import * as validators from '@xinu/proto/validators';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, NewCard, Tx } from '../store/index.ts';
+import { type CardContent, type NewCard, type Tx, isMaker } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { BotCards, CardBody, MadeBody } from './types.ts';
 
@@ -31,7 +31,10 @@ export function registerBotCard(kind: CardKind, check: Check): void {
   later.add(kind, check);
 }
 
-/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). */
+/**
+ * The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). A
+ * kind of the engine that a module has registered is the engine's here as well: a tool of ours has written all of its body.
+ */
 export function botCards(o: {
   runId: string;
   threadId: string;
@@ -54,17 +57,20 @@ export function botCards(o: {
     typeof body === 'function' ? body(t, labels) : { body };
   const cited = (t: TableCard): TableCard =>
     o.cite === undefined ? t : { ...t, rows: t.rows.map((row) => row.map(o.cite ?? String)) };
+  const labelled = (also: Labels | undefined): Labels =>
+    also === undefined ? o.labels() : unionLabels(o.labels(), also);
   return {
     create(kind, body, also) {
       // Whatever can be refused without a transaction is.
       if (typeof body !== 'function') checked(kind, body);
       let id = '';
       o.commit((t) => {
-        const labels = also === undefined ? o.labels() : unionLabels(o.labels(), also);
+        const labels = labelled(also);
         const m = made(t, body, labels);
         const card = {
-          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels, ...inWords(m) },
+          ...{ threadId: o.threadId, runId: o.runId, labels, ...inWords(m) },
           ...checked(kind, m.body),
+          createdBy: isMaker('bot', kind) ? 'bot' : 'engine',
         } as NewCard;
         id = t.putCard(card);
         m.then?.(id);
@@ -72,13 +78,13 @@ export function botCards(o: {
       o.made?.(id);
       return id;
     },
-    update(id, body) {
+    update(id, body, also) {
       o.commit((t) => {
         const row = t.prepare('SELECT kind, thread_id, created_by FROM cards WHERE id = ?').get([id]);
         // The card of another thread, or of the engine, is as good as none.
         if (row === undefined || row['thread_id'] !== o.threadId || row['created_by'] !== 'bot')
           throw new XinuError('not_found', 'this thread has no such card');
-        const labels = o.labels();
+        const labels = labelled(also);
         const m = made(t, body, labels);
         const { body: next } = checked(row['kind'] as CardKind, m.body);
         t.updateCard(id, { body: next, labels, ...inWords(m) });

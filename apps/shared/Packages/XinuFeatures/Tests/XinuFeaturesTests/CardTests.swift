@@ -64,6 +64,41 @@ import XinuSync
   }
 }
 
+/// Who makes which kind, as the daemon has it too (`cards.makers`): it stores no other card.
+private let makers: [String: [String]] = {
+  var root = URL(filePath: #filePath)
+  for _ in 0..<7 { root.deleteLastPathComponent() }
+  let file = root.appending(path: "proto/fixtures/card-creators.json")
+  guard let data = try? Data(contentsOf: file) else { return [:] }
+  return (try? JSONDecoder().decode([String: [String]].self, from: data)) ?? [:]
+}()
+
+@MainActor @Suite struct CardMakers {
+  private let samples = Samples()
+  private let catalog = Catalog(registrations)
+
+  @Test func everyKindHasItsMakers() {
+    #expect(Set(makers.keys) == Set(CardKind.known.map(\.rawValue)))
+  }
+
+  @Test(arguments: makers.keys.sorted())
+  func aCardIsTakenFromItsMakersAlone(_ kind: String) throws {
+    let fixture = try #require(samples.fixtures(CardKind(rawValue: kind)).first)
+    #expect(Catalog.creators(of: fixture.card.body).map(\.rawValue) == makers[kind])
+  }
+
+  /// What a job has found or code has to ask is drawn as what it is, like the same card of a bot.
+  @Test(arguments: makers.filter { $0.value.count == 2 }.keys.sorted())
+  func whatCodeHandsOverIsNoStranger(_ kind: String) throws {
+    let known = CardKind(rawValue: kind)
+    let body = try #require(samples.fixtures(known).first).card.body
+    let fixtures = [CardFields.CreatedBy.bot, .engine].map {
+      CardHarness.Fixture("made by \($0.rawValue)", samples.card(body, by: $0))
+    }
+    #expect(CardHarness.check(catalog, fixtures: fixtures, kind: known) == [])
+  }
+}
+
 @MainActor @Suite struct CardActions {
   private let samples = Samples()
   private let catalog = Catalog(registrations)
@@ -234,7 +269,8 @@ import XinuSync
       }
       let red = try file("a", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
       let blue = try file("b", CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
-      let view = NSHostingView(rootView: AttachmentView(file: red, stage: stage))
+      let view = NSHostingView(
+        rootView: PictureStrip(files: [ShownFile(red)], stage: stage))
       let window = NSWindow(
         contentRect: NSRect(x: -9000, y: -9000, width: 300, height: 300),
         styleMask: [.borderless], backing: .buffered, defer: false)
@@ -253,7 +289,7 @@ import XinuSync
         try (middle()?.redComponent ?? 0) > 0.8
           && (middle()?.blueComponent ?? 1) < 0.3
       }
-      view.rootView = AttachmentView(file: blue, stage: stage)
+      view.rootView = PictureStrip(files: [ShownFile(blue)], stage: stage)
       try await eventually("the second is drawn") {
         try (middle()?.blueComponent ?? 0) > 0.8
           && (middle()?.redComponent ?? 1) < 0.3

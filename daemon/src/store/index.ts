@@ -39,10 +39,10 @@ import {
 } from './tx.ts';
 
 export type { BlobStore } from './blobs.ts';
-export { cardRecord } from './cards.ts';
+export { cardRecord, isMaker } from './cards.ts';
 export { MAX_ITEM_BYTES, eventRow, fitting } from './events.ts';
 export { cardWaits } from './inbox.ts';
-export type { CardContent, CardPatch, NewCard } from './cards.ts';
+export type { CardContent, CardPatch, EngineContent, NewCard } from './cards.ts';
 export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
@@ -229,7 +229,7 @@ function txOf(o: Open): Tx {
     live((_, ...a: A): R => whole(o, () => fn(o, ...a)));
   const t: Tx = {
     prepare: live((_, sql: string) => bound(o, o.db.prepareFor(MODULE_ACCESS, sql))),
-    clean: (words) => o.redactor.redact(words, 'store').text,
+    clean: (words) => o.redactor.redact(words, 'store', { thread: null }).text,
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
     acceptViewTap: operation(acceptViewTap),

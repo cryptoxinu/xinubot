@@ -130,6 +130,9 @@ test('fetch.text: a page that is longer than what is kept says so', async (t) =>
     assert.equal(p?.['status'], 'ok', JSON.stringify(p));
     assert.equal(cut.test(noteOf(p)), isCut, `${path}: ${noteOf(p)}`);
   }
+  const past = noteOf((await open(x, w, at('/long'), { offset: MOST + 10 })).pages[0]);
+  assert.match(past, cut, 'the page goes on, and only what is kept of it has ended');
+  assert.match(past, /the page ends before this offset/);
 });
 
 test('readable.text: each cell of a wide table stands once, also at the edge of what has a column', () => {

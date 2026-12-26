@@ -9,6 +9,11 @@ const NOT_WORDS = /[^\t\n\r\x20-\x7e]+/;
  * and a digest are a key of Twilio.
  */
 const ID_BEFORE_MORE = /01[0-9A-HJKMNP-TV-Z]{24}(?=[0-9a-f])/g;
+/**
+ * An address for examples with the next column right behind it, as the label of an account and its state. Nothing on the
+ * internet ends in a word that only begins with `example`, so no real address is cut in two here.
+ */
+const EXAMPLE_BEFORE_MORE = /@[\w.-]+\.example(?=[a-z]+(?![\w.-]))/gi;
 /** What is sealed looks like chance. Whatever stands in it by chance is nobody's. */
 const SEALED_FROM = 4096;
 const SEALED_BITS = 7.9;
@@ -46,7 +51,7 @@ export function textsIn(content: Buffer, deep = DEEP): string[] {
   if (content.length >= SEALED_FROM && bitsPerByte(content) > SEALED_BITS) return inside;
   const runs = content.toString('latin1').split(NOT_WORDS);
   const words = runs.filter((r) => r.length >= RUN).join('\n');
-  return [words.replace(ID_BEFORE_MORE, '$&\n'), ...inside];
+  return [words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n'), ...inside];
 }
 
 /** The files of a kept installation as texts that a check can read, or null when it is not whole. */

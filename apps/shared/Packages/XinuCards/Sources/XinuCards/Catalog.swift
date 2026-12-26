@@ -178,18 +178,16 @@ public final class Catalog {
     return modules[card.kind]?.load(card)
   }
 
-  /// Who may make which kind (contracts, section 5).
+  /// Who may make which kind (contracts, section 5). `proto/fixtures/card-creators.json` holds the daemon to the same
+  /// list, which stores no card of another maker.
   static func creators(of body: CardRecord.Body) -> [CardFields.CreatedBy] {
     switch body {
-    case .text, .question, .file, .progress, .table, .trip: [.bot]
-    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
+    // Code hands over what a job has found, what a bot has gathered and what it has to ask.
+    case .text, .question, .file, .table, .digest, .view: [.bot, .engine]
+    case .progress, .trip: [.bot]
+    case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker,
+      .mandate, .reminder, .house:
       [.engine]
-    case .mandate: [.engine]
-    case .reminder: [.engine]
-    case .house: [.engine]
-    // The card of a morning is put together by code alone, of what the bots have gathered.
-    case .digest: [.bot, .engine]
-    case .view: [.bot, .engine]
     case .unknown: []
     }
   }

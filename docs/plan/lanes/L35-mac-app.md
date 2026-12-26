@@ -227,7 +227,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
 ### L35a: release, budgets and access
 | # | Rule |
 |---|---|
-| 29 | `release-mac.yml` gains two jobs: `mac_client_build` builds from a clean checkout without a secret; `mac_client` signs, notarises, staples and publishes digest and provenance. The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
+| 29 | `release-mac.yml` gains a job and builds on another: `mac_client_build` builds from a clean checkout without a secret; `host_app` signs, notarises and staples both apps under the owner's one approval, and publishes digest and provenance of both (CHANGES 1023). The release verification script covers it. A release build holds no software signer, test address or scripted data. The build has no expiry; Health shows the end date of the embedded profile. |
 | 30 | No figure for memory, launch or idle use comes from a source. `Tools/measure.sh` records, on the hosted runner and on one real Mac: launch to the first frame with stored data; resident memory after 5 idle minutes, and with 10,000 events mirrored and a thread open; processor time and wake-ups over 10 idle minutes, connected. The designer sets each gate from the first figures. Meanwhile: the app never polls, and while idle sets no timer under 30 seconds. |
 | 31 | VoiceOver reads sidebar, chat and panel in that order and can complete every action. Full Keyboard Access reaches every control. Increase Contrast, Reduce Motion and Reduce Transparency change the tokens. Text has five sizes. Pointer targets are at least 24 by 24 points. A state is never shown by colour alone. |
 

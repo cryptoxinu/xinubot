@@ -33,14 +33,12 @@ public actor OwnerState: OwnerStateStore {
   private let engine: SyncEngine
   private let clock: any Clock<Duration>
   private let typingPause: Duration
-  private var waiting: [StateKey: JSONValue] = [:]
+  private(set) var waiting: [StateKey: JSONValue] = [:]
   private var sending: Set<StateKey> = []
   /// Threads whose pause ended while an earlier put was on its way.
   private var late: Set<ThreadId> = []
   private var pauses: [ThreadId: Task<Void, Never>] = [:]
   private var highest: [ThreadId: Int] = [:]
-  /// Files of unsent text that the daemon has.
-  private var uploaded: Set<Sha256> = []
   private var refusals: [StateKey: Pauses] = [:]
   private var retries: [StateKey: Task<Void, Never>] = [:]
   private var conflicts: AsyncStream<StateKey>.Continuation?
@@ -87,8 +85,8 @@ public actor OwnerState: OwnerStateStore {
   }
 
   private func send(_ key: StateKey) async {
-    guard !sending.contains(key), await engine.isLive else { return }
-    sending.insert(key)
+    // Asked and marked in one step: while this waits for the engine another put of the same key can come by.
+    guard await engine.isLive, sending.insert(key).inserted else { return }
     defer { sending.remove(key) }
     while let value = waiting[key] {
       let rev = await get(key)?.rev ?? 0
@@ -153,6 +151,16 @@ public actor OwnerState: OwnerStateStore {
   /// Kept on this device at once, and put to the daemon a second after typing stops.
   public func type(_ text: UnsentText, in thread: ThreadId) async {
     try? await store.type(text, in: thread)
+    putSoon(thread)
+  }
+
+  /// A file that was read, for what is unsent there now.
+  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
+    try await store.add(file, in: thread)
+    putSoon(thread)
+  }
+
+  private func putSoon(_ thread: ThreadId) {
     pauses[thread]?.cancel()
     pauses[thread] = Task { [clock, typingPause] in
       try? await clock.sleep(for: typingPause)
@@ -176,15 +184,12 @@ public actor OwnerState: OwnerStateStore {
   /// Returns true when the same text has to go again, on top of a newer revision.
   private func putOnce(_ key: StateKey, _ thread: ThreadId) async -> Bool {
     guard await engine.isLive, let composer = try? await store.composer(thread), composer.dirty,
-      composer.other == nil, Self.fits(composer.text),
-      let data = try? JSONEncoder().encode(composer.text),
+      composer.other == nil, composer.text.text.utf16.count <= Self.maxText,
+      let data = try? JSONEncoder().encode(composer.text.withoutFiles),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     else { return false }
-    let files = Set(composer.text.attachments.map(\.blob)).subtracting(uploaded)
     do {
-      // The daemon takes no text that names a file it does not have.
-      try await engine.upload(files.sorted())
-      uploaded.formUnion(files)
+      // What was picked stays here until it is sent (L48, rule 7), so the other device gets the words alone.
       let answer = try await engine.put(key, value, baseRev: composer.baseRev)
       refusals[key] = nil
       let isKept = answer.localOnly != true
@@ -198,24 +203,14 @@ public actor OwnerState: OwnerStateStore {
       return rev ?? 0 > composer.baseRev
     } catch DaemonError.refused(let body) where body.isForNow {
       later(key) { await $0.putUnsent(thread) }
-    } catch DaemonError.refused(let body) where body.code == .notFound && !uploaded.isEmpty {
-      // A file can be gone there, as after a restore. It is brought once more.
-      let isKnown = composer.text.attachments.contains { !files.contains($0.blob) }
-      uploaded = []
-      return isKnown
     } catch DaemonError.refused {
       // It stays on this device, and goes again with the next change or the next connection.
     } catch { await engine.reconnect() }
     return false
   }
 
-  /// A text over the limits of a message is not put, and none of its files goes out for it.
-  private static func fits(_ text: UnsentText) -> Bool {
-    text.text.utf16.count <= maxText && text.attachments.count <= maxFiles
-      && text.attachments.allSatisfy { $0.size <= Workspace.largestFile }
-  }
+  /// A longer text is over the limits of a message and is not put.
   private static let maxText = 100_000
-  private static let maxFiles = 100
 
   /// The owner chose between the two texts.
   public func settle(_ thread: ThreadId, useOther: Bool) async {

@@ -205,7 +205,10 @@ test('not-read: attachments lie where the tools find them, and the model is told
   const thread = x.thread();
   await x.sendBlocks(thread, [...typed('Look'), ...files]);
   const first = textOf(x.script.seen[0]);
-  assert.match(first, /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: no tool here can/);
+  assert.match(
+    first,
+    /voice\.m4a, audio\/mp4, 5 bytes, at in\/voice-\w{6}\.m4a, not read: nothing here can watch a film or listen/,
+  );
   assert.match(first, /plan-\w{6}\.docx, not read; doc reads it/);
   assert.match(first, /at in\/my notes-\w{6}\.txt, file/);
   // The path from that message still leads there in a later run, which has a workspace of its own.
@@ -452,7 +455,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   await x.call(w, 'files', { op: 'read', path: 'mine.txt' });
   const item = (ref: string): JsonObject => ({
     ...{ title: 'Sam asks', summary: 'Complete. Lunch?', source: { kind: 'mail', ref } },
-    ...{ asksOwner: true, actions: ['open'] },
+    ...{ asksOwner: true, actions: ['open', 'draft_reply'] },
   });
   const digest = (ref: string, range = { from: 100, to: 200 }) =>
     x.call(w, 'send_card', { op: 'digest', title: 'Today', range, leftOut: 0, items: [item(ref)] });
@@ -461,6 +464,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   const good = said(await digest('msg_77'));
   assert.deepEqual([lastCard().range.gaps, good['gaps']], [[], undefined]);
   assert.deepEqual(good['itemIds'], [lastCard().items[0]?.id]);
+  assert.deepEqual(lastCard().items[0]?.actions, ['open', 'dismiss'], 'nothing can write a reply yet');
   for (const ref of ['msg_99', 'msg_7', 'invented'])
     refusedWith(await digest(ref), 'invalid_argument', /no tool of this run/);
   gap = { from: 50, to: 120 };

@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { inventory } from '../support/canary.ts';
+
+/*
+ * R-545: a value that is noticed late goes out of what was made of it. Every column that the inventory marks as content
+ * stands in one of these three lists, so a new table cannot be forgotten: whoever adds one says here what becomes of it.
+ */
+
+/** Looked through and written anew by `vault/withdraw.ts`, `withdraw-rows.ts` and `space-scan.ts`, or purged with its row. */
+const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
+  threads: ['title'],
+  events: ['payload'],
+  messages: ['blocks'],
+  cards: ['body', 'fallback'],
+  owner_state: ['value'],
+  steps: ['result_blob'],
+  sessions: ['observation_blob'],
+  actions: ['target', 'payload_blob', 'facts', 'receipt'],
+  denials: ['subject'],
+  tasks: ['title', 'body'],
+  task_runs: ['plan'],
+  taught: ['wish'],
+  views: ['title', 'body', 'name'],
+  view_revs: ['body', 'change'],
+  view_state: ['state'],
+  doc_edits: ['path', 'diff'],
+  doc_files: ['place', 'name'],
+  facts: ['subject', 'predicate', 'value', 'reason', 'search_terms'],
+  proposals: ['target', 'diff', 'source', 'change'],
+  memory_audit: ['target', 'before', 'after'],
+  recall_log: ['query', 'items'],
+};
+
+const VAULT = 'the vault itself: sealed, or only what may be shown of an item';
+const DEVICE = 'what a device tells of itself, and no words of anybody';
+/** Nothing is taken out of these, and why that is right. */
+const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  vault_items: { title: VAULT, person: VAULT, places: VAULT, hint: VAULT, plain: VAULT },
+  vault_versions: { envelope: VAULT, host_wrap: VAULT, blob: VAULT, hint: VAULT, plain: VAULT },
+  vault_takes: { said: VAULT },
+  vault_files: { stand_in: VAULT, kept: VAULT },
+  devices: { continuity: 'a number by chance, made by the device' },
+  client_ops: { response: 'only names what was written, wherever that has content' },
+  doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
+  chunks: { path: 'follows the files of `home/`', heading: 'the same', text: 'the same' },
+  vectors: { v: 'worked out from chunks and facts, and made anew with them' },
+  cursors: { position: 'a place in what a service sends' },
+  house: { lat_tenths: DEVICE, lon_tenths: DEVICE, tz: DEVICE },
+  house_devices: { maker: DEVICE, model: DEVICE },
+  house_seen: { key: DEVICE },
+  house_state: { value: DEVICE },
+  house_log: { value_from: DEVICE, value_to: DEVICE, cause: 'the id of who did it' },
+  house_days: { counts: DEVICE, meter_sum: DEVICE },
+};
+
+/** Not looked through yet. Whoever adds the step moves the column up into the first list. */
+const NOT_YET: Readonly<Record<string, readonly string[]>> = {
+  sessions: ['prefix_blob'],
+  denials: ['reason'],
+  proposals: ['diff_blob'],
+  drafts: ['target', 'text_blob', 'claims', 'lint', 'context'],
+  style_events: ['draft_blob', 'final_blob', 'diff', 'recipients', 'lint'],
+  leases: ['resource'],
+  grants: ['subject', 'body'],
+  rule_changes: ['before', 'after'],
+  policy_items: ['value', 'signature'],
+  outward_text: ['origin', 'learned_from'],
+  audit_log: ['body', 'salt'],
+  entities: ['name', 'handles'],
+  contacts_sent: ['handle'],
+  wiki_pages: ['title', 'aliases'],
+  wiki_sources: ['ref', 'title', 'blob', 'text'],
+  wiki_lines: ['text'],
+  home_paths: ['path'],
+  kept_files: ['path', 'moved_to', 'temporary', 'old_blob', 'made_folders', 'put_aside'],
+  imports: ['source_blob', 'report'],
+  tombstones: ['reason'],
+  occurrences: ['event_blob'],
+  records: ['data'],
+  record_history: ['before', 'after', 'evidence'],
+  accounts: ['label', 'config'],
+  telegram_messages: ['sender', 'chat_title', 'text', 'attachment'],
+  folders: ['label', 'path', 'body'],
+  cache: ['blob'],
+  model_changes: ['steps'],
+  house: ['name', 'place_label'],
+  house_rooms: ['name'],
+  house_links: ['name'],
+  house_parts: ['name', 'runs', 'choice_body'],
+  house_groups: ['name', 'members'],
+  house_names: ['alias'],
+};
+
+const namesIn = (
+  list: Readonly<Record<string, readonly string[] | Readonly<Record<string, string>>>>,
+): string[] =>
+  Object.entries(list).flatMap(([table, of]) =>
+    (Array.isArray(of) ? (of as readonly string[]) : Object.keys(of)).map((column) => `${table}.${column}`),
+  );
+const listed = [TAKEN_OUT, STAYS, NOT_YET].flatMap(namesIn);
+
+test('late.places: every column with content is in one list of what becomes of a value that is noticed late', () => {
+  const all = [...inventory().tables].flatMap(([table, columns]) => columns.map((c) => `${table}.${c}`));
+  assert.ok(all.length > 100, `only ${all.length} columns were read from the inventory`);
+  assert.deepEqual(
+    all.filter((name) => !listed.includes(name)),
+    [],
+    'new, and in no list',
+  );
+  assert.deepEqual(
+    listed.filter((name) => !all.includes(name)),
+    [],
+    'listed, and not there',
+  );
+  assert.deepEqual(
+    listed.filter((name, i) => listed.indexOf(name) !== i),
+    [],
+    'in two lists',
+  );
+});
+
+test('late.places: the code of the late catch names each table of the first list', () => {
+  const code = ['withdraw.ts', 'withdraw-rows.ts', 'space-scan.ts']
+    .map((name) => readFileSync(join(import.meta.dirname, '../../src/vault', name), 'utf8'))
+    .join('\n');
+  // The unsent words of the owner have a door of their own in the store, and so have the tasks.
+  const byDoor: Readonly<Record<string, string>> = { owner_state: 'ownerState', tasks: 'tasksWhere' };
+  const missing = Object.keys(TAKEN_OUT).filter((t) => !new RegExp(`\\b${byDoor[t] ?? t}\\b`).test(code));
+  assert.deepEqual(missing, []);
+});

@@ -110,7 +110,7 @@ export const mail: Part = {
     const { account, card } = found as Record<'account' | 'card', string>;
     const { d } = w;
     await mailbox(w.t, w.web, d.host.clock.now());
-    // The draft waits as the owner left it, and can be worked on.
+    // The draft waits as the owner left it.
     const kept = cardOf(w, card);
     assert.deepEqual(
       [kept.state, kept.body.state, kept.body.text],
@@ -118,9 +118,6 @@ export const mail: Part = {
       'the draft waits no more',
     );
     assert.deepEqual((kept.body.target as unknown as JsonObject)['to'], [DANA]);
-    const more = `${OWN}. Sam`;
-    await d.phone.answer(card, { action: 'edit', rev: kept.body.rev, text: more });
-    assert.equal(cardOf(w, card).body.text, more);
     // Dana is still a friend, and the next draft is written as the owner has corrected the last one.
     await w.ask(await w.thread(), SECOND.asks);
     const next = newest(w);
@@ -130,6 +127,10 @@ export const mail: Part = {
     assert.equal(next.body.audience, undefined, 'the owner is asked again who Dana is');
     const writer = d.script.seen.findLast((s) => JSON.stringify(s).includes(`BRIEF ${SECOND.brief}`));
     assert.ok(JSON.stringify(writer).includes(OWN), 'how the owner writes to Dana was forgotten');
+    // Only now, as a new correction says how they write as well.
+    const more = `${OWN}. Sam`;
+    await d.phone.answer(card, { action: 'edit', rev: kept.body.rev, text: more });
+    assert.equal(cardOf(w, card).body.text, more);
     // The same password still opens the mailbox.
     const said = await d.phone.change('POST', `/accounts/${account}/reauth`, { mode: 'check' });
     assert.equal(said['status'], 'connected', 'the mailbox does not open any more');

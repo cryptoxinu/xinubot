@@ -71,7 +71,8 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   /** When the last look that came to its end began. No time may pass during one, or it is over. */
   const looked = (): number => {
     const [w] = d.rows("SELECT state FROM watches WHERE source = 'message:mail'");
-    return (JSON.parse(String(w?.['state'] ?? null)) as { at: number } | null)?.at ?? 0;
+    const state = w?.['state'];
+    return typeof state === 'string' ? (JSON.parse(state) as { at: number }).at : 0;
   };
   await until('it knows its place', () => looked() > 0);
   assert.deepEqual(x.states('dana'), []);
@@ -174,10 +175,10 @@ test('gather.morning: what waits is found by code, the card is held against the 
   const [row] = d.rows("SELECT body, labels FROM cards WHERE kind = 'digest'");
   const card = JSON.parse(String(row?.['body'])) as DigestCard;
   assert.deepEqual(
-    card.items.map((i) => [i.source.ref, i.asksOwner, i.actions[0]]),
+    card.items.map((i) => [i.source.ref, i.asksOwner, i.actions]),
     [
-      [`${account}/key/key-1`, true, 'draft_reply'],
-      [`${account}/old/old-1`, false, 'open'],
+      [`${account}/key/key-1`, true, ['open', 'dismiss']],
+      [`${account}/old/old-1`, false, ['open', 'dismiss']],
     ],
   );
   // Said by code: who wrote it, and where the mailbox itself shows it.

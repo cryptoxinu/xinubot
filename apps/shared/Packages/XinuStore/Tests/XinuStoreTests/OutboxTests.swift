@@ -367,12 +367,16 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    let part = String(repeating: "a", count: 64)
+    try await first.uploaded(part, at: 0)
+    #expect(try await first.areUp([part], at: 1) == [part])
     try await first.keepView(ofBefore, of: thread)
     try first.close()
 
     let second = try Store(
       StoreLocation(folder: folder), of: "two",
       moving: .init(from: "one", device: "dev_2", epoch: 5, isProven: false))
+    #expect(try await second.areUp([part], at: 1).isEmpty, "that Mac has none of the files")
     try await second.speak(as: "dev_2", at: 1)
     for id in ids { try await second.resend(id, at: 1) }
     let left = try await second.outbox()
