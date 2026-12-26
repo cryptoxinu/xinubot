@@ -260,6 +260,33 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
   }
 
+  /// The daemon takes a signature only for the folder that it found, with the service that copies it.
+  @Test func aFolderIsSignedWithWhoeverCopiesIt() throws {
+    func change(_ access: String, _ found: String) throws -> WaitingChanges.Change {
+      let folder =
+        #"{"folderId":"fld_1","path":"/Users/me/Documents","access":"\#(access)","space":"work"\#(found)}"#
+      return try JSONDecoder().decode(
+        WaitingChanges.Change.self,
+        from: Data(
+          #"{"pendingId":"prp_1","diff":"","diffDigest":"","createdAt":1,"fromDisk":false,"folder":\#(folder)}"#
+            .utf8))
+    }
+    let copied = try change("write", #","place":"copied","copiedBy":"iCloud""#)
+    let body = try #require(OwnerAsk.confirm(copied, version: 1))
+    guard case .folder(let folder) = body else {
+      Issue.record("no folder")
+      return
+    }
+    #expect(folder.copiedBy == "iCloud" && folder.editsCopied == nil)
+    let fields = OwnerWords.fields(body).suffix(2).map { [$0.name, $0.value] }
+    #expect(fields == [["Copied by", "iCloud"], ["Before a change", "Your bots ask each time"]])
+    #expect(OwnerWords.lines(copied).last == "iCloud copies it, so they ask before each change")
+    let shared = OwnerWords.lines(try change("write", #","place":"shared""#))
+    #expect(shared.last == "Others can read it, so they ask before each change")
+    #expect(OwnerWords.lines(try change("write", #","place":"own""#)).count == 1)
+    #expect(OwnerWords.lines(try change("read", #","place":"shared""#)).count == 1)
+  }
+
   @Test func aConfirmedChangeWaitsNoLonger() async throws {
     let (demo, workspace) = try await open()
     let rules: WaitingChanges = try await workspace.load("/policy")
@@ -305,6 +332,25 @@ import XinuVerify
     // The Mac may say twice that the key is in use, and the page is put away once.
     #expect(model.ends())
     #expect(!model.ends())
+  }
+
+  /// What was said of the terms of one company is not said of the next one.
+  @Test func anotherKeyBeginsWithoutAWord() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let model = KeyModel(workspace: workspace)
+    model.key = "not-a-real-key"
+    await model.add()
+    model.doesNotTrain = true
+    model.useAnother()
+    #expect(!model.doesNotTrain)
+    model.doesNotTrain = true
+    model.vendor = .openai
+    #expect(!model.doesNotTrain)
+    model.key = "not-a-real-key-either"
+    await model.add()
+    _ = try #require(await model.use())
+    let change = try #require(await demo.daemon.settings.waiting.last)
+    #expect(change.words.allSatisfy { $0.contains("Nothing private goes to") })
   }
 
   /// R-541: until the owner has said on another device that this one is theirs, its key waits, and the page says so.
@@ -502,6 +548,20 @@ import XinuVerify
     await demo.daemon.set { $0.hasPermissions = true }
     await setUp.read(from: workspace)
     #expect(setUp.next == nil)
+  }
+
+  /// One that this app has no name for is said as the daemon calls it.
+  @Test(arguments: [
+    ("host", "Get your Mac ready"), ("pair", "Pair this device"), ("limits", "What it may cost"),
+    ("model_key", "Who thinks for your bots"), ("ask", "Your first question"),
+    ("access", "What your bots may do"), ("permissions", "What macOS allows"),
+    ("backup", "A backup"), ("accounts", "Your accounts"), ("voices", "How you write"),
+    ("new_row", "New row"),
+  ])
+  func everyRowHasItsWords(name: String, title: String) {
+    let words = SetUpWords(SetupRow(name: .init(rawValue: name), state: .next))
+    #expect(words.title == title)
+    #expect((words.symbol == "circle") == (name == "new_row"))
   }
 
   /// The row "Your first question" is done with a finished answer, and the page stops opening by itself.
