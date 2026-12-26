@@ -61,10 +61,20 @@ export async function run(
 
 type Row = Record<string, string | number | null>;
 
+/** The message whose plan has this call, such as `one` for `one-c`. */
+const messageOf = (text: string): string => text.replace(/-\w+$/, '');
+
+/** What was seen of the daemons from outside. */
+export interface Seen {
+  done: Done[];
+  said: string[];
+  canLook: boolean;
+  kills: number;
+}
 /** What the killed daemons and the last one have left. */
-function check(
+export function check(
   path: string,
-  { done, said, canLook, kills }: { done: Done[]; said: string[]; canLook: boolean; kills: number },
+  { done, said, canLook, kills }: Seen,
   also?: (db: DatabaseSync, said: string[]) => void,
 ): void {
   const db = new DatabaseSync(path, { readOnly: true });
@@ -95,7 +105,8 @@ function check(
     const messages = all("SELECT client_op_id, run_id FROM messages WHERE role = 'owner'");
     assert.deepEqual(messages.map((m) => m['client_op_id']).sort(), MESSAGES);
     for (const m of messages) assert.notEqual(m['run_id'], null, JSON.stringify(m));
-    let cut = false;
+    /** The runs that a limit of the engine has ended early. Only what their own messages ask for may be missing. */
+    const cut = new Set<unknown>();
     for (const r of all(
       `SELECT id, state, lease_owner, (SELECT group_concat(payload, ' ') FROM events WHERE type = 'run.state'
          AND json_extract(payload, '$.runId') = runs.id) AS told,
@@ -104,7 +115,7 @@ function check(
     )) {
       // Two kills at one call, or one and too little time for the next, make it the third in a row: a limit of the engine.
       const third = kills + Number(r['late']) > 1 && String(r['told']).includes('repeated_call');
-      cut ||= third;
+      if (third) cut.add(r['id']);
       assert.ok(['succeeded', 'outcome_unknown'].includes(String(r['state'])) || third, JSON.stringify(r));
       if (r['state'] === 'outcome_unknown')
         assert.ok(
@@ -115,16 +126,18 @@ function check(
         );
       assert.equal(r['lease_owner'], null);
     }
+    const isCut = (message: string): boolean =>
+      messages.some((m) => m['client_op_id'] === message && cut.has(m['run_id']));
     // Each message reached the model, apart from what became of the calls it asks for. Code answers `rule`.
     for (const text of MESSAGES.filter((m) => m !== 'rule'))
-      assert.ok(said.includes(`read ${text}`) || cut, `no model has read ${text}`);
+      assert.ok(said.includes(`read ${text}`) || isCut(text), `no model has read ${text}`);
     // Each send went out, or the model was told that nobody knows, and did not try again (rule 24).
     for (const text of SENDS) {
       const of = actions.filter((a) => a['text'] === text);
       const unsure =
         of.some((a) => a['state'] === 'unconfirmed' || a['state_reason'] === 'lookup') ||
         said.includes(`unknown ${text}`);
-      assert.ok(texts.includes(text) || unsure || cut, `${text}: ${JSON.stringify(of)}`);
+      assert.ok(texts.includes(text) || unsure || isCut(messageOf(text)), `${text}: ${JSON.stringify(of)}`);
     }
 
     // What code answers is there once with the end of its run, and no model was asked, whatever was killed.
@@ -143,11 +156,15 @@ function check(
     assert.deepEqual(all("SELECT id, tool, status FROM steps WHERE status = 'started'"), []);
     assert.deepEqual(all("SELECT id FROM reservations WHERE state = 'held'"), []);
     assert.deepEqual(all('SELECT id FROM leases'), []);
-    // The answer to each thread is there once for each run that ended well.
-    const twice = all(
-      "SELECT run_id FROM messages WHERE role = 'bot' AND blocks LIKE '%All is done.%' GROUP BY run_id HAVING count(*) > 1",
+    // The last answer is there once for each run of a model that ended well, and never twice for any other.
+    const replies = all(
+      `SELECT r.id, r.state, r.handled_by, (SELECT count(*) FROM messages b WHERE b.run_id = r.id AND b.role = 'bot'
+         AND b.blocks LIKE '%All is done.%') AS n FROM runs r`,
     );
-    assert.deepEqual(twice, []);
+    for (const r of replies) {
+      const isOwed = r['state'] === 'succeeded' && r['handled_by'] === null;
+      assert.ok(r['n'] === 1 || (r['n'] === 0 && !isOwed), `last answers: ${JSON.stringify(r)}`);
+    }
     // An answer that reached its limit goes on, whenever the daemon went down between its two parts.
     const parts = all(
       `SELECT (SELECT count(*) FROM messages b WHERE b.run_id = r.id AND b.role = 'bot' AND b.blocks LIKE '%Nearly done,%') AS first,
