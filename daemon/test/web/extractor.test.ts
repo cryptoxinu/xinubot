@@ -159,7 +159,7 @@ test(
 
 test('extractor.turns: two at a time, and the pages of one run do not hold up another', async (t) => {
   const { e } = lab(t);
-  // The order in which the programs are given the pages. When each is done hangs on how fast its program is.
+  // The order in which the programs are given the pages. When one is done hangs on how fast its program is.
   const given: string[] = [];
   const running: number[] = [];
   const read = (by: string) => {
@@ -175,7 +175,9 @@ test('extractor.turns: two at a time, and the pages of one run do not hold up an
   };
   await Promise.all([...Array.from({ length: 8 }, () => read('many')), read('other')]);
   assert.ok(Math.max(...running) <= 2, running.join(' '));
-  assert.deepEqual(given, ['many', 'many', 'other', ...Array.from({ length: 6 }, () => 'many')]);
+  assert.equal(given.length, 9);
+  // The two that came before it have their turn first, and one of them may still wait for its program to start.
+  assert.ok(given.indexOf('other') <= 2, given.join(' '));
 });
 
 test(
