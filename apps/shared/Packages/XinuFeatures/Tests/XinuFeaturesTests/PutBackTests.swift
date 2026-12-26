@@ -31,6 +31,15 @@ import XinuSync
     #expect(PutBackWords.gap(0) != PutBackWords.gap(nil))
   }
 
+  /// R-542, point 20: nothing is lost by it, and nothing is asked.
+  @Test func theWayBackOfAnUpdateIsNoBackup() {
+    #expect(!PutBackWords.after(.rollback, lost: 7).contains("gone"))
+    #expect(PutBackWords.after(.restore, lost: 7) == PutBackWords.gap(7))
+    for words in [PutBackWords.title(.rollback), PutBackWords.cardTitle(.rollback)] {
+      #expect(!words.contains("backup"))
+    }
+  }
+
   @Test func whatWaitsIsSaidInPlainWords() {
     #expect(
       PutBackWords.accountRows(restored.signIn).map(\.title) == [

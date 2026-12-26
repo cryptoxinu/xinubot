@@ -25,6 +25,9 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   let settingsToSign: [String]
   let resumedAt: Int?
 
+  /// Of an update. It asks for nothing.
+  var isWayBack: Bool { kind == "rollback" }
+
   /// One line for each thing that is not as it was, what matters most first.
   struct Line: Equatable, Identifiable {
     let symbol: String

@@ -73,7 +73,8 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       body: { how: j.kind, set: j.set, setAt: f.setAt, from: f.auditHead.n, epoch },
     });
     t.append({ type: 'system.paused', payload: { by: 'restore' } });
-    tellOnce(t, 'restore_report', at, at);
+    // What a way back changed is said by the update.
+    if (j.kind === 'restore') tellOnce(t, 'restore_report', at, at);
     // The owner has read of these before they let the restore go on without them.
     const lacks = [...f.lost.map((l) => l.plain), ...f.lostBefore];
     noteTold(t, Object.fromEntries(lacks.map((name) => [name, 'lost' as const])), at);

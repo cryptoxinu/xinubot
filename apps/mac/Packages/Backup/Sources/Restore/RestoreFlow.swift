@@ -298,7 +298,7 @@ final class RestoreFlow {
       let status: RestoreStatus = try? await daemon.call(.daemonRestoreStatus, Nothing())
     else { return }
     // Also when the bots go on already: until it is accepted this Mac refuses every signature.
-    if let report = status.report, !parts.service.hasAccepted(epoch: report.epoch) {
+    if let report = status.report, needsWord(report) {
       stage = .report(report)
     } else {
       switch stage {
@@ -307,6 +307,11 @@ final class RestoreFlow {
       }
     }
     knowsReport = true
+  }
+  private func needsWord(_ report: RestoreReport) -> Bool {
+    report.isWayBack
+      ? parts.service.needsWord(forWayBackTo: report.epoch)
+      : !parts.service.hasAccepted(epoch: report.epoch)
   }
   /// The daemon has said whether there is something to read.
   @ObservationIgnored private(set) var knowsReport = false
@@ -408,8 +413,12 @@ final class RestoreFlow {
   func accept(_ report: RestoreReport) async {
     fault = nil
     do {
-      guard try await parts.service.acceptRestore(epoch: report.epoch) else { return }
+      guard
+        try await parts.service.acceptRestore(epoch: report.epoch, isWayBack: report.isWayBack)
+      else { return }
       stage = .none
+      // The daemon asks only about what came from a backup.
+      if report.isWayBack { return }
       let daemon = try? parts.control.daemon()
       let _: Done? = try? await daemon?.call(
         .daemonRestoreSeen, RestoreSeenParams(epoch: report.epoch))

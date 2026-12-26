@@ -2,15 +2,17 @@ import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { RestoreAnswer, RestoreView } from '@xinu/proto';
 import type { AccountNote } from '../../src/restore/journal.ts';
 import { RestoreFiles, isPast } from '../../src/restore/journal.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { snapshotOf } from '../../src/restore/fetch.ts';
+import { restoresIn } from '../../src/restore/restored.ts';
 import { openOf } from '../../src/store/index.ts';
 import type { NewMac } from '../support/new-mac.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
 import { until } from '../support/scripted-client.ts';
-import { postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
+import { postTool, resumeUnread, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What L33 leaves before it changes the program. */
@@ -79,6 +81,7 @@ const again = (t: TestContext, mac: NewMac, o: { key: unknown; disk: string }) =
     ...{ tools: [postTool()], backup: { root: o.disk, key: JSON.stringify(o.key) } },
     again: { root: mac.root, secrets: mac.secrets },
   });
+const restores = (d: WholeDaemon) => d.store.readTx(restoresIn);
 const accounts = (d: WholeDaemon): string[] =>
   d
     .rows(
@@ -120,7 +123,38 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
     daemonPub: used.d.phone.daemonPub,
   });
   await phone.snapshot();
-  assert.deepEqual(await resume(phone), { paused: false });
+  // It is no restore of a backup: nothing is asked and nothing said of one, and the owner goes on with one tap (R-542).
+  const shown = async (): Promise<RestoreView | undefined> =>
+    ((await phone.call('GET', '/restore')) as unknown as RestoreAnswer).restore;
+  const view = await shown();
+  assert.deepEqual([view?.id, view?.kind, view?.seen, view?.paused], [said.epoch, 'rollback', true, true]);
+  assert.equal(
+    ((await d.mac.call('daemon.restore_status', {})) as unknown as { state: string }).state,
+    'none',
+  );
+  assert.deepEqual(d.rows("SELECT id FROM cards WHERE body LIKE '%restore_report%'"), []);
+  await assert.rejects(phone.change('POST', '/restore/seen', { restore: said.epoch }), { code: 'not_found' });
+  await d.mac.call('daemon.resume', {});
+  await phone.change('POST', '/pause', {});
+  assert.deepEqual(await resumeUnread(phone), { paused: false });
+
+  // One of a backup from before it, which nobody has read, is asked about all the same.
+  await phone.change('POST', '/pause', {});
+  const [back] = restores(d);
+  assert.ok(back !== undefined);
+  const before = { ...back, kind: 'restore', epoch: back.epoch - 1, setAt: back.setAt - 1 };
+  d.store.tx((tx) =>
+    openOf(tx)
+      .db.prepare("UPDATE meta SET value = ? WHERE key = 'restored_from'")
+      .run([JSON.stringify([before, back])]),
+  );
+  const older = await shown();
+  assert.deepEqual([older?.id, older?.kind, older?.seen], [before.epoch, 'restore', false]);
+  await assert.rejects(resumeUnread(phone), { code: 'conflict' });
+  await assert.rejects(phone.change('POST', '/restore/seen', { restore: back.epoch }), { code: 'conflict' });
+  await phone.change('POST', '/restore/seen', { restore: before.epoch });
+  assert.deepEqual(await resumeUnread(phone), { paused: false });
+  assert.equal((await shown())?.kind, 'rollback');
   assert.equal(d.rows('SELECT state FROM devices WHERE id = ?', used.stolen.id)[0]?.['state'], 'revoked');
   // The way back itself is over, and the first set of what it brought comes apart from it.
   assert.equal(mac.files.journal(), null);

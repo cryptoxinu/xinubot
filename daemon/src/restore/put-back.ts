@@ -9,18 +9,22 @@ import type { Host } from '../host.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import { lastRestore, noteSeen } from './restored.ts';
+import { lastRestore, noteSeen, restoreToRead } from './restored.ts';
 
 /** What the apps know the refusal by: they open the page `put-back` with it. */
 const UNREAD = 'restore_unread';
 
-/** The newest restore as the page `put-back` shows it (rule 41). Nothing of it is stored: the lists are the tables. */
+/**
+ * The restore that is still to be read, or else the newest, as the page `put-back` shows it (rule 41). Nothing of it is
+ * stored: the lists are the tables.
+ */
 function viewOf(r: Reader): RestoreView | null {
-  const last = lastRestore(r);
+  const unread = restoreToRead(r);
+  const last = unread ?? lastRestore(r);
   if (last === undefined) return null;
   return {
     ...{ id: last.epoch, kind: last.kind, setAt: last.setAt, restoredAt: last.at, auditN: last.auditN },
-    ...{ seen: last.seen !== undefined, paused: isPaused(r) },
+    ...{ seen: unread === undefined, paused: isPaused(r) },
     signIn: allRows(r)
       .filter((a) => isRoot(a) && a.state === 'needs_sign_in' && !isUnfinished(a))
       .map((a) => ({
@@ -57,8 +61,7 @@ export function mountPutBack(h: Host): void {
       h.port('audit').append(t, { kind: 'restore.seen', body: { epoch, by } });
   };
   registerResumeGuard('restore', (r) => {
-    const last = lastRestore(r);
-    if (last === undefined || last.seen !== undefined) return null;
+    if (restoreToRead(r) === undefined) return null;
     return {
       reason: UNREAD,
       text: 'this Mac came back from a backup. First read what that changed, on your phone or in Xinu Host',

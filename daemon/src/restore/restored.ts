@@ -50,12 +50,21 @@ export const heldSets = (r: Reader, now: number): string[] =>
   restoresIn(r)
     .filter((one) => one.kind === 'restore' && now - one.at < HELD_MS)
     .map((one) => one.set);
-/** The newest one. An acknowledgement stands in its row, so it counts for no other. */
+/** The newest one, a way back of an update among them. */
 export const lastRestore = (r: Reader): Restored | undefined => restoresIn(r).at(-1);
+/**
+ * The newest that came from a backup: the owner reads what it changed (R-564). A way back asks for nothing (R-542, point
+ * 20), and takes the question of a restore before it from nobody. The answer stands in its row, so it counts for no other.
+ */
+const readable = (all: Restored[]): Restored | undefined => all.findLast((one) => one.kind === 'restore');
+export const restoreToRead = (r: Reader): Restored | undefined => {
+  const last = readable(restoresIn(r));
+  return last?.seen === undefined ? last : undefined;
+};
 /** The owner has read what this restore changed. False: they had said so before. */
 export function noteSeen(t: Tx, epoch: number, by: string, now: number): boolean {
   const all = restoresIn(t);
-  const last = all.at(-1);
+  const last = readable(all);
   if (last === undefined) throw new XinuError('not_found', 'nothing was restored here');
   if (last.epoch !== epoch) throw new XinuError('conflict', 'that is not the last restore of this Mac');
   if (last.seen !== undefined) return false;

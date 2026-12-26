@@ -118,13 +118,13 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
     files.done();
   }
 
-  /** Until the owner lets the system go on, there is a report to read. */
+  /** Until the owner lets the system go on, there is a report to read. After the way back of an update there is none. */
   function state(): string {
     const j = files.journal();
     if (j?.error !== undefined) return 'failed';
     if (j !== null) return j.step;
     const report = readReport();
-    if (report === null || report.resumedAt !== undefined) return 'none';
+    if (report?.kind !== 'restore' || report.resumedAt !== undefined) return 'none';
     return host.store.readTx((r) => isPaused(r) && epochOf(r) === report.epoch) ? 'awaiting_owner' : 'none';
   }
   function resumed(): void {

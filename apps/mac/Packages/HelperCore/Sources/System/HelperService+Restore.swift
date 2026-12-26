@@ -52,15 +52,22 @@ extension HelperService {
     if let bundle = try secrets.backupKey() { try secrets.writePoint(of: bundle) }
   }
 
+  /// After the way back of an update nobody is asked (R-542): the owner has signed it, so this Mac takes its epoch from the
+  /// daemon. Only where that came to nothing is a word needed, for nothing could be signed here any more.
+  public func needsWord(forWayBackTo epoch: Int) -> Bool {
+    let state = parts.state.now
+    guard let own = state.epoch, epoch > own else { return false }
+    return state.returnsUntil.map { $0 <= parts.clock.millis() } ?? true
+  }
   /// The owner has read what the restore changed. From now on this Mac counts with the epoch of the restore.
-  public func acceptRestore(epoch: Int) async throws -> Bool {
+  public func acceptRestore(epoch: Int, isWayBack: Bool = false) async throws -> Bool {
     guard epoch >= (parts.state.now.epoch ?? 0) else {
       throw HelperFailure(.staleEpoch, "the report is of an earlier restore")
     }
     guard try await confirm(.acceptRestore) else { return false }
     try parts.state.change { state in
       state.epoch = epoch
-      state.acceptedRestore = epoch
+      if !isWayBack { state.acceptedRestore = epoch }
       state.aside = nil
     }
     try secrets.forgetAside()

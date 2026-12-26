@@ -7293,5 +7293,9 @@ seen things that it does not hold. The owner has to know that before their bots 
 4. **Nobody is locked out.** An owner without a phone reads the report in Xinu Host and goes on there.
 5. **Only a device of the owner's is told.** A device that is not paired, was revoked, or about which the owner is still
    asked gets nothing from `GET /restore`.
+6. **The way back of an update is no restore of a backup** (R-542, point 20). It uses the same journal and asks for
+   nothing: `GET /restore` says `rollback` and `seen`, no resume is refused, no card speaks of a backup, and Xinu Host shows
+   no report. Only where Xinu Host could not take the new epoch by itself does it ask, as nothing could be signed there any
+   more. A restore of a backup from before it that nobody has read is still asked about.
 
-Tests: `restore.unread` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
+Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).

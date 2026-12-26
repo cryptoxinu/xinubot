@@ -100,7 +100,8 @@ struct PutBackPage: View {
         VStack(alignment: .leading, spacing: Space.xs) {
           Text(PutBackWords.asItWas(restore.setAt, now: now))
             .accessibilityIdentifier("put_back.time")
-          Text(PutBackWords.gap(lost)).accessibilityIdentifier("put_back.gap")
+          Text(PutBackWords.after(restore.kind, lost: lost))
+            .accessibilityIdentifier("put_back.gap")
           if restore.paused { Text(PutBackWords.waits) }
         }
         .font(Letters.second).foregroundStyle(Tint.text2)

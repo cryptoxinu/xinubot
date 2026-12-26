@@ -530,6 +530,42 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(flow.fault != nil)
   }
 
+  /// Its owner has signed it, so there is nothing to read and the menu keeps "Resume" (R-542, point 20).
+  @Test func afterTheWayBackOfAnUpdateNothingIsAsked() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report(kind: "rollback"))
+    // This Mac has the epoch already, and then: it takes it with the next answer of the daemon.
+    try bench.state.change { $0.epoch = 1_798_100_000 }
+    await flow.look()
+    #expect(flow.stage == .none && flow.knowsReport)
+    try bench.state.change {
+      $0.epoch = 7
+      $0.returnsUntil = bench.clock.millis() + 1000
+    }
+    await flow.look()
+    #expect(flow.stage == .none)
+  }
+
+  /// Without that word nothing could be signed at this Mac any more.
+  @Test func aWayBackThatThisMacCouldNotFollowIsAskedAbout() async throws {
+    try bench.control.says(.daemonRestoreStatus, Self.report(kind: "rollback"))
+    try bench.state.change {
+      $0.epoch = 7
+      $0.acceptedRestore = 6
+      $0.returnsUntil = bench.clock.millis()
+    }
+    await flow.look()
+    guard case .report(let report) = flow.stage else {
+      Issue.record("no report: \(flow.stage)")
+      return
+    }
+    await flow.accept(report)
+    #expect(flow.stage == .none && bench.state.now.epoch == 1_798_100_000)
+    #expect(bench.service.acceptedRestore == 6, "that one was from a backup")
+    #expect(bench.control.params(.daemonRestoreSeen).isEmpty)
+    await flow.look()
+    #expect(flow.stage == .none)
+  }
+
   /// It counts here all the same, and the next "Resume" at this Mac tells it.
   @Test func aReportThatIsReadWhileTheDaemonIsAwayCounts() async throws {
     try bench.control.says(.daemonRestoreStatus, Self.report())
@@ -544,9 +580,9 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(bench.service.acceptedRestore == 1_798_100_000)
   }
 
-  static func report(ledger: String = "missing") -> String {
+  static func report(ledger: String = "missing", kind: String = "restore") -> String {
     """
-    {"state":"awaiting_owner","journal":null,"report":{"kind":"restore","set":"\(newest)","setAt":1798083000000,
+    {"state":"awaiting_owner","journal":null,"report":{"kind":"\(kind)","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
     "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"lostBefore":["b","c"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
     "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],"settingsToSign":["s"]}}
