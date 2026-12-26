@@ -158,12 +158,24 @@ test(
 );
 
 test('extractor.turns: two at a time, and the pages of one run do not hold up another', async (t) => {
-  const { e, html } = lab(t);
-  const order: string[] = [];
-  const read = (by: string) => html(page(by, LONG), by).then(() => void order.push(by));
+  const { e } = lab(t);
+  // The order in which the programs are given the pages. When each is done hangs on how fast its program is.
+  const given: string[] = [];
+  const running: number[] = [];
+  const read = (by: string) => {
+    const job = {
+      kind: 'html' as const,
+      get url(): string {
+        given.push(by);
+        running.push(e.running);
+        return 'https://example.com/';
+      },
+    };
+    return e.read(by, job, Buffer.from(page(by, LONG)));
+  };
   await Promise.all([...Array.from({ length: 8 }, () => read('many')), read('other')]);
-  assert.ok(e.running <= 2);
-  assert.ok(order.indexOf('other') <= 3, order.join(' '));
+  assert.ok(Math.max(...running) <= 2, running.join(' '));
+  assert.deepEqual(given, ['many', 'many', 'other', ...Array.from({ length: 6 }, () => 'many')]);
 });
 
 test(

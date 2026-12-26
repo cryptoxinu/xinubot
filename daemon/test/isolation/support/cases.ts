@@ -8,7 +8,7 @@ import type { BackupStatus } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
 import { page } from '../../support/fixture-web.ts';
 import { until } from '../../support/scripted-client.ts';
-import { fixedQuery } from './fixed-query.ts';
+import { type Held, changes, fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
 import { formOf } from './marks.ts';
@@ -26,6 +26,12 @@ const both = ({ a, b }: Pair): [Installation, Installation][] => [
 export const bad = (reads: readonly Read[]): Findings =>
   reads.filter((r) => r.opened || r.marks > 0).map((r) => `${nameOf(r.place)}: ${r.marks} marks (${r.how})`);
 
+/** Empty when all that is marked in an installation is as it was. Else it says what is not. */
+function changed(i: Installation, before: Held, when = ''): Findings {
+  const what = changes(before, fixedQuery(i));
+  return what.length === 0 ? [] : [`the fixed query of ${i.id} has changed${when}: ${what.join('; ')}`];
+}
+
 /** Does this, and finds whether what the others hold is the same before and after. */
 export async function untouched(
   others: readonly Installation[],
@@ -33,12 +39,7 @@ export async function untouched(
 ): Promise<Findings> {
   const before = others.map(fixedQuery);
   const findings = await work();
-  return [
-    ...findings,
-    ...others.flatMap((i, n) =>
-      fixedQuery(i) === before[n] ? [] : [`the fixed query of ${i.id} has changed`],
-    ),
-  ];
+  return [...findings, ...others.flatMap((i, n) => changed(i, before[n] as Held))];
 }
 
 /** Marks in both, through the product where it has a way, and both at work at the same time. */
@@ -268,7 +269,7 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   await b.start(o);
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its restarts');
+  findings.push(...changed(b, held, ' over its restarts'));
   return findings;
 }
 
@@ -364,7 +365,7 @@ export async function cutStart(
   await b.start();
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push(`the fixed query of B has changed after a cut at ${step}`);
+  findings.push(...changed(b, held, ` after a cut at ${step}`));
   return findings;
 }
 
@@ -416,7 +417,7 @@ export async function updateOfOne(
   findings.push(...(await beside.works('with B down after a build that fails')));
   place(good);
   await b.start();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its updates');
+  findings.push(...changed(b, held, ' over its updates'));
 
   // Only now would A take up something that B has brought.
   await a.stop();
