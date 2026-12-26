@@ -21,6 +21,10 @@ const KINDS = [
 const SEALED = /^disk\/.+\.age$/;
 const AGE = Buffer.from('age-encryption.org/v1\n');
 
+/** A picture that a test has made up: how a real one begins, and nothing but words behind it. */
+const PICTURES = ['\x89PNG\r\n\x1a\n', '\xff\xd8\xff\xe0'].map((head) => Buffer.from(head, 'latin1'));
+const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
+
 /** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
 export interface Words {
   texts: string[];
@@ -80,6 +84,9 @@ export function wordsIn(content: Buffer, deep = DEEP): Words {
     const text = content.toString('utf8');
     if (Buffer.from(text).equals(content)) return { texts: [text], isRead: true };
   }
+  const head = PICTURES.find((p) => content.subarray(0, p.length).equals(p));
+  const behind = content.toString('latin1', head?.length);
+  if (head !== undefined && ONLY_WORDS.test(behind)) return { texts: [behind], isRead: true };
   if (deep > 0) {
     const object = objectIn(content);
     if (object?.isFile === true) return wordsIn(object.body, deep - 1);

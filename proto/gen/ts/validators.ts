@@ -35481,7 +35481,7 @@ return errors === 0;
 }
 
 const schema313 = {"type":"object","additionalProperties":false,"required":["code","text","actions"],"properties":{"code":{"type":"string"},"text":{"type":"string"},"actions":{"type":"array","items":{"$ref":"#/$defs/NoticeAction"}},"device":{"$ref":"#/$defs/NoticeDevice"},"opens":{"$ref":"#/$defs/NoticePlace"},"chips":{"type":"array","items":{"$ref":"#/$defs/VaultChip"},"maxItems":200}}};
-const schema314 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me","run_now"]};
+const schema314 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now","not_me","run_now","follow","unfollow","use_now"]};
 
 function validate933(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -35490,7 +35490,7 @@ if(typeof data !== "string"){
 validate933.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "run_now"))){
+if(!((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "run_now")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now"))){
 validate933.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema314.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -47788,7 +47788,7 @@ if(typeof data !== "string"){
 validate1244.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "run_now"))){
+if(!((((((((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now")) || (data === "not_me")) || (data === "run_now")) || (data === "follow")) || (data === "unfollow")) || (data === "use_now"))){
 validate1244.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema314.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -71511,7 +71511,7 @@ return errors === 0;
 }
 
 const checkRecordRevision = validate1828;
-const schema585 = {"type":"object","additionalProperties":false,"required":["rev","at","by","origin","change","changes","evidence","undone"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"at":{"$ref":"#/$defs/Millis"},"by":{"type":"string"},"origin":{"$ref":"#/$defs/Origin"},"change":{"type":"string","enum":["added","changed","removed","undone"]},"changes":{"type":"array","items":{"$ref":"#/$defs/RecordChange"}},"evidence":{"type":"array","items":{"$ref":"#/$defs/RecordEvidence"}},"undone":{"type":"boolean"},"undoes":{"type":"integer","minimum":0,"maximum":9007199254740991},"gone":{"type":"boolean"}}};
+const schema585 = {"type":"object","additionalProperties":false,"required":["rev","at","by","origin","change","changes","evidence","undone"],"properties":{"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"at":{"$ref":"#/$defs/Millis"},"by":{"type":"string"},"origin":{"$ref":"#/$defs/Origin"},"change":{"type":"string","enum":["added","changed","removed","undone"]},"changes":{"type":"array","items":{"$ref":"#/$defs/RecordChange"}},"evidence":{"type":"array","items":{"$ref":"#/$defs/RecordEvidence"}},"undone":{"type":"boolean"},"undoes":{"type":"integer","minimum":0,"maximum":9007199254740991},"together":{"type":"integer","minimum":2,"maximum":9007199254740991},"gone":{"type":"boolean"}}};
 
 function validate1828(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -71712,16 +71712,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.gone !== undefined){
+if(data.together !== undefined){
+let data11 = data.together;
 const _errs20 = errors;
-if(typeof data.gone !== "boolean"){
-validate1828.errors = [{instancePath:instancePath+"/gone",schemaPath:"#/properties/gone/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(!(((typeof data11 == "number") && (!(data11 % 1) && !isNaN(data11))) && (isFinite(data11)))){
+validate1828.errors = [{instancePath:instancePath+"/together",schemaPath:"#/properties/together/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs20){
+if((typeof data11 == "number") && (isFinite(data11))){
+if(data11 > 9007199254740991 || isNaN(data11)){
+validate1828.errors = [{instancePath:instancePath+"/together",schemaPath:"#/properties/together/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data11 < 2 || isNaN(data11)){
+validate1828.errors = [{instancePath:instancePath+"/together",schemaPath:"#/properties/together/minimum",keyword:"minimum",params:{comparison: ">=", limit: 2},message:"must be >= 2"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs20 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.gone !== undefined){
+const _errs22 = errors;
+if(typeof data.gone !== "boolean"){
+validate1828.errors = [{instancePath:instancePath+"/gone",schemaPath:"#/properties/gone/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs22 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -73835,7 +73863,7 @@ return errors === 0;
 }
 
 const checkRecordUndoRequest = validate1886;
-const schema607 = {"type":"object","additionalProperties":false,"required":["clientOpId","rev"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
+const schema607 = {"type":"object","additionalProperties":false,"required":["clientOpId","rev"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"all":{"type":"boolean"}}};
 
 function validate1886(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -73850,7 +73878,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((key0 === "clientOpId") || (key0 === "rev"))){
+if(!(((key0 === "clientOpId") || (key0 === "rev")) || (key0 === "all"))){
 validate1886.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -73894,6 +73922,19 @@ var valid0 = _errs3 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.all !== undefined){
+const _errs5 = errors;
+if(typeof data.all !== "boolean"){
+validate1886.errors = [{instancePath:instancePath+"/all",schemaPath:"#/properties/all/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

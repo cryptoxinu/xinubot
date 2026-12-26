@@ -73,6 +73,21 @@
       "Valorisation",
       "Valor de mercado"
     ],
+    "bought": [
+      "Date acquired",
+      "Acquired",
+      "Acquisition date",
+      "Acquired date",
+      "Open date",
+      "Opened",
+      "Purchase date",
+      "Date purchased",
+      "Kaufdatum",
+      "Anschaffungsdatum",
+      "Date d'achat",
+      "Fecha de compra"
+    ],
+    "lot": ["Lot", "Lot ID", "Lot number", "Tax lot"],
     "as_of": ["As of", "Date", "Valuation date", "Price date", "Stand", "Datum", "Kursdatum", "Fecha"],
     "currency": ["Currency", "Ccy", "Cur", "Währung", "Devise", "Divisa", "Moneda"]
   },
