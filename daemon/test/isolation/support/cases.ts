@@ -4,10 +4,12 @@ import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } 
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus } from '@xinu/proto';
+import type { BackupStatus, JsonObject } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
 import { page } from '../../support/fixture-web.ts';
+import { connectOn, mailWorld } from '../../support/mail-daemon.ts';
 import { until } from '../../support/scripted-client.ts';
+import type { Turn } from '../../support/scripted-provider/script.ts';
 import { fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
@@ -88,6 +90,42 @@ export async function fetchBoth(pair: Pair): Promise<Findings> {
     return state === 'succeeded' && i.web.hits('/about') === 1
       ? []
       : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
+}
+
+/** Each connects the mail of its own owner and has its bot find and read a mail there, both at the same moment. */
+export async function mailBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const { text } = i.mark;
+    const world = mailWorld(i.web);
+    const person = { id: `person-${text}`, email: `${text}@home.example` };
+    world.mails
+      .box(person)
+      .put({ id: 'm-1', thread: 't-1', subject: `The plan ${text}`, text: formOf(i.mark, 0) });
+    const { mail: account } = await connectOn(i, world, 'google', person);
+    const call = (operation: string, args: JsonObject): Turn => ({
+      events: [
+        { tool_call: { name: 'tool_call', args: { op: 'call', name: 'mail', operation, args } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const ref = { account, threadId: 't-1', messageId: 'm-1' };
+    i.model.script.add(call('search', { account, query: { subject: text } }), call('read', { ref }));
+    const state = await i.ask(
+      await i.thread('A mail'),
+      `What does the mail about ${text} say?`,
+      'It is a plan.',
+    );
+    const isRead = i.model.server.calls().some((c) => c.body.includes('untrusted text of a mail'));
+    const strangers = world.mails.asked.filter((a) => a.who !== person.id);
+    return [
+      ...(state === 'succeeded' && isRead ? [] : [`${i.id} did not read its mail: ${state}`]),
+      ...(strangers.length === 0
+        ? []
+        : [`the mail of ${i.id} was asked ${strangers.length} times by others`]),
+      ...(world.mails.writes().length === 0 ? [] : [`${i.id} has changed something in its mailbox`]),
+    ];
   };
   return (await Promise.all([pair.a, pair.b].map(read))).flat();
 }
