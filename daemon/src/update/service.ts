@@ -46,7 +46,7 @@ import {
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
-import { TAKEN_KINDS, type TakenKind } from './taken.ts';
+import { ALL, TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 
 const MINUTE = 60_000;
@@ -74,7 +74,8 @@ const HANDOVER_MS = 2 * MINUTE;
 const FLOOR = 2 * 1000 ** 3;
 
 const UNREAD =
-  ' What you removed from your home or moved into the vault after the update may be back, as this could not be read: look through it.';
+  ' What you removed from your home, moved into the vault or switched off after the update may be back, as this could not be read: look through it.';
+const ALL_OFF = ' What is on trial is switched off. You can switch it on again on the page "Update".';
 const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
 const HOLDS_ASIDE =
@@ -736,7 +737,7 @@ export class Updates {
     const rules = rulesEdits(null, null, join(waits.root, 'home'));
     return {
       ...{ epoch: waits.note.epoch, accounts: null, added: {}, shown: [], ...rules },
-      ...{ taken: {}, unread: TAKEN_KINDS },
+      ...{ taken: { features: [ALL] }, unread: TAKEN_KINDS },
     };
   }
 
@@ -812,7 +813,7 @@ export class Updates {
       rows.putKept(t, null, now);
       rows.addAgain(t, taken, now);
       if (isAside) {
-        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.some((kind) => kind !== 'features') ? UNREAD : ''}${taken.features?.includes(ALL) === true ? ALL_OFF : ''}`;
         putNotice(t, { code: 'update_aside', text });
         try {
           t.savepoint(() => this.#tellHandWork(t, back));

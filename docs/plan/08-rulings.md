@@ -7411,7 +7411,10 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 
 14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
     never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
-    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    then goes for good (R-545). A part on trial that was switched off since is off again, for all bots or for the one, and
+    when that cannot be read every part on trial is off, as one tap brings it back. An automation that was switched off,
+    removed or paused since, or held as the work of a strange device, stays off or held, also after the signature that lets
+    the automations go on. The part that owns the kind does it, and is asked each hour until it is done, as a device
     can be out of reach. What could not be read in the newer data is said in the notice.
 15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
     now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way

@@ -4,12 +4,16 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
+import { isOn } from '../../src/features/switches.ts';
 import { putAgain } from '../../src/update/state.ts';
 import { UpdateFiles } from '../../src/update/journal.ts';
-import { ALL, joined, takenAway } from '../../src/update/taken.ts';
+import { ALL, type TakenAway, joined, takenAway } from '../../src/update/taken.ts';
 import { pair, view, withHouse } from '../house/support/with-daemon.ts';
+import { automationApp } from '../support/automation-app.ts';
+import { automation } from '../support/automations.ts';
 import { until } from '../support/model-lab.ts';
 import { tempRoot, tempStore } from '../support/temp-store.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const LINK = (id: string, kind: string): string =>
   `INSERT INTO house_links (id, driver, kind, name, reach, reach_since, added_at, created_at)
@@ -62,9 +66,106 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
   assert.deepEqual(read(`${before} DROP TABLE vault_takes;`), { taken: {}, unread: ['vault'] });
   const none = store.readTx((r) => takenAway(r, null, 5));
   assert.deepEqual(none, {
-    taken: {},
-    unread: ['house', 'vault'],
+    taken: { features: [ALL] },
+    unread: ['house', 'vault', 'features', 'automations'],
   });
+});
+
+test('R-542: what was switched off or paused since the copy is found, and nothing that was switched on', async (t) => {
+  const { store } = tempStore(t);
+  const folder = dirname(tempRoot(t));
+  await store.snapshotInto(join(folder, 'empty.db'));
+  const read = (before: string, after: string): ReturnType<typeof takenAway> => {
+    const [older, newer] = [before, after].map((sql, i) => {
+      const path = join(folder, `${i}.db`);
+      copyFileSync(join(folder, 'empty.db'), path);
+      const db = new DatabaseSync(path);
+      db.exec(sql);
+      db.close();
+      return openDatabase(path, { waitMs: 0 });
+    });
+    assert.ok(older !== undefined && newer !== undefined);
+    try {
+      return takenAway(newer, older, 5);
+    } finally {
+      older.close();
+      newer.close();
+    }
+  };
+  const part = (bot: string, on: 0 | 1): string =>
+    `INSERT INTO feature_switches (feature, bot, is_on, created_at) VALUES ('trackers', '${bot}', ${on}, 1);`;
+  const features = (before: string, after: string): string[] | undefined =>
+    read(before, after).taken.features;
+  assert.deepEqual(features('', part('', 0)), ['trackers']);
+  assert.deepEqual(features('', part('cook', 0)), ['trackers/cook']);
+  // It was off for all but one, and that one is off since.
+  assert.deepEqual(features(part('', 0) + part('cook', 1), part('', 0)), ['trackers/cook']);
+  assert.equal(features(part('', 0), part('', 1)), undefined);
+  assert.equal(features(part('', 0), ''), undefined);
+  assert.equal(features(part('', 0) + part('cook', 0), part('', 0)), undefined);
+  // One that cannot be read counts as off, and the owner is told.
+  assert.deepEqual(read('', 'DROP TABLE feature_switches;'), {
+    ...{ taken: { features: [ALL] }, unread: ['features'] },
+  });
+
+  const work = (slug: string, enabled: 0 | 1, ...causes: string[]): string =>
+    `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, holds, labels, space, created_at)
+     VALUES ('primary', '${slug}', 'x', 1, ${enabled}, 'normal', 'user',
+       '${JSON.stringify(causes.map((cause) => ({ cause, since: 1 })))}',
+       '{"spaces":["personal"],"private":false,"untrusted":false,"privateSources":[]}', 'personal', 1);`;
+  const before =
+    work('a', 1) +
+    work('b', 1) +
+    work('c', 1) +
+    work('d', 0) +
+    work('e', 1, 'owner') +
+    work('f', 1, 'budget');
+  const after =
+    work('b', 0) +
+    work('c', 1, 'budget', 'owner', 'device') +
+    work('d', 1) +
+    work('e', 1) +
+    work('f', 1, 'budget');
+  assert.deepEqual(read(before, after).taken, {
+    automations: ['off primary/a', 'off primary/b', 'owner primary/c', 'device primary/c'],
+  });
+  assert.deepEqual(read(before, before), { taken: {}, unread: [] });
+});
+
+test('R-542: a part on trial and an automation that were switched off after the copy are off in the data of before', async (t) => {
+  const d = await wholeDaemon(t, []);
+  assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
+  const app = automationApp(d.phone);
+  for (const slug of ['shop', 'tide', 'moon']) await app.put(automation({ slug }));
+  const uses = (bot: string): boolean => d.store.readTx((r) => isOn(r, 'trackers', bot));
+  const again = async (taken: TakenAway): Promise<void> => {
+    d.store.tx((tx) => putAgain(tx, taken, 1));
+    d.host.port('updates').takeAgain();
+    const left = (): number => d.rows("SELECT value FROM meta WHERE key = 'update_again'").length;
+    await until('it is done', () => left() === 0);
+  };
+  assert.deepEqual([uses('primary'), uses('cook')], [true, true]);
+  // This build does not know all that a newer one has.
+  await again({
+    features: ['trackers/cook', 'not_yet_there'],
+    automations: ['off primary/shop', 'owner primary/tide', 'off primary/not_there'],
+  });
+  assert.deepEqual([uses('primary'), uses('cook')], [true, false]);
+  const now = await app.all();
+  assert.deepEqual(
+    ['shop', 'tide', 'moon'].map((slug) => {
+      const a = now.find((one) => one.slug === slug);
+      return [a?.enabled, a?.holds.map((h) => h.cause)];
+    }),
+    [
+      [false, []],
+      [true, ['owner']],
+      [true, []],
+    ],
+  );
+  await d.phone.change('POST', '/features/trackers', { on: true, bot: 'primary' });
+  await again({ features: [ALL] });
+  assert.deepEqual([uses('primary'), uses('cook')], [false, false]);
 });
 
 test('R-542: what two ways back have to take away is one list, and the whole house has everything in it', () => {

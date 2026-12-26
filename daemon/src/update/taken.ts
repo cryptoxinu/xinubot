@@ -11,11 +11,15 @@ export type TakenKind =
   /** Devices and links of the home, or `ALL` when the whole house was removed. */
   | 'house'
   /** Messages and cards out of which a value went into the vault: the older ones have it in clear. */
-  | 'vault';
-export const TAKEN_KINDS: TakenKind[] = ['house', 'vault'];
+  | 'vault'
+  /** Parts on trial that were switched off: `<feature>` for all bots, `<feature>/<bot>` for one, `ALL` for every part. */
+  | 'features'
+  /** Automations: `off <bot>/<slug>` for one that was switched off or is gone, or with a word of `RESTS` for one that is held. */
+  | 'automations';
+export const TAKEN_KINDS: TakenKind[] = ['house', 'vault', 'features', 'automations'];
 export const ALL = '*';
 
-/** Both, each id once. The whole house takes everything in it along. */
+/** Both, each id once. `ALL` takes everything of its kind along. */
 export function joined(a: TakenAway, b: TakenAway): TakenAway {
   const both: TakenAway = {};
   for (const kind of TAKEN_KINDS) {
@@ -51,7 +55,58 @@ const READ: Readonly<Record<TakenKind, (newer: Reader, older: Reader, since: num
     );
     return ids(older, 'SELECT id FROM messages UNION ALL SELECT id FROM cards').filter((id) => now.has(id));
   },
+  features(newer, older) {
+    const [now, then] = [switchesIn(newer), switchesIn(older)];
+    // What holds for a bot is what was said of it, and else what was said of all of them.
+    const isOff = (all: Switches, feature: string, bot: string): boolean =>
+      (all.get(`${feature}/${bot}`) ?? all.get(`${feature}/`)) === false;
+    const said = [...new Set([...now.keys(), ...then.keys()])].map(
+      (key) => key.split('/') as [string, string],
+    );
+    return said
+      .filter(([feature, bot]) => isOff(now, feature, bot) && !isOff(then, feature, bot))
+      .map(([feature, bot]) => (bot === '' ? feature : `${feature}/${bot}`))
+      .sort();
+  },
+  automations(newer, older) {
+    const [now, then] = [automationsIn(newer), automationsIn(older)];
+    return [...then].flatMap(([id, was]) => {
+      const is = now.get(id) ?? ['off'];
+      return was.includes('off')
+        ? []
+        : is.filter((word) => !was.includes(word)).map((word) => `${word} ${id}`);
+    });
+  },
 };
+
+/** By `<feature>/<bot>`, without a bot for all of them. */
+type Switches = ReadonlyMap<string, boolean>;
+const switchesIn = (r: Reader): Switches =>
+  new Map(
+    r
+      .prepare('SELECT feature, bot, is_on FROM feature_switches')
+      .all()
+      .map((row) => [`${String(row['feature'])}/${String(row['bot'])}`, row['is_on'] === 1]),
+  );
+/** Why an automation rests by the word of the owner. Every other hold is set again by the part that found the cause. */
+const RESTS = ['owner', 'device'];
+/** By `<bot>/<slug>`: `off`, or the holds of `RESTS` that stand. */
+const automationsIn = (r: Reader): ReadonlyMap<string, string[]> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT bot, slug, enabled,
+           (SELECT json_group_array(json_extract(value, '$.cause')) FROM json_each(holds)) AS causes
+         FROM automations ORDER BY bot, slug`,
+      )
+      .all()
+      .map((row) => [
+        `${String(row['bot'])}/${String(row['slug'])}`,
+        row['enabled'] === 1
+          ? (JSON.parse(String(row['causes'])) as string[]).filter((cause) => RESTS.includes(cause))
+          : ['off'],
+      ]),
+  );
 
 /** `older`: the copy, null when it cannot be read. `unread`: a kind that nobody could read, which the owner is told. */
 export function takenAway(
@@ -68,6 +123,8 @@ export function takenAway(
       if (found.length > 0) taken[kind] = found;
     } catch {
       unread.push(kind);
+      // This costs nothing that a tap does not bring back, so what nobody can read counts as switched off.
+      if (kind === 'features') taken[kind] = [ALL];
     }
   }
   return { taken, unread };
