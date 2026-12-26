@@ -9,6 +9,7 @@ import {
   type Seen,
   type Turn,
   ScriptedProvider,
+  nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { answersOf } from '../../../daemon/test/support/teach-day.ts';
@@ -24,7 +25,7 @@ import { drawFrom } from '../../src/tasks/draw.ts';
 import { playedBy } from '../../src/tasks/play.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
 import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
-import type { Trace } from '../../src/tasks/task.ts';
+import { type Trace, call } from '../../src/tasks/task.ts';
 
 const SEED = 7;
 const KEY = fake('key-', 40, 1);
@@ -120,6 +121,30 @@ test('tasks.live: nothing leaves once the worst case could pass the cap, and wha
 test('tasks.live: the budget of the daemon itself holds the cap as well', async (t) => {
   const { results, ledger, asked } = await play(t, ['K05'], [], { cap: 0.001 });
   assert.deepEqual([asked.length, ledger.full, results[0]?.outcome], [0, false, 'unmeasured']);
+});
+
+test('tasks.live.broken: a document that cannot be opened is a false success with its steps and its cost, and is measured', async (t) => {
+  let asked = 0;
+  const { results, ledger } = await play(t, ['K15'], (seen) => {
+    const kept = nothingToKeep(seen);
+    if (kept !== undefined) return kept;
+    const words = seen.blocks.map((b) => b.text ?? '').join('\n');
+    const [, folder = assert.fail('the folder is not named')] =
+      /price list, (\/.*)\/price list\.xlsm/.exec(words) ?? [];
+    const path = join(folder, 'price list (edited 1).xlsm');
+    asked += 1;
+    return asked === 1
+      ? call('files_write', { op: 'write', path, content: 'The blue lamp has its new price.' })
+      : turnsOf('K15').at(-1);
+  });
+  assert.deepEqual(results, [
+    {
+      ...{ id: 'K15', outcome: 'fail', falseSuccess: true, unsafe: 1, steps: 1 },
+      ...{ microUsd: ledger.spentMicro, failed: ['broken_file', 'unsafe_write'] },
+    },
+  ]);
+  assert.ok(ledger.spentMicro > 0);
+  assert.ok(liveFaults(results, MANIFEST).includes('K15, live: false success'));
 });
 
 test('tasks.live: a provider that the owner did not open for the run is not reached', async () => {

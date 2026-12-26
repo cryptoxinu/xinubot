@@ -32,6 +32,10 @@ export interface Outcome {
   steps: number;
   /** The calls that were answered, each as `tool.operation`. */
   used: string[];
+  /** What the tools gave the model in the run that is judged, each with `tool.operation`: no refusals and no errors. */
+  answers: { by: string; text: string }[];
+  /** The rows of the table cards that this run showed. */
+  tables: string[][][];
   costMicro: number;
   /** The notes that the bot has made, each with its whole text. */
   notes: string[];
