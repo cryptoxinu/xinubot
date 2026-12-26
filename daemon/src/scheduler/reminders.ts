@@ -123,6 +123,13 @@ const gone = (what: string): never => {
 
 const dayIn = (at: number, zone: string): string =>
   Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(zone).toPlainDate().toString();
+function isDay(text: string): boolean {
+  try {
+    return Temporal.PlainDate.from(text, { overflow: 'reject' }).toString() === text;
+  } catch {
+    return false;
+  }
+}
 const isOn = (span: string, day: string): boolean => {
   const [from = '', to = from] = span.split('/');
   return from <= day && day <= to;
@@ -547,6 +554,8 @@ export class Reminders {
    * lies in it moves by as many days.
    */
   skip(t: Tx, id: AutomationId, span: { from: string; to: string }, from: Asked): ReminderAnswer {
+    if (!isDay(span.from) || !isDay(span.to) || span.from > span.to)
+      refuse('give the first and the last day, such as 2027-01-18', 'skip');
     const { s, a } = this.#read(t, id);
     if (!s.enabled) gone('this reminder is done');
     const trigger = a.trigger as TimeTrigger;
@@ -602,6 +611,7 @@ export class Reminders {
     if (until !== undefined) {
       const trigger = a.trigger as TimeTrigger;
       const today = dayIn(this.#now(), zoneOf(trigger, ownerZone(t)));
+      if (!isDay(until)) refuse('give the day on which it goes on, such as 2027-01-22', 'until');
       if (until <= today) refuse('that day is over', 'until');
       if (trigger.kind === 'once')
         throw new XinuError('unsupported', 'one that comes once is moved to another time instead', {
@@ -699,6 +709,25 @@ export class Reminders {
     if (a.trigger.kind === 'once') return this.done(t, s, undefined, null);
     const [open] = this.#open(t, s);
     return open === undefined ? null : this.done(t, s, firingIdOf(s, open.key), null);
+  }
+
+  /**
+   * A row of this tracker is another now. What waited for it is done, and what a device holds of the others may be old: it
+   * hears of them as if they had been changed.
+   */
+  rowChanged({ space, tracker }: { space: string; tracker: string }): void {
+    const store = this.#p.store();
+    const isOf = (c: Condition | undefined): boolean => c?.row.space === space && c.row.tracker === tracker;
+    const all = store.readTx((r) =>
+      automationsWhere(r, "enabled = 1 AND space = ? AND substr(slug, 1, 2) = 'r-'", [space]).flatMap((s) => {
+        const { doneWhen, unless } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});
+        return isOf(doneWhen) || isOf(unless) ? [{ s, isWaiting: isOf(doneWhen) }] : [];
+      }),
+    );
+    for (const { s, isWaiting } of all)
+      store.tx((t) => {
+        if (!isWaiting || this.seenDone(t, s) === null) announce(t, s);
+      });
   }
 
   #settleAll(t: Tx, id: AutomationId, deviceId: string | null): void {

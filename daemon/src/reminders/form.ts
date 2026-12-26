@@ -46,8 +46,8 @@ export interface BareHour {
   why: 'table' | 'word' | 'habit' | 'replaced';
 }
 
-/** What code took a time from where the owner named no full one (rule 64): `part:morning`, `hour:2`, or a day alone. */
-export type ReadAs = `part:${DayPart}` | `hour:${number}` | 'day';
+/** What code took a time from where the owner named no full one (rule 64): `part:morning`, `hour:2:pm`, or a day alone. */
+export type ReadAs = `part:${DayPart}` | `hour:${number}:${'am' | 'pm'}` | 'day';
 
 /** `at`: its next time, as a day or as `T17:00`. A `?` behind it: the hour was bare, and either half fits. */
 export type ReminderRef = { card: string } | { last: true } | { words: string[] } | { at: string };

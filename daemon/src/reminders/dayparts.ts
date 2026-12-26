@@ -87,8 +87,9 @@ export function readAsOf(o: {
   bare: BareHour | undefined;
 }): ReadAs | undefined {
   if (!o.hasHour) return o.part === undefined ? 'day' : `part:${o.part}`;
-  const isGuess = o.bare !== undefined && (o.bare.why === 'table' || o.bare.why === 'habit');
-  return isGuess ? `hour:${o.bare?.hour ?? 0}` : undefined;
+  const { bare } = o;
+  if (bare === undefined || (bare.why !== 'table' && bare.why !== 'habit')) return undefined;
+  return `hour:${bare.hour}:${bare.took}`;
 }
 
 export interface BareAsked {

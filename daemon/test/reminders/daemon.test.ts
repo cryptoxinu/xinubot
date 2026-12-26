@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { NoticeCard } from '@xinu/proto';
+import type { NoticeCard, QuestionCard } from '@xinu/proto';
 import type { KnownLine } from '../../src/memory/known-lines.ts';
 import { partsOf } from '../../src/reminders/dayparts.ts';
 import { automationApp } from '../support/automation-app.ts';
@@ -59,11 +59,7 @@ test('reminders.said: made, moved, put off and done in the owner’s own words, 
 });
 
 test('reminders.said: found by its words and cancelled, and what is not sure goes to the model', async (t) => {
-  const { x, app, thread } = await start(t, [
-    says('When shall I remind you?'),
-    says('What is done?'),
-    says('Which one?'),
-  ]);
+  const { x, app, thread } = await start(t, [says('When shall I remind you?'), says('What is done?')]);
   await x.ask(thread, 'Remind me in 2 hours to call the dentist');
   await x.ask(thread, 'Remind me in 3 hours to call the bank');
   assert.equal(x.script.seen.length, 0);
@@ -72,9 +68,26 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
   assert.equal(x.script.seen.length, 1, 'it has no time');
   await x.ask(thread, 'done');
   assert.equal(x.script.seen.length, 2, 'the bot has spoken since, so this answers the bot');
+  // Two have that word, so one card asks which, and nothing is guessed.
   await x.ask(thread, 'forget the call reminder');
-  assert.equal(x.script.seen.length, 3, 'two reminders have that word');
-  assert.equal((await app.upcoming()).length, 2, 'nothing was guessed');
+  const asked = () => {
+    const [q] = x.rows("SELECT id, state, body FROM cards WHERE kind = 'question' ORDER BY id DESC LIMIT 1");
+    const { prompt, options } = JSON.parse(String(q?.['body'])) as QuestionCard;
+    return { id: String(q?.['id']), state: q?.['state'], prompt, options: options ?? [] };
+  };
+  assert.equal(asked().prompt, 'Which reminder do you mean?');
+  assert.deepEqual(
+    asked().options.map((o) => o.split(', ')[0]),
+    ['Call the dentist', 'Call the bank', 'None of these'],
+  );
+  assert.equal((await app.upcoming()).length, 2);
+  await x.phone.answer(asked().id, { option: 'None of these' });
+  assert.deepEqual([asked().state, (await app.upcoming()).length], ['resolved', 2]);
+  await x.ask(thread, 'forget the call reminder');
+  await x.phone.answer(asked().id, { option: asked().options[1] ?? '' });
+  assert.equal(last(x).text, '“Call the bank” is cancelled and will not come again.');
+  await x.phone.answer(last(x).id, { action: 'undo' });
+  assert.equal((await app.upcoming()).length, 2);
 
   await x.ask(thread, 'forget the dentist reminder');
   assert.equal(last(x).text, '“Call the dentist” is cancelled and will not come again.');
@@ -84,7 +97,7 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
   );
   await x.phone.answer(last(x).id, { action: 'undo' });
   assert.equal((await app.upcoming()).length, 2);
-  assert.equal(x.script.seen.length, 3);
+  assert.equal(x.script.seen.length, 2);
 });
 
 test('reminders.said: a device that the owner has not called theirs yet has no such way', async (t) => {

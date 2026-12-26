@@ -62,6 +62,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let scheduler: Scheduler | null = null;
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
+  let follow = (): (() => void) => () => undefined;
   return {
     name: 'scheduler',
     core: false,
@@ -90,6 +91,25 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text) => h.optional('reminderWords')?.tellDone(t, s, text),
       });
+      follow = () =>
+        h.store.onCommit((events) => {
+          const changed = new Map(
+            events.flatMap(({ type, payload }) => {
+              if (type !== 'record.changed') return [];
+              const { space, collection: tracker } = payload as { space: string; collection: string };
+              return [[`${space}/${tracker}`, { space, tracker }] as const];
+            }),
+          );
+          // In a transaction of its own, after the one that wrote the row.
+          for (const at of changed.values())
+            queueMicrotask(() => {
+              try {
+                reminders.rowChanged(at);
+              } catch (e) {
+                h.log.error('scheduler.reminders.row', e);
+              }
+            });
+        });
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
@@ -198,7 +218,15 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       await bots();
       if (attempt.signal.aborted) return;
       scheduler?.begin();
-      attempt.signal.addEventListener('abort', () => void scheduler?.close(), { once: true });
+      const unfollow = follow();
+      attempt.signal.addEventListener(
+        'abort',
+        () => {
+          unfollow();
+          void scheduler?.close();
+        },
+        { once: true },
+      );
     },
     stop: () => scheduler?.close() ?? Promise.resolve(),
   };

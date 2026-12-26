@@ -26,7 +26,7 @@ export interface Extras {
   unless?: Condition;
   /** The owner said "except on holidays", and nothing here knows one yet (rule 16). */
   holidays?: true;
-  /** What code took its time from, for rule 64: `part:morning`, `hour:2` or `day`. */
+  /** What code took its time from, for rule 64: `part:morning`, `hour:2:pm` or `day`. */
   readAs?: string;
 }
 

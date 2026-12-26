@@ -29,7 +29,7 @@ import { type StoredHolds, holdWords, inForce, waitingForOwner } from './holds.t
 import { fire } from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
-import type { ReminderWords } from './reminder-job.ts';
+import { type ReminderWords, reminderParams } from './reminder-job.ts';
 import type { MoreAsked, ReminderEdit, Reminders } from './reminders.ts';
 import { type Stored, findAutomation } from './rows.ts';
 import { keepHeld, upcoming } from './upcoming.ts';
@@ -217,7 +217,12 @@ export function mountScheduler(o: RouteParts): void {
             ...(body.text === undefined ? {} : { text: body.text }),
             ...(body.without === undefined ? {} : { without: body.without }),
           };
-          return ok(reminders.edit(t, s, change, asked(s.bot, c)));
+          const { readAs } = reminderParams(inForce(p, t, s)?.job?.params ?? {});
+          const from = asked(s.bot, c);
+          const answer = reminders.edit(t, s, change, from);
+          // Another time than code had read is a correction, and three alike teach (rule 64).
+          if (body.at !== undefined || body.every !== undefined) o.words()?.corrected(t, s, readAs, from);
+          return ok(answer);
         }
         case 'remove':
           return ok(reminders.remove(t, s, deviceId));
