@@ -69,6 +69,27 @@ struct Daemon: Sendable {
     return hello
   }
 
+  /// Whether the daemon with this key came back from a backup that holds the secret of this device. The question is a
+  /// random number and says nothing of who asks (contracts, section 14).
+  static func isSuccessor(
+    _ transport: any Transport, daemonPub: String, secret: Data
+  ) async throws -> Bool {
+    guard let keyHash = Wire.keyHash(daemonPub) else { return false }
+    // The answer to one number is worth nothing for another, so a proof that somebody heard before does not pass.
+    let (nonce, question) = (Wire.nonce(), Wire.nonce())
+    var headers = json
+    headers["X-Xinu-Nonce"] = nonce
+    let answer = try await transport.send(
+      WireRequest(
+        method: "POST", path: prefix + "/pair/successor", headers: headers,
+        body: try JSONEncoder().encode(SuccessorRequest(nonce: question))))
+    try check(answer, digest: sha256Hex(answer.body), nonce, daemonPub)
+    guard let proofs = try? JSONDecoder().decode(SuccessorAnswer.self, from: answer.body).proofs
+    else { throw DaemonError.unreadable }
+    return proofs.contains(
+      try successorProof(secret, nonce: question, daemonKeyHash: keyHash))
+  }
+
   private static let json = ["Content-Type": "application/json"]
 
   func get<A: Decodable>(_ path: String, as type: A.Type = A.self) async throws -> A {
@@ -117,6 +138,23 @@ struct Daemon: Sendable {
 
   /// Throws unless it is a good answer that the pinned key signed.
   func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
+    do { try Self.check(answer, digest: digest, nonce, daemonPub) } catch DaemonError.unsigned(
+      let error)
+    {
+      // A time from before the daemon's start is refused in the same way. Then the clocks agree, and the next try is
+      // good.
+      if error.code == .unauthenticated, case .integer(let time)? = error.details?["now"] {
+        let seconds = Int(time) / 1000 - now().millis / 1000
+        if abs(seconds) > 60 { throw DaemonError.clock(seconds) }
+      }
+      throw DaemonError.unsigned(error)
+    }
+  }
+
+  /// Throws unless it is a good answer that this key signed.
+  private static func check(
+    _ answer: WireAnswer, digest: String, _ nonce: String, _ daemonPub: String
+  ) throws {
     let genuine = verifySignature(
       Wire.answer(nonce: nonce, status: answer.status, bodyDigest: digest),
       answer.headers["x-xinu-daemon-sig"] ?? "", daemonPub)
@@ -127,13 +165,7 @@ struct Daemon: Sendable {
     guard let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body) else {
       throw (502...504).contains(answer.status) ? DaemonError.down : DaemonError.notVerified
     }
-    if genuine { throw DaemonError.refused(error) }
-    // A time from before the daemon's start is refused in the same way. Then the clocks agree, and the next try is good.
-    if error.code == .unauthenticated, case .integer(let time)? = error.details?["now"] {
-      let seconds = Int(time) / 1000 - now().millis / 1000
-      if abs(seconds) > 60 { throw DaemonError.clock(seconds) }
-    }
-    throw DaemonError.unsigned(error)
+    throw genuine ? DaemonError.refused(error) : DaemonError.unsigned(error)
   }
 
   func signed(

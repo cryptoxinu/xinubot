@@ -12,6 +12,8 @@ public struct WireRequest: Sendable {
   public let body: WireBody
   /// Of a larger answer nothing but its head is loaded, and the call throws `AnswerTooLarge`. Nil takes any.
   public var largestAnswer: Int?
+  /// Hears how many bytes of the body have left, each time some have. Only a way that sends piece by piece tells it.
+  public var sent: (@Sendable (Int) -> Void)?
 
   public init(method: String, path: String, headers: [String: String], body: WireBody) {
     self.method = method
@@ -140,14 +142,17 @@ extension Transport {
   public func close() {}
   public func endUpload(_ name: String) async {}
 
-  /// For a way that the system cannot go on with while the app is away. It says that a file is up, and not how far.
+  /// For a way that the system cannot go on with while the app is away. How far a file is says a way that sends it piece
+  /// by piece; any other says only that it is up.
   public func upload(
     _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
     share: @escaping @Sendable (Double) -> Void
   ) async throws -> (answer: WireAnswer, nonce: String) {
-    let request = WireRequest(
+    var request = WireRequest(
       method: request.method, path: request.path, headers: request.headers,
       body: try WireBody(file))
+    let count = Double(max(request.body.count, 1))
+    request.sent = { share(Double($0) / count) }
     let answer = try await send(request)
     share(1)
     return (answer, nonce)
@@ -237,6 +242,8 @@ public struct URLSessionTransport: Transport {
       switch request.body {
       case .file(let url, _):
         (body, response) = try await session.upload(for: outgoing, fromFile: url)
+      case .slice:
+        (body, response) = try await session.upload(for: outgoing, from: request.body.bytes())
       case .data(let data):
         if !data.isEmpty { outgoing.httpBody = data }
         if let limit = request.largestAnswer {

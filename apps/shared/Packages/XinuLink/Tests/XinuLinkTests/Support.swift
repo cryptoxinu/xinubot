@@ -59,6 +59,8 @@ final class Server: Sendable {
     var requests: [String] = []
     var bytes = 0
     var ended = 0
+    /// The most connections that were open together.
+    var atOnce = 0
   }
   let path: String
   /// The parts of files stand still at the door.
@@ -80,7 +82,10 @@ final class Server: Sendable {
     Task { [weak self] in
       while let caller = await listener.next() {
         guard let self else { return caller.abort(.cut) }
-        state.withLock { $0.connections += 1 }
+        state.withLock {
+          $0.connections += 1
+          $0.atOnce = max($0.atOnce, $0.connections - $0.ended)
+        }
         Task {
           try? await self.serve(caller)
           self.state.withLock { $0.ended += 1 }

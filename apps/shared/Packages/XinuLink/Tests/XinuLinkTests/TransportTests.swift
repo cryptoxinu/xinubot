@@ -51,6 +51,76 @@ struct TransportTests {
     #expect(try Data(contentsOf: none.url).isEmpty)
   }
 
+  @Test("link.parts: a part goes from its place in the file, and says how far it is")
+  func parts() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let file = Server.bytes(300_000)
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try file.write(to: source)
+    let way = host.phone(phone)
+    for range in [0..<100_000, 100_000..<300_000, 299_999..<300_000] {
+      let told = Mutex<[Int]>([])
+      var part = WireRequest(
+        method: "POST", path: "/sum", headers: [:], body: .slice(source, range))
+      part.sent = { count in told.withLock { $0.append(count) } }
+      let sum = try await way.send(part)
+      #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file[range]))
+      // The answer can be here before the last word about the way there.
+      try await eventually("it said so") { told.withLock { $0.last } == range.count }
+      #expect(told.withLock { $0 == $0.sorted() })
+    }
+    // What lies behind the end is no part.
+    let clock = FastClock()
+    await #expect(throws: TransportError.hostSilent) {
+      try await host.phone(phone, clock: clock).send(
+        WireRequest(
+          method: "POST", path: "/sum", headers: [:], body: .slice(source, 299_000..<301_000)))
+    }
+  }
+
+  @Test("link.parts: a file of a message goes from the disk, and its share grows on the way")
+  func share() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let file = Server.bytes(8 * LinkLimits.piece)
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try file.write(to: source)
+    let range = LinkLimits.piece..<file.count
+    let told = Mutex<[Double]>([])
+    let (sum, _) = try await host.phone(phone).upload(
+      request("POST", "/sum"), .slice(source, range), name: "part", nonce: "n"
+    ) { share in told.withLock { $0.append(share) } }
+    #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file[range]))
+    #expect(told.withLock { Set($0.filter { $0 > 0 && $0 < 1 }).count } > 3)
+    #expect(told.withLock { $0.max() } == 1)
+  }
+
+  @Test("link.parts: more parts than the host has streams leave room for everything else")
+  func manyParts() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    let part = Server.bytes(2 * LinkLimits.piece)
+    let digest = sha256Hex(part)
+    net.change { $0.delay = .milliseconds(5) }
+    let count = LinkLimits.streams + 36
+    let good = try await withThrowingTaskGroup(of: Bool.self) { group in
+      for _ in 0..<count {
+        group.addTask {
+          let sum = try await way.send(request("POST", "/sum", part))
+          return String(decoding: sum.body, as: UTF8.self) == digest
+        }
+      }
+      return try await group.reduce(into: 0) { $0 += $1 ? 1 : 0 }
+    }
+    #expect(good == count)
+    // The next one may be there before the server has counted the end of the last.
+    #expect(host.gateway.seen.atOnce < LinkLimits.streams / 2)
+  }
+
   @Test("a file that became shorter on the way is no file")
   func shortFile() async throws {
     let host = try await host()

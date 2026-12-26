@@ -23,6 +23,12 @@ struct PhoneVault: MirrorVault {
     return StoreLocation(folder: folder.appending(path: pairing, directoryHint: .isDirectory))
   }
 
+  func move(_ pairing: PairingId, to other: PairingId) throws {
+    try FileManager.default.give(
+      folder.appending(path: pairing, directoryHint: .isDirectory),
+      to: folder.appending(path: other, directoryHint: .isDirectory))
+  }
+
   /// The system drops the file key by itself when the phone locks. The client closes the store before that.
   func lock() {}
 

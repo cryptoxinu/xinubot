@@ -445,6 +445,16 @@ public actor SyncEngine {
     try await fillNumbers()
   }
 
+  /// Whether the daemon keeps it now. The same one again changes nothing there.
+  func give(secret: String) async -> Bool {
+    guard isLive else { return false }
+    let request = ContinuityRequest(clientOpId: UUID().uuidString.lowercased(), secret: secret)
+    do {
+      let _: JSONObject = try await daemon.call("POST", "/devices/continuity", request)
+      return true
+    } catch { return false }
+  }
+
   func readState() async throws {
     var more = true
     while more {

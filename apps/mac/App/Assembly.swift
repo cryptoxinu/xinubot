@@ -104,7 +104,8 @@ struct Assembly {
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
-        updates: desk, admit: { await link.admit($0) }, place: { try link.place() }))
+        updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
+        signer: EnclaveHostSigner(vault: outside.vault)))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable rescues in
       LaunchPlan(

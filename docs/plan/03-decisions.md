@@ -44,8 +44,8 @@ no automatic login and other workloads under another account. Where an entry say
 | D25 | Bots are git-versioned folders in open formats | agreed |
 | D26 | Extensions are off until trusted item by item, pinned, sandboxed, never auto-updated | agreed |
 | D27 | Bots consult, hand off and spawn at depth one | agreed |
-| D28 | Clean room; Opus builds, Astra audits, gates are written tests | owner's instruction |
-| D29 | Coexist with an earlier assistant on the same host; import from it; do not touch it | new |
+| D28 | Clean room; Opus builds, Astra audits, gates are written tests | rule of the project |
+| D29 | Coexist with another assistant on the same host; import from it; do not touch it | new |
 | D30 | Optimise by measurement: fixed journeys, an eval suite, one change at a time | owner's instruction |
 | D31 | The agent's own computer is a workspace, then a container, then an optional VM | disagreed |
 | D32 | MIT licence; permissive dependencies only | new |
@@ -105,10 +105,8 @@ From the other: cache discipline with a frozen prefix, a small bounded memory fi
 until a model is needed, the skill-from-experience loop. From the reference product: the bot roster, typed cards,
 automations with a "nothing to do" result, per-tool allow, ask and block, payload-bound approvals, remembered refusals.
 
-**What the study of the reference product shows.** R1 to R4 and A1 record what was observed in a client. A2 records a
-static read of part of a public repository that claims to reconstruct the product. The static read found no malicious
-behaviour in the part that was read. Neither kind of review certifies safety or shows how the vendor's servers behave.
-Statements about the reference product in this file have that limit.
+**What is said of the reference product** in this file is what its client shows. It does not say how the vendor's servers
+behave.
 
 **Rejected.** Track A proposed running a stock copy of one open assistant through the same owner journey before
 committing. Not adopted: the comparison costs days and would not change the reasons above.
@@ -789,16 +787,15 @@ carries only the owner's own message, copied by code, is not a crossing; anythin
 **Decision.** Builders work only from `docs/plan/`. They do not open any proprietary product's code or any
 reconstruction of one. Each lane or slice ends at a gate made of written tests. Opus builds it; Astra audits the diff
 against the lane brief and writes the findings to its own file; findings are fixed before the next lane that depends on
-it starts. The live tracker and the audit files are kept in `docs/build/`, which git ignores. `docs/plan/PROGRESS.md` is
-the public copy and changes with each merged lane (R-093).
+it starts. The live tracker and the audit files are kept outside the repository. `docs/plan/PROGRESS.md` is the public
+copy and changes with each merged lane (R-093).
 
-**Why.** The owner's instruction, and an independent audit is worth more when it does not share the builder's
-assumptions. The public reconstruction of the reference product was reviewed only by the static read described in D01.
-Its code is not used (G1, A2).
+**Why.** An independent audit is worth more when it does not share the builder's assumptions, and code whose origin is clear can
+be published under one licence.
 
-## D29. Coexist with an earlier assistant on the same host
+## D29. Coexist with another assistant on the same host
 
-**Decision.** A host may already run an earlier assistant. Xinu Bot installs beside it, uses different ports, folders
+**Decision.** A host may already run another assistant. Xinu Bot installs beside it, uses different ports, folders
 and browser profiles, and does not change it. On the owner's command an importer reads chosen identity files, memory,
 skills and schedules and copies them into Xinu Bot bots. Imports are data; imported code never runs outside the
 container tier (R-005). Retiring the old system is the owner's call after a soak period.
@@ -1865,8 +1862,8 @@ account; a state to go back to when something breaks. The browser gives none of 
 | 11 | It breaks, or a risky step is ahead | Browser: clear the profile, sign-ins are lost. The Mac: a copy taken before each run and "Reset" to the state after set-up |
 | 12 | A friend's bot on the same host | A browser of its own in its own installation (R-224). No guest for it |
 
-**What was compared.** M: measured on the host on 2026-12-23, screen locked, lid closed, load 4 to 16, memory pressure
-normal, from a remote session. A: stated by Apple or the maker. E: an estimate. Raw readings are with the owner (R-092).
+**What was compared.** M: measured on a shared Mac with its screen locked and memory pressure normal, from a remote
+session. A: stated by Apple or the maker. E: an estimate. Raw readings are with the owner (R-092).
 
 | | 1. macOS guest | 2. Linux desktop in a light VM | 3. Container with a screen | 4. Chrome on the host | 5. Second session on the host | 6. A second Mac |
 |---|---|---|---|---|---|---|
@@ -1907,8 +1904,8 @@ normal, from a remote session. A: stated by Apple or the maker. E: an estimate. 
   (R-191), and it is not on the list of a bot's computers.
 
 **If the host's memory decides.** The guest's size follows the host: under 24 GB no guest is offered; from 24 GB a guest
-of 4 GB and 2 cores; from 32 GB one of 8 GB and 4 cores; from 64 GB two may be awake at once. On a host of 48 GB that
-is shared with other work, one guest of 8 GB starts only while the memory pressure is normal.
+of 4 GB and 2 cores; from 32 GB one of 8 GB and 4 cores; from 64 GB two may be awake at once. On a host that is
+shared with other work, a guest starts only while the memory pressure is normal.
 
 **Weak.** Every figure was taken from a remote session, not from the session the app will run in, and with a ready-made
 image, not our own. Saving a guest's state failed there. No picture of a guest reached a phone. Spike E11 repeats all of
