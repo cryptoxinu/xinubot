@@ -137,7 +137,7 @@
     "NoGrant": {
       "description": "Why nothing but the owner's own Send may send it (R-119).",
       "type": "string",
-      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft"]
+      "enum": ["lint", "exemplars", "language", "claim", "same_person", "other_draft", "answers_elsewhere"]
     },
     "ByHand": {
       "description": "How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service.",
@@ -219,6 +219,10 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
+        "notSent": {
+          "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
         "accountName": {
           "description": "The account it goes out from, as the owner calls it.",
           "type": "string"

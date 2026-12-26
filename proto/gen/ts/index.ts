@@ -2198,7 +2198,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2248,6 +2248,7 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  notSent?: string;
   accountName?: string;
   byHand?: ByHand;
   noGrant?: NoGrant;

@@ -214,4 +214,5 @@ test('grant.may_send: only a clean first pass of a voice that knows the owner, w
   assert.equal(d({ flags: ['claim_open'] }), 'claim');
   assert.equal(d({ flags: ['same_person'] }), 'same_person');
   assert.equal(d({ flags: ['other_draft'] }), 'other_draft');
+  assert.equal(d({ first: false, flags: ['answers_elsewhere'] }), 'answers_elsewhere');
 });

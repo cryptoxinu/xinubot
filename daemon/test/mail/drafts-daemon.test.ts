@@ -143,6 +143,8 @@ test('drafts.answers_elsewhere: a mail that wants its answers elsewhere says so 
   const note = (c: Card): string => c.notes?.find((n) => n.flag === 'answers_elsewhere')?.text ?? '';
   assert.deepEqual([target(card)['to'], card.flags.includes('answers_elsewhere')], [[DANA], true]);
   assert.match(note(card), /answers to dana@firm-mail\.example.*does not go there/);
+  // No permission sends it, wherever it goes (R-601).
+  assert.deepEqual([card.grantMaySend, card.noGrant], [false, 'answers_elsewhere']);
   // The owner picks it.
   await d.phone.answer(card.id, {
     ...{ action: 'edit', rev: card.rev, text: card.text },

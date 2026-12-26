@@ -268,8 +268,8 @@ export interface ReviewEnd {
 export interface EngineSignals {
   /** After the commit of a decision. */
   decided(actionId: string): void;
-  /** For "Send now": an approved send that is held. Throws for any other. */
-  sendNow(actionId: string): void;
+  /** For "Send now", in the transaction of that answer: an approved send that is held. Throws for any other. */
+  sendNow(t: Tx, actionId: string): void;
   /** In the transaction that ends the draft. */
   reviewEnded(t: Tx, e: ReviewEnd): void;
   /** In the transaction that raises `accounts.binding`. */

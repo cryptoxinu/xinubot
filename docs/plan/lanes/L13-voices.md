@@ -125,11 +125,12 @@ interface Drafts { get(id: string): Draft; purge(t: Tx, id: string, tombstoneId:
 interface StyleEvents { record(t: Tx, d: Draft, kind: StyleKind, finalBlob?: string): void;
   counts(voice: string): { sent: number; unchanged: number } }             // the number on L25a's voice screen
 // L13b. The registry is keyed by accounts.kind of the target's account: Messages and Telegram are both `text`.
-interface Sender { send(a: Action, key: string, authority: SignedAuthority | null): Promise<Receipt>;
+interface Sender { send(a: Action, key: string, authority: SignedAuthority | null, signal: AbortSignal): Promise<Receipt>;  // bytes from bytesOf(a) alone
   readBack?(a: Action): Promise<Receipt | null>;       // only on evidence that names this action's key; else null
   canSend?(target: SendTarget): Promise<CanSend>;      // for this account, chat and moment; none: 'ok'
   liveTarget?(target: SendTarget): Promise<SendTarget> }                   // read again; another digest refuses
 function registerSender(kind: AccountKind, s: Sender): void;               // L20b, L22, L23, L37a
+function registerSendFacts(kind: AccountKind, fn: (target: SendTarget, text: string) => Promise<SendFacts>): void;  // the same lanes; without it a reply counts as going to others than its thread has
 function startReplyDraft(t: Tx, i: { bot: string; space: string; item: ThreadRef; deviceId: string }): { threadId: string; runId: string };  // rule 38
 function replyIntent(ref: ThreadRef, e: { conversation: string; newestIncomingId: string | null; newest: { id: string } }): string;  // rule 45, alone
 function onSent(fn: (t: Tx, d: Draft, how: 'confirmed' | 'owner_resolved' | 'owner_reported' | 'seen_in_store') => void): void;  // L24

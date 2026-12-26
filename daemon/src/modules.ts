@@ -30,6 +30,7 @@ import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
+import { outboundModule } from './outbound/module.ts';
 import { type PicturesOptions, picturesModule } from './pictures/module.ts';
 import { policyModule } from './policy/module.ts';
 import { retentionModule } from './retention/module.ts';
@@ -143,6 +144,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: browserModule({ folder: o.dir.root, ...o.browser }) }] : []),
     // Drafts in the owner's voice (L13a). They need memory and the purge, and a daemon that waits has neither.
     ...(o.waits === undefined ? [{ module: voicesModule() }] : []),
+    // What the owner sends of them (L13b). Each connector below brings its own way out.
+    ...(o.waits === undefined ? [{ module: outboundModule() }] : []),
     // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well. A daemon that waits
     // leaves them alone: by its older rows it would clear away the sign-ins that the newer build has renewed.
     ...(o.waits === undefined

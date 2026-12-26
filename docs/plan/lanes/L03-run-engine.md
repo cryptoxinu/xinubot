@@ -116,7 +116,7 @@ function intentOf(runId: string): string;                // of the root: `occ:<o
 interface ActionPurge { blank(t: Tx, actionId: string, tombstoneId: string): { unresolved: boolean } }       // rule 28
 interface EngineSignals {
   decided(actionId: string): void;                       // L06, after its commit
-  sendNow(actionId: string): void;                       // L13b, for `send_now`; a held one only, else it throws
+  sendNow(t: Tx, actionId: string): void;                // L13b, for `send_now`; a held one only, else it throws
   reviewEnded(t: Tx, e: ReviewEnd): void;                // L13b, in the transaction that ends the draft
   bindingChanged(t: Tx, account: string): void;          // L36a, when accounts.binding rises; L37a, on a new connection
   limitChanged(): void;                                  // L06, after its commit

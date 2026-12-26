@@ -96,7 +96,7 @@ test('owner_dispatch.paths', async (t) => {
       assert.deepEqual([x.state(action.id), x.service.done.length, actionLeases(x)], [state, effects, 0]);
       if (state === 'approved') {
         assert.equal(x.action(action.id).undoUntil, undefined);
-        x.e.signals.sendNow(action.id);
+        x.tx((tx) => x.e.signals.sendNow(tx, action.id));
         await rest();
         assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
       }
@@ -111,7 +111,7 @@ test('owner_dispatch.paths', async (t) => {
     assert.deepEqual([x.state(action.id), x.action(action.id).undoUntil], ['approved', undefined]);
     await x.clock.advance(60_000);
     assert.equal(x.service.done.length, 0);
-    x.e.signals.sendNow(action.id);
+    x.tx((tx) => x.e.signals.sendNow(tx, action.id));
     await rest();
     assert.equal(x.service.done.length, 1);
     await w.end();

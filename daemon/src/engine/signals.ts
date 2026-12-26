@@ -21,8 +21,8 @@ export class Signals implements EngineSignals {
     this.#e.queue.pulse();
   }
 
-  sendNow(actionId: string): void {
-    sendNow(this.#e, actionId);
+  sendNow(t: Tx, actionId: string): void {
+    sendNow(this.#e, t, actionId);
   }
 
   reviewEnded(t: Tx, end: ReviewEnd): void {
