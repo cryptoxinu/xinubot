@@ -9,6 +9,7 @@ import { documentsModule } from '../../../src/documents/module.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { picturesModule } from '../../../src/pictures/module.ts';
 import { PlainRunner } from '../../documents/support/runner.ts';
+import { onOneDisk } from '../../support/open-folder.ts';
 import { ON_MAC } from '../../support/sandbox-lab.ts';
 import { textOf } from '../../support/loop-lab.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -68,9 +69,11 @@ export async function pictureDaemon(
     blind?: true;
     /** With the search and the purge of the memory, as it ships. `index` and `place` see nothing then. */
     joined?: true;
+    /** The owner can open folders: the list of disks is that of a Mac. */
+    folders?: true;
   } = {},
 ): Promise<PictureTest> {
-  const { blind, joined, ...more } = o;
+  const { blind, joined, folders, ...more } = o;
   const eyes = new Eyes();
   const index = new IndexDouble();
   let place: PicturePlace | undefined;
@@ -82,7 +85,9 @@ export async function pictureDaemon(
         ? documentsModule({ folder, sandbox: new PlainRunner() })
         : m.name === 'pictures' && joined !== true
           ? picturesModule({ folder, search: () => index, places: (_, p) => (place = p) })
-          : m,
+          : folders === true
+            ? onOneDisk(m, folder)
+            : m,
   });
   eyes.folder = dataDir(d.root).blobs;
   watch(d.script);

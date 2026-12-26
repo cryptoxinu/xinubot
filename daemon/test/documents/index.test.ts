@@ -29,7 +29,7 @@ async function lab(t: TestContext) {
   // Files that come are seen from the start of the module on.
   assert.equal(await host.need('documents'), 'ready');
   return {
-    ...{ x, index, place },
+    ...{ x, host, index, place },
     describes: async (w: AtWork, path: string, tool = 'sheet'): Promise<void> => {
       const op = tool === 'sheet' ? { op: 'describe' } : { op: 'read' };
       const c = await x.call(w, tool, { ...op, source: { path } });
@@ -206,6 +206,33 @@ test('index.scope: a file is found where its reference may be read: in its threa
   await x.p.clock.advance(11 * 60_000);
   await until('the upkeep', () => index.find('Eve', at).length === 0);
   assert.ok(!rows().some((r) => String(r['place']).includes(yes)));
+});
+
+test('index.scope: the name of a file in a private conversation, or in another space, goes nowhere else', async (t) => {
+  const { x, host, index, sends, rows } = await lab(t);
+  const [alone, open, home] = [x.p.thread(), x.p.thread(), x.p.thread('home')];
+  x.p.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'ent_ben' WHERE id = ?").run([alone]));
+  const blob = await sends(alone, GUESTS, 'for-ben.xlsx');
+  await until('its entries', () => index.whole.size === 1);
+  const blobs = host.port('blobs');
+  const renewed = async (at: { space: string; threadId: string }): Promise<void> => {
+    const before = [...index.whole.values()][0];
+    host.port('docText').again(blob, { ...at, blobs });
+    if (at.threadId === alone)
+      await until('they are made again', () => [...index.whole.values()][0] !== before);
+  };
+  // Words of its scanned pages were found by a look from an open conversation, and from one of another space (BR8-34).
+  await renewed({ space: SPACE, threadId: open });
+  await renewed({ space: 'home', threadId: home });
+  // What waits for nobody is done in its order, so with this one the others are over.
+  await renewed({ space: SPACE, threadId: alone });
+  for (const at of [
+    { space: SPACE, thread: open },
+    { space: 'home', thread: home },
+  ])
+    assert.deepEqual(index.find('for-ben', at), []);
+  assert.ok(index.find('for-ben', { space: SPACE, thread: alone }).length > 0);
+  assert.equal(rows().length, 1);
 });
 
 test('index.scope: a file goes with the last message that has it, where that message was said and nowhere else', async (t) => {

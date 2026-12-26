@@ -153,7 +153,7 @@ export class DocumentReader implements Workbooks, DocText {
 
   again(tag: string, at: Pick<ToolContext, 'space' | 'threadId' | 'blobs'>): void {
     // A file that lies elsewhere gets its new entries with the next reading.
-    const name = this.#p.references.outdate(tag);
+    const name = this.#p.references.outdate(tag, at);
     if (name !== null) this.arrived({ ...at, digest: tag, name });
   }
 }

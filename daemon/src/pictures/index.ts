@@ -1,4 +1,5 @@
-import type { EntryIndex } from '../documents/index.ts';
+import type { Labels } from '@xinu/proto';
+import { type EntryIndex, mayIndex } from '../documents/index.ts';
 import { finderOf } from '../memory/purge/texts.ts';
 import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -24,6 +25,11 @@ function partsOf(text: string): string[] {
   }
 }
 
+const FOLDER = 'folder:';
+/** Something of it comes from a folder that the owner has closed, or has signed to stay out of the search. */
+const staysOut = (r: Pick<Tx, 'prepare'>, { privateSources }: Labels): boolean =>
+  privateSources.some((s) => s.startsWith(FOLDER) && !mayIndex(r, { folder: s.slice(FOLDER.length) }));
+
 /** What the search of the memory (L12) knows of pictures: one entry for each, with its words and what it shows (rule 20). */
 export class PictureIndex {
   readonly #p: {
@@ -40,10 +46,11 @@ export class PictureIndex {
 
   /** The new entry takes the place of the old one at once. A picture with nothing to find has none. */
   give(id: string): void {
-    const { rows, search } = this.#p;
+    const { rows, search, store } = this.#p;
     const index = search();
     const ref = rows.byId(id);
     if (index === null || ref === null) return;
+    if (store().readTx((r) => staysOut(r, ref.labels))) return store().tx((t) => this.drop(t, id));
     const note = rows.note(ref.blob, ref.page);
     // The words of a scan are entries of its pages, or of the document that it is.
     if (note === null && ref.page === 0 && rows.pages(ref.blob).length > 0) return;
@@ -65,6 +72,17 @@ export class PictureIndex {
   }
   drop(t: Tx, id: string): void {
     this.#p.search()?.drop(t, id);
+  }
+
+  /** Takes the entries back of what may no longer be found, since a folder was closed or signed anew. */
+  tidy(): void {
+    const index = this.#p.search();
+    if (index === null) return;
+    this.#p.store().tx((t) => {
+      const rows = t.prepare('SELECT id, labels FROM picture_refs WHERE instr(labels, ?) > 0').all([FOLDER]);
+      for (const { id, labels } of rows as { id: string; labels: string }[])
+        if (index.has(id) && staysOut(t, JSON.parse(labels) as Labels)) index.drop(t, id);
+    });
   }
 
   /** As a place of the purge (L12, `PurgePlace`): the references, the notes, and the copies behind them (rule 29). */

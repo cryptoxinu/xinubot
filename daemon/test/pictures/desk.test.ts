@@ -198,7 +198,49 @@ test('pictures.bounds: of a scan of 101 pages a hundred are read, and the last o
   );
   assert.deepEqual([done.total, done.read.length, eyes.calls.length], [101, 100, 100]);
   assert.deepEqual(done.unread, [
-    { pages: [101], why: 'only 100 pages of one file are read. Ask for a page by its number' },
+    { pages: '101', why: 'only 100 pages of one file are read. Ask for a page by its number' },
   ]);
   assert.equal(told.length, 9, 'after every ten pages it says how far it is');
+});
+
+/** Nothing else of the daemon gets a turn while such a list is gone through, the stop of the owner neither (BR8-39). */
+test('pictures.bounds: a file that says it has a hundred thousand pages costs no more than its first hundred', async (t) => {
+  const { eyes, desk, rows, put } = lab(t);
+  const bytes = Buffer.from('%PDF-1.7 a very long one');
+  const words = { text: 'three words here' };
+  const blob = eyes.knows(bytes, Array<typeof words>(100_000).fill(words));
+  await put(bytes);
+  const scan = (bare: { pages: number[]; total: number } | null, signal = new AbortController().signal) =>
+    readScan(
+      { desk, rows },
+      {
+        ...{ blob, bare, signal, left: () => 60_000, progress: () => undefined },
+        at: { threadId: 'thr_none', space: 'work', runId: 'run_none' },
+        look: () => assert.fail('no page is empty'),
+        keep: () => assert.fail('no page is empty'),
+      },
+    );
+  // With the list of the reader of documents: a short one first, as each copy of it is counted.
+  let copies = 0;
+  const pages = Array.from({ length: 300 }, (_, i) => i + 1);
+  const slice = pages.slice.bind(pages);
+  pages.slice = (...part) => {
+    copies += 1;
+    return slice(...part);
+  };
+  const short = await scan({ pages, total: 300 });
+  assert.ok(copies <= 2, `the list was copied ${copies} times`);
+  assert.equal(short.unread[0]?.pages, '101 to 300');
+  // And without one: the file itself says how many there are.
+  const done = await scan(null);
+  assert.deepEqual([done.total, done.read.length], [100_000, 100]);
+  assert.deepEqual(
+    done.unread.map((u) => u.pages),
+    ['101 to 100000'],
+  );
+  const stopped = await scan({ pages, total: 300 }, AbortSignal.abort());
+  assert.deepEqual(
+    stopped.unread.map((u) => u.pages),
+    ['1 to 100', '101 to 300'],
+  );
 });

@@ -6,7 +6,8 @@ import { PER_REQUEST, type PicturePlace, SCAN_BATCH, SCAN_PAGES } from './types.
 
 /** Pages that nobody could read, with the reason (rule 22). */
 export interface UnreadPages {
-  pages: number[];
+  /** As they are named to a model: `1 to 4, 7`. */
+  pages: string;
   why: string;
 }
 export interface Scan {
@@ -52,24 +53,23 @@ export async function readScan(
   const empty: number[] = [];
   const looked: number[] = [];
   const why = new Map<string, number[]>();
-  const unread = (page: number, reason: string): void =>
-    void why.set(reason, [...(why.get(reason) ?? []), page]);
-  /** The pages of the file, known after the first one. */
+  const unread = (page: number, reason: string): void => {
+    const pages = why.get(reason);
+    if (pages === undefined) why.set(reason, [page]);
+    else pages.push(page);
+  };
+  /** The pages of the file, known after the first one. A file can say that it has any number of them. */
   let total = o.bare?.total ?? 1;
-  const wanted = (): number[] => o.bare?.pages.slice() ?? Array.from({ length: total }, (_, i) => i + 1);
+  const bare = o.bare?.pages;
+  const wanted = (): number => bare?.length ?? total;
 
-  for (let i = 0; i < wanted().length; i++) {
-    const page = wanted()[i] ?? 0;
-    if (i >= SCAN_PAGES) {
-      unread(page, `only ${SCAN_PAGES} pages of one file are read. Ask for a page by its number`);
-      continue;
-    }
+  for (let i = 0; i < Math.min(wanted(), SCAN_PAGES); i++) {
+    const page = bare?.[i] ?? i + 1;
     if (signal.aborted || o.left() <= 0) {
       unread(page, LATE);
       continue;
     }
-    if (i > 0 && i % SCAN_BATCH === 0)
-      o.progress(`Read ${i} of ${Math.min(wanted().length, SCAN_PAGES)} pages`);
+    if (i > 0 && i % SCAN_BATCH === 0) o.progress(`Read ${i} of ${Math.min(wanted(), SCAN_PAGES)} pages`);
     try {
       const note = await p.desk.within(o.left(), blob, page, 'words', false);
       if (note?.careful !== true) {
@@ -105,12 +105,18 @@ export async function readScan(
       looked.push(page);
     }
   }
-  return {
-    ...{ total, read, looked: looked.sort((a, b) => a - b) },
-    unread: [...why].map(([reason, pages]) => ({ pages, why: reason })),
-  };
+  const unreadPages = [...why].map(([reason, pages]) => ({ pages: pagesOf(pages), why: reason }));
+  if (wanted() > SCAN_PAGES)
+    unreadPages.push({
+      // Of a file with a great many pages these are not gone through one by one.
+      pages: bare === undefined ? runOf([SCAN_PAGES + 1, total]) : pagesOf(bare.slice(SCAN_PAGES)),
+      why: `only ${SCAN_PAGES} pages of one file are read. Ask for a page by its number`,
+    });
+  return { total, read, looked: looked.sort((a, b) => a - b), unread: unreadPages };
 }
 
+const runOf = ([a, b]: readonly [number, number]): string =>
+  a === b ? String(a) : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`;
 /** `1 to 4, 7` */
 export function pagesOf(pages: readonly number[]): string {
   const runs: [number, number][] = [];
@@ -119,5 +125,5 @@ export function pagesOf(pages: readonly number[]): string {
     if (last?.[1] === p - 1) last[1] = p;
     else runs.push([p, p]);
   }
-  return runs.map(([a, b]) => (a === b ? String(a) : b === a + 1 ? `${a}, ${b}` : `${a} to ${b}`)).join(', ');
+  return runs.map(runOf).join(', ');
 }

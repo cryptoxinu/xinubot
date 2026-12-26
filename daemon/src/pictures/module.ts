@@ -79,6 +79,7 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
       registerSystemJob('pictures.upkeep', 'every@10m', () =>
         Promise.try(() => {
           rows.tidy((t, id) => index.drop(t, id));
+          index.tidy();
           for (const blob of rows.judgeAgain()) for (const { id } of rows.of(blob)) index.give(id);
         }),
       );

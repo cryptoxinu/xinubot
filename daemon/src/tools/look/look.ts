@@ -274,9 +274,7 @@ function told({ total, read, looked, unread }: Scan, hasDoc: boolean, text: stri
     pages: total,
     ...(read.length === 0 ? {} : { read: pagesOf(read) }),
     ...(looked.length === 0 ? {} : { looked: pagesOf(looked) }),
-    ...(unread.length === 0
-      ? {}
-      : { unread: unread.map(({ pages, why }) => ({ pages: pagesOf(pages), why })) }),
+    ...(unread.length === 0 ? {} : { unread: unread.map(({ pages, why }) => ({ pages, why })) }),
     ...(hasDoc && read.length + looked.length > 0
       ? {
           next: 'Read or search the text with `doc`. Letters and figures were recognised in pictures and can be wrong.',

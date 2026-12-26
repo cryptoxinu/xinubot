@@ -113,11 +113,19 @@ export class DocFiles {
     });
   }
 
-  /** More is known of these bytes than when their entries were made. Gives the name of the kept file, where it is one. */
-  outdate(tag: string): string | null {
+  /**
+   * More is known of these bytes than when their entries were made. Gives the name of the kept file, where it is one, as
+   * this conversation knows it: the same bytes can have another name in a private one, or in another space.
+   */
+  outdate(tag: string, at: { space: string; threadId: string }): string | null {
     return this.#p.store().tx((t) => {
       t.prepare('UPDATE doc_files SET indexed_tag = NULL WHERE tag = ?').run([tag]);
-      const row = t.prepare('SELECT name FROM doc_files WHERE place = ? LIMIT 1').get([`blob:${tag}`]);
+      const row = t
+        .prepare(
+          `SELECT f.name FROM doc_files f JOIN threads t ON t.id = ?
+           WHERE f.place = ? AND f.space = ? AND ifnull(f.thread_id, '') = iif(t.private_to IS NULL, '', t.id)`,
+        )
+        .get([at.threadId, `blob:${tag}`, at.space]);
       return row === undefined ? null : String(row['name']);
     });
   }
@@ -247,7 +255,7 @@ function isThere(r: Reader, { place }: Reference): boolean {
 }
 
 /** A folder gives entries unless what the owner signed for it says no. */
-function mayIndex(r: Reader, { folder }: Reference): boolean {
+export function mayIndex(r: Reader, { folder }: Pick<Reference, 'folder'>): boolean {
   if (folder === undefined) return true;
   const row = r.prepare('SELECT body, revoked_at FROM folders WHERE id = ?').get([folder]);
   if (row === undefined || row['revoked_at'] !== null) return false;

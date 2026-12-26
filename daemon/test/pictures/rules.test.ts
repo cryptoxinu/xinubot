@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { jobs } from '../../src/engine/registry.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { signed } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { openFolder } from '../support/open-folder.ts';
 import { modelOnSocket, ownFolder } from '../support/model-socket.ts';
 import { accountId } from '../support/sign-in.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -325,4 +326,48 @@ test('pictures.once: many who want one picture get one reading of it', async (t)
   const copies = await Promise.all(Array.from({ length: 5 }, () => pictures.modelCopy(blob)));
   assert.equal(new Set(copies.map((c) => c.blob)).size, 1);
   assert.equal(d.eyes.calls.length, 2, d.eyes.calls.join(', '));
+});
+
+test('pictures.folder: a picture from a folder that stays out of the search is read and never found', async (t) => {
+  const root = ownerRoot(t);
+  const [no, yes] = [join(root, 'no'), join(root, 'yes')];
+  for (const folder of [no, yes]) mkdirSync(folder);
+  const d = await pictureDaemon(
+    t,
+    [
+      calls('look', { op: 'at', file: join(no, 'looked.png'), question: 'Which colour?' }),
+      answers('Green.'),
+      answers('It is green.'),
+      uses('files', { op: 'read', path: join(no, 'read.png') }),
+      answers('A door of the OUTHOUSE.'),
+      calls('look', { op: 'at', file: join(yes, 'open.png'), question: 'Which colour?' }),
+      answers('Blue.'),
+      answers('It is blue.'),
+    ],
+    { folders: true },
+  );
+  const paint = (path: string, text: string): void =>
+    writeFileSync(path, d.eyes.picture({ text, coverage: 3 }).bytes);
+  paint(join(no, 'looked.png'), 'MERIDIAN');
+  paint(join(no, 'read.png'), 'EXIT');
+  paint(join(yes, 'open.png'), 'HARBOUR');
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  await openFolder(d, no, { index: false });
+  await openFolder(d, yes);
+  const [first, second] = [await d.thread(), await d.thread()];
+  await d.shows(first, 'What is in looked.png?');
+  await d.shows(first, 'And in read.png?');
+  await d.shows(second, 'What is in open.png?');
+  const names = d.rows('SELECT name FROM picture_refs ORDER BY id').map((r) => String(r['name']));
+  assert.deepEqual(
+    names.map((n) => n.split('/').at(-1)),
+    ['looked.png', '', 'open.png'],
+    'each was read, and is known to a purge',
+  );
+  const finds = (word: string): number => d.index.find(word, { space: 'personal', thread: second }).length;
+  assert.deepEqual(['MERIDIAN', 'looked', 'EXIT', 'OUTHOUSE', 'HARBOUR'].map(finds), [0, 0, 0, 0, 1]);
+  // The other folder is closed, and with the next upkeep nothing of it is found either.
+  d.store.tx((tx) => tx.prepare('UPDATE folders SET revoked_at = 1 WHERE path = ?').run([yes]));
+  await (jobs.get('pictures.upkeep') ?? assert.fail()).fn();
+  assert.equal(finds('HARBOUR'), 0);
 });
