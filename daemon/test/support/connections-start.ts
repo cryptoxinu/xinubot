@@ -136,6 +136,8 @@ export interface SignInOptions {
   untick?: string[];
   parts?: string[];
   by?: Signer;
+  /** Asked whether an account that looks private or like one of a firm belongs in this space, the owner says yes. */
+  keep?: true;
 }
 
 export async function connectionsStart(
@@ -279,7 +281,11 @@ export async function connectionsStart(
         const client = { client_id: guide, ...(service === 'google' ? { client_secret: secret } : {}) };
         await x.setUp(made.id, client);
       }
-      const answer = await x.signIn(made.id, at, as, w);
+      const said = await x.signIn(made.id, at, as, w);
+      const answer =
+        w.keep === true && said.status === 'pending_identity' && said.why === 'space'
+          ? await x.finish(made.id, { choiceId: said.choiceId, choice: 'keep' }, w.by)
+          : said;
       if (answer.status !== 'connected') throw new Error(`the sign-in asks for ${answer.why}`);
       return x.view(made.id);
     },

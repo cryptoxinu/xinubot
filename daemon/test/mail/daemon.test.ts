@@ -102,7 +102,7 @@ test('mail.account_rung: a search that names the mail account is sent to its too
   next.push(search('salary list', { account }), () => says('I look in the mail.'));
   assert.equal(await d.ask(await d.thread(), 'Is there a salary list?'), 'succeeded');
   assert.match(heard(x), /use_tool/);
-  assert.match(heard(x), /"tool":"mail"/);
+  assert.match(heard(x), /"tool\\*":\\*"mail\\*"/);
   assert.equal(web.asked.length, n);
   // Paused, the mail is asked nothing, and what it did not answer is asked nowhere else.
   await d.phone.change('POST', `/accounts/${suite}/pause`);
@@ -140,10 +140,12 @@ test('mail.remove_offers_purge: a removal ends the access, what was read stays, 
   const files = () =>
     d.rows("SELECT sha256 FROM blobs WHERE media_type = 'text/plain' AND labels LIKE ?", `%${account}%`);
   assert.equal(files().length, 1, heard(x).slice(-2000));
-  /** Every table that a program can read, but for what is only a list of words. */
+  /** Every table that a module can read, but for what is only a list of words. */
   const held = (): string[] =>
     d
-      .rows("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'")
+      .rows(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name <> 'owner_state' AND sql NOT LIKE '%VIRTUAL%'",
+      )
       .map((r) => String(r['name']))
       .filter((name) => /Pelican/.test(JSON.stringify(d.rows(`SELECT * FROM "${name}"`))));
   assert.ok(held().includes('messages'), held().join());

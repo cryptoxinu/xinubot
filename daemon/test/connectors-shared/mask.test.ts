@@ -89,6 +89,8 @@ test('mask.mail_cases', () => {
     const m = mask(text);
     assert.ok(!m.text.includes('https:') && m.text.includes(RESET_HIDDEN), `${text} -> ${m.text}`);
     assert.equal(m.links, 1);
+    // The store cleans it once more, and the mark stays whole.
+    assert.equal(mask(m.text).text, m.text);
   }
   for (const text of SIGN_INS) {
     const m = mask(text);

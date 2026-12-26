@@ -50,10 +50,13 @@ both(
       ...(p === 'google' ? { client_secret: 'the-secret-of-the-program' } : {}),
     });
     const said = await inTime(x, x.signIn(id, x.auth[p], sam, { untick: ['calendar.read'] }));
-    assert.ok(said.status === 'connected');
-    assert.equal(said.proof?.account, sam.email);
+    // A private account in Work is asked about once.
+    assert.ok(said.status === 'pending_identity' && said.why === 'space');
+    const kept = await inTime(x, x.finish(id, { choiceId: said.choiceId, choice: 'keep' }));
+    assert.ok(kept.status === 'connected');
+    assert.equal(kept.proof?.account, sam.email);
     // A code that stands in the newest subject is on no screen.
-    assert.match(said.proof?.item ?? '', /^Your sign-in code is \[removed/);
+    assert.match(kept.proof?.item ?? '', /^Your sign-in code is \[removed/);
     const view = await x.view(id);
     const words = Object.fromEntries((view.parts ?? []).map((y) => [y.service, y.words]));
     assert.deepEqual(words, { [`${p}_mail`]: 'working', [`${p}_calendar`]: 'needs_you' });
@@ -82,7 +85,7 @@ both(
 both('mail.connect: without its box mail waits, and the other part works', async (x, p) => {
   const parts = [`${p}_mail`, `${p}_calendar`];
   const untick = ['https://www.googleapis.com/auth/gmail.readonly', 'https://graph.microsoft.com/Mail.Read'];
-  const v = await inTime(x, x.connect(p, x.auth[p], sam, { space: 'work', parts, untick }));
+  const v = await inTime(x, x.connect(p, x.auth[p], sam, { space: 'work', parts, untick, keep: true }));
   const words = Object.fromEntries((v.parts ?? []).map((y) => [y.service, [y.words, y.reason]]));
   assert.deepEqual(words, {
     [`${p}_mail`]: ['needs_you', 'more_access_needed'],
@@ -159,7 +162,7 @@ both('mail.paused: what runs ends, nothing is asked any more, and a new call say
   const [file] = (factsOf(seen)['mail'] as JsonObject)['attachments'] as JsonObject[];
   for (const [when, op, args] of [
     [/^\/messages$/, 'search', { query: { subject: 'offer' } }],
-    [/attachments\/./, 'read', { ref: refOf(id, 'm-1'), saveAttachments: [String(file?.['id'])] }],
+    [/attachments\/./, 'read', { ref: refOf(id, 'm-1'), saveAttachments: [file?.['id'] as string] }],
   ] as const) {
     const held = Promise.withResolvers<void>();
     let isAsked = false;

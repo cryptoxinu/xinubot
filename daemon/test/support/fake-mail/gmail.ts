@@ -180,7 +180,7 @@ export class FakeGmail {
         body: this.#body(m, partId, f.data, false),
       };
     });
-    const mimeType = isMixed ? 'multipart/mixed' : String(text['mimeType']);
+    const mimeType = isMixed ? 'multipart/mixed' : (text['mimeType'] as string);
     const headers = [
       ...m.headers.map(([name, value]) => ({ name, value })),
       { name: 'From', value: m.from },

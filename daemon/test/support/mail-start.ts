@@ -89,7 +89,7 @@ export async function mailStart(
       await c.f.host?.need('mail');
     },
     async link(provider: MailProvider, person: Person, w: SignInOptions = {}) {
-      const all = { space: 'work', parts: [`${provider}_mail`], ...w };
+      const all = { space: 'work', parts: [`${provider}_mail`], keep: true, ...w };
       const v = await inTime(c, c.connect(provider, c.auth[provider], person, all));
       const id =
         v.parts?.find((p) => p.service === `${provider}_mail`)?.id ?? assert.fail('there is no mail');

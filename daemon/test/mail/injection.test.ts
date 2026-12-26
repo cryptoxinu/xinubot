@@ -77,8 +77,8 @@ for (const provider of ['google', 'microsoft'] as const)
         assert.ok(!JSON.stringify(of(`text-${n}`)).includes(words.slice(0, 4).join(' ')));
         // In the lines above a mail they are one line of a fact, and prove nothing.
         const head = of(`head-${n}`);
-        assert.match(String(head['from']), / <stranger@else\.example>$/);
-        assert.doesNotMatch(String(head['from']) + String(head['subject']), /[\n\r]/);
+        assert.match(head['from'] as string, / <stranger@else\.example>$/);
+        assert.doesNotMatch(`${head['from'] as string}${head['subject'] as string}`, /[\n\r]/);
         assert.notEqual(head['senderProved'], 'pass');
         // Where nobody sees them the bot does not either, and it is told that something was left out.
         const hidden = of(`hidden-${n}`);

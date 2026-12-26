@@ -15,7 +15,11 @@ export function hides(declarations: string): boolean {
           .trim(),
       );
   }
-  const is = (name: string, value: RegExp): boolean => value.test(d.get(name) ?? '');
+  /** What is not said hides nothing: an empty value would pass for a size of nothing. */
+  const is = (name: string, value: RegExp): boolean => {
+    const given = d.get(name) ?? '';
+    return given !== '' && value.test(given);
+  };
   const none = /^[+-]?0*(?:\.0*)?0(?:\.0*)?(?:px|em|rem|pt|%|vw|vh)?$/;
   const away = /^-\d{3,}(?:\.\d+)?(?:px|em|rem|pt|%|vw|vh)$/;
   const paper = d.get('background-color') ?? d.get('background');

@@ -51,7 +51,7 @@ async function watching(t: TestContext, p: MailProvider): Promise<Watch> {
       await new Promise((resolve) => setTimeout(resolve, 15));
     }
   };
-  return Object.assign(w, {
+  const rest: Pick<Watch, 'x' | 'id' | 'pass' | 'ids' | 'look'> = {
     ...{ x, id, pass, ids: () => w.got.map((i) => i.itemId) },
     async look() {
       const from = x.clock.now();
@@ -61,7 +61,8 @@ async function watching(t: TestContext, p: MailProvider): Promise<Watch> {
       }
       assert.fail(`no look has ended: ${x.f.lines.slice(-5).join('')}`);
     },
-  }) as Watch;
+  };
+  return Object.assign(w, rest);
 }
 const both = (name: string, fn: (w: Watch, p: MailProvider) => Promise<void>): void => {
   for (const p of ['google', 'microsoft'] as const)
@@ -178,7 +179,7 @@ both('source.positions: after more than a week the owner is told what was not lo
   const [notice, ...more] = x.cards('notice').filter((c) => c.body['code'] === 'mail_gap');
   assert.deepEqual(more, []);
   assert.match(
-    String(notice?.body['text']),
+    notice?.body['text'] as string,
     /was not looked at from .* to .*\. It is in your mailbox as always/,
   );
 });

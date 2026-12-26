@@ -82,6 +82,7 @@ function sizeIn(value: string, above: number): number | null {
       return n * 6;
     case 'px':
       return n;
+    case undefined:
     default:
       // A number alone is no size, but for zero.
       return n === 0 ? 0 : null;

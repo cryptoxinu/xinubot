@@ -123,7 +123,7 @@ test('headers.automatic: what a program or a list has sent is known for it', () 
     { 'List-Unsubscribe': '<https://firm.example/u>' },
     { 'X-Autoreply': 'yes' },
   ])
-    assert.equal(isAutomatic(lines(h as Record<string, string>), dana), true, JSON.stringify(h));
+    assert.equal(isAutomatic(lines(h), dana), true, JSON.stringify(h));
   assert.equal(isAutomatic(lines({ 'Auto-Submitted': 'no', Precedence: 'first-class' }), dana), false);
   for (const address of [
     ...['no-reply@shop.example', 'noreply+12@shop.example', 'MAILER-DAEMON@firm.example'],

@@ -161,6 +161,8 @@ test('redact.table: ordinary text is left alone', () => {
     'promo code 2024 gives 20% off',
     'the token economy: a history',
     'Password reset is on the settings page',
+    'Reset your password: [reset link hidden]',
+    'Your token: [sign-in link hidden]',
     'my password is weak',
     'The secret: patience',
     'thr_01JABCDEFGHJKMNPQRSTVWXYZ0 and msg_01JABCDEFGHJKMNPQRSTVWXYZ1',

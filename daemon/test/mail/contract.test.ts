@@ -233,7 +233,7 @@ both('mail.contract, files are listed, and saved without a look into them', asyn
     ],
   );
   assert.ok(!x.mails.asked.some((a) => /attachments\/./.test(a.path)), 'a file was fetched for a look at it');
-  const ids = files.map((f) => String(f['id']));
+  const ids = files.map((f) => f['id'] as string);
   const saved = await x.tool(w, 'read', { ref, saveAttachments: [...ids, 'no-such-file'] });
   const list = factsOf(saved)['saved'] as JsonObject[];
   assert.deepEqual(
@@ -251,7 +251,7 @@ both('mail.contract, files are listed, and saved without a look into them', asyn
       .map(() => false)
       .concat(false),
   );
-  const digest = String(list[0]?.['blob']);
+  const digest = list[0]?.['blob'] as string;
   const [row] = x.read((r) => r.prepare('SELECT * FROM blobs WHERE sha256 = ?').all([digest]));
   assert.match(JSON.stringify(row), /untrusted/);
   assert.match(JSON.stringify(row), new RegExp(`${id}/m-1`));

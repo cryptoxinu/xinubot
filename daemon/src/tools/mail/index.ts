@@ -3,7 +3,7 @@ import { MOST_FILES, mailRow } from '../../connectors/mail/index.ts';
 import { MOST_THREAD } from '../../connectors/mail/message.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { argsText } from '../schema.ts';
-import type { ActionFacts, Tool, ToolContext } from '../types.ts';
+import type { ActionFacts, Operation, Tool, ToolContext } from '../types.ts';
 import {
   type MailToolParts,
   type ReadArgs,
@@ -41,10 +41,10 @@ const query = object(
   },
   [],
 );
-const reads = {
+const reads: Omit<Operation, 'schema'> = {
   ...{ effect: 'read', labels: { readsPrivate: true, returnsUntrusted: true } },
   ...{ waits: true, timeoutMs: TIMEOUT_MS, maxChars: MOST_CHARS },
-} as const;
+};
 const labels = { type: 'array', items: words, maxItems: 20 };
 
 /** The mail of the owner, as a bot reads it. In L20a it has no way to change anything (rule 40). */

@@ -1,7 +1,6 @@
 import { ConnectionError, reasonOf } from '../../connections/oauth.ts';
 import { changeRow, findRow } from '../../connections/rows.ts';
 import type {
-  Account,
   Allowed,
   ConnectionDescriptor,
   ConnectionReason,
