@@ -156,6 +156,15 @@ export class CaptureTalk {
     );
   }
 
+  /** One line of code in the talk, with no name or figure in it. */
+  tells(t: Tx, m: Pick<Said, 'threadId' | 'runId'>, text: string): void {
+    t.putMessage({
+      ...{ role: 'bot', source: 'bot', origin: 'system', threadId: m.threadId },
+      ...(m.runId === undefined ? {} : { runId: m.runId }),
+      blocks: [{ type: 'text', text }],
+    });
+  }
+
   // -- "No, 6"
 
   #correct(t: Tx, m: Said, { c, row }: Last, values: Values): void {
@@ -178,11 +187,7 @@ export class CaptureTalk {
   #ask(t: Tx, m: Said, fits: readonly Fit[]): void {
     const labels = { ...NONE, spaces: [m.space], private: fits.some((f) => f.c.schema.private) };
     // The question outlives its run, so the run itself has one line of its own.
-    t.putMessage({
-      ...{ role: 'bot', source: 'bot', origin: 'system', threadId: m.threadId },
-      ...(m.runId === undefined ? {} : { runId: m.runId }),
-      blocks: [{ type: 'text', text: 'That fits more than one of your logs.' }],
-    });
+    this.tells(t, m, 'That fits more than one of your logs.');
     const cardId = t.putCard({
       ...{ kind: 'question', threadId: m.threadId, createdBy: 'engine', labels },
       body: {
@@ -228,10 +233,7 @@ export class CaptureTalk {
       t.savepoint(() => this.enter(t, m, one, at));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
-      t.putMessage({
-        ...{ role: 'bot', source: 'bot', origin: 'system', threadId: m.threadId },
-        blocks: [{ type: 'text', text: 'I could not write that down. Say it once more, please.' }],
-      });
+      this.tells(t, m, 'I could not write that down. Say it once more, please.');
     }
   }
   /** Those that were answered while the daemon was down. */

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
+import { entryLine } from '../../src/capture/entry.ts';
 import { meterOf } from '../../src/capture/meter.ts';
 import { type Eyes, type PictureWords, READ_MS } from '../../src/capture/photo.ts';
 import { type Receipt, receiptOf } from '../../src/capture/receipt.ts';
+import { bankOf, isOfBank, isSaidAlone, samePayments } from '../../src/money/views/same.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { readSchema } from '../../src/trackers/schema.ts';
+import { shippedTemplates } from '../../src/trackers/templates.ts';
 import { type Collection, textOf } from '../../src/trackers/types.ts';
 import { type CaptureLab, RUNS, captureLab, today } from './support/lab.ts';
 
@@ -218,4 +221,41 @@ test('capture.picture: whatever is not sure, asks for more, or came with the wor
   await passes('a pasted text', { type: 'text', text: 'log this', inputKind: 'pasted' });
   assert.equal(p.asked, asked, 'these are not even read here');
   assert.ok(READ_MS < 5_000);
+});
+
+test('capture.picture: the receipt of a payment that is written down already makes no second row', async (t) => {
+  const p = await photos(t);
+  const { x } = p;
+  const thread = x.chat();
+  const count = (): number => x.records('money-transactions').length;
+  assert.equal(await x.hears(thread, 'paid Café Morgenrot 11.20 euros'), 0);
+  const receipt = receiptOn(today(x));
+  p.shows = () => Promise.resolve(seen(receipt));
+  await p.logs(thread);
+  assert.equal(count(), 1, 'they said it before');
+  p.shows = () => Promise.resolve(seen(receipt.replace('Café Morgenrot', 'Wren Books')));
+  await p.logs(thread);
+  assert.equal(count(), 2, 'the same sum at another place is another payment');
+  await p.logs(thread);
+  assert.equal(count(), 2, 'the same receipt twice');
+});
+
+test('capture.picture: the line of a bank joins a receipt as it joins a payment that was said, and no line names it', () => {
+  const amount = { minor: -1120, currency: 'EUR' };
+  const paid = {
+    data: { ...{ ref: `photo-${'a'.repeat(16)}`, date: '2027-01-18' }, amount, text: 'Café Morgenrot' },
+  };
+  const line = {
+    data: { ...{ ref: '4711', account: 'Current', date: '2027-01-20' }, amount, text: 'CARD MORGENROT 0123' },
+  };
+  assert.deepEqual([isSaidAlone(paid.data), isOfBank(paid.data)], [true, false]);
+  assert.deepEqual(samePayments([paid], [line]).sure, [{ said: paid, line }]);
+
+  const schema = shippedTemplates().find((x) => x.slug === 'money-transactions');
+  assert.ok(schema);
+  const c: Collection = { space: 'work', slug: 'money-transactions', schema };
+  assert.equal(
+    entryLine(c, { ...paid.data, ...bankOf(line.data) }, { today: '2027-01-18' }),
+    'Paid: 11.20 EUR, Café Morgenrot, today.',
+  );
 });

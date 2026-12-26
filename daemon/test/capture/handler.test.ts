@@ -101,6 +101,14 @@ test('capture.handler: when two trackers fit, code asks one short question, and 
   assert.deepEqual([x.data(), x.data('training')], [[], [{ date: day, distance: 5 }]]);
   assert.deepEqual(x.lines(), ['Training: 5 km, yesterday.']);
   assert.equal(x.count("SELECT count(*) AS n FROM cursors WHERE account_id LIKE 'capture:message:%'"), 0);
+
+  // Its line belongs to no run. It goes with the message all the same.
+  const said = x.store.readTx((r) => r.prepare("SELECT id FROM messages WHERE role = 'owner'").all());
+  const purger = x.port('purger');
+  const found = await purger.gather(said.map((m) => textOf(m['id'] as string)));
+  await purger.written(x.tx((tx) => purger.begin(tx, found, false)));
+  await purger.idle();
+  assert.deepEqual([x.data('training'), x.lines()], [[], []]);
 });
 
 test('capture.correct: "no, 6" puts the entry right for ten minutes, and later it goes to the model', async (t) => {

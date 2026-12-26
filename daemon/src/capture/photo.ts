@@ -3,10 +3,11 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import { withDeadline } from '../clock.ts';
 import { isInTheirHand } from '../gateway/owner-act.ts';
 import { staysInside } from '../memory/rounds.ts';
+import { isToldAlready } from '../money/views/same.ts';
 import type { Clock } from '../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import { atRest } from '../trackers/at-rest.ts';
-import { collectionsIn } from '../trackers/rows.ts';
+import { collectionsIn, liveRows } from '../trackers/rows.ts';
 import { givenOn } from '../trackers/said.ts';
 import type { Collection, Template } from '../trackers/types.ts';
 import { readingFor } from './entry.ts';
@@ -34,6 +35,8 @@ export interface PhotoParts {
   /** Null: nothing here reads pictures. */
   eyes: () => Eyes | null;
   enter: (m: FirstMessage, fit: Fit, photo: Photo) => HandlerAnswer;
+  /** The payment on the receipt is written down already. */
+  isThere: (m: FirstMessage) => HandlerAnswer;
 }
 /** The picture that a row is from, and all that was read in it. */
 export interface Photo {
@@ -67,7 +70,11 @@ export class PhotoEntries {
     const words = await this.#read(eyes, blob);
     if (words === null) return 'pass';
     const fit = ctx.read((r) => this.#fit(r, m, words));
-    return fit === null ? 'pass' : this.#p.enter(m, fit, { blob, text: words });
+    if (fit === null) return 'pass';
+    const isThere =
+      fit.c.slug === RECEIPTS &&
+      ctx.read((r) => liveRows(r, fit.c).some(({ data }) => isToldAlready(data, fit.values)));
+    return isThere ? this.#p.isThere(m) : this.#p.enter(m, fit, { blob, text: words });
   };
 
   /** Null when it is not there in time, may be wrong, or holds a secret that the owner has to be told of. */

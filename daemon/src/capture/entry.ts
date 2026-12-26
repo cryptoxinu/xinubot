@@ -4,6 +4,7 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Clock } from '../ports.ts';
+import { OF_CODE } from '../money/views/same.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { collectionsIn, liveRows } from '../trackers/rows.ts';
@@ -102,8 +103,9 @@ const SPOKEN = new Map<string, (v: Values) => string>([
 ]);
 /** Whether it is one of those that ship, which somebody else keeps the figures of. */
 export const isShipped = (slug: string): boolean => SPOKEN.has(slug);
-/** Of who wrote it, no word is said. */
-const SILENT: ReadonlySet<string> = new Set([MARK, 'source']);
+/** What code writes beside an entry: its mark, who wrote it, and which line of a bank it is. No word is said of it. */
+export const isOfCode = (slug: string, field: string): boolean =>
+  field === MARK || field === 'source' || (isShipped(slug) && OF_CODE.includes(field));
 
 const MONTHS = 'January February March April May June July August September October November December'.split(
   ' ',
@@ -134,10 +136,9 @@ export function entryLine(
   data: Values,
   o: { today: string; isFirst?: boolean; was?: string },
 ): string {
-  const dates = c.schema.fields.filter((f) => f.type === 'date' || f.type === 'datetime');
-  const said = c.schema.fields.filter(
-    (f) => !SILENT.has(f.name) && !dates.includes(f) && !isEmpty(data[f.name]),
-  );
+  const fields = c.schema.fields.filter((f) => !isOfCode(c.slug, f.name));
+  const dates = fields.filter((f) => f.type === 'date' || f.type === 'datetime');
+  const said = fields.filter((f) => !dates.includes(f) && !isEmpty(data[f.name]));
   const [day] = dates.flatMap((f) => {
     const v = data[f.name];
     if (isEmpty(v)) return [];

@@ -19,6 +19,7 @@ import { findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
 import { givenOn, saidOn } from './said.ts';
 import { readSchema } from './schema.ts';
+import { type SheetWriter, sheetWriter } from './sheet.ts';
 import { RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
@@ -36,6 +37,10 @@ export interface Trackers {
   rename(t: Tx, from: string, to: string): void;
   /** Those that ship and are made with their first row. */
   templates(): readonly Template[];
+  /** Told in the transaction that has taken back all that one change wrote. */
+  onUndone(fn: (t: Tx, changeId: string) => void): void;
+  /** For the part that keeps trackers in step with sheets of the owner (L94), and the one that joins two rows of a payment. */
+  sheet: SheetWriter;
   /** Another part of the daemon checks the rows of the trackers whose template names it. */
   keep(name: string, keeper: Keeper): void;
   /**
@@ -122,6 +127,8 @@ function build(h: Host, templates: readonly Template[]): () => void {
     newChange: () => store.newChange(),
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
+    onUndone: (fn) => undo.onChange(fn),
+    sheet: sheetWriter(() => store),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -169,6 +176,7 @@ function build(h: Host, templates: readonly Template[]): () => void {
         ...{ store: () => h.store, records: () => store, blobs: () => h.port('blobs') },
         labels: () => h.port('labels'),
         keepers,
+        links: () => h.optional('sheetLinks'),
         pictures: () => h.optional('pictures'),
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
@@ -181,6 +189,16 @@ function build(h: Host, templates: readonly Template[]): () => void {
   registerFacts('tracker', '*', []);
   mountTrackers({ store: () => store, undo: () => undo, clock });
   onNoticeAction(FILLED, (t, card, action, c) => {
+    if (action === 'follow') {
+      const links = h.optional('sheetLinks');
+      if (links === null) throw switchedOff('sheet-links');
+      links.followFill(t, card.id, c.deviceId);
+      if (card.kind === 'notice')
+        t.updateCard(card.id, {
+          body: { ...card.body, actions: card.body.actions.filter((x) => x !== 'follow') },
+        });
+      return 'stays';
+    }
     if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
     undo.change(t, card.id, c.deviceId);
     return 'final';

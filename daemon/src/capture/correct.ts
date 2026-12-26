@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { findCollection, findRow } from '../trackers/rows.ts';
 import type { Collection, FieldDef, Pattern, RowOf, Slot, Values } from '../trackers/types.ts';
 import { sameKey } from '../trackers/values.ts';
+import { isOfCode } from './entry.ts';
 import { ENTRY } from './mark.ts';
 import { type Reading, readBy } from './patterns.ts';
 
@@ -65,7 +66,7 @@ export function correction(words: string, { c, row }: Last, how: Reading): Value
   const found = new Map<string, Json>();
   for (const f of c.schema.fields) {
     const now = row.data[f.name];
-    if (!SAYABLE.has(f.type) || now === undefined || now === null) continue;
+    if (!SAYABLE.has(f.type) || isOfCode(c.slug, f.name) || now === undefined || now === null) continue;
     for (const value of newOnes(words, f, now, { how, unit: unitOf(c, f.name, now) }))
       if (!sameKey(value, now)) found.set(JSON.stringify([f.name, value]), { [f.name]: value });
   }

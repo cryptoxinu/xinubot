@@ -41,6 +41,12 @@ export function captureModule(o: CaptureOptions = {}): DaemonModule {
             return undefined;
           },
         }),
+        isThere: (m) => ({
+          handled: (t) => {
+            talk.tells(t, m, 'I have that payment already, so I did not write it down again.');
+            return undefined;
+          },
+        }),
       });
       registerTurnHandler('capture-photo', 31, photos.answer, { ms: 5_000, pictures: true });
       onNoticeAction(TRACKER_STOPPED, talk.onUndo, { alsoSettled: true });
