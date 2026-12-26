@@ -38,6 +38,66 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: pnpm check:vulns
 
+  # An owner goes back to the build that they came from. The first act and the last are done by that build itself, from its
+  # own tag, and the one between them by this one. The release that is being made has no tag yet.
+  back:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: The oldest release and the two newest
+        # Stops at a failure in front of a pipe too.
+        shell: bash
+        run: |
+          versions=$(pnpm --silent kept versions | { grep -vx "${GITHUB_REF_NAME#*/}" || true; })
+          for version in $({ head -2 <<< "$versions"; tail -1 <<< "$versions"; } | sort -u); do
+            older="$RUNNER_TEMP/older-$version"
+            way="$RUNNER_TEMP/way-$version"
+            git worktree add --detach "$older" "mac-v$version"
+            (cd "$older" && pnpm install --frozen-lockfile && pnpm kept leave "$version" "$way")
+            pnpm kept use "$way"
+            (cd "$older" && pnpm kept return "$way")
+          done
+
+  # A phone is updated on another day than the Mac. The app of two releases ago reads what this daemon says, and the app of
+  # this commit reads what the daemon of the release before says.
+  apps:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Each reads what the other says
+        # Stops at a failure in front of a pipe too.
+        shell: bash
+        run: |
+          versions=$(pnpm --silent kept versions | { grep -vx "${GITHUB_REF_NAME#*/}" || true; } | head -2)
+          reads() {
+            XINU_SAID="$2" swift test --package-path "$1/apps/shared/Packages/XinuProtocol" \
+              --scratch-path "$3" --filter ReadsWhatIsSaid | tee "$RUNNER_TEMP/reads.txt"
+            grep -q 'whatAnotherDaemonSays.*passed' "$RUNNER_TEMP/reads.txt"
+          }
+          for version in $versions; do
+            older="$RUNNER_TEMP/older-$version"
+            git worktree add --detach "$older" "mac-v$version"
+            pnpm kept say "$version" "$RUNNER_TEMP/said-now-$version"
+            reads "$older" "$RUNNER_TEMP/said-now-$version" "$RUNNER_TEMP/build-$version"
+          done
+          version=$(head -1 <<< "$versions")
+          [ -n "$version" ] || exit 0
+          (cd "$RUNNER_TEMP/older-$version" && pnpm install --frozen-lockfile &&
+            pnpm kept say "$version" "$RUNNER_TEMP/said-then")
+          reads "$GITHUB_WORKSPACE" "$RUNNER_TEMP/said-then" "$RUNNER_TEMP/build-now"
+
   installations:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -57,6 +117,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # The new one is tried like the others, and read for anything private before it leaves this machine.
       - run: pnpm kept try
+      - run: pnpm kept prove
       - if: steps.make.outputs.version != ''
         run: |
           git add --intent-to-add releases

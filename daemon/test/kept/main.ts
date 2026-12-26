@@ -22,10 +22,11 @@ import { leaves, returns, uses } from './way-back.ts';
  * `pnpm kept prove [<version>]`: the same after a restore of its backup and after kills in the middle, and a release starts on it.
  * `pnpm kept leave <version> <folder>`, `use <folder>`, `return <folder>`: the way back. The first and the last are run from
  * the tag of that release, so their names and what they take never change.
+ * `pnpm kept versions`: every release that is kept, the newest first.
  * `pnpm kept say <version> <folder>`: what the daemon of today says on it, for the reader of an app of another release.
  */
 const USAGE =
-  'usage: pnpm kept make <version> <commit> | try [<version>] | prove [<version>] | say <version> <folder> | ' +
+  'usage: pnpm kept make <version> <commit> | versions | try [<version>] | prove [<version>] | say <version> <folder> | ' +
   'leave <version> <folder> | use <folder> | return <folder>';
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -130,6 +131,7 @@ async function speak(version: string, folder: string): Promise<void> {
 
 const [act, version, more] = process.argv.slice(2);
 if (act === 'make' && version !== undefined && more !== undefined) await make(version, more);
+else if (act === 'versions') say(releasesIn(ROOT).join('\n'));
 else if (act === 'try') await tryAll(version === undefined ? releasesIn(ROOT) : [version]);
 else if (act === 'prove') await proveAll(version === undefined ? releasesIn(ROOT) : [version]);
 else if (act === 'leave' && version !== undefined && more !== undefined) await goes.leave(version, more);
