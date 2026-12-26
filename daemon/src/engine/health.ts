@@ -9,10 +9,10 @@ const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privat
 
 /** What the engine reports of itself: `health.changed`, once for each change. */
 export class HealthReports {
-  readonly #last = new Map<string, string>();
+  readonly #last = new Map<string, { state: string; detail?: string }>();
 
   report(t: Tx, component: string, state: 'ok' | 'degraded' | 'critical', detail?: string): void {
-    if ((this.#last.get(component) ?? 'ok') === state) return;
+    if ((this.#last.get(component)?.state ?? 'ok') === state) return;
     t.append({
       type: 'health.changed',
       payload: { component, state, ...(detail === undefined ? {} : { detail }) },
@@ -23,8 +23,8 @@ export class HealthReports {
   saw(events: readonly EventRow[]): void {
     for (const e of events) {
       if (e.type !== 'health.changed') continue;
-      const { component, state } = e.payload as { component: string; state: string };
-      this.#last.set(component, state);
+      const { component, state, detail } = e.payload as { component: string; state: string; detail?: string };
+      this.#last.set(component, { state, ...(detail === undefined ? {} : { detail }) });
     }
   }
 
@@ -32,7 +32,13 @@ export class HealthReports {
     return this.is(component, 'ok');
   }
   is(component: string, state: string): boolean {
-    return (this.#last.get(component) ?? 'ok') === state;
+    return (this.#last.get(component)?.state ?? 'ok') === state;
+  }
+  /** What is not well now under this name and those below it, for `GET /health`. The event alone reaches no window. */
+  faults(of: string): { component: string; state: string; detail?: string }[] {
+    return [...this.#last]
+      .filter(([name, { state }]) => state !== 'ok' && (name === of || name.startsWith(`${of}.`)))
+      .map(([component, said]) => ({ component, ...said }));
   }
 }
 
