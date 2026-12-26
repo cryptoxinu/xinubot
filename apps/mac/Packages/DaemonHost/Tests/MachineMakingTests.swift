@@ -115,6 +115,8 @@ extension MachineBench {
   @Test("whatever ends it ends it also before its program has started", arguments: Comes.allCases)
   func nothingBegins(_ comes: Comes) async throws {
     let b = try MachineBench(hasGuest: false)
+    // One that is started all the same ends at once, so nobody waits for it.
+    b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 0) }
     let seen = Mutex<MakingView?>(nil)
     b.around.whileKit.withLock {
       $0 = {
@@ -145,6 +147,8 @@ extension MachineBench {
   @Test("a place that another daemon has kept is none")
   func placeOfAnotherDaemon() async throws {
     let b = try MachineBench(hasGuest: false)
+    // One that is started all the same ends at once, so nobody waits for it.
+    b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 0) }
     let kept = KeptPlace(attempt: 4, daemon: try #require(b.keeper.daemon))
     await b.keeper.left()
     b.keeper.met()
