@@ -1158,6 +1158,37 @@ func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
     live.end(thread, message: "msg_1")
     #expect(live.byThread[thread] == nil)
   }
+
+  @Test func theFirstParagraphStaysWhileTheSecondIsWritten() async throws {
+    let live = LiveTexts(frame: .milliseconds(1))
+    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: "First."), thread: thread)
+    let first = try #require(live.byThread[thread])
+    try await eventually("it is shown") { first.shown == "First." }
+    live.end(thread, message: "msg_1")
+    live.add(MessageDelta(messageId: "msg_1", blockIndex: 1, text: "Second"), thread: thread)
+    let second = try #require(live.byThread[thread])
+    try await eventually("it is shown") { second.shown == "Second" }
+    let stored: [MessageBlock] = [.text(TextBlock(text: "First."))]
+    #expect(second.whole(after: stored) == "First.\n\nSecond")
+    // The moment between the row of the second block and the end of its live words.
+    let both = stored + [.text(TextBlock(text: "Second"))]
+    #expect(second.whole(after: both) == "First.\n\nSecond")
+  }
+
+  @Test func theNextBlockComesWhileTheLastLettersOfTheFirstFlowOut() async throws {
+    let live = LiveTexts(frame: .milliseconds(1))
+    let text = String(repeating: "Some words. ", count: 40)
+    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: text), thread: thread)
+    live.end(thread, message: "msg_1")
+    live.add(MessageDelta(messageId: "msg_1", blockIndex: 1, text: "Second"), thread: thread)
+    let view = try #require(live.byThread[thread])
+    let whole = text + "\n\nSecond"
+    try await eventually("all is shown") { view.shown == whole }
+    #expect(live.byThread[thread] === view)
+    #expect(view.whole(after: [.text(TextBlock(text: text))]) == whole)
+    live.end(thread, message: "msg_1")
+    #expect(live.byThread[thread] == nil)
+  }
 }
 
 struct Seeded: RandomNumberGenerator {

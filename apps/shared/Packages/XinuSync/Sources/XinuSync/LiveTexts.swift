@@ -10,6 +10,8 @@ public final class LiveText: Identifiable {
   public let threadId: ThreadId
   /// What is drawn. It follows `received` in even steps.
   public private(set) var shown = ""
+  /// The block that its first word belongs to. The ones before it are in the store, and stand above these words.
+  public private(set) var from = 0
   @ObservationIgnored private var received: [Int: String] = [:]
   @ObservationIgnored private var pending: [Character] = []
   @ObservationIgnored private var pacing: Task<Void, Never>?
@@ -24,6 +26,9 @@ public final class LiveText: Identifiable {
   }
 
   func add(_ text: String, block: Int) {
+    if received.isEmpty { from = block }
+    // The block before this one is complete and the message is not, so nothing ends when its letters are shown.
+    whenShown = nil
     if received[block] == nil, !received.isEmpty { pending += Array("\n\n") }
     received[block, default: ""] += text
     pending += Array(text)
@@ -40,6 +45,14 @@ public final class LiveText: Identifiable {
   /// The words that are still to come flow out first, so the end of an answer does not jump.
   func finish(_ done: @escaping () -> Void) {
     if pending.isEmpty { done() } else { whenShown = done }
+  }
+
+  /// The words of the whole message as far as they are known: of its blocks in the store, those that came before.
+  public func whole(after stored: [MessageBlock]) -> String {
+    let before = stored.prefix(from).compactMap { block -> String? in
+      if case .text(let block) = block, !block.text.isEmpty { block.text } else { nil }
+    }
+    return (before + [shown]).joined(separator: "\n\n")
   }
 
   /// Text arrives in lumps. Showing a share of what waits at each frame makes it flow, and a long backlog runs faster.

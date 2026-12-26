@@ -120,7 +120,7 @@ public struct ThreadScreen: View {
         }
         // Words without a stored message yet. When it comes, its row takes over.
         if let live, !model.stored.contains(live.id) {
-          LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
+          LiveWords(live: live, bot: bot, stage: stage).padding(.top, space(.bot)).id(live.id)
         }
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
@@ -362,7 +362,7 @@ private struct TimelineRowView: View {
         .accessibilityAddTraits(.isHeader)
     case .message(let message):
       if let live {
-        LiveWords(live: live, bot: bot)
+        LiveWords(live: live, bot: bot, stage: stage, stored: message.blocks)
       } else {
         MessageView(message: message, bot: bot, stage: stage, quote: model.quote)
       }
