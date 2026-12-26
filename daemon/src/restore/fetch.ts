@@ -193,8 +193,8 @@ function hasUnknown({ migrations }: CopyFacts): boolean {
 }
 
 /** What L33 leaves before an update. `about`: `{at}`. */
-export const snapshotOf = (root: string) => {
-  const at = join(root, 'previous', 'snapshot');
+export const snapshotOf = (root: string, name = 'snapshot') => {
+  const at = join(root, 'previous', name);
   return {
     ...{ database: join(at, 'xinu.db'), pack: join(at, 'home.pack'), blobs: join(at, 'blobs') },
     ...{ about: join(at, 'snapshot.json'), folders: join(at, 'folders') },
