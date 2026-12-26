@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { type Commit, commits, git, ignoredPaths, readBlobs, tags, treeFiles, versions } from './git.ts';
+import { lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type Clean, blobId, cleanIn, contentKey, isRemembering } from './clean-memory.ts';
+import { type Commit, commits, ignoredPaths, readBlobs, tags, treeFiles, versions } from './git.ts';
 import { factMatches, isDocument } from './host-facts.ts';
 import { NOREPLY, binaryHit, fileHits, textMatches } from './leak-rules.ts';
 import { ROOT, type Finding, isMain, report } from './lib.ts';
@@ -136,64 +137,62 @@ function scanDocument(path: string, text: string): Finding[] {
     );
 }
 
-export function scanTree(repo: string): Finding[] {
+export function scanTree(repo: string, clean?: Clean): Finding[] {
   const files = treeFiles(repo).filter((f) => lstatSync(join(repo, f), { throwIfNoEntry: false })?.isFile());
+  const held: string[] = [];
+  const scan = (path: string): Finding[] => {
+    const content = readFileSync(join(repo, path));
+    // A file that stands as it was committed is known from the history, and the other way round.
+    const key = contentKey(blobId(content), path);
+    const unlessKnown = (as: string, look: () => Finding[]): Finding[] => {
+      if (clean?.has(as) === true) return [];
+      const here = look();
+      if (here.length === 0) held.push(as);
+      return here;
+    };
+    return [
+      ...unlessKnown(key, () => scanFile(path, content)),
+      ...(isDocument(path)
+        ? unlessKnown(`facts ${key}`, () => scanDocument(path, content.toString('utf8')))
+        : []),
+    ];
+  };
+  const found = files.flatMap(scan);
+  clean?.add(held);
   return [
     ...ignored(
       repo,
       files.map((path) => ({ path })),
     ),
-    ...files.flatMap((f) => scanFile(f, readFileSync(join(repo, f)))),
-    ...files.filter(isDocument).flatMap((f) => scanDocument(f, readFileSync(join(repo, f), 'utf8'))),
+    ...found,
   ];
-}
-
-/** File versions, each a content under a name, that were read under these same rules and held nothing. */
-export interface Clean {
-  has: (version: string) => boolean;
-  add: (versions: readonly string[]) => void;
 }
 
 export function scanCommits(repo: string, revs: readonly string[], clean?: Clean): Finding[] {
   const list = versions(repo, revs);
-  const keyOf = (v: { blob: string; path: string }): string => `${v.blob} ${v.path}`;
-  const unread = clean === undefined ? list : list.filter((v) => !clean.has(keyOf(v)));
+  const unread = list.filter((v) => clean?.has(contentKey(v.blob, v.path)) !== true);
   const blobs = readBlobs(
     repo,
     unread.map((v) => v.blob),
   );
   const held: string[] = [];
   const found = unread.flatMap((v) => {
-    const here = scanFile(v.path, blobs.get(v.blob) ?? Buffer.alloc(0), v.commit);
-    if (here.length === 0) held.push(keyOf(v));
+    const content = blobs.get(v.blob) ?? Buffer.alloc(0);
+    const here = scanFile(v.path, content, v.commit);
+    if (here.length === 0 && blobId(content) === v.blob) held.push(contentKey(v.blob, v.path));
     return here;
   });
   clean?.add(held);
   return [...ignored(repo, list), ...found, ...commits(repo, revs).flatMap(scanAnnotation)];
 }
 
-/**
- * What this check has already read on this machine, for all worktrees of one repository. A version never changes, so it
- * needs one reading for each state of the rules: their text is part of the name. CI and the push hook read everything.
- */
-export function cleanIn(repo: string, rules: readonly string[] = RULES): Clean {
-  const digest = createHash('sha256');
-  for (const f of rules) digest.update(readFileSync(f));
-  const folder = join(resolve(repo, git(repo, ['rev-parse', '--git-common-dir']).trim()), 'xinu-leaks');
-  const file = join(folder, `${digest.digest('hex').slice(0, 32)}.txt`);
-  const known = new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\0') : []);
-  return {
-    has: (version) => known.has(version),
-    add(versions) {
-      if (versions.length === 0) return;
-      mkdirSync(folder, { recursive: true });
-      appendFileSync(file, `\0${versions.join('\0')}\0`);
-    },
-  };
-}
-const RULES = ['leaks.ts', 'leak-rules.ts', 'released/words.ts', 'released/xkeep.ts', 'released/zip.ts'].map(
-  (f) => join(import.meta.dirname, f),
-);
+/** Every file of ours that this check runs, and what is allowed. `tools/test/remembered` compares it with the imports. */
+export const PROGRAM: readonly string[] = [
+  ...['leaks.ts', 'leak-rules.ts', 'host-facts.ts', 'released/words.ts', 'released/xkeep.ts'],
+  ...['released/zip.ts', 'show.ts'],
+  ...['git.ts', 'lib.ts', 'clean-memory.ts', 'secrets.ts', 'secret-rules.ts', 'fetch-tools.ts'],
+  '../leak-allow.json',
+].map((f) => join(import.meta.dirname, f));
 
 /** The names, messages and authors of the tags a repository has. */
 export function scanTags(repo: string): Finding[] {
@@ -249,8 +248,8 @@ export function valuesFor(found: readonly Finding[], allow: readonly Allow[]): A
 if (isMain(import.meta.url)) {
   const wantsValues = process.argv.includes('--values');
   const [repo = ROOT, rev = 'HEAD'] = process.argv.slice(2).filter((a) => a !== '--values');
-  const clean = process.env['CI'] === undefined ? cleanIn(repo) : undefined;
-  const found = [...scanTree(repo), ...scanCommits(repo, [rev], clean), ...scanTags(repo)];
+  const clean = isRemembering(process.env) ? cleanIn(repo, 'leaks', PROGRAM) : undefined;
+  const found = [...scanTree(repo, clean), ...scanCommits(repo, [rev], clean), ...scanTags(repo)];
   if (wantsValues) console.log(JSON.stringify(valuesFor(found, loadAllow()), null, 2));
   else report('check:leaks', hideNames(applyAllow(found, loadAllow())));
 }

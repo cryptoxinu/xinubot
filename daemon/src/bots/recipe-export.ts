@@ -108,7 +108,7 @@ export function recipeOf(
     ...{ skills, automations, plugins: [], gettingStarted: '' },
     ...(allow.length === 0 ? {} : { tools: allow }),
   };
-  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider');
+  const { value, hits } = o.redactor.redactJson(whole as unknown as Json, 'provider', { thread: null });
   for (const h of hits) leave('secret', h.count);
   return {
     recipe: value as unknown as BotRecipe,

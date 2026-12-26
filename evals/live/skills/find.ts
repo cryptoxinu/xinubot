@@ -124,13 +124,17 @@ export async function askOne(
   return ended ? { calls } : { calls, trouble: trouble === '' ? 'no answer' : trouble };
 }
 
+export interface AskOptions extends SettingOptions {
+  /** What a call goes for, or null. Without it: the skill that it loads. */
+  goesFor?: (name: string, args: unknown) => string | null;
+}
 /** Asks one model each sentence once, in a conversation of its own, and counts what it loads first. */
 export async function askAll(
   lab: LiveLab,
   model: ModelInfo,
   sentences: readonly Said[] = SENTENCES,
   ownSkills: readonly Findable[] = TAUGHT,
-  o: SettingOptions = {},
+  { goesFor = loadedBy, ...o }: AskOptions = {},
 ): Promise<FindReport> {
   const { prefix, beside } = await setting(ownSkills, o);
   const r: FindReport = {
@@ -146,7 +150,7 @@ export async function askAll(
       r.trouble = trouble;
       break;
     }
-    const first = calls.map((c) => loadedBy(c.name, c.args)).find((name) => name !== null) ?? null;
+    const first = calls.map((c) => goesFor(c.name, c.args)).find((name) => name !== null) ?? null;
     r.asked += 1;
     if (find === null) r.quiet += Number(first === null);
     else if (first === find) r.right += 1;

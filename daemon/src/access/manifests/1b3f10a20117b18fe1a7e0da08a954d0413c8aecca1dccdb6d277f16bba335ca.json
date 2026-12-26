@@ -326,6 +326,24 @@
       "lane": "L16"
     },
     {
+      "rowId": "weather.forecast",
+      "kind": "operation",
+      "tool": "weather",
+      "operation": "forecast",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W36"
+    },
+    {
+      "rowId": "places.find",
+      "kind": "operation",
+      "tool": "places",
+      "operation": "find",
+      "reach": "own",
+      "effect": "read",
+      "lane": "W36"
+    },
+    {
       "rowId": "mail.search",
       "kind": "operation",
       "tool": "mail",
