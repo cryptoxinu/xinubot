@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import MacCore
 import Synchronization
 
 /// Where the guest's connections come in. The real one is the socket device of the framework.

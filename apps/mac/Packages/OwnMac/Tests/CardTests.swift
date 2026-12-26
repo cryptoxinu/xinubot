@@ -1,6 +1,7 @@
 import Darwin
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 @Suite("card.answers_nothing") struct CardTests {

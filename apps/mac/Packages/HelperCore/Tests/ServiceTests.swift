@@ -506,6 +506,20 @@ private func isAnswer(_ line: Data) -> Bool {
     await wire.close()
   }
 
+  @Test("a bot's Mac has no switch here: making it at this Mac is what turns it on")
+  func theMachineNeedsNoSwitch() async throws {
+    let seen = Mutex<[HelperMethod]>([])
+    let host = try TestHost(
+      handlers: ["vm": Spy { method, _ in seen.withLock { $0.append(method) } }])
+    let wire = Wire(host.service)
+    try await wire.greet()
+    _ = try await wire.call("vm.status", .object([:]))
+    #expect(seen.withLock { $0 } == [.vmStatus])
+    let notes = try await wire.call("apple.notes.list", .object([:]))
+    #expect(errorCode(notes) == "permission_missing")
+    await wire.close()
+  }
+
   @Test func aScriptInATextStaysText() async throws {
     let seen = Mutex<JSONValue?>(nil)
     let host = try TestHost(

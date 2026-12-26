@@ -69,7 +69,7 @@ public struct HostWord: Codable, Equatable, Sendable {
 
 /// A line of the guest's helper. Whatever owns the guest can write it, so it is only ever read as these six things.
 public struct GuestWord: Codable, Equatable, Sendable {
-  static let longest = 1024
+  public static let longest = 1024
 
   public var helper: String
   public var os: String
@@ -117,7 +117,7 @@ public struct GuestWord: Codable, Equatable, Sendable {
 }
 
 /// What is known of one attempt while it runs.
-public struct Progress: Equatable, Sendable {
+public struct GuestProgress: Equatable, Sendable {
   public let attempt: Int
   public var word: GuestWord?
   public var hasRelayAnswered = false

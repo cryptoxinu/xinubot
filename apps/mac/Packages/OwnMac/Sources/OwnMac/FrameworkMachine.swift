@@ -1,17 +1,7 @@
 import Darwin
 import Foundation
+import MacCore
 import Virtualization
-
-/// The model and the identity of a guest, as `machine.json` keeps them. Both are made with the guest and never change.
-public struct MachineIdentity: Codable, Equatable, Sendable {
-  public var model: Data
-  public var identity: Data
-
-  public init(model: Data, identity: Data) {
-    self.model = model
-    self.identity = identity
-  }
-}
 
 /// A guest of Apple's framework, made of the files in its folder.
 @MainActor public final class FrameworkMachine: NSObject, GuestMachine {

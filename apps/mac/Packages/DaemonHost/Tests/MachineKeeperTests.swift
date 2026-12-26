@@ -1,0 +1,372 @@
+import Darwin
+import Foundation
+import HelperCore
+import HelperTestSupport
+import MacCore
+import Synchronization
+import Testing
+import XinuProtocol
+
+@testable import DaemonHost
+
+/// A folder with the files of a guest, which nothing here ever runs.
+func makeGuest(_ space: String, in disk: URL) throws -> GuestFolder {
+  let guest = GuestFolder(
+    root: disk.appending(path: "vm/\(space)", directoryHint: .isDirectory))
+  try FileManager.default.createDirectory(at: guest.live, withIntermediateDirectories: true)
+  for part in [GuestFolder.disk, GuestFolder.startStorage] {
+    try Data(count: 1 << 16).write(to: guest.live.appending(path: part))
+  }
+  try JSONEncoder().encode(MachineIdentity(model: Data(), identity: Data(), os: "27.1"))
+    .write(to: guest.live.appending(path: GuestFolder.machine))
+  return guest
+}
+
+/// What the keeper finds outside itself.
+private final class Around: Sendable {
+  let isOurs = Mutex(true)
+  let place: Mutex<MachinePlace>
+  let softened = Mutex<[Int32]>([])
+  init(_ place: MachinePlace) { self.place = Mutex(place) }
+}
+
+private struct Bench {
+  let clock = TestClock()
+  let launcher = StubLauncher()
+  let scratch: Scratch
+  let run: RunFolder
+  let guest: GuestFolder
+  let around: Around
+  let keeper: MachineKeeper
+
+  init(meets: Bool = true) throws {
+    scratch = try Scratch()
+    run = RunFolder(data: scratch.url)
+    guest = try makeGuest("personal", in: scratch.url)
+    let around = Around(MachinePlace(kind: .data, disk: scratch.url))
+    self.around = around
+    var parts = MachineKeeper.Parts(
+      program: "/bin/x", data: scratch.url, isOurs: { around.isOurs.withLock { $0 } }, run: run,
+      table: launcher.table, clock: clock)
+    parts.launcher = launcher
+    parts.place = { around.place.withLock { $0 } }
+    parts.soften = { _, own in
+      around.softened.withLock { $0.append(own) }
+      return true
+    }
+    keeper = MachineKeeper(parts)
+    if meets { keeper.met() }
+  }
+
+  func call(_ method: HelperMethod, _ params: some Encodable & Sendable) async throws {
+    _ = try await keeper.handle(method, jsonValue(params))
+  }
+  func start(_ attempt: Int = 1, space: String = "personal") async throws {
+    try await call(
+      .vmStart,
+      VmStartParams(
+        space: space, attempt: attempt, size: .init(memoryMb: 4096, cpus: 2, diskBytes: 1),
+        proxy: .init(username: "machine", password: "of-this-start")))
+  }
+  func status() async throws -> VmStatus {
+    try await fromJSON(VmStatus.self, keeper.handle(.vmStatus, .object([:])))
+  }
+  func facts() async throws -> VmHost {
+    try await fromJSON(
+      VmHost.self, keeper.handle(.vmPrecheck, jsonValue(VmSpaceParams(space: "personal"))))
+  }
+  func say(_ stage: Stage, attempt: Int = 1, isResting: Bool = false, _ inside: Inside? = nil)
+    throws
+  {
+    let report = Report.stage(
+      attempt: attempt, stage: stage, os: "27.1", helper: "1", isResting: isResting,
+      inside: inside)
+    launcher.last.far.send(try JSONEncoder().encode(report))
+  }
+  /// The next orders that the program got.
+  func orders(_ count: Int = 1) async throws -> [Order] {
+    var orders: [Order] = []
+    for await line in launcher.last.far.lines {
+      orders.append(try JSONDecoder().decode(Order.self, from: line))
+      if orders.count == count { break }
+    }
+    return orders
+  }
+  func reaches(_ stage: VmStatus.Stage) async throws {
+    while try await status().stage != stage { await Task.yield() }
+  }
+  var roles: [String] { run.records().all.map(\.role) }
+}
+
+private func code(_ work: () async throws -> Void) async -> ErrorCode? {
+  do { try await work() } catch { return (error as? HelperFailure)?.code }
+  return nil
+}
+
+@Suite("machine.recorded") struct MachineRecordedTests {
+  @Test("it is written down before it gets its order, and forgotten when it has ended")
+  func isWrittenDown() async throws {
+    let b = try Bench()
+    let before = try await b.status()
+    #expect(before.attempt == nil && before.stage == .off && (before.volumeFree ?? 0) > 0)
+    try await b.start()
+    #expect(b.roles == ["machine"])
+    let order = Order.start(
+      attempt: 1, folder: Disk.path(b.guest.root), size: GuestSize(memoryMb: 4096, cpus: 2),
+      way: Disk.path(b.run.folder.appending(path: "web.sock")),
+      proxy: ProxyCredential(username: "machine", password: "of-this-start"))
+    #expect(try await b.orders() == [order])
+    await until { b.around.softened.withLock { $0 } == [b.launcher.last.pid] }
+    try b.say(.off)
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.off)
+    #expect(try await b.status().attempt == 1 && b.roles.isEmpty)
+  }
+
+  @Test("without its record it gets no order and is ended at once")
+  func withoutARecord() async throws {
+    let b = try Bench()
+    // A file stands where the records lie, so none can be written.
+    try b.scratch.write("run/processes", "")
+    #expect(await code { try await b.start() } == .toolFailed)
+    #expect(b.launcher.last.signals == [SIGKILL])
+    var count = 0
+    for await _ in b.launcher.last.far.lines { count += 1 }
+    #expect(count == 0, "no order went out")
+    #expect(try await b.status().attempt == nil)
+  }
+
+  @Test("one start, one process, also when its answer was lost")
+  func oneProcess() async throws {
+    let b = try Bench()
+    try await b.start()
+    try await b.start()
+    #expect(b.launcher.count == 1)
+    #expect(await code { try await b.start(2) } == .conflict)
+    b.launcher.last.end(DaemonExit(code: 1))
+    try await b.reaches(.failed)
+    // Asked once more for the one that has ended: that is no new start.
+    try await b.start()
+    #expect(b.launcher.count == 1)
+    try await b.start(2)
+    #expect(b.launcher.count == 2)
+  }
+
+  @Test("one that an earlier Xinu Host left keeps the disk until it has ended")
+  func leftRunning() async throws {
+    let b = try Bench()
+    b.launcher.table.rows.withLock { $0[77] = .init(start: 1, group: 77, obeys: []) }
+    try b.run.add(
+      ProcessRecord(
+        pid: 77, startedAt: 1, role: "machine", group: true, startedMicros: 0, boot: "boot 1"))
+    #expect(try await b.facts().attempt == 0, "for the daemon one is awake")
+    #expect(await code { try await b.start() } == .conflict)
+    b.launcher.table.rows.withLock { $0[77] = nil }
+    #expect(try await b.facts().attempt == nil)
+    try await b.start()
+    #expect(b.launcher.count == 1 && b.roles == ["machine"])
+  }
+
+  @Test("nothing starts that is not ours, has no guest, is of another space, or after a Stop")
+  func refusals() async throws {
+    let b = try Bench()
+    #expect(await code { try await b.start(space: "work") } == .policyBlocked)
+    b.around.place.withLock { $0 = MachinePlace(kind: .closed, disk: nil) }
+    #expect(await code { try await b.start() } == .unsupported)
+    let empty = b.scratch.url.appending(path: "x")
+    b.around.place.withLock { $0 = MachinePlace(kind: .data, disk: empty) }
+    #expect(await code { try await b.start() } == .notFound)
+    b.around.place.withLock { $0 = MachinePlace(kind: .data, disk: b.scratch.url) }
+    b.around.isOurs.withLock { $0 = false }
+    #expect(await code { try await b.start() } == .toolFailed)
+    b.around.isOurs.withLock { $0 = true }
+    try b.run.markStopped()
+    #expect(await code { try await b.start() } == .conflict)
+    #expect(b.launcher.count == 0)
+  }
+}
+
+@Suite("stop.ends_machine") struct MachineEndsTests {
+  @Test("what the daemon asks for goes to the program, and the answer waits for what it says")
+  func orders() async throws {
+    let b = try Bench()
+    try await b.start()
+    try b.say(.ready, Inside(level: .warn, swap: 5, diskFree: 6))
+    try await b.reaches(.ready)
+    #expect(
+      try await b.status().inside == VmInside(level: .warn, swapBytes: 5, diskFreeBytes: 6))
+    // What an older attempt says changes nothing.
+    try b.say(.failed, attempt: 7)
+    let rest = Task { try await b.call(.vmRest, VmAttempt(attempt: 1)) }
+    #expect(try await b.orders(2).last == .rest(attempt: 1))
+    #expect(try await b.status().resting == false)
+    try b.say(.ready, isResting: true)
+    try await rest.value
+    #expect(try await b.status().resting == true)
+    let proxy = VmProxy(username: "machine", password: "of-this-wake")
+    let wake = Task { try await b.call(.vmWake, VmWakeParams(attempt: 1, proxy: proxy)) }
+    let credential = ProxyCredential(username: "machine", password: "of-this-wake")
+    #expect(try await b.orders() == [.wake(attempt: 1, proxy: credential)])
+    try b.say(.started)
+    try await wake.value
+    #expect(try await b.status().stage == .started)
+    // One that is gone cannot rest, and whoever waits for it is told.
+    let last = Task { await code { try await b.call(.vmRest, VmAttempt(attempt: 1)) } }
+    _ = try await b.orders()
+    b.launcher.last.end(DaemonExit(code: 1))
+    #expect(await last.value == .toolFailed)
+    #expect(try await b.status().stage == .failed)
+    #expect(await code { try await b.call(.vmRest, VmAttempt(attempt: 1)) } == .notFound)
+  }
+
+  @Test("it is off once its process has ended, and by force when that takes too long")
+  func takesTooLong() async throws {
+    let b = try Bench()
+    try await b.start()
+    try b.say(.ready)
+    try await b.reaches(.ready)
+    try await b.call(.vmStop, VmStopParams(attempt: 9, force: true))
+    try await b.call(.vmStop, VmStopParams(attempt: 1, force: false))
+    #expect(try await b.orders(2).last == .stop(attempt: 1))
+    #expect(try await b.status().stage == .ready && b.launcher.last.signals.isEmpty)
+    await until { b.clock.waits(MachineKeeper.shutdown) }
+    b.clock.advance(MachineKeeper.shutdown)
+    try await b.reaches(.off)
+    #expect(b.launcher.last.signals == [SIGKILL] && b.roles.isEmpty)
+  }
+
+  @Test("a stop by force waits for nothing")
+  func byForce() async throws {
+    let b = try Bench()
+    try await b.start()
+    try await b.call(.vmStop, VmStopParams(attempt: 1, force: true))
+    #expect(b.launcher.last.signals == [SIGKILL])
+    try await b.reaches(.off)
+  }
+
+  @Test("a Pause is answered when the guest stands still, or is gone")
+  func pause() async throws {
+    let b = try Bench()
+    try await b.call(.vmPause, VmAttempt(attempt: 1))
+    for isGone in [false, true] {
+      try await b.start(isGone ? 2 : 1)
+      let attempt = isGone ? 2 : 1
+      let pause = Task { try await b.call(.vmPause, VmAttempt(attempt: attempt)) }
+      #expect(try await b.orders(2).last == .pause(attempt: attempt))
+      if isGone {
+        b.launcher.last.end(DaemonExit(code: 0))
+      } else {
+        try b.say(.started, isResting: true)
+      }
+      try await pause.value
+      // It goes on only to shut down, and nothing wakes it any more.
+      let wake = VmWakeParams(attempt: attempt)
+      #expect(await code { try await b.call(.vmWake, wake) } == .notFound)
+      if !isGone { b.launcher.last.end(DaemonExit(code: 0)) }
+      try await b.reaches(.off)
+    }
+  }
+
+  @Test("when the daemon has ended the guest is shut down, and a late start is none")
+  func withTheDaemon() async throws {
+    let b = try Bench()
+    try await b.start()
+    _ = try await b.orders()
+    await b.keeper.left()
+    // The channel is closed, which is how the program knows.
+    var more = 0
+    for await _ in b.launcher.last.far.lines { more += 1 }
+    #expect(more == 0)
+    #expect(await code { try await b.start(2) } == .conflict)
+    await until { b.clock.waits(MachineKeeper.shutdown) }
+    #expect(b.launcher.last.signals.isEmpty, "it has its time")
+    // The end of Xinu Host does not wait that long, and the record stays for a Stop.
+    let ending = Task { await b.keeper.stop() }
+    await until { b.clock.waits(MachineKeeper.patience) }
+    b.clock.advance(MachineKeeper.patience)
+    await ending.value
+    #expect(b.roles == ["machine"])
+    b.launcher.last.end(DaemonExit(code: 0))
+    try await b.reaches(.off)
+    #expect(await code { try await b.start(2) } == .conflict)
+    b.keeper.met()
+    try await b.start(2)
+    #expect(b.launcher.count == 2)
+  }
+
+  @Test("before a daemon has spoken nothing starts")
+  func beforeTheDaemon() async throws {
+    let b = try Bench(meets: false)
+    #expect(await code { try await b.start() } == .conflict)
+    #expect(b.launcher.count == 0)
+  }
+}
+
+@Suite("own_mac.place") struct MachinePlaceTests {
+  @Test("the facts are those of the guest and its volume")
+  func facts() async throws {
+    let b = try Bench()
+    try b.guest.take(.setup)
+    let facts = try await b.facts()
+    #expect(facts.place == .data && facts.volume == nil && facts.guestSpace == "personal")
+    #expect(facts.copies == [.setup] && facts.guestOs == "27.1" && facts.shares.isEmpty)
+    #expect(facts.liveHeld > 0 && facts.startDiskFree > 0 && facts.memoryMb > 1024)
+    #expect(facts.attempt == nil && facts.role == .operator)
+    try await b.start()
+    #expect(try await b.facts().attempt == 1)
+    let refused = Report.refused(attempt: 1, shares: [.usb], words: "no")
+    b.launcher.last.far.send(try JSONEncoder().encode(refused))
+    while try await b.facts().shares != [.usb] { await Task.yield() }
+    b.around.place.withLock { $0 = MachinePlace(kind: .open, disk: b.scratch.url) }
+    let volume = try #require(try await b.facts().volume)
+    #expect(volume.used > 0 && volume.free > 0)
+  }
+
+  @Test("a making that was cut short is no guest")
+  func notWhole() throws {
+    let scratch = try Scratch()
+    let guest = try makeGuest("personal", in: scratch.url)
+    let place = MachinePlace(kind: .data, disk: scratch.url)
+    #expect(place.guest?.space == "personal")
+    try FileManager.default.removeItem(at: guest.live.appending(path: GuestFolder.machine))
+    #expect(place.guest == nil)
+    #expect(MachinePlace(kind: .closed, disk: nil).guest == nil)
+  }
+
+  @Test("beside the volume of the data, or nowhere")
+  func volumes() throws {
+    let scratch = try Scratch()
+    let own = scratch.url.appending(path: "me/data", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+    #expect(DataRoot.machines(of: scratch.url).kind == .data)
+    #expect(DataRoot.machines(of: own).kind == .data, "of other volumes")
+    #expect(DataRoot.machines(of: own, volumes: scratch.url).kind == .notMade)
+    let mac = scratch.url.appending(path: "me/mac", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: mac, withIntermediateDirectories: true)
+    let place = DataRoot.machines(of: own, volumes: scratch.url)
+    #expect(place.kind == .open && place.disk?.lastPathComponent == "mac")
+  }
+
+  @Test("the process that holds the disk gives way, and ours stays as it is")
+  func softens() throws {
+    let scratch = try Scratch()
+    try scratch.write("disk.img", "x")
+    let disk = scratch.url.appending(path: "disk.img")
+    let before = getpriority(PRIO_PROCESS, 0)
+    #expect(!Softening.soften(disk: disk, own: 0))
+    let other = Process()
+    other.executableURL = URL(filePath: "/bin/sleep")
+    other.arguments = ["60"]
+    other.standardInput = try FileHandle(forReadingFrom: disk)
+    try other.run()
+    defer {
+      other.terminate()
+      other.waitUntilExit()
+    }
+    #expect(!Softening.soften(disk: disk, own: other.processIdentifier))
+    #expect(getpriority(PRIO_PROCESS, id_t(other.processIdentifier)) == before)
+    #expect(Softening.soften(disk: disk, own: 0))
+    #expect(getpriority(PRIO_PROCESS, id_t(other.processIdentifier)) == Softening.nice)
+    #expect(getpriority(PRIO_PROCESS, 0) == before)
+  }
+}

@@ -39,6 +39,24 @@ public struct GuestFolder: Sendable {
   /// The copies that are whole.
   public var kept: [CopyName] { CopyName.allCases.filter { isWhole(folder(of: $0)) } }
 
+  /// The guest stands: it was made, and nothing of what starts together is missing.
+  public var isMade: Bool { isWhole(live) }
+
+  /// The macOS that it was made with. Nil when nobody can say.
+  public var os: String? {
+    let file = try? Data(contentsOf: live.appending(path: Self.machine))
+    return file.flatMap { try? JSONDecoder().decode(MachineIdentity.self, from: $0) }?.os
+  }
+
+  /// What the live files hold on the disk, with the blocks that a copy shares.
+  public var held: Int {
+    Self.parts.reduce(0) { sum, part in
+      var info = stat()
+      guard lstat(path(live.appending(path: part)), &info) == 0 else { return sum }
+      return sum + Int(info.st_blocks) * 512
+    }
+  }
+
   /// Shares every unchanged block with the live disk, so it is taken at once and holds next to nothing at first.
   public func take(_ name: CopyName) throws {
     try makeFolder(copies)

@@ -3,6 +3,7 @@ import Foundation
 import HelperTestSupport
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 /// A machine without a machine. It writes down what is done with it, and its helper is the test.

@@ -96,6 +96,8 @@ const NEVER: NeverRow[] = [
   { what: 'vault', rule: 'R-195' },
   // Where they go, the key and the switch are asked for at the Mac, and no tool has a way there.
   { what: 'backup', rule: 'R-546' },
+  // It is made and deleted at the Mac, and the owner signs that it may start. No tool has a way there.
+  { what: 'vm', rule: 'R-222' },
   { what: 'connect', rule: 'R-154' },
   // The tools of outside services: each has its own setting, which the owner signs with the service.
   { what: 'mcp:*.*', rule: 'R-539' },

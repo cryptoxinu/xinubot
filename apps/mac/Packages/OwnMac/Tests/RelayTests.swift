@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 /// The socket device of a guest, seen from inside: which ports answer, and a way to call them.

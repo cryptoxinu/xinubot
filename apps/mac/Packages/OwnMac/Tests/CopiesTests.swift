@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 @Suite("copies.whole_set") struct CopiesTests {

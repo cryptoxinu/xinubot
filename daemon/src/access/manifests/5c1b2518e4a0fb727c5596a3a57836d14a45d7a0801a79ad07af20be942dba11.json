@@ -655,6 +655,10 @@
       "rule": "R-546"
     },
     {
+      "what": "vm",
+      "rule": "R-222"
+    },
+    {
       "what": "connect",
       "rule": "R-154"
     },

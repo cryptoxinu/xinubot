@@ -97,13 +97,15 @@ public final class HostCore: Sendable {
     }
     /// The way in for the owner's devices.
     public var link: LinkKeeper?
+    /// The program that runs the bot's Mac. Its guest never outlives the daemon that asked for it.
+    public var machine: MachineKeeper?
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
       notices: any Notifying, labels: [String], restore: Restoring = .init(),
-      link: LinkKeeper? = nil
+      link: LinkKeeper? = nil, machine: MachineKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -118,6 +120,7 @@ public final class HostCore: Sendable {
       self.labels = labels
       self.restore = restore
       self.link = link
+      self.machine = machine
     }
   }
 
@@ -149,16 +152,19 @@ public final class HostCore: Sendable {
   public init(_ parts: Parts) {
     self.parts = parts
     let (line, service, notices, clock) = (line, parts.service, parts.notices, parts.clock)
+    let machine = parts.machine
     supervisor = Supervisor(
       .init(
         isOurs: parts.isOurs, launcher: parts.launcher,
         serve: { channel, greeted in
           _ = await service.serve(channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
+            machine?.met()
             greeted()
             Self.tell(peer, line, service)
           }
           line.now.withLock { $0 = nil }
+          await machine?.left()
         },
         askToEnd: {
           guard let peer = line.peer else { return }
@@ -201,6 +207,7 @@ public final class HostCore: Sendable {
   public func end() async {
     await parts.link?.stop()
     await supervisor.stop()
+    await parts.machine?.stop()
     parts.run.remove(pid: getpid())
   }
 
@@ -215,6 +222,7 @@ public final class HostCore: Sendable {
     // It comes back with the daemon, which says who may call.
     await parts.link?.stop()
     await supervisor.stop()
+    await parts.machine?.stop()
     let isOver = await supervisor.condition == .stopped
     let isHeld = await supervisor.isHeld
     return isOver && !isHeld && mayStartAnew
@@ -234,12 +242,15 @@ public final class HostCore: Sendable {
       line.stopFailed.withLock { $0 = true }
       try? parts.run.markStopped(.incomplete)
       await parts.link?.stop()
-      return await supervisor.stop()
+      await supervisor.stop()
+      await parts.machine?.stop()
+      return
     }
     await tool.noted()
     let ending = Task {
       await parts.link?.stop()
       await supervisor.stop()
+      await parts.machine?.stop()
       tool.goOn()
     }
     let isDone = await tool.verdict()

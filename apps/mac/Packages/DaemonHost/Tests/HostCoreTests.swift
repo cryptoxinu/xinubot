@@ -121,7 +121,8 @@ struct HostBench {
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
     table: any ProcessTable = SystemProcesses(),
-    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
+    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
+    machine: MachineKeeper? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
@@ -151,7 +152,7 @@ struct HostBench {
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: table, launchd: launchd, launcher: launcher, isOurs: { true },
-        notices: quiet, labels: ["our.job"], restore: restore, link: keeper))
+        notices: quiet, labels: ["our.job"], restore: restore, link: keeper, machine: machine))
   }
 
   func running() async {
@@ -251,6 +252,38 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
       _ = try? await core.whileStopped { throw HelperFailure(.toolFailed, "the disk is full") }
     }
     #expect(keeper.health == .waiting && b.run.records().all.map(\.role) == ["host"])
+  }
+
+  @Test("stop.ends_machine: the bot's Mac is there only while a daemon speaks, and goes with it")
+  func theMachineGoesWithTheDaemon() async throws {
+    let (scratch, program) = (try Scratch(), StubLauncher())
+    _ = try makeGuest("personal", in: scratch.url)
+    let run = RunFolder(data: scratch.url)
+    var parts = MachineKeeper.Parts(
+      program: "/bin/x", data: scratch.url, isOurs: { true }, run: run, table: program.table,
+      clock: TestClock())
+    parts.launcher = program
+    parts.soften = { _, _ in true }
+    let keeper = MachineKeeper(parts)
+    let b = try HostBench(daemon([]), machine: keeper)
+    let core = b.core
+    let start = try jsonValue(
+      VmStartParams(
+        space: "personal", attempt: 1, size: .init(memoryMb: 4096, cpus: 2, diskBytes: 1),
+        proxy: .init(username: "a", password: "b")))
+    await #expect(throws: HelperFailure.self) { try await keeper.handle(.vmStart, start) }
+    await core.begin()
+    await b.running()
+    _ = try await keeper.handle(.vmStart, start)
+    #expect(run.records().all.map(\.role) == ["machine"])
+    // As the real one does: without its channel it shuts the guest down and leaves.
+    let leaving = Task {
+      for await _ in program.last.far.lines {}
+      program.last.end(DaemonExit(code: 0))
+    }
+    await finish(b.clock) { await core.end() }
+    await leaving.value
+    #expect(run.records().all.isEmpty && program.last.signals.isEmpty)
   }
 
   /// A restore takes its time, so a daemon without an answer is not called hung meanwhile.

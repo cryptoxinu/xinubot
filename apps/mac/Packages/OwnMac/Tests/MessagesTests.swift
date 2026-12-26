@@ -1,13 +1,14 @@
 import Foundation
 import Testing
 
+@testable import MacCore
 @testable import OwnMac
 
 @Suite("start.ready") struct MessagesTests {
   private func word(_ text: String) -> GuestWord? { GuestWord(line: Data(text.utf8)) }
 
   @Test func aHelloIsNoDesktopAndADesktopIsNotReady() {
-    var progress = Progress(attempt: 7)
+    var progress = GuestProgress(attempt: 7)
     #expect(progress.stage == .started)
     progress.word = GuestWord(helper: "1", os: "27.0", isSignedIn: false, hasDesktop: false, now: 1)
     #expect(progress.stage == .hello)
@@ -26,7 +27,7 @@ import Testing
   }
 
   @Test func afterARestItIsReadyOnlyWhenItHasSpokenAndTheNewRelayHasAnswered() {
-    var progress = Progress(attempt: 7)
+    var progress = GuestProgress(attempt: 7)
     let word = GuestWord(helper: "1", os: "27.0", isSignedIn: true, hasDesktop: true, now: 1)
     progress.word = word
     progress.hasRelayAnswered = true

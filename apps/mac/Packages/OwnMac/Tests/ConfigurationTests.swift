@@ -3,6 +3,7 @@ import ObjectiveC
 import Testing
 import Virtualization
 
+@testable import MacCore
 @testable import OwnMac
 
 /// The configuration of a guest as it is made, and with one thing added at a time.

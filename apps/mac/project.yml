@@ -139,6 +139,7 @@ targets:
     dependencies:
       - package: HelperCore
       - package: OwnMac
+        products: [OwnMac, MacCore]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_PREFIX).vm

@@ -81,12 +81,19 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
+    let run = RunFolder(data: data)
+    let machine = MachineKeeper(
+      .init(
+        program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-vm")), data: data,
+        isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, run: run,
+        table: SystemProcesses(), clock: clock))
     let handlers: [String: any NamespaceHandling] = [
       "backup": BackupNamespace(memory: outside.place, data: data),
+      "vm": machine,
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
-    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
+    let secrets = Secrets(vault: outside.vault)
     let link = LinkKeeper(
       .init(
         program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
@@ -130,7 +137,7 @@ struct Assembly {
         restore: .init(
           isUnderWay: { restore.isUnderWay }, holdsBuild: { restore.holdsBuild },
           staysDown: { restore.reasonToStay() }, beforeStart: { aside.reasonNotToStart() }),
-        link: link))
+        link: link, machine: machine))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
       wayBack: { [kept = data.appending(path: "update/kept.json")] in .init(kept) },

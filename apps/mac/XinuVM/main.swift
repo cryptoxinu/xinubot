@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import MacCore
 import OwnMac
 
 // xinu-vm: runs the one macOS guest of a bot (L60a). Xinu Host starts it and speaks with it on descriptor 3; it takes no

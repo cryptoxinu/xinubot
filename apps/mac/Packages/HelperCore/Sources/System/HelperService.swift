@@ -198,8 +198,9 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    // The vault takes in what the owner gives from the first start, so it has no switch.
-    guard namespace == "vault" || service.switches.isOn(namespace) else {
+    // The vault takes in what the owner gives from the first start, so it has no switch. Neither has a bot's Mac: it is
+    // made and deleted at this Mac alone, and until then `vm` starts nothing.
+    guard ["vault", "vm"].contains(namespace) || service.switches.isOn(namespace) else {
       throw switchedOff(namespace)
     }
     if namespace == "cred", hasCriticalFault() {

@@ -17,6 +17,22 @@ public enum DataRoot {
     return path.reduce(URL.homeDirectory) { $0.appending(path: $1, directoryHint: .isDirectory) }
   }
 
+  /// Where a bot's Mac lies (R-561, point 4): on a volume of its own beside that of the data, and in the data folder of an
+  /// account that has no such volumes.
+  static func machines(of data: URL, volumes: URL = URL(filePath: volumes)) -> MachinePlace {
+    let account = data.deletingLastPathComponent()
+    guard data.lastPathComponent == "data",
+      account.deletingLastPathComponent().standardizedFileURL.pathComponents
+        == volumes.standardizedFileURL.pathComponents
+    else { return MachinePlace(kind: .data, disk: data) }
+    let own = account.appending(path: "mac", directoryHint: .isDirectory)
+    guard FileManager.default.fileExists(atPath: own.path(percentEncoded: false)) else {
+      return MachinePlace(kind: .notMade, disk: nil)
+    }
+    return isClosed(own)
+      ? MachinePlace(kind: .closed, disk: nil) : MachinePlace(kind: .open, disk: own)
+  }
+
   /// Until the volume is open, an empty folder of root holds its place.
   public static func isClosed(_ data: URL = folder) -> Bool {
     var facts = stat()

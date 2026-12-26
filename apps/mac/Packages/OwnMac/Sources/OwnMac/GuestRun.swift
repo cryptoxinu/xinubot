@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import MacCore
 
 /// The machine of the framework, or one that a test plays.
 @MainActor public protocol GuestMachine: AnyObject, GuestPorts {
@@ -61,7 +62,7 @@ import HelperCore
   private let parts: Parts
   private var state = State.empty
   private var machine: (any GuestMachine)?
-  private var progress = Progress(attempt: 0)
+  private var progress = GuestProgress(attempt: 0)
   private var told: Report?
   private var way = ""
   /// Of this start or wake, until the clock is right and the relay has it.
@@ -80,7 +81,7 @@ import HelperCore
       guard state == .empty else { return }
       self.way = way
       credential = proxy
-      progress = Progress(attempt: attempt)
+      progress = GuestProgress(attempt: attempt)
       return start(URL(filePath: folder, directoryHint: .isDirectory), size)
     }
     switch order {
