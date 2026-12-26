@@ -1,5 +1,6 @@
 import { basename, isAbsolute, join, resolve } from 'node:path';
-import { XinuError } from '../../errors.ts';
+import type { Labels } from '@xinu/proto';
+import { Quoted, XinuError } from '../../errors.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { type FileParts, knownOf } from '../files/parts.ts';
 import { textOf } from '../files/read.ts';
@@ -57,10 +58,10 @@ export async function planJob(
       // After a `cd` nobody knows which folder a relative path begins at, so the name decides.
       const named =
         moves && !isAbsolute(start) ? strange.find((s) => basename(s) === basename(start)) : undefined;
-      if (named !== undefined) throw untrustedCode(start);
-      const found = await startedFile(p, resolve(cwd, start), ctx.runId);
+      const found = await startedFile(p, named ?? resolve(cwd, start), ctx.runId);
+      if (named !== undefined) throw untrustedCode(start, found?.labels);
       if (found === null || runs.has(found.at.real)) continue;
-      if (found.strange) throw untrustedCode(start);
+      if (found.strange) throw untrustedCode(start, found.labels);
       runs.set(found.at.real, { path: found.name, sha256: found.sha256 });
       if (depth < DEPTH && found.script !== null)
         await follow(found.script, classify(found.script, parse), depth + 1);
@@ -70,11 +71,15 @@ export async function planJob(
   return { command: args.command, report, cwd, mounts, strange, runs: [...runs.values()] };
 }
 
-const untrustedCode = (name: string): XinuError =>
-  new XinuError(
-    'unsupported',
-    `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
-    { notYet: 'strangers' },
+/** Whoever sent the file has named it. `labels`: of the file, where they are known. */
+const untrustedCode = (name: string, labels: Labels | undefined): XinuError =>
+  new Quoted(
+    new XinuError(
+      'unsupported',
+      `${name} came from outside, and code of others is not run on this Mac before Xinu Bot has containers (L31). Read it, and write what you need yourself`,
+      { notYet: 'strangers' },
+    ),
+    labels,
   );
 
 function mountsOf(p: FileParts, ids: readonly string[], space: string): Folder[] {
@@ -102,12 +107,16 @@ function cwdOf(p: FileParts, input: string | undefined, mounts: readonly Folder[
   throw new XinuError('policy_blocked', 'a command starts in the workspace or in one of its `folders`');
 }
 
+interface StartedFile {
+  at: Resolved;
+  name: string;
+  sha256: string;
+  strange: boolean;
+  labels: Labels;
+  script: string | null;
+}
 /** Null for a program of the system, and for what is not there: the shell will say so. */
-async function startedFile(
-  p: FileParts,
-  path: string,
-  runId: string,
-): Promise<{ at: Resolved; name: string; sha256: string; strange: boolean; script: string | null } | null> {
+async function startedFile(p: FileParts, path: string, runId: string): Promise<StartedFile | null> {
   let at: Resolved;
   try {
     at = p.guard.resolve(path, runId);
@@ -120,9 +129,10 @@ async function startedFile(
   const digest = sha256(file.data);
   const text = textOf(file.data);
   const isScript = /\.(?:sh|bash|zsh|command)$/.test(at.real) || /^#!.*\b(?:ba|z|k)?sh\b/.test(text ?? '');
+  const { origin, labels } = knownOf(p, at, digest, runId);
   return {
     ...{ at, name: at.inWorkspace ?? at.real, sha256: digest },
-    strange: knownOf(p, at, digest, runId).origin === 'untrusted',
+    ...{ strange: origin === 'untrusted', labels },
     script: isScript ? text : null,
   };
 }

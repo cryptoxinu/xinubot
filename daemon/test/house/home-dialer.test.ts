@@ -5,6 +5,7 @@ import { XinuError } from '../../src/errors.ts';
 import { type Home, NOWHERE } from '../../src/house/local/address.ts';
 import { homeDialer } from '../../src/house/local/home-dialer.ts';
 import type { Place } from '../../src/house/local/home-news.ts';
+import { WaysOut } from '../../src/house/local/ways-out.ts';
 import type { Datagram, DatagramSocket, MatterDialer } from '../../src/house/ports.ts';
 import { until } from '../support/scripted-client.ts';
 import { lines } from './support/program.ts';
@@ -16,11 +17,19 @@ const HOME: Home = {
   interface: 'en7',
   routes: [{ prefix: 'fd42:1:2:3::/64', router: 'fe80::1%en7', until: 1_000 }],
 };
+const ROUTER = '192.0.2.1';
 const THREAD = 'fd42:1:2:3::5';
 
 /** The dialer on this computer. Nothing leaves it: what would be sent is written down in `sent`. */
 function made(t: TestContext, o: { place?: Partial<Place>; home?: Home } = {}) {
-  const now = { home: o.home ?? HOME, ran: 0 };
+  const now = { home: o.home ?? HOME, ran: 0, ways: [ROUTER, 'fe80::1%en7'] as readonly string[] | null };
+  const ways: Pick<WaysOut, 'isOne'> = {
+    isOne(address) {
+      const w = new WaysOut();
+      w.hear({ waysOut: now.ways });
+      return w.isOne(address);
+    },
+  };
   const [sent, broken]: [string[], unknown[]] = [[], []];
   t.mock.method(Socket.prototype, 'send', (...a: unknown[]) => {
     const [, port, address, done] = a as [Uint8Array, number, string, (e: null) => void];
@@ -28,7 +37,7 @@ function made(t: TestContext, o: { place?: Partial<Place>; home?: Home } = {}) {
     done(null);
   });
   const dialer = homeDialer({
-    ...{ log: lines(), clock: { elapsed: () => now.ran }, home: () => now.home },
+    ...{ log: lines(), clock: { elapsed: () => now.ran }, home: () => now.home, ways },
     place: { interface: 'en7', v4: '127.0.0.1', v6: 'fe80::9%en7', ...o.place },
     broken: (e) => void broken.push(e),
   });
@@ -84,6 +93,51 @@ test('house.home_dialer: behind a router of the home only what a device gave is 
   now.home = { ...HOME, routes: [] };
   await assert.rejects(s.send(ONE, { address: THREAD, port: 5540 }), refused);
   assert.equal(sent.length, 1);
+});
+
+test('house.home_dialer: a router is refused, an address of this Mac is refused, and while the routers are not known everyone is', async (t) => {
+  const { now, sent, dialer, open } = made(t, {
+    home: { ...HOME, own: ['192.0.2.9', 'fd12:3456:789a:1::7', 'fe80::a%en1'] },
+  });
+  // A stranger may have announced a Matter device at any of these. Our own say is asked for by none of them here.
+  const [older, newer] = [
+    await open('home', { given: () => false }),
+    await open('home', { family: 6, given: () => false }),
+  ];
+  const no = async (s: DatagramSocket, address: string, port = 5540): Promise<void> => {
+    await assert.rejects(s.send(ONE, { address, port }), refused, address);
+    if (now.ways !== null) assert.equal(dialer.isNear(address), false, address);
+  };
+  await no(older, ROUTER);
+  for (const address of ['fe80::1%en7', 'fe80:0::1%en7']) await no(newer, address);
+  await no(older, '192.0.2.9');
+  for (const address of ['fd12:3456:789a:1::7', 'fe80::9%en7']) await no(newer, address);
+  await older.send(ONE, { address: '192.0.2.7', port: 5540 });
+  assert.deepEqual(sent, ['192.0.2.7 5540']);
+  assert.equal(dialer.isNear('192.0.2.7'), true);
+
+  // The home has another router now, and the open socket knows it.
+  now.ways = ['192.0.2.7'];
+  await no(older, '192.0.2.7');
+  await older.send(ONE, { address: ROUTER, port: 5540 });
+  now.ways = null;
+  for (const address of [ROUTER, '192.0.2.7', '192.0.2.8']) await no(older, address);
+  await no(newer, 'fe80::7%en7');
+  assert.equal(sent.length, 2);
+});
+
+test('house.home_dialer: a router that is a device of the owner is reached as one, at the port of Matter alone', async (t) => {
+  const { sent, open } = made(t);
+  const [mine, other] = [
+    await open('home', { given: (a) => a === ROUTER }),
+    // Another driver has no list of devices, and so no exception.
+    await open('home'),
+  ];
+  await mine.send(ONE, { address: ROUTER, port: 5540 });
+  assert.deepEqual(sent, [`${ROUTER} 5540`]);
+  for (const port of [53, 80, 1900, 5353, 5541])
+    await assert.rejects(mine.send(ONE, { address: ROUTER, port }), refused, String(port));
+  await assert.rejects(other.send(ONE, { address: ROUTER, port: 5540 }), refused);
 });
 
 test('house.home_dialer: the group is asked on the interface of the home alone, and not when there is no home', async (t) => {

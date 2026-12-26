@@ -69,6 +69,18 @@ type Prepared = { noted: Noted; signature?: string } & (
 type Kept = { draftId: string; actionId: string } | { draftId: string; refused: Refusal };
 const MOVED: Refusal = { code: 'conflict', message: 'the draft has changed since' };
 
+/** Whether the owner lets something leave there now. False where nobody can say. */
+function mayLeaveNow(r: Reader, { id, kind }: Account): boolean {
+  const ways = waysOf(kind);
+  if (ways?.mayLeave === undefined) return false;
+  try {
+    ways.mayLeave(r, { account: id });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const refusal = ({ code, message, details }: XinuError): Refusal => ({
   ...{ code, message },
   ...(details === undefined ? {} : { details }),
@@ -138,7 +150,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const can: CanSend =
       ways === null
         ? 'unsupported'
-        : await read('the service', async () => (await ways.canSend?.(target)) ?? 'ok');
+        : await read('the service', async () => (await ways.canSend?.(target, bytesIn(text, d))) ?? 'ok');
     const no = refusalOf(can);
     if (no !== null) return { refused: refusal(no), canSend: can };
     const live = await read('the service', async () => (await ways?.liveTarget?.(target)) ?? target);
@@ -202,6 +214,8 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const d = o.voices().edit(t, there, mine, 'send');
     const refuse = (refused: Refusal): Kept => ({ draftId, refused });
     if ('refused' in p) {
+      // The owner can have switched it on while the service was asked, and then nothing else would take the word back.
+      if (p.canSend === 'switched_off' && mayLeaveNow(t, p.noted.account)) return refuse(MOVED);
       if (p.canSend !== undefined)
         o.drafts().save(t, { ...d, context: { ...d.context, canSend: p.canSend } });
       return refuse(p.refused);

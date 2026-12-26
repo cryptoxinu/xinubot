@@ -16,6 +16,9 @@ export class GmailPoster implements Poster {
   constructor(http: Pick<Http, 'ask'>) {
     this.#http = http;
   }
+  takes(bytes: number): boolean {
+    return bytes <= GMAIL_MOST;
+  }
   async post(c: Credentials, { letter, threadId, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const raw = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('latin1'));
     if (raw.length > GMAIL_MOST) throw new EffectNotApplied('this mail is too large for Google');
@@ -41,6 +44,10 @@ export class GraphPoster implements Poster {
   readonly #http: Pick<Http, 'ask'>;
   constructor(http: Pick<Http, 'ask'>) {
     this.#http = http;
+  }
+  /** It goes in letters of Base64, four for three bytes, so of the files themselves a little more than two megabytes fit. */
+  takes(bytes: number): boolean {
+    return 4 * Math.ceil(bytes / 3) <= GRAPH_MOST;
   }
   async post(c: Credentials, { letter, mayGo }: Submission, signal: AbortSignal): Promise<Taken> {
     const body = await beforeIt(() => writtenOut(letter, { isMarked: true }).toString('base64'));

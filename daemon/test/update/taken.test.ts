@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { isOn } from '../../src/features/switches.ts';
 import { putAgain } from '../../src/update/state.ts';
@@ -46,7 +47,7 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
   const read = (sql: string): ReturnType<typeof takenAway> => {
     const newer = openDatabase(made(`newer-${sql.length}.db`, sql), { waitMs: 0 });
     try {
-      return takenAway(newer, older, 5);
+      return takenAway({ newer, older, since: 5, home: folder });
     } finally {
       newer.close();
     }
@@ -64,10 +65,10 @@ test('R-542: what was taken away since the copy is found by its id, and what nob
   assert.deepEqual(read('').taken, { house: [ALL] });
   // A newer build keeps them in another way. Nobody guesses, and the owner is told.
   assert.deepEqual(read(`${before} DROP TABLE vault_takes;`), { taken: {}, unread: ['vault'] });
-  const none = store.readTx((r) => takenAway(r, null, 5));
+  const none = store.readTx((r) => takenAway({ newer: r, older: null, since: 5, home: folder }));
   assert.deepEqual(none, {
     taken: { features: [ALL] },
-    unread: ['house', 'vault', 'features', 'automations'],
+    unread: ['features', 'bots', 'automations', 'house', 'vault'],
   });
 });
 
@@ -86,7 +87,7 @@ test('R-542: what was switched off or paused since the copy is found, and nothin
     });
     assert.ok(older !== undefined && newer !== undefined);
     try {
-      return takenAway(newer, older, 5);
+      return takenAway({ newer, older, since: 5, home: folder });
     } finally {
       older.close();
       newer.close();
@@ -167,6 +168,54 @@ test('R-542: a part on trial and an automation that were switched off after the 
   await d.phone.change('POST', '/features/trackers', { on: true, bot: 'primary' });
   await again({ features: [ALL] });
   assert.deepEqual([uses('primary'), uses('cook')], [false, false]);
+});
+
+test('R-542: what works by itself is off before a house is asked that does not answer, and nothing goes on before that', async (t) => {
+  const d = await wholeDaemon(t, []);
+  assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
+  const app = automationApp(d.phone);
+  await app.put(automation({ slug: 'shop' }));
+  const updates = d.host.port('updates');
+  const again = (): string =>
+    d
+      .rows("SELECT value FROM meta WHERE key = 'update_again'")
+      .map((row) => String(row['value']))
+      .join();
+  const resume = () =>
+    d.phone.change('POST', '/resume', {
+      authority: d.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+    });
+  await d.phone.change('POST', '/pause', {});
+
+  let asked = 0;
+  updates.onAgain('bots', () => {
+    asked += 1;
+    return asked === 1 ? Promise.reject(new Error('the disk is full')) : Promise.resolve();
+  });
+  d.store.tx((tx) => putAgain(tx, { bots: ['travel'] }, 1));
+  updates.takeAgain();
+  await until('it was tried', () => d.lines.some((l) => l.includes('update.again')));
+  await assert.rejects(resume(), /"reason":"update_settles"/);
+  await d.waited(60_000);
+  await until('it is tried again within the minute', () => again() === '');
+
+  const house = Promise.withResolvers<undefined>();
+  updates.onAgain('house', () => house.promise);
+  try {
+    // As an earlier build may have written it, in another order.
+    d.store.tx((tx) => putAgain(tx, { house: ['dev_1'], automations: ['owner primary/shop'] }, 1));
+    updates.takeAgain();
+    await until('it rests', () => !again().includes('automations'));
+    assert.deepEqual(
+      (await app.one('shop')).holds.map((h) => h.cause),
+      ['owner'],
+    );
+    assert.match(again(), /dev_1/);
+    // The house may be out of reach for days, and nothing in it works by itself.
+    await resume();
+  } finally {
+    house.resolve(undefined);
+  }
 });
 
 test('R-542: what two ways back have to take away is one list, and the whole house has everything in it', () => {

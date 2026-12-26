@@ -251,6 +251,10 @@ function plainIn(text: string): unknown {
   }
 }
 
+/** Whether a file says that its bot is put away. It reads nothing else, as a newer build may have more in it. */
+export const saysArchived = (text: string): boolean =>
+  (plainIn(text) as { archived?: unknown } | null)?.archived === true;
+
 /** The file of a new bot. What stands at its default is left out, so that a later default counts. */
 export function writeBot(file: Omit<Partial<BotFile>, 'name'> & { name: string }, rights: Rights): string {
   const { name, look, role = '', model, voice = DEFAULT_VOICE, voices = [], attention } = file;

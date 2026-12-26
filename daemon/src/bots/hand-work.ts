@@ -1,11 +1,11 @@
 import { join } from 'node:path';
-import { XinuError } from '../errors.ts';
+import { XinuError, diskError } from '../errors.ts';
 import { Repository } from './git/branch.ts';
-import { history, readCommit } from './git/commits.ts';
+import { history, isWrittenHere, readCommit } from './git/commits.ts';
 import { merged } from './git/lines.ts';
 import { OID, type Objects, oidOf } from './git/objects.ts';
 import { filesUnder, treeDiff } from './git/trees.ts';
-import { kindOf } from './home-paths.ts';
+import { TakenNames, inLettersOf, kindOf } from './home-paths.ts';
 import { handCommit } from './kept-commits.ts';
 import { WorkFiles } from './work-files.ts';
 
@@ -38,7 +38,7 @@ export interface HandWork {
   unusable: string[];
   /** What the owner made there with git, in plain words. It lies aside. */
   git: string[];
-  /** The history that lies aside cannot be read, so nobody knows. */
+  /** Not all of what lies aside can be read, so nobody knows whether there is more. */
   unread?: true;
 }
 
@@ -59,38 +59,75 @@ export function bringHandWork(o: {
   commit: string;
   shown: readonly string[];
 }): HandWork {
+  return orElse(() => bring(o), { waits: [], unusable: [], git: [], unread: true });
+}
+
+/**
+ * The databases have changed places by now, so the way back waits for nothing that is damaged or that this user may not
+ * open: it would fail in the same way at each start. Only a full disk stops it, as room comes back.
+ */
+function orElse<T, U>(does: () => T, other: U): T | U {
+  try {
+    return does();
+  } catch (e) {
+    const why = diskError(e);
+    if (why instanceof XinuError && why.code === 'disk_low') throw why;
+    return other;
+  }
+}
+
+function bring(o: Parameters<typeof bringHandWork>[0]): HandWork {
   const old = new Repository(join(o.aside, '.git'));
   const fresh = new Repository(join(o.home, '.git'));
-  try {
-    const [first, ...more] = shownBy(old, o.shown);
-    if (first === undefined) return { waits: [], unusable: [], git: [], unread: true };
-    const base = filesAt(old.objects, first);
-    const trees = [base, ...more.map((c) => filesAt(old.objects, c))];
-    const work = new WorkFiles(o.aside);
-    const { edits, unusable } = editsOf(work, trees);
+  const [first, ...more] = shownBy(old, o.shown);
+  if (first === undefined) return { waits: [], unusable: [], git: [], unread: true };
+  const base = filesAt(old.objects, first);
+  const trees = [base, ...more.map((c) => filesAt(old.objects, c))];
+  const work = new WorkFiles(o.aside);
+  const { edits, unusable } = editsOf(work, trees);
+  const isWhole = orElse(() => {
     addReplaced(work, trees, edits, unusable);
+    return true;
+  }, false);
 
-    const now = filesAt(fresh.objects, o.commit);
-    const wanted = new Map<string, string | null>();
-    for (const [path, text] of edits) {
-      if (kindOf(path) === null) {
-        unusable.add(path);
-        continue;
-      }
-      const [was, mine] = [textOf(old.objects, base.get(path)), textOf(fresh.objects, now.get(path))];
-      const asked =
-        was === mine || was === null || mine === null || text === null
-          ? text
-          : (merged(was, mine, text) ?? text);
-      if (asked !== mine) wanted.set(path, asked);
+  const now = filesAt(fresh.objects, o.commit);
+  const lettersOf = inLettersOf(now.keys());
+  const names = new TakenNames();
+  for (const path of now.keys()) names.take(path);
+  const wanted = new Map<string, string | null>();
+  /** Whose text of now is known, by the name that the older data has for it. */
+  const said = new Set<string>();
+  for (const [path, text] of edits) {
+    const here = lettersOf(path);
+    if (kindOf(path) === null || (text !== null && !canStand(names, here))) {
+      unusable.add(path);
+      continue;
     }
-    const git = madeWithGit(old, fresh, first, trees, edits);
-    keepWanted(old, fresh, o.commit, edits, wanted);
-    return { waits: [...wanted.keys()].sort(), unusable: [...unusable].sort(), git };
-  } catch (e) {
-    // The way back does not wait for a history that is damaged.
-    if (!(e instanceof XinuError) || e.code === 'disk_low') throw e;
-    return { waits: [], unusable: [], git: [], unread: true };
+    // Written in other letters, it is gone under the old name, and there under the new one.
+    if (text === null && said.has(here)) continue;
+    said.add(here);
+    const [was, mine] = [textOf(old.objects, base.get(path)), textOf(fresh.objects, now.get(here))];
+    const asked =
+      was === mine || was === null || mine === null || text === null
+        ? text
+        : (merged(was, mine, text) ?? text);
+    if (asked !== mine) wanted.set(here, asked);
+  }
+  const git = orElse(() => madeWithGit(old, fresh, first, trees, edits), null);
+  keepWanted(old, fresh, o.commit, said, wanted);
+  const useless = [...unusable].filter((path) => ![...unusable].some((f) => path.startsWith(`${f}/`)));
+  return {
+    ...{ waits: [...wanted.keys()].sort(), unusable: useless.sort(), git: git ?? [] },
+    ...(isWhole && git !== null ? {} : { unread: true as const }),
+  };
+}
+/** Whether this can stand beside the others, or is one of them. */
+function canStand(names: TakenNames, path: string): boolean {
+  try {
+    names.add(path);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -100,7 +137,7 @@ function shownBy(old: Repository, shown: readonly string[]): string[] {
   const branch = old.branch();
   if (known.length > 0 || branch === null) return known;
   for (const { oid, message } of history(old.objects, branch))
-    if (message.includes('\nXinu-Change: ')) return [oid];
+    if (message.includes('\nXinu-Change: ') && isWrittenHere(old.objects, oid)) return [oid];
   return [];
 }
 
@@ -129,7 +166,7 @@ function keepWanted(
   old: Repository,
   fresh: Repository,
   commit: string,
-  edits: ReadonlyMap<string, string | null>,
+  said: ReadonlySet<string>,
   wanted: Map<string, string | null>,
 ): void {
   const { objects } = fresh;
@@ -138,7 +175,7 @@ function keepWanted(
   const { tree } = readCommit(objects, commit);
   for (const [, at] of brought)
     for (const [path, { after }] of treeDiff(objects, tree, readCommit(objects, at).tree))
-      if (!edits.has(path) && !wanted.has(path)) wanted.set(path, textOf(objects, after));
+      if (!said.has(path) && !wanted.has(path)) wanted.set(path, textOf(objects, after));
   const made = wanted.size === 0 ? null : handCommit(objects, commit, wanted);
   if (made !== null) fresh.keep(made, made);
   for (const [name] of brought) if (name !== made) fresh.forgetKept(name);

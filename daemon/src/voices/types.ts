@@ -234,6 +234,17 @@ export interface SamePerson {
   known: string;
 }
 
+/** One message that may have gone after a backup was made, as its earlier copy is found (R-102). */
+export interface Was {
+  /** The keys of its target, the one of today first. */
+  places: string[];
+  text: string;
+  /** When it was written. */
+  at: number;
+  /** To whom, for the card. */
+  to?: string;
+}
+
 /** `drafts.context`: what a draft must know to be resolved again. */
 export interface DraftContext {
   recipients: Recipient[];
@@ -276,6 +287,8 @@ export interface DraftContext {
   notSent?: string;
   /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
   mayHaveGone?: true;
+  /** The messages that it was at each restore. Nothing that is done with the draft changes them, and only a purge ends them. */
+  was?: Was[];
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

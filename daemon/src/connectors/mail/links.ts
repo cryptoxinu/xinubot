@@ -43,13 +43,17 @@ export const linksIn: LinksOf = ({ result }): Link[] => {
 const ADDRESSES = /[^\s<>()",;:]+@[^\s<>()",;:]+/g;
 /**
  * Where these mails want their answers, when that is not who wrote them. It stands in the facts alone, whose words no
- * sender can close. Of a long result this gets the whole.
+ * sender can close. Of a long result this gets the whole. When that was purged, two ends of it are left, and in facts that
+ * were cut nobody can tell which address is which: then each of them counts, so that the owner is asked once more.
  */
-export const answersIn: AnswersOf = ({ result }): string[] => {
+export const answersIn: AnswersOf = ({ result, isCut = false }): string[] => {
   const [first] = result.content;
   if (first?.type !== 'text') return [];
   const facts = factsIn(first.text.split('\n', 1)[0] ?? '');
-  if (facts === null) return [];
+  if (facts === null) {
+    const ends = result.content.flatMap((b) => (b.type === 'text' ? (b.text.match(ADDRESSES) ?? []) : []));
+    return isCut ? [...new Set(ends)] : [];
+  }
   return mailsIn(facts).flatMap(({ answersTo, replyTo }) =>
     Array.isArray(answersTo)
       ? answersTo.filter((a) => typeof a === 'string')
