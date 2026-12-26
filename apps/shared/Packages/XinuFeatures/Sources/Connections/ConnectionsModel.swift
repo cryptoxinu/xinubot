@@ -34,11 +34,15 @@ final class ConnectionsModel {
 
   init(host: any ConnectionsHost) { self.host = host }
 
-  /// Reads the list at once and after each change, for as long as somebody looks at it.
-  func follow() async {
+  /// Reads the list at once and after each change, for as long as somebody looks at it. `then` runs after each reading.
+  func follow(_ then: @MainActor () -> Void = {}) async {
     let changes = await host.connectionChanges()
     await load()
-    for await _ in changes { await load() }
+    then()
+    for await _ in changes {
+      await load()
+      then()
+    }
   }
 
   func load() async {

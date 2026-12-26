@@ -19,26 +19,40 @@ final class AccessibilityUITests: DemoCase {
     return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
   }
 
-  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first.
+  /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first. `bars`
+  /// are the controls that lie on a bar of glass themselves: each has to be there, and is judged where it lies.
   private func audit(
-    _ screen: String, with part: String, without left: XCUIAccessibilityAuditType = [],
+    _ screen: String, with part: String, bars: [String] = [],
+    without left: XCUIAccessibilityAuditType = [],
     small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
   ) throws {
     comesToRest(part)
     // The look at growing text moves everything, so contrast is measured before it.
-    try audit(screen, for: .contrast)
-    try audit(screen, for: .all.subtracting(.contrast).subtracting(left), small: small)
+    try audit(screen, for: .contrast, bars: bars)
+    try audit(screen, for: .all.subtracting(.contrast).subtracting(left), bars: bars, small: small)
   }
 
   private func audit(
-    _ screen: String, for types: XCUIAccessibilityAuditType,
+    _ screen: String, for types: XCUIAccessibilityAuditType, bars: [String],
     small: ((_ label: String, _ height: CGFloat) -> Void)? = nil
   ) throws {
     let clear = clear
+    let controls = bars.map { id in
+      let control = see(id)
+      return (id: id, label: control.label, frame: control.frame.insetBy(dx: -1, dy: -1))
+    }
     try app.performAccessibilityAudit(for: types) { issue in
       guard let element = issue.element else { return true }
       let frame = element.frame
-      guard clear.contains(frame.minY), clear.contains(frame.maxY) else { return true }
+      let isOnBar = controls.contains {
+        $0.id == element.identifier || $0.label == element.label && $0.frame.contains(frame)
+      }
+      if isOnBar {
+        // A bar keeps its height: its words stop growing on purpose, and a long name shows its beginning.
+        if [.dynamicType, .textClipped].contains(issue.auditType) { return true }
+      } else {
+        guard clear.contains(frame.minY), clear.contains(frame.maxY) else { return true }
+      }
       // The letter in a face and the mark of a list are decoration that VoiceOver passes over.
       if element.label.count == 1 { return true }
       switch issue.auditType {
@@ -59,10 +73,12 @@ final class AccessibilityUITests: DemoCase {
 
   func testBotsAndTalk() throws {
     start("talks", ["XINU_FACTS": "0"])
-    try audit("bots", with: "bot.poppy")
+    try audit(
+      "bots", with: "bot.poppy", bars: ["roster.you", "roster.search", "roster.new_bot"])
     open("poppy")
     var small: [String: CGFloat] = [:]
-    try audit("talk", with: "composer.text") { small[$0] = $1 }
+    let bars = ["header.back", "thread.title", "thread.menu", "composer.add", "composer.text"]
+    try audit("talk", with: "composer.text", bars: bars) { small[$0] = $1 }
     guard !small.isEmpty else { return }
     // The audit changes the letters and looks a moment later. A busy computer has not drawn the whole talk anew by then,
     // and the audit names all of it. So what it names is measured in a talk that began with large letters.
@@ -107,11 +123,14 @@ final class AccessibilityUITests: DemoCase {
     start("card.approval", ["XINU_FACTS": "0"])
     open("poppy")
     review()
-    try audit("signing", with: "signing.approve", without: left)
+    try audit(
+      "signing", with: "signing.approve",
+      bars: ["signing.approve", "signing.choice.always", "signing.deny"], without: left)
     choose("always")
-    try audit("signing for longer", with: "signing.limits", without: left)
+    let foot = ["signing.approve", "signing.back"]
+    try audit("signing for longer", with: "signing.limits", bars: foot, without: left)
     tap("signing.limits")
-    try audit("its limits", with: "signing.covers.tainted", without: left)
+    try audit("its limits", with: "signing.covers.tainted", bars: foot, without: left)
   }
 
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so

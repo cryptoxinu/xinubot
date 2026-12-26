@@ -307,7 +307,7 @@ differ.
 | a | `CardUITests`, one for each kind; `FrameworkContract` | UI; unit | `CardHarness` on all 13 modules and on an unknown kind; rule 15, with a sample kind, part and surface added from a test target alone |
 | a | `GrantSheetUITests` | UI | Task and always sign the approval and the shown grant with one Face ID; both switches start off, and one the daemon did not offer cannot be turned on; a renewal card renews all at once; a sheet with automations names each digest (ST-14) |
 | a | `SpoofUITests` | UI | Bot text, table, draft and question that copy the sheet stay visibly different; no Approve appears (ST-15) |
-| a | `ReconnectUITests` | UI | E7's disconnect test on the scripted server: 200 cuts, nothing lost or doubled |
+| a | `ReconnectUITests` | UI | E7's disconnect test on the scripted server: 200 cuts, nothing lost or doubled, and the owner's messages in the order in which they were written. A talk that cannot be read counts as lost (`DemoFactsTests`) |
 | a | `ApprovalOffline`, `ImpostorHost`, `ReplayRefused` | UI | Approve, cut the link, deliver twice: one accepted answer; a server with another key gets no private byte (ST-05); every try has a fresh nonce (ST-06) |
 | a | `DraftPrepare`, `ComposerUITests` | UI | Rule 24 against scripted answers, `conflict` and an altered `ActionContent` included; each draft flag is one line. Text typed after Send stays; a stop word stops; a 51 MB file uploads nothing; "Ask in a new thread" after one minute; the banner for each link state of rule 8 |
 | a | `WipeTests`, `LockTests`, `NoRemoteLoad` | UI | Rules 26 to 29; signed and unsigned revocation (ST-02); image and link tricks cause no request |
@@ -326,7 +326,7 @@ differ.
 | Slice | Command | Passes when |
 |---|---|---|
 | a | Pull request, `mac.yml`: `swift test` of every shared package for iOS and for macOS, and the UI tests, on the image E7 fixed | Green on both, a harness run for each of the 13 kinds on both; `FrameworkContract` green with no change to a file of `XinuCards` |
-| a | Pull request: `ReconnectUITests` with three seeds | Zero lost, zero doubled |
+| a | Pull request: `ReconnectUITests` with three seeds | Zero lost, zero doubled, all in order |
 | a | Local, on the phone, by the owner: pair, chat through a dropped connection on mobile data | Pass recorded in `PROGRESS.md` |
 | b | Pull request: `mac.yml` as for slice a; `pnpm test:area push` | Green; `SetupUITests` at or under 20 taps; `InboxAfterReconnect` at or under 2 seconds in 20 of 20 runs; every changed head in `AuditHead` raises an alert |
 | b | Protected branch: `testflight.yml` on `main`. Local: `pnpm ios:device-build` | A build from each route installs, pairs and syncs on the owner's phone and shows its expiry; a scan of it proves rule 46 |

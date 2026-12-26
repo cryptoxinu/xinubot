@@ -14,11 +14,13 @@ final class ReconnectUITests: DemoCase {
     for number in 1...Self.messages { send("message \(number)") }
     let done = NSPredicate { [self] _, _ in (fact("cuts") ?? 0) >= Self.cuts }
     wait(for: [expectation(for: done, evaluatedWith: nil)], timeout: 180)
-    // First that no word is lost, then that each was a message of its own.
+    // First that no word is lost, then that each was a message of its own, and that the phone shows them in the order in
+    // which they were written.
     stays("numbered", Self.messages)
     stays("messages", Self.messages + 1)
     stays("waiting", 0)
     stays("missing", 0)
+    stays("ordered", Self.messages)
     XCTAssertEqual(fact("different"), Self.messages + 1)
     XCTAssertEqual(fact("doubled"), 0)
     XCTAssertEqual(fact("repeated"), 0)

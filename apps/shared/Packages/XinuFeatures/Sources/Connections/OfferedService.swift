@@ -22,10 +22,15 @@ struct OfferedService: View {
 }
 
 extension ConnectionFlow {
-  /// The service of the card is not in the list, or the list did not come: that is said for as long as it is so. The page
-  /// stays, and the choices stand on it as soon as the list is there.
+  /// The service or the connection of the card is not in the list, or the list did not come: that is said for as long as
+  /// it is so. The page stays, and what it is about stands on it as soon as the list is there.
   var notThere: String? {
-    guard case .service = page, service == nil else { return nil }
-    return model.problem ?? (model.answer == nil ? nil : ConnectionWords.notOffered)
+    let missing: String
+    switch page {
+    case .service where service == nil: missing = ConnectionWords.notOffered
+    case .detail where row == nil: missing = ConnectionWords.notConnected
+    default: return nil
+    }
+    return model.problem ?? (model.answer == nil ? nil : missing)
   }
 }

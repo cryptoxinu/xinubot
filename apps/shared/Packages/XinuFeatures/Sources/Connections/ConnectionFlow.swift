@@ -91,6 +91,8 @@ final class ConnectionFlow {
   /// The connector whose address was wrong. The one that is added now takes its place.
   private(set) var changing: ConnectionView?
   private(set) var isDone = false
+  /// The connection that was opened on its own is found, and its repair has begun where one was asked for.
+  @ObservationIgnored private var hasBegun = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
   /// The last sign-in that began, for whoever wants it once more.
@@ -122,6 +124,19 @@ final class ConnectionFlow {
   var spaces: [Slug] { space == "work" ? ["work", "personal"] : ["personal", "work"] }
   var canOpenBackup: Bool { stage.catalog.hasSurface(Self.backup) }
   private static let backup = "backup"
+
+  /// Follows the one connection that a card or a notice has opened. A phone that a notice has woken may have no way to
+  /// the Mac yet, so the repair begins with the first list that has the connection, and only once.
+  func follow(ruledBy thing: String? = nil, repairs: Bool) async {
+    await model.follow {
+      guard !self.hasBegun, !Task.isCancelled else { return }
+      if let row = self.model.row(ruledBy: thing) { self.show(account: row.id) }
+      guard let row = self.row else { return }
+      self.hasBegun = true
+      // By itself: a line that drops while the owner is at the page of the service ends the reading, not the sign-in.
+      if repairs || (thing != nil && row.pendingId != nil) { Task { await self.repair() } }
+    }
+  }
 
   // MARK: Taps
 

@@ -322,7 +322,7 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 | `always.own`, `always.act`, `always.settings`, `card.names` | integration | R-539; the names on a card are the owner's, with the host and who is signed in |
 | `effects.once` | integration | a crash, timeout or tool error gives `unconfirmed` and no second call |
 | `secrets.canary`, `no_model_admin` | integration | a canary key is in no log, event, row, argument, error or prompt (ST-30); no tool adds, enables or signs in (ST-10) |
-| `ConnectorSheetTests` | UI, iPhone and Mac | both sheets and the single one; long command lines and odd characters in full; the change sheet of rule 20 |
+| `ConnectorSheetTests` | UI, iPhone and Mac | both sheets and the single one; long command lines and odd characters in full; the change sheet of rule 20; "Set all of them" sets every tool of the list, signed or waiting |
 | `mcp.child_args` | integration | A canary token and a canary sentence given to a local server are found in no argument and no environment value of its process; an HTML result with a remote picture is stored without it |
 
 **Table B, slice L28b**

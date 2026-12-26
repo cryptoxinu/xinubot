@@ -38,7 +38,7 @@
       let decisions = seen.compactMap {
         try? JSONDecoder().decode(DecisionRequest.self, from: $0.body)
       }
-      let (missing, doubled) = await compare()
+      let compared = await compare()
       let keys = demo.vault.state.withLock { Array($0.device.keys) }
       let present = try? demo.identities.identity()?.keys
       let facts: [(String, Int)] = [
@@ -52,7 +52,8 @@
         ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
         ("pauses", seen.count { $0.path == "/pause" }),
         ("house", seen.count { $0.path.hasPrefix("/house/") }),
-        ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
+        ("cuts", await demo.daemon.cuts), ("missing", compared.missing),
+        ("doubled", compared.doubled), ("ordered", compared.ordered),
         ("requests", seen.count), ("repeated", nonces.count - Set(nonces).count),
         ("strayed", await demo.daemon.strayed),
         ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
@@ -82,27 +83,58 @@
       return count
     }
 
-    private func compare() async -> (missing: Int, doubled: Int) {
-      guard case .open(let workspace) = demo.client.phase else { return (0, 0) }
-      return await Self.compare(demo.daemon, workspace.store)
+    private func compare() async -> Compared {
+      let messages = await demo.daemon.messages
+      // With nothing to look at, nothing is known to be here.
+      guard case .open(let workspace) = demo.client.phase else {
+        return Compared(missing: max(1, messages.count))
+      }
+      let store = workspace.store
+      return await Self.compare(messages, await demo.daemon.threads.map(\.id)) {
+        try await store.thread($0, limit: 10_000)
+      }
     }
 
-    /// The messages of the daemon that this device lacks, and those that it shows twice. Not on the main actor, and
-    /// each message is looked at once.
-    @concurrent private static func compare(
-      _ daemon: FakeDaemon, _ store: Store
-    ) async -> (missing: Int, doubled: Int) {
-      var (missing, doubled) = (0, 0)
-      let there = Dictionary(grouping: await daemon.messages, by: \.threadId)
-      for thread in await daemon.threads {
-        guard let shown = try? await store.thread(thread.id, limit: 10_000) else { continue }
+    /// What this device shows, held against what the daemon has.
+    struct Compared: Equatable, Sendable {
+      /// Messages of the daemon that are not here, or are other ones here. A talk that cannot be read lacks all of its
+      /// own, and one at least.
+      var missing = 0
+      var doubled = 0
+      /// How many of the owner's "message 1", "message 2" and so on stand in this order, from the first on.
+      var ordered = 0
+    }
+
+    /// Not on the main actor, and each message is looked at once.
+    @concurrent static func compare(
+      _ messages: [MessageRecord], _ threads: [ThreadId],
+      _ read: @Sendable (ThreadId) async throws -> ThreadContent
+    ) async -> Compared {
+      var found = Compared()
+      let there = Dictionary(grouping: messages, by: \.threadId)
+      for thread in threads {
+        let own = there[thread, default: []]
+        guard let shown = try? await read(thread) else {
+          found.missing += max(1, own.count)
+          continue
+        }
         let byId = Dictionary(shown.messages.map { ($0.id, $0) }) { $1 }
-        missing += there[thread.id, default: []].count { byId[$0.id] != $0 }
-        doubled += shown.messages.count - byId.count
+        found.missing += own.count { byId[$0.id] != $0 }
+        found.doubled += shown.messages.count - byId.count
         let sent = Set(shown.messages.compactMap(\.clientOpId))
-        doubled += shown.outbox.count { sent.contains($0.id) }
+        found.doubled += shown.outbox.count { sent.contains($0.id) }
+        found.ordered += ordered(shown.messages)
       }
-      return (missing, doubled)
+      return found
+    }
+
+    nonisolated private static func ordered(_ messages: [MessageRecord]) -> Int {
+      let numbers = messages.filter { $0.role == .owner }.flatMap(\.blocks)
+        .compactMap { block -> Int? in
+          guard case .text(let text) = block else { return nil }
+          return text.text.wholeMatch(of: /message (\d+)/).flatMap { Int($0.output.1) }
+        }
+      return zip(numbers, 1...).prefix { $0 == $1 }.count
     }
   }
 
