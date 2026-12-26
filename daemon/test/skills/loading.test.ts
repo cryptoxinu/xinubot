@@ -300,7 +300,7 @@ test('body: a long one is cut at a line and names the whole file; one that only 
   assert.deepEqual(await x.library.find('primary', 'work', '/secret'), [{ name: 'secret', named: true }]);
 });
 
-test('operations: teaching and proposing say what is missing, and the list tells why one is off', async (t) => {
+test('operations: teaching says what is missing, and the list tells why one is off', async (t) => {
   const x = await skillsStart(t, { shipped: 'real' });
   const w = await x.atWork();
   const via = (name: string, operation: string, args = {}) =>
@@ -308,16 +308,14 @@ test('operations: teaching and proposing say what is missing, and the list tells
   const teach = await via('skill', 'teach', { messageIds: ['msg_1'] });
   // The module `tasks` is not in this lab; what it does with the ids is in `test/tasks`.
   assert.equal(teach.code, 'unsupported');
-  const change = { change: 'create', scope: 'bot', name: 'a', reason: 'x' };
-  assert.equal((await via('skill_admin', 'propose', change)).unsupported?.lane, 'L27b');
   const list = said(await via('skill_admin', 'list'))['skills'] as { qualifiedName: string }[];
-  assert.equal(list.length, 6);
-  assert.ok(!JSON.stringify(list).includes('learn-loop'), 'it waits for the loop');
+  assert.equal(list.length, 14);
+  refusedWith(await x.load(w, 'learn-loop'), 'policy_blocked', /only the owner starts this skill/);
   refusedWith(await x.load(w, 'inbox'), 'not_found', /Perhaps inbox-clean-up/);
 
   const index = await x.library.index('primary', 'work');
-  console.log(`index of the six skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
-  assert.ok(index.includes('\nsign-in-and-secrets: '));
+  console.log(`index of the skills that ship: ${textTokens(`\n\n# Skills\n\n${index}`)} tokens`);
+  assert.ok(index.includes('\nsign-in-and-secrets: ') && !index.includes('learn-loop'));
 });
 
 test('changed-is-told: the index and a search tell of a changed skill once, before anybody loads it', async (t) => {

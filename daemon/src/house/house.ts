@@ -35,6 +35,7 @@ import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './mod
 import type { HostSide } from './ports.ts';
 import {
   type PartRow,
+  countSpokenTo,
   hasDevices,
   readBare,
   readGroups,
@@ -492,8 +493,10 @@ export class House {
   }
 
   #added(t: Tx, paired: Paired, all: Described): HousePairAnswer {
+    const before = countSpokenTo(t);
     const { added, link } = this.#adopted(t, paired);
     this.#described(t, all);
+    const n = countSpokenTo(t);
     const rooms = readRooms(t);
     const [first] = added;
     const isOneRoom = added.every((p) => p.room === first?.room);
@@ -501,7 +504,12 @@ export class House {
     const names = added.map((p) => p.name);
     const what =
       link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
-    const line = paired.unknownMaker ? `${what} ${words.UNKNOWN_MAKER}` : what;
+    // Said once, by the adding that makes them so many.
+    const line = [
+      what,
+      ...(paired.unknownMaker ? [words.UNKNOWN_MAKER] : []),
+      ...(before < words.MANY_DEVICES && n >= words.MANY_DEVICES ? [words.isMany(n)] : []),
+    ].join(' ');
     this.#notice(
       t,
       line,

@@ -25,7 +25,7 @@ import {
   isWidening,
   missingRules,
 } from './host-view.ts';
-import { narrower } from './narrower.ts';
+import { isOff, narrower } from './narrower.ts';
 
 export { DEFAULT_UNDO_SECONDS, FIRST_BOT, MAX_UNDO_SECONDS };
 
@@ -197,7 +197,9 @@ function check(r: Reader, i: Stored): Checked {
     // Nobody is robbed of anything by an unsigned row that lets the least happen, or that stands where nothing is signed.
     const isHarmless =
       genuine === null &&
-      (newest.removed || canonicalJson(i.value) === canonicalJson(closedValue(i.kind, i.key) ?? null));
+      (newest.removed ||
+        (i.kind === 'thing_setting' && i.key.startsWith('skill:') && isOff(i.value)) ||
+        canonicalJson(i.value) === canonicalJson(closedValue(i.kind, i.key) ?? null));
     if (!isHarmless) return { trust: 'old', revision };
   }
   if (trust !== 'in_force') return { trust, revision };
