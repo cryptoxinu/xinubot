@@ -1,3 +1,5 @@
+/** A comma that parts two things, as text of a pattern. The one in "1,200" stands between two digits and parts nothing. */
+export const COMMA = String.raw`(?:(?<!\d),|,(?!\d))`;
 const LITTLE = new Set(
   `the a an and or of in on at to for with without me my i you your it its that this these those them they is are be do does
   don not no never always any anything from now future please also too more longer rule rules drop forget remove show give
