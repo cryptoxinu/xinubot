@@ -299,7 +299,7 @@ test('PushRead: a late mark through an older answer leaves the notice of a newer
 
 test('PushRead: of two that went out the newer stays on the screen until it was read, too', async (t) => {
   const x = await pushLab(t);
-  const cli = await x.add('cli');
+  const mac = await x.add('mac');
   await x.told(1);
   const thread = x.g.thread();
   const wordless = x.run(x.g.thread());
@@ -307,11 +307,11 @@ test('PushRead: of two that went out the newer stays on the screen until it was 
   await x.told(2);
   const second = answers(x, thread, 'The second.');
   await x.told(3);
-  await readThrough(x, cli, thread, first);
+  await readThrough(x, mac, thread, first);
   await x.g.clock.advance(1000);
   await x.calm();
   assert.deepEqual([became(x, thread), x.apple.quiet.length], [['taken_back', 'sent'], 0]);
-  await readThrough(x, cli, thread, second);
+  await readThrough(x, mac, thread, second);
   await x.g.clock.advance(1000);
   await until(() => x.apple.quiet.length === 1);
   // One that ended without words is covered by a mark that lies behind its end.
@@ -319,20 +319,20 @@ test('PushRead: of two that went out the newer stays on the screen until it was 
   const before = x.g.host.store.head().seq;
   x.ends(wordless, undefined, 'failed');
   await x.told(4);
-  await cli.putState(`read:${other}`, { seq: before }, 0);
+  await mac.putState(`read:${other}`, { seq: before }, 0);
   assert.deepEqual(became(x, other), ['sent']);
-  await cli.putState(`read:${other}`, { seq: before + 1 }, 0);
+  await mac.putState(`read:${other}`, { seq: before + 1 }, 0);
   assert.deepEqual(became(x, other), ['taken_back']);
 });
 
 test('PushRead: a newer answer that goes out in that second is not taken away with the older one', async (t) => {
   const x = await pushLab(t);
-  const cli = await x.add('cli');
+  const mac = await x.add('mac');
   await x.told(1);
   const thread = x.g.thread();
   const first = answers(x, thread, 'The first.');
   await x.told(2);
-  await readThrough(x, cli, thread, first);
+  await readThrough(x, mac, thread, first);
   const { promise, resolve } = Promise.withResolvers<void>();
   x.apple.next.push({ later: promise });
   answers(x, thread, 'The second.');
