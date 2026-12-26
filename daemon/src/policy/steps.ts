@@ -124,7 +124,7 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
  * tool, or by the tool and its operation. Any other is read in other talks later.
  */
 const STAYS = new Set([
-  ...['ask_owner', 'send_card', 'files_write', 'shell', 'house.act'],
+  ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
 ]);
 

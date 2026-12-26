@@ -107,6 +107,25 @@ test('access.documents: a formula that hands the value to a service asks each ti
     });
 });
 
+test('access.documents: a document in the workspace of its own run waits for no answer about a device', async (t) => {
+  const x = await editTools(t);
+  const strange = x.p.device('A Mac');
+  x.p.tx((tx) =>
+    tx.prepare("UPDATE devices SET let_in_by = 'dev_other' WHERE id = ?").run([strange.deviceId]),
+  );
+  const w = await x.p.atWork({ device: strange.deviceId });
+  const [name, markdown] = ['tea', 'Tea costs 4.'];
+  made(await x.call(w, 'files_write', { op: 'write', path: `${name}.md`, content: markdown }));
+  made(
+    await x.call(w, 'sheet', {
+      ...{ op: 'create', path: `${name}.xlsx`, kind: 'xlsx' },
+      sheets: [{ name: 'Data', columns: [{ name: 'Item', type: 'text' }], rows: [['Tea']] }],
+    }),
+  );
+  made(await x.call(w, 'doc', { op: 'create', path: `${name}.docx`, kind: 'docx', markdown }));
+  isAsked(x, await create(x, w, 'tea.xlsx'), 'device_cap');
+});
+
 test('access.documents: what a bot made out of text from outside stays that, and the owner’s own does not become it', async (t) => {
   const x = await withAccess(t);
   x.put('papers/own.xlsx', PRICES);
