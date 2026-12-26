@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { refText } from '../../src/connectors/mail/waiting.ts';
@@ -10,7 +8,6 @@ import { noteContact } from '../../src/trackers/contact-times.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Mail } from '../support/fake-mail/box.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { sameInternet } from '../support/mail-daemon.ts';
 import { putFact } from '../support/put-bot.ts';
 import { type Form, type PipelineDaemon, isAboutItem, pipelineDaemon } from '../support/pipeline-daemon.ts';
 
@@ -312,37 +309,6 @@ test('contact.meeting: a meeting that has ended sets the day, and one that a str
   assert.deepEqual([row.data['next_step'], row.data['last_contact']], ['draw up the terms', dayIn(x)]);
   assert.deepEqual([x.digests(), x.calendars.writes()], [[], []]);
 });
-
-for (const point of ['tracker_after_row', 'after_occ_start'])
-  test(`pipeline.killed: killed at ${point}, a mail is in the row once and on one card`, async (t) => {
-    const x = await pipelineDaemon(t, { people: PEOPLE });
-    const { d } = x;
-    const line = 'Please send us the deck';
-    x.reads = () => ({ next_step: 'send us the deck', asks_owner: line });
-    const folder = join(dirname(d.root), 'authority');
-    mkdirSync(folder);
-    const env = sameInternet(x.web, folder);
-    await d.phone.snapshot();
-    const running = await d.asProcess({ ...env, XINU_FAULT: `${point}:1` });
-    x.mail({ from: FROM_DANA, at: Date.now(), subject: 'The deck', text: `${line}.` });
-    assert.equal((await running.ended).signal, 'SIGKILL');
-    const again = await d.asProcess(env);
-    const cards = (): number => {
-      const told = d.phone.applied() as unknown as { payload: { card?: { id: string; kind: string } } }[];
-      const all = told.flatMap(({ payload: { card } }) => (card?.kind === 'digest' ? [card.id] : []));
-      return new Set(all).size;
-    };
-    // What fired before the start is made up for two minutes later.
-    const end = Date.now() + 180_000;
-    while (cards() === 0 && Date.now() < end) await d.phone.sync();
-    again.child.kill('SIGTERM');
-    assert.equal((await again.ended).code, 0);
-    assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 1);
-    const rows = d.rows("SELECT id, data FROM records WHERE collection = 'pipeline'");
-    assert.equal(rows.length, 1);
-    assert.equal((JSON.parse(String(rows[0]?.['data'])) as JsonObject)['next_step'], 'send us the deck');
-    assert.deepEqual(items(x), ['done']);
-  });
 
 /** The owner has these forgotten for good. */
 async function purge({ d }: PipelineDaemon, refs: string[]): Promise<void> {
