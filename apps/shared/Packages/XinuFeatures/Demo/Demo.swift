@@ -138,7 +138,7 @@
     public let connections: DemoConnections
     let scenario: Scenario
     public let models: DemoModels
-    private static let device = "dev_01JZ0000000000000000000001"
+    private static let first = "dev_01JZ0000000000000000000001"
     nonisolated public static let otherPhone = "dev_garden"
     /// As the daemon says it to a device in question.
     nonisolated public static let sayFirst =
@@ -156,13 +156,15 @@
 
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
+    /// `beside`: another device of the same owner, on the same daemon. This one brings nothing of its own.
     public init(
-      _ scenario: Scenario = .talks, trouble: Trouble = [],
+      _ scenario: Scenario = .talks, beside other: Demo? = nil, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
       pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
     ) async throws {
-      let daemon = FakeDaemon()
+      let daemon = other?.daemon ?? FakeDaemon()
+      let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
       self.daemon = daemon
       self.scenario = scenario
       connections = DemoConnections(daemon)
@@ -175,12 +177,12 @@
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(
-          Self.device, signPub: signer.publicKey, approvePub: approval.publicKey,
+          device, signPub: signer.publicKey, approvePub: approval.publicKey,
           secret: base64url(vault.continuitySecret(keys)))
         var identity = Identity(
           // A Mac that is a client has no other way to the bots.
           place: biometry == .touchID ? .link(FakeDaemon.place) : .name("mac.example.net"),
-          daemonPub: pinned, deviceId: Self.device, epoch: 1, keys: keys)
+          daemonPub: pinned, deviceId: device, epoch: 1, keys: keys)
         identity.gaveSecret = true
         if trouble.contains(.ownOnly) {
           identity.link = Self.relays
@@ -219,6 +221,7 @@
         clock: clock)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
+      if other != nil { return }
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
