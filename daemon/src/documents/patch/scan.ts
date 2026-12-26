@@ -22,6 +22,9 @@ export interface CellAt {
   attributes: string;
 }
 export interface RowAt {
+  /** Where its tag begins and ends. */
+  from: number;
+  head: number;
   attributes: string;
   cells: { column: number; from: number }[];
   end: number;
@@ -37,6 +40,8 @@ export interface Scanned {
   /** Only in the rows that are changed. */
   cells: Map<string, CellAt>;
   rows: Map<number, RowAt>;
+  /** Rows without a cell, which end with their tag. */
+  bare: Map<number, Pick<RowAt, 'from' | 'head' | 'attributes'>>;
   formulas: Formula[];
   arrays: Area[];
   used: Area;
@@ -65,19 +70,19 @@ export const cellKey = (row: number, column: number): string => `${row},${column
 export function scan(
   o: { index: number; name: string; part: string; text: string },
   known: Names,
-  wanted: ReadonlySet<number>,
+  wanted: Pick<ReadonlySet<number>, 'has'>,
   waysOut: WaysOut,
 ): Scanned {
   const { text, index } = o;
   const p = prefixOf(text, 'worksheet');
   const used: Area = { sheet: index, top: Infinity, left: Infinity, bottom: 0, right: 0 };
   const sheet: Scanned = {
-    ...{ ...o, prefix: p, cells: new Map(), rows: new Map() },
+    ...{ ...o, prefix: p, cells: new Map(), rows: new Map(), bare: new Map() },
     ...{ formulas: [], arrays: [], used },
   };
   const start = text.indexOf(`<${p}sheetData`);
   if (start < 0) return sheet;
-  const masters = new Map<string, Pick<Formula, 'reads' | 'row' | 'column' | 'waysOut'>>();
+  const masters = new Map<string, Pick<Formula, 'reads' | 'row' | 'column' | 'waysOut' | 'text'>>();
   const tag = new RegExp(`<${p}(row|c)(?=[\\s/>])([^>]*)>|</${p}(row|sheetData)>`, 'g');
   const formulaTag = new RegExp(`<${p}f(?=[\\s/>])([^>]*)>`, 'g');
   const close = `</${p}c>`;
@@ -93,10 +98,14 @@ export function scan(
     if (kind === 'dataTable')
       throw needsApp('the workbook has a data table (What-If Analysis), which only the app works out');
     const from = formulaTag.lastIndex;
-    const body = tagged.endsWith('/') ? '' : written(text.slice(from, text.indexOf(`</${p}f>`, from)));
+    const isBare = tagged.endsWith('/');
+    const end = isBare ? from : text.indexOf(`</${p}f>`, from);
+    const body = written(text.slice(from, end));
     const group = attribute(tagged, 'si') ?? '';
     const formula: Formula = {
       ...{ sheet: index, row, column, reads: [], down: 0, along: 0, waysOut: [] },
+      ...{ text: body, isShared: kind === 'shared' },
+      at: { from: f.index, body: from, end, to: isBare ? end : end + `</${p}f>`.length },
       out: { sheet: index, top: row, left: column, bottom: row, right: column },
     };
     if (kind === 'shared' && body === '') {
@@ -104,6 +113,7 @@ export function scan(
       if (master === undefined) throw broken('a shared formula has no first cell');
       formula.reads = master.reads;
       formula.waysOut = master.waysOut;
+      formula.text = master.text;
       formula.down = row - master.row;
       formula.along = column - master.column;
     } else {
@@ -130,8 +140,10 @@ export function scan(
     if (m[1] === 'row') {
       row = Number(attribute(attributes, 'r') ?? row + 1);
       column = 0;
-      if (wanted.has(row) && !attributes.endsWith('/'))
-        sheet.rows.set(row, { attributes, cells: [], end: 0 });
+      const at = { from: m.index, head: tag.lastIndex, attributes };
+      if (wanted.has(row))
+        if (attributes.endsWith('/')) sheet.bare.set(row, at);
+        else sheet.rows.set(row, { ...at, cells: [], end: 0 });
       continue;
     }
     const given = /(?:^|\s)r\s*=\s*["']([A-Z]+)(\d+)["']/.exec(attributes);

@@ -54,6 +54,11 @@ export class Unsigned {
         `${stuck}. A change would stand above it, so tell the owner so in one sentence and ask for a file without it`,
       );
   }
+  /** Whether something goes together with the change. */
+  get isTaking(): boolean {
+    const { standing, cells, spans, parts } = this.#office;
+    return standing.length + cells.length + spans.size + parts.size > 0;
+  }
   get parts(): ReadonlySet<string> {
     return this.#office.parts;
   }

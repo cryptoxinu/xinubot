@@ -1,14 +1,22 @@
-import type { CellValue } from './types.ts';
+import type { CellValue, TableRef } from './types.ts';
 
-/** Sets cells of one sheet to literal values. The two other kinds of a change are for a file online alone. */
+/** Sets cells of one sheet to literal values. */
 export interface SetCells {
   op: 'set';
   sheet: string;
   cells: { ref: string; value: CellValue }[];
 }
+/** Adds rows behind the last one of a table, each by the names of its columns. It stands alone in its edit. */
+export interface AppendRows {
+  op: 'append';
+  table: TableRef;
+  rows: Record<string, CellValue>[];
+}
+/** What can be done to a file on the disk. */
+export type LocalChange = SetCells | AppendRows;
+/** Beside them what a service online does by itself. */
 export type CellChange =
-  | SetCells
-  | { op: 'append'; table: string; rows: Record<string, CellValue>[] }
+  | LocalChange
   | {
       op: 'structure';
       kind: 'insert_rows' | 'delete_rows' | 'sort';
@@ -16,6 +24,11 @@ export type CellChange =
       at?: string;
       by?: string;
     };
+
+/** The rows that an edit adds. Null for one that sets cells. */
+export const rowsOf = (changes: readonly LocalChange[]): AppendRows | null =>
+  changes.find((c) => c.op === 'append') ?? null;
+export const setsOf = (changes: readonly LocalChange[]): SetCells[] => changes.filter((c) => c.op === 'set');
 
 /** Cells that one edit may name (L45, "Interfaces"). */
 export const MOST_CELLS = 2_000;
