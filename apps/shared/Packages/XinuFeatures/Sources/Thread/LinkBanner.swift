@@ -103,19 +103,20 @@ struct LinkBanner: View {
   }
 }
 
-/// The approval key of this device is dead, because the face or the fingers it was made for changed (rule 25). A device
-/// that approves nothing by its nature says so on its own page alone.
+/// The approval key of this device is dead, because the face or the fingers it was made for changed (rule 25), or the
+/// owner has not said yet that the device is theirs. One that approves nothing by its nature says so on its own page
+/// alone.
 struct KeyBanner: View {
   let workspace: Workspace
   @Environment(Client.self) private var client: Client?
   @State private var explains = false
 
   var body: some View {
-    if workspace.approving == .changed {
+    if workspace.approving.isUrgent {
       Button {
         explains = true
       } label: {
-        Banner(Text(Approving.changed.title), symbol: Compat.isPhone ? "faceid" : "touchid")
+        Banner(Text(workspace.approving.title), symbol: Compat.isPhone ? "faceid" : "touchid")
       }
       .buttonStyle(RowStyle())
       .accessibilityHint("Says what helps")
@@ -123,15 +124,17 @@ struct KeyBanner: View {
       .sheet(isPresented: $explains) {
         AskSheet {
           Avatar(.app, state: .waiting, size: Size.Avatar.sheet)
-          HeroWords(title: Text(Approving.changed.title), line: nil)
-          Text(Approving.changed.line).font(Letters.message).foregroundStyle(Tint.text2)
+          HeroWords(title: Text(workspace.approving.title), line: nil)
+          Text(workspace.approving.line).font(Letters.message).foregroundStyle(Tint.text2)
             .multilineTextAlignment(.center)
         } buttons: {
-          Pill(size: .large, id: "key.pair_again") {
-            explains = false
-            client?.pairAgain()
-          } words: {
-            Text("Pair again")
+          if workspace.approving.canPairAgain {
+            Pill(size: .large, id: "key.pair_again") {
+              explains = false
+              client?.pairAgain()
+            } words: {
+              Text("Pair again")
+            }
           }
         }
         .sheetLook()

@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import type { DraftCard, JsonObject } from '@xinu/proto';
+import type { DaemonModule } from '../../../src/host.ts';
+import { FixtureChannel } from '../../fakes/fixture-channel.ts';
+import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
+import type { Part, World } from '../part.ts';
+import { finds, says } from '../talk.ts';
+
+const NORA = { handle: '+12125550101', entity: 'Nora' };
+/** What the owner asks for, what the bot passes on, and what the model writes. */
+const LATE = {
+  asks: "Text my friend Nora that I'm late tonight, there by eight.",
+  brief: 'late tonight, there by eight',
+  text: "I'm running late tonight, sorry. I'll be there by eight.",
+};
+const CINEMA = {
+  asks: 'Ask my friend Nora about the cinema on Saturday.',
+  brief: 'cinema on Saturday, does it suit',
+  text: 'cinema on Saturday? does it suit',
+};
+const OWN = 'late tonight sorry, there by eight';
+
+const wordsOf = (seen: Seen): string =>
+  [...seen.head.map((h) => h.body), ...seen.blocks.map((b) => b.text ?? b.body)].join('\n');
+/** The model that writes the text itself is asked in another way than a bot. */
+export function writes(seen: Seen): Turn | undefined {
+  const brief = /^BRIEF .*$/m.exec(wordsOf(seen))?.[0];
+  if (brief === undefined || seen.tools.length > 0) return undefined;
+  const its = [LATE, CINEMA].find((x) => brief.includes(x.brief)) ?? assert.fail(brief);
+  return says(JSON.stringify({ text: its.text, missing: [] }));
+}
+/** Texts have no channel yet, so a made-up one stands beside the voices. Nothing in it can send. */
+export const withTexts = (m: DaemonModule): DaemonModule => {
+  const channel = new FixtureChannel().module();
+  return { ...m, wire: (h) => void (channel.wire(h), m.wire(h)) };
+};
+
+const cardIn = ({ d }: World, thread: string): { id: string; body: DraftCard } => {
+  const [row] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
+  assert.ok(row !== undefined, 'the draft is not there');
+  return { id: String(row['id']), body: JSON.parse(String(row['body'])) as DraftCard };
+};
+const passesOn = (brief: string): Turn =>
+  finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief } as JsonObject);
+
+/** A text that the owner has changed: it waits as they left it, and the next one to that person is written like it. */
+export const drafts: Part = {
+  ...{ name: 'drafts', letter: 'c' },
+  talk: Object.fromEntries(
+    [LATE, CINEMA].map(({ asks, brief }) => [asks, [passesOn(brief), says('It is on the card.')]]),
+  ),
+  async put(w) {
+    const { d } = w;
+    d.store.tx((t) => {
+      FixtureChannel.connect(t, 'personal', 'sam@personal.example', ['apple_messages']);
+    });
+    const thread = await w.thread();
+    await w.ask(thread, LATE.asks);
+    const { id, body } = cardIn(w, thread);
+    assert.equal(body.text, LATE.text);
+    await d.phone.answer(id, { action: 'edit', rev: body.rev, text: OWN });
+    return { thread, voice: body.voice };
+  },
+  async tries(w, { thread, voice }) {
+    const { d } = w;
+    const { id, body } = cardIn(w, thread as string);
+    assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
+    const next = await w.thread();
+    await w.ask(next, CINEMA.asks);
+    assert.match(
+      cardIn(w, next).body.voiceReason,
+      /as you changed the last one to them/,
+      'what the owner has changed teaches nothing any more',
+    );
+    await d.phone.answer(id, { action: 'discard', rev: body.rev });
+    const [row] = d.rows('SELECT state FROM drafts WHERE card_id = ?', id);
+    assert.equal(row?.['state'], 'discarded', 'the owner cannot put the draft away');
+  },
+};

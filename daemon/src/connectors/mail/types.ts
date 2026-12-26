@@ -84,6 +84,11 @@ export interface Head {
   /** Written by a program: a list, an answer of an absence, a report. */
   automatic: boolean;
   authenticated: Proof;
+  /**
+   * Of a provider whose ids do not last: what tells the same mail from another one when all have new ids. It names nothing
+   * else, as a sender chooses the first word of it.
+   */
+  sameAs?: string;
 }
 export interface Body {
   html: string | null;
@@ -110,7 +115,7 @@ export type Changes = { lost: true } | { lost: false; ids: string[]; position: s
  * method here that changes anything at a provider, and none is added before a mail can be sent (L20b).
  */
 export interface MailBackend {
-  id: 'gmail' | 'graph';
+  id: 'gmail' | 'graph' | 'imap';
   profile(c: Credentials): Promise<Profile>;
   /** The newest that match, newest first. */
   search(c: Credentials, q: MailQuery, limit: number): Promise<Head[]>;
