@@ -57,7 +57,7 @@ public struct KitTile: View {
 }
 
 extension Clock {
-  fileprivate func asOf(_ model: KitModel?) -> String? {
+  @MainActor fileprivate func asOf(_ model: KitModel?) -> String? {
     guard let model, let asOf = model.view.asOf else { return nil }
     return KitWords.asOf(read(asOf))
   }
