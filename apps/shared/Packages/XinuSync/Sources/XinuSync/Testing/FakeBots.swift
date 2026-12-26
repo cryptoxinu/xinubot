@@ -26,8 +26,9 @@
           "bot": try JSONDecoder().decode(JSONValue.self, from: json(bot)),
           "role": role ?? .string(""),
           "rights": .object([
-            "spaces": .array(bot.spaces.map(JSONValue.string)), "primary": .bool(bot.primary),
-            "mode": .string("ask"), "allow": bot.primary ? .null : .array([]),
+            "spaces": right("spaces", of: slug, else: .array(bot.spaces.map(JSONValue.string))),
+            "primary": .bool(bot.primary), "mode": right("mode", of: slug, else: .string("ask")),
+            "allow": bot.primary ? .null : .array([]),
             "pinned": .array([]), "peers": .array([]),
           ]),
           "counts": .object([

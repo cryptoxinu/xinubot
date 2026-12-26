@@ -32,6 +32,7 @@ struct BotEditPage: View {
             most
             texts
             if let model = editor.model { thinks(model) }
+            QuietAction(to: Text("What it may do"), id: "bot.edit.rules") { go(.rules(bot)) }
             HistoryLink(path: HomePath.bot(bot), go: go)
             BotLeave(editor: editor, isLive: workspace.link.isLive)
           }

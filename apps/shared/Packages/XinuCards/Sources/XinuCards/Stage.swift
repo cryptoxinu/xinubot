@@ -74,6 +74,40 @@ public struct SurfaceRoute: Hashable, Identifiable, Sendable {
   }
 }
 
+/// What the owner wants to change of the rules: one that asked, with what it asked about, a limit or a permission.
+/// Opening it changes nothing.
+public enum RuleAsk: Hashable, Sendable {
+  public struct Rule: Hashable, Sendable {
+    /// As the daemon names them: "mode.ask", "floor.first_contact". A card can name more than one.
+    public let ids: [String]
+    public let bot: Slug?
+    public let space: Slug?
+    /// Tool and operation: "calendar.create".
+    public let act: String?
+
+    public init(ids: [String], bot: Slug? = nil, space: Slug? = nil, act: String? = nil) {
+      (self.ids, self.bot, self.space, self.act) = (ids, bot, space, act)
+    }
+  }
+  case rule(Rule)
+  case limit(String)
+  case grant(String)
+
+  /// As a notice names it. Nil when it names none of them.
+  public init?(_ values: [String: String]) {
+    if let rule = values["rule"], !rule.isEmpty {
+      self = .rule(
+        Rule(ids: [rule], bot: values["bot"], space: values["space"], act: values["act"]))
+    } else if let limit = values["limit"], !limit.isEmpty {
+      self = .limit(limit)
+    } else if let grant = values["grant"], !grant.isEmpty {
+      self = .grant(grant)
+    } else {
+      return nil
+    }
+  }
+}
+
 public struct SigningItem: Identifiable, Sendable {
   public let id = UUID()
   public let request: SigningRequest
@@ -103,6 +137,7 @@ public struct LinkPrompt: Identifiable, Equatable {
 @MainActor @Observable
 public final class Stage {
   public nonisolated static let cardSurface = "card"
+  public nonisolated static let ruleSurface = "rule"
 
   public let catalog: Catalog
   @ObservationIgnored public let host: any StageHost
@@ -113,6 +148,8 @@ public final class Stage {
   public private(set) var openedThread: ThreadId?
   /// A card opened as a page. The shell of the app takes it from here and gives it a place.
   public var page: CardId?
+  /// A rule to change. The shell of the app takes it from here and gives it a place.
+  public var rule: RuleAsk?
   public var link: LinkPrompt?
   /// It waits here until the talk with that bot takes it.
   public var wish: Wish?
@@ -180,6 +217,7 @@ public final class Stage {
       } else {
         open(parameters["id"])
       }
+    case .open(Self.ruleSurface, let parameters): rule = RuleAsk(parameters)
     case .open(let surface, let parameters):
       guard catalog.hasSurface(surface) else { return }
       self.surface = SurfaceRoute(surface: surface, parameters: parameters)

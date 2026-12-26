@@ -979,7 +979,7 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing.
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -993,13 +993,15 @@ public struct NoticePlace: Codable, Sendable, Equatable {
 
   public enum Place: OpenEnum {
     case connectionSheet
+    case editorAt
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet]
+    public static let known: [Self] = [.connectionSheet, .editorAt]
 
     public init(rawValue: String) {
       switch rawValue {
       case "connection_sheet": self = .connectionSheet
+      case "editor_at": self = .editorAt
       default: self = .unknown(rawValue)
       }
     }
@@ -1007,6 +1009,7 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .connectionSheet: "connection_sheet"
+      case .editorAt: "editor_at"
       case .unknown(let value): value
       }
     }

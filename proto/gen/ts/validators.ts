@@ -31296,7 +31296,7 @@ validate861.errors = vErrors;
 return errors === 0;
 }
 
-const schema284 = {"type":"object","additionalProperties":false,"required":["place"],"properties":{"place":{"type":"string","enum":["connection_sheet"]},"id":{"type":"string"},"values":{"$ref":"#/$defs/JsonObject"}}};
+const schema284 = {"type":"object","additionalProperties":false,"required":["place"],"properties":{"place":{"type":"string","enum":["connection_sheet","editor_at"]},"id":{"type":"string"},"values":{"$ref":"#/$defs/JsonObject"}}};
 
 function validate866(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -31325,7 +31325,7 @@ if(typeof data0 !== "string"){
 validate866.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(data0 === "connection_sheet")){
+if(!((data0 === "connection_sheet") || (data0 === "editor_at"))){
 validate866.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/enum",keyword:"enum",params:{allowedValues: schema284.properties.place.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -42698,7 +42698,7 @@ if(typeof data0 !== "string"){
 validate1140.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(data0 === "connection_sheet")){
+if(!((data0 === "connection_sheet") || (data0 === "editor_at"))){
 validate1140.errors = [{instancePath:instancePath+"/place",schemaPath:"#/properties/place/enum",keyword:"enum",params:{allowedValues: schema284.properties.place.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

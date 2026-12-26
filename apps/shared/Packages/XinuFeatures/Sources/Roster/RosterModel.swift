@@ -122,6 +122,12 @@ public final class RosterModel {
 
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
+  /// Every bot that is not put away.
+  var faces: [BotFace] { (pinned + others + hidden).map(\.face) }
+  /// The one card that offers to sign those permissions again that end soon.
+  var renewal: CardRecord? {
+    content.waiting.first { if case .grantRenewal = $0.body { true } else { false } }
+  }
   /// What a bot cannot go on without stands first, then what only waits. Of one kind the first to run out is on top.
   public var needs: [CardRecord] {
     content.waiting.sorted {
@@ -274,12 +280,4 @@ public final class RosterModel {
     return try await newThread(with: entry.bot, in: space)
   }
 
-  /// Puts the words about a rule that asks too often into the field of its bot. The owner sends them.
-  func offer(toChange asked: Usage.Asked) async throws -> ThreadId? {
-    guard let entry = entry(asked.bot), let thread = try await talk(with: entry) else { return nil }
-    await workspace.offer(
-      "You asked me \(SpendingWords.times(asked.count)) this week because of the rule “\(asked.words)”. I want to change it: ",
-      in: thread)
-    return thread
-  }
 }

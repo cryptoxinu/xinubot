@@ -300,6 +300,7 @@
       (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
+      (all.items, all.denials) = (Samples.rulesInForce, Samples.denials)
       all.dates = [
         DateRow(
           kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,

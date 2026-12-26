@@ -1,0 +1,44 @@
+import XCTest
+
+/// The owner's rules in the running app.
+final class RulesUITests: DemoCase {
+  func testTheRulesOfABotAreChangedThere() {
+    start("talks", ["XINU_OPEN": "access.mara"])
+    tap("access.rules")
+    see("rules.mode")
+    picture("rules-bot")
+    tap("rules.mode")
+    app.buttons["only looks things up"].firstMatch.tap()
+    see("signing.approve")
+    picture("rules-sheet")
+  }
+
+  func testTheUsagePageOpensTheRuleThatAskedMost() {
+    start("talks", ["XINU_OPEN": "models"])
+    tap("models.rule")
+    see("rule.mode.ask")
+    see("rules.mode")
+    picture("rule-mode")
+  }
+
+  func testAFloorRuleSaysWhyThereIsNothingToChoose() {
+    start("talks", ["XINU_OPEN": "rule.floor.money"])
+    see("rule.floor.money")
+    picture("rule-floor")
+    tap("rule.all")
+    see("rules.always")
+    picture("rules-all")
+  }
+
+  func testAPermissionForASiteIsAskedFor() {
+    start("talks", ["XINU_OPEN": "allow"])
+    tap("allow.whom")
+    app.buttons["open a site"].firstMatch.tap()
+    tap("allow.site")
+    app.typeText("shop.example")
+    see("allow.reach")
+    picture("allow-site")
+    tap("allow.sign")
+    see("signing.approve")
+  }
+}

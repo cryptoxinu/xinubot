@@ -190,25 +190,6 @@ import XinuVerify
     #expect(SpendingWords.notYet(5_000_000) == "Now it is $5. Waits for your OK.")
   }
 
-  /// The rule that asks too often can be changed also with a bot that never talked yet.
-  @Test func aRuleThatAsksTooOftenIsTakenUpWithItsBot() async throws {
-    let (_, workspace) = try await open(.fresh)
-    let (roster, end) = follow(workspace)
-    defer { end() }
-    try await eventually("a bot") { !(roster.pinned + roster.others).isEmpty }
-    let entry = try #require((roster.pinned + roster.others).first)
-    #expect(entry.toOpen == nil)
-    let asked = try JSONDecoder().decode(
-      Usage.Asked.self,
-      from: Data(
-        #"{"ruleId":"r","count":1,"bot":"\#(entry.bot.slug)","words":"run commands"}"#.utf8))
-    let thread = try #require(try await roster.offer(toChange: asked))
-    try await eventually("offered") {
-      try await workspace.store.composer(thread).text.text.hasPrefix(
-        "You asked me once this week because of the rule “run commands”.")
-    }
-  }
-
   @Test func amountsAreReadAsTheyAreTyped() {
     #expect(Money.micro("12") == 12_000_000)
     #expect(Money.micro(" 0,25 ") == 250_000)

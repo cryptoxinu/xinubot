@@ -381,9 +381,12 @@ export class Budgets implements Budget {
   #reached(t: Tx, run: Run, no: Refused): void {
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
-    const actions: NoticeAction[] = no.scope.startsWith(UNREAD) ? ['ack'] : ['raise', 'ack'];
+    // A limit is raised with a signature, which no answer to a card brings. So the button leads to where it is signed.
+    const isKnown = !no.scope.startsWith(UNREAD);
+    const actions: NoticeAction[] = isKnown ? ['open', 'ack'] : ['ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
+      ...(isKnown ? { opens: { place: 'editor_at' as const, values: { limit: no.limit } } } : {}),
       text:
         no.ceiling === 0 && no.scope === no.limit
           ? 'Set a daily and a monthly spending limit first. Until then nothing that costs money is done.'

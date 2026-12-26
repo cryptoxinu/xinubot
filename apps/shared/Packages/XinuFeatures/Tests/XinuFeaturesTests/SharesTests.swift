@@ -139,12 +139,29 @@ import XinuSync
     #expect(rules.folders == nil)
   }
 
+  /// What ends within a week stands apart, with what stopped, and says when it ends and how often it can still be used.
+  @Test func whatEndsSoonStandsApart() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var body = try #require(Samples().grants.first?.body)
+    body.notAfter = now.addingTimeInterval(8 * 86_400).millis
+    #expect(!SharesView.isLate(Rules.Grant(id: "g", counts: true, body: body), now: now))
+    #expect(SharesView.isLate(Rules.Grant(id: "g", counts: false, body: body), now: now))
+    body.notAfter = now.addingTimeInterval(6 * 86_400).millis
+    body.maxUses = 5
+    let used = Rules.Grant(id: "g", counts: true, body: body, uses: 3)
+    #expect(SharesView.isLate(used, now: now))
+    #expect(SharesView.end(used, body, now: now).hasSuffix(", 2 times more at most"))
+    let stopped = Rules.Grant(id: "g", counts: false, body: body, state: "suspended")
+    #expect(SharesView.why(stopped) == "This waits for a new signature. Until then it asks.")
+  }
+
   @Test func howItLooks() async throws {
     let (_, workspace, _) = try await opened()
     let rules = Rules(items: [], folders: Samples.folders, grants: Samples().grants)
     let view = SharesView(
-      bot: nil, access: AccessModel(workspace: workspace, rules: rules), bots: [], go: { _ in },
-      act: { _ in })
+      bot: nil, access: AccessModel(workspace: workspace, rules: rules), bots: [],
+      now: workspace.now(), stage: Stage(host: workspace, catalog: Catalog(registrations)),
+      go: { _ in }, act: { _ in })
     let problems = LookPicture.check(view.padding(.vertical, Space.l), "access-shares")
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }

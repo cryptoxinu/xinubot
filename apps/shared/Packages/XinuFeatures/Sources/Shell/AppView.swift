@@ -193,6 +193,13 @@ struct WorkspaceView: View {
       before = opened
       opened = .card(card)
     }
+    .onChange(of: stage.rule) { _, rule in
+      guard let rule else { return }
+      stage.rule = nil
+      stage.open(nil)
+      before = opened
+      opened = .rule(rule)
+    }
   }
 }
 

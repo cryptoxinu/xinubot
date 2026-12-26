@@ -155,19 +155,12 @@ struct ModelsPage: View {
         CardHead(
           Text("This rule asked you \(SpendingWords.times(asked.count)) this week"),
           line: Text(MarkedText.attributed(asked.words.firstUpper)))
-        Pill("Change this rule", .pale, id: "models.rule") { change(asked) }
+        Pill("Change this rule", .pale, id: "models.rule") {
+          go(.rule(.rule(RuleAsk.Rule(ids: [asked.ruleId], bot: asked.bot))))
+        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(Space.l).ground(.card).accessibilityIdentifier("models.asked_most")
-    }
-  }
-
-  /// A rule is changed by saying so. The words stand ready in the talk with its bot, and the owner sends them.
-  private func change(_ asked: Usage.Asked) {
-    Task {
-      do { if let thread = try await roster.offer(toChange: asked) { go(.thread(thread)) } } catch {
-        stage.problem = Words.problem(error)
-      }
     }
   }
 

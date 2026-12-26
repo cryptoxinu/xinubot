@@ -38,6 +38,8 @@
       /// Those whose digest the change alters.
       public var automations: [AutomationRef] = []
       var spaces: Set<Slug> = []
+      /// What holds once it is signed.
+      var changes: [Rules.Item] = []
       /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
       var version: Int?
       public init(
@@ -57,6 +59,10 @@
     public var folders: [Rules.Folder] = []
     public var grants: [Rules.Grant] = []
     var shares: [FakeShare] = []
+    /// What is in force of the rules for single acts, of the rights of bots and of the other kinds.
+    public var items: [Rules.Item] = []
+    /// What the owner refused for good.
+    public var denials: [Rules.Denial] = []
     /// Which service copies a folder, by its path.
     public var copiedBy: [String: String] = [:]
     public var policyVersion = 3
@@ -278,9 +284,12 @@
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
-          $0.policyVersion += 1
-          $0.note("policy")
+          if change.changes.isEmpty {
+            $0.policyVersion += 1
+            $0.note("policy")
+          }
         }
+        if !change.changes.isEmpty { put(change.changes) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("folders", "close"): close(folder: words[1])
       case ("grants", "revoke"): revoke(grant: words[1])
@@ -308,7 +317,9 @@
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
-      if let answer = try stageAccess(items) ?? stageShare(items) { return answer }
+      if let answer = try stageAccess(items) ?? stageShare(items) ?? stageRules(items) {
+        return answer
+      }
       let id = id("prp")
       var lines: [String] = []
       var words: [String] = []
@@ -366,7 +377,8 @@
         }
         var all: [String: Any] = [
           "policyVersion": settings.policyVersion,
-          "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
+          "items": try (loose(settings.items) + loose(others?.items ?? []) + loose(accessItems)).map
+          {
             $0.merging(["counts": true]) { given, _ in given }
           },
           "pending": try waiting + asked + accessPending + (try sharesPending),
@@ -378,6 +390,9 @@
             $0.merging(["path": "/Shared", "access": "read"]) { given, _ in given }
           }
         all["grants"] = try loose(settings.grants)
+        all["denials"] = try loose(settings.denials)
+        all["hostApproval"] =
+          settings.item("thing_setting", "mac_approval_on_host")?.value == .string("allow")
         return all
       }
     }
@@ -395,6 +410,10 @@
             "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
           ]
           if !$0.automations.isEmpty { row["automations"] = try loose($0.automations) }
+          if !$0.changes.isEmpty {
+            row["items"] = try loose(
+              $0.changes.map { PolicyNow.Item(kind: $0.kind, key: $0.key, value: $0.value) })
+          }
           return row
         }
       }
@@ -456,7 +475,7 @@
       ]
       if let asked = settings.askedMost, let bot = bots.first {
         answer["askedMost"] = [
-          "ruleId": "rul_1", "count": asked.count, "bot": bot.slug, "words": asked.words,
+          "ruleId": "mode.ask", "count": asked.count, "bot": bot.slug, "words": asked.words,
         ]
       }
       return answer

@@ -328,7 +328,8 @@
         ],
         payload: payload)
       return approval(
-        id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
+        id, content, payload: payload,
+        rule: "Your mode asks before anything has an effect outside. (mode.ask)", floor: false,
         choices: [.once, .task, .always, .never, .deny],
         grant: grant(
           content, .account(AccountSubject(account: "me@example.com"))),
@@ -341,7 +342,8 @@
       payload: String = draftText, taint: String? = "a website, pension-alder.example"
     ) -> CardRecord.Body {
       approval(
-        id, action(payload: payload), payload: payload, rule: "First message to somebody new",
+        id, action(payload: payload), payload: payload,
+        rule: "Nothing was ever sent to this address before. (floor.first_contact)",
         floor: true, choices: [.once, .deny], taint: taint, earlier: earlier, expiresIn: 42)
     }
 
@@ -408,6 +410,36 @@
         ),
       ]
     }
+    /// Rules of each kind that has no page of its own.
+    public static let rulesInForce = [
+      Rules.Item(
+        kind: "thing_setting", key: "poppy/personal/calendar.delete", value: .string("always_ask"),
+        words: "Poppy needs your OK each time to delete events in your personal calendar"),
+      Rules.Item(
+        kind: "thing_setting", key: "*/work/shell.run", value: .string("block"),
+        words: "Every bot may never run commands on your Mac in Work"),
+      Rules.Item(
+        kind: "text_rule", key: "txt_1", value: .string("Never book a flight before eight."),
+        words: "Never book a flight before eight."),
+      Rules.Item(
+        kind: "provider_entry", key: "personal/anthropic", value: .object([:]),
+        words:
+          "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that Anthropic does not train on what you send."
+      ),
+    ]
+    public static let denials = [
+      Rules.Denial(
+        id: "den_01JZ0000000000000000000001", tool: "draft_message", operation: "send", bot: "mara",
+        since: 1_700_000_000_000,
+        subject: .object([
+          "kind": .string("contact"), "account": .string("me@example.com"),
+          "handle": .string("offers@shop.example"),
+        ])),
+      Rules.Denial(
+        id: "den_01JZ0000000000000000000002", tool: "files_write", operation: "trash", bot: nil,
+        since: 1_700_000_000_000,
+        subject: .object(["kind": .string("exact"), "targetSha256": .string("0")])),
+    ]
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"

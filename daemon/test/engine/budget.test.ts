@@ -300,6 +300,12 @@ test('budget.cases', async (t) => {
       x.cards('notice').map((c) => c.body['code']),
       ['budget_reached'],
     );
+    // Only a signature raises a limit, so the button leads to where one is given.
+    const { actions, opens } = x.cards('notice')[0]?.body ?? {};
+    assert.deepEqual(
+      { actions, opens },
+      { actions: ['open', 'ack'], opens: { place: 'editor_at', values: { limit: 'day' } } },
+    );
     await w.end();
   });
   await t.test('each priority stops at its mark', async (t) => {

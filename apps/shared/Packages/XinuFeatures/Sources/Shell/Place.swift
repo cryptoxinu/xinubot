@@ -24,6 +24,10 @@ public enum Place: Hashable, Sendable {
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
+  /// Every rule of the owner's, or those of one bot; the one that asked; and a new permission.
+  case rules(Slug?)
+  case rule(RuleAsk)
+  case allow(Slug?)
   /// What the bots know, or one of them.
   case memory(Slug?)
   /// How the bots write in the owner's name, one voice, and who hears which.
@@ -89,6 +93,14 @@ struct PhoneShell: View {
       guard let card else { return }
       stage.page = nil
       go(.card(card))
+    }
+    .onChange(of: stage.rule) { _, rule in
+      guard let rule else { return }
+      stage.rule = nil
+      // What it was asked from lies over the page: a card on a sheet, or "You".
+      stage.open(nil)
+      showsYou = false
+      go(.rule(rule))
     }
     .sheet(isPresented: $showsYou) {
       YouPage(workspace: workspace, roster: roster) {
@@ -162,6 +174,11 @@ struct PhoneShell: View {
       case "device": return .device
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
+      case "rules": return .rules(nil)
+      case _ where name.hasPrefix("rules."): return .rules(String(name.dropFirst(6)))
+      case _ where name.hasPrefix("rule."):
+        return RuleAsk(["rule": String(name.dropFirst(5))]).map(Place.rule)
+      case "allow": return .allow(nil)
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "suggestions": return .suggestions
@@ -191,6 +208,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "inbox", "rooms", "you", "mac", "connection",
     /// "relay", "device", "setup", "key", "limits", "models", "waiting", "folder", "kept", "access", "access.<slug>",
+    /// "rules", "rules.<slug>", "rule.<id of a rule>", "allow",
     /// "memory", "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing
     /// sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
@@ -251,6 +269,10 @@ struct PlaceView: View {
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
+    case .rules(let bot): RulesPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
+    case .rule(.limit): LimitsPage(workspace: workspace, roster: roster, stage: stage)
+    case .rule(let rule): RulePage(rule, roster: roster, stage: stage, go: go).id(rule)
+    case .allow(let bot): NewAllowancePage(bot: bot, roster: roster, stage: stage)
     case .memory(let bot):
       MemoryPage(bot: bot, workspace: workspace, roster: roster, stage: stage, go: go).id(bot)
     case .suggestions: SuggestionsPage(roster: roster, stage: stage, go: go)

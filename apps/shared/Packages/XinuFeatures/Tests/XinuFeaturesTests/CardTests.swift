@@ -156,6 +156,29 @@ import XinuSync
     #expect(catalog.actions(card, CardStatus(state: .expired)).isEmpty)
   }
 
+  /// "Open" on a notice leads to the one rule, limit or permission that it names, and changes nothing.
+  @Test func aNoticeLeadsToTheRuleThatItNames() async throws {
+    func way(_ values: JSONObject) -> ActionEffect? {
+      NoticeModule.way(to: NoticePlace(place: .editorAt, values: values))
+    }
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(
+      try #require(
+        way([
+          "rule": .string("mode.ask"), "bot": .string("poppy"), "space": .string("work"),
+          "act": .string("calendar.create"),
+        ])), card: nil)
+    #expect(
+      stage.rule
+        == .rule(.init(ids: ["mode.ask"], bot: "poppy", space: "work", act: "calendar.create")))
+    #expect(stage.surface == nil && stage.signing == nil)
+    await stage.perform(try #require(way(["limit": .string("day")])), card: nil)
+    #expect(stage.rule == .limit("day"))
+    await stage.perform(try #require(way(["grant": .string("grt_1")])), card: nil)
+    #expect(stage.rule == .grant("grt_1"))
+    #expect(way(["something": .string("new")]) == nil && way([:]) == nil)
+  }
+
   /// A newer daemon may lead somewhere that this app has not got. It says so instead of a button that does nothing.
   @Test func aPlaceThatThisAppDoesNotKnowHasNoButton() {
     let place = NoticePlace(place: .unknown("somewhere_new"))

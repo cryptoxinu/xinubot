@@ -10,21 +10,68 @@ struct SharesView: View {
   let bot: Slug?
   let access: AccessModel
   let bots: [BotFace]
+  let now: Date
+  /// The card that offers to sign those again that end soon, all with one signature.
+  var renewal: CardRecord?
+  /// Only these permissions, and no folders. Nil: everything.
+  var only: ((Rules.Grant) -> Bool)?
+  let stage: Stage
   let go: (Place) -> Void
   let act: (@escaping @MainActor () async throws -> SigningRequest?) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if bot == nil { folders }
-      let grants = access.grants(of: bot)
-      if !grants.isEmpty {
+      if bot == nil, only == nil { folders }
+      let grants = access.grants(of: bot).filter { only?($0) ?? true }
+      let late = grants.filter { Self.isLate($0, now: now) }
+      let good = grants.filter { !Self.isLate($0, now: now) }
+      if !good.isEmpty {
         GroupLabel("Always allowed")
-        ForEach(grants) { grant in
+        ForEach(good) { grant in
           if let body = grant.body { allowed(grant, body) }
         }
       }
+      if !late.isEmpty {
+        GroupLabel("Ended, or ending soon")
+        if let renewal {
+          Pill("Renew them", .pale, id: "access.renew") {
+            Task { await stage.perform(.sign(.renewal(renewal)), card: renewal) }
+          }
+          .padding(.horizontal, Space.page).padding(.vertical, Space.s)
+        }
+        ForEach(late) { grant in
+          if let body = grant.body { allowed(grant, body) }
+        }
+      }
+      if bot == nil, only == nil { apart }
     }
     .padding(.top, Space.m)
+  }
+
+  /// One that stopped, or that ends within the week in which the Mac offers it again.
+  static func isLate(_ grant: Rules.Grant, now: Date) -> Bool {
+    guard grant.counts, let body = grant.body else { return true }
+    return Date(millis: body.notAfter) < now.addingTimeInterval(7 * 24 * 60 * 60)
+  }
+
+  /// Those of a talk that is private to another device, or of a kind that nobody here knows. They can still be ended.
+  @ViewBuilder private var apart: some View {
+    let hidden = access.hiddenGrants
+    if !hidden.isEmpty {
+      GroupLabel("Not shown on this device")
+      ForEach(hidden) { grant in
+        row(
+          Text("A permission"), Text("Another of your devices may say what it allows."),
+          id: "access.grant.\(grant.id)"
+        ) {
+          EmptyView()
+        } end: {
+          WordButton("End it", id: "access.grant.\(grant.id).end") {
+            act { try await access.end(grant) }
+          }
+        }
+      }
+    }
   }
 
   // MARK: Folders
@@ -66,7 +113,9 @@ struct SharesView: View {
     let name = bots.first { $0.slug == body.bot }?.name ?? body.bot
     return row(
       Text(MarkedText.attributed(GrantWords.what(body))),
-      Text(MarkedText.attributed("\(name), \(place(grant, body.subject))")),
+      Text(
+        MarkedText.attributed(
+          "\(name), \(place(grant, body.subject)). \(Self.end(grant, body, now: now))")),
       id: "access.grant.\(grant.id)"
     ) {
       if grant.counts {
@@ -94,7 +143,20 @@ struct SharesView: View {
     }
   }
 
+  /// "Until 12 Mar, 9:12", and how often it can still be used where that was limited.
+  static func end(_ grant: Rules.Grant, _ body: GrantBody, now: Date) -> String {
+    let until = "Until \(Words.moment(Date(millis: body.notAfter), now: now))"
+    guard let most = body.maxUses else { return until }
+    let left = max(0, most - (grant.uses ?? 0))
+    return "\(until), \(left == 1 ? "once" : "\(left) times") more at most"
+  }
+
   static func why(_ grant: Rules.Grant) -> String {
+    if grant.state == "suspended" { return "This waits for a new signature. Until then it asks." }
+    return whyEnded(grant)
+  }
+
+  private static func whyEnded(_ grant: Rules.Grant) -> String {
     switch grant.folder {
     case nil: "This has ended. It asks first."
     case let folder? where folder.now != nil:

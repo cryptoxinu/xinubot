@@ -211,7 +211,10 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
-        "accountName": { "description": "The account it goes out from, as the owner calls it.", "type": "string" },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string"
+        },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
@@ -432,7 +435,10 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {
@@ -493,12 +499,12 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing.",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
-        "place": { "type": "string", "enum": ["connection_sheet"] },
+        "place": { "type": "string", "enum": ["connection_sheet", "editor_at"] },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
       }

@@ -155,13 +155,3 @@ public struct ModelSwitch: Decodable, Sendable, Equatable {
 }
 
 struct DeviceList: Decodable, Sendable { let devices: [DeviceRecord] }
-
-extension Workspace {
-  /// Puts words into the composer of a talk, for the owner to finish and send. What stands there already stays.
-  public func offer(_ words: String, in thread: ThreadId) async {
-    guard let composer = try? await store.composer(thread), composer.text.text.isEmpty,
-      composer.text.attachments.isEmpty
-    else { return }
-    await ownerState.type(UnsentText(text: words, ranges: [], attachments: []), in: thread)
-  }
-}

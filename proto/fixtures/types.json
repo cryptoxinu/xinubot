@@ -683,7 +683,7 @@
   { "type": "NoticeAction", "value": "raise" },
   { "type": "NoticeCard", "value": {"code":"שלום","text":"日本語","actions":["undo_all"],"device":{"id":"dev_01JZ0000000000000000000000","shownTo":["dev_01JZ0000000000000000000000"],"letInBy":"dev_01JZ0000000000000000000000"},"opens":{"place":"connection_sheet","id":"Größe 5 µm","values":{"note":"日本語","list":[1,true,null],"nested":{"a":-1}}},"chips":[{"item":"itm_01JZ0000000000000000000000","kind":"wifi","title":"line\nbreak \"quoted\"","hint":{"user":"שלום","brand":"日本語","ending":"👩‍ ","doubtful":false}}]} },
   { "type": "NoticeCard", "value": {"code":"","text":"","actions":[]} },
-  { "type": "NoticePlace", "value": {"place":"connection_sheet","id":"A plain word","values":{"note":"שלום","list":[1,true,null],"nested":{"a":-1}}} },
+  { "type": "NoticePlace", "value": {"place":"editor_at","id":"A plain word","values":{"note":"שלום","list":[1,true,null],"nested":{"a":-1}}} },
   { "type": "NoticePlace", "value": {"place":"connection_sheet"} },
   { "type": "NoticeDevice", "value": {"id":"dev_01JZ0000000000000000000000","shownTo":["dev_01JZ0000000000000000000000"],"letInBy":"dev_01JZ0000000000000000000000"} },
   { "type": "NoticeDevice", "value": {"id":"dev_01JZ0000000000000000000000","shownTo":[]} },

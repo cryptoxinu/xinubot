@@ -179,11 +179,19 @@ private struct ActPage: View {
         "Asked by",
         "\(bot?.name ?? content.bot), in \(Words.space(content.space)), on \(ActionWords.machine(content.machine))",
         bot: bot)
-      if !approval.rule.isEmpty { SignedFact("Your rule", approval.rule) }
+      if !approval.rule.isEmpty { SignedFact("Your rule", RuleWords.plain(approval.rule)) }
       if let source = approval.taintSource { SignedFact("It had read", source) }
       if let disclosure = approval.disclosure { SignedFact("Would leave", disclosure) }
     }
     .padding(.top, Space.l)
+    // It answers nothing: the card stays as it is, and the page behind it shows what can be chosen.
+    if let rule = RuleWords.ask(approval.rule, content) {
+      QuietAction(to: Text("Change this rule"), id: "signing.rule") {
+        model.dismiss()
+        stage.rule = rule
+      }
+      .frame(minHeight: Size.touch)
+    }
     payload
     let files = ActionWords.attachments(content.target)
     ForEach(Array(files.enumerated()), id: \.offset) { _, file in
@@ -414,6 +422,11 @@ struct OwnerPage: View {
     if let warning { SheetWarning("\(warning)") }
     // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
     if connector == nil, let change {
+      if ChangeWords.loosens(change) {
+        Label("Loosens: a bot may do more than before", systemImage: "lock.open")
+          .font(Letters.second.medium).foregroundStyle(Tint.ink)
+          .padding(.top, Space.m).accessibilityIdentifier("signing.loosens")
+      }
       if !words.isEmpty, ChangeWords.isDiff(change) {
         ChangeWords.theSame.padding(.top, Space.card)
       }
