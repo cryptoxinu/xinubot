@@ -9,6 +9,7 @@ import { EditJournal } from '../../../src/documents/journal.ts';
 import { ParserProcess } from '../../../src/documents/parser-process.ts';
 import { writeFacts } from '../../../src/tools/files/document-writes.ts';
 import type { KeptFiles } from '../../../src/tools/files/kept.ts';
+import { OutsideFiles } from '../../../src/tools/files/outside.ts';
 import type { FileParts } from '../../../src/tools/files/parts.ts';
 import { FOLDER, keeperOf } from '../../support/kept-lab.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
@@ -42,6 +43,7 @@ export function labOf(o: {
     addresses: () => Promise.resolve(new Set<string>()),
     diskOf: () => Promise.resolve('apfs'),
     placeOf: () => Promise.resolve({ state: 'own' }),
+    outside: new OutsideFiles({ store, clock, quarantined: () => Promise.resolve(false) }),
   } as unknown as FileParts;
   const journal = new EditJournal({ clock, store, blobs: () => blobs, newId: idMaker(clock) });
   const parser = new ParserProcess({ folder: o.root, clock, sandbox: () => new PlainRunner() });
