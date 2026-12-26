@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { build } from 'esbuild';
@@ -67,12 +67,22 @@ const FOXIT = readdirSync(join(PDFJS, 'standard_fonts')).filter((name) =>
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
 const require = xinuRequire(import.meta.url);`;
 
+const LANE = '.github/workflows/lane.yml';
+/** A trial on GitHub's machines is a commit with a workflow of its own, and keeps the real one here meanwhile. */
+const KEPT_LANE = '.lane-own.yml';
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
-function currentCommit(): string {
+export function commitAt(root: string): string {
   try {
     const git = (...args: string[]) =>
-      execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return git('status', '--porcelain') === '' ? git('rev-parse', 'HEAD') : 'uncommitted';
+      execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // That the trial has put the real workflow back is no change of ours: this very move and nothing beside it.
+    const isPutBack = (): boolean =>
+      git('ls-files', '--others', '--exclude-standard') === '' &&
+      git('diff', '--name-only', 'HEAD') === `${LANE}\n${KEPT_LANE}` &&
+      !existsSync(join(root, KEPT_LANE)) &&
+      git('hash-object', LANE) === git('rev-parse', `HEAD:${KEPT_LANE}`);
+    return git('status', '--porcelain') === '' || isPutBack() ? git('rev-parse', 'HEAD') : 'uncommitted';
   } catch {
     return 'uncommitted';
   }
@@ -83,7 +93,7 @@ export async function buildBundles(o: {
   outDir: string;
   programs?: readonly Program[];
 }): Promise<void> {
-  const commit = currentCommit();
+  const commit = commitAt(ROOT);
   const built = await Promise.all(
     (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({

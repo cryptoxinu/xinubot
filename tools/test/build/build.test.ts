@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { globSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { FILES, buildBundles } from '../../src/build.ts';
+import { FILES, buildBundles, commitAt } from '../../src/build.ts';
 import { ROOT } from '../../src/lib.ts';
 import { cleanEnv, scratchDir } from '../helpers.ts';
 
@@ -41,4 +41,41 @@ test('build.own_files: each text that a program reads beside itself is in the bu
     read.filter((path) => !listed.has(path)),
     [],
   );
+});
+
+test('build.commit: a trial that puts the real workflow back has changed nothing, and every other change counts', (t) => {
+  const root = scratchDir(t);
+  const [lane, kept] = ['.github/workflows/lane.yml', '.lane-own.yml'];
+  const at = (path: string): string => join(root, path);
+  const git = (...args: string[]): string => {
+    const who = ['-c', 'user.name=T', '-c', 'user.email=t@example.org', '-c', 'commit.gpgsign=false'];
+    return execFileSync('git', [...who, ...args], { cwd: root, encoding: 'utf8', env: cleanEnv({}) }).trim();
+  };
+  git('init', '-q');
+  mkdirSync(dirname(at(lane)), { recursive: true });
+  writeFileSync(at(lane), 'the workflow of the trial\n');
+  writeFileSync(at(kept), 'the real workflow\n');
+  writeFileSync(at('code.ts'), 'one\n');
+  git('add', lane, kept, 'code.ts');
+  git('commit', '-q', '-m', 'a trial');
+  const head = git('rev-parse', 'HEAD');
+  assert.equal(commitAt(root), head);
+
+  // As the trial does before its first command.
+  renameSync(at(kept), at(lane));
+  assert.equal(commitAt(root), head);
+
+  for (const [what, path, text, before] of [
+    ['a changed file', 'code.ts', 'two\n', 'one\n'],
+    ['another workflow than the kept one', lane, 'a third workflow\n', 'the real workflow\n'],
+  ] as const) {
+    writeFileSync(at(path), text);
+    assert.equal(commitAt(root), 'uncommitted', what);
+    writeFileSync(at(path), before);
+  }
+  assert.equal(commitAt(root), head);
+  writeFileSync(at('new.ts'), 'three\n');
+  assert.equal(commitAt(root), 'uncommitted', 'a new file');
+  git('add', 'new.ts');
+  assert.equal(commitAt(root), 'uncommitted', 'a new file that is staged');
 });
