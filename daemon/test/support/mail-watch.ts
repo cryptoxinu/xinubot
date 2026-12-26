@@ -14,7 +14,7 @@ import { inTime } from './mcp-start.ts';
 export const ANY: JsonObject[] = [{ field: 'authenticated', op: 'equals', value: 'false' }];
 
 /**
- * One automation that waits for mail, asked as the watcher of the triggers asks it: what a look gives back and its state
+ * One automation that waits for mail, once the owner has allowed that mail starts work, asked as the watcher of the triggers asks it: what a look gives back and its state
  * are written together or not at all. That this is so is proved where the watcher is (`test/triggers`).
  */
 export class MailWatch {
@@ -25,6 +25,7 @@ export class MailWatch {
 
   constructor(x: MailTest, account: string, filter: JsonObject[] = ANY, slug = 'on-mail') {
     this.#x = x;
+    x.may(account, 'starts_work');
     const trigger = { kind: 'message', account, filter } as unknown as Trigger;
     this.watch = {
       ...{ bot: 'primary', slug, member: 0, trigger, space: 'work' },

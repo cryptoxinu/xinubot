@@ -16,6 +16,7 @@ import { configOf, fromIn, mailRow, notedFrom, reasonIn } from './index.ts';
 import { type Letter, type LetterFile, markOf, writtenOut } from './letter.ts';
 import { wayOut } from './post/smtp.ts';
 import { type Poster, type Taken, beforeIt } from './post/types.ts';
+import { isOn } from './switches.ts';
 import type { MailBackend } from './types.ts';
 
 // What becomes of a mail that the owner has approved (rules 26 to 30): written out of the action and of nothing else, handed
@@ -66,6 +67,8 @@ export class MailSender implements Sender {
           const target = a.target as unknown as MailTarget;
           const letter = await beforeIt(() => this.#letter(c, row, target, { key, text }));
           got.letter = letter;
+          // Whatever was approved and looked at before: the last word is the owner's switch.
+          await beforeIt(() => this.#mustBeOn(row.id));
           // The poster says by itself what is proof that nothing went.
           isHanded = true;
           const threadId = target.replyTo?.threadId;
@@ -115,8 +118,12 @@ export class MailSender implements Sender {
   }
 
   async canSend(target: SendTarget): Promise<CanSend> {
-    const row = this.#p.store().readTx((r) => mailRow(r, target.account));
+    const { row, on } = this.#p.store().readTx((r) => {
+      const a = mailRow(r, target.account);
+      return { row: a, on: isOn(r, a.id, 'sends') };
+    });
     if (!maySend(row)) return 'out_of_scope';
+    if (!on) return 'switched_off';
     if (configOf(row).backend !== 'imap') return 'ok';
     const host = await this.#p
       .connections()
@@ -151,6 +158,10 @@ export class MailSender implements Sender {
       const root = rootOf(r, row);
       return { row, slot: stateOf(root).inForce, binding: root.binding };
     });
+  }
+  #mustBeOn(id: string): void {
+    if (!this.#p.store().readTx((r) => isOn(r, id, 'sends')))
+      throw new XinuError('policy_blocked', 'sending is switched off for this account');
   }
   #isStopped(id: string): boolean {
     return this.#p.store().readTx((r) => {

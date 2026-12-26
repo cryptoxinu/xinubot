@@ -54,6 +54,7 @@ export const sentHooks = (): SentHook[] => hooks.keys().flatMap((k) => hooks.get
 const CODES: Partial<Record<CanSend, ErrorCode>> = {
   host_locked: 'host_locked',
   permission_missing: 'permission_missing',
+  switched_off: 'policy_blocked',
 };
 const WHY: Record<Exclude<CanSend, 'ok'>, string> = {
   host_locked: 'the Mac is locked',
@@ -63,6 +64,7 @@ const WHY: Record<Exclude<CanSend, 'ok'>, string> = {
   out_of_scope: 'the account was connected without the right to send',
   no_right: 'the account may not write there',
   copy_only: 'this service lets nobody but you send',
+  switched_off: 'sending is switched off for this account',
 };
 /** Null when it can. */
 export const refusalOf = (can: CanSend): XinuError | null =>

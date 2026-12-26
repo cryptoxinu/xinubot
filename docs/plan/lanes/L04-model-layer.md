@@ -87,7 +87,7 @@ type ModelEvent =
       skipped?: Skipped[] }                                             // those before it that did not answer
   | { type: 'error'; ref?: ModelRef; code: ErrorCode; retryable: boolean; hadOutput: boolean; detail: string;
       skipped?: Skipped[];                                              // contracts section 7; rule 9
-      broke?: true; paid?: ModelRef[] };                                // a connection broke; who may bill for it: rule 8
+      lost?: 'broke' | 'silent'; paid?: ModelRef[] };                   // no whole answer; who may bill for it: rule 8
 type UnitName = 'search_call' | 'x_post' | 'image' | 'second';
 interface TokenUsage { input: number; cachedRead: number; cacheWrite: number; output: number;
   units: Partial<Record<UnitName, number>>;
@@ -195,7 +195,7 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
    a restart.
 8. **Moving on** happens inside one `stream()` call only while no text or tool call has been passed to the caller. After
    that the stream ends with an `error` whose `hadOutput` is true, and L05 decides at the step boundary. The error says
-   whether a connection broke after the request had left (`broke`) and who may bill a request without a whole answer
+   whether the connection broke after the request had left, or nothing came in time (`lost`), and who may bill a request without a whole answer
    (`paid`): none of those is asked again unless the owner says so (L05 rule 12). The same model
    is retried once only when the provider gives a wait of 5 seconds or less, or when the connection broke as in rule 7;
    each try has a ticket of its own. When nobody has answered and an entry is back within 5 seconds, that is waited for

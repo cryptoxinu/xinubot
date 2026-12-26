@@ -8,7 +8,7 @@ import { sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, allowMail, mailDaemon, tapSend } from '../support/mail-daemon.ts';
+import { type MailDaemon, allowMail, mailDaemon, switchMail, tapSend } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -59,6 +59,7 @@ test('trigger.mail: a mail of somebody who is proved starts the work once, and a
   const box = mails.box(sam);
   box.put({ at: Date.now() - DAY, subject: 'Of old', headers: proofLines('google', 'firm.example') });
   const { mail: account } = await x.connect('google', sam);
+  await switchMail(d, account, 'starts_work');
   await x.make(
     automation({
       ...{ slug: 'dana', name: 'Mail of Dana', prompt: 'Say in one line what Dana wants.', tools: ['mail'] },

@@ -4,6 +4,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { digestOf } from '../../src/access/manifest.ts';
 import { RIGHTS } from '../../src/bots/rights.ts';
 import { worksByMode } from '../../src/policy/access.ts';
+import { mailKey } from '../../src/policy/mail-items.ts';
 import { RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import { wordsOfItem } from '../../src/policy/signed-words.ts';
 import { type Call, mail, send } from '../fakes/fixture-tools.ts';
@@ -140,6 +141,8 @@ test('access.words: every item that the owner can sign is said in a sentence', a
   const { p } = await changesStart(t, (h) => wireAccess(h));
   const login = `acc_${'7'.repeat(26)}`;
   account(p, login, 'site');
+  const mail = `acc_${'8'.repeat(26)}`;
+  account(p, mail, 'mail');
   const says = (kind: string, key: string, value: Json): string[] =>
     p.read((r) => wordsOfItem(r, kind, key, value));
   const rights: Record<keyof typeof RIGHTS, Json[]> = {
@@ -175,6 +178,11 @@ test('access.words: every item that the owner can sign is said in a sentence', a
         ['mac:licence_confirmed', { at: 1, text: 'You run one copy of macOS.' }],
         ['mac:work:enabled', true],
         ['mac:work:enabled', false],
+        [mailKey(mail, 'sends'), true],
+        [mailKey(mail, 'sends'), null],
+        [mailKey(mail, 'starts_work'), true],
+        [mailKey(mail, 'starts_work'), null],
+        [mailKey(`acc_${'9'.repeat(26)}`, 'sends'), null],
         ['local_only.personal', true],
         ['local_only.personal', null],
         ['skill:shared:notes', { enabled: true, bots: null, scripts: { 'a.sh': 'x' } }],
