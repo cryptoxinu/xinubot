@@ -1,5 +1,6 @@
 import type { Part } from '../part.ts';
 import { bots } from './bots.ts';
+import { choices } from './choices.ts';
 import { connection } from './connection.ts';
 import { files } from './files.ts';
 import { house } from './house.ts';
@@ -15,6 +16,6 @@ import { views } from './views.ts';
 
 /** In the order in which they are put. A lane adds its part here with its feature. `sends` leaves something in the middle. */
 export const PARTS: readonly Part[] = [
-  ...[bots, skills, rules, memory, tasks, files, views, vault, connection, house, limits, schedule],
+  ...[bots, skills, rules, choices, memory, tasks, files, views, vault, connection, house, limits, schedule],
   sends,
 ];

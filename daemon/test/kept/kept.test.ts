@@ -3,14 +3,15 @@ import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { scanText } from '../../../tools/src/leaks.ts';
 import { INSTALLATION, releasesIn } from '../../../tools/src/released/folder.ts';
 import { textsOfKeep } from '../../../tools/src/released/words.ts';
-import { MAX_KEPT_BYTES } from '../../../tools/src/released/xkeep.ts';
+import { MAX_KEPT_BYTES, readKeep } from '../../../tools/src/released/xkeep.ts';
 import { scanPieces } from '../../../tools/src/secrets.ts';
 import { EMPTY, isLater } from './empty.ts';
 import { makeInstallation, openInstallation, unpacked } from './installation.ts';
-import type { Letter } from './part.ts';
+import type { Letter, World } from './part.ts';
 import { TYPED, UNASKED, whatIsSaid } from './said.ts';
 import { triesParts, triesTables } from './tries.ts';
 
@@ -20,17 +21,18 @@ const ROOT = join(import.meta.dirname, '../../..');
  * What a wrong build would do to an installation, one for each thing that has to stay. Each must be found, by the part
  * that is about it.
  */
-const FAULTS: { letter: Letter | 'a'; part: string; does: string }[] = [
+const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) => Promise<unknown>) }[] = [
   { letter: 'a', part: 'tables', does: 'ALTER TABLE shipped_parts ADD COLUMN more TEXT' },
-  { letter: 'b', part: 'bots', does: "DELETE FROM home_paths WHERE path LIKE 'bots/travel/%'" },
-  { letter: 'c', part: 'tasks', does: "DELETE FROM home_paths WHERE path LIKE '%/skills/trip-search/%'" },
+  { letter: 'b', part: 'bots', does: "UPDATE threads SET bot = 'primary' WHERE bot = 'travel'" },
+  // A task is a file and no row, so the new build itself takes it away.
+  { letter: 'c', part: 'tasks', does: (w) => w.d.phone.change('DELETE', '/tasks/primary/trip-search') },
   {
     letter: 'd',
     part: 'rules',
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
   { letter: 'e', part: 'sends', does: "UPDATE actions SET state = 'superseded' WHERE state = 'proposed'" },
-  { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 86400000' },
+  { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 
 /** The oldest and the two newest, and before the first release one that the build of today has made. */
@@ -103,8 +105,16 @@ test('kept: every release is opened by the build of today, and works there as it
     },
   );
 
-  await t.test('kept.public: it is small, and nothing private or secret is in it', () => {
-    assert.ok(newest.packed.length <= MAX_KEPT_BYTES, `${newest.packed.length} bytes`);
+  await t.test('kept.small: it takes little room in the repository', () => {
+    const largest = readKeep(newest.packed)
+      .map(({ path, content }) => ({ path, packed: gzipSync(content).length, open: content.length }))
+      .sort((a, b) => b.packed - a.packed)
+      .slice(0, 12);
+    const size = `${newest.packed.length} bytes: ${JSON.stringify(largest)}`;
+    assert.ok(newest.packed.length <= MAX_KEPT_BYTES, size);
+  });
+
+  await t.test('kept.public: nothing private or secret is in it', () => {
     const texts = textsOfKeep(newest.packed) ?? assert.fail('it is not whole');
     assert.deepEqual(
       texts.flatMap(({ path, text }) => scanText(text, { file: path })),
@@ -118,7 +128,9 @@ test('kept: every release is opened by the build of today, and works there as it
 
   for (const { letter, part, does } of FAULTS)
     await t.test(`kept.planted (${letter}): ${part}`, async (one) => {
-      const opened = await openInstallation(one, newest.packed, does);
+      const isRow = typeof does === 'string';
+      const opened = await openInstallation(one, newest.packed, isRow ? does : undefined);
+      if (!isRow) await does(opened.w);
       const faults =
         part === 'tables' ? triesTables(one, opened) : await triesParts(opened, { only: [part] });
       assert.deepEqual([...new Set(faults.map((f) => f.letter))], [letter], 'nobody has noticed it');

@@ -40,7 +40,7 @@ export async function world(t: TestContext, o: Options): Promise<World> {
   const operation = { effect: 'external_effect' as const, does };
   const post = fakeTool(
     'post',
-    { send: operation, note: operation, shout: operation, pin: operation },
+    { send: operation, note: operation, shout: operation, pin: operation, tell: operation },
     {
       facts: (op, args) =>
         Promise.resolve(

@@ -65,7 +65,7 @@ export async function makeInstallation(t: TestContext, seed: string): Promise<Bu
   const disk = join(keep, 'disk');
   mkdirSync(disk, { recursive: true });
   const { identity, backup, fingerprint } = await secretsOf(seed);
-  const installation = `kept-${seed}`;
+  const installation = bytesOf(seed, 'installation').subarray(0, 16).toString('base64url');
   const w = await world(t, {
     ...{ clockOff: MADE_AT - Date.now(), phoneKeys: phoneKeysOf(seed), backup: { root: disk, key: backup } },
     vault: new FakeVault({ host: bytesOf(seed, 'vault'), installation }),

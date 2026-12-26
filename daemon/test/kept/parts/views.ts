@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, View } from '@xinu/proto';
-import type { Part } from '../part.ts';
+import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const ASKS = 'What did I spend in March?';
@@ -22,6 +22,11 @@ const VIEW: JsonObject = {
   actions: [{ id: 'why', label: 'Say why', does: { ask: 'Say why it was more.' } }],
 };
 
+async function taps({ d }: World, id: string): Promise<void> {
+  const { runId } = await d.phone.change('POST', `/views/${id}/act`, { rev: 1, action: 'why' });
+  assert.equal(await d.settled(runId as string), 'succeeded');
+}
+
 /** A view with a figure that code worked out, and a button that asks the bot. */
 export const views: Part = {
   ...{ name: 'views', letter: 'b' },
@@ -36,13 +41,15 @@ export const views: Part = {
   async put(w) {
     await w.ask(await w.thread(), ASKS);
     const [card] = w.d.rows("SELECT body FROM cards WHERE kind = 'view'");
-    return { id: (JSON.parse(String(card?.['body'])) as { viewId: string }).viewId };
+    const { viewId: id } = JSON.parse(String(card?.['body'])) as { viewId: string };
+    await taps(w, id);
+    return { id };
   },
-  async tries({ d }, { id }) {
+  async tries(w, { id }) {
+    const { d } = w;
     const { view } = (await d.phone.call('GET', `/views/${id as string}`)) as unknown as { view: View };
     const [sum] = view.blocks;
     assert.equal(sum?.type === 'stat' && typeof sum.value === 'object' && sum.value.result, 41);
-    const { runId } = await d.phone.change('POST', `/views/${id as string}/act`, { rev: 1, action: 'why' });
-    assert.equal(await d.settled(runId as string), 'succeeded');
+    await taps(w, id as string);
   },
 };

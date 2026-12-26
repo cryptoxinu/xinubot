@@ -1,5 +1,7 @@
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import { byVersion } from '../../../tools/src/released/folder.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { tempStore } from '../support/temp-store.ts';
 import type { Opened } from './installation.ts';
 import type { Letter } from './part.ts';
@@ -16,17 +18,17 @@ const SCHEMA = 'SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY typ
 /** (a) The tables are those of a new installation, and every row still fits them. */
 export function triesTables(t: TestContext, { w }: Opened): Fault[] {
   const said = (rows: Record<string, unknown>[]): string[] => rows.map((r) => JSON.stringify(r));
-  const [now, fresh] = [w.d.rows(SCHEMA), tempStore(t).store.readTx((r) => r.prepare(SCHEMA).all())].map(
-    said,
-  );
-  const differs = [
-    ...(now ?? []).filter((x) => fresh?.includes(x) !== true),
-    ...(fresh ?? []).filter((x) => now?.includes(x) !== true),
-  ];
+  // The store lets nobody ask for its own tables, so another reader does.
+  const db = new DatabaseSync(dataDir(w.d.root).database, { readOnly: true, timeout: 5_000 });
+  const ask = (sql: string): Record<string, unknown>[] => db.prepare(sql).all();
+  const now = said(ask(SCHEMA));
+  const fresh = said(tempStore(t).raw((x) => x.prepare(SCHEMA).all()));
+  const differs = [...now.filter((x) => !fresh.includes(x)), ...fresh.filter((x) => !now.includes(x))];
   const broken = said([
-    ...w.d.rows('PRAGMA foreign_key_check'),
-    ...w.d.rows('PRAGMA integrity_check').filter((r) => r['integrity_check'] !== 'ok'),
+    ...ask('PRAGMA foreign_key_check'),
+    ...ask('PRAGMA integrity_check').filter((r) => r['integrity_check'] !== 'ok'),
   ]);
+  db.close();
   return [...differs, ...broken].map((why) => ({ part: 'tables', letter: 'a', why }));
 }
 

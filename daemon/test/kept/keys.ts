@@ -13,8 +13,14 @@ export function privateTextOf(seed: string, name: string): string {
   const d = bytesOf(seed, name);
   pair.setPrivateKey(d);
   const point = pair.getPublicKey();
-  const [x, y] = [point.subarray(1, 33), point.subarray(33)].map((b) => b.toString('base64url'));
-  const jwk = { kty: 'EC', crv: 'P-256', d: d.toString('base64url'), ...{ x, y } };
+  const text = (b: Buffer): string => b.toString('base64url');
+  const jwk = {
+    kty: 'EC',
+    crv: 'P-256',
+    d: text(d),
+    x: text(point.subarray(1, 33)),
+    y: text(point.subarray(33)),
+  };
   const key = createPrivateKey({ key: jwk, format: 'jwk' });
   return key.export({ format: 'der', type: 'pkcs8' }).toString('base64url');
 }

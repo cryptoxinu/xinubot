@@ -39,8 +39,9 @@ export const files: Part = {
     const thread = await w.thread();
     const run = await sends(d.phone, thread, 'Keep these orders, please.', 'orders.xlsx', ORDERS);
     assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
-    const [file] = d.rows('SELECT id FROM doc_files');
-    await until('its entries', () => d.host.port('indexer').has(String(file?.['id'])));
+    const isRead = (): boolean =>
+      d.rows('SELECT 1 FROM doc_files WHERE indexed_tag IS NOT NULL').length === 1;
+    await until('its entries', isRead);
 
     // The folder of the owner lies outside, so it is not kept: a later build knows it and finds it gone.
     const folder = join(ownerRoot(t), 'papers');

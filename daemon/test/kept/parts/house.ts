@@ -9,6 +9,7 @@ import { until } from '../../support/model-lab.ts';
 import type { Part } from '../part.ts';
 
 const ROOM = 'Study';
+const SCENE = 'Reading';
 
 const lampIn = (h: HouseView): { name: string | undefined; room: string | undefined } => {
   const [part] = h.parts;
@@ -38,7 +39,8 @@ export const house: Part = {
       await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, { newRoom: ROOM });
       const found = lampIn(await view(d));
       assert.equal(found.room, ROOM);
-      return { ...found, name: found.name ?? '' };
+      await d.phone.change('POST', '/house/scenes', { name: SCENE });
+      return { name: found.name ?? '' };
     } finally {
       await d.host.port('house').end();
       rmSync(place, { force: true });
@@ -46,6 +48,11 @@ export const house: Part = {
     }
   },
   async tries({ d }, { name }) {
-    assert.deepEqual(lampIn(await view(d)), { name, room: ROOM });
+    const its = await view(d);
+    assert.deepEqual(lampIn(its), { name, room: ROOM });
+    assert.deepEqual(
+      its.groups.map((g) => [g.name, g.kind, g.members.length]),
+      [[SCENE, 'scene', 1]],
+    );
   },
 };
