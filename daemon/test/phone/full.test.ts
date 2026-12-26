@@ -155,7 +155,7 @@ test('daemon.phone_full: an edit that is sent twice is done once, and can be tak
   const late = { path: 'SOUL.md', text: 'Ada reads fast.\n', baseCommit: commit };
   await assert.rejects(d.phone.change('POST', '/bots/ada/files', late), refused('conflict'));
 
-  const back = { clientOpId: randomUUID(), commit: String(first['changeId']) };
+  const back = { clientOpId: randomUUID(), commit: first['changeId'] as string };
   const taken = await d.phone.call('POST', '/home/revert', back);
   assert.ok(fits.validateFileEditAnswer(taken));
   assert.deepEqual(await d.phone.call('POST', '/home/revert', back), taken);
