@@ -488,7 +488,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `checkDescription` checks it, and `house.describe` tries one read. The approval carries the risk
     `install_extension` and lists the requests in words made by code.
 70. **The interpreter** fills only typed slots, follows no redirect off the base, reads at most 256 KB, and for a
-    device asks `LocalDialer` with that device's id.
+    device at home asks `xinu-near` with the key of that device (R-631).
 71. **The first act is his.** A paired described device shows "Try it" until one act of his was confirmed.
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
@@ -667,6 +667,11 @@ devices and three rules: 0 model requests.
 5. Find a timer that asks a device, and a model request in a tap or a rule.
 6. Make a tile show a state the device never reported.
 7. Start the process from a second installation.
+
+## Questions for later
+
+- Should `LocalDialer` refuse the router of the home too, as `xinu-near` does (R-631)? It sends datagrams alone and speaks
+  Matter, and a router can be a border router or a Matter device of its own. Nothing was changed there.
 
 ## Defaults for open points
 

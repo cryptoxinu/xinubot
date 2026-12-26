@@ -1412,14 +1412,15 @@
       "properties": { "word": { "$ref": "common.json#/$defs/Base64Url32" } }
     },
     "NearStartParams": {
-      "description": "One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first.",
+      "description": "One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["slot", "port", "word"],
+      "required": ["slot", "port", "word", "mark"],
       "properties": {
         "slot": { "type": "integer", "minimum": 1, "maximum": 4 },
         "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-        "word": { "$ref": "common.json#/$defs/Base64Url32" }
+        "word": { "$ref": "common.json#/$defs/Base64Url32" },
+        "mark": { "$ref": "common.json#/$defs/Base64Url32" }
       }
     },
     "NearStopParams": {

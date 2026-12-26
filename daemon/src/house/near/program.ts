@@ -21,6 +21,10 @@ export interface NearOptions {
 /** What `xinu-near` does: it sends what `xinud` asks to one port of one device, one request after the other. */
 export function nearProgram({ stream, host, port, faces, clock, log }: NearOptions): void {
   const ways = new WaysOut();
+  const say = (m: FromNear): void => {
+    if (stream.writable) stream.write(`${JSON.stringify(m)}\n`);
+  };
+  let isReady = false;
   linesOf(host, (line) => {
     try {
       ways.hear(objectOf(line));
@@ -29,12 +33,12 @@ export function nearProgram({ stream, host, port, faces, clock, log }: NearOptio
       ways.forget();
       log.error('near.bad_word', e);
     }
+    // Before the first word it would refuse every device. "Not known" is a word too.
+    if (!isReady) say({ event: 'ready' });
+    isReady = true;
   });
   host.once('close', () => ways.forget());
 
-  const say = (m: FromNear): void => {
-    if (stream.writable) stream.write(`${JSON.stringify(m)}\n`);
-  };
   const judge = (address: string, on: string): ReturnType<typeof whyNot> =>
     whyNot(address, { ways, faces: faces(), on });
   let last: Promise<void> = Promise.resolve();
@@ -48,5 +52,4 @@ export function nearProgram({ stream, host, port, faces, clock, log }: NearOptio
     }
     last = last.then(async () => say(await send(q, { port, whyNot: judge, clock })));
   });
-  say({ event: 'ready' });
 }

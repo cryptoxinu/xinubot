@@ -22,6 +22,8 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 import { but, describe, says } from './support/own.ts';
 import { lines } from './support/program.ts';
 
+const HOME = 'h'.repeat(43);
+
 /** Does for `xinu-near` what Xinu Host does, with the same descriptors, and starts the program that ships. No sandbox. */
 class XinuHost {
   readonly running = new Map<number, ChildProcess>();
@@ -46,9 +48,10 @@ class XinuHost {
       for (const slot of [...this.running.keys()]) await this.#stop(slot);
     });
   }
-  async #start({ slot, port, word }: HelperParams['near.start']): Promise<void> {
+  async #start({ slot, port, word, mark }: HelperParams['near.start']): Promise<void> {
     await this.#stop(slot);
     if (this.refuses !== null) throw this.refuses;
+    if (mark !== HOME) throw new XinuError('conflict', 'this Mac stands in another network');
     const socket = createConnection(join(this.#run, this.door(slot)));
     await once(socket, 'connect');
     await new Promise<void>((resolve) => socket.write(`${word}\n`, () => resolve()));
@@ -71,13 +74,13 @@ class XinuHost {
   }
 }
 
-async function made(t: TestContext) {
+function made(t: TestContext) {
   const run = join(tempRoot(t), 'run');
   mkdirSync(run, { recursive: true, mode: 0o700 });
   const xinu = new XinuHost(t, run);
   const side = nearHost({ client: xinu.client, run });
   const log = lines();
-  const nears = new Nears({ host: side, clock: systemClock, log: () => log, needHome: () => undefined });
+  const nears = new Nears({ host: side, clock: systemClock, log: () => log, home: () => HOME });
   onEnd(t, () => nears.end());
   return { run, xinu, side, nears };
 }
@@ -95,9 +98,12 @@ const ASKED: Asked = {
 const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
 
 test('house.near.host: each thing gets a program of its own over a way in of its own, and none stays open', async (t) => {
-  const { run, xinu, nears } = await made(t);
+  const { run, xinu, nears } = made(t);
   const [one, two] = [await thing(t, 'one'), await thing(t, 'two')];
-  const said = await Promise.all([nears.ask('a', one, ASKED), nears.ask('b', two, ASKED)]);
+  const said = await Promise.all([
+    nears.ask('a', { port: one, mark: HOME }, ASKED),
+    nears.ask('b', { port: two, mark: HOME }, ASKED),
+  ]);
   assert.deepEqual(
     said.map((a) => ('failed' in a ? a.failed : Buffer.from(a.body, 'base64').toString())),
     ['one', 'two'],
@@ -117,25 +123,27 @@ test('house.near.host: each thing gets a program of its own over a way in of its
 });
 
 test('house.near.host: who does not say the word gets no way in, and a start that is refused or given up leaves none', async (t) => {
-  const { run, xinu, side } = await made(t);
+  const { run, xinu, side } = made(t);
   const door = join(run, nearDoor(1));
   xinu.refuses = new XinuError('unsupported', 'this build cannot start it');
-  await assert.rejects(side.start(1, 80), /cannot start it/);
+  await assert.rejects(side.start(1, 80, HOME), /cannot start it/);
   assert.equal(existsSync(door), false);
 
   xinu.refuses = null;
+  await assert.rejects(side.start(1, 80, 'o'.repeat(43)), /another network/);
+  assert.equal(existsSync(door), false);
   const waits = Promise.withResolvers<void>();
   const slow = nearHost({ run, client: { call: () => waits.promise as never } });
-  const start = slow.start(1, 80);
+  const start = slow.start(1, 80, HOME);
   const refused = assert.rejects(start, isAway);
   while (!existsSync(door)) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(statSync(door).mode & 0o777, 0o600);
   const stranger = createConnection(door);
   stranger.on('error', () => undefined).resume();
   const isShut = once(stranger, 'close');
   await once(stranger, 'connect');
   stranger.write(`${'x'.repeat(43)}\n`);
   await isShut;
+  assert.equal(statSync(door).mode & 0o777, 0o600);
   const stop = slow.stop(1);
   await refused;
   assert.equal(existsSync(door), false);

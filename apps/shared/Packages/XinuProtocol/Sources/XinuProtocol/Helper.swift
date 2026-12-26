@@ -2501,6 +2501,29 @@ public struct HouseStartParams: Codable, Sendable, Equatable {
   }
 }
 
+/// One process that speaks to one device at home, at one port. Xinu Host says the word at the socket near<slot>.sock of the daemon and gives that connection to the program. What ran in this slot is ended first. mark: the network for which the daemon asks, one that the owner has called home. In another one nothing starts, and what runs ends.
+public struct NearStartParams: Codable, Sendable, Equatable {
+  public var slot: Int
+  public var port: Int
+  public var word: Base64Url32
+  public var mark: Base64Url32
+
+  public init(slot: Int, port: Int, word: Base64Url32, mark: Base64Url32) {
+    self.slot = slot
+    self.port = port
+    self.word = word
+    self.mark = mark
+  }
+}
+
+public struct NearStopParams: Codable, Sendable, Equatable {
+  public var slot: Int
+
+  public init(slot: Int) {
+    self.slot = slot
+  }
+}
+
 /// The whole list of the phones that Xinu Host itself tells when the daemon stays down.
 public struct AlarmDevicesParams: Codable, Sendable, Equatable {
   public var devices: [AlarmDevice]
@@ -3693,6 +3716,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemNetworkMark = "system.network_mark"
   case houseStart = "house.start"
   case houseStop = "house.stop"
+  case nearStart = "near.start"
+  case nearStop = "near.stop"
   case systemAlarmDevices = "system.alarm_devices"
   case systemLinkDial = "system.link_dial"
   case vmPrecheck = "vm.precheck"

@@ -32,8 +32,11 @@ export interface HelperPort {
 export type HostSide = Pick<HelperPort, 'mark' | 'onMark' | 'start' | 'stop'>;
 /** What else Xinu Host starts: `xinu-near`, one process for each device at home that a connector of a bot speaks to (R-631). */
 export interface NearSide {
-  /** Ends what ran in this place first. The process reaches this port and no other. */
-  start(slot: number, port: number): Promise<Channel>;
+  /**
+   * Ends what ran in this place first. The process reaches this port and no other. `mark`: the network for which it is
+   * asked. In another one it does not start, and it ends when the server gets into another one.
+   */
+  start(slot: number, port: number, mark: string): Promise<Channel>;
   /** Also when nothing runs there. */
   stop(slot: number): Promise<void>;
 }

@@ -156,7 +156,12 @@ export class Accounts {
     };
   }
   #descriptor(d: Description): ConnectionDescriptor {
-    const list = (c: Credentials): Promise<Thing[]> => this.#list(d, c);
+    // Why a thing at home was not asked says nothing of its key, which stays for the next try.
+    const list = (c: Credentials): Promise<Thing[]> =>
+      this.#list(d, c).catch((e: unknown) => {
+        const isSilent = nearOf(d) !== null && e instanceof XinuError && reasonOf(e) === null;
+        throw isSilent ? new ConnectionError('server_unreachable') : e;
+      });
     return {
       ...{ id: serviceOf(d), name: d.name, group: 'other', accountKind: HOUSE_MAKER },
       ...{ route: 'built_in', can: d.can, removeBy: removeByOf(d) },

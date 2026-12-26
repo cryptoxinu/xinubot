@@ -19,8 +19,8 @@ export interface NearsOptions {
   host: NearSide;
   clock: Clock;
   log: () => Logger;
-  /** Throws unless the server stands in a network that the owner has called home. */
-  needHome: () => void;
+  /** The network in which the server stands. Throws unless the owner has called it home. */
+  home: () => string;
 }
 
 /** One place with the process in it. It serves one device at one port until it ends. */
@@ -28,6 +28,8 @@ interface Taken {
   slot: number;
   device: string;
   port: number;
+  /** The network for which it was started. In another one the same address is another thing. */
+  mark: string;
   /** How many requests need it now. */
   uses: number;
   since: number;
@@ -53,11 +55,16 @@ export class Nears {
     this.#o = o;
   }
 
-  /** Throws when no process could be started, or when it did not answer. What the device did stands in the answer. */
-  async ask(device: string, port: number, q: Asked): Promise<Answer> {
-    const at = await this.#take(device, port);
+  /**
+   * Asks the device that was heard at this port, in the network `mark`. Throws when no process could be started, when it did
+   * not answer, and when the server stands in another network by now. What the device did stands in the answer.
+   */
+  async ask(device: string, { port, mark }: { port: number; mark: string }, q: Asked): Promise<Answer> {
+    const at = await this.#take(device, port, mark);
     try {
-      return await (await at.near).ask(q);
+      const near = await at.near;
+      this.#needIn(mark);
+      return await near.ask(q);
     } catch (e) {
       this.#drop(at);
       throw e;
@@ -83,16 +90,20 @@ export class Nears {
     await this.leaveAll();
   }
 
-  async #take(device: string, port: number): Promise<Taken> {
+  #needIn(mark: string): void {
+    if (this.#o.home() !== mark) throw away();
+  }
+  async #take(device: string, port: number, mark: string): Promise<Taken> {
     for (;;) {
       if (this.#isOver) throw away();
       // Also for one that has waited: the server may have left meanwhile.
-      this.#o.needHome();
+      this.#needIn(mark);
+      for (const x of [...this.#taken.values()]) if (x.mark !== mark) this.#drop(x);
       const there = [...this.#taken.values()];
       const same = there.find((x) => x.device === device && x.port === port);
       if (same !== undefined) return use(same);
       const slot = PLACES.find((n) => !this.#taken.has(n)) ?? this.#longestIdle(there);
-      if (slot !== undefined) return use(this.#start(slot, device, port));
+      if (slot !== undefined) return use(this.#start(slot, device, port, mark));
       await new Promise<void>((resolve) => this.#waiting.push(resolve));
     }
   }
@@ -102,13 +113,17 @@ export class Nears {
     if (first !== undefined) this.#drop(first);
     return first?.slot;
   }
-  #start(slot: number, device: string, port: number): Taken {
+  #start(slot: number, device: string, port: number, mark: string): Taken {
     const { host, clock, log } = this.#o;
     const before = this.#ends.get(slot) ?? Promise.resolve();
     const near = before.then(async () => {
       // It was given up while the one before it ended.
       if (this.#taken.get(slot) !== at) throw away();
-      const n = new Near(await withDeadline(clock, START_MS, host.start(slot, port), away), clock, log());
+      const started = host.start(slot, port, mark).catch((e: unknown) => {
+        log().error('near.start_failed', e);
+        throw away();
+      });
+      const n = new Near(await withDeadline(clock, START_MS, started, away), clock, log());
       n.onEnd(() => this.#drop(at));
       await n.ready;
       if (this.#taken.get(slot) !== at) {
@@ -117,7 +132,10 @@ export class Nears {
       }
       return n;
     });
-    const at: Taken = { slot, device, port, uses: 0, since: clock.elapsed(), idle: null, isUp: false, near };
+    const at: Taken = {
+      ...{ slot, device, port, mark, near },
+      ...{ uses: 0, since: clock.elapsed(), idle: null, isUp: false },
+    };
     // It may be dropped before anybody waits for it, so nobody else may hear of it.
     const isUp = (): void => void (at.isUp = true);
     near.then(isUp, isUp);

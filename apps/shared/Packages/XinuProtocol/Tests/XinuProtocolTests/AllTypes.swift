@@ -845,6 +845,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "NetworkMark": NetworkMark.self,
   "NetworkSeen": NetworkSeen.self,
   "HouseStartParams": HouseStartParams.self,
+  "NearStartParams": NearStartParams.self,
+  "NearStopParams": NearStopParams.self,
   "AlarmDevicesParams": AlarmDevicesParams.self,
   "LinkAdmitParams": LinkAdmitParams.self,
   "LinkOwn": LinkOwn.self,

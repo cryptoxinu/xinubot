@@ -16,7 +16,8 @@ export function nearHost(o: { client: Pick<HelperClient, 'call'>; run: string })
     return there;
   };
   return {
-    start: (slot, port) => place(slot).start((word) => o.client.call('near.start', { slot, port, word })),
+    start: (slot, port, mark) =>
+      place(slot).start((word) => o.client.call('near.start', { slot, port, word, mark })),
     async stop(slot) {
       place(slot).leave();
       await o.client.call('near.stop', { slot });
