@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import fs, { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pause, withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
@@ -51,7 +51,7 @@ export class ProfileFolder {
   #isClear = true;
   #occupied = false;
   #publishing: Promise<void> | null = null;
-  #record: string | null = null;
+  readonly #records = new Map<string, string>();
   #stopped = false;
   #isReleased = false;
 
@@ -81,7 +81,8 @@ export class ProfileFolder {
     if (!this.#occupied) return;
     const boot = await this.#p.system.boot().catch(() => '');
     for (const pid of new Set(there.map((p) => p.pgid))) {
-      const start = await this.#recorded(pid, boot);
+      const file = join(this.#p.records, `${pid}.json`);
+      const start = await this.#recorded(pid, boot, file);
       signal.throwIfAborted();
       this.#mayAct();
       if (start === null) continue;
@@ -97,14 +98,22 @@ export class ProfileFolder {
         this.#own.set(pid, leader);
       }
       this.#leaders.set(pid, start);
+      this.#records.set(file, start.text);
       this.#isClear = false;
     }
+    // A verified leader's children can lose both parent and group while we read the records.
+    // Only the next, group-wide look can rule out a replacement leader outside this profile.
+    this.#remember(there, false);
     if (this.#isClear || (await this.clear()) === 'other') throw occupied();
   }
-  async #recorded(pid: number, boot: string): Promise<{ startedAt: number; startedMicros: number } | null> {
+  async #recorded(
+    pid: number,
+    boot: string,
+    file: string,
+  ): Promise<{ startedAt: number; startedMicros: number; text: string } | null> {
     if (boot.trim() === '' || pid <= 1 || pid === process.pid) return null;
     try {
-      const text = await readFile(join(this.#p.records, `${pid}.json`), 'utf8');
+      const text = await readFile(file, 'utf8');
       const r = JSON.parse(text) as Record<string, unknown>;
       const [startedAt, startedMicros] = [r['startedAt'], r['startedMicros']];
       if (
@@ -121,7 +130,7 @@ export class ProfileFolder {
         startedMicros >= 1_000_000
       )
         return null;
-      return { startedAt, startedMicros };
+      return { startedAt, startedMicros, text };
     } catch {
       return null;
     }
@@ -165,8 +174,8 @@ export class ProfileFolder {
       try {
         await writeFile(`${file}.new`, text, { mode: 0o600 });
         check();
-        await rename(`${file}.new`, file);
-        this.#record = file;
+        await fs.rename(`${file}.new`, file);
+        this.#records.set(file, text);
       } finally {
         await rm(`${file}.new`, { force: true });
       }
@@ -220,11 +229,17 @@ export class ProfileFolder {
           known === this.#own.size &&
           (launch === null || seen === true || how === 'failed' || (how === 'open' && all.length === 0))
         ) {
-          if (this.#record !== null) {
-            await rm(this.#record, { force: true });
-            this.#record = null;
-            if (known !== this.#own.size) continue;
+          for (const [file, text] of this.#records) {
+            const current = await readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
+              if (e.code !== 'ENOENT') throw e;
+              return null;
+            });
+            this.#mayAct();
+            if (known !== this.#own.size) break;
+            if (current === text) await rm(file, { force: true });
+            this.#records.delete(file);
           }
+          if (known !== this.#own.size) continue;
           [this.#launch, this.#isClear] = [null, true];
           this.#own.clear();
           this.#leaders.clear();
@@ -271,6 +286,10 @@ export class ProfileFolder {
       this.#leaders.set(first.pid, first);
       this.#own.set(first.pid, first);
     }
+    this.#remember(all, true);
+    return all;
+  }
+  #remember(all: readonly Proc[], wholeGroups: boolean): void {
     for (let before = -1; before !== this.#own.size;) {
       before = this.#own.size;
       const own = all.filter((p) => this.#isOwn(p));
@@ -278,14 +297,13 @@ export class ProfileFolder {
         if (
           !this.#own.has(p.pid) &&
           identifiable(p) &&
-          (own.some((x) => x.pid === p.ppid) || this.#isInGroup(p, all))
+          (own.some((x) => x.pid === p.ppid) || this.#isInGroup(p, all, wholeGroups))
         )
           this.#own.set(p.pid, p);
     }
-    return all;
   }
   /** Of a group whose first is ours, or was and is gone. A number that somebody else has by now makes nothing ours. */
-  #isInGroup(p: Proc, all: readonly Proc[]): boolean {
+  #isInGroup(p: Proc, all: readonly Proc[], wholeGroups: boolean): boolean {
     const since = this.#leaders.get(p.pgid);
     if (
       since === undefined ||
@@ -294,7 +312,7 @@ export class ProfileFolder {
     )
       return false;
     const first = all.find((x) => x.pid === p.pgid);
-    return first === undefined || this.#isOwn(first);
+    return first === undefined ? wholeGroups : this.#isOwn(first);
   }
   #isOwn(p: Proc): boolean {
     const known = this.#own.get(p.pid);

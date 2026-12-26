@@ -52,9 +52,11 @@ function lab(t: TestContext) {
   const system: BrowserSystem = {
     ...{ version: () => Promise.resolve(s.version), isSafe: () => Promise.resolve(s.safe) },
     ...{ isGenuine: () => Promise.resolve(s.genuine), boot: () => Promise.resolve('') },
-    processesOf(profile) {
+    processesOf(profile, _groups, _known, scope) {
       if (s.isSilent) return Promise.reject(new Error('no answer'));
-      if (profile !== join(profiles, s.leftOn)) return Promise.resolve([]);
+      const path = join(profiles, s.leftOn);
+      const below = scope === 'tree' && path.startsWith(`${profile}/`);
+      if (profile !== path && !below) return Promise.resolve([]);
       return Promise.resolve(
         s.left.map((p) =>
           p.ppid === process.pid
@@ -520,6 +522,28 @@ test('chrome.launch_checks, chrome.owner: a foreign app is not started, and a cr
   x.starts.at(-1)?.onGone();
   await settle();
   assert.deepEqual([x.log.at(-1), x.running.state('work')], ['lost crash', 'stopped']);
+});
+
+test('chrome.purge: unknown occupants protect the whole space until it is known to be free', async (t) => {
+  const { running, profiles, s, clock } = lab(t);
+  await running.need('work/account');
+  mkdirSync(join(profiles, 'work', 'other'));
+  s.left = oursAt(clock.now()).map((p) => ({ ...p, ppid: 1 }));
+  for (const key of ['work', 'work/other']) {
+    s.leftOn = key;
+    await assert.rejects(running.clear('work'), codeIs('conflict'));
+    assert.deepEqual(readdirSync(join(profiles, 'work')).sort(), ['account', 'other']);
+    assert.deepEqual([running.key, s.ended], [null, []]);
+  }
+  s.isSilent = true;
+  await assert.rejects(running.clear('work'), /no answer/);
+  assert.deepEqual(readdirSync(join(profiles, 'work')).sort(), ['account', 'other']);
+  s.isSilent = false;
+  s.leftOn = 'work2';
+  const purge = running.clear('work');
+  await assert.rejects(running.need('work/account'), codeIs('conflict'));
+  await purge;
+  assert.deepEqual(readdirSync(profiles), []);
 });
 
 test('chrome.occupied_check: a conflict reaches health and neither cleanup removes the folder', async (t) => {

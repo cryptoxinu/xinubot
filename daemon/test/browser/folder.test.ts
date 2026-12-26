@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
-import { type Proc, macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import { type Proc, familyOf, macBrowserSystem } from '../../src/browser/chrome/system.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -235,7 +236,7 @@ test('folder.released: what comes back late ends nothing of whoever has the fold
 });
 
 test('folder.prepare: what a crash left is ended by our record of it, and nothing without one', async (t) => {
-  const { clock, s, now, proc, record, folder } = mac(t);
+  const { clock, s, now, proc, record, folder, records } = mac(t);
   const { signal } = new AbortController();
   // The whole of it, and only what is left of its group.
   for (const ps of [[proc(71, 1), proc(72, 71, 71)], [proc(72, 1, 71, now + 2)]]) {
@@ -244,6 +245,7 @@ test('folder.prepare: what a crash left is ended by our record of it, and nothin
     const work = folder().prepare(signal);
     await clock.advance(1000);
     await work;
+    assert.deepEqual(readdirSync(records), []);
     assert.deepEqual(
       s.ended.splice(0),
       ps.map((p) => p.pid),
@@ -265,6 +267,50 @@ test('folder.prepare: what a crash left is ended by our record of it, and nothin
   await clock.advance(1000);
   await work;
   assert.deepEqual([s.ended, s.ps.map((p) => p.pid)], [[71], [80]]);
+});
+
+test('folder.recovery: helpers move during boot lookup and a reused number stays untouched', async (t) => {
+  const { clock, s, proc, record, folder, system, records } = mac(t);
+  record(71);
+  record(81);
+  s.ps = [proc(71, 1), proc(72, 71, 75), proc(73, 72, 75), proc(74, 1, 71), proc(81, 1)];
+  Object.assign(system, {
+    processesOf: (path: string, groups: ReadonlySet<number>, known: ReadonlySet<number>) =>
+      Promise.resolve(familyOf(path, s.ps, process.pid, groups, known)),
+  });
+  system.boot = () => {
+    s.ps = [
+      { ...proc(72, 1), command: 'helper' },
+      { ...proc(73, 1), command: 'other', startedMicros: 43 },
+      { ...proc(74, 1), command: 'helper' },
+      proc(81, 1),
+    ];
+    return Promise.resolve(BOOT);
+  };
+  const work = assert.rejects(folder().prepare(new AbortController().signal), codeIs('conflict'));
+  await clock.advance(1000);
+  await work;
+  assert.deepEqual(s.ended, [72, 74, 81]);
+  assert.deepEqual(
+    s.ps.map((p) => p.pid),
+    [73],
+  );
+  assert.deepEqual(readdirSync(records), []);
+});
+
+test('folder.replacement: cleanup leaves a newer record at the same path', async (t) => {
+  const { clock, s, proc, record, folder, system, records } = mac(t);
+  record(71);
+  s.ps = [proc(71, 1)];
+  const end = system.end;
+  system.end = (...args) => {
+    record(71, { startedMicros: 43 });
+    return end(...args);
+  };
+  const work = folder().prepare(new AbortController().signal);
+  await clock.advance(1000);
+  await work;
+  assert.deepEqual(readdirSync(records), ['71.json']);
 });
 
 test('folder.reverse: an empty answer from before the first sighting cannot end a launch', async (t) => {
@@ -372,6 +418,34 @@ test('folder.publication: a late boot answer cannot publish after cancellation',
   boot.resolve(BOOT);
   await settle();
   assert.deepEqual(readdirSync(records), ['work']);
+});
+
+test('folder.rename: cancellation waits for an in-flight rename and removes its record', async (t) => {
+  const { clock, s, proc, folder, records } = mac(t);
+  const f = folder();
+  const main = proc(71, process.pid);
+  f.begins(never(), 'chrome', marker);
+  s.ps = [main];
+  await f.processes();
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const rename = fs.rename;
+  t.mock.method(fs, 'rename', async (...args: Parameters<typeof rename>) => {
+    entered.resolve();
+    await resume.promise;
+    await rename(...args);
+  });
+  const stop = new AbortController();
+  const cancelled = assert.rejects(f.record(main, stop.signal), /cancelled/);
+  await entered.promise;
+  stop.abort(new Error('cancelled'));
+  const clearing = f.clear();
+  await settle();
+  assert.deepEqual([s.ended, readdirSync(records)], [[], ['71.json.new']]);
+  resume.resolve();
+  await clock.advance(1000);
+  await cancelled;
+  assert.deepEqual([await clearing, s.ended, readdirSync(records)], ['gone', [71], []]);
 });
 
 test('folder.moved: a known helper that leaves its group remains ours until its exact start disappears', async (t) => {

@@ -77,6 +77,7 @@ interface Off {
 /** The one Chrome that may be open: when it starts, when it ends, and why there is none now (rules 1, 12, 13 and 42). */
 export class Running {
   readonly #p: RunningParts;
+  readonly #purging = new Set<string>();
   #now: { key: string; chrome: Chrome } | null = null;
   /** One that is no longer used and was not seen to end. No other one starts before that. */
   #leaving: Chrome | null = null;
@@ -148,6 +149,7 @@ export class Running {
     const inTime = <T>(work: Promise<T>, why = late): Promise<T> =>
       withDeadline(clock, Math.max(0, end - clock.elapsed()), work, why);
     for (;;) {
+      if (this.#purging.has(key.split('/')[0] ?? '')) throw occupied();
       if (!isWanted()) throw new XinuError('tool_failed', 'the browser was closed');
       if (this.#now?.key === key) return this.#now.chrome;
       const other = this.#starting;
@@ -473,17 +475,25 @@ export class Running {
 
   /** Forgets who is signed in there, for the purge of a space. Its accounts' folders lie in the same one. */
   async clear(space: string): Promise<void> {
-    // One that was not seen to end can be on any of them.
-    const isInUse = [this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space);
-    if (isInUse || this.#leaving !== null) await this.close();
-    await rm(join(this.#p.profiles, space), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (this.#purging.has(space)) throw occupied();
+    this.#purging.add(space);
+    try {
+      // One that was not seen to end can be on any of them.
+      const isInUse = [this.key, this.#starting?.key].some((k) => k?.split('/')[0] === space);
+      if (isInUse || this.#leaving !== null) await this.close();
+      const profile = join(this.#p.profiles, space);
+      if (!(await this.#available(profile, 'tree'))) throw occupied();
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } finally {
+      this.#purging.delete(space);
+    }
   }
-  async #available(profile: string): Promise<boolean> {
+  async #available(profile: string, scope: 'profile' | 'tree' = 'profile'): Promise<boolean> {
     const { clock, system } = this.#p;
     const ps = await withDeadline(
       clock,
       LEFT_MS,
-      system.processesOf(profile),
+      system.processesOf(profile, undefined, undefined, scope),
       () => new XinuError('tool_failed', 'the Mac does not say which processes there are'),
     );
     return ps.length === 0;

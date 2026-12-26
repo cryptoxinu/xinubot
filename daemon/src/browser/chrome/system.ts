@@ -29,7 +29,12 @@ export interface BrowserSystem {
    * Every process that names this profile folder, or is in one of these groups, and all their children. Fails when the Mac
    * does not say it: that is never an empty list.
    */
-  processesOf(profile: string, groups?: ReadonlySet<number>, known?: ReadonlySet<number>): Promise<Proc[]>;
+  processesOf(
+    profile: string,
+    groups?: ReadonlySet<number>,
+    known?: ReadonlySet<number>,
+    scope?: 'profile' | 'tree',
+  ): Promise<Proc[]>;
   /** The sum of what the system charges to them, swapped and compressed pages included (H10). */
   footprint(pids: readonly number[]): Promise<number>;
   socketsOf(pids: readonly number[]): Promise<SocketLine[]>;
@@ -98,9 +103,11 @@ export function familyOf(
   self: number,
   groups: ReadonlySet<number> = new Set(),
   known: ReadonlySet<number> = new Set(),
+  scope: 'profile' | 'tree' = 'profile',
 ): Proc[] {
-  // The path ends at a space, so `…/work` is not taken for `…/work2` or for `…/work/acc_1`.
-  const names = (p: Proc): boolean => `${p.command} `.includes(`=${profile} `);
+  // Only a recursive purge includes account folders. A sibling such as work2 never matches work.
+  const names = (p: Proc): boolean =>
+    `${p.command} `.includes(`=${profile} `) || (scope === 'tree' && p.command.includes(`=${profile}/`));
   const mine = new Set(
     ps
       .filter(
@@ -259,9 +266,9 @@ async function isSafe(app: string): Promise<boolean> {
 }
 
 export const macBrowserSystem: BrowserSystem = {
-  async processesOf(profile, groups, known) {
+  async processesOf(profile, groups, known, scope) {
     const ps = await all();
-    const family = familyOf(profile, ps, process.pid, groups, known);
+    const family = familyOf(profile, ps, process.pid, groups, known, scope);
     return identified(family);
   },
   async footprint(pids) {

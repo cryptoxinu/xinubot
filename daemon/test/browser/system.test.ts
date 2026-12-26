@@ -29,6 +29,10 @@ test('chrome.family: the processes of one profile and no other', () => {
     familyOf('/d/profiles/work', ps, 300).map((p) => p.pid),
     [100, 101, 102],
   );
+  assert.deepEqual(
+    familyOf('/d/profiles/work', ps, 300, undefined, undefined, 'tree').map((p) => p.pid),
+    [100, 101, 102, 201],
+  );
   // One that names nothing, and whose parent is gone, is found by its group.
   assert.deepEqual(
     familyOf('/d/profiles/none', ps, 300, new Set([200])).map((p) => p.pid),
