@@ -606,7 +606,9 @@ has to say.
 form his lamps are tiles, move from the phone and by a sentence with no model request, are read when a screen opens and
 not before, and go with the account; a pause and a key that counts no more stop a tap before it goes out; a daemon that
 is killed in the middle of a tap says that nobody knows, and asks the maker anew. `house.describe.run` (unit): what a
-description asks for and how an answer is read. `house.migration`: every account is the same after its table was made anew.
+description asks for and how an answer is read. `house.describe.own` (unit): what a bot may write, the text that is signed,
+and that only this text is kept. `daemon.house_own` (whole daemon, with `house.steps.page_orders`): a connector written
+from a page that gives orders is nothing before it is signed, and speaks with its one host. `house.migration`: every account is the same after its table was made anew.
 
 **Table E to H.** `house.outside` (UI; ST-316); `house.phone_pairs` (device, as E26 names it); `house.node`
 (integration on two machines); `house.built` (integration).

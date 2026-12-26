@@ -1,7 +1,7 @@
 import type { Requests } from '@xinu/proto/house';
 import { ConnectionError, reasonOf } from '../connections/oauth.ts';
 import { registerConnectGuard, registerConnectionSource } from '../connections/registry.ts';
-import { findRow, stateOf } from '../connections/rows.ts';
+import { allRows, findRow, stateOf } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, Credentials } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
@@ -10,6 +10,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Description } from './describe/check.ts';
+import { calledOf, dropOwn, ownBefore, ownNamed, ownOnes } from './describe/own.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import type { PartRow } from './rows.ts';
@@ -24,11 +25,8 @@ const AGAIN_MS = 60_000;
 /** One answer holds all of its things, so it may take longer than that of one lamp. */
 const LIST_MS = 10_000;
 
+export const serviceOf = (d: Description): string => `${HOUSE_MAKER}.${d.slug}`;
 export const driverOf = (d: Description): string => `described.${d.slug}`;
-export function descriptionOf(a: Pick<Account, 'kind' | 'connection'>): Description | undefined {
-  const service = a.connection?.service ?? '';
-  return a.kind === HOUSE_MAKER ? makerNamed(service.slice(HOUSE_MAKER.length + 1)) : undefined;
-}
 
 export interface AccountsOptions {
   connections: () => Connections;
@@ -40,6 +38,8 @@ export interface AccountsOptions {
   /** Nothing of this account is known now. */
   silent: (t: Tx, account: string) => void;
   gone: (t: Tx, account: string) => void;
+  /** A connector that a bot wrote is in force no more. */
+  dropped: (t: Tx, slug: string) => void;
   /** Whether it goes on is another now. */
   other: () => void;
 }
@@ -56,20 +56,33 @@ export class Accounts {
 
   /** In `wire`. A maker appears in Connections with the others, and has no screen of its own (R-098). */
   register(): void {
-    const all = MAKERS.map((d) => this.#descriptor(d));
+    const ours = MAKERS.map((d) => this.#descriptor(d));
     registerConnectionSource(HOUSE_MAKER, {
-      list: () => all,
-      get: (a) => all.find((d) => d.id === a.connection?.service) ?? null,
+      list: () => [
+        ...ours,
+        ...this.#o
+          .store()
+          .readTx(ownOnes)
+          .map((d) => this.#ofBot(d)),
+      ],
+      get: (a) => {
+        const d = this.#descriptionOf(a);
+        return d === undefined ? null : (ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d));
+      },
     });
     registerConnectGuard(HOUSE_MAKER, (space, { id }) =>
       id.startsWith(`${HOUSE_MAKER}.`) && space !== SPACE ? 'not_supported' : null,
     );
   }
 
+  /** One that a bot has written: the owner signed what it does, and nobody of ours has seen it work. */
+  #ofBot(d: Description): ConnectionDescriptor {
+    return { ...this.#descriptor({ ...d, name: calledOf(d) }), isUntried: true };
+  }
   #descriptor(d: Description): ConnectionDescriptor {
     const list = (c: Credentials): Promise<Thing[]> => this.#list(d, c);
     return {
-      ...{ id: `${HOUSE_MAKER}.${d.slug}`, name: d.name, group: 'other', accountKind: HOUSE_MAKER },
+      ...{ id: serviceOf(d), name: d.name, group: 'other', accountKind: HOUSE_MAKER },
       ...{ route: 'built_in', signIn: 'key', can: d.can, removeBy: d.key.removeBy },
       entries: [{ name: KEY, label: d.key.label, secret: true }],
       ...(d.key.page === undefined ? {} : { keyPage: d.key.page }),
@@ -99,11 +112,30 @@ export class Accounts {
       },
       forget: (a) => {
         this.#looked.delete(a.id);
-        this.#o.store().tx((t) => this.#o.gone(t, a.id));
+        this.#o.store().tx((t) => {
+          this.#o.gone(t, a.id);
+          // What the owner signed for this account goes with it. For another one he is asked again.
+          this.#drop(t, stateOf(a).service.slice(HOUSE_MAKER.length + 1), a.id);
+        });
         return Promise.resolve();
       },
       note: goesThrough(d.name),
     };
+  }
+
+  /** Takes a connector of a bot away, unless an account beside `but` still works with it. */
+  #drop(t: Tx, slug: string, but?: string): void {
+    const service = `${HOUSE_MAKER}.${slug}`;
+    const isUsed = allRows(t).some(
+      (a) => a.kind === HOUSE_MAKER && a.id !== but && a.connection?.service === service,
+    );
+    if (isUsed || ownNamed(t, slug) === undefined) return;
+    dropOwn(t, slug);
+    this.#o.dropped(t, slug);
+  }
+  /** The connectors that were signed before `at` and that nobody has connected. */
+  dropUnused(t: Tx, at: number): void {
+    for (const slug of ownBefore(t, at)) this.#drop(t, slug);
   }
 
   #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
@@ -126,7 +158,7 @@ export class Accounts {
   }
   async #look(id: string): Promise<void> {
     const { clock, connections, store } = this.#o;
-    const d = this.#descriptionOf(id);
+    const d = this.#needed(id);
     const [began, at] = [clock.now(), clock.elapsed()];
     this.#looked.set(id, at);
     try {
@@ -142,9 +174,13 @@ export class Accounts {
       throw e;
     }
   }
-  #descriptionOf(id: string): Description {
+  #descriptionOf({ connection }: Pick<Account, 'connection'>): Description | undefined {
+    const slug = (connection?.service ?? '').slice(HOUSE_MAKER.length + 1);
+    return makerNamed(slug) ?? this.#o.store().readTx((r) => ownNamed(r, slug));
+  }
+  #needed(id: string): Description {
     const a = this.#o.store().readTx((r) => findRow(r, id));
-    const d = a === null ? undefined : descriptionOf(a);
+    const d = a?.kind === HOUSE_MAKER ? this.#descriptionOf(a) : undefined;
     if (d === undefined) throw new XinuError('not_found', 'no such account of a maker');
     return d;
   }
@@ -167,7 +203,7 @@ export class Accounts {
     m: Requests['act']['params'],
   ): Promise<{ at: number } & Done> {
     const { clock, connections } = this.#o;
-    const d = this.#descriptionOf(account);
+    const d = this.#needed(account);
     const { ability, value, quiet = false } = m;
     const done = await this.#met(account, () =>
       connections().use(account, SPACE, (c, signal) =>

@@ -88,6 +88,8 @@ export interface Tool {
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
+  /** The operations that `lookup` can say something of. Without it: each of them. */
+  looksUp?: readonly string[];
   /** The progress line, written by code. */
   summary?(op: string, args: unknown): string;
   /**

@@ -75,6 +75,8 @@ export interface HouseOptions {
   onReady?: (t: Tx) => void;
   /** The owner has added one. */
   onAdded?: (t: Tx) => void;
+  /** The connector that a bot wrote is in force no more: its copy in `home/` goes. */
+  onDropped?: (t: Tx, slug: string) => void;
   /** Without it no thing is reached through the account of its maker. */
   connections?: () => Connections;
 }
@@ -117,6 +119,7 @@ export class House {
             took: (t, a, d, things, began) => this.#took(t, a, d, things, began),
             silent: (t, account) => this.#silent(t, account),
             gone: (t, account) => void this.forget(t, account),
+            dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
           });
     this.keeper = new Keeper({
@@ -556,6 +559,8 @@ export class House {
       }
       for (const table of ['house_groups', 'house_rooms', 'house_names', 'house_seen', 'house'])
         t.prepare(`DELETE FROM ${table}`).run([]);
+      // Those with an account go when its key has gone.
+      this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);
       this.#o.onRooms?.(t);
       changed(t, {});
     });

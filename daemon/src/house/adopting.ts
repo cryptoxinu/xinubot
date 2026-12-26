@@ -128,6 +128,15 @@ export const noteTried = (t: Tx, account: string, now: number): string[] =>
     )
     .all([account, now])
     .map((r) => String(r['id']));
+/** The way to these things is another one now, so what the owner has tried says nothing of it. */
+export const noteUntried = (t: Tx, driver: string): string[] =>
+  t
+    .prepare(
+      `UPDATE house_parts SET tried_at = NULL WHERE tried_at IS NOT NULL
+         AND device_id IN (SELECT id FROM house_devices WHERE driver = ?) RETURNING id`,
+    )
+    .all([driver])
+    .map((r) => String(r['id']));
 const isLongSilent = (p: PartRow, now: number): boolean =>
   p.reach === 'no_answer' && now - p.since >= MISSED_MS;
 
