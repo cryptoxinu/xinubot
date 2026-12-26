@@ -59,7 +59,7 @@ const GOES: Record<string, Record<string, string>> = {
     kept_files: 'path moved_to temporary old_blob made_folders put_aside',
   },
   'the documents (L45a and L45b, their own rows in the list of L12)': {
-    ...{ doc_files: 'place name', doc_edits: 'path diff earlier' },
+    ...{ doc_files: 'place name', doc_edits: 'path diff earlier online' },
     find_picks: 'request words candidates picked',
   },
   'what a tracker that follows a sheet knows of it (L94, its own rows in the list of L12)': {
