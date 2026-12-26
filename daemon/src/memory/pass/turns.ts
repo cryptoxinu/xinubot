@@ -113,7 +113,7 @@ export function groupOf(
   const threadId = String(first['thread_id']);
   const group = {
     ...{ threadId, bot: String(first['bot']), space: String(first['space']), messages },
-    previousId: lastOfBot(r, threadId, messages[0]?.at ?? 0)?.id ?? null,
+    previousId: lastOfBot(r, threadId, String(first['id']))?.id ?? null,
     labels: JSON.parse(String(first['labels'])) as Labels,
   };
   return { group, messages };
@@ -142,15 +142,23 @@ export const isAside = (r: Reader, threadId: string, runId: string): boolean =>
     )
     .get([threadId, runId]) !== undefined;
 
-/** What the bot said last before that and nobody had forgotten, or null where it may have said it to a device in question. */
-export function lastOfBot(r: Reader, threadId: string, before: number): { id: string; text: string } | null {
+/**
+ * What the bot said last, before that message if one is named, and nobody had forgotten, or null where it may have said it
+ * to a device in question.
+ */
+export function lastOfBot(
+  r: Reader,
+  threadId: string,
+  before: string | null,
+): { id: string; text: string } | null {
   const m = r
     .prepare(
-      `SELECT x.* FROM (SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot'
-           AND created_at <= ? AND id NOT IN (${HIDDEN}) ORDER BY created_at DESC, id DESC LIMIT 5) x
-         WHERE EXISTS (SELECT 1 FROM json_each(x.blocks) p WHERE p.value ->> 'type' = 'text'
+      `SELECT x.* FROM messages x WHERE x.n IN (SELECT n FROM messages WHERE thread_id = ?1 AND role = 'bot'
+           AND (?2 IS NULL OR n < (SELECT n FROM messages WHERE id = ?2)) AND id NOT IN (${HIDDEN})
+           ORDER BY n DESC LIMIT 5)
+         AND EXISTS (SELECT 1 FROM json_each(x.blocks) p WHERE p.value ->> 'type' = 'text'
            AND trim(p.value ->> 'text', char(9, 10, 13, 32)) <> '')
-         ORDER BY x.created_at DESC, x.id DESC LIMIT 1`,
+         ORDER BY x.n DESC LIMIT 1`,
     )
     .get([threadId, before]);
   if (m === undefined || isTheirs(new Strangers(r), m)) return null;
@@ -203,10 +211,11 @@ export function sessionDue(
   if (found === null || first === undefined || last === undefined) return null;
   const bot = r
     .prepare(
-      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
-         AND created_at < ? AND id NOT IN (${HIDDEN}) ORDER BY n DESC LIMIT 100`,
+      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ?1 AND role = 'bot'
+         AND n > (SELECT n FROM messages WHERE id = ?2) AND (?3 IS NULL OR n < (SELECT n FROM messages WHERE id = ?3))
+         AND created_at < ?4 AND id NOT IN (${HIDDEN}) ORDER BY n DESC LIMIT 100`,
     )
-    .all([threadId, first.at, next?.at ?? until])
+    .all([threadId, first.id, next?.id ?? null, until])
     .map((m) => ({
       ...{ m, id: String(m['id']) },
       text: masked(textOf(blocksOf(m))),

@@ -87,6 +87,19 @@ test('reminders.said: found by its words and cancelled, and what is not sure goe
   assert.equal(x.script.seen.length, 3);
 });
 
+test('reminders.said: "done" answers what the bot said last, also when the clock was put back since', async (t) => {
+  const { x, app, thread } = await start(t, [says('Once upon a time.'), says('What is done?')]);
+  // No request may be older than the daemon.
+  x.setClock(3 * 60 * MINUTE);
+  await x.ask(thread, 'Remind me in 2 hours to call the dentist');
+  assert.equal(last(x).code, 'reminder_made');
+  x.setClock(-60 * MINUTE);
+  await x.ask(thread, 'Tell me a story');
+  await x.ask(thread, 'done');
+  assert.equal(x.script.seen.length, 2, 'the bot has spoken since, so this answers the bot');
+  assert.equal((await app.upcoming()).length, 1);
+});
+
 test('reminders.said: a device that the owner has not called theirs yet has no such way', async (t) => {
   const { x, thread } = await start(t, [says('I cannot do that yet.')]);
   const second = await letIn(x, x.phone, 'phone');

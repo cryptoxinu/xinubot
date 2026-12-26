@@ -31,8 +31,9 @@ export interface HandlerContext {
 }
 /**
  * `pass`, or what to write. `handled` runs in the transaction that ends the run, so both are there or neither. It puts
- * at least one card or one message of the bot with the `runId` of the message, and nothing in it waits. `also` writes
- * too, and the run goes on with what else was asked. What either throws counts as `pass`.
+ * at least one card or one message of the bot with the `runId` of the message, or begins a run that answers in its
+ * place, and nothing in it waits. `also` writes too, and the run goes on with what else was asked. What either throws
+ * counts as `pass`.
  */
 export type HandlerAnswer = 'pass' | { handled: (t: Tx) => undefined } | { also: (t: Tx) => undefined };
 /** Code that ships in `xinud`. Outside `handled` it writes nothing. */
@@ -115,7 +116,10 @@ export class TurnHandlers {
         ctx.endHandled({ by: name, readTo }, (t) => {
           write(t);
           if (!isAnswered(t, ctx.run.id))
-            throw new XinuError('conflict', 'a handler that answers shows a card or a message');
+            throw new XinuError(
+              'conflict',
+              'a handler that answers shows something, or somebody else answers',
+            );
         });
       const took = Math.round(clock.elapsed() - began);
       if (took > ms) log().info('runtime.handler_slow', { run: ctx.run.id, handler: name, ms: took });
@@ -134,6 +138,7 @@ const isAnswered = (t: Tx, runId: string): boolean =>
   t
     .prepare(
       `SELECT 1 AS n FROM cards WHERE run_id = ?1
-       UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' LIMIT 1`,
+       UNION SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot'
+       UNION SELECT 1 FROM runs WHERE parent_id = ?1 LIMIT 1`,
     )
     .get([runId]) !== undefined;

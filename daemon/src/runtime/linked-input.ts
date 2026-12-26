@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import type { StoredInput } from '../engine/run-states.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
@@ -13,6 +13,10 @@ export interface LinkedInput {
   opening(r: Reader, run: Run, about: Labels): Part[];
   /** What an input tells of work that was given away, or null when it is not about any. */
   news(r: Reader, input: StoredInput): Part[] | null;
+  /** What to say of a message of the owner that has called others into the talk, or null when it has not. */
+  called(r: Reader, runId: string): Part | null;
+  /** The words that such a guest has left in the talk, for the bot of the talk. */
+  guest(r: Reader, runId: string, blocks: readonly MessageBlock[]): Part[];
   /** One line for a run that has just used its tools `latest` times, or null. */
   aside(r: Reader, run: Run, latest: number): Part | null;
 }
