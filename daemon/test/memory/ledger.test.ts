@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Origin } from '@xinu/proto';
 import { absolute, firstDay, rangeIn, withIsoDays } from '../../src/memory/dates.ts';
@@ -131,10 +132,11 @@ test('audience.sticky: what the owner said of a row holds until the owner says o
 
 test('audience.one_writer: no code but the ledger names the column', async () => {
   const { globSync, readFileSync } = await import('node:fs');
-  const writers = globSync('daemon/src/**/*.ts').filter((f) =>
-    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(f, 'utf8')),
+  const cwd = join(import.meta.dirname, '../../src');
+  const writers = globSync('**/*.ts', { cwd }).filter((f) =>
+    /SET[^;`'"]*known_(?:to|by) *=/.test(readFileSync(join(cwd, f), 'utf8')),
   );
-  assert.deepEqual(writers, ['daemon/src/memory/ledger.ts']);
+  assert.deepEqual(writers, ['memory/ledger.ts']);
 });
 
 test('dates: code reads the days in what people say', () => {
