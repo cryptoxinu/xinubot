@@ -34,8 +34,8 @@ import XinuProtocol
   @Test(arguments: [true, false]) func whatIsRemovedTakesTheDayWithIt(isWorded: Bool) async throws {
     let store = try await kept()
     let purge = XinuProtocol.PurgeApplied(
-      n: 1, tombstoneId: "tmb_1", refs: isWorded ? [] : [thread], seqs: [], proof: proof,
-      reworded: isWorded ? [ulid("crd", 1)] : nil)
+      n: 1, tombstoneId: "tmb_1", refs: isWorded ? [] : [thread], seqs: [],
+      reworded: isWorded ? [ulid("crd", 1)] : nil, proof: proof)
     try await store.apply([event(1, .purgeApplied(purge), in: nil)])
     #expect(try await store.today() == nil)
   }
