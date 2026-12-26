@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuSync
 
@@ -8,6 +9,7 @@ extension Approving {
     switch self {
     case .yes: "This \(Compat.deviceWord) can approve"
     case .resting: "This \(Compat.deviceWord) cannot approve right now"
+    case .inQuestion: "First say that this \(Compat.deviceWord) is yours"
     case .changed, .hostHere, .noSensor, .noKey: "This \(Compat.deviceWord) cannot approve"
     }
   }
@@ -26,6 +28,8 @@ extension Approving {
     case .hostHere:
       "Your bots live on this Mac, so it approves nothing: whoever got into it would have both. Your other devices approve."
     case .noSensor: "It has no Touch ID to approve with. Your other devices approve."
+    case .inQuestion(let place):
+      "\(MarkedText.hasMarks(place) ? "Say it on another device" : place). Until then it can read and write, and what you approve here does not count."
     case .noKey: "It never got a key to approve with. Pair again to give it one."
     }
   }
@@ -36,7 +40,16 @@ extension Approving {
     case .yes: "It can approve."
     case .changed, .noKey: "It cannot approve. Pair it again."
     case .resting: "It cannot approve right now."
+    case .inQuestion: "First say that it is yours."
     case .hostHere, .noSensor: "Your other devices approve."
+    }
+  }
+
+  /// What the owner can put right at once, so it is said on the first page too.
+  var isUrgent: Bool {
+    switch self {
+    case .changed, .inQuestion: true
+    default: false
     }
   }
 
@@ -45,7 +58,7 @@ extension Approving {
     switch self {
     case .yes: nil
     case .changed, .noKey: "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
-    case .resting: line
+    case .resting, .inQuestion: line
     case .hostHere, .noSensor: "This \(Compat.deviceWord) cannot approve. Do it on another device."
     }
   }

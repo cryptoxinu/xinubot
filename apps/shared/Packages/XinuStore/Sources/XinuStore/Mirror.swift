@@ -77,7 +77,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE state = 'held' AND card_id IS NOT NULL
-            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open')
+            AND card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
+          DELETE FROM half_written WHERE card_id NOT IN (SELECT id FROM cards WHERE state = 'open');
           """)
       try db.execute(
         sql: """
@@ -126,7 +127,9 @@ extension Store {
   public func erase() async throws {
     try await db.write { db in
       try dropMirror(db)
-      for table in ["outbox", "ledger", "composer", "views", "house", "permissions"] {
+      for table in [
+        "outbox", "ledger", "composer", "half_written", "views", "house", "permissions",
+      ] {
         try db.execute(sql: "DELETE FROM \(table)")
       }
       try db.execute(
@@ -350,6 +353,7 @@ extension Store {
         try encoded(card),
       ])
     if card.state != .open {
+      try db.execute(sql: "DELETE FROM half_written WHERE card_id = ?", arguments: [card.id])
       try db.execute(
         sql: "DELETE FROM outbox WHERE card_id = ? AND state = 'accepted'", arguments: [card.id])
       try db.execute(
@@ -403,8 +407,8 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("history", "thread_id"), ("views", "id"),
-        ("views", "thread_id"),
+        ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
+        ("history", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql:

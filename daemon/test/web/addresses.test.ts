@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isControlSite } from '../../src/policy/hard-blocks.ts';
 import { hostOf, refusedAddress, refusedHost } from '../../src/web/egress/addresses.ts';
 
 const OWN = [
@@ -147,6 +148,67 @@ test('addresses.table', () => {
   for (const given of all) assert.notEqual(why(given), null, JSON.stringify(given));
   assert.ok(PUBLIC.length >= 20);
   for (const given of PUBLIC) assert.equal(why(given), null, given);
+});
+
+test('addresses.spellings: each way to write a name or a number gives the one that the lists know, or none', () => {
+  const spelled: Record<string, string[]> = {
+    'bank.example': [
+      ...['bank.example.', 'BANK.Example', 'Bank.eXample.', 'bank。example', 'bank．example', 'bank｡example'],
+      ...[
+        'bank.example。',
+        'ｂａｎｋ.example',
+        'ＢＡＮＫ．ｅｘａｍｐｌｅ．',
+        'ba\u00adnk.example',
+        'ba\u200bnk.example',
+        '𝐛ank.example',
+      ],
+    ],
+    'xn--bcher-kva.example': [
+      'bücher.example',
+      'BÜCHER.example.',
+      'bu\u0308cher.example',
+      'XN--BCHER-KVA.example',
+    ],
+    '8.8.8.8': [
+      ...[
+        '8.8.8.8.',
+        '134744072',
+        '134744072.',
+        '0x08080808',
+        '010.010.010.010',
+        '8.8.2056',
+        '0x8.0x8.0x8.0x8',
+      ],
+      ...['８.８.８.８', '8。8。8。8', '⑧.8.8.8'],
+    ],
+    '2620:fe::fe': ['[2620:fe::fe]', '2620:FE::FE', '[2620:00fe:0:0:0:0:0:fe]'],
+  };
+  for (const [host, ways] of Object.entries(spelled))
+    for (const given of ways) assert.equal(hostOf(given), host, JSON.stringify(given));
+  const none = [
+    ...[
+      'bank.example..',
+      'bank.example...',
+      'bank.example。。',
+      'bank.example.。',
+      'bank..example',
+      '.bank.example',
+      '.',
+      '..',
+    ],
+    ...['8.8.8.8..', '134744072..', 'localhost..', 'printer.local..', 'bank\u2024example'],
+    ...[
+      'me@bank.example',
+      'me:word@bank.example',
+      'other.example@bank.example',
+      'bank.example:443',
+      'bank%2eexample',
+    ],
+  ];
+  for (const given of none) assert.equal(hostOf(given), null, JSON.stringify(given));
+  // The fetcher asks this of an address before it reads its host.
+  for (const end of ['', '.', '..', '。', '...'])
+    assert.ok(isControlSite(new URL(`https://appleid.apple.com${end}/`)), `ends with "${end}"`);
 });
 
 test('addresses.home: the other networks of a home are its own too', () => {
