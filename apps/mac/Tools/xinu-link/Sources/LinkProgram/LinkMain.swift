@@ -8,7 +8,8 @@ import XinuSigning
 public enum LinkMain {
   /// The check runs outside the sandbox. Decide before constructing either network client.
   /// L88, change 1253: the real carrier needs independent destination enforcement first.
-  static func exitBeforeStart(_ arguments: [String], built: Bool, fixtures: Bool = false) -> Int32? {
+  static func exitBeforeStart(_ arguments: [String], built: Bool, fixtures: Bool = false) -> Int32?
+  {
     guard arguments.count == 1 || arguments.dropFirst() == [LinkExit.check] else {
       return LinkExit.badOrder
     }

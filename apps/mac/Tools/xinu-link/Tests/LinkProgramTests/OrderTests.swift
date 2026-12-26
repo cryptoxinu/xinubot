@@ -76,7 +76,8 @@ private func offered(_ relay: LinkRelay) -> OfferedRelay {
     }
     #expect(LinkMain.exitBeforeStart(["xinu-link", "--other"], built: true) == LinkExit.badOrder)
     #expect(LinkMain.exitBeforeStart(["xinu-link"], built: false, fixtures: true) == nil)
-    #expect(LinkMain.exitBeforeStart(["xinu-link"], built: true, fixtures: true) == LinkExit.blocked)
+    #expect(
+      LinkMain.exitBeforeStart(["xinu-link"], built: true, fixtures: true) == LinkExit.blocked)
     let check = ["xinu-link", LinkExit.check]
     #expect(LinkMain.exitBeforeStart(check, built: false, fixtures: true) == LinkExit.notBuilt)
   }
