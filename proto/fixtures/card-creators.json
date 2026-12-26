@@ -1,0 +1,21 @@
+{
+  "text": ["bot", "engine"],
+  "question": ["bot", "engine"],
+  "file": ["bot", "engine"],
+  "table": ["bot", "engine"],
+  "digest": ["bot", "engine"],
+  "view": ["bot", "engine"],
+  "progress": ["bot"],
+  "trip": ["bot"],
+  "draft": ["engine"],
+  "approval": ["engine"],
+  "challenge": ["engine"],
+  "sign_in": ["engine"],
+  "proposal": ["engine"],
+  "grant_renewal": ["engine"],
+  "notice": ["engine"],
+  "mandate": ["engine"],
+  "reminder": ["engine"],
+  "model_picker": ["engine"],
+  "house": ["engine"]
+}

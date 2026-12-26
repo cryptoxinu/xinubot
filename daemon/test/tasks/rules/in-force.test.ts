@@ -42,6 +42,27 @@ interface Day {
   posts: (text?: string) => Call;
   follows: () => Promise<AtWork>;
 }
+const takes = (p: PolicyTest, w: AtWork): void =>
+  void p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at)
+         VALUES (?, ?, 'primary', ?, 'chg_1', 1, '{}', ?)`,
+      )
+      .run([p.newId('trn'), w.run.id, TASK_ID, p.clock.now()]),
+  );
+/** The owner starts the chat anew, while the clock shows this time. */
+const reset = (p: PolicyTest, thread: string, at: number): void =>
+  void p.tx((x) =>
+    x
+      .prepare(
+        `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at,
+           from_seq)
+         SELECT ?1, ?2, ifnull(max(session_no), 0) + 1, 'reset', 'x', 'x', ?3, '{}', ?3, (SELECT max(seq) FROM events)
+         FROM sessions WHERE thread_id = ?2`,
+      )
+      .run([p.newId('ent'), thread, at]),
+  );
 async function day(t: TestContext, task: TaskJson, o: { isTaken?: boolean } = {}): Promise<Day> {
   const is: Day['is'] = { task, readable: true };
   const view = (): HomeView | null => {
@@ -58,15 +79,7 @@ async function day(t: TestContext, task: TaskJson, o: { isTaken?: boolean } = {}
   assert.ok(subject !== null);
   p.grant({ tool, operation, subject });
   const w = await p.atWork({ mode: 'run_everything' });
-  if (o.isTaken !== false)
-    p.tx((x) =>
-      x
-        .prepare(
-          `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at)
-           VALUES (?, ?, 'primary', ?, 'chg_1', 1, '{}', ?)`,
-        )
-        .run([p.newId('trn'), w.run.id, TASK_ID, p.clock.now()]),
-    );
+  if (o.isTaken !== false) takes(p, w);
   return {
     ...{ p, w, is },
     posts: (text) => send(post(p.slack), text),
@@ -219,6 +232,24 @@ test('in force: the message right after a task is still bound by asking, and by 
   assert.match(d.p.card(action?.id ?? '').body.rule, /"Never send anything\."/);
   await d.p.clock.advance(25 * HOUR);
   assert.equal(await answer(d, d.posts('Later'), run), 'allow', 'a day later the talk is of something else');
+});
+
+test('in force: a reset ends what binds the talk after a task, whatever the clock showed then', async (t) => {
+  const d = await day(t, taskWith('Never send anything.'));
+  const { p, w } = d;
+  await w.end();
+  const { threadId: thread } = w.run;
+  reset(p, thread, p.clock.now() - HOUR);
+  const second = await p.atWork({ thread, mode: 'run_everything' });
+  assert.equal(await answer(d, d.posts(), second.run), 'allow', 'the task was before the reset');
+  // The clock was put back after this one, so the task that comes next has the lower time.
+  reset(p, thread, p.clock.now() + HOUR);
+  await second.end();
+  const third = await p.atWork({ thread, mode: 'run_everything' });
+  takes(p, third);
+  await third.end();
+  const { run } = await p.atWork({ thread, mode: 'run_everything' });
+  assert.equal(await answer(d, d.posts(), run), 'ask', 'the task was after the reset');
 });
 
 test('in force: a task that the owner says was not meant binds nothing that follows', async (t) => {

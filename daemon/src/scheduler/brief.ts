@@ -7,7 +7,7 @@ import { XinuError } from '../errors.ts';
 import { readMeta } from '../gateway/meta.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, Tx } from '../store/index.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Automation, AutomationId } from './automation.ts';
@@ -67,9 +67,12 @@ export function registerBriefGate(p: Parts): void {
       p.store().readTx((r) => gatheredIn(p, r).filter((g) => g.s.space === space).length),
       (await askSections(p, [space])).found.flatMap((x) => x.items).length,
     ];
-    if (items + more === 0) return { wake: false };
+    if (items + more === 0) return { wake: false, labels: NONE };
     // Numbers only: what was gathered stays with who gathered it (rule 45).
-    return { wake: true, context: `Gathered for the card since the last one: ${items + more}.` };
+    return {
+      ...{ wake: true, labels: NONE },
+      context: `Gathered for the card since the last one: ${items + more}.`,
+    };
   });
 }
 
@@ -289,4 +292,4 @@ const cardsBy = (r: Reader, ids: readonly string[]): Gathered['card'][] =>
 export function takeOver(t: Tx, takes: readonly string[]): void {
   for (const id of takes) t.updateCard(id, { state: 'superseded' });
 }
-export const asCard = (c: Composed): CardContent => ({ kind: 'digest', body: c.card });
+export const asCard = (c: Composed): EngineContent => ({ kind: 'digest', body: c.card });

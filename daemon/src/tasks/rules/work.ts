@@ -1,7 +1,7 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { sentByEngine } from '../../engine/registry.ts';
-import { type Reader, findRun, readRun } from '../../engine/rows.ts';
+import { type Reader, atReset, findRun, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { WORK } from '../../policy/asks.ts';
@@ -42,8 +42,8 @@ function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLa
   const last = r
     .prepare(
       `SELECT t.run_id FROM task_runs t JOIN runs x ON x.id = t.run_id
-       WHERE x.thread_id = ?1 AND x.id <> ?2 AND t.created_at > ?3 AND t.created_at >= ifnull(
-         (SELECT max(started_at) FROM sessions WHERE thread_id = ?1 AND reason = 'reset'), 0)
+       WHERE x.thread_id = ?1 AND x.id <> ?2 AND t.created_at > ?3
+         AND EXISTS (SELECT 1 FROM messages m WHERE m.run_id = x.id AND m.n > ${atReset('?1')})
        ORDER BY t.rowid DESC LIMIT 1`,
     )
     .get([top.threadId, top.id, now - LATER_MS]);

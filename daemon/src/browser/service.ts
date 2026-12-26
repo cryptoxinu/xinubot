@@ -655,7 +655,7 @@ export class Browser implements BrowserService {
       const last = t
         .prepare(
           `SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
-           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.id DESC LIMIT 1`,
+           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.n DESC LIMIT 1`,
         )
         .get([space]);
       for (const { label } of all.filter((e) => e.wasSignedIn && last !== undefined))
