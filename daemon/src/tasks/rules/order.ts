@@ -1,7 +1,7 @@
 import type { TaskJson, TaskSource, TaskStep } from '../schema/types.ts';
 import { actsNamed } from '../teach/bans.ts';
 import { type Proposed, doingOf } from './acts.ts';
-import { isAt, isConnected, placesOf } from './places.ts';
+import { hasPlace, isAt, isConnected, placesOf } from './places.ts';
 
 /** How far the steps of a run are. A step is over when it is done, or closed with a reason. */
 export interface Progress {
@@ -19,10 +19,7 @@ const placeOf = (task: Ordered, step: TaskStep) => task.sources.find((s) => s.id
 /** Whether code can see that a step is done: it has a place, or it is an act. No other step holds up the ones behind it. */
 export const isSeen = (task: Ordered, step: TaskStep): boolean => {
   const place = placeOf(task, step);
-  return (
-    (place !== undefined && [place.origin, place.connection, place.account].some((x) => x !== undefined)) ||
-    actsNamed(step.text).length > 0
-  );
+  return (place !== undefined && hasPlace(place)) || actsNamed(step.text).length > 0;
 };
 /** Whether a call goes to a place of the task itself: to its pages, or to it as a connected service. */
 export const isOfSource = (p: Proposed, source: TaskSource, all: readonly TaskSource[]): boolean => {

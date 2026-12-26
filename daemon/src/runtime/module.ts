@@ -186,6 +186,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           pickModels,
           choice,
           citations: () => h.optional('citations'),
+          mended: (r, runId, text) => h.optional('tasks')?.mended(r, runId, text) ?? text,
           newId: idMaker(clock),
         }),
       );

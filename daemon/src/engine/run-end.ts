@@ -5,7 +5,7 @@ import type { Engine } from './engine.ts';
 import { endLegs } from './go-on.ts';
 import { putNotice } from './health.ts';
 import { ANSWER_NOW, BROKEN, RESTORE, hearsOwner, isNews, isSilent } from './links.ts';
-import { byOwner, endHooks, linkHooks, sentByEngine } from './registry.ts';
+import { byOwner, endHooks, linkHooks, overHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
 import { dropWordWaits } from './word-waits.ts';
@@ -97,7 +97,9 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     e.leases.endOf(t, run.id);
   });
   const wasMeant = end !== undefined && (end.state === 'cancelled' || end.reason === RESTORE);
-  const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : wasMeant ? end.state : 'failed', {
+  const state = inDoubt ? 'outcome_unknown' : wasMeant ? end.state : 'failed';
+  lastWords(e, t, run, { state, reason: wasMeant ? end.reason : BROKEN });
+  const ended = moveRun(t, run, state, {
     ...(wasMeant ? (end.reason === undefined ? {} : { reason: end.reason }) : { reason: BROKEN }),
     set: { ...OVER, ended_at: e.clock.now() },
   });
@@ -127,6 +129,23 @@ function setAside(e: Engine, t: Tx, was: Run, end?: End): Run {
     });
   return ended;
 }
+/** What is said at the end of a run, whatever ended it. No fault in it keeps the run from ending. */
+function lastWords(
+  e: Engine,
+  t: Tx,
+  run: Run,
+  { state, reason }: { state: EndState; reason?: string | undefined },
+): void {
+  for (const hook of overHooks())
+    try {
+      t.savepoint(() => {
+        hook(t, run.id, { state, ...(reason === undefined ? {} : { reason }) });
+      });
+    } catch (error) {
+      if (isElsewhere(error)) throw error;
+      e.log.error('engine.last_words', error, { run: run.id });
+    }
+}
 const SET_ASIDE =
   'This work could not be ended as it should, so it was set aside. What it had done by then stands. Write here to go on.';
 const OVER = {
@@ -153,6 +172,7 @@ function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   e.leases.endOf(t, run.id);
   const unread = readUpTo(t, run, end.readTo ?? (run.state === 'queued' ? ALL_READ : run.inputSeq));
   const news = storedInputs(t, run.id).filter((i) => isNewsOf(t, i));
+  lastWords(e, t, run, { ...end, state: inDoubt ? 'outcome_unknown' : end.state });
   const ended = moveRun(t, run, inDoubt ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {

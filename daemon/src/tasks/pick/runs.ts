@@ -6,6 +6,7 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve.ts';
 import { spokenPlainly } from '../route/spoken.ts';
+import type { RuleRow, RunEnd, SourceRow } from '../plan-types.ts';
 import type { Reached } from '../rules/progress.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
@@ -20,10 +21,13 @@ export interface TaskRun extends Resolved {
   rev: number;
   /** How far it is. Missing once the plan is gone. */
   reached?: Reached;
+  /** How the rules stood when a leg or the run was over last. */
+  rules?: RuleRow[];
 }
 /** The plan of a run as its row holds it. One whose time is over is empty, and then nobody knows how far it was. */
 interface Plan extends Resolved, Partial<Reached> {
   asked?: true;
+  rules?: RuleRow[];
 }
 const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
   const plan = JSON.parse(String(x['plan'])) as Partial<Plan>;
@@ -31,6 +35,7 @@ const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
     ...{ id: String(x['id']), runId: String(x['run_id']), bot: String(x['bot']), task: String(x['task']) },
     ...{ version: String(x['version']), rev: Number(x['rev']) },
     ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
+    ...(plan.rules === undefined ? {} : { rules: plan.rules }),
     ...(plan.steps === undefined
       ? {}
       : {
@@ -134,6 +139,17 @@ export function writeInputs(
   now: { inputs: InputValue[]; missing: string[]; asked: boolean },
 ): void {
   writePlan(t, row, { inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) });
+}
+/** What the checks at the end of a leg have found, and at the end of the run how that ended. */
+export function writeEnd(
+  t: Tx,
+  row: TaskRun,
+  { sources, rules }: { sources: SourceRow[]; rules: RuleRow[] },
+  over?: { end: RunEnd; at: number },
+): void {
+  writePlan(t, row, { sources, rules });
+  if (over !== undefined)
+    t.prepare('UPDATE task_runs SET end = ?, ended_at = ? WHERE id = ?').run([over.end, over.at, row.id]);
 }
 export const writeReached = (t: Tx, row: TaskRun, now: Reached): void => writePlan(t, row, { ...now });
 function writePlan(t: Tx, { id }: TaskRun, more: Partial<Plan>): void {

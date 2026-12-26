@@ -18,6 +18,9 @@ const hostsIn = (words: string): string[] =>
     hostOf(`https://${m[0]}`),
   );
 
+/** Whether code can see at all that a call goes there. */
+export const hasPlace = (s: TaskSource): boolean =>
+  [s.origin, s.connection, s.account].some((x) => x !== undefined);
 /** Whether a call goes to this place as a service that is connected. */
 export function isConnected({ account, target, tool }: Proposed, s: TaskSource): boolean {
   const accounts = [account, target['account'], target['server'], tool].filter((x) => typeof x === 'string');
