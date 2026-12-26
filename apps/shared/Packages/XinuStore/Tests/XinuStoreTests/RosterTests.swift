@@ -33,7 +33,9 @@ import XinuProtocol
     var contents = store.observeRoster().makeAsyncIterator()
     let content = try #require(await contents.next())
     #expect(content.waiting.map(\.id) == [1, 5, 7, 9].map { ulid("crd", $0) })
-    #expect(content.earlier.map(\.id) == [ulid("crd", 4), ulid("crd", 3)])
+    // What nobody answered in time is not among the answered ones.
+    #expect(content.earlier.map(\.id) == [ulid("crd", 3)])
+    #expect(content.ranOut.map(\.id) == [ulid("crd", 4)])
     #expect(content.threads.map(\.waiting) == [4])
   }
 
