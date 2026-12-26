@@ -156,11 +156,16 @@ async function started(t: TestContext, d: Device, faces: () => Faces = () => HOM
   assert.equal(isReady, false, 'before the first word of Xinu Host it would refuse every device');
   sayWaysOut(host, null);
   await until(() => isReady, 'ready');
+  /** Two ways lead to the program, so what the host has said is there first only once it was read. */
+  let heard: Promise<unknown> = Promise.resolve();
   let next = 1;
   const write = (line: string): void => void mine.write(`${line}\n`);
   return {
     ...{ clock, logged, write },
-    routers: (all) => sayWaysOut(host, all),
+    routers(all) {
+      sayWaysOut(host, all);
+      heard = new Promise((resolve) => setImmediate(resolve));
+    },
     ask(more = {}) {
       const id = next++;
       const q: Send = {
@@ -169,8 +174,7 @@ async function started(t: TestContext, d: Device, faces: () => Faces = () => HOM
         ...more,
       };
       const answer = new Promise<Answer>((resolve) => answers.set(id, resolve));
-      write(JSON.stringify(q));
-      return answer;
+      return heard.then(() => (write(JSON.stringify(q)), answer));
     },
   };
 }

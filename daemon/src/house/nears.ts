@@ -126,6 +126,7 @@ export class Nears {
       const n = new Near(await withDeadline(clock, START_MS, started, away), clock, log());
       n.onEnd(() => this.#drop(at));
       await n.ready;
+      // Given up meanwhile, by a host that takes its time to end it.
       if (this.#taken.get(slot) !== at) {
         n.end();
         throw away();
