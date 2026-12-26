@@ -2,13 +2,14 @@ import { constants, existsSync, lstatSync, readdirSync, readlinkSync, realpathSy
 import { cp } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
-import { XinuError, diskError } from '../../errors.ts';
+import { Quoted, XinuError, diskError } from '../../errors.ts';
 import type { FolderHold } from '../paths/folders.ts';
 import { type Resolved, isIn } from '../paths/guard.ts';
 import { openReal, pathError } from '../paths/open.ts';
 import { folded } from '../paths/sensitive.ts';
 import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
+import { bearing } from '../outcome.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { removeTree, requireNoStop } from './copy-tree.ts';
 import { readWhole, sha256 } from './hash.ts';
@@ -438,6 +439,7 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
     );
   const trashed: string[] = [];
   const failed: JsonObject[] = [];
+  let whose: Pick<ToolResult, 'origin' | 'labels'> = { origin: 'system' };
   for (const [n, at] of plan.all.entries()) {
     // After a stop the rest stays where it is, though what is on its way into the Trash still gets there.
     if (ctx.stopping.aborted) {
@@ -472,6 +474,7 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
       trashed.push(nameOf(at));
     } catch (given) {
       const e = pathError(given, nameOf(at));
+      if (e instanceof Quoted) whose = bearing(e);
       failed.push({
         path: nameOf(at),
         why: e instanceof XinuError ? e.message : 'it could not be moved to the Trash',
@@ -485,7 +488,7 @@ export async function makeTrash(p: FileParts, args: TrashArgs, ctx: ToolContext)
     ...(failed.length === 0 ? [] : ['What failed is where it was. Nothing is ever deleted for good.']),
   ];
   const content = facts({ trashed, failed, ...(notes.length === 0 ? {} : { note: notes.join(' ') }) });
-  if (trashed.length === 0) return { origin: 'system', content, isError: true, applied: false };
+  if (trashed.length === 0) return { ...whose, content, isError: true, applied: false };
   const ref = { paths: plan.all.map((r) => r.real) };
-  return { origin: 'system', content, receipt: { level: 'read_back', ref, at: ctx.clock.now() } };
+  return { ...whose, content, receipt: { level: 'read_back', ref, at: ctx.clock.now() } };
 }
