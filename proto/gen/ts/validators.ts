@@ -64843,7 +64843,7 @@ return errors === 0;
 
 const checkNoticeShow = validate1620;
 const schema496 = {"type":"object","additionalProperties":false,"required":["type","id","notice","level","body"],"properties":{"type":{"type":"string","const":"show"},"id":{"type":"string"},"notice":{"type":"string"},"level":{"type":"string","enum":["passive","active","time_sensitive"]},"body":{"$ref":"#/$defs/PushBody"}}};
-const schema497 = {"type":"object","additionalProperties":false,"required":["kind","title","body","url"],"properties":{"kind":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"url":{"type":"string"},"cardId":{"$ref":"#/$defs/CardId"},"actionId":{"$ref":"#/$defs/ActionId"},"badge":{"type":"integer","minimum":0,"maximum":9007199254740991},"ids":{"type":"array","items":{"type":"string"}},"held":{"type":"array","items":{"$ref":"#/$defs/HeldGone"}}}};
+const schema497 = {"type":"object","additionalProperties":false,"required":["kind","title","body","url"],"properties":{"kind":{"type":"string"},"title":{"type":"string"},"body":{"type":"string"},"url":{"type":"string"},"cardId":{"$ref":"#/$defs/CardId"},"actionId":{"$ref":"#/$defs/ActionId"},"badge":{"type":"integer","minimum":0,"maximum":9007199254740991},"ids":{"type":"array","items":{"type":"string"}},"held":{"type":"array","items":{"$ref":"#/$defs/HeldGone"}},"once":{"type":"boolean"}}};
 const schema498 = {"type":"object","additionalProperties":false,"required":["before","ids"],"properties":{"before":{"type":"integer","minimum":0,"maximum":9007199254740991},"ids":{"type":"array","items":{"type":"string"}}}};
 
 function validate1624(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -65113,6 +65113,19 @@ var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.once !== undefined){
+const _errs21 = errors;
+if(typeof data.once !== "boolean"){
+validate1621.errors = [{instancePath:instancePath+"/once",schemaPath:"#/properties/once/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -80075,7 +80088,7 @@ return errors === 0;
 const checkReminderAnswer = validate2011;
 const schema649 = {"type":"object","additionalProperties":false,"required":["bot","slug","line"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"slug":{"$ref":"#/$defs/Slug"},"line":{"type":"string"},"nextAt":{"$ref":"#/$defs/Millis"},"other":{"$ref":"#/$defs/ReminderOther"}}};
 const schema650 = {"type":"object","additionalProperties":false,"required":["label","change"],"properties":{"label":{"type":"string","maxLength":80},"change":{"$ref":"#/$defs/ReminderChange"}}};
-const schema651 = {"type":"object","additionalProperties":false,"required":[],"properties":{"when":{"$ref":"#/$defs/ReminderWhen"},"shiftMinutes":{"type":"integer","minimum":-527040,"maximum":527040},"skip":{"$ref":"#/$defs/ReminderSpan"},"rule":{"type":"string","maxLength":300},"except":{"type":"array","items":{"type":"string","maxLength":21},"maxItems":100},"pause":{"$ref":"#/$defs/ReminderPause"},"resume":{"type":"boolean"},"end":{"type":"string","enum":["occurrence","all"]},"done":{"type":"boolean"}}};
+const schema651 = {"type":"object","additionalProperties":false,"required":[],"properties":{"when":{"$ref":"#/$defs/ReminderWhen"},"shiftMinutes":{"type":"integer","minimum":-527040,"maximum":527040},"skip":{"$ref":"#/$defs/ReminderSpan"},"rule":{"type":"string","maxLength":300},"except":{"type":"array","items":{"type":"string","maxLength":21},"maxItems":100},"pause":{"$ref":"#/$defs/ReminderPause"},"resume":{"type":"boolean"},"end":{"type":"string","enum":["occurrence","all"]},"done":{"type":"boolean"},"anyway":{"type":"boolean"}}};
 const schema652 = {"type":"object","additionalProperties":false,"required":[],"properties":{"at":{"type":"string","maxLength":40},"every":{"type":"string","maxLength":300},"except":{"type":"array","items":{"type":"string","maxLength":21},"maxItems":100}}};
 
 function validate2017(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -80493,6 +80506,19 @@ var valid0 = _errs17 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.anyway !== undefined){
+const _errs19 = errors;
+if(typeof data.anyway !== "boolean"){
+validate2016.errors = [{instancePath:instancePath+"/anyway",schemaPath:"#/properties/anyway/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs19 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -81160,6 +81186,19 @@ var valid0 = _errs17 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.anyway !== undefined){
+const _errs19 = errors;
+if(typeof data.anyway !== "boolean"){
+validate2030.errors = [{instancePath:instancePath+"/anyway",schemaPath:"#/properties/anyway/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs19 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -92297,6 +92336,19 @@ var valid0 = _errs18 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.once !== undefined){
+const _errs21 = errors;
+if(typeof data.once !== "boolean"){
+validate2266.errors = [{instancePath:instancePath+"/once",schemaPath:"#/properties/once/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

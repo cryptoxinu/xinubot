@@ -2150,7 +2150,7 @@
       "properties": { "until": { "type": "string", "maxLength": 10 } }
     },
     "ReminderChange": {
-      "description": "Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names.",
+      "description": "Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -2162,7 +2162,8 @@
         "pause": { "$ref": "#/$defs/ReminderPause" },
         "resume": { "type": "boolean" },
         "end": { "type": "string", "enum": ["occurrence", "all"] },
-        "done": { "type": "boolean" }
+        "done": { "type": "boolean" },
+        "anyway": { "type": "boolean" }
       }
     },
     "ReminderStateRequest": {
@@ -3239,7 +3240,11 @@
         "actionId": { "$ref": "common.json#/$defs/ActionId" },
         "badge": { "type": "integer", "minimum": 0 },
         "ids": { "type": "array", "items": { "type": "string" } },
-        "held": { "type": "array", "items": { "$ref": "#/$defs/HeldGone" } }
+        "held": { "type": "array", "items": { "$ref": "#/$defs/HeldGone" } },
+        "once": {
+          "description": "Of a reminder. When the device shows a notice under the same id already, this one takes its place without a sound.",
+          "type": "boolean"
+        }
       }
     },
     "HeldGone": {

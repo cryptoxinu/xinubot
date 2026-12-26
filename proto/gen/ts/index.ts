@@ -4015,7 +4015,7 @@ export interface ReminderPause {
   until?: string;
 }
 
-/** Exactly one of these; except goes with rule. An end of occurrence is the firing that firingId names. */
+/** Exactly one of these; except goes with rule. An end of occurrence, and anyway for one that its condition kept away, are the firing that firingId names. */
 export interface ReminderChange {
   when?: ReminderWhen;
   shiftMinutes?: number;
@@ -4026,6 +4026,7 @@ export interface ReminderChange {
   resume?: boolean;
   end?: "occurrence" | "all";
   done?: boolean;
+  anyway?: boolean;
 }
 
 /** until: 10m, 1h, tomorrow, or a local date and time. edit takes the fields of POST /reminders. change takes change or words, snooze takes until or words. */
@@ -4681,6 +4682,7 @@ export interface PushBody {
   badge?: number;
   ids?: string[];
   held?: HeldGone[];
+  once?: boolean;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
