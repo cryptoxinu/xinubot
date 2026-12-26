@@ -160,6 +160,22 @@ both('mail.send: whoever signs in while the mail is made ready gets nothing of i
   assert.deepEqual([n > 0, x.mails.writes(), x.mails.taken], [true, [], []]);
 });
 
+both('mail.send: after another sign-in the address of the one before is in no mail', async (x, p, id) => {
+  // Its address is read anew beside this sign-in, and that has to be over before another one is written there.
+  const forget = "UPDATE accounts SET config = json_remove(config, '$.address') WHERE id = ?";
+  x.tx((tx) => tx.prepare(forget).run([id]));
+  await allow(x, p, id);
+  await caughtUp(x, id);
+  const old = JSON.stringify({ address: 'old@acorn.example', ownAddresses: [], name: 'Old', readUnder: 1 });
+  x.tx((tx) =>
+    tx
+      .prepare('UPDATE accounts SET binding = binding + 1, config = json_patch(config, ?) WHERE id = ?')
+      .run([old, id]),
+  );
+  await send(x, actionOf(x, target(id)));
+  assert.match(lineIn(x.mails.taken[0]?.lines ?? [], 'From') ?? '', new RegExp(`<${sam.email}>$`));
+});
+
 both('mail.send: a file that is not the one that was approved stays here', async (x, p, id) => {
   await allow(x, p, id);
   const about = {

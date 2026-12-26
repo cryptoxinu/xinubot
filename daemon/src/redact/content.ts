@@ -15,7 +15,7 @@ export const CONTENT: ReadonlySet<string> = new Set([
   ...['not', 'note', 'notes', 'oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place'],
   ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
   ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'say', 'score', 'sender'],
-  ...['service', 'show'],
+  ...['request', 'service', 'sharedBy', 'show'],
   ...['start', 'startPlace', 'step', 'strong', 'accountName', 'known', 'notSent'],
   ...['device', 'every', 'forms', 'handles', 'pathPrefix', 'purpose', 'reads', 'warnings', 'writes'],
   ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
@@ -35,7 +35,7 @@ export const FORM: ReadonlySet<string> = new Set([
   ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
   ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
   ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'toolDigest', 'user', 'version'],
-  ...['choices', 'entity', 'reworded', 'taken'],
+  ...['choices', 'chosen', 'entity', 'reworded', 'taken'],
   // The id of one, or the name of long work: that one is taken anew from its message when the message changes (`reworded`).
   'task',
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
