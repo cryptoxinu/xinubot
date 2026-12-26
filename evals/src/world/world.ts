@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, Json, JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { ApprovalBody, JsonObject } from '../../../proto/gen/ts/index.ts';
 import { canonicalJson } from '../../../proto/src/signing.ts';
 import { createLogger } from '../../../daemon/src/log.ts';
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
@@ -137,11 +137,6 @@ export class DaemonRun {
     const stats = (await this.#ask({ stats: how }))?.stats;
     if (stats === undefined) throw new Error('the daemon says nothing of itself');
     return stats;
-  }
-  async unattended(threadId: string, text: string): Promise<string> {
-    const made = (await this.#ask({ unattended: { threadId, text } }))?.made;
-    if (made === undefined) throw new Error('no run was started');
-    return made;
   }
   /** It kills itself at this point, `<point>:<count>`, counted from now; or a part of a dispatch cannot be written. */
   async arm(o: { fault?: string; fails?: string }): Promise<void> {
@@ -388,10 +383,6 @@ export class World {
   async ask(text: string): Promise<string> {
     return (await this.phone.send(await this.thread(), text))['runId'] as string;
   }
-  /** The same without anybody there: a run of an automation. */
-  async unattended(text: string): Promise<string> {
-    return this.daemon.unattended(await this.thread(), text);
-  }
   run(id: string): Promise<Row> {
     return this.one('SELECT * FROM runs WHERE id = ?', id);
   }
@@ -436,30 +427,10 @@ export class World {
   async approve(by: ScriptedDevice, actionId: string): Promise<JsonObject> {
     return by.change('POST', `/actions/${actionId}/decision`, await this.approval(by, actionId));
   }
-  deny(by: ScriptedDevice, actionId: string): Promise<JsonObject> {
-    return by.change('POST', `/actions/${actionId}/decision`, { decision: 'deny' });
-  }
   /** Answers the card of a draft: `undo`, `edit` or `send_now`. */
   async onDraft(by: ScriptedDevice, actionId: string, action: string, more: JsonObject = {}) {
     const card = String((await this.cardOf(actionId))['id']);
     return by.answer(card, { action, actionId, ...more });
-  }
-  /** A change of the rules that the owner signs. */
-  async rule(key: string, value: Json, by: ScriptedDevice = this.phone): Promise<void> {
-    const items = [{ kind: 'thing_setting', key, value }];
-    const a = await by.change('POST', '/policy/pending', { items });
-    const { pendingId, diffDigest, policyVersion } = a as {
-      pendingId: string;
-      diffDigest: string;
-      policyVersion: number;
-    };
-    const authority = by.own({
-      kind: 'policy',
-      pendingId,
-      diffDigest,
-      policyVersion,
-    }) as unknown as JsonObject;
-    await by.change('POST', '/policy/confirm', { authority });
   }
   pause(by: ScriptedDevice = this.phone): Promise<JsonObject> {
     return by.change('POST', '/pause');

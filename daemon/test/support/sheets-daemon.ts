@@ -6,7 +6,7 @@ import type { FakeAuth } from './fake-auth/server.ts';
 import { FakeGoogleDrive } from './fake-cloud.ts';
 import { FakeGoogleSheets } from './fake-sheets.ts';
 import type { FixtureWeb } from './fixture-web.ts';
-import { GOOGLE_SECRET, connectPart, signInOn } from './mail-daemon.ts';
+import { GOOGLE_SECRET, connectPart, signIn } from './mail-daemon.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
 /** The sign-in of Google with the Drive and the sheets of Sam behind it, on the internet of a test. */
@@ -26,6 +26,6 @@ export async function connectSheets(d: WholeDaemon, { auth }: SheetsWorld): Prom
   for (const name of ['connections', 'cloud-files', 'documents'])
     assert.equal(await d.host.need(name), 'ready', d.lines.slice(-8).join(''));
   const { part } = await connectPart(d, auth, 'google_files', sam, 'personal');
-  await signInOn(d, auth, part, sam, { use: 'read_write' });
+  await signIn(d, auth, sam, part, { use: 'read_write' });
   return part;
 }

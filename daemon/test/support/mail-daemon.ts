@@ -1,12 +1,26 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { AccountsAnswer, ConnectionView, OAuthStart, SignInAnswer } from '@xinu/proto';
+import { setTimeout as wait } from 'node:timers/promises';
+import type {
+  AccountsAnswer,
+  CardRecord,
+  ConnectionView,
+  DraftCard,
+  JsonObject,
+  OAuthStart,
+  PrepareAnswer,
+  SignInAnswer,
+} from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { GOOGLE_CLIENT, MICROSOFT_CLIENT } from './connections-start.ts';
 import { PROFILES, startAuth } from './fake-auth/profiles.ts';
 import type { FakeAuth, Person } from './fake-auth/server.ts';
 import { FakeMail, type MailProvider } from './fake-mail/index.ts';
+import { PUBLIC } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
@@ -14,6 +28,7 @@ import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const GOOGLE_SECRET = 'the-secret-of-the-program';
 
+const REDIRECT = { kind: 'loopback', port: 49391 };
 const ENTRIES = {
   google: { client_id: GOOGLE_CLIENT, client_secret: GOOGLE_SECRET },
   microsoft: { client_id: MICROSOFT_CLIENT },
@@ -64,7 +79,10 @@ export async function connectOn(
   await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
   return { suite, mail };
 }
-/** One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands in for them here. */
+/**
+ * One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands
+ * in for them here.
+ */
 export async function connectPart(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
@@ -87,23 +105,72 @@ export async function connectPart(
       await phone.change('POST', `/secrets/connector.${id}`, { entry, value });
     await phone.change('POST', `/accounts/${id}/reauth`, { mode: 'check' });
   }
-  await signInOn({ phone }, auth, id, person);
+  await signIn({ phone }, auth, person, id);
   const part = (await view(id)).parts?.find((p) => p.service === service)?.id;
   return part === undefined ? assert.fail(`there is no ${service} in it`) : { suite: id, part };
 }
+
 /** From the tap to "Connected". `more`: what this sign-in is for, where that is more than reading. */
-export async function signInOn(
+export async function signIn(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
+  as: Person,
   id: string,
-  person: Person,
-  more: { use?: 'read_write' } = {},
+  more: JsonObject = {},
 ): Promise<void> {
-  const redirect = { kind: 'loopback', port: 49391 };
-  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect, ...more });
-  const back = auth.consent((start as unknown as OAuthStart).url, { as: person });
+  const start = await phone.change('POST', `/accounts/${id}/oauth/start`, { redirect: REDIRECT, ...more });
+  const back = auth.consent((start as unknown as OAuthStart).url, { as });
   const done = await phone.change('POST', `/accounts/${id}/oauth/finish`, back);
   assert.equal((done as unknown as SignInAnswer).status, 'connected', JSON.stringify(done));
+}
+/** The one tap that lets this mail account send and move, at the page of its provider. */
+export const allowMail = (
+  x: Pick<MailDaemon, 'd' | 'auth'>,
+  provider: MailProvider,
+  person: Person,
+  mail: string,
+) => signIn(x.d, x.auth[provider], person, mail, { use: 'read_write' });
+
+/** One tap on "Send": the phone prepares what stands in its editor, and signs what came back. */
+export async function tapSend(
+  d: WholeDaemon,
+  { draftId, rev, target, text: shown }: Pick<DraftCard, 'draftId' | 'rev' | 'target' | 'text'>,
+  text = shown,
+): Promise<PrepareAnswer> {
+  const answer = (await d.phone.change('POST', `/drafts/${draftId}/prepare`, {
+    ...{ rev, text, target: target as unknown as JsonObject },
+  })) as unknown as PrepareAnswer;
+  const digestInput = canonicalJson({ ...answer.content });
+  await d.approve({ ...answer, digestInput } as unknown as Parameters<WholeDaemon['approve']>[0]);
+  return answer;
+}
+/** As the phone has it. A daemon in a process of its own holds the data, and nobody else can read them meanwhile. */
+export async function draftOnPhone(
+  { phone }: WholeDaemon,
+  cardId: string,
+  what: string,
+  fits: (state: string) => boolean,
+): Promise<void> {
+  for (const end = performance.now() + 90_000; performance.now() < end; await wait(50)) {
+    await phone.sync();
+    const [card] = (phone.applied() as unknown as { payload: { card?: CardRecord } }[])
+      .flatMap(({ payload: { card: c } }) => (c?.kind === 'draft' && c.id === cardId ? [c] : []))
+      .slice(-1);
+    if (card !== undefined && fits(card.body.state)) return;
+  }
+  assert.fail(`the phone never showed ${what}`);
+}
+
+const WAY = new URL('../isolation/support/way.ts', import.meta.url);
+/** For `asProcess`: a daemon that is a program of its own has the same internet as the one of this test. `folder`: for a file. */
+export function sameInternet(web: FixtureWeb, folder: string): NodeJS.ProcessEnv {
+  const ca = join(folder, 'authority.pem');
+  writeFileSync(ca, web.ca);
+  const way = new URL(WAY);
+  way.search = new URLSearchParams({
+    ...{ port: String(web.net.places.get(PUBLIC.a)), address: PUBLIC.a },
+  }).toString();
+  return { NODE_OPTIONS: `--import ${way.href}`, NODE_EXTRA_CA_CERTS: ca };
 }
 
 export interface MailDaemon extends MailWorld {
