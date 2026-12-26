@@ -6,8 +6,13 @@ interface Word {
   thread: string;
   root: string | null;
   at: number;
-  /** When the owner said that the device was never theirs. Null while they are still asked. */
-  out: number | null;
+  /** The owner said that the device was never theirs. Null while they are still asked. */
+  out: Out | null;
+}
+/** The numbers of the last run and of the last session there were at that moment. */
+interface Out {
+  run: number;
+  session: number;
 }
 interface Known {
   words: Word[];
@@ -15,11 +20,12 @@ interface Known {
   works: Map<string, { root: string; begun: number }[]>;
 }
 
-const WORDS = `WITH strange (id, out) AS MATERIALIZED (SELECT id, disowned_at FROM devices WHERE is_owners = 0),
-  said (thread, run, at, out) AS (
-    SELECT m.thread_id, m.run_id, m.created_at, d.out FROM strange d CROSS JOIN messages m ON m.device_id = d.id
+const WORDS = `WITH strange (id, out_run, out_session) AS MATERIALIZED (
+    SELECT id, out_run, out_session FROM devices WHERE is_owners = 0),
+  said (thread, run, at, out_run, out_session) AS (
+    SELECT m.thread_id, m.run_id, m.created_at, d.out_run, d.out_session FROM strange d CROSS JOIN messages m ON m.device_id = d.id
       WHERE m.role = 'owner'
-    UNION ALL SELECT c.thread_id, c.run_id, c.resolved_at, d.out FROM strange d
+    UNION ALL SELECT c.thread_id, c.run_id, c.resolved_at, d.out_run, d.out_session FROM strange d
       CROSS JOIN cards c ON c.resolved_by = d.id WHERE c.kind IN ('question', 'draft'))
   SELECT w.*, r.root_id AS root FROM said w LEFT JOIN runs r ON r.id = w.run`;
 
@@ -69,7 +75,7 @@ export class Strangers {
     const words = (none ? [] : r.prepare(WORDS).all()).map((w): Word => ({
       ...{ thread: String(w['thread']), at: Number(w['at']) },
       root: typeof w['root'] === 'string' ? w['root'] : null,
-      out: typeof w['out'] === 'number' ? w['out'] : null,
+      out: typeof w['out_run'] === 'number' ? { run: w['out_run'], session: Number(w['out_session']) } : null,
     }));
     const works: Known['works'] = new Map();
     const roots = [...new Set(words.flatMap((w) => w.root ?? []))];
@@ -126,23 +132,24 @@ export class Strangers {
     if (this.#all().words.length === 0) return false;
     const up = this.#r
       .prepare(
-        `WITH RECURSIVE up (id, parent_id, thread_id, created_at) AS (
-           SELECT id, parent_id, thread_id, created_at FROM runs WHERE id = ?
-           UNION SELECT p.id, p.parent_id, p.thread_id, p.created_at FROM up JOIN runs p ON p.id = up.parent_id)
-         SELECT id, thread_id, created_at FROM up`,
+        `WITH RECURSIVE up (n, parent_id, thread_id) AS (
+           SELECT rowid, parent_id, thread_id FROM runs WHERE id = ?
+           UNION SELECT p.rowid, p.parent_id, p.thread_id FROM up JOIN runs p ON p.id = up.parent_id)
+         SELECT n, thread_id FROM up`,
       )
       .all([runId]);
     return up.some((u) =>
       this.#in(String(u['thread_id']), until).some((w) =>
-        w.out === null ? which === 'all' : Number(u['created_at']) <= w.out,
+        w.out === null ? which === 'all' : Number(u['n']) <= w.out.run,
       ),
     );
   }
 
   /** When the last of those went out whose words are in this talk; null when there are none. */
-  lastOut(threadId: string): number | null {
+  lastOut(threadId: string): Out | null {
     const out = this.#in(threadId, Number.MAX_SAFE_INTEGER).flatMap((w) => w.out ?? []);
-    return out.length === 0 ? null : Math.max(...out);
+    if (out.length === 0) return null;
+    return { run: Math.max(...out.map((o) => o.run)), session: Math.max(...out.map((o) => o.session)) };
   }
 }
 

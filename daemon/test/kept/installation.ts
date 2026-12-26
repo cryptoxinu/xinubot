@@ -13,7 +13,7 @@ import { rested } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { bytesOf, keyOf, privateTextOf } from './keys.ts';
 import type { World } from './part.ts';
-import { PARTS } from './parts/index.ts';
+import { MIDDLE, PARTS } from './parts/index.ts';
 import { ready, world } from './world.ts';
 
 /** A night in winter, 25 minutes before the backup of the night. */
@@ -86,8 +86,8 @@ export async function makeInstallation(
     await ready(d);
     await carriesPhone(d);
     for (const part of PARTS) {
-      // The last one leaves something in the middle, and a backup is of a daemon at rest.
-      if (part === PARTS.at(-1)) {
+      // The last ones leave something in the middle, and a backup is of a daemon at rest.
+      if (part === MIDDLE[0]) {
         await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint });
         await rested(d);
         await d.host.port('backupService').idle();
