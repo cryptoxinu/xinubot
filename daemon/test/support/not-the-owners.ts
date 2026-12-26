@@ -10,8 +10,8 @@ import child, { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import { stripTypeScriptTypes, syncBuiltinESMExports } from 'node:module';
 import { userInfo } from 'node:os';
-import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const CLOSED = ['.Trash', 'Documents', 'Desktop', 'Downloads', 'Library/Application Support/XinuBot'];
 /** The program asks the system for the home of the account, so no variable keeps it out of the real Trash. */
@@ -95,6 +95,16 @@ const withoutTypes = (): string => {
   return `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`;
 };
 
+/** What Xinu Host gives a release. That one refuses to start with any option beside it. */
+const AS_RELEASE = '--disable-sigusr1';
+/** A program beside this one that loads the guard first and then this one, which so sees the options that it was given. */
+function heldFirst(script: string): string {
+  const held = join(dirname(script), `held-${basename(script)}`);
+  const loads = [import.meta.url, pathToFileURL(script).href].map((x) => `import ${JSON.stringify(x)};\n`);
+  fs.writeFileSync(held, loads.join(''));
+  return held;
+}
+
 function guardPrograms(): void {
   const programs = child as unknown as Record<string, object>;
   for (const name of ['spawnSync', 'execFileSync', 'execSync']) {
@@ -108,8 +118,13 @@ function guardPrograms(): void {
     // One with rights of its own can read next to nothing, this file neither.
     const isNode = o.file === process.execPath || o.file === basename(process.execPath);
     if (!isNode || o.args === undefined || o.args.some((a) => a.startsWith('--permission'))) return;
+    const [name = o.file, first, script] = o.args;
+    if (first === AS_RELEASE && script !== undefined) {
+      o.args = [name, first, heldFirst(script), ...o.args.slice(3)];
+      return;
+    }
     const guard = o.args.some((a) => NO_TYPES.includes(a)) ? withoutTypes() : import.meta.url;
-    o.args = [o.args[0] ?? o.file, `--import=${guard}`, ...o.args.slice(1)];
+    o.args = [name, `--import=${guard}`, ...o.args.slice(1)];
   });
 }
 

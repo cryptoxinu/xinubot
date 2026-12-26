@@ -104,6 +104,28 @@ test('owners.program: a program that a test starts is held as well, and ends', (
   }
 });
 
+test('owners.release: one that is started as a release is held too, and sees no option that a release would refuse', (t) => {
+  const home = madeHome(t);
+  const root = scratchDir(t);
+  const [inner, outer] = [join(root, 'inner.mjs'), join(root, 'outer.ts')];
+  writeFileSync(
+    inner,
+    `import { readdirSync } from 'node:fs';
+     console.log(JSON.stringify([process.execArgv, process.argv.slice(2)]));
+     try { readdirSync(${JSON.stringify(join(home, 'Desktop'))}); } catch {}
+     console.log('went on');`,
+  );
+  const args = ['--disable-sigusr1', inner, '--port', '1'];
+  writeFileSync(
+    outer,
+    `import { spawn } from 'node:child_process';
+     spawn(process.execPath, ${JSON.stringify(args)}, { env: { XINU_TEST_OWNER: ${JSON.stringify(home)} }, stdio: 'inherit' });`,
+  );
+  const r = spawnSync(process.execPath, [`--import=${GUARD}`, outer], { encoding: 'utf8', env: {} });
+  assert.match(r.stderr, SAID);
+  assert.equal(r.stdout, '[["--disable-sigusr1"],["--port","1"]]\n');
+});
+
 test('owners.runner: every test of the runner has the guard', (t) => {
   const root = scratchDir(t);
   const file = 'proto/test/a/a.test.ts';
