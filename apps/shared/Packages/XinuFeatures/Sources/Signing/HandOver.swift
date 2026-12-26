@@ -2,6 +2,7 @@ import Look
 import Observation
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuSync
 
