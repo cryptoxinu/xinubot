@@ -249,6 +249,26 @@ export function findSkills(said: string, skills: readonly Findable[], near: Near
     .map((name) => ({ name, named: false }));
 }
 
+/** The names of those nearest to a message, the nearest first, whether or not one of them is meant. */
+export function closest(
+  said: string,
+  skills: readonly Findable[],
+  near: Near | null,
+  most: number,
+): string[] {
+  const { scores } = wordsOf(said, skills);
+  return skills
+    .flatMap(({ name }, i) => {
+      const [words, n] = [Math.min(MOST_WORDS, scores[i] ?? 0), near?.skills[i] ?? null];
+      const isFar = n === null || n.to < (near?.everyday ?? 0);
+      if (words < 0 || (words === 0 && isFar) || (n !== null && n.against >= n.to + AGAINST)) return [];
+      return [{ name, sum: (n?.to ?? 0) + WORDS * words }];
+    })
+    .sort((a, b) => b.sum - a.sum || (a.name < b.name ? -1 : 1))
+    .slice(0, most)
+    .map(({ name }) => name);
+}
+
 /** Those with enough of the words, the best first. */
 function best(scores: readonly number[], skills: readonly Findable[]): number[] {
   const nameOf = (i: number): string => skills[i]?.name ?? '';

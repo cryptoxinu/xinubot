@@ -165,7 +165,7 @@ const row = (r: Result): string =>
   ].join('; ');
 
 /** The part of memory that answers, over the program itself, with all that these skills say. */
-async function ready(embedder: Embedder, parts: readonly Part[]): Promise<Meanings> {
+export async function ready(embedder: Embedder, parts: readonly Part[]): Promise<Meanings> {
   const question = new OneQuestion({ clock: systemClock, embedder: () => embedder });
   const log = (): Logger => ({ error: (_: string, e: unknown) => console.error(e) }) as unknown as Logger;
   const similar = new Meanings({ clock: systemClock, log, embedder: () => embedder, question });

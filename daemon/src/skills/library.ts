@@ -10,7 +10,7 @@ import { headOf } from '../tools/cut.ts';
 import { sha256 } from '../tools/files/hash.ts';
 import { copySkill, rootOf } from './copy.ts';
 import type { DiskSkills } from './disk-source.ts';
-import { type Findable, type Finding, findSkills, isMisspelt, plain } from './find.ts';
+import { type Findable, type Finding, closest, findSkills, isMisspelt, plain } from './find.ts';
 import type { Hidden } from './hidden.ts';
 import { SKILL_FILE, digestOf, readSkill, requireSize, scriptsIn } from './folder.ts';
 import { HomeSkills, isBroken } from './home-source.ts';
@@ -39,6 +39,8 @@ import { noteUse, usesOf } from './uses.ts';
 export const MAX_BODY = 12_000;
 /** Of the skills of one bot's own, those that are on (rule 19). */
 export const MAX_OWN = 40;
+/** So many that the index has no line for are named beside a message with theirs. */
+const MOST_OTHERS = 3;
 
 export interface Loaded {
   body: string;
@@ -210,12 +212,38 @@ export class Library implements SkillLibrary {
   }
 
   async find(bot: string, space: string, said: string): Promise<Finding[]> {
-    if (said.trim() === '') return [];
+    return (await this.hear(bot, space, said, () => false)).found;
+  }
+
+  /** What the words of the owner ask for, and with their lines the nearest of those that `lack` one in the index. */
+  async hear(
+    bot: string,
+    space: string,
+    said: string,
+    lack: (name: string) => boolean,
+  ): Promise<{ found: Finding[]; others: { name: string; line: string }[] }> {
+    if (said.trim() === '') return { found: [], others: [] };
     const { skills, settings } = await this.#on(bot, space);
     const free = skills.filter((s) => s.onlyByName !== true || isCalled(said, s.name));
     const all = free.map((s) => findable(s, settings));
     const { similar, clock, failed } = this.#o;
-    return findSkills(said, all, await nearness({ similar: similar(), clock, failed }, said, all));
+    const near = await nearness({ similar: similar(), clock, failed }, said, all);
+    const found = findSkills(said, all, near);
+    const lines = new Map(
+      free
+        .filter((s) => s.onlyByName !== true && lack(s.name) && !found.some((f) => f.name === s.name))
+        .map((s) => [s.name, lineOf(s, settings)]),
+    );
+    const others =
+      lines.size === 0 || found.some((f) => f.named)
+        ? []
+        : closest(said, all, near, all.length)
+            .flatMap((name) => {
+              const line = lines.get(name);
+              return line === undefined ? [] : [{ name, line }];
+            })
+            .slice(0, MOST_OTHERS);
+    return { found, others };
   }
 
   /**

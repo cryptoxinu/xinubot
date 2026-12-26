@@ -1234,7 +1234,7 @@ default that one lane alone uses is stated in that lane's brief.
 | Tokens reserved for each byte of a request | the highest ratio seen for the model; 1.5 times the estimate until there is one |
 | New session after an idle time; its digest | 30 minutes since the last request, at the owner's next message; 1,500 tokens and the last two exchanges |
 | Compaction starts | at 40,000 tokens between turns, at 90,000 within a run; for a model with a window under 200,000 at 70 percent of the window when that is less (R-302) |
-| Prefix budget | cap 7,000 tokens; the parts sum to 6,790: tools 3,200 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 11,500 |
+| Prefix budget | cap 8,100 tokens; the parts sum to 7,890: tools 3,200 (pins included), harness rules 840, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500, connector index 150, space index 100. A desktop session that loads a vendor's computer tools has its own cap of 12,600 |
 | Cache-share gate | 70 percent from turn 3 of a fixed ten-turn warm trace, where the provider reports it |
 | Cost gates | the same trace with 20-minute gaps after turns 3 and 7: at most 1.5 times the warm one; the scripted normal day: at most 3.25 dollars at `evals/prices/normal-day.json` (`cost.gap_ratio`, `cost.day`) |
 | Signature gates, sends not counted | at most 8 on a normal day in week 1 and 3 in week 6 (`prompts.week1`, `prompts.week6`, R-123) |

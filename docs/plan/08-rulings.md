@@ -584,13 +584,13 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,790: tools 3,200 (pins included), harness rules
-840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+**R-072. Prefix budget.** The cap is 8,100 tokens and the parts sum to 7,890: tools 3,200 (pins included), harness rules
+840 (750 until CHANGES 674, 810 until CHANGES 916), owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 1,500 (400 until CHANGES 1036, with the caps 1,100 lower), connector
 index 150, space index 100. The 210 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
-any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 11,500 tokens.
+any part over its figure. A desktop session that loads a vendor's computer tools has its own cap of 12,600 tokens.
 
 **R-073. Cache and host measures.** Cache share is cached-read tokens over all input tokens on a fixed ten-turn warm
 trace, and must reach 70 percent from turn three where the provider reports it; where it does not, the result is
@@ -7691,6 +7691,11 @@ that entry 380 left open. The rule for words stays as it is and is what counts w
 5. **A skill from outside gains nothing by being near.** Its name, description and sentences are the words of a stranger and
    are never compared. Only the line that the owner signed for it is. Without one it is found by its words as before.
    Being found gives no right: it is a hint for the model, and loading, vouching and approvals are as they were.
+
+6. **The hint is a pointer, and the index is what the model finds a skill by** (entry 1036). Every skill that is on has its
+   line in the index as long as about 60 fit, and lines are shortened before one is left out. Of those that have none, the
+   three nearest to a message stand beside it with theirs. The index itself never depends on a message: it would leave the
+   cache, and a conversation keeps the one that it began with.
 
 Tests: `daemon/test/skills/similar.test.ts`, `daemon/test/skills/by-meaning.test.ts`, `daemon/test/memory/meanings.test.ts`,
 `evals/test/skills/meaning.test.ts`.

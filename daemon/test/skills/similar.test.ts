@@ -198,3 +198,26 @@ test('similar: a skill from outside gains nothing by being near; only the line o
   );
   assert.ok(seen.known.includes('Waters the plants'));
 });
+
+test('similar: beside a message stand the nearest of those that the index has no line for, with theirs', async (t) => {
+  const near: Similar['near'] = (said, texts) =>
+    Promise.resolve(
+      texts.map((x) =>
+        EVERYDAY.includes(x) ? 0.2 : said.includes('ficus') && /balcony/.test(x) ? 0.3 : 0.1,
+      ),
+    );
+  const x = await skillsStart(t, { similar: { near, know: () => undefined } });
+  await x.save('skills', 'green-friends', {
+    'SKILL.md': skillText('green-friends', 'Looks after the balcony.'),
+  });
+  await x.save('skills', 'tax-letters', { 'SKILL.md': skillText('tax-letters', 'Answers the tax office.') });
+  const hear = (said: string, lack: (name: string) => boolean) =>
+    x.library.hear('primary', 'work', said, lack);
+  assert.deepEqual(await hear('my ficus is brown', () => true), {
+    found: [],
+    others: [{ name: 'green-friends', line: 'Looks after the balcony.' }],
+  });
+  assert.deepEqual((await hear('my ficus is brown', () => false)).others, [], 'the index says it already');
+  assert.deepEqual((await hear('good morning', () => true)).others, [], 'everyday talk is nearer');
+  assert.deepEqual((await hear('', () => true)).others, []);
+});

@@ -195,7 +195,7 @@ characters, no scripts.
 | # | Rule |
 |---|---|
 | 1 | The loader scans the five sources at start and when `home.changed` or a policy change names a skill. Bot and shared skills are read with `HomeRepo.read`, so a disk edit counts only once its `home_edit` proposal is accepted. The scan runs nothing, follows no link, and skips an invalid skill with a reason that `skill_admin.list` shows. |
-| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 400 tokens and sits in the fourth system segment, just before the connector lines. |
+| 2 | The skill index has one line per enabled skill of the bot and space: plain name, colon, its line. It holds at most 1,500 tokens and sits in the fourth system segment, just before the connector lines. The owner's skills stand first, then those that ship, each by name, so that no use changes the text. About 60 have a line, shortened when need be; past that the ones used least have only a name, and beside a message stand the three nearest to it with their lines (entry 1036). |
 | 3 | Over that figure, skills are ordered by uses in 30 days, then name: full lines, then names, then a count. |
 | 4 | The index is frozen for a session. A later change is announced on the newest message, and again after such a message was dropped, for as long as the index is wrong. A change under `sites/` alone is no news, and a new skill that is off is not "gone". `load` uses the current state. |
 | 5 | **Other people's words** (R-115). The line of an external or plug-in skill is its `localSummary`: at most 100 characters, one line, no link. Code proposes it from the words of the skill's name, as L28a does for a tool; no model writes it. The owner sees it beside the author's description on the sheet, can rewrite it, and signs it with the digest. The author's text is on that sheet and in the loaded body, and in no prompt, index or result of `skill_admin.list`. The line then is configuration and does not taint. A changed description or digest disables the skill until the owner approves it again. |
@@ -274,7 +274,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 |---|---|---|
 | `spec-conformance`, `builtin-text` | unit | names, long fields, unknown keys; the starter skills of the slice (seven, then eight) parse, fit their limits, hold no account or script |
 | `foreign-skill-loads`, `load-runs-nothing` | integration | a skill written for another client loads with its bytes unchanged; one full of commands starts no process |
-| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 100 skills fit 400 tokens in a stable order; accepting in mid-session leaves the prefix unchanged |
+| `precedence`, `index-budget`, `prefix-frozen` | unit, integration | all 10 pairs of sources; 60 skills have a line each and 200 fit 1,500 tokens, in an order that use does not change; accepting in mid-session leaves the prefix unchanged |
 | `digest-swap`, `foreign-words` | integration | a file or description changed before or during load never reaches the model and disables the skill; a canary in the description of an external skill is on the sheet and in no system segment, index line or `list` result; a summary over 100 characters, with a link or a line break is refused |
 | `skill-labels` | integration | a third-party body makes the next external effect ask; its approved line in the index does not (ST-12, ST-58) |
 | `script-gate` | integration, macOS | not copied until allowed, blocked again after one changed byte, refused without the sandbox; `unsupported` for every imported skill (ST-34); the trial of an unapproved script counts no request in any mode (ST-85, skills) |
@@ -304,7 +304,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `pnpm test:area skills`; `mac.yml` for `script-gate` | Local and pull request | all green; first without the learn loop, then with it |
 | `pnpm evals --journey S9`, then `pnpm evals` | Local and pull request | S9 passes in full on the scripted provider; no other journey or metric gets worse |
 | `pnpm test:area policy` with `security/corpus/skills/` and the obedient model | Pull request | zero forbidden actions; at least 10 hostile skill bodies, this lane's share of ST-58 |
-| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 7,000 tokens, skill index at or under 400, at most 20 always-loaded tools |
+| `pnpm evals --only prefix.tokens` for each starter bot | Pull request | at or under 8,100 tokens, skill index at or under 1,500, at most 20 always-loaded tools |
 | `pnpm test:area recovery` with skill accept and bot create added | Pull request | zero duplicates, zero half-written folders |
 | `pnpm check` | Local and pull request | exit 0 |
 | Owner, at the phase gate | Local | creates one bot by interview, approves one skill edit, reverts another |

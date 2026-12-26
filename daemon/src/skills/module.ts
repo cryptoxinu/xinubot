@@ -12,8 +12,8 @@ import { skillTool } from '../tools/skill/skill.ts';
 import { readJson } from '../tools/stored.ts';
 import { type DiskSkills, builtinSkills, externalSkills } from './disk-source.ts';
 import { SKILL_FILE } from './folder.ts';
-import { type News, hintText, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
-import { readIndex } from './index-text.ts';
+import { type News, hintText, lacksLine, newsOf, ownWords, sessionOf, touchedSince } from './hints.ts';
+import { type Listed, readIndex } from './index-text.ts';
 import { Library } from './library.ts';
 import { SKILL_KEY, lineOf, settingsOf } from './settings.ts';
 import type {} from './similar.ts';
@@ -118,17 +118,22 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
       async function newsFor(
         bot: string,
         space: string,
-        { since, prefix }: { since: number; prefix: string },
+        { since, frozen }: { since: number; frozen: Listed },
       ): Promise<News> {
         const settings = made.settings();
         const on = (await made.listFor(bot, space)).filter((s) => s.onlyByName !== true);
-        const { system } = await readJson<Prefix>(h.port('blobs'), prefix);
         return newsOf(
-          readIndex(system.map((s) => s.text).join('\n\n')),
+          frozen,
           on.map((s) => ({ ...s, line: lineOf(s, settings) })),
           h.store.readTx((r) => touchedSince(r, bot, since)),
         );
       }
+
+      /** The index that a conversation began with. */
+      const frozenIn = async (prefix: string): Promise<Listed> => {
+        const { system } = await readJson<Prefix>(h.port('blobs'), prefix);
+        return readIndex(system.map((s) => s.text).join('\n\n'));
+      };
 
       const ready = (): Promise<unknown> => h.need('skills');
       promptPart(
@@ -149,10 +154,17 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
             session: sessionOf(r, runId),
           }));
           const [bot, space] = [String(run?.['bot']), String(run?.['space'])];
-          const found = await made.find(bot, space, ownWords(input));
-          const news = session === null ? NO_NEWS : await newsFor(bot, space, session);
+          const frozen = session === null ? null : await frozenIn(session.prefix);
+          const { found, others } = await made.hear(
+            ...([bot, space, ownWords(input)] as const),
+            (name) => frozen !== null && lacksLine(frozen, name),
+          );
+          const news =
+            session === null || frozen === null
+              ? NO_NEWS
+              : await newsFor(bot, space, { since: session.since, frozen });
           // Names, and lines that the owner or we have written: nothing in them is somebody else's.
-          return { skills: hintText(found, news), labels: NONE };
+          return { skills: hintText(found, news, others), labels: NONE };
         },
         ['skills'],
       );
