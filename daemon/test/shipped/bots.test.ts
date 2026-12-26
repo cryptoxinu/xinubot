@@ -6,6 +6,7 @@ import { rightsOf } from '../../src/bots/rights.ts';
 import { starter, starters } from '../../src/bots/starters.ts';
 import { schedulerModule } from '../../src/scheduler/module.ts';
 import { shippedModule } from '../../src/shipped/module.ts';
+import { openOf } from '../../src/store/index.ts';
 import type { Updates } from '../../src/update/service.ts';
 import { putState } from '../../src/update/state.ts';
 import { type BotsTest, botsStart } from '../support/bots-start.ts';
@@ -303,17 +304,15 @@ test('shipped.skipped: what cannot be written down for one bot keeps nothing fro
   const [first, second] = [travel, research].sort();
   // As on a full disk: neither what is new for it nor that it was left out.
   b.tx((x) =>
-    x
-      .prepare(
-        `CREATE TRIGGER full BEFORE INSERT ON shipped_updates WHEN NEW.bot = '${first}'
-         BEGIN SELECT RAISE(ABORT, 'full'); END`,
-      )
-      .run([]),
+    openOf(x).db.exec(
+      `CREATE TRIGGER full BEFORE INSERT ON shipped_updates WHEN NEW.bot = '${first}'
+       BEGIN SELECT RAISE(ABORT, 'full'); END`,
+    ),
   );
   b.build('1.1.0');
   assert.ok(!b.text(`bots/${first}/SOUL.md`)?.includes(NEW_BULLET));
   assert.ok(b.text(`bots/${second}/SOUL.md`)?.includes(NEW_BULLET));
-  b.tx((x) => x.prepare('DROP TRIGGER full').run([]));
+  b.tx((x) => openOf(x).db.exec('DROP TRIGGER full'));
   b.build('1.1.0');
   assert.ok(b.text(`bots/${first}/SOUL.md`)?.includes(NEW_BULLET));
 });

@@ -110,9 +110,9 @@ test('R-542: what was switched off or paused since the copy is found, and nothin
 
   const work = (slug: string, enabled: 0 | 1, ...causes: string[]): string =>
     `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, holds, unread_count,
-       labels, space, created_at)
+       failure_count, budget_hits, per_run_micro, per_day_micro, labels, space, created_at)
      VALUES ('primary', '${slug}', 'x', 1, ${enabled}, 'normal', 'user',
-       '${JSON.stringify(causes.map((cause) => ({ cause, since: 1 })))}', 0,
+       '${JSON.stringify(causes.map((cause) => ({ cause, since: 1 })))}', 0, 0, 0, 0, 0,
        '{"spaces":["personal"],"private":false,"untrusted":false,"privateSources":[]}', 'personal', 1);`;
   const before =
     work('a', 1) +
