@@ -95,12 +95,14 @@ const RANK: Record<Value['kind'], number> = {
   empty: 4,
   bad: 4,
 };
+/** As a dictionary has them: `Ärmel` stands near `Arm`, and not behind `Zelt`. */
+const LETTERS = new Intl.Collator('en');
 function compareValues(a: Value, b: Value): number {
   if (RANK[a.kind] !== RANK[b.kind]) return RANK[a.kind] - RANK[b.kind];
   const [x, y] = [a.kind === 'number' ? parse(a.text) : null, b.kind === 'number' ? parse(b.text) : null];
   if (x !== null && y !== null) return compare(x, y);
-  const [s, t] = a.kind === 'text' ? [folded(a.text), folded(b.text)] : [a.text, b.text];
-  return s < t ? -1 : s > t ? 1 : 0;
+  if (a.kind === 'text') return LETTERS.compare(folded(a.text), folded(b.text));
+  return a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
 }
 
 /** The plain value again as one that can be compared. */

@@ -18,7 +18,8 @@ public struct RoomsConnected: View {
       if Compat.isPhone {
         list
       } else {
-        list.safeAreaBar(edge: .top, spacing: 0) { header }.frame(width: 520, height: 440)
+        list.safeAreaBar(edge: .top, spacing: 0) { header }
+          .frame(width: Size.Mac.connected.width, height: Size.Mac.connected.height)
       }
     }
     .confirmationDialog(

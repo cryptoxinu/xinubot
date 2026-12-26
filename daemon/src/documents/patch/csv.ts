@@ -7,6 +7,7 @@ import type { DateOrder } from '../types.ts';
 import type { Book } from '../xlsx/workbook.ts';
 import type { Placed } from '../fit.ts';
 import type { RowsPlan } from '../append.ts';
+import { type ArrangePlan, reordered } from '../arrange.ts';
 import { refOf } from '../refs.ts';
 
 /** A text file with one sign for each unit of its encoding, so that a place in the text is a place in the file. */
@@ -288,6 +289,35 @@ export function appendCsv(
     manifest: [{ part: '', was: [at, at], now: [at, at + made.length], kind: 'row' }],
     asText,
     notes: [...new Set(notes)],
+  };
+}
+
+/** Takes lines out of a text file and puts others in order. Each stays as it is written, to the byte. */
+export function arrangeCsv(
+  bytes: Buffer,
+  book: Book,
+  plan: ArrangePlan,
+): {
+  bytes: Buffer;
+  manifest: { part: string; was: [number, number]; now: [number, number]; kind: 'row' }[];
+} {
+  const units = unitsOf(bytes);
+  const { mark, skip } = book.fields ?? { mark: ',', skip: 0 };
+  const { first, last } = plan;
+  const wanted = new Set(Array.from({ length: last - first + 1 }, (_, i) => first + i));
+  const place = (n: number): number => units.skip + n * units.size;
+  const lines = new Map(
+    [...fieldsIn(units.text, skip, mark, wanted)].map(([row, fields]) => [
+      row,
+      { from: place(fields[0]?.from ?? 0), to: place(fields.at(-1)?.to ?? 0) },
+    ]),
+  );
+  // One letter for each byte, whatever its encoding is.
+  const { from, to, text } = reordered(bytes.toString('latin1'), lines, plan);
+  const made = Buffer.from(text, 'latin1');
+  return {
+    bytes: Buffer.concat([bytes.subarray(0, from), made, bytes.subarray(to)]),
+    manifest: [{ part: '', was: [from, to], now: [from, from + made.length], kind: 'row' }],
   };
 }
 
