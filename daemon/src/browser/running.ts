@@ -22,6 +22,10 @@ const CALM_MS = 60_000;
 const UPDATE_MS = 15 * 60_000;
 /** So long does whoever needs a Chrome wait, with the check of a new version and the end of one that was there before. */
 export const MOST_WAIT_MS = 4 * 60_000;
+/** A start that was told to end and has not so long after that is looked into, and again after the same time. */
+export const STUCK_MS = 2 * 60_000;
+/** So long the Mac has to say which processes there are, and to end them. */
+const LEFT_MS = 25_000;
 /** So long does whoever closes it wait for one that is only starting. */
 const END_MS = 30_000;
 
@@ -46,6 +50,19 @@ export interface RunningParts {
   lost(why: 'crash' | 'memory'): void;
   tell(state: 'ok' | 'degraded' | 'critical', text: string): void;
 }
+interface Starting {
+  key: string;
+  work: Promise<Chrome>;
+  /** Tells it to end. */
+  stop: AbortController;
+  /** Nothing waits for it any more, and it may touch nothing that others use. */
+  letGo: AbortController;
+  /** The folders on which it has begun a Chrome, and when the first began. */
+  folders: Set<string>;
+  at: number;
+  /** Resolves when another one may start. */
+  over: PromiseWithResolvers<void>;
+}
 interface Off {
   say: string;
   /** A version of which we know that it answers wrongly, tried again when it or our build changes. */
@@ -63,7 +80,8 @@ export class Running {
    * One that is starting. `stop` ends it: whoever closes the browser means that one too. It stands here until nothing of
    * it is at work any more, also when nobody waits for it: until then no other Chrome starts, and no profile is cleared.
    */
-  #starting: { key: string; work: Promise<Chrome>; stop: AbortController } | null = null;
+  #starting: Starting | null = null;
+  #stuck: { cancel(): void } | null = null;
   #off: Off | null = null;
   #rest: { cancel(): void } | null = null;
   #watch: { cancel(): void } | null = null;
@@ -127,14 +145,16 @@ export class Running {
       const other = this.#starting;
       if (other === null) break;
       if (other.key === key && !other.stop.signal.aborted) return inTime(other.work);
-      await inTime(settled(other.work));
+      await inTime(other.over.promise);
     }
-    const stop = new AbortController();
-    const work = this.#open(key, stop.signal).finally(() => {
-      this.#starting = null;
-      this.used();
+    const [stop, letGo] = [new AbortController(), new AbortController()];
+    const over = Promise.withResolvers<void>();
+    const how = { key, stop, letGo, over, folders: new Set<string>(), at: clock.now() };
+    const work = this.#open(how).finally(() => {
+      this.#ended(how);
     });
-    this.#starting = { key, work, stop };
+    this.#starting = { ...how, work };
+    stop.signal.addEventListener('abort', () => this.#lookLater(), { once: true });
     return inTime(work, () => {
       const why = late();
       stop.abort(why);
@@ -142,11 +162,70 @@ export class Running {
     });
   }
 
-  async #open(key: string, signal: AbortSignal): Promise<Chrome> {
+  /** It is over, or it is let go: another one may start, and what was said of it counts no more. */
+  #ended({ over }: Pick<Starting, 'over'>): void {
+    if (this.#starting?.over !== over) return;
+    this.#starting = null;
+    this.#stuck?.cancel();
+    this.#stuck = null;
+    over.resolve();
+    if (this.#off?.say === STUCK) {
+      this.#off = null;
+      this.#p.tell('ok', '');
+    }
+    this.used();
+  }
+  #lookLater(): void {
+    this.#stuck?.cancel();
+    this.#stuck = this.#p.clock.setTimer(STUCK_MS, () => void this.#lookAtStuck());
+  }
+  /**
+   * A start that was told to end and does not. When all that is left of it are processes that it began itself, they are ended
+   * by their own numbers, and the browser works again. Else it stays off, for a second Chrome beside it could be ended with
+   * it, and the owner reads what they can do.
+   */
+  async #lookAtStuck(): Promise<void> {
+    const it = this.#starting;
+    if (it?.stop.signal.aborted !== true) return;
+    const isClear = await withDeadline(this.#p.clock, LEFT_MS, this.#clearLeft(it), () => new Late()).catch(
+      () => false,
+    );
+    if (this.#starting !== it) return;
+    if (isClear) {
+      it.letGo.abort(new Late());
+      return this.#ended(it);
+    }
+    if (this.#off?.say !== STUCK) this.#switchOff({ say: STUCK }, 'critical');
+    if (!this.#isStopped) this.#lookLater();
+  }
+  /** Whether nothing of it is left on its folders. Nobody else's process is ended for that. */
+  async #clearLeft({ folders, at }: Starting): Promise<boolean> {
+    const { system } = this.#p;
+    // It has begun nothing yet, so what it waits for is the end of the one before it.
+    if (folders.size === 0) return false;
+    // The Mac gives the time of a process in whole seconds.
+    const since = Math.floor(at / 1000) - 1;
+    for (const folder of folders) {
+      const left = await system.processesOf(folder);
+      if (left.some((p) => p.startedAt < since)) return false;
+      if (left.length === 0) continue;
+      await system.end(left, 'SIGKILL');
+      if ((await system.processesOf(folder)).length > 0) return false;
+    }
+    return true;
+  }
+
+  async #open(it: Omit<Starting, 'work'>): Promise<Chrome> {
+    const { key, stop, folders } = it;
+    const { signal } = stop;
     await this.#closeOpen();
     signal.throwIfAborted();
-    const app = await this.#checked(signal);
-    const chrome = await this.#start(app, join(this.#p.profiles, key), signal);
+    const app = await this.#checked(it);
+    const chrome = await this.#start(app, join(this.#p.profiles, key), {
+      signal,
+      folders,
+      letGo: it.letGo.signal,
+    });
     if (signal.aborted) await chrome.close();
     signal.throwIfAborted();
     this.#now = { key, chrome };
@@ -156,11 +235,16 @@ export class Running {
     return chrome;
   }
 
-  #start(app: string, profile: string, signal: AbortSignal): Promise<Chrome> {
+  #start(
+    app: string,
+    profile: string,
+    { signal, letGo, folders }: { signal: AbortSignal; letGo: AbortSignal; folders: Set<string> },
+  ): Promise<Chrome> {
     const { clock, downloads } = this.#p;
+    folders.add(profile);
     let mine: Chrome | null = null;
     const begun = this.#p.start({
-      ...{ app, profile, downloads, signal, refuses: (h: string) => this.#p.refuses(h) },
+      ...{ app, profile, downloads, signal, letGo, refuses: (h: string) => this.#p.refuses(h) },
       onFault: (what) => this.#switchOff({ say: `${what}.`, until: clock.now() + HOUR }, 'critical'),
       onGone: () => {
         if (mine === null || this.#now?.chrome !== mine) return;
@@ -176,7 +260,7 @@ export class Running {
   }
 
   /** The app is there, is the vendor's, can be changed by nobody else, and this version of it answers as it should. */
-  async #checked(signal: AbortSignal): Promise<string> {
+  async #checked(it: Omit<Starting, 'work'>): Promise<string> {
     if (this.#isStopped) throw new XinuError('tool_failed', 'the browser is off');
     const app = this.#p.app();
     if (app === null) throw new XinuError('unsupported', NO_CHROME, { notYet: 'chrome' });
@@ -193,7 +277,7 @@ export class Running {
       this.#switchOff({ say, version, until: this.#p.clock.now() + HOUR }, 'critical');
       throw new XinuError('tool_failed', say);
     }
-    if (this.#tried !== version) await this.#try(app, version, signal);
+    if (this.#tried !== version) await this.#try(app, version, it);
     return app;
   }
 
@@ -201,7 +285,9 @@ export class Running {
    * On a folder of its own, before anybody gets a tab. Broken is only what answered and answered wrongly. One that was
    * too slow, or did not start because the disk was full or the Mac did not say something, is tried again.
    */
-  async #try(app: string, version: string, signal: AbortSignal): Promise<void> {
+  async #try(app: string, version: string, it: Omit<Starting, 'work'>): Promise<void> {
+    const { folders } = it;
+    const [{ signal }, { signal: letGo }] = [it.stop, it.letGo];
     const { clock, profiles, build } = this.#p;
     const marks = join(profiles, '.known-broken');
     if ((await readFile(marks, 'utf8').catch(() => '')) === `${build} ${version}`)
@@ -210,7 +296,8 @@ export class Running {
     for (const [n, ms] of CHECK_MS.entries()) {
       const profile = join(profiles, `.check-${n}`);
       const over = new AbortController();
-      const begun = this.#start(app, profile, AbortSignal.any([signal, over.signal]));
+      const either = AbortSignal.any([signal, over.signal]);
+      const begun = this.#start(app, profile, { signal: either, letGo, folders });
       const work = begun.then((c) => this.#p.tryOut(c));
       const verdict = await withDeadline(clock, ms, work, () => new Late()).catch((e: unknown) =>
         e instanceof Late ? 'late' : 'failed',
@@ -221,6 +308,8 @@ export class Running {
         (c) => c.close(),
         () => undefined,
       );
+      // The next start may be at work on the same folder.
+      letGo.throwIfAborted();
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
       signal.throwIfAborted();
       if (verdict === true) {
@@ -325,7 +414,7 @@ export class Running {
     await this.#closeOpen(o);
     if (under === null) return;
     const still = (): XinuError => new XinuError('conflict', 'the browser that was starting does not end');
-    await withDeadline(this.#p.clock, END_MS, settled(under.work), still);
+    await withDeadline(this.#p.clock, END_MS, under.over.promise, still);
   }
   async #closeOpen(o: { atOnce?: true } = {}): Promise<void> {
     const { chrome } = this;
@@ -348,17 +437,14 @@ export class Running {
   async stop(): Promise<void> {
     this.#isStopped = true;
     this.#calm?.cancel();
-    await this.close();
+    await this.close().finally(() => this.#stuck?.cancel());
   }
 }
 
 class Late extends Error {}
-/** When it is over, however it ended. */
-const settled = (work: Promise<unknown>): Promise<void> =>
-  work.then(
-    () => undefined,
-    () => undefined,
-  );
+/** For the owner, on the page of health, and for the bot that wanted a page. */
+export const STUCK =
+  'The browser was starting and does not come to its end, so it stays off. Restart Xinu Bot, and it works again.';
 export const NO_CHROME = 'Google Chrome is not on this Mac. Install it, and the browser works.';
 
 /** In the owner's own folder of apps, or in that of the Mac. */

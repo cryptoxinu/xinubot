@@ -1,7 +1,7 @@
 import type { Json, Operation, SignedOperation, StageFieldRequest, StageRequest } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import type { DaemonModule } from '../host.ts';
 import { mountTransient } from '../gateway/mount.ts';
+import type { DaemonModule } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { Fill } from './fill.ts';
 import { SignIns } from './sign-ins.ts';
@@ -32,13 +32,16 @@ export function credentialsModule(): DaemonModule {
           lighten: (tab, { back }) => {
             browser().lighten(tab, back);
           },
-          signedIn: (tab) => {
-            browser().challenges.signedIn(tab.id);
+          signedIn: (t, tab) => {
+            browser().challenges.signedIn(t, tab.id);
+          },
+          refused: (account) => {
+            browser().sites.refused(account);
           },
         });
         const made = signIns;
-        browser().challenges.onEnd((tab, end) => {
-          made.cardEnded(tab, end);
+        browser().challenges.onEnd((t, e) => {
+          made.cardEnded(t, e);
         });
         return signIns;
       };
@@ -65,16 +68,18 @@ export function credentialsModule(): DaemonModule {
             clientOpId: body.clientOpId,
             route: 'POST /secrets/stage/{stageId}/{field}' as const,
           };
-          const named = (accountId: string): void => {
-            h.store.setOp(op, { status: 'code', accountId });
+          const named = (): void => {
+            h.store.setOp(op, { status: 'code' });
           };
           const [stage, field] = [params['stageId'] ?? '', params['field'] ?? ''];
           return ok<Json>(await all().put(stage, field, body.value, deviceId, named));
         },
-        present({ accountId }, c) {
-          const result = accountId === undefined ? null : all().answerFor(accountId, c.deviceId);
+        // The stage that it was typed into belongs to one sign-in, so a newer one says nothing here.
+        present({ status }, c, { params }) {
+          const isCode = status === 'code';
+          const result = isCode ? all().answerOf(params['stageId'] ?? '', c.deviceId) : null;
           if (result !== null) return ok<Json>({ result });
-          const reason = accountId === undefined ? 'told_once' : 'under_way';
+          const reason = isCode ? 'under_way' : 'told_once';
           throw new XinuError('conflict', 'this field was taken already', { reason });
         },
       });
@@ -96,7 +101,6 @@ export function credentialsModule(): DaemonModule {
       });
     },
     work(h) {
-      SignIns.sweep(h.store, h.clock);
       unhook ??= h.store.onCommit((events) => {
         if (events.some((e) => e.type === 'system.paused')) void signIns?.endAll();
         for (const e of events) {
@@ -110,7 +114,7 @@ export function credentialsModule(): DaemonModule {
     async stop() {
       unhook?.();
       unhook = null;
-      await signIns?.stop();
+      await signIns?.endAll();
     },
   };
 }

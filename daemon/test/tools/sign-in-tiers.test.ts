@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { SignInFailure, SignInResult } from '../../src/browser/types.ts';
+import { type SignInParts, signInTool } from '../../src/tools/sign-in/sign-in-tool.ts';
+import type { ToolContext } from '../../src/tools/types.ts';
+
+const ACCOUNT = 'acc_01JZ0000000000000000000000';
+
+/** The tool with a way that answers in turn what it is told to, and a browser that only notes what is asked of it. */
+function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null = null) {
+  const log: string[] = [];
+  const site = { account: ACCOUNT, label: 'club' };
+  const browser = {
+    tabs: { ofRun: () => [] },
+    sites: { refused: (id: string) => void log.push(`refused ${id}`) },
+    siteFor: () => site,
+    take: () => Promise.resolve({ id: 'tab_1' }),
+    isSignedIn: () => Promise.resolve(false),
+    drop: () => Promise.resolve(void log.push('drop')),
+    bySignIn: () => Promise.resolve(void log.push('owner')).then(() => ({ cardId: 'crd_1', until: 1 })),
+  } as unknown as SignInParts['browser'];
+  const tool = signInTool({
+    ...{ browser, canClaim: () => true, outcome: () => known },
+    tiers: () => [
+      {
+        tier: 1,
+        run: () => {
+          log.push('send');
+          return Promise.resolve(answers.shift() ?? assert.fail('it was asked once too often'));
+        },
+      },
+    ],
+  });
+  const ask = async (runId: string): Promise<string> => {
+    const ctx = {
+      ...{
+        runId,
+        space: 'work',
+        stepId: `step_${log.length}`,
+        key: 'k',
+        signal: new AbortController().signal,
+      },
+      clock: { now: () => 1 },
+    } as unknown as ToolContext;
+    const r = await tool.run('sign_in', { account: ACCOUNT }, ctx);
+    if (r.wait !== undefined) return 'the owner';
+    const [block] = r.content;
+    const said = JSON.parse(block?.type === 'text' ? block.text : '{}') as { ok: boolean; reason?: string };
+    return said.reason ?? 'ok';
+  };
+  return { log, ask };
+}
+
+test('signin.refused_once: a login that the site refused stands at the account, and the same run sends it no second time', async () => {
+  const x = lab([
+    { ok: false, reason: 'rejected' },
+    { ok: true, how: 'broker' },
+  ]);
+  assert.equal(await x.ask('run_1'), 'rejected');
+  assert.deepEqual(x.log, ['send', `refused ${ACCOUNT}`, 'drop']);
+  assert.equal(await x.ask('run_1'), 'the owner');
+  assert.deepEqual(x.log.slice(3), ['owner'], 'nothing was sent');
+  assert.equal(await x.ask('run_2'), 'ok', 'another run is another order');
+});
+
+test('signin.refused_once: one that may have worked is not sent again either, and says nothing bad of the account', async () => {
+  const x = lab([{ ok: false, reason: 'unconfirmed' }]);
+  assert.equal(await x.ask('run_1'), 'unconfirmed');
+  assert.equal(await x.ask('run_1'), 'the owner');
+  assert.deepEqual(x.log, ['send', 'drop', 'owner']);
+  // Nor after a restart, when only the rows know of it.
+  const y = lab([], 'unconfirmed');
+  assert.equal(await y.ask('run_1'), 'the owner');
+  assert.deepEqual(y.log, ['owner']);
+});

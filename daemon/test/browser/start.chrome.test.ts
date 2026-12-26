@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { type Chrome, WHOLE_START_MS } from '../../src/browser/chrome/chrome.ts';
 import { DROPPED, OURS } from '../../src/browser/chrome/flags.ts';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
-import { MOST_WAIT_MS, Running } from '../../src/browser/running.ts';
+import { MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
 import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Clock } from '../../src/ports.ts';
@@ -127,6 +127,9 @@ test('chrome.start_ends: a Mac that never says which processes there are holds n
     assert.equal(why, 'tool_failed', which);
   }
   assert.equal(starts.length, 1);
+  // The Mac does not say either whether something of it is left, so the browser stays off, and that is said.
+  await clock.advance(STUCK_MS);
+  assert.equal(running.why, STUCK);
   const closing = assert.rejects(running.close(), codeIs('conflict'));
   await clock.advance(30_000);
   await closing;
@@ -244,6 +247,42 @@ test(
     assert.equal(await starting, 'ended');
     assert.equal(looks, 0, 'somebody still looks for what to end');
     await (await x.start()).close();
+  },
+);
+
+test(
+  'chrome.let_go: a start that was let go touches nothing of the Chrome that came after it',
+  { skip },
+  async (t) => {
+    const stuck = Promise.withResolvers<void>();
+    let asked = 0;
+    const x = await chromeLab(t, {
+      system: {
+        processesOf: async (profile) => {
+          if (++asked === 2) {
+            await stuck.promise;
+            throw new Error('/bin/ps gave no answer');
+          }
+          return macBrowserSystem.processesOf(profile);
+        },
+      },
+    });
+    const letGo = new AbortController();
+    const first = assert.rejects(x.start({ letGo: letGo.signal }));
+    await until('the first one hangs', () => asked === 2);
+    const folder = join(x.folder, 'work');
+    await macBrowserSystem.end(await macBrowserSystem.processesOf(folder), 'SIGKILL');
+    while ((await macBrowserSystem.processesOf(folder)).length > 0)
+      await new Promise<void>((ok) => void systemClock.setTimer(20, ok));
+    letGo.abort(new Error('let go'));
+    const c = await x.start();
+    const pids = (await c.processes()).map((p) => p.pid);
+    stuck.resolve();
+    await first;
+    await settle();
+    const now = new Set((await c.processes()).map((p) => p.pid));
+    assert.ok(pids.length > 0 && now.has(pids[0] ?? 0));
+    assert.equal(await (await c.blank()).evaluate('1 + 1'), 2);
   },
 );
 

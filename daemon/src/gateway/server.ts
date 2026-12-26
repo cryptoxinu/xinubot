@@ -638,7 +638,7 @@ export class GatewayServer {
     this.#mayStill(caller);
     const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
     try {
-      return claimed ? await h.run(q, c) : h.present(op, c);
+      return claimed ? await h.run(q, c) : h.present(op, c, q);
     } catch (e) {
       throw bare(e);
     }

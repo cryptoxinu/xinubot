@@ -196,6 +196,21 @@ describe('signing in by hand', { skip: noChrome }, () => {
     assert.deepEqual([tabs.all.length, o.above.length, o.closed], [1, 0, 0]);
   });
 
+  test('byhand.name_seen: where the site shows a name, a run that asks again may see it where the owner is', async () => {
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+    account = x.site('club', HOST, { state: 'needs_sign_in' });
+    x.web.set(`${HOST}/me`, () => ({ body: isIn ? '<p id=who>Alex@example.com</p>' : '<p>Nobody</p>' }));
+    const { call, o } = await begun();
+    isIn = true;
+    await pageOf(o).goto(`https://${HOST}/`);
+    assert.equal(said(await x.goOn(w, call, 'owner_message'))['reason'], 'needs_owner');
+    const again = await signIn();
+    assert.equal(again.wait?.needs, 'sign_in', 'this page shows no name');
+    await pageOf(o).goto(`https://${HOST}/me`);
+    assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
+    assert.deepEqual(said(await signIn()), { ok: true, how: 'owner', tab: o.id });
+  });
+
   test('byhand.nobodys_window: a window that nobody says who opened is closed, beside a tab of the owner', async () => {
     const { o } = await begun();
     const page = await pageOf(o).context().newPage();
@@ -226,12 +241,20 @@ describe('signing in by hand', { skip: noChrome }, () => {
       CANARY,
       'what they typed still stands there',
     );
-    // They said in the talk that it is done, and it is: the same question is enough then.
+    // The site shows no name, so no question of the bot says who is signed in there: that is "Done" of the owner alone.
     isIn = true;
     await pageOf(o).goto(`https://${HOST}/`);
+    const signedIn = (): number => x.connections.told.filter((s) => s.startsWith('signed in')).length;
+    const before = signedIn();
     assert.equal(said(await x.goOn(w, again, 'owner_message'))['reason'], 'needs_owner');
     const third = await signIn();
-    assert.deepEqual(said(third), { ok: true, how: 'owner', tab: o.id });
+    assert.equal(third.wait?.needs, 'sign_in', words(third));
+    assert.equal(said(await x.goOn(w, third, 'answer'))['reason'], 'needs_owner', 'nor when it goes on');
+    const fourth = await signIn();
+    assert.equal(signedIn(), before);
+    assert.equal(await x.browser.challenges.look(o.id, { asked: 'owner' }), true);
+    assert.equal(signedIn(), before + 1);
+    assert.deepEqual(said(await x.goOn(w, fourth, 'answer')), { ok: true, how: 'owner', tab: o.id });
     assert.doesNotMatch(kept(), /canary/i);
   });
 });

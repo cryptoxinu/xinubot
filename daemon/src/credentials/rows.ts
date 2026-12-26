@@ -9,6 +9,12 @@ import type { Tx } from '../store/index.ts';
 export type Phase = 'waiting' | 'released' | 'sent' | 'code' | 'confirm' | 'over';
 export type Outcome = 'ok' | SignInFailure;
 
+/** From the first password on that went, or was about to. */
+const isOut = (phase: Phase): boolean => ['sent', 'code', 'confirm'].includes(phase);
+/** What was sent may have worked, so whatever ends it then, nobody says that nothing was typed (rule f). */
+export const endedBy = (phase: Phase, why: SignInFailure): SignInFailure =>
+  isOut(phase) ? 'unconfirmed' : why;
+
 export interface NewAttempt {
   id: string;
   account: string;
@@ -90,14 +96,18 @@ export const attemptOfStage = (r: Reader, stage: string, device: string): Attemp
       )
       .get([device, stage]),
   );
-export const lastAttempt = (r: Reader, account: string, device: string): AttemptRow | null =>
-  read(
-    r
-      .prepare('SELECT * FROM sign_ins WHERE account_id = ? AND device_id = ? ORDER BY rowid DESC LIMIT 1')
-      .get([account, device]),
-  );
-/** How the sign-in of this card went, or of the last such card of a run. Null: code typed nothing for it. */
-export function outcomeFor(r: Reader, of: { card: string } | { run: string }): Outcome | null {
+/**
+ * How the sign-in of this card went, of the last such card of a run, or the last one of a run to this account. Null: there
+ * was none. One that is still open is of a process that is gone, or of one that asks too early: it ends as every other.
+ */
+export type SignInOf = { card: string } | { run: string } | { run: string; account: string };
+export function outcomeFor(r: Reader, of: SignInOf): Outcome | null {
+  if ('account' in of) {
+    const last = r
+      .prepare('SELECT * FROM sign_ins WHERE run_id = ? AND account_id = ? ORDER BY rowid DESC LIMIT 1')
+      .get([of.run, of.account]);
+    return endOfRow(read(last));
+  }
   const card =
     'card' in of
       ? of.card
@@ -105,11 +115,12 @@ export function outcomeFor(r: Reader, of: { card: string } | { run: string }): O
           .prepare("SELECT id FROM cards WHERE run_id = ? AND kind = 'sign_in' ORDER BY rowid DESC LIMIT 1")
           .get([of.run])?.['id'];
   if (typeof card !== 'string') return null;
-  const row = r
-    .prepare("SELECT outcome FROM sign_ins WHERE card_id = ? AND phase = 'over' ORDER BY rowid DESC LIMIT 1")
-    .get([card]);
-  return (row?.['outcome'] ?? null) as Outcome | null;
+  return endOfRow(
+    read(r.prepare('SELECT * FROM sign_ins WHERE card_id = ? ORDER BY rowid DESC LIMIT 1').get([card])),
+  );
 }
+const endOfRow = (row: AttemptRow | null): Outcome | null =>
+  row === null ? null : (row.outcome ?? endedBy(row.phase, 'expired'));
 
 /**
  * At the start: nobody goes on with what the last process had under way. What was sent may have worked, and is never sent

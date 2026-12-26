@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Chrome, ChromeStart } from '../../src/browser/chrome/chrome.ts';
-import { MEMORY_LIMIT, MOST_WAIT_MS, Running } from '../../src/browser/running.ts';
+import type { Proc } from '../../src/browser/chrome/system.ts';
+import { MEMORY_LIMIT, MOST_WAIT_MS, Running, STUCK, STUCK_MS } from '../../src/browser/running.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -23,6 +24,11 @@ function lab(t: TestContext) {
     most: 0,
     /** What the next starts fail with, one after the other. */
     fails: [] as string[],
+    /** The next start hangs until this resolves. */
+    stuck: null as Promise<void> | null,
+    /** What runs on every folder, and the numbers of those that somebody ended. */
+    left: [] as Proc[],
+    ended: [] as number[],
   };
   const [log, open, told]: [string[], Set<string>, string[]] = [[], new Set(), []];
   const starts: ChromeStart[] = [];
@@ -37,8 +43,13 @@ function lab(t: TestContext) {
     system: {
       ...{ version: () => Promise.resolve(s.version), isSafe: () => Promise.resolve(s.safe) },
       ...{ isGenuine: () => Promise.resolve(s.genuine), boot: () => Promise.resolve('') },
-      ...{ processesOf: () => Promise.resolve([]), footprint: () => Promise.resolve(0) },
-      ...{ socketsOf: () => Promise.resolve([]), end: () => Promise.resolve() },
+      ...{ processesOf: () => Promise.resolve([...s.left]), footprint: () => Promise.resolve(0) },
+      socketsOf: () => Promise.resolve([]),
+      end: (ps) => {
+        s.ended.push(...ps.map((p) => p.pid));
+        s.left = s.left.filter((p) => !ps.some((x) => x.pid === p.pid));
+        return Promise.resolve();
+      },
     },
     async start(o) {
       const name = o.profile.slice(profiles.length + 1);
@@ -46,6 +57,9 @@ function lab(t: TestContext) {
       if (why !== undefined) throw new Error(why);
       log.push(`start ${name}`);
       if (s.startMs > 0) await new Promise((resolve) => void clock.setTimer(s.startMs, () => resolve(null)));
+      const { stuck } = s;
+      s.stuck = null;
+      await stuck;
       open.add(name);
       s.most = Math.max(s.most, open.size);
       mkdirSync(o.profile, { recursive: true });
@@ -287,6 +301,55 @@ test('chrome.late_start: until a start has really ended no other one begins, and
   const [a, b] = await Promise.all(others);
   assert.ok(a === b);
   assert.deepEqual([x.log, [...x.open], x.s.most], [['close work', 'start work'], ['work'], 1]);
+});
+
+test('chrome.stuck_start: what a start that never ends has left is ended by its number, and the browser works again', async (t) => {
+  const x = lab(t);
+  const late = Promise.withResolvers<void>();
+  x.s.stuck = late.promise;
+  const first = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  await x.clock.advance(1000);
+  const mine = { pid: 71, ppid: 1, startedAt: Math.floor(x.clock.now() / 1000), command: 'chrome' };
+  x.s.left = [mine, { ...mine, pid: 72, ppid: 71 }];
+  await x.clock.advance(MOST_WAIT_MS);
+  await first;
+  await x.clock.advance(STUCK_MS - 2000);
+  assert.deepEqual(x.s.ended, [], 'it has its time to end by itself');
+  await x.clock.advance(2000);
+  assert.deepEqual([x.s.ended, x.running.why, x.told], [[71, 72], null, []]);
+  await x.running.need('work');
+  assert.deepEqual([...x.open], ['work']);
+  const { length } = x.log;
+  late.resolve();
+  await settle();
+  assert.equal(x.starts.at(-1)?.letGo?.aborted, true, 'the late one may touch nothing');
+  assert.deepEqual([x.running.state('work'), readdirSync(x.profiles)], ['active', ['.check-0', 'work']]);
+  assert.ok(!x.log.slice(length).some((l) => l.endsWith(' work')), x.log.join());
+});
+
+test('chrome.stuck_start: one that nobody can end is told in plain words, and no process of another is ended', async (t) => {
+  const x = lab(t);
+  const late = Promise.withResolvers<void>();
+  x.s.stuck = late.promise;
+  const older = { pid: 70, ppid: 1, startedAt: x.clock.now() / 1000 - 3600, command: 'chrome' };
+  x.s.left = [older, { ...older, pid: 71, startedAt: x.clock.now() / 1000 }];
+  const first = assert.rejects(x.running.need('work'), codeIs('tool_failed'));
+  await x.clock.advance(MOST_WAIT_MS);
+  await first;
+  assert.deepEqual([x.running.why, x.told], [null, []]);
+  await x.clock.advance(STUCK_MS);
+  // The page of health, and what the bot is answered.
+  assert.deepEqual([x.told, await x.running.whyNow()], [[`critical ${STUCK}`], STUCK]);
+  assert.match(STUCK, /Restart Xinu Bot/);
+  await x.clock.advance(3 * STUCK_MS);
+  assert.deepEqual([x.s.ended, x.told.length], [[], 1], 'said once');
+  // It ends after all, and then nobody has to do anything.
+  late.resolve();
+  await settle();
+  assert.deepEqual([x.running.why, x.told.at(-1)], [null, 'ok']);
+  x.s.left = [];
+  await x.running.need('work');
+  assert.deepEqual([...x.open], ['work']);
 });
 
 test('chrome.launch_checks, chrome.owner: a foreign app is not started, and a crash is told', async (t) => {

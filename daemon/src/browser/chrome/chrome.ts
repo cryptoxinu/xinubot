@@ -41,6 +41,8 @@ export interface ChromeStart {
   refuses?: (host: string) => boolean;
   /** Ends it while it starts: nothing of it is left, and `start` fails. */
   signal?: AbortSignal;
+  /** Nobody waits for this start any more, and its folder may have another Chrome: from here on it ends nothing there. */
+  letGo?: AbortSignal;
   /** Something that no browser of ours may have (rule 4). It is being closed when this is called. */
   onFault(what: string): void;
   onGone(): void;
@@ -87,7 +89,8 @@ export class Chrome {
     }
   }
   static async #started(p: ChromeParts, o: ChromeStart & { signal: AbortSignal }): Promise<Chrome> {
-    await notInUse(p, o.profile);
+    await notInUse(p, o);
+    o.signal.throwIfAborted();
     await mkdir(join(o.profile, 'Default'), { recursive: true, mode: 0o700 });
     await writeFile(join(o.profile, 'Default', 'Preferences'), JSON.stringify(PREFERENCES), {
       ...{ flag: 'wx', mode: 0o600 },
@@ -97,7 +100,7 @@ export class Chrome {
     const { signal } = o;
     const ending: Promise<void>[] = [];
     const stop = (): void => {
-      ending.push(endAll(p, o.profile).catch(() => undefined));
+      ending.push(endAll(p, o).catch(() => undefined));
     };
     signal.addEventListener('abort', stop, { once: true });
     try {
@@ -110,7 +113,7 @@ export class Chrome {
           return c;
         } catch (e) {
           // Whatever failed: what did start is ended by its folder, also when the library knows nothing of it.
-          await endAll(p, o.profile);
+          await endAll(p, o);
           signal.throwIfAborted();
           if (n === TRIES || !isWayOut(e)) throw e;
           await after(p.clock, AGAIN_MS);
@@ -127,6 +130,8 @@ export class Chrome {
     const credential = await p.proxy().issue({ client: 'chrome', ...refusing(o) });
     try {
       const { chromium } = await library();
+      // A wait before this could have been so long that another Chrome has the folder.
+      o.signal?.throwIfAborted();
       const context = await chromium.launchPersistentContext(o.profile, {
         executablePath: join(o.app, 'Contents', 'MacOS', 'Google Chrome'),
         ...{ headless: p.test?.headless ?? false, chromiumSandbox: true, viewport: null, permissions: [] },
@@ -273,7 +278,7 @@ export class Chrome {
     for (const c of this.#credentials.values()) this.#p.proxy().revoke(c.id);
     this.#credentials.clear();
     this.#public.clear();
-    await endAll(this.#p, this.#o.profile);
+    await endAll(this.#p, this.#o);
     if (atOnce) await within(this.#p.clock, GONE_MS / 2, this.profile.close());
     if (this.#recorded !== null)
       await rm(join(this.#p.records, `${this.#recorded.pid}.json`), { force: true });
@@ -334,8 +339,11 @@ async function prime(clock: Clock, page: Page, c: EgressCredential): Promise<voi
 const mainOf = (ps: readonly Proc[]): Proc | undefined =>
   ps.find((p) => !p.command.includes('--type=') && !p.command.includes('crashpad'));
 
+type Folder = Pick<ChromeStart, 'profile' | 'letGo'>;
+
 /** Rule 7. One of our own that a crash left is ended, by our record of it. Anybody else's stands, as does its lock. */
-async function notInUse(p: ChromeParts, profile: string): Promise<void> {
+async function notInUse(p: ChromeParts, o: Folder): Promise<void> {
+  const { profile } = o;
   const ps = await p.system.processesOf(profile);
   if (ps.length === 0) return;
   const main = mainOf(ps);
@@ -345,22 +353,23 @@ async function notInUse(p: ChromeParts, profile: string): Promise<void> {
     if (role !== 'browser' || startedAt !== main.startedAt)
       throw new XinuError('conflict', 'another program uses the profile of the browser');
   }
-  await endAll(p, profile);
+  await endAll(p, o);
 }
 
 /** Only for a folder that `notInUse` has let us have: whatever is on it then is ours. */
-async function endAll(p: ChromeParts, profile: string): Promise<void> {
+async function endAll(p: ChromeParts, { profile, letGo }: Folder): Promise<void> {
   const end = p.clock.elapsed() + GONE_MS;
   for (let [signals, silent] = [0, 0]; ; await after(p.clock, LOOK_MS)) {
     try {
       const left = await p.system.processesOf(profile);
-      if (left.length === 0) return;
+      if (left.length === 0 || letGo?.aborted === true) return;
       await p.system.end(left, signals++ === 0 ? 'SIGTERM' : 'SIGKILL');
       silent = 0;
     } catch (e) {
       // A Mac that is full of other work can be too slow to say which there are: it is asked again, or they would stay.
       if (++silent >= MOST_SILENT) throw e;
     }
+    if (letGo?.aborted === true) return;
     // Nobody is given up on who was not told to end.
     if (signals > 2 && p.clock.elapsed() > end)
       throw new XinuError('conflict', 'the profile of the browser is in use and does not get free');

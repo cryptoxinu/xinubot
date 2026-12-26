@@ -360,10 +360,10 @@ export interface DeltaSink {
   house(key: string, make: () => HouseNow | null): void;
 }
 
-/** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat calls `present` alone. */
+/** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat, `q`, calls `present` alone. */
 export interface TransientHandler<Q> {
   run(q: Q, c: CallContext): Promise<OpAnswer>;
-  present(op: TransientOp, c: CallContext): OpAnswer;
+  present(op: TransientOp, c: CallContext, q: Q): OpAnswer;
 }
 
 /** A socket after its signed challenge. */

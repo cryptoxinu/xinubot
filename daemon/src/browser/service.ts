@@ -13,6 +13,7 @@ import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
+import { endLeft } from '../credentials/rows.ts';
 import { type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
 import type { BrowserSystem } from './chrome/system.ts';
@@ -25,7 +26,7 @@ import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { NO_CHROME, Running } from './running.ts';
-import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
+import { type Claimed, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
 import { type OpenTab, type PageView, Tabs, isByHand } from './tabs.ts';
 import type {
   ActResult,
@@ -583,7 +584,7 @@ export class Browser implements BrowserService {
       { holder: true, asOwner: true },
     );
   }
-  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean> {
+  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean | Claimed> {
     // While code types there, it alone says how that ended.
     if (asked === null || o.hold === 'fill') return false;
     const isAtWork = (): boolean => this.#frozen.has(o.space) || o.above.length > 0;
@@ -592,9 +593,13 @@ export class Browser implements BrowserService {
       async (page) => {
         const site = this.siteOf(o);
         // The page stands still under the hands of the owner: a run that asks only looks at what is there.
-        if (asked === 'run')
-          return !isAtWork() && (site === null || (await this.sites.claim(site, page, { moves: false })));
-        if (site === null || (await this.sites.claim(site, page))) return true;
+        if (asked === 'run') {
+          if (isAtWork() || site === null) return false;
+          return (await this.sites.claim(site, page, { moves: false })) ?? false;
+        }
+        if (site === null) return true;
+        const claimed = await this.sites.claim(site, page);
+        if (claimed !== null) return claimed;
         // Back from where the site shows who somebody is.
         if (site.identity !== null) await page.open(site.signInUrl);
         return false;
@@ -707,12 +712,21 @@ export class Browser implements BrowserService {
     isBad: (page: PageView) => Promise<boolean>,
   ): Promise<void> {
     await this.inDark(o, async (page) => {
-      await this.#toPage(site, page, url);
-      if ((await page.holdsPassword()) || (await isBad(page))) await page.page.goto('about:blank');
-      page.guard.take();
       const login = new LoginPage(page, this.#p.clock);
+      await this.#toPage(site, page, url);
+      const looked = await login.document();
+      const isEmpty = (await page.holdsPassword()) || (await isBad(page));
+      if (isEmpty) await page.page.goto('about:blank');
+      page.guard.take();
       await login.forgetWay();
-      o.covered = await login.document();
+      let covered = await login.document();
+      // It went on by itself meanwhile, and nobody has looked at what stands there now.
+      if (!isEmpty && covered !== looked) {
+        await page.page.goto('about:blank');
+        await login.forgetWay();
+        covered = await login.document();
+      }
+      o.covered = covered;
     });
   }
   /** The end of the dark. The tab is the owner's again, to sign in by hand, or nobody's. */
@@ -850,7 +864,10 @@ export class Browser implements BrowserService {
     return (this.#begun ??= this.#begin());
   }
   async #begin(): Promise<void> {
-    this.challenges.begin();
+    // First the sign-ins that the last process had under way: a run that goes on by its card asks how they went.
+    this.challenges.begin((t) => {
+      endLeft(t, this.#p.clock.now());
+    });
     // Pinned ones of a process that is gone: their pages went with it.
     const left = this.#read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all());
     for (const { id } of left) this.#p.leases().release(String(id));

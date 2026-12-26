@@ -23,22 +23,25 @@ export function linkOf(r: Reader, account: string): SignInLink {
 }
 
 /**
- * After a sign-in that worked, unless the account is another one since. The sign-in itself raises `binding` by one where the
- * site shows no name. An address with a part that looks like chance is not kept: it can open something by itself, and the
- * next time it is another one.
+ * After a sign-in that worked. False: the account is another one since, and nothing is written. `binding` is the one that the
+ * account got or kept by this sign-in. An address with a part that looks like chance is not kept: it can open something by
+ * itself, and the next time it is another one.
  */
 export function writeLink(
   t: Tx,
   account: string,
   { loginUrl, flow, binding }: { loginUrl: string; flow: readonly FlowStep[]; binding: number },
-): void {
-  t.prepare(
-    `UPDATE accounts SET config = json_set(config, '$.loginUrl', ?, '$.flow', json(?))
-     WHERE id = ? AND kind = 'site' AND binding IN (?, ? + 1)`,
-  ).run([
-    hasChance(new URL(loginUrl).pathname) ? null : loginUrl,
-    ...[JSON.stringify(flow), account, binding, binding],
-  ]);
+): boolean {
+  const { changes } = t
+    .prepare(
+      `UPDATE accounts SET config = json_set(config, '$.loginUrl', ?, '$.flow', json(?))
+       WHERE id = ? AND kind = 'site' AND state <> 'removing' AND binding = ?`,
+    )
+    .run([
+      hasChance(new URL(loginUrl).pathname) ? null : loginUrl,
+      ...[JSON.stringify(flow), account, binding],
+    ]);
+  return Number(changes) > 0;
 }
 const hasChance = (path: string): boolean =>
   path.split('/').some((part) => {

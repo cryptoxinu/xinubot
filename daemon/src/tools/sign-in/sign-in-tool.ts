@@ -2,6 +2,7 @@ import type { Browser } from '../../browser/service.ts';
 import type { Site } from '../../browser/sites.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../../browser/types.ts';
+import type { SignInOf } from '../../credentials/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { NEEDS_CHROME, NO_SITES } from '../browser/not-yet.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
@@ -20,8 +21,8 @@ export interface SignInParts {
   browser: Browser;
   /** Whether anybody can say whose account it is (L36a). */
   canClaim(): boolean;
-  /** How code signed the owner in for this card, or for the last one of a run. Null: it did not. */
-  outcome(of: { card: string } | { run: string }): 'ok' | SignInFailure | null;
+  /** How code signed the owner in: for this card, for the last one of a run, or of a run at this account. Null: it did not. */
+  outcome(of: SignInOf): 'ok' | SignInFailure | null;
   /** In the order in which they are tried. */
   tiers(): readonly SignInTier[];
 }
@@ -30,6 +31,8 @@ export interface SignInParts {
 export function signInTool(p: SignInParts): Tool {
   const { browser } = p;
   const held = new Map<string, { tab: OpenTab; cardId: string; site: Site }>();
+  /** Runs in which a way of `tiers` sent a login that did not surely work, with the account. */
+  const sent = new Set<string>();
 
   const answer = (r: SignInResult, tab: OpenTab | null, note?: string): ToolResult => {
     const said = { ...r, ...(tab === null ? {} : { tab: tab.id }), ...(note === undefined ? {} : { note }) };
@@ -52,7 +55,7 @@ export function signInTool(p: SignInParts): Tool {
     ctx: ToolContext,
   ): ToolResult {
     held.set(ctx.stepId, { tab, cardId, site });
-    const note = `the owner has a card to sign in to ${site.label}; this goes on by itself after that`;
+    const note = `the owner has a card to sign in to ${site.label}; this goes on by itself when they have tapped Done there`;
     return {
       ...answer({ ok: true, how: 'owner' }, tab),
       content: [{ type: 'text', text: JSON.stringify({ tab: tab.id, waits: 'sign_in', note }) }],
@@ -79,9 +82,14 @@ export function signInTool(p: SignInParts): Tool {
     try {
       if (await browser.isSignedIn(tab, site, signal))
         return answer({ ok: true, how: 'already_signed_in' }, tab);
-      for (const t of p.tiers()) {
+      // Code sends a login once in a run, whatever the bot asks for (L18, rule 27). After that it is the owner's own turn.
+      const tried = `${runId} ${account}`;
+      const isOut = sent.has(tried) || isSent(p.outcome({ run: runId, account }));
+      for (const t of isOut ? [] : p.tiers()) {
         const r = await t.run({ actionId: ctx.key ?? '', leaseId: tab.id, accountId: account });
         if (r.ok) return { ...answer(r, tab), receipt: receipt(r.how, ctx) };
+        if (isSent(r.reason)) sent.add(tried);
+        if (r.reason === 'rejected') browser.sites.refused(account);
         if (r.reason !== 'needs_owner') {
           await browser.drop(tab);
           return { ...answer(r, null), applied: false };
@@ -149,9 +157,10 @@ export function signInTool(p: SignInParts): Tool {
       const { tab, cardId, site } = h;
       const { challenges } = browser;
       if (challenges.isWaiting(tab.id) && end.by !== 'expired') {
-        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: 'owner' });
+        // The run asks here. What the owner said on the card has been looked at for them.
+        if (end.by !== 'owner_message') await challenges.look(tab.id, { asked: 'run' });
         if (challenges.isWaiting(tab.id)) {
-          const note = `the owner has not signed in to ${site.label} yet; ask again with sign_in when they say so`;
+          const note = `the owner has not signed in to ${site.label} yet: they do it on that page and tap Done on its card; sign_in waits for that again`;
           return answer({ ok: false, reason: 'needs_owner' }, null, note);
         }
       }
@@ -165,8 +174,11 @@ export function signInTool(p: SignInParts): Tool {
         }
         return answer({ ok: true, how: 'owner' }, tab);
       }
-      if (how === 'lost') return without(p.outcome({ card: cardId }));
+      const went = p.outcome({ card: cardId });
+      if (how === 'lost') return without(went);
       await browser.drop(tab);
+      // The phone says the same: a login that was sent may have worked, whoever ended the card then.
+      if (went === 'unconfirmed') return without(went);
       const reason = challenges.wasGivenUp(cardId) ? 'denied' : 'expired';
       return answer({ ok: false, reason }, null);
     },
@@ -185,6 +197,7 @@ const LOST = 'the browser ended while the owner was signing in: ask once more';
 const NO_TAB = 'the owner is signed in, and the page is closed: open the site with its account';
 const SENT =
   'the login was sent and the page is gone, so nobody knows whether it worked: look before you ask again';
+const isSent = (how: 'ok' | SignInFailure | null): boolean => how === 'rejected' || how === 'unconfirmed';
 const receipt = (how: string, ctx: ToolContext) => ({
   ...{ level: 'read_back' as const, ref: { how }, at: ctx.clock.now() },
 });
