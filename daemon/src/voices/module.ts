@@ -76,7 +76,7 @@ function build(h: Host) {
     contextOf: (runId) => h.port('spaceContext').of(runId),
     labels: (threadId) => h.port('labels').read(threadId).labels,
     choice: () => h.optional('modelChoice'),
-    answersSeen: async (threadId) => (await h.optional('addressRecord')?.answers(threadId)) ?? new Set(),
+    answersSeen: (threadId) => h.port('addressRecord').answers(threadId),
   });
 
   // -- What follows an answer: nobody waits for it, and a stop cuts it off

@@ -17,7 +17,19 @@ export interface OnlineSheet {
   kept: { at: Range; open: Range[] }[];
   /** Cells that a formula of another cell fills. Nobody writes over them without a loss. */
   filled: Set<number>;
+  /** The numbers of days before March 1900, which the reader keeps as days. */
+  olds?: Map<number, number>;
+  /** What cells have beside their values, by row and column. A service tells it of each cell. */
+  marks?: Marks;
+  /** The same of a workbook, whose reader knows it of a whole sheet alone. */
+  beside?: string[];
 }
+/** `rule`: what may be typed in. `has`: what goes with the cell and is no value. */
+export interface Mark {
+  has: ('a note' | 'a link' | 'a chip' | 'words with a look of their own')[];
+  rule?: string;
+}
+export type Marks = Map<number, Map<number, Mark>>;
 
 const object = (v: Json | undefined): JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
@@ -83,13 +95,45 @@ class Formats {
   }
 }
 
-function fill(grid: Grid, data: readonly JsonObject[], formats: Formats, filled: Set<number>): void {
+interface Seen {
+  filled: Set<number>;
+  olds: Map<number, number>;
+  marks: Marks;
+}
+/** What nobody puts back who writes the value of the cell again. Null: nothing. */
+function markOf(cell: JsonObject): Mark | null {
+  const [entered, link] = [object(cell['userEnteredValue']), text(cell['hyperlink'])];
+  const own = text(entered['stringValue']);
+  // An address that is typed is a link by itself, and that of a formula comes with it.
+  const isOwn =
+    entered['formulaValue'] !== undefined ||
+    link.replace(/^\w+:(?:\/\/)?/, '') === own.replace(/^\w+:(?:\/\/)?/, '');
+  const has: Mark['has'] = [
+    ...(text(cell['note']) === '' ? [] : (['a note'] as const)),
+    ...(link === '' || isOwn ? [] : (['a link'] as const)),
+    ...(list(cell['chipRuns']).some((r) => r['chip'] !== undefined) ? (['a chip'] as const) : []),
+    ...(list(cell['textFormatRuns']).length > 0 ? (['words with a look of their own'] as const) : []),
+  ];
+  const { dataValidation: rule } = cell;
+  if (rule === undefined) return has.length === 0 ? null : { has };
+  return { has, rule: JSON.stringify(rule) };
+}
+function fill(
+  grid: Grid,
+  data: readonly JsonObject[],
+  formats: Formats,
+  { filled, olds, marks }: Seen,
+): void {
   for (const part of data) {
     const [top, left] = [count(part['startRow']), count(part['startColumn'])];
     for (const [i, row] of list(part['rowData']).entries())
       for (const [k, cell] of list(row['values']).entries()) {
-        const at = add(grid, { row: top + i + 1, column: left + k + 1 }, cell, formats);
+        const at = add(grid, { row: top + i + 1, column: left + k + 1 }, cell, formats, olds);
         if (at !== null && cell['userEnteredValue'] === undefined) filled.add(at);
+        const mark = markOf(cell);
+        if (mark === null) continue;
+        const inRow = marks.get(top + i + 1) ?? new Map<number, Mark>();
+        marks.set(top + i + 1, inRow.set(left + k + 1, mark));
       }
     for (const [i, m] of list(part['rowMetadata']).entries())
       if (m['hiddenByUser'] === true || m['hiddenByFilter'] === true) grid.hiddenRows.add(top + i + 1);
@@ -105,6 +149,7 @@ function add(
   { row, column }: { row: number; column: number },
   cell: JsonObject,
   formats: Formats,
+  olds: Map<number, number>,
 ): number | null {
   const [entered, is] = [object(cell['userEnteredValue']), object(cell['effectiveValue'])];
   const formula = text(entered['formulaValue']);
@@ -117,9 +162,10 @@ function add(
       if (cellDigits(String(n)) == null) throw broken('a number of it is none');
       const isDay = /^date/.test(formats.all[style]?.kind ?? '');
       const old = isDay && n < SAME_DAYS ? oldMoment(n) : null;
-      return old === null
-        ? grid.add(row, column, HOLDS.number, String(n), style)
-        : grid.add(row, column, HOLDS.moment, old);
+      if (old === null) return grid.add(row, column, HOLDS.number, String(n), style);
+      const at = grid.add(row, column, HOLDS.moment, old);
+      olds.set(at, n);
+      return at;
     }
     if (typeof s === 'string') return grid.add(row, column, HOLDS.text, s, style);
     if (typeof b === 'boolean') return grid.add(row, column, HOLDS.bool, b ? '1' : '0', style);
@@ -175,8 +221,8 @@ export function openGoogleSheet(bytes: Buffer, today: string): Book {
     entries.push({ name, hidden: about['hidden'] === true, part: isGrid ? name : null });
     const grid = new Grid(name, shared, room);
     const data = list(sheet['data']);
-    const filled = new Set<number>();
-    if (isGrid) fill(grid, data, formats, filled);
+    const seen: Seen = { filled: new Set(), olds: new Map(), marks: new Map() };
+    if (isGrid) fill(grid, data, formats, seen);
     grid.merges = list(sheet['merges']).map((m) => rangeIn(m, whole));
     const kept = list(sheet['protectedRanges']).flatMap((p) => {
       const mayWrite = p['requestingUserCanEdit'] !== false && p['warningOnly'] !== true;
@@ -194,7 +240,7 @@ export function openGoogleSheet(bytes: Buffer, today: string): Book {
       r.top === 1 && r.left === 1 && r.bottom >= whole.rows && r.right >= whole.columns;
     const isClosed = kept.some((k) => isAll(k.at));
     read.set(name.toLowerCase(), { grid, facts: { protected: isClosed, keeps: own } });
-    online.set(name, { id: idOf(about['sheetId']), ...whole, kept, filled });
+    online.set(name, { id: idOf(about['sheetId']), ...whole, kept, ...seen });
   }
   if (read.size !== entries.length) throw broken('two sheets have one name');
   const ranges = list(said['namedRanges']).flatMap((n) => {

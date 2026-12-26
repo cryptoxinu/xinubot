@@ -120,6 +120,13 @@ test('release.remote: an error that is no "not found" is never read as nothing',
   assert.equal(latest.it.offered(), '0.3.1');
 });
 
+test('release.remote: what GitHub has thrown away is told with what to do about it', () => {
+  const its = (expired: boolean) =>
+    remote({ 'actions/runs/7/artifacts?per_page=100': { artifacts: [{ name: 'kept-0.1.0', expired }] } }).it;
+  assert.throws(() => its(true).take(7, 'kept-0.1.0', '/nowhere'), /Start "prove" again on that branch/);
+  assert.throws(() => its(false).take(7, 'kept-0.2.0', '/nowhere'), /Start "prove" again on that branch/);
+});
+
 test('release.remote: a tag that is there is the same one, or an error', () => {
   const there = { 'git/ref/tags/mac-v0.1.0': { object: { sha: 'abc' } } };
   remote(there).it.tag('mac-v0.1.0', 'abc');

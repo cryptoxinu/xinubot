@@ -18,10 +18,19 @@ const hostsIn = (words: string): string[] =>
     hostOf(`https://${m[0]}`),
   );
 
+/** Whether code can see at all that a call goes there. */
+export const hasPlace = (s: TaskSource): boolean =>
+  [s.origin, s.connection, s.account].some((x) => x !== undefined);
+/** Whether a call goes to this place as a service that is connected. */
+export function isConnected({ account, target, tool }: Proposed, s: TaskSource): boolean {
+  const accounts = [account, target['account'], target['server'], tool].filter((x) => typeof x === 'string');
+  return [s.connection, s.account].some((c) => c !== undefined && accounts.includes(c));
+}
+
 export interface Place {
   host: string;
-  /** A page or a site itself, a service that is connected, or a place that a search only names. */
-  by: 'page' | 'connection' | 'search';
+  /** A page or a site itself, a part of another page, a service that is connected, or a place that a search only names. */
+  by: 'page' | 'frame' | 'connection' | 'search';
 }
 /**
  * The places that a call goes to. A search goes to the service that the owner chose for searching, which is no place of a
@@ -35,14 +44,12 @@ export function placesOf(p: Proposed, sources: readonly TaskSource[]): Place[] {
     ...(subject?.kind === 'site' ? [subject.origin] : []),
     ...[p.address?.url, p.typed?.origin, p.audience?.site, target['origin'], target['url'], target['site']],
   ].flatMap(hostOf);
-  const accounts = [p.account, target['account'], target['server'], p.tool].filter(
-    (x) => typeof x === 'string',
-  );
-  const isConnected = (s: TaskSource): boolean =>
-    [s.connection, s.account].some((c) => c !== undefined && accounts.includes(c));
-  const connected = [target['resource'], ...sources.filter(isConnected).map((s) => s.origin)].flatMap(hostOf);
+  const connected = [
+    target['resource'],
+    ...sources.filter((s) => isConnected(p, s)).map((s) => s.origin),
+  ].flatMap(hostOf);
   return [
-    ...placed('page', pages),
+    ...placed(target['frame'] === true ? 'frame' : 'page', pages),
     ...placed(
       'connection',
       connected.filter((h) => !pages.includes(h)),

@@ -594,6 +594,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     description:
       'Typed tables that the owner sees, corrects and undoes: people, trips, payments, any list. Begin with list. Give source for a value from a mail, a page or a file. When the owner says that something happened, write it down with one define with row, or upsert, and ask nothing. For a file or a pasted list use fill and copy nothing.',
     load: 'deferred',
+    feature: 'trackers',
     operations: {
       list: { schema: object({}, []), effect: 'read', labels: 'per_result' },
       query: {

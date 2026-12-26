@@ -272,6 +272,8 @@ export interface DraftContext {
   canSend?: CanSend;
   /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
   notSent?: string;
+  /** It waited in the backup that Xinu Bot was restored from, so it may have gone since. True until it goes. */
+  mayHaveGone?: true;
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

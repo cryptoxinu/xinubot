@@ -130,27 +130,33 @@ enum StartHold: Equatable {
   /// The Mac was not unlocked since its start.
   case locked
   /// The volume with the data is not open. After a start of the Mac this can take a minute.
-  case closed
+  case volume(DataVolume.State)
   case damaged
   case other
 
-  struct VolumeIsClosed: Error {}
+  struct NoVolume: Error { let state: DataVolume.State }
 
   init(_ error: any Error) {
     switch error {
-    case is VolumeIsClosed: self = .closed
+    case let error as NoVolume: self = .volume(error.state)
     case let failure as HelperFailure where failure.code == .hostLocked: self = .locked
     case let failure as HelperFailure where failure == StateBox.damaged: self = .damaged
     default: self = .other
     }
   }
 
+  /// It can end while nobody is at this Mac.
+  var isQuiet: Bool {
+    switch self {
+    case .locked, .volume: true
+    case .damaged, .other: false
+    }
+  }
+
   var sentence: String {
     switch self {
     case .locked: "Xinu Host waits until this Mac is unlocked."
-    case .closed:
-      "The volume with the data of Xinu Bot is not open. Xinu Host waits for it. If this stays, run home-setup.sh "
-        + "again as an administrator."
+    case .volume(let state): state.sentence
     case .damaged:
       "The list of your devices and permissions in the Keychain is damaged. Xinu Bot was not started, because an "
         + "empty list would forget which devices you revoked."

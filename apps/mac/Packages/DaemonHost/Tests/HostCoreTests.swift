@@ -21,6 +21,7 @@ final class HostMemory: SecretVault, StateStorage {
 
 struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
   var yes = true
+  var dataVolume: DataVolume.State?
   func session() -> SessionState {
     SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)
   }
@@ -29,6 +30,7 @@ struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, Ow
   func loadPerCore() -> Double { 0 }
   func freeDiskBytes() -> Int { 1 }
   func freeOutsideBytes() -> Int? { nil }
+  func volume() -> DataVolume.State? { dataVolume }
   func memory() -> XinuProtocol.HostMemory? { nil }
   func block(_ name: String, seconds: Int) -> UInt32? { 1 }
   func release(_ id: UInt32) {}
@@ -121,12 +123,13 @@ struct HostBench {
   init(
     _ launcher: any DaemonLaunching, says yes: Bool = true,
     table: any ProcessTable = SystemProcesses(),
-    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil
+    restore: HostCore.Parts.Restoring = .init(), link: StubLauncher? = nil,
+    volume: DataVolume.State? = nil
   ) throws {
     self.launcher = launcher
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
-    let quiet = Quiet(yes: yes)
+    let quiet = Quiet(yes: yes, dataVolume: volume)
     state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],
@@ -185,6 +188,48 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     #expect(view.rows.contains { $0.component == "daemon" && $0.state == "ok" })
     #expect(view.rows.contains { $0.component == "module.x" && $0.sentence == "It fell." })
     b.kill()
+  }
+
+  /// It may have ended because its volume went away, and what it wrote then would lie on the start disk.
+  @Test(.timeLimit(.minutes(1)), arguments: [DataVolume.State.locked, .missing, .wrong])
+  func noDaemonStartsWithoutItsVolume(volume: DataVolume.State) async throws {
+    let launcher = StubLauncher()
+    let b = try HostBench(launcher, volume: volume)
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(volume.sentence))
+      break
+    }
+    #expect(launcher.count == 0)
+    let row = await b.core.look().rows.first { $0.component == "volume" }
+    #expect(row?.state == volume.rawValue && row?.weight == .critical)
+  }
+
+  /// Root's folder for this account is there, and the place of its volume is gone. A bot that began in the home folder
+  /// then would have forgotten everything.
+  @Test func whereThePlaceOfTheVolumeIsGoneNothingBeginsAnew() async throws {
+    let scratch = try Scratch()
+    let own = scratch.url.appending(path: NSUserName(), directoryHint: .isDirectory)
+    try scratch.write(
+      "\(NSUserName())/installed.txt", "volume-id\t\(UUID().uuidString)\ncheck\t0\n")
+    let volume = DataVolume(base: scratch.url)
+    let home = DataRoot.folder(nil).path(percentEncoded: false)
+    let wasThere = FileManager.default.fileExists(atPath: home)
+
+    let plan = LaunchPlan(
+      program: "/bin/sh", arguments: ["-c", "exit 1"], data: DataRoot.folder(volume))
+    let b = try HostBench(Launcher(plan: { _ in plan }, log: { _ in }), volume: volume?.state())
+    await b.core.begin()
+    for await now in await b.core.supervisor.conditions() where now != .starting && now != .stopped
+    {
+      #expect(now == .waitsForOwner(DataVolume.State.missing.sentence))
+      break
+    }
+    #expect(!b.run.records().all.contains { $0.role == "daemon" })
+    #expect(try FileManager.default.contentsOfDirectory(atPath: own.path) == ["installed.txt"])
+    #expect(FileManager.default.fileExists(atPath: home) == wasThere)
+    await b.core.end()
   }
 
   @Test func aGreetingAloneIsNotWorking() async throws {
