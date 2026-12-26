@@ -32,6 +32,29 @@ struct QuickClock: Clock {
   }
 }
 
+/// As quick as that, but for one wait of a given length: that lasts until a test lets it go.
+final class HoldingClock: Clock {
+  private let quick = QuickClock()
+  private let next = Mutex<Duration?>(nil)
+  private let held = Mutex(false)
+  var now: ContinuousClock.Instant { quick.now }
+  var minimumResolution: Duration { quick.minimumResolution }
+  var isHolding: Bool { held.withLock { $0 } }
+  func holdsNext(_ time: Duration) { next.withLock { $0 = time } }
+  func letGo() { held.withLock { $0 = false } }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    let time = now.duration(to: deadline)
+    let isHeld = next.withLock { next in
+      guard let length = next, time <= length, time > length / 2 else { return false }
+      next = nil
+      return true
+    }
+    guard isHeld else { return try await quick.sleep(until: deadline, tolerance: tolerance) }
+    held.withLock { $0 = true }
+    while isHolding { try await Task.sleep(for: .milliseconds(5)) }
+  }
+}
+
 /// Notes how long each wait would be, and waits as little as the quick one. Its time stands still.
 final class NotingClock: Clock {
   struct Instant: InstantProtocol {

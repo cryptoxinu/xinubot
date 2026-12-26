@@ -91,3 +91,23 @@ import Testing
     #expect(try link("https://münchen.example").warnings.isEmpty)
   }
 }
+
+@MainActor @Suite struct TableTests {
+  /// A row can be longer than the titles. What stands there is heard, and read in the largest type, like the rest.
+  @Test func aValueBeyondTheTitlesIsNotLost() {
+    let rows = [["Name", ""], ["Tea", "2", "Refunded"], ["Milk"]]
+    let table = TableGrid(rows: rows, limit: nil)
+    #expect(table.label(rows[1], 1) == "Name: Tea, Column 2: 2, Column 3: Refunded")
+    #expect(table.titled(rows[1]).map(\.value) == rows[1])
+    #expect(table.label(rows[2], 2) == "Name: Milk")
+    #expect(table.label(rows[0], 0) == "Name, ")
+  }
+
+  @Test func onlyNumbersStandToTheRight() {
+    let table = TableGrid(
+      rows: [["Name", "Price", "When", "Left"], ["Tea", "€2", "2 May", ""], ["Milk", "1.10"]],
+      limit: nil)
+    #expect(table.numeric == [1])
+    #expect(TableGrid(rows: [["2024", "2025"]], limit: nil).numeric.isEmpty)
+  }
+}
