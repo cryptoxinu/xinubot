@@ -266,6 +266,7 @@
     ) -> PairStatus {
       let device = known ?? id("dev")
       enrol(device, signPub: code.offer.signPub, approvePub: code.offer.approvePub)
+      if known == nil, epoch > 1 { needsLedger.insert(device) }
       let tag = falseProof == nil ? code.tag(for: publicKey) : base64url(LinkKeys.newSecret())
       offered[device] = (tag, place)
       isStillAsked = false

@@ -755,8 +755,7 @@ public final class Client {
     if reason.isMove, let before = present?.identity {
       try identities.save(
         .moving(from: before, to: identity, isProven: reason == .afterRestore))
-      // A restored daemon knows by `rePair` which device this was, and another one never had it. There is nothing to
-      // revoke.
+      // The restore ended every device from before it, and another daemon never had this one. There is nothing to revoke.
       former = nil
     } else {
       try identities.save(.paired(identity))

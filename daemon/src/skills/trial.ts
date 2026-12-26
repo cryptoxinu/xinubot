@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ProposedProgram } from '@xinu/proto';
 import type { idMaker } from '../ids.ts';
@@ -54,7 +54,9 @@ export class SandboxTrials implements Trials {
     if (program === null) return { path, trial: 'not_runnable' };
     const sandbox = await this.#o.sandbox();
     if (sandbox === null || !(await sandbox.available())) return { path, trial: 'no_sandbox' };
-    const folder = join(this.#o.folder, 'jobs', this.#o.newId('stp'));
+    mkdirSync(this.#o.folder, { recursive: true, mode: 0o700 });
+    // The sandbox knows a folder by its real name only.
+    const folder = join(realpathSync.native(this.#o.folder), 'jobs', this.#o.newId('stp'));
     const work = join(folder, 'work');
     try {
       const [skill, tmp] = [join(work, 'skill'), join(work, 'tmp')];

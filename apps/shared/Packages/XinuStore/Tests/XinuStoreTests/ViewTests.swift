@@ -11,7 +11,7 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
 }
 
 /// Views on the device: there without a connection, gone with their thread.
-@Suite struct ViewTests {
+@Suite(.timeLimit(.minutes(2))) struct ViewTests {
   let store: Store
   let id = ulid("vw", 1)
 

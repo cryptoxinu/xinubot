@@ -138,7 +138,10 @@ import XinuVerify
     let phone = Phone([mac, new], folder: folder)
     await phone.client.start()
     _ = try await phone.pair(.first, mac)
-    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    // Its own look at the log writes down the entry too, and may come after the secret.
+    try await eventually("the Mac has the secret, and the log was looked at") {
+      phone.identity?.gaveSecret == true && phone.identity?.auditN != nil
+    }
     var identity = try #require(phone.identity)
     identity.auditN = 20
     phone.identities.save(.paired(identity))
@@ -412,11 +415,21 @@ import XinuVerify
     #expect(try await second.store.composer(other).text.text == "canary draft\ncanary words")
     #expect(try await second.store.outbox().isEmpty, "nothing goes out by itself")
     #expect(await !new.seen.contains { $0.path.hasSuffix("/messages") })
-    try await eventually("its file goes with it") { await new.blob(file.blob) != nil }
     try await eventually("the words are there") {
       await new.seen.contains { $0.method == "PUT" && $0.path.contains(other) }
     }
     #expect(await !new.seen.contains { $0.method == "PUT" && $0.path.contains(thread) })
+    // What was picked leaves with the message and not before (L48, rule 7).
+    let moved = try await second.store.composer(other).text
+    #expect(moved.attachments == [file])
+    #expect(await new.uploads == 0)
+    try await second.send(
+      [.attachment(file), .text(TextBlock(text: moved.text, inputKind: .typed))], in: other,
+      typed: moved)
+    try await eventually("its file goes with it") { await new.blob(file.blob) != nil }
+    try await eventually("the message is there") {
+      await new.messages.contains { $0.threadId == other }
+    }
     await second.close()
   }
 
