@@ -495,12 +495,13 @@ test('workflows.draft: the shared packages are counted on the Mac and on the pho
   assert.equal(last.id, 'passed');
   assert.equal(last.if, undefined);
   assert.ok(shared.steps.every((s) => s['continue-on-error'] === undefined));
+  const script: string = last.run ?? '';
   for (const PLACE of places) {
-    const { stdout } = spawnSync('bash', ['-e', '-c', `(\n${last.run ?? ''}\n) | cat`], {
+    const said = spawnSync('bash', ['-e', '-c', `(\n${script}\n) | cat`], {
       env: cleanEnv({ PLACE, GITHUB_OUTPUT: '/dev/stdout' }),
       encoding: 'utf8',
     });
-    assert.equal(stdout, `${PLACE}=${PLACE}\n`);
+    assert.equal(said.stdout, `${PLACE}=${PLACE}\n`);
   }
 
   const green = (SHARED: string): boolean => {
