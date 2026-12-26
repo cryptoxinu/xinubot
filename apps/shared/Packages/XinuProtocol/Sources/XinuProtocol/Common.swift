@@ -501,6 +501,115 @@ public struct ErrorBody: Codable, Sendable, Equatable {
   }
 }
 
+/// A month of UTC, as a platform bills it.
+public typealias Month = String
+
+public struct LinkRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case own
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.own, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "own": self = .own
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .own: "own"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).
+public enum LinkChoice: OpenEnum {
+  case auto
+  case own
+  case free
+  case unknown(String)
+
+  public static let known: [Self] = [.auto, .own, .free]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "auto": self = .auto
+    case "own": self = .own
+    case "free": self = .free
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .auto: "auto"
+    case .own: "own"
+    case .free: "free"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.
+public struct LinkSpend: Codable, Sendable, Equatable {
+  public var month: Month
+  public var bytes: Int
+  public var limit: Int
+  public var most: Int
+  public var cents: Int
+  public var moreCents: Int
+
+  public init(month: Month, bytes: Int, limit: Int, most: Int, cents: Int, moreCents: Int) {
+    self.month = month
+    self.bytes = bytes
+    self.limit = limit
+    self.most = most
+    self.cents = cents
+    self.moreCents = moreCents
+  }
+}
+
+/// The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.
+public struct LinkView: Codable, Sendable, Equatable {
+  public var choice: LinkChoice
+  public var rev: Int
+  public var relays: [LinkRelay]
+  public var freeOn: Bool
+  public var ownOn: Bool?
+  public var ownRefused: Bool?
+  public var spent: Bool
+  public var spend: LinkSpend?
+  public var billDay: Int?
+
+  public init(choice: LinkChoice, rev: Int, relays: [LinkRelay], freeOn: Bool, ownOn: Bool? = nil, ownRefused: Bool? = nil, spent: Bool, spend: LinkSpend? = nil, billDay: Int? = nil) {
+    self.choice = choice
+    self.rev = rev
+    self.relays = relays
+    self.freeOn = freeOn
+    self.ownOn = ownOn
+    self.ownRefused = ownRefused
+    self.spent = spent
+    self.spend = spend
+    self.billDay = billDay
+  }
+}
+
 /// A clock that can stop something (R-122).
 public struct DateRow: Codable, Sendable, Equatable {
   public var kind: String

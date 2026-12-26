@@ -244,7 +244,11 @@
         "spaces": { "type": "array", "items": { "$ref": "#/$defs/Slug" }, "maxItems": 64 },
         "private": { "type": "boolean" },
         "untrusted": { "type": "boolean" },
-        "privateSources": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
+        "privateSources": {
+          "type": "array",
+          "items": { "type": "string", "maxLength": 512 },
+          "maxItems": 1000
+        },
         "ownFiles": {
           "description": "Everything `untrusted` in it was read in folders that the owner opened, or came out of commands of the bot without a network (R-535). Missing: something came from outside.",
           "type": "boolean"
@@ -341,6 +345,62 @@
         "message": { "type": "string" },
         "retryable": { "type": "boolean" },
         "details": { "$ref": "#/$defs/JsonObject" }
+      }
+    },
+    "Month": {
+      "description": "A month of UTC, as a platform bills it.",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+      "maxLength": 7,
+      "examples": ["2026-12"]
+    },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "LinkChoice": {
+      "description": "What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353).",
+      "type": "string",
+      "enum": ["auto", "own", "free"]
+    },
+    "LinkSpend": {
+      "description": "This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["month", "bytes", "limit", "most", "cents", "moreCents"],
+      "properties": {
+        "month": { "$ref": "#/$defs/Month" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 0 },
+        "most": { "type": "integer", "minimum": 0 },
+        "cents": { "type": "integer", "minimum": 0 },
+        "moreCents": {
+          "description": "0 when the relay's own limit leaves no more.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "LinkView": {
+      "description": "The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["choice", "rev", "relays", "freeOn", "spent"],
+      "properties": {
+        "choice": { "$ref": "#/$defs/LinkChoice" },
+        "rev": { "type": "integer", "minimum": 0 },
+        "relays": { "type": "array", "maxItems": 4, "items": { "$ref": "#/$defs/LinkRelay" } },
+        "freeOn": { "type": "boolean" },
+        "ownOn": { "type": "boolean" },
+        "ownRefused": { "type": "boolean" },
+        "spent": { "type": "boolean" },
+        "spend": { "$ref": "#/$defs/LinkSpend" },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
       }
     },
     "DateRow": {
