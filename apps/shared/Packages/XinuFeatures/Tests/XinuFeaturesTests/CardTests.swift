@@ -516,7 +516,7 @@ private let makers: [String: [String]] = {
 
   @Test func aTimeIsWrittenAsTheClockShowsIt() throws {
     let zone = try #require(TimeZone(identifier: "Asia/Kolkata"))
-    #expect(ReminderScreen.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
+    #expect(ReminderEdit.local(Date(timeIntervalSince1970: 0), in: zone) == "1970-01-01T05:30")
   }
 }
 

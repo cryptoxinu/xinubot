@@ -1015,7 +1015,8 @@
         let request = try read(AttentionLessRequest.self, body)
         attention.append(request)
         return try json(AttentionLessAnswer(word: request.word))
-      case ("reminders", "state"): try remind(words, read(ReminderStateRequest.self, body), device)
+      case ("reminders", "state"):
+        return try json(remind(words, read(ReminderStateRequest.self, body), device))
       case ("cards", "notify"):
         guard let card = cards.first(where: { $0.id == words[1] }) else { throw refusal(.notFound) }
         try requireOpen(card)

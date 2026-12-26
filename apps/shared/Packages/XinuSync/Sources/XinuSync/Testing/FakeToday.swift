@@ -11,13 +11,16 @@
     }
 
     /// What the owner says to a reminder, on whichever device. "Undo" brings back what the last word took away.
-    func remind(_ words: [String], _ request: ReminderStateRequest, _ device: DeviceId) throws {
+    func remind(
+      _ words: [String], _ request: ReminderStateRequest, _ device: DeviceId
+    ) throws -> ReminderAnswer {
       guard words.count == 4 else { throw refusal(.notFound) }
       let (bot, slug) = (words[1], words[2])
+      let answer = try heard(request, ReminderAnswer(bot: bot, slug: slug, line: "Done."))
       reminded.append(request)
       if request.state == .undo {
         today = todayBefore ?? today
-      } else if request.state != .edit || request.at != nil {
+      } else if request.change == nil, request.state != .edit || request.at != nil {
         todayBefore = today
         leave { $0.on?.bot == bot && $0.on?.slug == slug }
         for card in cards where card.state == .open {
@@ -30,6 +33,26 @@
       append(
         .automationChanged(
           AutomationChanged(bot: bot, slug: slug, version: 1, enabled: true, holds: [])), in: nil)
+      return answer
+    }
+
+    /// It knows two times in words: a clear one, and an hour that could be meant in two ways.
+    private func heard(
+      _ request: ReminderStateRequest, _ usual: ReminderAnswer
+    ) throws -> ReminderAnswer {
+      var answer = usual
+      switch request.words {
+      case nil where request.change?.when != nil: answer.line = "It comes tomorrow at 21:00."
+      case nil: break
+      case "tomorrow at 9:00": answer.line = "It comes tomorrow at 9:00."
+      case "tomorrow at nine":
+        answer.line = "It comes tomorrow at 9:00."
+        answer.other = ReminderOther(
+          label: "21:00 instead",
+          change: ReminderChange(when: ReminderWhen(at: "2027-03-15T21:00")))
+      default: throw refusal(.unsupported, ["reason": .string("not_read")])
+      }
+      return answer
     }
 
     /// One thing of a list is put away, and the rest of the list stays. The card ends with the last one that can be

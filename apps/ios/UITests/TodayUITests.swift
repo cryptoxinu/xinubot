@@ -23,6 +23,26 @@ final class TodayUITests: DemoCase {
     see("today.\(Self.dentist)")
   }
 
+  /// "Nine" could be two times. The Mac says which one it took, and the other is one tap away.
+  func testAnotherTimeIsSaidInWords() {
+    start("scene.day", ["XINU_OPEN": "today"])
+    tap("today.rem:poppy/r-bins")
+    tap("reminder.other_time")
+    let field = see("reminder.words")
+    field.tap()
+    field.typeText("whenever it suits")
+    tap("reminder.save")
+    see("reminder.problem")
+    picture("reminder-not-understood")
+    let all = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 17)
+    field.typeText(all + "tomorrow at nine")
+    tap("reminder.save")
+    see("reminder.heard")
+    picture("reminder-two-times")
+    tap("reminder.other")
+    seeText("It comes tomorrow at 21:00.")
+  }
+
   func testAQuietDay() {
     start("scene.still", ["XINU_OPEN": "today"])
     see("today.quiet")
