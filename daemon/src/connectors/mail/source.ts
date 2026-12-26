@@ -13,6 +13,7 @@ import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { noteGap } from './gaps.ts';
 import { type MailConnector, ownOf, reasonIn } from './index.ts';
+import { isOn } from './switches.ts';
 import type { Changes, MailBackend, Whole } from './types.ts';
 
 const MINUTE = 60_000;
@@ -71,6 +72,11 @@ export function mailBehind(r: Reader, id: string): Account | null {
     .get([id]);
   return part === undefined ? null : findRow(r, String(part['id']));
 }
+/** Whether the owner has signed that new mail in this account may start work. */
+function startsWork(r: Reader, { trigger }: Watch<ByMessage>): boolean {
+  const a = mailBehind(r, trigger.account);
+  return a !== null && isOn(r, a.id, 'starts_work');
+}
 const works = (a: Account): boolean => a.state === 'ok' && !a.paused;
 
 /** New mail as something that starts work: looked for once a minute while an automation waits for it (rules 9 and 32). */
@@ -93,8 +99,17 @@ export class MailSource implements TriggerSource<ByMessage> {
       throw new XinuError('invalid_argument', 'this connection has no mail', { field: 'trigger.account' });
     filterOf(trigger.filter, 'trigger.filter');
   }
+  mustBeAllowed(r: Reader, w: Watch<ByMessage>): void {
+    if (!startsWork(r, w))
+      throw new XinuError(
+        ...(['policy_blocked', 'new mail starts no work until you switch that on for this account'] as const),
+        { field: 'trigger.account' },
+      );
+  }
 
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
+    // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
+    if (!this.#p.store().readTx((r) => startsWork(r, w))) return { firings: [], state: null };
     const { a, binding } = this.#p.store().readTx((r) => {
       const found = mailBehind(r, w.trigger.account);
       if (found === null) throw new XinuError('not_found', 'there is no such mail account');
@@ -183,6 +198,10 @@ export class MailSource implements TriggerSource<ByMessage> {
     return made.work;
   }
 
+  /** What was found before the owner switched it off starts nothing either. What it has begun by then comes to its end. */
+  recheck(r: Reader, w: Watch<ByMessage>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue {
+    return { keys: when === 'delivery' || startsWork(r, w) ? [...keys] : [] };
+  }
   /** Right before the work: whoever has deleted a mail, or put it in the bin, wants nothing done about it (rule 39). */
   async confirm(w: Watch<ByMessage>, keys: readonly string[]): Promise<StillTrue> {
     const a = this.#p.store().readTx((r) => mailBehind(r, w.trigger.account));

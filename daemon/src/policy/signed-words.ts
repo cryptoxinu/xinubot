@@ -4,6 +4,7 @@ import { accessText } from './access.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
+import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
@@ -76,6 +77,8 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
         ]
       : [`${name} is switched off. One that runs is shut down, and what is on it stays.`];
   }
+  const mail = mailSwitchIn(key);
+  if (mail !== null) return ofMail(r, mail, value);
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
@@ -89,6 +92,34 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   return who === undefined || space === undefined || tool === undefined
     ? null
     : [ofTool(who, space, tool, value)];
+}
+
+/** Whether mail leaves from an account, and whether new mail in it starts work. */
+function ofMail(
+  r: Reader,
+  { account, of }: { account: string; of: MailSwitch },
+  value: Json,
+): string[] | null {
+  const row = r.prepare('SELECT label, space FROM accounts WHERE id = ?').get([account]);
+  if (row === undefined)
+    return value === null ? ['What was signed for a mail account that is gone counts no more.'] : null;
+  const name = `${quote(String(row['label']))} in ${capital(String(row['space']))}`;
+  if (of === 'sends')
+    return value === true
+      ? [
+          `Mail may go out from the account ${name}.`,
+          'You are asked before each mail goes, unless a rule of yours lets it go without that.',
+        ]
+      : [
+          `No mail goes out from the account ${name} any more, also none that you have said yes to already.`,
+          'Reading and drafting go on.',
+        ];
+  return value === true
+    ? [
+        `New mail in the account ${name} may start the work of your automations.`,
+        'Whoever writes to you can bring that about.',
+      ]
+    : [`New mail in the account ${name} starts no work any more. Reading it and the morning card go on.`];
 }
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */

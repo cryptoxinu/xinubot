@@ -33,7 +33,7 @@ enum DraftByHand: CardPart {
   /// No try can change it, unlike a Mac that is locked.
   private static func cannotSend(_ draft: DraftCard) -> Bool {
     switch draft.canSend {
-    case .unsupported, .copyOnly, .replyWindow, .outOfScope, .noRight: true
+    case .unsupported, .copyOnly, .replyWindow, .outOfScope, .noRight, .switchedOff: true
     case nil, .ok, .hostLocked, .permissionMissing, .unknown: false
     }
   }

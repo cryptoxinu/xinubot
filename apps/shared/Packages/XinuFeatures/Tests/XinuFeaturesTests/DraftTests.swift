@@ -161,7 +161,7 @@ import XinuProtocol
       return words
     }
     #expect(copied(Samples.textMessage(byHand: .copy)) == "Running ten minutes late, sorry.")
-    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight] {
+    for why in [CanSend.copyOnly, .unsupported, .replyWindow, .outOfScope, .noRight, .switchedOff] {
       #expect(copied(Samples.draft("Hello.", canSend: why)) == "Hello.", "\(why)")
       #expect(byHand(Samples.draft(canSend: why)).first?.style == .main)
     }
@@ -230,6 +230,6 @@ import XinuProtocol
     let sign = "It holds characters that nobody can see (U+200B)."
     #expect(said(Samples.draft(flags: [], notSent: why, warnings: [sign])) == [why, sign])
     #expect(said(Samples.draft()).isEmpty)
-    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(.unknown("from_outside")))
+    #expect(DraftNotes.words(.fromOutside) != DraftNotes.words(DraftFlag.unknown("from_outside")))
   }
 }

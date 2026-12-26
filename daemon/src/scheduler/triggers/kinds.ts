@@ -146,7 +146,8 @@ export function watchedParts(o: {
     });
   return {
     firedBy: 'others',
-    check: (t, id, { r, a }) => each(id, a, t).forEach((w) => requireSource(r, w)),
+    check: (t, id, { r, a }) =>
+      each(id, a, t).forEach((w) => requireSource(r, w).source.mustBeAllowed?.(r, w)),
     arm(t, s, trigger, a) {
       dropWatched(t, s);
       const now = o.now();

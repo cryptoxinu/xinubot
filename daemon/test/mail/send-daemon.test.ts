@@ -12,7 +12,14 @@ import { startImap } from '../support/fake-mail/imap.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { startSmtp } from '../support/fake-mail/smtp.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { allowMail, draftOnPhone, mailDaemon, sameInternet, tapSend } from '../support/mail-daemon.ts';
+import {
+  allowMail,
+  draftOnPhone,
+  mailDaemon,
+  sameInternet,
+  switchMail,
+  tapSend,
+} from '../support/mail-daemon.ts';
 import { DANA, KIM, UNDO_MS, desk, says, writesToDana } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -181,6 +188,7 @@ for (const files of [true, false])
     for (const [entry, value] of Object.entries({ address, password, server: 'imap.mail.me.com' }))
       await phone.enter(id, entry, value);
     assert.equal((await phone.check(id))['status'], 'connected');
+    await switchMail(d, id, 'sends');
     assert.equal(await d.ask(await d.thread(), 'Tell Dana where the key is.'), 'succeeded');
     const [card] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft'");
     const cardId = String(card?.['id']);
