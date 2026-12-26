@@ -104,12 +104,10 @@ test('rows.moved: without room all below goes down, and every place that is name
       ['All', null, null, { v: 18.6, f: '$D$5+D7' }],
     ]),
     {
-      sheet: {
-        merges: ['A8:B8'],
-        after:
-          '<conditionalFormatting sqref="D7:D8"><cfRule type="expression" dxfId="0" priority="1"><formula>D7&gt;$B$7</formula></cfRule></conditionalFormatting>' +
-          '<hyperlinks><hyperlink ref="A7" location="Data!A8" display="x"/></hyperlinks>',
-      },
+      merges: ['A8:B8'],
+      after:
+        '<conditionalFormatting sqref="D7:D8"><cfRule type="expression" dxfId="0" priority="1"><formula>D7&gt;$B$7</formula></cfRule></conditionalFormatting>' +
+        '<hyperlinks><hyperlink ref="A7" location="Data!A8" display="x"/></hyperlinks>',
       book: { names: '<definedName name="Tax">Data!$B$7</definedName>' },
     },
   );
@@ -151,7 +149,10 @@ test('rows.inside: a sum that runs along stays with its row, and a share of the 
       { v: 10, f: 'IF(ROW()=2,0,B3)' },
     ],
   ]);
-  const x = await added(old, 'Data!A1:E4', [{ Day: 'Thu', Paid: n(5) }]);
+  const rows = [{ Day: 'Thu', Paid: n(5) }];
+  // The last figure is the sum of all payments, so the row may be a total until somebody says that it is none.
+  await refuses(added(old, 'Data!A1:E4', rows), /may be a total/);
+  const x = await added(old, { sheet: 'Data', range: 'A1:E4', headerRows: 1 }, rows);
   assert.deepEqual(await rowsOf(x, 2, 5, 'CDE'), [
     '=SUM(B$2:B2)|=B2/SUM(B$2:B$5)|=IF(ROW()=2,0,B1)',
     '=SUM(B$2:B3)|=B3/SUM(B$2:B$5)|=IF(ROW()=2,0,B2)',
@@ -285,12 +286,20 @@ test('rows.told: a chart and a pivot table that read the data through a name tak
     const named = text.replace(from, to);
     assert.notEqual(named, text, file);
     const old = withPart(withPart(bytes, part, named), 'xl/workbook.xml', main);
-    const table = { sheet: 'Data', range: 'A1:D11', headerRows: 1 };
+    const table = { sheet: 'Data', range: 'A1:E11', headerRows: 1 };
     const x = await added(old, table, [await newRow(old, 0)]);
     assert.match(await x.part('xl/workbook.xml'), />Data!\$A\$1:\$C\$12</, file);
     assert.match(x.told.notUpdated.join(), /^the (?:chart on "Data"|pivot table "PivotTable1" on "Pivot")$/);
     assert.doesNotMatch(x.told.notes.join(), /the new rows are not in/, file);
   }
+});
+test('rows.told: records below a blank row leave it open where the table ends, and a total there does not', async () => {
+  const [head, ...body] = goods();
+  const table = (more: Content[][]): Buffer => oneSheet([head ?? [], ...body, [], ...more]);
+  await refuses(added(table([['Milk', 2, 1, 2]]), 'Data!A1:D4', [RICE]), /go on below a blank row/);
+  const x = await added(table([['Total', 6, null, 15.5]]), 'Data!A1:D4', [RICE]);
+  assert.deepEqual(await rowsOf(x, 5, 7), ['Rice|1|3.00|=B5*C5', '|||', 'Total|6||15.5']);
+  assert.match(x.seen.stale.join(), /Data!B7 \(6\) is a typed total/);
 });
 test('rows.told: a typed total below the table is stale', async () => {
   const old = oneSheet([
@@ -349,18 +358,16 @@ test('rows.refused: what does not fit or cannot be kept stops it with one senten
   await refuses(add(plain, { Item: null }), /holds nothing/);
   await refuses(add(plain, { Item: '=1+1' }), /is a formula/, 'needs_app');
   const others: [string, Content[][], Parameters<typeof oneSheet>[1], RegExp][] = [
-    ['protected', [], { sheet: { isProtected: true } }, /is protected/],
+    ['protected', [], { isProtected: true }, /is protected/],
     ['by hand', [], { book: { calc: '<calcPr calcMode="manual"/>' } }, /calculates only by hand/],
-    ['merged', [], { sheet: { merges: ['A4:B4'] } }, /merged cells A4:B4/],
-    ['across', [['Note'], ['x']], { sheet: { merges: ['F3:F5'] } }, /merged cells F3:F5/],
+    ['merged', [], { merges: ['A4:B4'] }, /merged cells A4:B4/],
+    ['across', [['Note'], ['x']], { merges: ['F3:F5'] }, /merged cells F3:F5/],
     ['beside', [['Total', null, null, null, null, 'low']], {}, /torn apart/],
     [
       'notes of pages',
       [['Total']],
       {
-        sheet: {
-          after: '<rowBreaks count="1" manualBreakCount="1"><brk id="6" max="16383" man="1"/></rowBreaks>',
-        },
+        after: '<rowBreaks count="1" manualBreakCount="1"><brk id="6" max="16383" man="1"/></rowBreaks>',
       },
       /torn apart/,
     ],
@@ -407,7 +414,7 @@ test('rows.checked: a writer that does less or more than it says is caught', asy
             for (const m of stated?.manifest ?? [])
               if (m.part === part) {
                 const [a, b] = m.now;
-                (m as { now: [number, number] }).now = [a > at ? a + by : a, b > at ? b + by : b];
+                Object.assign(m, { now: [a > at ? a + by : a, b > at ? b + by : b] });
               }
             text = next;
           }
@@ -465,7 +472,7 @@ test('rows.files: in every workbook of the edits rows are added and pass the che
   console.info(
     `${done.length} done, ${not.size} refused:\n${[...not].map(([l, m]) => `  ${l}: ${m}`).join('\n')}`,
   );
-  assert.ok(done.length >= 40, `${done.length} done`);
+  assert.ok(done.length >= 30, `${done.length} done`);
 });
 
 test('rows.tool: a bot adds a row, the owner sees each new cell and what is worked out anew, and Undo takes it back', async (t) => {

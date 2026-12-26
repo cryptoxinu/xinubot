@@ -46,7 +46,7 @@ export async function planRows(book: Book, { table: ref, rows }: AppendRows): Pr
   const place = at.reduce((a, b) => Math.max(a, b), -1);
   if (place < 0) throw wrong(`${table.id} has no row of data yet, which the new ones could follow. Use set`);
   const last = grid.rowNumber(place);
-  if (table.below.length > 0)
+  if (goesOnBelow(table))
     throw wrong(
       `${table.id} seems to go on below a blank row, so nobody can say where it ends. ${DOES_NOT_KNOW}`,
     );
@@ -64,6 +64,13 @@ export async function planRows(book: Book, { table: ref, rows }: AppendRows): Pr
   const isMoved = book.fields !== undefined || (own?.totalsRows ?? 0) > 0 || isFull(plan);
   if (isMoved) checkBeside(plan);
   return { ...plan, isMoved, ...valuesOf(plan, rows) };
+}
+
+/** Whether records stand below a blank row. A total there is none, and a table that the file names ends where it says. */
+function goesOnBelow({ kind, grid, range, rows, unsure }: Table): boolean {
+  if (kind === 'named') return false;
+  const out = new Set(unsure.flatMap((u) => (u.isOut ? u.rows : [])));
+  return rows.some((i) => grid.rowNumber(i) > range.bottom && !out.has(i));
 }
 
 type Place = Omit<RowsPlan, 'isMoved' | 'cells' | 'carried'>;
@@ -132,7 +139,7 @@ export function staleTotals({ table, cells, last, count, isMoved }: RowsPlan): s
       typeof c.value === 'object' && c.value !== null && 'n' in c.value ? [c.column] : [],
     ),
   );
-  return table.totalRows.flatMap((place) => {
+  return [...table.totalRows, ...table.maybeRows].flatMap((place) => {
     const row = grid.rowNumber(place);
     return [...numbers].flatMap((column) => {
       const cell = grid.findIn(place, column);

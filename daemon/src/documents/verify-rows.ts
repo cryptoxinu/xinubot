@@ -49,7 +49,7 @@ class Expected {
   formula(text: string, sheet: string, meant: Meant): { text: string; isLonger: boolean } {
     let isLonger = false;
     const next = text.replaceAll(PIECES, (...found) => {
-      const all = found[0] as string;
+      const all = found[0];
       const { sheet: named, cells } = found.at(-1) as { sheet?: string; cells?: string };
       const on = named?.replaceAll(/^'|'$/g, '').replaceAll("''", "'") ?? sheet;
       if (cells === undefined || !this.isOurs(on)) return all;

@@ -216,8 +216,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
           manifest,
           derived,
         };
-        const packages = { old: await Package.open(old.bytes), next: await Package.open(next.bytes) };
-        return { kind, answer: json(await verifyRows({ ...books, ...(isText ? {} : { packages }) })) };
+        const packages = isText
+          ? {}
+          : { packages: { old: await Package.open(old.bytes), next: await Package.open(next.bytes) } };
+        return { kind, answer: json(await verifyRows({ ...books, ...packages })) };
       }
       const verified = await verifyBook({
         ...{ old: oldFile.book, next: nextFile.book, sides, main, cells, manifest, derived },

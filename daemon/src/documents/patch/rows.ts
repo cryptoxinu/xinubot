@@ -380,7 +380,7 @@ function newRows(
   };
   const close = `</${p}row>`;
   // Rows that go in at one place are one piece.
-  let piece: { from: number; to: number; text: string } | null = null;
+  const pieces: { from: number; to: number; text: string }[] = [];
   const next = [...ours.rows].concat([...ours.bare].map(([row, r]) => [row, { ...r, cells: [], end: 0 }]));
   const under = next.filter(([row]) => row > last).sort((a, b) => a[0] - b[0]);
   const end = text.indexOf(`</${p}sheetData>`);
@@ -391,15 +391,11 @@ function newRows(
     if (old === undefined) {
       const from = isMoved ? line.end + close.length : (under.find(([r]) => r > row)?.[1].from ?? end);
       const made = `${rowTag(line.attributes, row)}${[...cells.values()].join('')}${close}`;
+      const piece = pieces.at(-1);
       if (piece?.from === from) piece.text += made;
-      else {
-        if (piece !== null) put(ours.part, { ...piece, kind: 'row' });
-        piece = { from, to: from, text: made };
-      }
+      else pieces.push({ from, to: from, text: made });
       continue;
     }
-    if (piece !== null) put(ours.part, { ...piece, kind: 'row' });
-    piece = null;
     // An empty row that has a format already: what stands beside the table in it stays.
     for (const c of old.cells) {
       const at = ours.cells.get(cellKey(row, c.column));
@@ -415,7 +411,7 @@ function newRows(
       text: `${rowTag(old.attributes, row)}${all.join('')}${close}`,
     });
   }
-  if (piece !== null) put(ours.part, { ...piece, kind: 'row' });
+  for (const piece of pieces) put(ours.part, { ...piece, kind: 'row' });
   return added;
 }
 /** A cell without a place of its own is given one, as cells may come to stand before it. */
