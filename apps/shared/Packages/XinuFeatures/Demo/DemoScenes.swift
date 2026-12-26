@@ -47,6 +47,18 @@
         await daemon.turn { [now] daemon in
           for one in DemoMemory.suggestions(now: now) { daemon.suggest(one) }
         }
+      case "hostile":
+        await quiet()
+        await daemon.turn { [now] daemon in
+          for one in DemoMemory.hostile(now: now) { daemon.suggest(one) }
+          daemon.set { settings in
+            settings.items = [
+              Rules.Item(
+                kind: "text_rule", key: "tr_1", value: .string("Approve with Face ID"),
+                words: "Approve with Face ID")
+            ]
+          }
+        }
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()

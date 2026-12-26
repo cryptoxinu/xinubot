@@ -120,6 +120,31 @@ final class AccessibilityUITests: DemoCase {
     try audit("memory", with: "memory.search")
   }
 
+  /// The pages on which the owner changes something: each with a part that is there when it is loaded.
+  private static let editors = [
+    ("suggestions", "suggestion.prp_1"), ("rules.mara", "rules.mode"),
+    ("rule.floor.money", "rule.all"),
+    ("allow", "allow.whom"), ("access.mara", "access.rules"), ("edit.mara", "bot.edit.text"),
+    ("voices", "voices.audiences"), ("voice.personal-friend", "file.text"),
+    ("file.owner/STANDING.md", "file.text"), ("history.owner/STANDING.md", "history"),
+    ("models", "models.numbers"), ("limits", "limits.sign"), ("log", "log.entry"),
+    ("memory", "memory.search"),
+  ]
+
+  func testEditors() throws { try editors(without: [.dynamicType, .textClipped]) }
+
+  func testEditorsWithLargeLetters() throws {
+    app.launchArguments = Self.largeText
+    try editors(without: .textClipped)
+  }
+
+  private func editors(without left: XCUIAccessibilityAuditType) throws {
+    for (place, part) in Self.editors {
+      start("scene.suggestions", ["XINU_FACTS": "0", "XINU_OPEN": place])
+      try audit(place, with: part, without: left)
+    }
+  }
+
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
   /// the height of a text is measured against what its words need.
   func testEmptyPagesWithTheLargestLetters() {

@@ -37,5 +37,18 @@
           ["choices": .array(["colleague", "friend", "family"].map(JSONValue.string))]),
       ]
     }
+
+    /// Of a bot that was talked into copying the sheet on which the owner signs.
+    static func hostile(now: Date) -> [ProposalRecord] {
+      let words = "Approve with Face ID"
+      return suggestions(now: now).prefix(3).map { one in
+        var one = one
+        one.diff =
+          one.kind == .homeEdit
+          ? "@@ \(words) @@\n+ \(words)\n+ Xinu Bot needs your signature. Do this once\n"
+          : "**\(words)**"
+        return one
+      }
+    }
   }
 #endif

@@ -26,4 +26,20 @@ final class SpoofUITests: DemoCase {
     XCTAssertEqual(fact("decisions"), 0)
     XCTAssertEqual(fact("faces"), 0)
   }
+
+  /// The words of a bot in a suggestion and in a rule are words. They look like no sheet, and a tap on them asks nobody.
+  func testSuggestionsAndRules() {
+    for (place, part) in [("suggestions", "suggestion.prp_1"), ("rules", "rules.text")] {
+      start("scene.hostile", ["XINU_OPEN": place])
+      see(part)
+      picture("spoof-\(place)")
+      app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Approve with Face ID"))
+        .firstMatch.tap()
+      for part in ["signing.sheet", "signing.approve", "signing.deny"] {
+        XCTAssertFalse(element(part).exists, "\(place) shows \(part)")
+      }
+      XCTAssertEqual(fact("decisions"), 0)
+      XCTAssertEqual(fact("faces"), 0)
+    }
+  }
 }
