@@ -180,8 +180,6 @@ const INTERRUPT_GRACE_MS = 5_000;
 const IDLE_MS = 90_000;
 /** After any sign of a reached limit, how long to wait for the result frame before ending the turn as a limit (LN-33). */
 const LIMIT_WAIT_MS = 5_000;
-/** How long a start that never becomes ready (a hung child) holds the sign-in before the next model is tried (LN-33). */
-const START_HANG_HOLD_MS = 60_000;
 /** Below this, a reset time is read as seconds, not milliseconds — the SDK docs give no unit (LN-6). */
 const RESET_MS_FLOOR = 1_000_000_000_000;
 
@@ -288,6 +286,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #limit: LimitInfo | null = null;
   /** True once an assistant frame or a 429 result reported a rate limit this turn: treated as a reached limit (LN-33). */
   #rateLimited = false;
+  /**
+   * True once this turn has already reported its reached limit to the L04 breaker, so a terminal built a second time in
+   * the same turn — the result frame ends the turn, then the child exits and `#readLoop` ends it again — does not report
+   * the limit twice. A second report with no stated reset time would double the breaker's hold at once (1 to 2 minutes,
+   * reaching 15 sooner), so a limit is reported exactly once per turn (LN-44).
+   */
+  #limitReported = false;
   /**
    * After any sign of a reached limit — a "rejected" or `credits_required` frame, or a `rate_limit` error on an
    * assistant frame — the short timer that ends the turn as a limit if no result frame follows, so the next model
@@ -668,6 +673,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#cancelled = false;
     this.#limit = null;
     this.#rateLimited = false;
+    this.#limitReported = false;
     this.#clearLimitWait();
     this.#turnTotalCostUsd = null;
     this.#openTools = 0;
@@ -685,6 +691,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
    */
   #armLimitWait(): void {
     if (this.#limitWaitTimer !== null) return;
+    // While a tool call is in flight the child is legitimately quiet, as with the idle deadline (LN-11): a build can
+    // take minutes, so the 5-second limit-wait would end the turn and cut the tool off. Hold off here; `#onToolFinished`
+    // re-arms the wait once the last open call returns, so a limit still ends the turn promptly once nothing is running
+    // (fifth look, point 9).
+    if (this.#openTools > 0) return;
     const queue = this.#queue;
     this.#limitWaitTimer = this.#deps.clock.setTimer(LIMIT_WAIT_MS, () => {
       this.#limitWaitTimer = null;
@@ -967,21 +978,40 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #startLimitBody(e: unknown): ErrorBody | null {
     const details =
       e instanceof XinuError
-        ? (e.details as { startTimeout?: boolean; planLimitFrame?: boolean; resetsAt?: number } | undefined)
+        ? (e.details as
+            | { startTimeout?: boolean; planLimitFrame?: boolean; planPaidUse?: boolean; resetsAt?: number }
+            | undefined)
         : undefined;
-    if (details?.startTimeout !== true && details?.planLimitFrame !== true) return null;
     const { plan } = this.#here();
-    const resets = normalizeReset(details.resetsAt) ?? this.#deps.clock.now() + START_HANG_HOLD_MS;
-    this.#deps.reportLimit(
-      { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-      resets,
-    );
+    // Paid use reported before `init` (paid overage, or a bought-credits requirement) means the plan would spend real
+    // dollars: lapse the signed plan-only billing so the next turn uses the owner's next model and the plan is not
+    // retried until the owner signs the plan question anew, exactly as the post-init paths do (LN-45). The lapse already
+    // holds the sign-in at the breaker, so the limit is not reported a second time below (that would double the hold).
+    const paidUse = details?.planPaidUse === true;
+    if (paidUse) this.#lapseBilling(plan.profile, 'paid use was reported before the runtime became ready');
+    if (details?.startTimeout !== true && details?.planLimitFrame !== true) return null;
+    // A limit frame before `init` carries the vendor's own reset time; pass it, and the hold stands until then. A plain
+    // hung start has no reset: pass no time, so the breaker uses its own hold that doubles on a start that keeps hanging
+    // (1 minute, then 2, up to 15), instead of a fixed one minute that never backs off and costs 60 silent seconds again
+    // and again (fifth look, point 7). The first hang is still about a minute, because the breaker's own first hold is.
+    const stated = normalizeReset(details.resetsAt);
+    if (!paidUse)
+      this.#deps.reportLimit(
+        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+        stated,
+      );
     const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const when = stated === undefined ? '' : `; resets ${localWhen(stated, zone)}`;
     const what =
       details.planLimitFrame === true
-        ? `the plan limit is reached; resets ${localWhen(resets, zone)}`
-        : `the plan did not start in time; it is held briefly, resets ${localWhen(resets, zone)}`;
-    return bodyOf('provider_quota', what, { ownText: true, resetsAt: resets });
+        ? paidUse
+          ? `the plan needs bought credits to continue${when}`
+          : `the plan limit is reached${when}`
+        : `the plan did not start in time; it is held briefly${when}`;
+    return bodyOf('provider_quota', what, {
+      ownText: true,
+      ...(stated === undefined ? {} : { resetsAt: stated }),
+    });
   }
 
   /** A tool call has started: pause the idle deadline (the child is legitimately quiet while it runs, LN-11). */
@@ -999,8 +1029,13 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   #onToolFinished(report: ToolReport): void {
     this.#openTools = Math.max(0, this.#openTools - 1);
-    // The last open call returned: let the idle deadline run again while the model thinks (LN-11).
-    if (this.#openTools === 0 && this.#alive) this.#armIdle();
+    // The last open call returned: let the idle deadline run again while the model thinks (LN-11). If a limit was seen
+    // while the tool ran, arm the short limit-wait now, so the turn ends as that limit rather than waiting out the long
+    // idle deadline (fifth look, point 9).
+    if (this.#openTools === 0 && this.#alive) {
+      if (this.#limitSeen()) this.#armLimitWait();
+      else this.#armIdle();
+    }
     this.#queue.push({
       type: 'tool',
       callId: report.callId,
@@ -1285,17 +1320,27 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
       // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
       const { plan } = this.#here();
-      this.#deps.reportLimit(
-        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
-        resets,
-      );
+      // Report the limit to the breaker at most once per turn: a terminal can be built twice (the result frame ends the
+      // turn, then the child exits and `#readLoop` ends it again), and a second report with no stated reset would double
+      // the hold at once (LN-44). The owner-facing sentence below is still built each time; only the breaker side is guarded.
+      if (!this.#limitReported) {
+        this.#limitReported = true;
+        this.#deps.reportLimit(
+          { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+          resets,
+        );
+      }
       // The reset time is shown to the owner, so it reads as a clock in their zone, not a UTC ISO stamp (LN-6).
       const zone = this.#deps.zone?.() ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
       const when = resets === undefined ? '' : `; resets ${localWhen(resets, zone)}`;
       // Name it honestly: an included-plan limit is reached, or the plan now needs bought credits to go on (LN-20).
-      const what = this.#creditsRequired
+      const base = this.#creditsRequired
         ? `the plan needs bought credits to continue${when}`
         : `the plan limit is reached${when}`;
+      // An approved action that already ran this turn (a send the owner approved) before the limit is finished work; say
+      // so, or the owner reads only "the plan limit is reached" and may ask for it a second time (LN-35).
+      const approvedRan = this.#toolParts.some((p) => p.block.type === 'tool_result');
+      const what = approvedRan ? `${base}. What you approved was done.` : base;
       return {
         type: 'done',
         reason: 'error',

@@ -167,7 +167,7 @@ test('live.results: what a live run found is a file for the gate, and one that d
   const prefix = (n: number | null, companies = ['anthropic', 'openai']): Results =>
     liveResults('prefix', prefixFound(companies.map((c) => count(c, n))), at);
   assert.deepEqual([prefix(6900).metrics[0]?.status, prefix(6900).failed], ['pass', []]);
-  assert.deepEqual([prefix(7001).metrics[0]?.status, prefix(7001).failed], ['fail', ['live.prefix']]);
+  assert.deepEqual([prefix(8101).metrics[0]?.status, prefix(8101).failed], ['fail', ['live.prefix']]);
   assert.deepEqual(prefix(null).failed, ['live.prefix'], 'silence is no pass');
   // The files together close the gaps, and a phase needs each of them.
   const base = allGood(1).filter((x) => x.place !== 'live');

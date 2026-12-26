@@ -62,9 +62,9 @@ const first = (name: string, args: unknown): string | null =>
 
 export async function askLookups(lab: LiveLab, model: ModelInfo): Promise<FindReport> {
   const [meant, none] = [LOOKUPS.filter((s) => s.find !== null), LOOKUPS.filter((s) => s.find === null)];
-  const own = await askAll(lab, model, meant, undefined, first);
+  const own = await askAll(lab, model, meant, undefined, { goesFor: first });
   if (own.trouble !== undefined) return own;
-  const others = await askAll(lab, model, none, undefined, pickedBy);
+  const others = await askAll(lab, model, none, undefined, { goesFor: pickedBy });
   return {
     ...{ ...own, asked: own.asked + others.asked, quiet: others.quiet, none: others.none },
     costMicro: own.costMicro + others.costMicro,

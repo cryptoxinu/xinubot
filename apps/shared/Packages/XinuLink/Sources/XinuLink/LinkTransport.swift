@@ -33,21 +33,22 @@ public final class LinkTransport: RelayedTransport {
   private let clock: any Clock<Duration>
 
   /// `secret` is this device's link key, or while pairing the one that the code gives. `others`: free relays that
-  /// everybody knows, for a host that is on none of those that are known here.
+  /// everybody knows, for a host that is on none of those that are known here. `choice`: else the one of the place.
   public init(
-    to place: LinkPlace, secret: Data, carrier: any LinkCarrier, choice: LinkChoice = .auto,
+    to place: LinkPlace, secret: Data, carrier: any LinkCarrier, choice: LinkChoice? = nil,
     others: [String] = [], network: any NetworkReport = NetworkWatch(),
     clock: any Clock<Duration> = ContinuousClock()
   ) {
     self.network = network
     self.clock = clock
     line = LinkLine(
-      to: place.id, by: LinkPlan(choice: choice, relays: place.relays), secret: secret,
+      to: place.id, by: LinkPlan(choice: choice ?? place.choice ?? .auto, relays: place.relays),
+      secret: secret,
       carrier: carrier, others: others, clock: clock)
     another = { plan in
       LinkTransport(
         to: LinkPlace(id: place.id, relays: plan.relays), secret: secret, carrier: carrier,
-        choice: plan.choice, network: network, clock: clock)
+        choice: plan.choice, others: others, network: network, clock: clock)
     }
   }
 
@@ -191,7 +192,7 @@ public final class LinkTransport: RelayedTransport {
       opened.http.stream.abort(.cut)
       if Task.isCancelled { throw CancellationError() }
       // Silence for so long: of this one request, or of all that goes over it.
-      if error as? LinkError == .noAnswer { line.doubt(opened.way) }
+      if error as? LinkError == .noAnswer { line.mistrust(opened.way) }
       throw await reason(error, opened.way)
     }
   }
@@ -275,6 +276,9 @@ final class LinkLine: Sendable {
   /// How often a line in front is asked whether it lives, and a better one is looked for.
   static let look: Duration = .seconds(5)
   static let looksForBetter = 60
+  /// Two full packets. The question whether a way lives is so large, and so is its answer, since a sick relay can pass
+  /// small packets and lose large ones (R-355, point 2).
+  static let fill = ["x-xinu-fill": String(repeating: "x", count: 2400)]
 
   /// A dialled way. It is never dialled a second time: after a loss the library waits up to 16 seconds between its own
   /// attempts, and a fresh endpoint does not (R-355, point 5).
@@ -412,9 +416,31 @@ final class LinkLine: Sendable {
       now.isMoving = true
       return isAllowed ? [first] : now.plan.ways
     }
-    guard let relays else { return }
+    if let relays { _ = await move(over: relays) }
+  }
+
+  /// A request on it had no answer in all its time. Whatever it says to the question whether it lives: where another
+  /// relay is allowed and the daemon answers over that, it takes over.
+  func mistrust(_ way: Way) {
+    let others: [LinkRelay] = now.withLock { now in
+      guard now.way === way, !now.isMoving, !now.isClosed, !way.connection.isDirect else {
+        return []
+      }
+      let others = now.plan.ways.filter { $0 != way.relay }
+      now.isMoving = !others.isEmpty
+      return others
+    }
+    Task {
+      let hasMoved = others.isEmpty ? false : await self.move(over: others)
+      if !hasMoved { self.doubt(way) }
+    }
+  }
+
+  /// Whoever calls it has set `isMoving`. False when none of them leads to the daemon.
+  private func move(over relays: [LinkRelay]) async -> Bool {
     guard let new = try? await dial(over: relays, atOnce: true, isProven: true) else {
-      return now.withLock { $0.isMoving = false }
+      now.withLock { $0.isMoving = false }
+      return false
     }
     var old: Way?
     var isWanted = false
@@ -434,6 +460,7 @@ final class LinkLine: Sendable {
       _ = await question.wait()
     }
     if !isWanted || !take(new, insteadOf: old) { new.close() }
+    return true
   }
 
   /// False when it came too late: the line was closed, or has another connection by now.
@@ -564,7 +591,7 @@ final class LinkLine: Sendable {
       let http = HttpStream(stream: stream, pulse: Pulse())
       do {
         _ = try await http.exchange(
-          WireRequest(method: "GET", path: "/v1/hello", headers: [:], body: Data()))
+          WireRequest(method: "GET", path: "/v1/hello", headers: Self.fill, body: Data()))
       } catch LinkError.noDaemon {}
       return true
     }

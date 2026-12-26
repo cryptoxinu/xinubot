@@ -54,7 +54,7 @@ import XinuPlatform
   var session: MacSession? = MacSession(
     workspace: workspace, lock: lock, app: app, input: { _ in })
   #expect(session != nil && workspace.observers.count == 4 && lock.observers.count == 2)
-  #expect(app.observers.count == 2)
+  #expect(app.observers.count == 3)
   session = nil
   #expect(workspace.observers.isEmpty && lock.observers.isEmpty && app.observers.isEmpty)
 }
@@ -79,6 +79,22 @@ import XinuPlatform
   var heard: [SessionEvent] = []
   while heard.last != .behind, let event = await events.next() { heard.append(event) }
   #expect(heard == [.locked, .wake, .unlocked, .active, .locked, .unlocked, .behind])
+}
+
+/// While a bot answers in a window that can be seen, the app does not close itself.
+@Test @MainActor func theAppHearsWhetherItCanBeSeen() async {
+  let app = NotificationCenter()
+  let isSeen = Mutex(false)
+  let session = MacSession(
+    workspace: NotificationCenter(), lock: NotificationCenter(), app: app, isInFront: { false },
+    isSeen: { isSeen.withLock { $0 } }, input: { _ in })
+  let changed = NSApplication.didChangeOcclusionStateNotification
+  app.post(name: changed, object: nil)
+  isSeen.withLock { $0 = true }
+  app.post(name: changed, object: nil)
+  var events = session.events.makeAsyncIterator()
+  #expect(await events.next() == .hidden)
+  #expect(await events.next() == .seen)
 }
 
 /// One word a second is enough of what comes a hundred times in it.
