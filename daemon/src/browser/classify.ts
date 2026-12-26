@@ -17,6 +17,7 @@ import {
   isTakingCode,
   isSignature,
   isWrite,
+  lastingWords,
   moneyWords,
   namesNoOrder,
   plainWords,
@@ -376,6 +377,11 @@ export function paymentFacts(o: {
     ...{ amounts: text.match(AMOUNT)?.length ?? 0, freeWords: free, chargeWords: charges },
   };
 }
+/** What speaks of money on the form of an errand. */
+export const chargesOn = (texts: readonly string[]): string[] => {
+  const text = texts.join('\n');
+  return unique([...moneyWords(text).charges, ...lastingWords(text)]);
+};
 /** What a page says of money, by the lines in which it does. */
 export interface MoneyLines {
   /** The first ones, as they stand there. */
@@ -389,8 +395,8 @@ export interface MoneyLines {
 export function moneyLines(texts: readonly string[]): MoneyLines {
   const lines = unique(texts.flatMap((t) => t.split('\n')).map((l) => l.replace(/\s+/g, ' ').trim()))
     .filter((l) => l !== '')
-    .map((text) => ({ text, hasSum: text.match(AMOUNT) !== null, words: moneyWords(text) }))
-    .filter((l) => l.hasSum || l.words.charges.length > 0);
+    .map((text) => ({ text, hasSum: text.match(AMOUNT) !== null, charges: chargesOn([text]) }))
+    .filter((l) => l.hasSum || l.charges.length > 0);
   return {
     ...{ said: lines.slice(0, 10).map((l) => l.text.slice(0, 300)), count: lines.length },
     digest: sha256Hex(lines.map((l) => l.text).join('\n')),

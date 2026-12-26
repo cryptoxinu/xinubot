@@ -22,6 +22,7 @@ import {
   type ControlFacts,
   type PaymentFacts,
   type SiteRule,
+  chargesOn,
   classify,
   isAdjustingKey,
   moneyLines,
@@ -1237,7 +1238,7 @@ export class Tab {
           ? []
           : [{ ref, name: k.line.name, class: this.#classOf(ref, k), submits: k.facts.submits === true }],
       ),
-      payment: look.money,
+      payment: { ...look.money, chargeWords: chargesOn(texts) },
       money: moneyLines(texts),
       ...{ said: this.#saidBy(said), ...this.#answerToForm },
     };
