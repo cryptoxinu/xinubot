@@ -97,3 +97,36 @@ test('migration: a filled table of cards is the same after it was made anew: row
     assert.throws(() => add('C', 'thr_nobody', 'model_picker'), /FOREIGN KEY/);
   });
 });
+
+test('migration.automatic: messages and runs of before are as they were, and nothing holds Automatic yet', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.name.endsWith('_model_automatic.sql'));
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  const thread = old.thread();
+  const all = (db: DatabaseSync, table: string): unknown[] =>
+    db
+      .prepare(`SELECT * FROM ${table} ORDER BY id`)
+      .all()
+      .map((r) => ({ ...r }));
+  const before = old.raw((db) => {
+    db.prepare(
+      `INSERT INTO messages (id, thread_id, role, source, blocks, origin, created_at)
+       VALUES (?, ?, 'bot', 'bot', '[]', 'agent', 1)`,
+    ).run(`msg_${'0'.repeat(26)}`, thread);
+    return all(db, 'messages');
+  });
+  const made = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) });
+  made.raw((db) => {
+    assert.deepEqual(
+      all(db, 'messages'),
+      before.map((m) => ({ ...(m as object), answered_by: null })),
+    );
+    assert.deepEqual(all(db, 'model_bounds'), []);
+    assert.throws(() => db.exec("UPDATE messages SET answered_by = 'no json'"), /CHECK/);
+    const put = (id: number): void =>
+      void db.prepare('INSERT INTO model_bounds (id, created_at, updated_at) VALUES (?, 0, 0)').run(id);
+    put(1);
+    assert.throws(() => put(2), /CHECK/, 'there is one row');
+    assert.deepEqual({ ...db.prepare('PRAGMA integrity_check').get() }, { integrity_check: 'ok' });
+  });
+});

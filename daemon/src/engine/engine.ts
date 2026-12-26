@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../host.ts';
-import { type IdPrefix, idMaker } from '../ids.ts';
+import { type IdPrefix, idMaker, timeOfId } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
@@ -12,6 +12,7 @@ import { Admission } from './admission.ts';
 import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
+import { HostPieces } from './big-pieces.ts';
 import { stopRunsOf } from './disowned.ts';
 import { HostRoom } from './disk.ts';
 import { StoredEffects } from './effects.ts';
@@ -62,6 +63,7 @@ export class Engine implements EngineControl {
   readonly queue: Queue;
   readonly linked: LinkedRuns;
   readonly host: HostRoom;
+  readonly pieces: HostPieces;
   readonly admission: Admission;
   readonly planner: Planning;
   readonly ownerDispatch: OwnerDispatch;
@@ -69,6 +71,8 @@ export class Engine implements EngineControl {
   readonly pauseSwitch: PauseSwitch;
   readonly #ownProbe: HostProbe;
   readonly #pausedMark: string;
+  /** Where the ids of this process begin, also when the clock was put back since the last one: a session is read by them. */
+  #idsFrom = 0;
   /** Set before a pause is written, so that not even a dispatch that has just committed goes out. */
   paused = false;
   stopping = false;
@@ -79,7 +83,7 @@ export class Engine implements EngineControl {
     this.clock = h.clock;
     this.log = h.log;
     this.#ownProbe = probe;
-    this.newId = idMaker(h.clock);
+    this.newId = idMaker({ now: () => Math.max(h.clock.now(), this.#idsFrom) });
     this.wakes = new Wakes(h.clock, h.log);
     this.trail = new AuditTrail(this);
     this.fence = new Fence(this);
@@ -95,6 +99,7 @@ export class Engine implements EngineControl {
     this.queue = new Queue(this);
     this.linked = new LinkedRuns(this);
     this.host = new HostRoom(this);
+    this.pieces = new HostPieces(this);
     this.admission = new Admission(this);
     this.planner = new Planning(this);
     this.ownerDispatch = new OwnerDispatch(this);
@@ -177,6 +182,8 @@ export class Engine implements EngineControl {
 
   /** Step `reconcile` of a start: local rows only. */
   reconcile(): void {
+    const newest = this.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM steps').get())?.['id'];
+    if (typeof newest === 'string') this.#idsFrom = timeOfId(newest) + 1;
     const marked = existsSync(this.#pausedMark);
     const { runs, unconfirmed } = this.store.tx((t) => {
       // In one transaction with the recovery, so that no run goes on and nothing is sent in between.

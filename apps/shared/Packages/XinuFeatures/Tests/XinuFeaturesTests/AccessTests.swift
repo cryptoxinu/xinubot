@@ -297,12 +297,33 @@ import XinuSync
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
+  // The kinds of yes that the models brought, each as the daemon writes it.
+  nonisolated static let everyModel = """
+    provider_entry personal/claude: not set -> {"everyModel":{"acc_1":{}},"trains":"no"} (loosens)
+    Personal may use every model of Claude through this sign-in, also those that come later, on your plan.
+    You confirm that Claude does not learn from what it gets.
+    You have seen that paid extra use is switched off in that plan.
+    """
+  nonisolated private static let dearest = """
+    provider_entry personal/models: not set -> {"allowModels":["second"]} (loosens)
+    models.example.com (you call it Kitchen) may answer in Personal.
+    Its models: "second".
+    Automatic may take Second by itself, for the hardest work.
+    """
+  nonisolated private static let byUse = """
+    provider_entry personal/models: not set -> {"everyModel":{"acc_2":{"upTo":30}}} (loosens)
+    models.example.com (you call it Kitchen) may answer in Personal.
+    Personal may use every model of models.example.com (you call it Kitchen) through this sign-in, also those that come \
+    later, up to 30 dollars for a million tokens, within your limit of 100 dollars a day.
+    """
+
   /// Every line that gets signed is on the page as it opens, whatever the daemon says beside it (BR8-17).
   @Test(arguments: [
     "thing_setting mac_approval_on_host: not set -> \"on\"\nAccepted risk 20: a program that runs as you can approve.",
     "denial prp_9: \"on\" -> \"off\" (loosens)\nTake back: never send mail to mara@example.com.",
     "provider_entry work/openai: not set -> {\"model\":\"m\"} (loosens)",
     "- limit month = 5\n+ limit month = 500",
+    Self.everyModel, Self.byUse, Self.dearest,
   ])
   func theExactTextIsOnThePage(text: String) {
     func texts(_ view: some View) -> Int {

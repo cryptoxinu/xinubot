@@ -13,6 +13,8 @@ export const HEADERS = {
   epoch: 'x-xinu-epoch',
   signature: 'x-xinu-sig',
   daemonSignature: 'x-xinu-daemon-sig',
+  /** As many letters x as the caller wants back, to see that a way carries full packets in both directions. */
+  fill: 'x-xinu-fill',
 } as const;
 
 /** Every route lies under this path, which is part of what is signed. */
@@ -38,7 +40,10 @@ export const requestText = (r: SignedRequest): string =>
 export const answerText = (r: { nonce: string; status: number; body: string }): string =>
   lines('XINU1R', r.nonce, r.status, r.body);
 
-/** The versions of the protocol that this code speaks (R-334). */
+/**
+ * The versions of the protocol that this code speaks (R-334). `max` goes up by one with a release that adds to what an app
+ * sends, and `min` only with a row in `proto/breaks.json` (R-566). `pnpm codegen` writes both for Swift.
+ */
 export const PROTOCOL: Readonly<ProtocolRange> = { min: 1, max: 1 };
 
 export type TooOld = 'client_too_old' | 'daemon_too_old';

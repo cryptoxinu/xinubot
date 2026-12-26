@@ -1,0 +1,84 @@
+# A Mac that does other work too
+
+For the owner. Xinu Bot can live on a Mac that also builds software, serves files or runs virtual machines. This page says
+what keeps the two apart, how to set it up and how to take it away. The rules behind it are R-560 to R-562 in
+`docs/plan/08-rulings.md`.
+
+## What it needs
+
+| | |
+|---|---|
+| Memory | About half a gigabyte all the time. Large parts come on top for minutes: a browser 1.2 GB, a computer of the bot's own 4.5 GB |
+| Disk | 40 GB for all that Xinu Bot knows and makes, 20 of them kept free for it. The setup needs 140 GB free, because 100 GB stay for the other work after Xinu Bot has used all of its room; with less it stops. A computer of the bot's own takes 64 GB more. It is optional |
+| Processor | Next to nothing at rest |
+| Network | No open port and no router setting |
+
+## How the two live together
+
+- **Memory.** Xinu Bot answers you at any time. Its large parts ask first, start only when 7 to 8 GB stay free beside them,
+  and are given up when memory gets short: the bot's own computer first, then the browser. You read "not enough memory at
+  the moment" then, and the work goes on later.
+- **Disk.** The data has a volume of its own. macOS keeps 20 GB for it even when everything else is full, and lets it grow to
+  40 GB at most. The bot's own computer gets a second one, of 64 GB, if 204 GB are free at the setup. With less the setup says
+  in one line that this computer comes later. Everything else works without it. When there is room, run the same command again;
+  it says how much is needed. It asks for your password again, because only an administrator can make a volume. macOS sets no limit for the rest of its account. Only the settings of the app and what macOS itself writes for
+  an account lie there; what Xinu Bot makes, loads and stores goes to the volume.
+  The bot's own computer starts only when 110 GB stay free after all it may still write, and goes when others have left less
+  than 100. Work that needs its screen waits then and goes on by itself; you have nothing to do.
+- **Accounts.** Xinu Bot runs in a standard account, outside of the group "staff" that macOS puts other users in. Its own home
+  folder and its volume are closed to everybody but an administrator. The home folders of the others have to be closed to it:
+  the setup looks, and before it installs the app it stops and names each one that Xinu Bot could enter, with the line that
+  closes it. That line shuts out Xinu Bot and nobody else. What other programs keep outside of home folders and leave open to
+  every user of the Mac, Xinu Bot could read as well.
+- **From afar.** Xinu Bot's account must not be able to sign in by SSH. The setup stops while Remote Login is open to every
+  user, and changes nothing about it. macOS offers a folder "Public" of every new user to others on the network when File
+  Sharing is on; the setup takes that away for this account. If you share files or the screen of this Mac, keep that to your
+  own account too.
+- **Crashes.** Xinu Host starts Xinu Bot again when it ends, hangs or takes too much memory. If that does not help, it
+  sends a push to your phone.
+- Xinu Bot changes nothing about the other work. If memory is short all day, give the other work a little less: a virtual
+  machine that keeps its memory while it is idle is the first place to look.
+
+## Set it up
+
+In your administrator account, at the Mac, download the release and look who made it, as `set-up-once.md` says under "The
+steps". What you start here gets your administrator password. Then:
+
+```
+bash kit/scripts/home-setup.sh --dry-run Xinu-Host.dmg
+bash kit/scripts/home-setup.sh Xinu-Host.dmg
+```
+
+The first line shows every step and changes nothing. The second makes:
+
+1. a standard account, `xinubot`. macOS asks for a new password for it and for yours; keep the new one in your password
+   manager. If there is a user with that name already, take another one with `--account`;
+2. an encrypted volume for its data, with a key that only root can read, and where there is room a second one with the same key
+   for the bot's own computer;
+3. a small job that opens them when the Mac starts, and ends;
+4. the app, and the program that puts later versions in place after you confirmed them on your phone.
+
+If something interrupts it, run it again. It goes on where it stopped.
+
+Then sign in as Xinu Bot and go on with step 4 of `set-up-once.md`. **After every restart somebody has to sign in at that
+Mac.** The same page says how.
+
+Your backup is not part of this. Turn it on in "Set up" on the phone, and do it soon: **until the first backup there is no way
+back** if the disk of this Mac is lost. The setup keeps the volumes and their key out of Time Machine. The backup of Xinu Bot has a
+key of its own, and a new Mac gets a new volume.
+
+## Take it away
+
+Sign Xinu Bot's account out. Open the installer again with the same look at who made it, then:
+
+```
+bash kit/scripts/home-setup.sh --remove
+```
+
+Everything that was made stands in `/Library/Application Support/XinuHome/xinubot/installed.txt`. The command takes away what
+is on that list and nothing else. First it looks for each thing by an identity that nothing else has. If one is missing, is there
+twice or is not the one that was made, or if the list was changed, it stops, changes nothing and says what it found. Then it
+names what will be gone, with what lies in the home folder, and asks you to type the name of the account. Any other answer
+changes nothing. The key goes last, when the volumes are seen to be gone.
+
+A line `chmod +a` that closed another home folder stays there. It does no harm; `chmod -a` with the same words takes it back.

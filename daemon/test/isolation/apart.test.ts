@@ -8,6 +8,7 @@ import {
   fillBoth,
   judged,
   keysApart,
+  mailBoth,
   places,
   pushBoth,
   talkBoth,
@@ -25,6 +26,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   await fillBoth(pair);
   await talkBoth(pair);
   assert.deepEqual(await fetchBoth(pair), []);
+  assert.deepEqual(await mailBoth(pair), []);
   await pushBoth(pair);
   assert.deepEqual(await backUpBoth(pair), []);
   const reads: Read[] = [];
@@ -46,6 +48,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   await t.test(
     'places: no file, log, stream, notice, request or answer of the one holds the other',
     async () => {
+      await Promise.all([a.allBegun(), b.allBegun()]);
       const found = await places(pair);
       reads.push(...found.reads);
       assert.deepEqual(found.findings, []);
@@ -86,6 +89,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
         'model requests',
         'egress requests',
         'egress log',
+        'connector requests',
         'backup sets',
         'secret secrets',
         'push opened by the app',

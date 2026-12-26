@@ -1,3 +1,4 @@
+import type { GrantBody } from '@xinu/proto';
 import type { OpenedStore } from '../../src/store/index.ts';
 import { openOf } from '../../src/store/index.ts';
 
@@ -26,11 +27,14 @@ export function insert(store: OpenedStore, table: string, rows: Row[]): void {
 /** Something under way of every kind that a restore must not go on with, as the lanes that own it would leave it. */
 export function seedWork(store: OpenedStore, thread: string): void {
   const now = Date.now();
-  const part = { connection: { suite: ACCOUNT.suite } };
+  // As a sign-in leaves them: without its service and its slot a row is not known for the part of a suite.
+  const part = (service: string): object => ({
+    connection: { service, inForce: 1, since: 0, deadlines: [], suite: ACCOUNT.suite },
+  });
   insert(store, 'accounts', [
     accountRow(ACCOUNT.suite, 'suite', {}),
-    accountRow(ACCOUNT.mail, 'mail', part, { paused: 1 }),
-    accountRow(ACCOUNT.calendar, 'calendar', part),
+    accountRow(ACCOUNT.mail, 'mail', part('mail'), { paused: 1 }),
+    accountRow(ACCOUNT.calendar, 'calendar', part('calendar')),
     accountRow(ACCOUNT.slack, 'slack', {}, { paused: 1 }),
     accountRow(ACCOUNT.telegram, 'telegram', {}, { state: 'needs_sign_in' }),
     accountRow(ACCOUNT.going, 'mcp', {}, { state: 'removing' }),
@@ -61,12 +65,26 @@ export function seedWork(store: OpenedStore, thread: string): void {
   const grant = {
     ...{ tool: 'post', operation: 'send', subject: '{}', bot: 'primary', space: 'personal' },
     ...{ covers_tainted: 0, covers_disclosure: 0, state: 'in_force', uses: 0, issued_at: now },
-    ...{ not_after: now + 1e9, device_id: 'x', body: '{}', key_id: 'x', signature: 'x', binding: 1 },
+    ...{ not_after: now + 1e9, device_id: 'x', key_id: 'x', signature: 'x', binding: 1 },
     created_at: now,
   };
+  const said = (scope: GrantBody['scope']): string => {
+    const body: GrantBody = {
+      ...{ v: 1, kind: 'grant', grantId: idOf('grt', scope === 'standing' ? 1 : 2), tool: 'post' },
+      ...{
+        operation: 'send',
+        subject: { kind: 'account', account: ACCOUNT.slack },
+        binding: 1,
+        bot: 'primary',
+      },
+      ...{ space: 'personal', coversTainted: false, coversDisclosure: false, scope, issuedAt: now },
+      ...{ notAfter: now + 1e9, epoch: 1, deviceId: 'x', nonce: scope },
+    };
+    return JSON.stringify(body);
+  };
   insert(store, 'grants', [
-    { id: idOf('grt', 1), scope: 'standing', ...grant },
-    { id: idOf('grt', 2), scope: 'task', run_id: 'run_x', ...grant },
+    { id: idOf('grt', 1), scope: 'standing', ...grant, body: said('standing') },
+    { id: idOf('grt', 2), scope: 'task', run_id: 'run_x', ...grant, body: said('task') },
   ]);
   const [run] = store.readTx((r) => r.prepare('SELECT id FROM runs ORDER BY id LIMIT 1').all());
   insert(

@@ -4,11 +4,13 @@ import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } 
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus } from '@xinu/proto';
+import type { BackupStatus, JsonObject } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
 import { page } from '../../support/fixture-web.ts';
+import { connectOn, mailWorld } from '../../support/mail-daemon.ts';
 import { until } from '../../support/scripted-client.ts';
-import { fixedQuery } from './fixed-query.ts';
+import type { Turn } from '../../support/scripted-provider/script.ts';
+import { type Held, changes, fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
 import { formOf } from './marks.ts';
@@ -26,6 +28,12 @@ const both = ({ a, b }: Pair): [Installation, Installation][] => [
 export const bad = (reads: readonly Read[]): Findings =>
   reads.filter((r) => r.opened || r.marks > 0).map((r) => `${nameOf(r.place)}: ${r.marks} marks (${r.how})`);
 
+/** Empty when all that is marked in an installation is as it was. Else it says what is not. */
+function changed(i: Installation, before: Held, when = ''): Findings {
+  const what = changes(before, fixedQuery(i));
+  return what.length === 0 ? [] : [`the fixed query of ${i.id} has changed${when}: ${what.join('; ')}`];
+}
+
 /** Does this, and finds whether what the others hold is the same before and after. */
 export async function untouched(
   others: readonly Installation[],
@@ -33,12 +41,7 @@ export async function untouched(
 ): Promise<Findings> {
   const before = others.map(fixedQuery);
   const findings = await work();
-  return [
-    ...findings,
-    ...others.flatMap((i, n) =>
-      fixedQuery(i) === before[n] ? [] : [`the fixed query of ${i.id} has changed`],
-    ),
-  ];
+  return [...findings, ...others.flatMap((i, n) => changed(i, before[n] as Held))];
 }
 
 /** Marks in both, through the product where it has a way, and both at work at the same time. */
@@ -88,6 +91,42 @@ export async function fetchBoth(pair: Pair): Promise<Findings> {
     return state === 'succeeded' && i.web.hits('/about') === 1
       ? []
       : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
+}
+
+/** Each connects the mail of its own owner and has its bot find and read a mail there, both at the same moment. */
+export async function mailBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const { text } = i.mark;
+    const world = mailWorld(i.web);
+    const person = { id: `person-${text}`, email: `${text}@home.example` };
+    world.mails
+      .box(person)
+      .put({ id: 'm-1', thread: 't-1', subject: `The plan ${text}`, text: formOf(i.mark, 0) });
+    const { mail: account } = await connectOn(i, world, 'google', person);
+    const call = (operation: string, args: JsonObject): Turn => ({
+      events: [
+        { tool_call: { name: 'tool_call', args: { op: 'call', name: 'mail', operation, args } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const ref = { account, threadId: 't-1', messageId: 'm-1' };
+    i.model.script.add(call('search', { account, query: { subject: text } }), call('read', { ref }));
+    const state = await i.ask(
+      await i.thread('A mail'),
+      `What does the mail about ${text} say?`,
+      'It is a plan.',
+    );
+    const isRead = i.model.server.calls().some((c) => c.body.includes('untrusted text of a mail'));
+    const strangers = world.mails.asked.filter((a) => a.who !== person.id);
+    return [
+      ...(state === 'succeeded' && isRead ? [] : [`${i.id} did not read its mail: ${state}`]),
+      ...(strangers.length === 0
+        ? []
+        : [`the mail of ${i.id} was asked ${strangers.length} times by others`]),
+      ...(world.mails.writes().length === 0 ? [] : [`${i.id} has changed something in its mailbox`]),
+    ];
   };
   return (await Promise.all([pair.a, pair.b].map(read))).flat();
 }
@@ -268,7 +307,7 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   await b.start(o);
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its restarts');
+  findings.push(...changed(b, held, ' over its restarts'));
   return findings;
 }
 
@@ -364,7 +403,7 @@ export async function cutStart(
   await b.start();
   b.phone.drop();
   await b.phone.resume();
-  if (fixedQuery(b) !== held) findings.push(`the fixed query of B has changed after a cut at ${step}`);
+  findings.push(...changed(b, held, ` after a cut at ${step}`));
   return findings;
 }
 
@@ -416,7 +455,7 @@ export async function updateOfOne(
   findings.push(...(await beside.works('with B down after a build that fails')));
   place(good);
   await b.start();
-  if (fixedQuery(b) !== held) findings.push('the fixed query of B has changed over its updates');
+  findings.push(...changed(b, held, ' over its updates'));
 
   // Only now would A take up something that B has brought.
   await a.stop();

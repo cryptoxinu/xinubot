@@ -12,7 +12,7 @@ import {
 } from './grants.ts';
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
-import { accessOf, isMet, startsByItself } from './kinds.ts';
+import { accessOf, isMet, leavesOwner, startsByItself } from './kinds.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
@@ -79,8 +79,10 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     disclosure: tight.disclosure === 'ask' && !told,
     conditions,
   };
-  // What runs by itself, or cannot be undone with full access, is asked for each time: no word given before answers it.
-  const isEachTime = startsByItself(c) || (access?.goes === 'own' && access.asks !== undefined);
+  // What runs by itself, reaches others through a file, or cannot be undone with full access, is asked for each time: no
+  // word given before answers it.
+  const isEachTime =
+    startsByItself(c) || leavesOwner(c) || (access?.goes === 'own' && access.asks !== undefined);
   const uncovered = tight.typed === 'ask' || tight.control || doubt !== null || isEachTime;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =

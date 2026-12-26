@@ -2,6 +2,7 @@ import './not-the-owners.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
+import type { SigningKey } from '@xinu/proto/keys';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -21,7 +22,9 @@ import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
 import { FakeHelper, type FixtureMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
+import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
+import type { HostMemory } from './host-memory.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
@@ -115,6 +118,9 @@ export interface WholeDaemon {
   asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
 
+/** Without an address its models are those of the script. */
+type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
+
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
   at?: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
@@ -142,6 +148,10 @@ export async function wholeDaemon(
   o: {
     /** The data folder that an earlier daemon has left. Its phones are not known here, so a new one is paired. */
     root?: string;
+    /** There is nothing in `root` yet, and it stays when the daemon ends. */
+    isNew?: boolean;
+    /** The most that a day and a month may cost, in millionths of a dollar. */
+    ceilingMicro?: number;
     /** The spaces that may use the model; `personal` alone without it. */
     spaces?: string[];
     /**
@@ -149,6 +159,8 @@ export async function wholeDaemon(
      * the script is asked by the chat alone.
      */
     background?: boolean;
+    /** `turns` answers also what is asked about an answer that may turn the order down. */
+    judge?: true;
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
@@ -162,11 +174,21 @@ export async function wholeDaemon(
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
-    again?: { root: string; secrets?: Record<string, string> };
+    again?: {
+      root: string;
+      secrets?: Record<string, string>;
+      /** The Mac that this folder comes from. The model of this test is at another port than its own was. */
+      mac?: { memory: HostMemory; vault: FakeVault };
+    };
+    /** The keys of the phone, which makes its own without them. */
+    phoneKeys?: { sign: SigningKey; approve: SigningKey };
+    vault?: FakeVault;
     /** More sign-ins than the one of `fake`, whose model is `main`. */
-    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    signIns?: MoreSignIn[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
     secrets?: Record<string, string>;
     /** Who plays Apple's push service. Its key is the secret `push.apns`. */
     apple?: PushOptions;
@@ -187,6 +209,7 @@ export async function wholeDaemon(
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
+  const hasSetUp = o.root !== undefined && o.isNew !== true;
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
@@ -214,15 +237,18 @@ export async function wholeDaemon(
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
-  const known = more.map((s) => ({
-    ...{ ...main, provider: s.slug, model: s.model, capabilities: s.capabilities ?? ['cache' as const] },
-  }));
+  const known = more.flatMap((s) =>
+    [s.model, ...(s.others ?? []), ...(s.background === undefined ? [] : [s.background])].map((model) => ({
+      ...{ ...main, provider: s.slug, model, capabilities: s.capabilities ?? ['cache' as const] },
+    })),
+  );
   const own = (o.background === true ? ['main', BACKGROUND] : ['main']).map((model) => ({
     ...{ ...main, provider: 'fake', model, capabilities: ['cache' as const] },
   }));
   const script = new ScriptedProvider(
     {
       models: [...own, ...known],
+      ...(o.judge === undefined ? {} : { judge: o.judge }),
       ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
     },
     clock,
@@ -234,11 +260,13 @@ export async function wholeDaemon(
       provider: { ...Object.fromEntries(more.map((s) => [s.wire, s.slug])), anthropic: 'fake' },
     },
   });
-  const before = macs.get(root);
+  const before = o.again?.mac?.memory ?? macs.get(root);
+  const vault = o.again?.mac?.vault ?? o.vault;
   const mac = new FakeHelper({
     fixtures: { ...o.fixtures, ...o.update?.fixtures },
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
+    ...(vault === undefined ? {} : { vault }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: o.real?.key ?? 'a-key-of-the-test',
@@ -258,7 +286,7 @@ export async function wholeDaemon(
    * after a restore.
    */
   const setUp = (tx: Tx, by?: Signer): void => {
-    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+    const first = (o.spaces ?? ['personal']).map((space, n): MoreSignIn => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
       ...{
         model: 'main',
@@ -268,11 +296,17 @@ export async function wholeDaemon(
     }));
     for (const s of [...first, ...more]) {
       const isFirst = first.includes(s);
-      const at = { baseUrl: server.baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
-      const signs = { store: () => store, clock, ...(by === undefined ? {} : { by }) };
-      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), ...signs });
+      const at = { keyName: isFirst ? KEY : keyOf(s.id), store: () => store, clock };
+      const signs = by === undefined ? {} : { by };
+      putSignIn(tx, {
+        baseUrl: server.baseUrl(s.wire),
+        ...s,
+        ...(isFirst ? o.real?.at : {}),
+        ...at,
+        ...signs,
+      });
     }
-    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
+    const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
     for (const key of ['day', 'month'])
       signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, by);
   };
@@ -302,7 +336,14 @@ export async function wholeDaemon(
     entries: [
       ...shipped(
         {
-          ...{ dir, redactor, address, hookPort: 0, ...(web === undefined ? {} : { web }) },
+          ...{
+            dir,
+            redactor,
+            address,
+            hookPort: 0,
+            connections: { directory: o.directory },
+            ...(web === undefined ? {} : { web }),
+          },
           ...(o.apple === undefined ? {} : { apple: o.apple }),
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
           ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
@@ -337,16 +378,16 @@ export async function wholeDaemon(
       },
       store: () => {
         store = quickStore({ dir, clock, redactor, log });
-        // The model of this test is elsewhere than the one of the test before.
-        if (o.root !== undefined)
-          store.tx((tx) =>
-            tx
-              .prepare(
+        // The models of this test are elsewhere than those of the test before. A plan has no address.
+        if (hasSetUp || o.again?.mac !== undefined)
+          store.tx((tx) => {
+            for (const { slug, wire } of [{ slug: 'fake', wire: 'anthropic' as const }, ...more])
+              tx.prepare(
                 `UPDATE accounts SET config = json_set(config, '$.provider.baseUrl', ?)
-                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = 'fake'`,
-              )
-              .run([server.baseUrl('anthropic')]),
-          );
+                 WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?
+                   AND json_extract(config, '$.provider.kind') IS NOT 'plan_login'`,
+              ).run([server.baseUrl(wire), slug]);
+          });
         return store;
       },
       serve: (h) => h.port('gateway').listen(),
@@ -356,12 +397,13 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-  if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
+  if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
+  if (o.phoneKeys !== undefined) Object.assign(phone, o.phoneKeys);
   if (o.again === undefined) {
     // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
     const ofTest = store.readTx((r) => r.prepare('SELECT id, kind FROM devices').all());

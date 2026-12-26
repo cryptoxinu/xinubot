@@ -55,6 +55,18 @@ test('a crowd of addresses gets the common pace and no more, and is forgotten', 
   assert.equal(strangers.mayAsk('203.0.113.9'), true);
 });
 
+test('a crowd does not keep out whoever proved a listed key from there in the last day', () => {
+  let now = 0;
+  const strangers = new Strangers({ now: () => now });
+  strangers.know('2001:db8:1:2::9');
+  for (let i = 0; i < 5000; i++) strangers.mayAsk(`198.51.100.${i}`);
+  assert.equal(strangers.mayAsk('203.0.113.9'), false, 'for the others there is nothing left');
+  const asked = Array.from({ length: 100 }, () => strangers.mayAsk('2001:db8:1:2::7')).filter(Boolean);
+  assert.equal(asked.length, EACH.burst, 'and it keeps to its own pace');
+  now += 86_400_000;
+  assert.equal(strangers.isKnown('2001:db8:1:2::9'), false);
+});
+
 test('the addresses of one home of the newer kind count as one', () => {
   assert.equal(neighbourhood('2001:db8:1:2:3:4:5:6'), '2001:db8:1:2');
   assert.equal(neighbourhood('2001:db8:1:2::9'), '2001:db8:1:2');

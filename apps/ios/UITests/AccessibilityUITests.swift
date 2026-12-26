@@ -8,7 +8,7 @@ final class AccessibilityUITests: DemoCase {
   /// Sizes that stop growing on purpose, because the screen has no more room: the foot of the signing sheet and the pill
   /// under the bots.
   private static let capped = [
-    "Do this once", "Not now", "3 need you", "Read to the end to go on.",
+    "Do this once", "Pay 18.40 EUR", "Not now", "3 need you", "Read to the end to go on.",
   ]
 
   /// The part of the screen that no bar of glass lies over. What slides under one is measured together with the glass.
@@ -119,7 +119,7 @@ final class AccessibilityUITests: DemoCase {
   func testEmptyPagesWithTheLargestLetters() {
     app.launchArguments = Self.largestText
     for (scene, place, words) in [
-      ("empty", "", "Bots that you make on your Mac show up here."),
+      ("empty", "", "Make the first one with the plus at the top."),
       ("scene.quiet", "inbox", "Your bots will ask here when something does."),
     ] {
       start(scene, ["XINU_FACTS": "0", "XINU_OPEN": place])

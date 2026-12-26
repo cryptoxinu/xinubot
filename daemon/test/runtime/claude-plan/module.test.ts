@@ -2,6 +2,7 @@
  * The claude-plan module: non-core, registers the `runtime` lane, is off (the lane maker refuses) with no transport,
  * ready with one, and strips any key that would bill a key from the child's environment (R-147).
  */
+import '../../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,7 @@ import { FakeTransport, defaultInit } from '../../support/fake-subscription-tran
 import {
   FakeExecutor,
   FakeLabels,
+  LENIENT,
   MarkingRedactor,
   drain,
   fakeRunContext,
@@ -44,9 +46,12 @@ function fakeHost(): Host {
     ['redactor', new MarkingRedactor()],
     ['blobs', fakeBlobs()],
     ['labels', new FakeLabels()],
+    ['judging', LENIENT],
     ['allowedChain', (c: unknown) => c],
   ]);
-  const fakeTx = { prepare: () => ({ run: () => ({}), get: () => undefined, all: () => [] }) };
+  // The account stands, or no turn may begin with its sign-in.
+  const get = (sql: string) => () => (sql.startsWith('SELECT 1 FROM accounts') ? { 1: 1 } : undefined);
+  const fakeTx = { prepare: (sql: string) => ({ run: () => ({}), get: get(sql), all: () => [] }) };
   return {
     clock: new FakeClock(),
     log: silentLog,
@@ -77,7 +82,7 @@ test('the module is non-core and needs the shared ports it reads', () => {
   const m = claudePlanModule();
   assert.equal(m.name, 'claude-plan');
   assert.equal(m.core, false);
-  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain']);
+  assert.deepEqual(m.requires, ['blobs', 'redactor', 'labels', 'allowedChain', 'judging']);
 });
 
 test('with no transport the lane maker refuses and the module is not ready', () => {

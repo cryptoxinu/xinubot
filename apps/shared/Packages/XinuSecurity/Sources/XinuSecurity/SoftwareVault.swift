@@ -74,6 +74,17 @@
       }
     }
 
+    public func give(_ from: KeyRef, to: KeyRef) throws {
+      try state.withLock {
+        guard let key = $0.device[from] else { throw KeyVaultError.noKeys }
+        $0.device[to] = key
+        $0.approval[to] = $0.approval[from]
+        $0.push[to] = $0.push[from]
+        $0.link[to] = $0.link[from]
+        $0.continuity[to] = $0.continuity[from]
+      }
+    }
+
     public func signers(_ ref: KeyRef) throws -> (
       device: any DeviceSigner, approval: (any ApprovalSigner)?
     ) {

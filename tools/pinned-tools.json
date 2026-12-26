@@ -44,8 +44,15 @@
   {
     "name": "qwen3.5-4b",
     "version": "e87f176479d0855a907a41277aca2f8ee7a09523",
-    "platform": "host-app",
+    "platform": "installer",
     "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf",
     "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+  },
+  {
+    "name": "gh",
+    "version": "2.108.0",
+    "platform": "install-kit",
+    "url": "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip",
+    "sha256": "1d64e18a3b08c9c22109179b4c7e71efee59851afdcf36a67f0dbedbb77dc509"
   }
 ]

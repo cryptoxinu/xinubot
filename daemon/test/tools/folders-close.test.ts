@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, MandateChangeAnswer, MandateOffer } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { type CoreTools, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
+import { signSheet } from '../support/mandates.ts';
 import { stage } from '../support/policy-changes.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 
@@ -146,6 +147,50 @@ test('folders.changed_by_one_signature: a folder that is signed again has the ne
   // For another space it is a choice of its own.
   await x.addFolder(papers, 'read', { space: 'home' });
   assert.equal((await listed(x)).length, 2);
+});
+
+test('folders.permission: one for a folder that was taken back says so, and is turned on again for the same place', async (t) => {
+  const x = await coreTools(t);
+  x.put('papers/plan.txt', 'the plan\n');
+  const papers = join(x.owner, 'papers');
+  const before = await x.addFolder(papers, 'write');
+  let mandateId: string | undefined;
+  /** Signs a sheet with a term for this folder, in the place of the terms `remove`. */
+  const allow = async (folderId: string, ...remove: string[]): Promise<string> => {
+    const draft = {
+      ...{ bot: 'primary', space: 'work', remove },
+      ...(mandateId === undefined ? { everyday: true } : { mandateId }),
+      add: [{ tool: 'files_write', operation: 'write', subject: { kind: 'folder', folderId } }],
+    };
+    const offer = await x.p.route<MandateOffer>('POST /mandates/pending', {
+      body: { clientOpId: `op-${folderId}`, draft },
+    });
+    assert.equal(offer.terms.length, 1, 'one for a closed folder does not stay on a sheet');
+    const selections = [signSheet(x.p.phone, offer, { now: x.p.clock.now() })];
+    const { mandates } = await x.p.route<{ mandates: MandateChangeAnswer[] }>('POST /mandates/confirm', {
+      body: { clientOpId: `ok-${folderId}`, selections },
+    });
+    mandateId = mandates[0]?.mandateId;
+    return offer.terms[0]?.grant.grantId ?? '';
+  };
+  const shown = async (): Promise<Json[]> =>
+    ((await x.p.route('GET /policy'))['grants'] as JsonObject[]).map(({ id, counts, why, folder }) => ({
+      ...{ id: id ?? null, counts: counts ?? null },
+      ...(why !== undefined && { why }),
+      ...(folder !== undefined && { folder }),
+    }));
+  const old = await allow(before);
+  assert.deepEqual(await shown(), [{ id: old, counts: true }]);
+  await close(x, before);
+  const stopped = { id: old, counts: false, why: 'folder_closed' };
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
+  // To read alone it would give less than was allowed there.
+  await x.addFolder(papers, 'read');
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers' } }]);
+  const now = await x.addFolder(papers, 'write');
+  assert.deepEqual(await shown(), [{ ...stopped, folder: { label: 'Papers', now } }]);
+  const newer = await allow(now, old);
+  assert.deepEqual(await shown(), [{ id: newer, counts: true }], 'the old one is over');
 });
 
 test('folders.taken_back: a command that reads there is stopped at once', ON_MAC, async (t) => {

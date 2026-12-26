@@ -12,11 +12,13 @@ import {
   type TaskStep,
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
-import { checkFor, isBounding } from './checks.ts';
+import { actBanIn, isOnlySites, siteBanIn } from './bans.ts';
+import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
 import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
+import { COMMA } from './words.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -44,9 +46,13 @@ export interface Made {
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
 }
-/** `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead. */
+/**
+ * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
+ * `isLine`: `what` is the whole line, and not only what is not sure.
+ */
 export interface Doubted {
   what: string;
+  isLine?: true;
   say?: string;
   isVault?: true;
 }
@@ -90,6 +96,7 @@ const COMMON = new Set(
 );
 const startsPlainly = (said: readonly Said[], w: string): boolean =>
   isNamed(said, w) || COMMON.has(w.toLowerCase());
+const TITLE_ENDS = new RegExp(String.raw`(?:${COMMA}|[:;!?]).*$|\.(?:\s.*)?$`, 'u');
 export function titleFrom(said: string): string {
   const spoken = said.replace(STAND_IN, ' ').replace(/[’‘]/gu, "'");
   // "hey I want you to whenever I ask you to log into point.me": it begins where the moment does.
@@ -104,7 +111,7 @@ export function titleFrom(said: string): string {
     )?.[1] ??
     when;
   const words = clean(about)
-    .replace(/[,:;!?]+.*$|\.(?:\s.*)?$/u, '')
+    .replace(TITLE_ENDS, '')
     .replace(
       / (?:and |then )+(?:check|look|compare|give|find|show|tell|open|search|sort|list|sum|add|send|use)(?!\p{L}).*$/iu,
       '',
@@ -323,9 +330,14 @@ function provenCheck(
   }
   const c = v as RuleCheck;
   // Which way a bound goes, and what it leaves allowed, is read by code: where code is not sure, the words hold.
+  const { isBounded, isRefused } = boundIn(words);
   const isOfBound =
     c.kind === 'limit' || c.kind === 'never_act' || (c.kind === 'leave_out' && /^[gl]t$/.test(c.op));
-  if (isOfBound && isBounding(words)) return undefined;
+  if (c.kind === 'limit' && !mayBeLimit(words, sources)) return undefined;
+  // What holds at some time or place alone is no check for always, whoever proposes it.
+  const asks = c.kind === 'ask_before' || c.kind === 'ask_site';
+  if (!asks && isPartlyOnly(words, sources)) return undefined;
+  if ((isOfBound && isBounded) || (c.kind === 'never_site' && isRefused)) return undefined;
   const low = words.toLowerCase();
   const known = (field: string): boolean => fields.includes(field) || low.includes(field.toLowerCase());
   const at = (origin: string): boolean =>
@@ -339,17 +351,28 @@ function provenCheck(
     case 'in_order':
       return c;
     case 'never_act':
+      if (!low.includes(c.act)) return undefined;
+      return actBanIn(words)?.isWhole === true ? c : { kind: 'ask_before', act: c.act };
     case 'ask_before':
       return low.includes(c.act) ? c : undefined;
     case 'only_sites':
-      return c.origins.every(at) ? c : undefined;
-    case 'never_site':
+      return c.origins.every(at) && isOnlySites(words, sources) ? c : undefined;
+    case 'never_site': {
+      if (!at(c.origin)) return undefined;
+      const site = sources.find((s) => s.origin === c.origin);
+      return site !== undefined && siteBanIn(words, site)?.isWhole === true
+        ? c
+        : { kind: 'ask_site', origin: c.origin };
+    }
+    case 'ask_site':
       return at(c.origin) ? c : undefined;
     // Which account is meant is L89e's to find.
     case 'account_at':
       return undefined;
     case 'leave_out':
-      return known(c.field) && low.includes(c.value.toLowerCase()) ? c : undefined;
+      return known(c.field) && low.includes(c.value.toLowerCase()) && !isPartlyWithout(words, c.value)
+        ? c
+        : undefined;
     case 'limit':
       return known(c.field) && low.replace(/[.,'\s]/g, '').includes(c.value.split(' ')[0] ?? '?')
         ? c

@@ -9,8 +9,8 @@ import type { RouteInput } from '../routes.ts';
  * - `own`: it is about the device itself, or nothing of it stays.
  * - `named`: no code takes it back, so it is noted with the device, and the card says it.
  * - `refused`: it waits for the owner's word.
- * - `kept`: the same, for what a bot reads later in every talk. One that was paired at Xinu Host waits for nothing, so
- *   what it did there is noted for the card.
+ * - `kept`: the same, for what a bot reads later in every talk, and what the owner set for Automatic. One that was paired
+ *   at Xinu Host waits for nothing, so what it did there is noted for the card.
  */
 export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
 
@@ -54,8 +54,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /mandates/{id}/stop': 'named',
   'POST /pause': 'named',
   'POST /resume': 'refused',
+  'POST /restore/seen': 'refused',
   'POST /prices': 'refused',
   // Bots, their files and what is proposed.
+  'POST /bots': 'refused',
   'POST /bots/{slug}/files': 'kept',
   'POST /bots/{slug}/archive': 'named',
   'DELETE /bots/{slug}': 'refused',
@@ -69,6 +71,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /models/everyone/preview': 'own',
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',
+  // What Automatic may take, and the sign-ins that cost money, are the owner's alone. Of the sign-ins the audit log keeps
+  // which device it was, as what is done there goes on after the answer.
+  'POST /models/automatic': 'kept',
+  'POST /models/allow': 'refused',
+  'POST /models/doors/{id}': 'refused',
+  'POST /models/sign-ins/{id}': 'refused',
+  'DELETE /models/sign-ins/{id}': 'refused',
   // What a bot was taught. The way back of a task waits like that of a file.
   'DELETE /tasks/{bot}/{name}': 'refused',
   'DELETE /tasks/{bot}/{name}/lines/{id}': 'refused',
@@ -85,6 +94,9 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /vault/items/{id}/use': 'refused',
   'POST /vault/items/{id}/forget': 'refused',
   'POST /vault/save': 'refused',
+  // What the owner writes into a tracker counts as their word, and every bot of the space reads it later.
+  'POST /trackers/{space}/{slug}/records': 'refused',
+  'POST /records/{id}/undo': 'refused',
   // Devices, and what they hold.
   'POST /devices/enrol': 'back',
   // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
@@ -107,10 +119,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /accounts/{id}/oauth/finish': 'refused',
   'POST /accounts/{id}/reauth': 'refused',
   'POST /accounts/{id}/pause': 'refused',
-  // The plan runtime: installing the vendor program and signing a plan in are owner-only setup, so a device in
-  // question waits for the owner's word, as the account routes above do (L39). `GET /runtime/status` only reads.
-  'POST /runtime/install': 'refused',
-  'POST /runtime/login/{account}': 'refused',
+  // The program of a plan is the owner's to put in place, as a sign-in above is, so a device in question waits (L39).
+  'POST /runtime/install/{runtime}': 'kept',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -151,15 +161,17 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',
-  'POST /trackers/{space}/{slug}/records': 'refused',
   'POST /wiki/{space}/pages': 'refused',
   'POST /wiki/{space}/sources': 'refused',
   'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
-  'POST /records/{id}/undo': 'refused',
 };
+
+/** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
+const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>(['GET /restore']);
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
 export function wayOf(route: RouteId): Way | null {
+  if (TOLD_TO_THE_OWNER.has(route)) return 'refused';
   if (Object.hasOwn(WHILE_ASKED, route)) return WHILE_ASKED[route as Changing];
   return route.startsWith('GET ') ? null : 'refused';
 }

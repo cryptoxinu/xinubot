@@ -25,7 +25,7 @@ const ELSEWHERE = around(['reask']);
  * the night, the scheduler (`occurrence.at_most_once`), work that is handed on.
  */
 const OTHER_PARTS = new RegExp(
-  `^(vault\\.|intake\\.|catch\\.|purge_|kept_|file_|move_|home_|rewrite_|migration_|(before|after)_(${[
+  `^(vault\\.|intake\\.|catch\\.|purge_|kept_|doc_|file_|move_|home_|rewrite_|migration_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
     ...['ledger_\\w+', 'restore_\\w+', 'update_\\w+', 'expired_\\w+', 'occ_\\w+', 'claim', 'report'],
   ].join('|')})$)`,

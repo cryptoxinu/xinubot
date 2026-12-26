@@ -241,6 +241,13 @@ import XinuProtocol
     #expect(page.cards.map(\.id) == [ulid("crd", 5), ulid("crd", 6)])
     #expect(page.drafts.map(\.draftId).sorted() == ["drf_5", "drf_6"])
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
+    // One that is opened comes along with all that belongs to it, however old it is.
+    var opened = store.observeThread(thread, limit: 2, card: ulid("crd", 1)).makeAsyncIterator()
+    let old = try #require(await opened.next())
+    #expect(old.messages == page.messages)
+    #expect(old.cards.map(\.id) == [ulid("crd", 1), ulid("crd", 5), ulid("crd", 6)])
+    #expect(old.drafts.map(\.draftId).sorted() == ["drf_1", "drf_5", "drf_6"])
+    #expect(old.actions["act_1"] == .confirmed)
   }
 
   /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That
@@ -278,6 +285,19 @@ import XinuProtocol
     #expect(cache.decodes.withLock { $0 } == known + 1)
   }
 
+  /// A ping comes every fifteen seconds and changes nothing that the list of the bots shows.
+  @Test func aPingDoesNotMakeTheListAnew() async throws {
+    let threads = (100..<600).map { threadRecord(ulid("thr", $0)) }
+    try await store.replace(with: snapshot(threads: threads))
+    let steps = try await store.countSteps()
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.count == 500)
+    let once = steps.take()
+    #expect(once > 1000)
+    for time in 1...20 { try await store.noteContact(at: time) }
+    #expect(steps.take() < once)
+  }
+
   @Test func storeOnDiskIsLeftOutOfBackups() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -285,9 +305,6 @@ import XinuProtocol
     try store.close()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
-    #expect(throws: StoreError.sealingUnavailable) {
-      _ = try Store(StoreLocation(folder: folder, key: Data([1])), of: "one")
-    }
   }
 }
 

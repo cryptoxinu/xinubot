@@ -1,4 +1,4 @@
-import { realpathSync, statSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { basename } from 'node:path';
 import type { Json } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
@@ -11,6 +11,7 @@ import { checkSigned } from '../../policy/keys.ts';
 import { type Tx, openOf } from '../../store/index.ts';
 import { isIn } from './guard.ts';
 import { folded, isSensitive } from './sensitive.ts';
+import { Whereabouts, leadsTo, numberOf } from './whereabouts.ts';
 
 export interface Folder {
   id: string;
@@ -34,15 +35,17 @@ export interface Layer {
 
 /** Folders of the owner that a program has been given, for as long as it runs. */
 export interface FolderHold {
-  /** Ends as soon as one of them is closed to it, or a part of one. */
+  /** Ends as soon as one of them is closed to it, or a part of one, or a part that it may write is for reading only. */
   signal: AbortSignal;
   release(): void;
 }
 interface Held {
   space: string;
   ids: readonly string[];
-  /** What was closed to it when it began. */
-  closed: ReadonlySet<string>;
+  /** Those that it may write in, too. */
+  writes: readonly string[];
+  /** How it was when it began. */
+  shut: Shut;
   end: AbortController;
 }
 
@@ -50,7 +53,8 @@ interface Held {
  * The folders of the owner, the outer ones first: the last one that holds a path decides about it. Closed are those of
  * another space, and those for which no signature counts. So is one in an open folder that was taken back (`taken`),
  * until it is signed again: else the folder around it would give what the owner took away. The path guard and the
- * sandbox both follow this order, so a command can never read what a file tool refuses.
+ * sandbox both follow this order, so a command can never read what a file tool refuses. `taken` also names where a
+ * folder is now that the owner closed, or opened for reading only, under another name.
  */
 export function layered(
   rows: readonly { folder: Folder; counts: boolean }[],
@@ -87,11 +91,14 @@ export interface Folders {
   revoke(t: Tx, folderId: string): void;
   /** The same for a tap of the owner, which may come twice. False when it was closed already. */
   takeBack(t: Tx, folderId: string): boolean;
-  /** Before a program gets these. Throws `not_found` when one of them is not open to the space. */
-  hold(space: string, folderIds: readonly string[]): FolderHold;
+  /**
+   * Before a program gets these. Throws `not_found` when one of them is not open to the space. `writes`: those of them
+   * that it may write in, which are all that are open for it unless it says less.
+   */
+  hold(space: string, folderIds: readonly string[], writes?: readonly string[]): FolderHold;
   /** A folder may be closed now that was open, by whatever way: each program that has it hears of it. */
   changed(): void;
-  /** Tells the owner, once, of each folder whose path leads elsewhere now. */
+  /** Tells the owner, once, of each folder whose path leads elsewhere now, and notes what each is known by. */
   tellMoved(t: Tx): void;
 }
 
@@ -104,6 +111,7 @@ export class StoredFolders implements Folders {
   readonly #clock: Clock;
   readonly #dataRoot: string;
   readonly #tell: () => void;
+  readonly #where: Whereabouts;
   readonly #held = new Set<Held>();
 
   /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
@@ -112,6 +120,7 @@ export class StoredFolders implements Folders {
     this.#clock = o.clock;
     this.#dataRoot = o.dataRoot;
     this.#tell = o.tell;
+    this.#where = new Whereabouts(o.clock);
   }
 
   list(space?: string): Folder[] {
@@ -121,12 +130,38 @@ export class StoredFolders implements Folders {
   }
 
   layers(space: string): Layer[] {
-    const { rows, taken } = this.#read((r) => ({ rows: folderRows(r), taken: takenBack(r) }));
-    return layered(
-      rows.map(({ folder, counts }) => ({ folder, counts: counts && leadsTo(folder.path) === folder.path })),
-      space,
-      taken,
-    );
+    const [signed, taken, latest] = this.#read((r) => [folderRows(r), takenBack(r), latestOf(r)] as const);
+    const rows = signed.map(({ folder, counts, number }) => ({
+      ...{ folder, number, isSigned: counts },
+      counts: counts && leadsTo(folder.path) === folder.path,
+    }));
+    const roots = (): string[] => rows.flatMap((r) => (r.counts ? [r.folder.path] : []));
+    // Where the owner has said twice what a folder is, the last word goes with it.
+    const givesLess: Known[] = [
+      ...taken,
+      ...rows.flatMap(({ folder: f, number, isSigned }) =>
+        isSigned && f.space === space && f.access === 'write'
+          ? []
+          : [{ id: f.id, path: f.path, label: f.label, number }],
+      ),
+    ].filter((k) => k.number === null || latest.get(k.number) === k.id);
+    const now = givesLess.flatMap((k) => {
+      const path = this.#nowAt(k, roots);
+      return path === null ? [] : [{ path, label: k.label }];
+    });
+    const closed = new Map([...taken, ...now].map((c) => [c.path, c]));
+    return layered(rows, space, [...closed.values()]);
+  }
+
+  /** Where a folder is that is not at its path any more. Null: it is still there, or nobody can say. */
+  #nowAt({ path, number }: Known, roots: () => readonly string[]): string | null {
+    // The owner has had it forgotten.
+    if (path === '') return null;
+    const at = leadsTo(path);
+    if (number !== null)
+      return at === path && numberOf(path) === number ? null : this.#where.find(number, path, roots);
+    // Most disks of a Mac find it by its old name when only its capitals are others.
+    return at !== null && at !== path && folded(at) === folded(path) ? at : null;
   }
 
   confirm(t: Tx, item: Json): void {
@@ -148,12 +183,15 @@ export class StoredFolders implements Folders {
     // One folder has one rule in a space, so the newer signature takes the place of the one before.
     for (const { id } of foldersAt(t, path, space)) this.revoke(t, id);
     t.prepare(
-      `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
-       VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at,
+         file_no)
+       VALUES (?, ?, ?, ?, 'daemon', ?, ?, ?, ?, ?, ?, ?)`,
     ).run([
       ...[folderId, space, t.clean(label), path, access, deviceId],
-      ...[authority.body, authority.keyId, authority.signature, this.#clock.now()],
+      ...[authority.body, authority.keyId, authority.signature, this.#clock.now(), numberOf(path)],
     ]);
+    // It can lie in one that somebody has, and give less than that one.
+    openOf(t).afterCommit.push(() => this.changed());
   }
 
   isAway(folderId: string): boolean {
@@ -179,11 +217,11 @@ export class StoredFolders implements Folders {
     return true;
   }
 
-  hold(space: string, folderIds: readonly string[]): FolderHold {
+  hold(space: string, folderIds: readonly string[], writes = folderIds): FolderHold {
     const end = new AbortController();
     if (folderIds.length === 0) return { signal: end.signal, release: () => undefined };
     const layers = this.layers(space);
-    const held: Held = { ...{ space, ids: folderIds, end }, closed: closedOf(layers) };
+    const held: Held = { ...{ space, ids: folderIds, writes, end }, shut: shutOf(layers) };
     if (!hasAll(layers, held)) throw new XinuError('not_found', 'a folder is not open any more');
     this.#held.add(held);
     return { signal: end.signal, release: () => void this.#held.delete(held) };
@@ -213,6 +251,7 @@ export class StoredFolders implements Folders {
   }
 
   tellMoved(t: Tx): void {
+    this.#noteNumbers(t);
     const open = t.prepare(
       `SELECT 1 AS n FROM cards WHERE kind = 'notice' AND state = 'open'
          AND json_extract(body, '$.code') = ? AND json_extract(body, '$.text') = ?`,
@@ -223,6 +262,26 @@ export class StoredFolders implements Folders {
       if (open.get([MOVED, text]) === undefined) putNotice(t, { code: MOVED, text });
     }
   }
+
+  /**
+   * For those of an earlier version, and for one that another took the place of while it is in no open folder any more, as
+   * after a restore: the number then says nothing here.
+   */
+  #noteNumbers(t: Tx): void {
+    const roots = (): string[] =>
+      folderRows(t).flatMap(({ folder, counts }) => (counts ? [folder.path] : []));
+    const rows = t
+      .prepare("SELECT id, path, file_no FROM folders WHERE opened_by = 'daemon' AND path <> '' ORDER BY id")
+      .all();
+    for (const row of rows) {
+      const [path, was] = [String(row['path']), textOrNull(row['file_no'])];
+      const number = leadsTo(path) === path ? numberOf(path) : null;
+      if (number === null || number === was) continue;
+      const old = was === null ? null : this.#where.find(was, path, roots);
+      if (old !== null && roots().some((root) => isIn(old, root))) continue;
+      t.prepare('UPDATE folders SET file_no = ? WHERE id = ?').run([number, String(row['id'])]);
+    }
+  }
 }
 
 interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
@@ -230,41 +289,68 @@ interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
   authority: { body: string; keyId: string; signature: string };
 }
 
-const closedOf = (layers: readonly Layer[]): Set<string> =>
-  new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : [])));
-/** Each of its folders is open, and nothing in one of them was closed since. */
-function hasAll(layers: readonly Layer[], { ids, closed }: Pick<Held, 'ids' | 'closed'>): boolean {
+/** The paths where nothing is open, and those where nothing may be written. */
+interface Shut {
+  closed: ReadonlySet<string>;
+  fixed: ReadonlySet<string>;
+}
+const shutOf = (layers: readonly Layer[]): Shut => ({
+  closed: new Set(layers.flatMap((l) => (l.folder === null ? [l.path] : []))),
+  fixed: new Set(layers.flatMap((l) => (l.folder?.access === 'write' ? [] : [l.path]))),
+});
+/** Each of its folders is open, and nothing in one of them gives less since. */
+function hasAll(
+  layers: readonly Layer[],
+  { ids, writes, shut }: Pick<Held, 'ids' | 'writes' | 'shut'>,
+): boolean {
   const open = layers.flatMap(({ folder }) => (folder !== null && ids.includes(folder.id) ? [folder] : []));
-  const isNew = (path: string): boolean => !closed.has(path) && open.some((f) => isIn(path, f.path));
-  return new Set(ids).size === open.length && ![...closedOf(layers)].some(isNew);
+  const written = open.filter((f) => f.access === 'write' && writes.includes(f.id));
+  const now = shutOf(layers);
+  const isLess = (what: keyof Shut, of: readonly Folder[]): boolean =>
+    [...now[what]].some((path) => !shut[what].has(path) && of.some((f) => isIn(path, f.path)));
+  return new Set(ids).size === open.length && !isLess('closed', open) && !isLess('fixed', written);
 }
 
-/** Where the folder is now; null when there is none. */
-function leadsTo(path: string): string | null {
-  try {
-    return statSync(path).isDirectory() ? realpathSync.native(path) : null;
-  } catch {
-    return null;
-  }
+/** A folder that somebody opened once: where it was then, and the number by which its disk knows it. */
+interface Known extends Pick<Layer, 'path' | 'label'> {
+  id: string;
+  number: string | null;
 }
+const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 /**
  * Every place that was open once and was taken back, also one that only Xinu Host still knows of, as after an old copy of
  * the database was put back. `layered` leaves out what was signed again.
  */
-const takenBack = (r: Reader): Pick<Layer, 'path' | 'label'>[] =>
+const takenBack = (r: Reader): Known[] =>
   r
     .prepare(
-      `SELECT path, max(label) AS label FROM (
-         SELECT path, label FROM folders WHERE opened_by = 'daemon' AND revoked_at IS NOT NULL
-         UNION ALL SELECT value ->> '$.path', NULL FROM host_closed WHERE kind = 'folder' AND value IS NOT NULL)
-       GROUP BY path ORDER BY path`,
+      `SELECT id, path, label, file_no FROM folders WHERE opened_by = 'daemon' AND revoked_at IS NOT NULL
+       UNION ALL SELECT key, value ->> '$.path', NULL, NULL FROM host_closed
+         WHERE kind = 'folder' AND value IS NOT NULL
+       ORDER BY label`,
     )
     .all()
-    .map(({ path, label }) => ({ path: String(path), label: String(label ?? basename(String(path))) }));
+    .map((row) => {
+      const path = String(row['path']);
+      const label = String(row['label'] ?? basename(path));
+      return { id: String(row['id']), path, label, number: textOrNull(row['file_no']) };
+    });
+
+/** For each number the row that speaks of it last. */
+const latestOf = (r: Reader): Map<string, string> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT file_no, id FROM folders WHERE opened_by = 'daemon' AND file_no IS NOT NULL
+         ORDER BY created_at, rowid`,
+      )
+      .all()
+      .map((row) => [String(row['file_no']), String(row['id'])]),
+  );
 
 /** `counts`: the owner's signature vouches for the row at this moment. One that somebody wrote or changed opens nothing. */
-function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
+function folderRows(r: Reader): { folder: Folder; counts: boolean; number: string | null }[] {
   const rows = r
     .prepare("SELECT * FROM folders WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id")
     .all();
@@ -273,6 +359,7 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
       ...{ id: String(row['id']), space: String(row['space']), label: String(row['label']) },
       ...{ path: String(row['path']), access: row['access'] as Folder['access'] },
     };
+    const number = textOrNull(row['file_no']);
     try {
       const body = parseSignedBody(String(row['body']), ['folder']);
       const signed = { body: String(row['body']), keyId: String(row['key_id']) };
@@ -287,9 +374,9 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
         ...(copiedBy === undefined ? {} : { copiedBy }),
         ...(editsCopied === true && { editsCopied }),
       };
-      return { folder: { ...f, ...said }, counts: same && body.space === f.space };
+      return { folder: { ...f, ...said }, counts: same && body.space === f.space, number };
     } catch {
-      return { folder: f, counts: false };
+      return { folder: f, counts: false, number };
     }
   });
 }

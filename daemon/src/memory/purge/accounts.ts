@@ -33,7 +33,12 @@ const PARTS = `(SELECT p.id FROM house_parts p WHERE p.device_id IN ${DEVICES})`
 /** Which rows of a table came from an account, or were made with what came from it. */
 const CAME: Readonly<Record<string, string>> = {
   ...{ facts: NAMES, chunks: NAMES, recall_log: NAMES, views: NAMES, style_events: NAMES, cache: NAMES },
-  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, records: NOT_THEIRS, wiki_pages: NAMES },
+  ...{ entities: NOT_THEIRS, tasks: NOT_THEIRS, wiki_pages: NAMES },
+  // A row goes with its last value. What the owner took from a proposal had come from there all the same.
+  record_history: NAMES,
+  records: `(${NAMES} AND NOT EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = x.id
+    AND NOT EXISTS (SELECT 1 FROM json_each(h.labels, '$.privateSources') s, json_each(?1) a
+      WHERE substr(s.value, 1, length(a.value)) = a.value)))`,
   ...{ telegram_messages: of('account_id'), cursors: of('account_id'), contacts_sent: of('account_id') },
   ...{ drafts: of('account_id'), watches: of('account_id') },
   // A sheet that waits, the addresses that an automation was given, and what set one off.
@@ -41,7 +46,7 @@ const CAME: Readonly<Record<string, string>> = {
   // The answer to the yes or no of the owner holds the whole suggestion.
   client_ops: `(${of('account_id')} OR x.response ->> '$.proposal.id' IN (
     SELECT p.id FROM proposals p WHERE p.source ->> 'runId' IN ${READ}))`,
-  doc_files: NAMES,
+  ...{ doc_files: NAMES, doc_edits: NAMES },
   wiki_sources: `(${of('account_id')} OR ${NAMES})`,
   actions: `(${of('account')} OR ${NAMES})`,
   house_devices: of('account_id'),
@@ -224,11 +229,15 @@ export async function writtenBy(
   const hits = new Map<string, HomeHit>();
   const texts = new Set(units.flatMap((u) => u.gone));
   const put = (ref: string, path: string, blobId: string, words: string, found: string[] = []): void => {
-    const hit = hits.get(ref) ?? { ref, path, preview: preview(words), versions: [], lines: [] };
+    const hit = hits.get(ref) ?? {
+      ...{ ref, path, preview: preview(words), versions: [], lines: [], blocks: [], all: [] },
+      ...{ needsTick: true, along: [] },
+    };
+    const lines = [...new Set([...hit.lines, ...found])];
     hits.set(ref, {
       ...hit,
       versions: [...hit.versions, blobId],
-      lines: [...new Set([...hit.lines, ...found])],
+      ...{ lines, all: lines },
     });
   };
   for await (const { path, blobId, text } of home.versions()) {

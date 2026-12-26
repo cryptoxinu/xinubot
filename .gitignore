@@ -36,6 +36,7 @@ xcuserdata/
 /tools/.cache/
 
 # Data, logs and keys never belong in the repository
+/evals/.review/
 *.db
 *.db-*
 *.sqlite
@@ -47,6 +48,8 @@ xcuserdata/
 # Who signs the Mac app: names of the builder, never published
 apps/*/Config/*.local.xcconfig
 
-# `pnpm xcode:generate` writes them from apps/ios/project.yml
+# `pnpm xcode:generate` writes them from the project.yml of each app
 apps/ios/Config/*.plist
 apps/ios/Config/*.entitlements
+apps/mac-client/Config/*.plist
+apps/mac-client/Config/*.entitlements

@@ -176,6 +176,12 @@
       "maxLength": 30,
       "examples": ["dfl_01JZ0000000000000000000000"]
     },
+    "DocEditId": {
+      "type": "string",
+      "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["dce_01JZ0000000000000000000000"]
+    },
     "RoomId": {
       "type": "string",
       "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -324,6 +330,7 @@
         "voice_not_qualified",
         "paused",
         "disk_low",
+        "host_busy",
         "sandbox_unavailable",
         "unsupported",
         "invalid_file",
@@ -404,6 +411,10 @@
         "freeOn": { "type": "boolean" },
         "ownOn": { "type": "boolean" },
         "ownRefused": { "type": "boolean" },
+        "clockOff": {
+          "description": "With ownRefused: our relay refuses this Mac because its clock is wrong.",
+          "type": "boolean"
+        },
         "spent": { "type": "boolean" },
         "spend": { "$ref": "#/$defs/LinkSpend" },
         "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }

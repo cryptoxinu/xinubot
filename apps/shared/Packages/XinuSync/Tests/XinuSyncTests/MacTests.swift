@@ -140,14 +140,13 @@ import XinuStore
     }
     await daemon.enrol(other: "dev_3", name: "Another phone")
     try await eventually("asked") { workspace.newDevices.count == 1 }
-    try await workspace.remove(device: "dev_3")
-    #expect(workspace.newDevices.isEmpty)
-    #expect(await daemon.devices["dev_3"] == nil)
     await daemon.set {
       $0.work["dev_3"] = [DeviceWork(bot: "primary", threadId: "thr_1", title: "A letter")]
     }
-    try await workspace.stopWork(of: "dev_3")
-    #expect(await daemon.settings.work["dev_3"] == nil)
+    try await workspace.remove(device: "dev_3", stopping: true)
+    #expect(workspace.newDevices.isEmpty)
+    #expect(await daemon.devices["dev_3"] == nil)
+    #expect(await daemon.settings.work["dev_3"] == nil, "one request ends both")
     #expect(workspace.link.isLive)
   }
 
@@ -237,7 +236,8 @@ import XinuStore
           && $0.lastError?.rawValue == CancelAnswer.Reason.newerMessage.rawValue
       }
     }
-    // The next tap knows of it.
+    // The next tap knows of it, once it is read here: Stop goes before that.
+    try await eventually("it is read") { try await workspace.texts().contains("and the train?") }
     try await workspace.cancel(run: "run_1", in: thread)
     try await eventually("it ends") {
       try await workspace.store.thread(thread, limit: 9).run?.state != .running
@@ -272,14 +272,14 @@ import XinuStore
     let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
     let workspace = try await device.open()
     let secret = "not-a-real-key-\(UUID().uuidString)"
-    try await workspace.keep(secret: secret, as: .provider("anthropic"))
+    try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
     #expect(await daemon.settings.secrets == ["provider.anthropic": secret])
     #expect(try await workspace.store.outbox().isEmpty)
     await daemon.turn { $0.unreachable = .noInternet }
     await daemon.cut()
     try await eventually("gone") { !workspace.link.isLive }
     do {
-      try await workspace.keep(secret: secret, as: .provider("anthropic"))
+      try await workspace.keep(secret: secret, as: .signIn("provider.anthropic"))
       Issue.record("it needs a connection")
     } catch { #expect(!"\(error)".contains(secret)) }
     await workspace.close()

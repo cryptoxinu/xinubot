@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { ConnectionError } from '../connections/oauth.ts';
+import { isDead, probe } from '../connections/probe.ts';
 import { changeRow, findRow, stateOf } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
 import type {
@@ -10,7 +11,7 @@ import type {
   Credentials,
   LastCredentials,
 } from '../connections/types.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, isPaused } from '../engine/rows.ts';
 import type { Action, ActionStates } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import { dropSettings, settingKeysOf } from '../policy/index.ts';
@@ -21,12 +22,12 @@ import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/types.ts';
 import type { Http } from '../web/http.ts';
 import { isIdOnly, isPlainWord } from './address.ts';
-import { type Beginning, begin } from './begin.ts';
+import { type Beginning, begin, beside } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
 import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
 import { isOfAddress } from './config.ts';
 import { discover } from './discovery.ts';
-import type { Listed } from './entry.ts';
+import { type Known, type Listed, dayOf, isRecent } from './entry.ts';
 import type { Lists } from './lists.ts';
 import type { LocalServers } from './local.ts';
 import { dropNews, tellOwner } from './notices.ts';
@@ -52,13 +53,16 @@ import type { SignedNow } from './settings.ts';
 import type { Sheets } from './sheets.ts';
 import { MAX_DESCRIPTION, RESOURCES, plainWords, shownSchema } from './tools.ts';
 
-export interface HubParts extends Omit<Beginning, 'settle' | 'keep'> {
+export interface HubParts extends Omit<Beginning, 'settle' | 'keep' | 'document'> {
   clock: Clock;
   log: () => Logger;
   audit: () => AuditSink;
   grants: () => Pick<Grants, 'revoke' | 'endTool'> | null;
   states: () => Pick<ActionStates, 'supersede'>;
-  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause'>;
+  connections: () => Pick<
+    Connections,
+    'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause' | 'document' | 'reportFailure'
+  >;
   http: Http;
   copies: PinnedCopies;
   locals: LocalServers;
@@ -70,6 +74,8 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep'> {
 
 const WORDS = 200;
 const HOUR_MS = 60 * 60_000;
+/** So many weekly looks in a row may find nobody (rule 39 of L36). */
+const FAILED_PROBES = 3;
 /** One line of the prompt for one server: what the owner calls it, and one line of ours. */
 export interface ServerLine {
   name: string;
@@ -171,6 +177,11 @@ export class McpHub implements DeferredSource, HubPart {
   isListed(id: string): boolean {
     return this.#listed().some((l) => l.entry.id === id);
   }
+  isOldNews({ entry, toolsBinding }: Server): boolean {
+    // Of one that nobody has tried there is no news, old or new.
+    if (entry?.recorded === undefined || toolsBinding !== undefined) return false;
+    return !isRecent(entry, this.#p.clock.now());
+  }
   /** `definition`: null for a service of our own list. */
   async begin(
     definition: Json | null,
@@ -179,13 +190,47 @@ export class McpHub implements DeferredSource, HubPart {
     const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
     const keep = (t: Tx, id: string, values: Record<string, string>): void =>
       void openOf(t).afterCommit.push(() => this.#begin(() => this.#keep(id, values)));
-    const p = { ...this.#p, settle, keep };
+    const p = { ...this.#p, settle, keep, document: () => this.#p.connections().document };
     if (definition !== null) return begin(p, definition, q, this.#end.signal);
-    const listed = this.#listed().find((l) => listedId(l.entry.id) === q.service);
-    if (listed === undefined)
+    const found = this.#listed().find((l) => listedId(l.entry.id) === q.service);
+    if (found === undefined)
       throw new XinuError('invalid_argument', 'this needs the address of a server', { field: 'definition' });
+    if (found.isClosed === true) throw new ConnectionError('not_supported');
+    const listed = this.#p.store().readTx((r) => ({ ...found, entry: this.#tried(r, found.entry) }));
     const given = { mcpServers: { [listed.entry.id]: listed.server } };
     return begin(p, given, q, this.#end.signal, listed);
+  }
+  /**
+   * A service that nobody of ours has tried is tried by the first sign-in of the owner (R-587). While that connector works
+   * as it was signed, the tools which the owner let go on there are what our list knows of the service, so another account
+   * of it takes one signature. That one shows each of them again, and "Always" is not taken along.
+   */
+  #tried<E extends Listed['entry'] | Known>(r: Reader, e: E): E {
+    if (e.recorded !== undefined) return e;
+    for (const s of allServers(r)) {
+      const isThis = s.entry?.id === e.id && s.entry.origin === e.origin && s.signIn?.issuer === e.issuer;
+      const isProven = s.toolsBinding !== undefined && s.toolsBinding === s.account.binding;
+      if (!isThis || !isProven || s.account.state !== 'ok' || !isInForce(r, s)) continue;
+      const tools = (s.tools?.list ?? []).flatMap(({ name, digest, schema }) => {
+        const signed = openTool(r, s, name)?.signed;
+        if (signed === undefined) return [];
+        const { localSummary: summary, description, effect = 'external_effect', readsPrivate } = signed;
+        return [{ name, toolDigest: digest, summary, description, schema, effect, readsPrivate }];
+      });
+      if (tools.length > 0) return { ...e, tools, recorded: dayOf(this.#p.clock.now()) };
+    }
+    return e;
+  }
+  another(t: Tx, s: Server): Pick<Begun, 'config' | 'made'> {
+    // Who signed in was found out with the tools, and those now stand in the row of the first.
+    if (isAtWork(s))
+      openOf(t).afterCommit.push(() => {
+        this.#p.lists.flag(s.server);
+        this.#begin(() => this.catchUp(s));
+      });
+    const entry = s.entry === undefined ? {} : { entry: this.#tried(t, s.entry) };
+    const settle = (tx: Tx, made: Server): void => void this.#p.sheets.settle(tx, made);
+    return beside({ ...this.#p, settle }, t, { ...s, ...entry });
   }
   /** When the key store is away the form asks for the value, as it does for any other. */
   async #keep(id: string, values: Record<string, string>): Promise<void> {
@@ -199,6 +244,10 @@ export class McpHub implements DeferredSource, HubPart {
   mayAsk(s: Server): boolean {
     return this.#p.store().readTx((r) => this.#p.sheets.mayAsk(r, s));
   }
+  /** Signed, or known to our own list and never read: its one sheet needs the tools first. */
+  #mayRead(s: Server): boolean {
+    return this.isSigned(s) || (s.tools === undefined && this.mayAsk(s));
+  }
   waits(r: Reader, s: Server): string | null {
     return this.#p.sheets.waiting(r, s);
   }
@@ -209,6 +258,8 @@ export class McpHub implements DeferredSource, HubPart {
     try {
       return await this.#tries(s, c);
     } catch (e) {
+      // Whoever ended it knows why, and it says nothing of the server.
+      if (c.signal?.aborted === true) throw e;
       throw this.#unproven(s, e);
     }
   }
@@ -245,7 +296,7 @@ export class McpHub implements DeferredSource, HubPart {
     this.#p.locals.forgive(s.server);
     if (!hasWorked(s)) this.#noteTry(s.id, true);
     try {
-      const now = await this.#refresh(s, c, this.#end.signal, true);
+      const now = await this.#refresh(s, c, this.#until(c), true);
       this.#notePlain(s, c);
       return now?.tools?.list.length ?? 0;
     } catch (e) {
@@ -296,8 +347,7 @@ export class McpHub implements DeferredSource, HubPart {
     const { definition, asks = [] } = s;
     if (definition.kind !== 'remote') return false;
     if (asks.length > 0 && (named === null || hasWorked(s) || !asks.every(isOfAddress))) return false;
-    const parts = { http: this.#p.http, server: s.server, signal: this.#end.signal };
-    const signIn = await discover(definition, parts, named).catch((e: unknown) => {
+    const signIn = await discover(definition, this.#asking(s, c), named).catch((e: unknown) => {
       if (asks.length === 0) throw e;
       return null;
     });
@@ -313,15 +363,15 @@ export class McpHub implements DeferredSource, HubPart {
 
   async health(s: Server, c: Credentials): Promise<ConnectionReason | null> {
     // What nobody has signed is not asked, and a server that was switched off is well.
-    if (!this.isSigned(s)) return null;
+    if (!this.#mayRead(s)) return null;
     if (s.definition.kind === 'local') {
       // It has a sheet and a card of its own, and no sign-in would make it better.
       await this.#isIntact(s);
       return null;
     }
     try {
-      if (s.signIn !== undefined && s.definition.oauth?.issuer === undefined) await this.#sameIssuer(s);
-      await this.#refresh(s, c, this.#end.signal);
+      if (s.signIn !== undefined && s.definition.oauth?.issuer === undefined) await this.#sameIssuer(s, c);
+      await this.#refresh(s, c, this.#until(c));
       return null;
     } catch (e) {
       if (e instanceof Challenge && s.signIn === undefined) {
@@ -334,13 +384,62 @@ export class McpHub implements DeferredSource, HubPart {
     }
   }
   /** Where the owner signs in is what they have signed, whatever the server publishes later (rule 16). */
-  async #sameIssuer(s: Server): Promise<void> {
+  async #sameIssuer(s: Server, c: Credentials): Promise<void> {
     if (s.definition.kind !== 'remote' || s.signIn === undefined) return;
-    const parts = { http: this.#p.http, server: s.server, signal: this.#end.signal };
-    const now = await discover(s.definition, parts);
+    const now = await discover(s.definition, this.#asking(s, c));
     if (now === null) return;
     if (now.issuer !== s.signIn.issuer || now.resource !== s.signIn.resource)
       throw new ConnectionError('issuer_changed');
+  }
+
+  /** For whoever reads what this server publishes. */
+  #asking({ server }: Server, c: Pick<Credentials, 'signal'> = {}) {
+    const { http, connections } = this.#p;
+    return { http, server, signal: this.#until(c), document: connections().document };
+  }
+  /** Until this process stops, or the owner pauses or removes the account that is asked for. */
+  #until({ signal }: Pick<Credentials, 'signal'>): AbortSignal {
+    return signal === undefined ? this.#end.signal : AbortSignal.any([this.#end.signal, signal]);
+  }
+
+  /**
+   * Every week, from outside and without a secret, each service of our own list that is connected (L36 rule 39). It is
+   * held against what the owner signed: a list that came with a later build says nothing of it.
+   */
+  async probeListed(): Promise<void> {
+    const all = this.#p
+      .store()
+      .readTx((r) => (isPaused(r) ? [] : allServers(r).filter((s) => s.entry !== undefined && isAtWork(s))));
+    for (const s of all) {
+      if (this.#end.signal.aborted) return;
+      await this.#probe(s).catch((e: unknown) => {
+        // A pause meanwhile says nothing of the service.
+        if (this.#end.signal.aborted || (e instanceof XinuError && e.code === 'paused')) return;
+        this.#p.log().error('mcp.probe', e, { server: s.server });
+      });
+    }
+  }
+  async #probe(s: Server): Promise<void> {
+    const { definition, signIn } = s;
+    if (definition.kind !== 'remote') return;
+    const kind = signIn === undefined ? 'key' : 'oauth';
+    const issuer = signIn === undefined ? {} : { issuer: signIn.issuer };
+    const probed = await probe({ kind, at: definition, ...issuer }, this.#asking(s));
+    const isMoved = probed.faults.some((f) => f.what === 'issuer');
+    const failed = this.#p.store().tx((t) => {
+      const now = serverById(t, s.id);
+      // Of another sign-in since, this look says nothing.
+      if (now === null || !isAtWork(now) || now.account.binding !== s.account.binding) return null;
+      const n = isDead(probed) && !isMoved ? (now.failedProbes ?? 0) + 1 : 0;
+      if (n !== (now.failedProbes ?? 0))
+        changeServer(t, this.#p.clock, s.id, { failedProbes: n === 0 ? undefined : n });
+      return n;
+    });
+    if (failed === null) return;
+    const { inForce } = stateOf(s.account);
+    if (isMoved) this.#p.connections().reportFailure(s.id, 'issuer_changed', undefined, inForce);
+    else if (failed >= FAILED_PROBES)
+      this.#p.connections().reportFailure(s.id, 'server_unreachable', undefined, inForce);
   }
 
   /** By RFC 7009: first the token that brings new ones, and then the one in use. */
@@ -349,7 +448,7 @@ export class McpHub implements DeferredSource, HubPart {
     if (signIn?.revocation === undefined || definition.kind !== 'remote') return;
     const { revocation: url } = signIn;
     const { client_id: known, client_secret: secret } = registration ?? {};
-    const id = definition.oauth?.clientId ?? known;
+    const id = definition.oauth?.clientId ?? known ?? signIn.document;
     const end = async (token: string, hint: string): Promise<boolean> => {
       const form = {
         ...{ token, token_type_hint: hint },
@@ -368,7 +467,7 @@ export class McpHub implements DeferredSource, HubPart {
 
   async catchUp(s: Server): Promise<void> {
     // A sign-in has just read the list. A pause and a stop have marked it as old.
-    if (!this.isSigned(s) || !this.#p.lists.isStale(s.server)) return;
+    if (!this.#mayRead(s) || !this.#p.lists.isStale(s.server)) return;
     await this.#p
       .connections()
       .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
@@ -420,7 +519,8 @@ export class McpHub implements DeferredSource, HubPart {
       if (!isInForce(t, s)) continue;
       if (s.tools !== undefined && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
         changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
-      if (isReady(s)) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
+      if (isReady(s) || isUnread(s))
+        openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
     }
   }
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
@@ -439,7 +539,7 @@ export class McpHub implements DeferredSource, HubPart {
       (x) => now.includes(x.name) || signedTool(r, s.server, x.name)?.setting !== 'allow',
     );
   }
-  /** A server that wants neither a sign-in nor a key that has yet to be typed is there once it is signed. */
+  /** A server that wants neither a sign-in nor a key that has yet to be typed, or has them, is there once it is signed. */
   async #connect(accountId: string, deviceId: string): Promise<void> {
     await this.#keeping.get(accountId)?.catch(() => undefined);
     try {
@@ -556,7 +656,7 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
       const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
-      if (isReady(s) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
+      if ((isReady(s) || isUnread(s)) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */
@@ -626,8 +726,11 @@ export class McpHub implements DeferredSource, HubPart {
     await this.idle();
   }
 }
+const isAtWork = (s: Server): boolean => hasWorked(s) && s.account.state === 'ok' && !s.account.paused;
 const isReady = (s: Server): boolean =>
   s.signIn === undefined && (s.asks ?? []).every(isOfAddress) && !hasWorked(s);
+/** Signed in beside another account of the same server: nobody has asked it for its tools yet. */
+const isUnread = (s: Server): boolean => isAtWork(s) && s.tools === undefined;
 /** What it gets of the owner, without the numbers of projects that stand in its address. */
 const keysOf = ({ asks = [] }: Server): string[] =>
   asks.filter((name) => !(isOfAddress(name) && isIdOnly(name.slice(4))));

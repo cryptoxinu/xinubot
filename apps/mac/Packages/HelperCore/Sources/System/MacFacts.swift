@@ -11,8 +11,12 @@ public protocol MacFacts: Sendable {
   func bootTime() -> Int
   func macosBuild() -> String
   func loadPerCore() -> Double
+  /// Where the data lies, within the limit of its volume.
   func freeDiskBytes() -> Int
-  func memoryPressure() -> MemoryPressure?
+  /// What the whole start disk has free, when the data shares it from a volume of its own. Nil when it does not.
+  func freeOutsideBytes() -> Int?
+  /// Nil when the Mac did not say.
+  func memory() -> HostMemory?
 }
 
 public struct ThisMac: MacFacts {
@@ -61,25 +65,64 @@ public struct ThisMac: MacFacts {
     return load[0] / Double(ProcessInfo.processInfo.activeProcessorCount)
   }
 
+  /// Before the first start the folder is not there yet; then the nearest one above it answers.
+  private var place: URL {
+    var place = dataFolder.standardizedFileURL
+    while place.pathComponents.count > 1, (try? place.checkResourceIsReachable()) != true {
+      place.deleteLastPathComponent()
+    }
+    return place
+  }
+
   public func freeDiskBytes() -> Int {
     let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
-    let values = try? dataFolder.resourceValues(forKeys: [key])
+    let values = try? place.resourceValues(forKeys: [key])
     return Int(clamping: values?.volumeAvailableCapacityForImportantUsage ?? 0)
   }
 
-  /// The level that macOS gives every program: 1, 2 or 4.
-  public func memoryPressure() -> MemoryPressure? {
-    var level: Int32 = 0
+  public func freeOutsideBytes() -> Int? {
+    guard let data = Self.volume(of: place.path(percentEncoded: false)),
+      let start = Self.volume(of: "/System/Volumes/Data"),
+      data.device != start.device, data.disk == start.disk
+    else { return nil }
+    return start.free
+  }
+
+  /// `disk` is the container that volumes share: `/dev/disk3` of `/dev/disk3s5`.
+  private static func volume(of path: String) -> (device: String, disk: Substring, free: Int)? {
+    var facts = statfs()
+    guard statfs(path, &facts) == 0 else { return nil }
+    let device = withUnsafeBytes(of: facts.f_mntfromname) {
+      String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self)
+    }
+    guard let disk = device.prefixMatch(of: #/\/dev\/disk[0-9]+/#)?.output else { return nil }
+    return (device, disk, Int(clamping: facts.f_bavail) * Int(facts.f_bsize))
+  }
+
+  public func memory() -> HostMemory? {
+    var facts = vm_statistics64()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+    let host = mach_host_self()
+    defer { mach_port_deallocate(mach_task_self_, host) }
+    let answer = withUnsafeMutablePointer(to: &facts) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        host_statistics64(host, HOST_VM_INFO64, $0, &count)
+      }
+    }
+    var pressure: Int32 = 0
     var size = MemoryLayout<Int32>.size
-    guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
-      return nil
-    }
-    return switch level {
-    case 1: .normal
-    case 2: .warning
-    case 4: .critical
-    default: nil
-    }
+    guard answer == KERN_SUCCESS,
+      sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &size, nil, 0) == 0
+    else { return nil }
+    let page = Int(getpagesize())
+    // The file cache is given back at once when others need it. What was read ahead is in both counts, so it is taken off.
+    let free =
+      Int(facts.free_count) - Int(facts.speculative_count) + Int(facts.external_page_count)
+      + Int(facts.purgeable_count)
+    return HostMemory(
+      freeBytes: max(0, free) * page,
+      pressure: Int(pressure), swappedOutBytes: Int(clamping: facts.swapouts) * page)
   }
 }
 

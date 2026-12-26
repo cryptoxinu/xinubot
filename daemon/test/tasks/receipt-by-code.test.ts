@@ -148,3 +148,94 @@ test('the least and the most are two rules, and a rule whose place is taken is n
   assert.equal(less?.task.rules.length, 3);
   assert.match(less.line, /This holds no more: "Never above 900 euros"\.$/);
 });
+
+test('a limit at one place leaves the place in the task, and is a rule', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  for (const words of [
+    'Never above 900 euros on Kestrel.',
+    'Not under 4 stars at Kestrel.',
+    'On Kestrel, nothing above 1,200 euros.',
+  ]) {
+    const now = after(task, words)?.task;
+    assert.deepEqual(labels(now), labels(task), words);
+    assert.deepEqual([now?.rules.at(-1)?.words, now?.rules.at(-1)?.check], [words, undefined]);
+  }
+  // What is to go beside it goes, and the limit is kept.
+  const both = after(task, 'Drop Rondo, and never above 900 euros on Kestrel.')?.task;
+  assert.deepEqual(labels(both), ['award seats at Larkwing', 'fares on Farefinch', 'Kestrel', 'Wayline']);
+  assert.equal(both?.rules.length, 2);
+});
+
+test('a limit that no check holds is said anew with another number, and takes the place of the old one', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const rules = (...said: string[]): string[] =>
+    said.reduce((t, words) => after(t, words)?.task ?? t, task).rules.map((r) => r.words);
+  const all = 'Never book anything.';
+  for (const [old, now] of [
+    ['At most 200 dollars per night.', 'At most 150 dollars per night.'],
+    ['Never above 900 euros in July.', 'Never above 700 euros in July.'],
+    ['Never book before 8 am.', 'Never book before 9 am.'],
+  ] as const)
+    assert.deepEqual(rules(old, now), [all, now]);
+  for (const [one, other] of [
+    ['At most 200 dollars per night.', 'At most 900 dollars per week.'],
+    ['Never above 900 euros in July.', 'Never above 700 euros in May.'],
+    ['Never book before 8 am.', 'Never book after 8 am.'],
+    ['At most 200 dollars per night.', 'At most 900 dollars.'],
+  ] as const)
+    assert.deepEqual(rules(one, other), [all, one, other]);
+});
+
+test('a numbered place is dropped and added as any other, and a limit beside a new place is kept', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const added = after(task, 'Also check Skylark, at most 900 euros.')?.task;
+  assert.equal(labels(added).at(-1), 'Skylark');
+  assert.deepEqual(
+    [added?.rules.at(-1)?.words, added?.rules.at(-1)?.check],
+    ['Also check Skylark, at most 900 euros.', undefined],
+  );
+  const motel = {
+    ...task,
+    sources: [...task.sources, { id: 'm', label: 'Motel 6', route: 'browser' as const }],
+  };
+  for (const words of ['No Motel 6.', 'Drop Motel 6.', 'Not Motel 6 any more.'])
+    assert.deepEqual(labels(after(motel, words)?.task), labels(task), words);
+});
+
+test('a reading that the owner picks takes the place of the words that were not clear', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const words = (t: TaskJson | undefined): (string | undefined)[] => (t?.rules ?? []).map((r) => r.words);
+  const unclear = after(task, 'Hotels above 4 stars.')?.task ?? task;
+  const picked = after(unclear, 'at least 4 stars');
+  assert.deepEqual(words(picked?.task), ['Never book anything.', 'at least 4 stars']);
+  assert.match(picked?.line ?? '', /This holds no more: "Hotels above 4 stars"\.$/);
+  // Another number is no reading of it, and what says more than the limit stays.
+  assert.equal(after(unclear, 'at least 3 stars')?.task.rules.length, 3);
+  const more = after(task, 'No breakfast under 4 stars.')?.task ?? task;
+  assert.equal(after(more, 'at least 4 stars')?.task.rules.length, 3);
+});
+
+test('what a rule says beside its limit is not lost when that limit is changed', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const words = (t: TaskJson | undefined): (string | undefined)[] => (t?.rules ?? []).map((r) => r.words);
+  const hours = 'Only flights under 10 hours for under $200.';
+  for (const old of [hours, 'Never above 200 dollars, and no red-eyes.']) {
+    const was = after(task, old)?.task ?? task;
+    for (const now of ['Stay under $150.', 'Up to $300.']) {
+      const is = after(was, now);
+      assert.deepEqual(words(is?.task), ['Never book anything.', old, now]);
+      assert.deepEqual(lost(was, is?.task), []);
+      const says = now === 'Up to $300.' ? 'This is stricter and still stands' : 'This still holds beside it';
+      assert.ok(is?.line.endsWith(` ${says}: "${old.slice(0, -1)}".`), is?.line);
+    }
+  }
+  // Said anew with both of its limits, it takes the place of the old one. More hours are a loss, whatever the price.
+  const was = after(task, hours)?.task ?? task;
+  for (const [now, n] of [
+    ['Only flights under 10 hours for under $150.', 0],
+    ['Only flights under 12 hours for under $150.', 1],
+  ] as const) {
+    const is = after(was, now)?.task;
+    assert.deepEqual([words(is), lost(was, is).length], [['Never book anything.', now], n]);
+  }
+});

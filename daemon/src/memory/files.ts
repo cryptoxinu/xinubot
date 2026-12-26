@@ -46,7 +46,7 @@ export function correctFiles(t: Tx, home: HomeRepo, old: Fact, now: Fact, at: nu
       if (!reaches(path, old.scope) || path.includes('/journal/') || path.endsWith('/corrections.md'))
         continue;
       const text = view.read(path) ?? '';
-      const without = withoutLines(text, [old.value]);
+      const without = withoutLines(path, text, [{ text: old.value, space: old.space }]);
       if (without === text) continue;
       const over = now.value === NONE_VALUE;
       files.push({ path, text: over ? without : text.replace(written(old.value), () => now.value) });

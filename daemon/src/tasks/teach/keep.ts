@@ -19,6 +19,7 @@ import {
   type Wish,
   asks,
   confirmed as confirmedOn,
+  ruleOption,
   short,
   whichChange,
   whichOffer,
@@ -56,11 +57,14 @@ import {
 } from './keepers.ts';
 import {
   type Found,
+  isLineId,
   isTainted,
   namesIt,
   nothingSaidOf,
   numbered,
   receiptOf,
+  ruleAs,
+  ruleIds,
   same,
   stepIds,
   tasksLike,
@@ -86,6 +90,7 @@ import {
 import type { Offer } from './offered.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
+import { stricterIn, uncheckedIn } from './unchecked.ts';
 import { type Undone, pointsAtWork, saysUndo } from './undoing.ts';
 import { confirmed, confirmedForAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
@@ -242,10 +247,30 @@ export class Keep {
       return { text: `There is a **${title}** already. Do you mean that one?`, home: 'task' };
     }
   }
-  /** What the owner chose on a card. Null: nothing is to be done, or it is gone meanwhile. */
-  chosen(t: Tx, w: Where, wish: Wish, said: (messageId: string) => Said[]): Reply | null {
+  /** What the owner chose on a card, with the words of its button. Null: nothing is to be done. */
+  chosen(
+    t: Tx,
+    w: Where,
+    on: { wish: Wish; option: string },
+    said: (messageId: string) => Said[],
+  ): Reply | null {
+    const wish = this.#shownRule(t, w, on.wish, on.option);
     const own = 'messageId' in wish ? said(wish.messageId) : [];
     return this.carryOut(t, { ...w, tapped: true }, own, { sure: true }, { wish }, null);
+  }
+  /**
+   * A card from before rules were called by their words has a name on it that no rule has any more, and the words on its
+   * button. They say which one is meant when exactly one rule has them, and none was cut short.
+   */
+  #shownRule(r: Reader, w: Where, wish: Wish, option: string): Wish {
+    if (wish.do !== 'drop_rule' || wish.task === undefined || isLineId(wish.rule)) return wish;
+    const task = this.around(r, w).tasks.find((x) => x.id === wish.task);
+    if (task === undefined || option.includes('…')) return wish;
+    const ids = ruleIds(task.rules);
+    const [only, ...others] = task.rules.flatMap((x, i) =>
+      ruleOption({ task, rule: '', words: x.words }) === option ? [ids[i] ?? ''] : [],
+    );
+    return only === undefined || others.length > 0 ? wish : { ...wish, rule: only };
   }
   #confirm(t: Reader, w: Where, said: readonly Said[], wish: Wish, loss?: Loss): Reply {
     const { tasks } = this.around(t, w);
@@ -284,7 +309,9 @@ export class Keep {
         return task === undefined ? null : this.rename(t, w, task, wish.to);
       case 'drop_rule': {
         const found = this.#ruleOf(t, w, wish);
-        return found === null ? null : this.#drop(t, w, found);
+        if (found !== null) return this.#drop(t, w, found);
+        // A tap is answered, also when what it was for is gone.
+        return w.tapped === true ? goneRule(wish.task, task) : null;
       }
       case 'undo': {
         const { task: id, version } = wish;
@@ -317,8 +344,8 @@ export class Keep {
     const { tasks, rules } = this.around(r, w);
     if (wish.task !== undefined) {
       const task = tasks.find((x) => x.id === wish.task);
-      const rule = task?.rules.find((x) => x.id === wish.rule);
-      return task === undefined || rule === undefined ? null : { task, rule: rule.id, words: rule.words };
+      const rule = task === undefined ? undefined : ruleAs(task, wish.rule);
+      return task === undefined || rule === undefined ? null : { task, rule: wish.rule, words: rule.words };
     }
     const line = rules.find((x) => x.line === wish.rule);
     return line === undefined ? null : { line, rule: line.line, words: line.words };
@@ -350,13 +377,13 @@ export class Keep {
       const info = this.#write(t, w, more, 'edit');
       return {
         ...{ text: `Done. ${learntLine(more).replace(/^Learnt as /u, 'I changed ')}`, home: 'task' as const },
-        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure) },
+        ...{ task: old.id, receipt: receiptOf('changed', info, more, notSure, uncheckedIn(old, more)) },
       };
     }
     const info = this.#write(t, w, task, 'create');
     return {
       ...{ text: learntLine(task), home: 'task' as const, task: task.id },
-      receipt: receiptOf('learnt', info, task, notSure),
+      receipt: receiptOf('learnt', info, task, notSure, uncheckedIn(null, task)),
     };
   }
 
@@ -376,9 +403,10 @@ export class Keep {
     }
     if (same(task, to.task)) return () => ({ ...about, text: `That is so already in **${task.title}**.` });
     const { line, task: now } = to;
+    const [stricter, unchecked] = [stricterIn(task, now), uncheckedIn(task, now)];
     return (t) => ({
       ...{ ...about, text: `Done. ${line}` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, stricter, unchecked),
     });
   }
 
@@ -447,7 +475,7 @@ export class Keep {
     }
     return (t) => ({
       ...{ ...about, text: `Done. I use ${what}${where} from now on.` },
-      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now),
+      receipt: receiptOf('changed', this.#write(t, w, now, 'edit'), now, [], uncheckedIn(task, now)),
     });
   }
 
@@ -649,7 +677,10 @@ export class Keep {
     const inTasks = tasks
       .filter((x) => task === undefined || x.name === task)
       .flatMap((x) =>
-        rulesMeant(x, about).map((rule): Found => ({ task: x, rule: rule.id, words: rule.words })),
+        rulesMeant(x, about).map((rule): Found => ({
+          ...{ task: x, words: rule.words },
+          rule: ruleIds(x.rules)[x.rules.indexOf(rule)] ?? '',
+        })),
       );
     if (task !== undefined) return inTasks;
     const own = rules
@@ -660,10 +691,8 @@ export class Keep {
   #drop(t: Tx, w: Where, f: Found): Reply {
     if (f.line !== undefined) return this.#dropLine(t, w, f.line);
     const task = f.task as TaskJson;
-    const to = withoutRules(
-      task,
-      task.rules.filter((r) => r.id === f.rule),
-    );
+    const rule = ruleAs(task, f.rule);
+    const to = withoutRules(task, rule === undefined ? [] : [rule]);
     const info = this.#write(t, w, to.task, 'edit');
     return {
       ...{ text: `Done. ${to.line}`, home: 'task_rule' as const, task: task.id },
@@ -813,7 +842,7 @@ export class Keep {
         steps: numbered(task.steps.filter((s) => s.source !== id)),
       }),
       step: () => ({ steps: numbered(task.steps.filter((_, i) => ids[i] !== id)) }),
-      rule: () => ({ rules: task.rules.filter((r) => r.id !== id) }),
+      rule: () => ({ rules: task.rules.filter((r) => r !== ruleAs(task, id)) }),
       asks: () => ({ inputs: task.inputs.filter((i) => i.name !== id) }),
     };
     const make = Object.hasOwn(lists, part ?? '') ? lists[part as keyof typeof lists] : null;
@@ -882,6 +911,16 @@ export class Keep {
 
 /** A task that is gone is looked for among so many changes when nobody says which one took it away. */
 const GONE_AMONG = 50;
+/** What a tap on a rule that is no more is answered. */
+const goneRule = (of: string | undefined, task: TaskJson | undefined): Reply =>
+  of === undefined
+    ? { text: 'This rule has changed since. Look at your rules.', home: 'bot_rule' }
+    : task === undefined
+      ? { text: 'This task is gone already, and its rules with it.', home: 'task' }
+      : {
+          ...{ text: `This rule has changed since. Look at **${task.title}**.`, home: 'task_rule' },
+          task: task.id,
+        };
 const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
 /** "Done. **Award fares** is as it was before. What you had in the vault before holds again." */
 function inOne(replies: readonly Reply[]): Reply | null {

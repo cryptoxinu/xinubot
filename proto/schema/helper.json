@@ -62,10 +62,21 @@
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } },
         "loadPerCore": { "x-json": true },
         "freeDiskBytes": { "type": "integer", "minimum": 0 },
-        "memoryPressure": { "$ref": "#/$defs/MemoryPressure" }
+        "freeOutsideBytes": { "type": "integer", "minimum": 0 },
+        "memory": { "$ref": "#/$defs/HostMemory" }
       }
     },
-    "MemoryPressure": { "type": "string", "enum": ["normal", "warning", "critical"] },
+    "HostMemory": {
+      "description": "freeBytes: free pages with the file cache. pressure: the sign of macOS, 1 is normal. swappedOutBytes: since the Mac started.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["freeBytes", "pressure", "swappedOutBytes"],
+      "properties": {
+        "freeBytes": { "type": "integer", "minimum": 0 },
+        "pressure": { "type": "integer", "minimum": 0 },
+        "swappedOutBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
     "SessionState": {
       "type": "object",
       "additionalProperties": false,
@@ -1106,7 +1117,7 @@
       "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
     },
     "LinkPlace": {
-      "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
+      "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). choice: the owner's, where it is not the automatic one, so that it holds from the first call on.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "relays"],
@@ -1116,7 +1127,27 @@
           "type": "array",
           "maxItems": 4,
           "items": { "$ref": "common.json#/$defs/LinkRelay" }
-        }
+        },
+        "choice": { "$ref": "common.json#/$defs/LinkChoice" }
+      }
+    },
+    "AlarmDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["token", "environment", "topic"],
+      "properties": {
+        "token": { "type": "string", "maxLength": 1024 },
+        "environment": { "type": "string", "maxLength": 32 },
+        "topic": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "AlarmDevicesParams": {
+      "description": "The whole list of the phones that Xinu Host itself tells when the daemon stays down.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["devices"],
+      "properties": {
+        "devices": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/AlarmDevice" } }
       }
     },
     "LinkAdmitParams": {
@@ -1188,6 +1219,15 @@
           "description": "Our relay did not take the list of who may use it.",
           "type": "boolean"
         },
+        "clockOff": {
+          "description": "It did not, because the time in the list is not its own: the clock of this Mac is wrong.",
+          "type": "boolean"
+        },
+        "own": {
+          "description": "The address of our relay that ownOn, ownRefused, clockOff and month are of. The daemon passes over them when it is another by now.",
+          "type": "string",
+          "maxLength": 200
+        },
         "month": { "$ref": "#/$defs/LinkMonth" }
       }
     },
@@ -1207,13 +1247,14 @@
       "properties": { "link": { "$ref": "#/$defs/LinkPlace" } }
     },
     "LinkGone": {
-      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs.",
+      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs. Until `until` our relay lets that key in, to hear the word and for nothing else (R-585).",
       "type": "object",
       "additionalProperties": false,
       "required": ["key", "word"],
       "properties": {
         "key": { "$ref": "#/$defs/LinkKey" },
-        "word": { "type": "string", "maxLength": 128 }
+        "word": { "type": "string", "maxLength": 128 },
+        "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "PairingBeginParams": {
@@ -1459,6 +1500,13 @@
         "hostTag": { "type": "string", "maxLength": 128 }
       }
     },
+    "PairingAnswerParams": {
+      "description": "What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer"],
+      "properties": { "answer": { "$ref": "routes.json#/$defs/SignedPairing" } }
+    },
     "PairingConfirmed": {
       "type": "object",
       "additionalProperties": false,
@@ -1517,6 +1565,11 @@
         "paused": { "type": "boolean" },
         "epoch": { "type": "integer", "minimum": 0 },
         "counts": { "$ref": "common.json#/$defs/JsonObject" },
+        "atWork": {
+          "description": "How many runs a stop would interrupt now.",
+          "type": "integer",
+          "minimum": 0
+        },
         "components": { "type": "array", "items": { "$ref": "routes.json#/$defs/HealthComponent" } }
       }
     },
@@ -1525,6 +1578,13 @@
       "additionalProperties": false,
       "required": ["deviceId"],
       "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
+    },
+    "RestoreSeenParams": {
+      "description": "epoch: that of the report that the owner has read at this Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch"],
+      "properties": { "epoch": { "type": "integer", "minimum": 1 } }
     },
     "LossItem": {
       "description": "A name and where to end it, never a value.",
@@ -1575,6 +1635,162 @@
       "additionalProperties": false,
       "required": ["set", "keep"],
       "properties": { "set": { "type": "string", "maxLength": 200 }, "keep": { "type": "boolean" } }
+    },
+    "VmSpaceParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space"],
+      "properties": { "space": { "type": "string", "maxLength": 64 } }
+    },
+    "VmVolume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["used", "free"],
+      "properties": {
+        "used": { "type": "integer", "minimum": 0 },
+        "free": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VmHost": {
+      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "memoryMb", "place", "startDiskFree", "liveHeld", "copies", "hostOs", "shares"],
+      "properties": {
+        "role": { "type": "string", "enum": ["operator", "hosted"] },
+        "guestSpace": { "type": "string", "maxLength": 64 },
+        "attempt": { "type": "integer", "minimum": 0 },
+        "memoryMb": { "type": "integer", "minimum": 0 },
+        "place": { "type": "string", "enum": ["data", "open", "closed", "not_made"] },
+        "startDiskFree": { "type": "integer", "minimum": 0 },
+        "volume": { "$ref": "#/$defs/VmVolume" },
+        "liveHeld": { "type": "integer", "minimum": 0 },
+        "copies": { "type": "array", "items": { "type": "string", "enum": ["setup", "before_run"] } },
+        "hostOs": { "type": "string", "maxLength": 32 },
+        "imageOs": { "type": "string", "maxLength": 32 },
+        "guestOs": { "type": "string", "maxLength": 32 },
+        "shares": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["folder", "clipboard", "sound", "microphone", "usb", "other"]
+          }
+        }
+      }
+    },
+    "VmSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memoryMb", "cpus", "diskBytes"],
+      "properties": {
+        "memoryMb": { "type": "integer", "minimum": 0 },
+        "cpus": { "type": "integer", "minimum": 1 },
+        "diskBytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VmProxy": {
+      "description": "The way to the web, for one start. It stays on the host and never enters the guest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["port", "username", "password"],
+      "properties": {
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "username": { "type": "string", "maxLength": 256 },
+        "password": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "VmStartParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "attempt", "size", "proxy"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 64 },
+        "attempt": { "type": "integer", "minimum": 0 },
+        "size": { "$ref": "#/$defs/VmSize" },
+        "proxy": { "$ref": "#/$defs/VmProxy" }
+      }
+    },
+    "VmStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "force"],
+      "properties": { "attempt": { "type": "integer", "minimum": 0 }, "force": { "type": "boolean" } }
+    },
+    "VmAttempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt"],
+      "properties": { "attempt": { "type": "integer", "minimum": 0 } }
+    },
+    "VmStatus": {
+      "description": "attempt: of the process that runs, or of the last one. Absent: there is none. volumeFree: where the guest's files lie.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["stage"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "stage": {
+          "type": "string",
+          "enum": ["making", "started", "hello", "desktop", "ready", "off", "failed"]
+        },
+        "volumeFree": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "MacLookParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["space", "op"],
+      "properties": {
+        "space": { "type": "string", "maxLength": 64 },
+        "op": { "type": "string", "enum": ["create", "start"] }
+      }
+    },
+    "MacCheckRow": {
+      "description": "One check for the page at the Mac. have and need are words for the owner; code is there when it failed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "ok"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": [
+            "role",
+            "licence",
+            "count",
+            "enabled",
+            "memory",
+            "room",
+            "volume",
+            "disk",
+            "os",
+            "link",
+            "shares"
+          ]
+        },
+        "ok": { "type": "boolean" },
+        "have": { "type": "string" },
+        "need": { "type": "string" },
+        "code": { "$ref": "common.json#/$defs/ErrorCode" }
+      }
+    },
+    "MacSeen": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "ok", "checks"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["not_configured", "off", "starting", "awake", "stopping", "failed"]
+        },
+        "ok": { "type": "boolean" },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/MacCheckRow" } }
+      }
+    },
+    "MacStopParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["force"],
+      "properties": { "force": { "type": "boolean" } }
     }
   },
   "methods": {
@@ -2046,11 +2262,47 @@
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.alarm_devices": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/AlarmDevicesParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.link_dial": {
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/LinkDialed" }
+    },
+    "vm.precheck": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmSpaceParams" },
+      "result": { "$ref": "#/$defs/VmHost" }
+    },
+    "vm.start": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmStartParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.stop": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmStopParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.pause": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.status": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/VmStatus" }
     },
     "daemon.status": {
       "from": "helper",
@@ -2075,6 +2327,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/PairingConfirmParams" },
       "result": { "$ref": "#/$defs/PairingConfirmed" }
+    },
+    "daemon.pairing_answer": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PairingAnswerParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.pairing_offer": {
       "from": "helper",
@@ -2183,6 +2441,42 @@
       "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "x-json": true }
+    },
+    "daemon.restore_seen": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/RestoreSeenParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.mac_look": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MacLookParams" },
+      "result": { "$ref": "#/$defs/MacSeen" }
+    },
+    "daemon.mac_make": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmSpaceParams" },
+      "result": { "$ref": "#/$defs/VmAttempt" }
+    },
+    "daemon.mac_start": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmSpaceParams" },
+      "result": { "$ref": "#/$defs/VmAttempt" }
+    },
+    "daemon.mac_stop": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/MacStopParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.mac_changed": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.shutdown": {
       "from": "helper",

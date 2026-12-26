@@ -9,12 +9,13 @@ import type {
 import type { Reader } from '../engine/rows.ts';
 import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
 import { type Calls, during } from './calls.ts';
 import { isOpen, mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
+import { bundleForgotten, leftBundles } from './leftover.ts';
 import type { By } from './attempt.ts';
 import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
@@ -24,6 +25,7 @@ import type { Pauses } from './pause.ts';
 import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
+import { Turns } from './turns.ts';
 import {
   allRows,
   changeRow,
@@ -98,10 +100,12 @@ export interface SignInParts {
 export class Connections {
   readonly #p: Parts;
   readonly #o: SignInParts;
+  readonly #turns: Turns;
   #repair: Promise<void> | null = null;
 
   constructor(p: Parts, o: SignInParts) {
     [this.#p, this.#o] = [p, o];
+    this.#turns = new Turns(p.clock);
   }
 
   // For connectors.
@@ -109,6 +113,11 @@ export class Connections {
   /** One request to a service through the guarded way out, for what a suite or a descriptor reads. */
   get ask(): AskService {
     return this.#p.ask;
+  }
+
+  /** Where our own document is published, for a server that knows programs by theirs (rule 37). */
+  get document(): string | null {
+    return this.#p.document.address;
   }
 
   /**
@@ -139,6 +148,16 @@ export class Connections {
       return fn(during(s, c, binding === undefined ? undefined : look), s);
     };
     return this.#o.calls.run(ids, work, signal);
+  }
+  /**
+   * Before each request to a service that counts them: all parts of one sign-in share a queue of 60 a minute (rule 56).
+   */
+  turn(accountId: string, signal: AbortSignal): Promise<void> {
+    return this.#turns.next(this.#rootId(accountId), signal);
+  }
+  /** The service said "later": nothing of this sign-in goes out for so long. */
+  quiet(accountId: string, ms: number): void {
+    this.#turns.quiet(this.#rootId(accountId), ms);
   }
   /**
    * A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person.
@@ -244,10 +263,22 @@ export class Connections {
     return a.id;
   }
 
+  /** What was prepared for a second row is not needed: the first one goes on. */
+  #putBack(b: Begun, id: string): void {
+    b.undo().catch((e: unknown) => this.#p.log().error('connections.put_back', e, { account: id }));
+  }
+
   /** The rows of a new connection, in the transaction of the route. `label`: a name that the owner gave. */
   create(t: Tx, q: AccountRequest, begun: Begun | null = null): string[] {
     const { service, space, parts, suite } = q;
-    if (begun !== null) return [this.#beginWith(t, begun, q)];
+    if (begun !== null) {
+      this.#o.flow.taking.guard(space, service);
+      // An address that was typed by hand is another server each time. A service of the list is one try (R-576).
+      const open = (q.definition ?? null) === null ? this.#unfinished(t, q) : null;
+      if (open === null) return [this.#beginWith(t, begun, q)];
+      openOf(t).afterCommit.push(() => this.#putBack(begun, open.id));
+      return [open.id];
+    }
     checkSpace(space);
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
     this.#o.flow.taking.guard(space, service);
@@ -450,6 +481,7 @@ export class Connections {
   }
   async #putInOrder(): Promise<void> {
     this.#o.removals.resume();
+    await this.#forgetLeft();
     const store = this.#p.store();
     for (const a of store.readTx(allRows)) {
       if (a.connection === null || !isRoot(a)) continue;
@@ -468,9 +500,23 @@ export class Connections {
     this.#p.store().tx((t) => settleCards(t, this.#p.clock));
   }
 
+  /** Sign-ins without a row. What the helper does not delete now is tried again in an hour. */
+  async #forgetLeft(): Promise<void> {
+    const store = this.#p.store();
+    for (const id of store.readTx(leftBundles)) {
+      try {
+        if (store.readTx((r) => findRow(r, id)) === null) await this.#o.bundles.delete(id);
+        store.tx((t) => bundleForgotten(t, id, this.#p.clock.now()));
+      } catch (e) {
+        this.#p.log().error('connections.forget', e, { account: id });
+      }
+    }
+  }
+
   /** Cards ahead of an end, and rows that nobody finished. */
   async tidy(): Promise<void> {
     const { clock } = this.#p;
+    await this.#forgetLeft();
     const old = this.#p.store().tx((t) => {
       settleCards(t, clock);
       const isOld = (a: Account): boolean =>

@@ -201,6 +201,8 @@
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
+    /// What the daemon answers, by the path.
+    public var answers: [String: Data] = [:]
     public var failure: (any Error)?
     /// The newest revision of each. Those before it can be read by their number, as from the daemon.
     public var views: [ViewId: KitView] = [:] {
@@ -215,12 +217,15 @@
     public var changed: ViewLastChange?
     /// False: a device that missed the news of a change, and hears of it only when it reads.
     public var tellsOfRevisions = true
+    /// The device has dropped its copy, as words went out of the view.
+    public var dropped: Set<ViewId> = []
     /// What the daemon says to a tap, or why it takes none.
     public var answer = JSONValue.object([:])
     public var refusal: (any Error)?
 
     public var tasks: TaskList?
     public var notes: [Slug: TaskNote] = [:]
+    public var histories: [RecordId: RecordHistoryAnswer] = [:]
 
     public init() {}
 
@@ -234,9 +239,36 @@
       return note
     }
 
+    public func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+      guard let history = histories[record] else { throw TransportError.hostSilent }
+      return history
+    }
+    public var restored: RestoreView?
+    public var lost: Int?
+    /// So many answers about it are lost on the way.
+    public var losesRestore = 0
+    public func restore() async throws -> RestoreView? {
+      if let failure { throw failure }
+      if losesRestore > 0 {
+        losesRestore -= 1
+        throw TransportError.hostSilent
+      }
+      return restored
+    }
+    public func entriesLost(by restore: RestoreView) -> Int? { lost }
+    public var unchecked: [ClientEntry] = []
+    public func openLedger() async throws -> [ClientEntry] { unchecked }
+
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }
       queued.append(mutation)
+    }
+
+    public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
+      AsyncStream {
+        $0.yield(nil)
+        $0.finish()
+      }
     }
 
     public func now(_ mutation: Mutation) async throws -> JSONValue {
@@ -247,13 +279,10 @@
       return answer
     }
 
-    /// By path, what `read` finds.
-    public var answers: [String: any Sendable] = [:]
-
-    public func read<T: Decodable & Sendable>(_ path: String) async throws -> T {
+    public func read(_ path: String) async throws -> Data {
       if let failure { throw failure }
-      guard let answer = answers[path] as? T else { throw TransportError.hostSilent }
-      return answer
+      guard let data = answers[path] else { throw TransportError.hostSilent }
+      return data
     }
 
     public func atHome(_ mutation: Mutation) async throws {
@@ -289,7 +318,7 @@
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
       let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {
-        $0.yield(rev)
+        if rev != nil || dropped.contains(view) { $0.yield(dropped.contains(view) ? nil : rev) }
         $0.finish()
       }
     }

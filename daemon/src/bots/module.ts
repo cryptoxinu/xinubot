@@ -9,6 +9,7 @@ import { XinuError } from '../errors.ts';
 import { mountBots } from '../gateway/routes/bots.ts';
 import { mountHome } from '../gateway/routes/home.ts';
 import { mountImports } from '../gateway/routes/imports.ts';
+import { mountNewBots } from '../gateway/routes/new-bot.ts';
 import { mountProposals } from '../gateway/routes/proposals.ts';
 import type { DaemonModule, Host, Try } from '../host.ts';
 import { idMaker } from '../ids.ts';
@@ -65,6 +66,8 @@ export interface BotsOptions {
   dir: DataDir;
   /** The bytes that are free where a folder is. A test says another number. */
   free?: (folder: string) => number;
+  /** The version of this program, as Xinu Host says it. */
+  version: () => string;
 }
 
 /** The bots, the spaces they work in, and `home/`, where the owner reads and changes both. */
@@ -89,7 +92,7 @@ export function botsModule(o: BotsOptions): DaemonModule {
   };
 }
 
-function build(h: Host, { dir, free = freeAt }: BotsOptions) {
+function build(h: Host, { dir, free = freeAt, version }: BotsOptions) {
   const { clock } = h;
   const store = (): Store => h.store;
   const newId = idMaker(clock);
@@ -110,7 +113,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     inForce: (r, path) => home.view(r)?.read(path) ?? null,
   });
   const proposals = () => h.port('proposals');
-  const makers: Makers = { home: repo, roster, clock, newId };
+  const makers: Makers = { home: repo, roster, clock, newId, version };
   const ends = new Ends({
     ...{ home: repo, roster, edits, policy, clock, newId },
     ...{ grants: () => h.port('grants'), lapse: (t, bot) => queue.lapseBot(t, bot) },
@@ -201,6 +204,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     words,
     knowledge: () => h.optional('knowledge'),
   });
+  mountNewBots({ ...makers, repo, queue });
   mountHome({ home: repo, edits, ends, words });
   mountProposals({
     ...{ store, queue, words },
@@ -290,7 +294,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
       follows = true;
       home.show();
       s.tx((t: Tx) => {
-        seed(t, home);
+        seed(t, home, version());
         rights.copy(t, system);
         policy().offerAgain(t);
       });

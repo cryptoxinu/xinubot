@@ -37,7 +37,8 @@ function saying(t: Table): Says[] {
     const column = t.range.left + i;
     const own = { table: t, column, name };
     if (NAMED_CURRENCY.test(name)) return [{ ...own, what: 'currency', isNamed: true }];
-    if (NAMED_UNIT.test(name.trim())) return [{ ...own, what: 'unit', isNamed: true }];
+    const isUnitNamed = NAMED_UNIT.test(name.trim());
+    const asUnit: Says = { ...own, what: 'unit', isNamed: isUnitNamed };
     const seen = new Map<string, number>();
     let all = 0;
     for (const at of t.rows) {
@@ -45,7 +46,7 @@ function saying(t: Table): Says[] {
       if (text === null || text === '') continue;
       all++;
       const n = seen.get(text);
-      if (n === undefined && seen.size === MOST) return [];
+      if (n === undefined && seen.size === MOST) return isUnitNamed ? [asUnit] : [];
       seen.set(text, (n ?? 0) + 1);
     }
     const of = (is: (text: string) => boolean): { kinds: number; cells: number } => {
@@ -53,10 +54,13 @@ function saying(t: Table): Says[] {
       return { kinds: found.length, cells: found.reduce((n, [, c]) => n + c, 0) };
     };
     const money = of((x) => currencyOf(x.trim()) !== null);
-    // One code among a hundred words is a word.
-    if (money.kinds > 1 && money.cells * 10 >= all) return [{ ...own, what: 'currency', isNamed: false }];
+    // One code among a hundred words is a word. Under "Unit" one alone says what the prices count in.
+    const isMoney = money.kinds > (isUnitNamed ? 0 : 1) && money.cells * 10 >= all;
+    const asMoney: Says = { ...own, what: 'currency', isNamed: isUnitNamed };
+    if (isUnitNamed) return !isMoney ? [asUnit] : money.cells === all ? [asMoney] : [asMoney, asUnit];
+    if (isMoney) return [asMoney];
     const units = of((x) => isUnit(x) && !SIZES.has(x.trim().toLowerCase()));
-    return units.kinds > 1 && units.cells * 10 >= all * 9 ? [{ ...own, what: 'unit', isNamed: false }] : [];
+    return units.kinds > 1 && units.cells * 10 >= all * 9 ? [asUnit] : [];
   });
 }
 

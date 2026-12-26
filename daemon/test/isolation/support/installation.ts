@@ -29,13 +29,12 @@ import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-cli
 import { ScriptedProvider, nothingToKeep, type Turn } from '../../support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../support/scripted-provider/wire-server.ts';
 import { type Mark, formOf, newMark } from './marks.ts';
-import type { Place } from './places.ts';
+import { ACCOUNT, type Place } from './places.ts';
 import type { PlantName } from './plants.ts';
 import { seedRows } from './seed.ts';
 
 const ROOT = realpathSync(join(import.meta.dirname, '../../../..'));
 const MAIN = join(ROOT, 'daemon/src/main.ts');
-export const ACCOUNT = `acc_${'0'.repeat(26)}`;
 const KEY = 'provider.fake';
 /** Only for something that never comes: the answers themselves are not timed. */
 const LONGEST_MS = 60_000;
@@ -46,6 +45,16 @@ export interface StartOptions {
   /** Options of the runtime, such as those of `interruptAt`. */
   flags?: readonly string[];
   plant?: PlantName;
+}
+
+/**
+ * A zone in which it is two in the afternoon. The daemon clears away what is old at half past three at night and later, up
+ * to nine in the morning, and what the seeder writes is as old as can be: a test that ran just then found it changed.
+ */
+function afternoonZone(): string {
+  const ahead = 14 - (Math.floor(systemClock.now() / 3_600_000) % 24);
+  // The names of these zones have the sign the other way round.
+  return `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
 }
 
 /** `/private/var/folders/<2>/<30>/T/` of an account on a Mac, and the folder that the runner of the tests makes there. */
@@ -93,6 +102,8 @@ export class Installation {
   readonly outside: { permission: string; resource: string }[] = [];
   readonly #t: TestContext;
   readonly #waiting = new Set<() => void>();
+  /** The same for each start, as a Mac stays where it is. */
+  readonly #zone = afternoonZone();
   /** The helper keeps its secrets when the daemon goes, and so do its calls stay readable here. */
   #secrets: Record<string, string> = {};
   readonly #memory = new HostMemory();
@@ -245,6 +256,7 @@ export class Installation {
       env: {
         ...{ HOME: join(this.folder, 'home'), TMPDIR: join(this.folder, 'tmp') },
         ...{ XDG_CACHE_HOME: join(this.folder, 'cache'), PATH: '/usr/bin:/bin' },
+        TZ: this.#zone,
         NODE_EXTRA_CA_CERTS: this.#authority,
       },
     });
@@ -285,6 +297,23 @@ export class Installation {
       this.#waiting.add(look);
       look();
     });
+  }
+
+  /**
+   * Waits until every module has begun or is off. They begin spread over the first minute, so without this a sweep sees
+   * what one touches as it begins, or does not, as it happens.
+   */
+  async allBegun(): Promise<void> {
+    const end = performance.now() + 2 * LONGEST_MS;
+    for (;;) {
+      const { components } = (await this.phone.call('GET', '/health')) as {
+        components: { component: string; state: string }[];
+      };
+      const waits = components.filter((c) => c.state === 'starting').map((c) => c.component);
+      if (waits.length === 0) return;
+      if (performance.now() > end) throw new Error(`${this.id} never began ${waits.join(', ')}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   get running(): boolean {

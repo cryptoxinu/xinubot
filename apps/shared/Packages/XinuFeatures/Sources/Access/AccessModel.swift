@@ -146,17 +146,23 @@ public final class AccessModel {
 
   /// A permission is a term of a sheet. The old one comes off, and the new one covers exactly what was asked for here, so
   /// that it can also be less. Its numbers are not named, for the Mac knows them as they are now. What else is on the
-  /// sheet stays.
-  func change(_ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil) async throws
-    -> SigningRequest?
-  {
+  /// sheet stays. `folder`: the one that has taken the place of its own, and there the Mac knows no numbers yet.
+  func change(
+    _ grant: GrantBody, tainted: Bool? = nil, disclosure: Bool? = nil, folder: FolderId? = nil
+  ) async throws -> SigningRequest? {
+    let isNew = folder != nil
     let term = TermDraft(
-      tool: grant.tool, operation: grant.operation, subject: grant.subject, covers: grant.covers,
-      errand: grant.errand, coversTainted: tainted ?? grant.coversTainted,
+      tool: grant.tool, operation: grant.operation,
+      subject: folder.map { .folder(FolderSubject(folderId: $0)) } ?? grant.subject,
+      covers: grant.covers, perDay: isNew ? grant.perDay : nil,
+      sameText: isNew ? grant.sameText : nil, errand: grant.errand,
+      coversTainted: tainted ?? grant.coversTainted,
       coversDisclosure: disclosure ?? grant.coversDisclosure, codeSource: grant.codeSource)
+    // One from before there were sheets goes on the list of what is allowed from now on.
+    let isTerm = grant.mandateId != nil
     let draft = MandateDraft(
-      mandateId: grant.mandateId, bot: grant.bot, space: grant.space, add: [term],
-      remove: [grant.grantId])
+      mandateId: grant.mandateId, bot: grant.bot, space: grant.space,
+      everyday: isTerm ? nil : true, add: [term], remove: isTerm ? [grant.grantId] : nil)
     return .mandate([try await workspace.draw(draft)])
   }
 

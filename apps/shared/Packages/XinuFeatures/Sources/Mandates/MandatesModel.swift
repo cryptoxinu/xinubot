@@ -26,7 +26,8 @@ final class MandatesModel {
 
   func load() async {
     do {
-      let answer: MandatesAnswer = try await host.read("/mandates")
+      let answer = try JSONDecoder().decode(
+        MandatesAnswer.self, from: await host.read("/mandates"))
       mandates = answer.mandates
       waiting = answer.waiting.compactMap { try? verify($0) }
       problem = nil

@@ -39,19 +39,43 @@ public enum TableModule: CardModule {
   public static let kind = CardKind.table
   public static let opensAsPage = true
 
-  public static func model(_ card: CardRecord) throws -> KitView {
+  public struct Model: Sendable {
+    let body: TableCard
+    let card: CardId
+  }
+
+  public static func model(_ card: CardRecord) throws -> Model {
     guard case .table(let body) = card.body else { throw WrongBody() }
-    return PlainViews.table(body, of: card.id)
+    return Model(body: body, card: card.id)
   }
 
-  public static func actions(_ model: KitView, _ status: CardStatus) -> [CardAction] { [] }
+  public static func actions(_ model: Model, _ status: CardStatus) -> [CardAction] { [] }
 
-  public static func row(_ model: KitView, _ context: CardContext) -> some View {
-    PlainView(model, context)
+  public static func row(_ model: Model, _ context: CardContext) -> some View {
+    drawn(model, context)
   }
 
-  public static func detail(_ model: KitView, _ context: CardContext) -> some View {
-    PlainView(model, context)
+  public static func detail(_ model: Model, _ context: CardContext) -> some View {
+    drawn(model, context)
+  }
+
+  /// The one step is the way to what was changed in its rows, where this version of the app can show it.
+  @MainActor
+  private static func drawn(_ model: Model, _ context: CardContext) -> some View {
+    let rows = records(model.body)
+    let leads = !rows.isEmpty && context.stage.catalog.hasSurface(RecordChangesSurface.id)
+    return PlainView(
+      PlainViews.table(model.body, of: model.card, changes: leads ? RecordWords.title : nil),
+      context
+    ) { _ in
+      context.perform(RecordChangesSurface.open(rows))
+    }
+  }
+
+  /// The rows behind it, each by its first cell. A list that does not fit the rows leads nowhere.
+  static func records(_ model: TableCard) -> [(id: RecordId, name: String)] {
+    guard let records = model.records, records.count == model.rows.count else { return [] }
+    return zip(records, model.rows).map { ($0, $1.first ?? "") }
   }
 }
 

@@ -66,6 +66,8 @@ import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
+/** Two full packets, and no more than was sent. */
+const FILL = /^x{1,2400}$/;
 const HEAD_MS = 5000;
 const KEEP_ALIVE_MS = 65_000;
 const STRANGER_MS = 10_000;
@@ -303,14 +305,15 @@ export class GatewayServer {
     }
     // The body was not read and will not be, so this connection has no use any more.
     const nonce = caller?.claims.nonce;
-    this.#connections.end(req.socket, this.#raw(error, nonce));
+    this.#connections.end(req.socket, this.#raw(error, nonce, req.headers[HEADERS.fill]));
   }
 
-  #raw(error: HttpError, nonce?: string): string {
-    if (nonce === undefined) return rawAnswer(error, {});
+  #raw(error: HttpError, nonce?: string, asked?: string | string[]): string {
+    const fill = typeof asked === 'string' && FILL.test(asked) ? { [HEADERS.fill]: asked } : {};
+    if (nonce === undefined) return rawAnswer(error, fill);
     const body = hexDigest(JSON.stringify(error.body));
     const signature = signAnswer(this.#h.port('identity'), { nonce, status: error.status, body });
-    return rawAnswer(error, { [HEADERS.daemonSignature]: signature });
+    return rawAnswer(error, { ...fill, [HEADERS.daemonSignature]: signature });
   }
 
   #send(res: ServerResponse, status: number, body: Json, nonce: string | null): void {

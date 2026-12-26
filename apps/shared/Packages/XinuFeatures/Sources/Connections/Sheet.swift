@@ -20,13 +20,28 @@ struct ConnectionSheet: View {
   @ViewBuilder private var page: some View {
     switch flow.page {
     case .service(AddByAddress.service): AddByAddress(flow: flow)
-    case .service: if let service = flow.service { ServicePage(flow: flow, service: service) }
+    case .service:
+      if let service = flow.service {
+        if service.available {
+          ServicePage(flow: flow, service: service)
+        } else {
+          ClosedPage(flow: flow, service: service)
+        }
+      } else if let missing = flow.missing {
+        SaidPage(flow: flow, words: missing)
+      }
     case .work: if let service = flow.service { WorkPage(flow: flow, service: service) }
     case .detail: DetailPage(flow: flow)
     case .guide: GuidePage(flow: flow)
     case .key: KeyPage(flow: flow)
     case .tools: ToolsPage(flow: flow)
     case .waiting: WaitingPage(name: flow.name)
+    case .strange(let site):
+      LookAlikeSheet([site]) {
+        flow.close()
+      } insist: {
+        Task { await flow.insist(on: site) }
+      }
     case .choice(let asked): ChoicePage(flow: flow, asked: asked)
     case .unanswered: UnansweredPage(flow: flow)
     case .connected(let account, let item):
@@ -34,13 +49,22 @@ struct ConnectionSheet: View {
     case .trouble(let trouble): TroublePage(flow: flow, trouble: trouble)
     case .confirmRemoval(let part): RemovalPage(flow: flow, part: part)
     case .removed(let removed): RemovedPage(flow: flow, removed: removed)
-    case .said(let words):
-      AskSheet {
-        VaultFace(service: flow.name)
-        Say(words, colour: Tint.ink)
-      } buttons: {
-        BigPill("OK", id: "connection.ok") { flow.close() }
-      }
+    case .said(let words): SaidPage(flow: flow, words: words)
+    }
+  }
+}
+
+/// One sentence, and nothing to choose.
+private struct SaidPage: View {
+  let flow: ConnectionFlow
+  let words: String
+
+  var body: some View {
+    AskSheet {
+      VaultFace(service: flow.name)
+      Say(words, colour: Tint.ink)
+    } buttons: {
+      BigPill("OK", id: "connection.ok") { flow.close() }
     }
   }
 }
