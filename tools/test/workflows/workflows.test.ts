@@ -603,9 +603,9 @@ test(
       assert.equal(output.includes('passed=yes'), status === 0, output);
       return status === 0;
     };
-    for (const of of [4, 8]) {
-      const parts = Array.from({ length: of }, (_, i) => `${String(i + 1)}/${String(of)}`);
-      assert.equal(passed('yes', parts), true, `all ${String(of)}`);
+    for (const many of [4, 8]) {
+      const parts = Array.from({ length: many }, (_, i) => `${String(i + 1)}/${String(many)}`);
+      assert.equal(passed('yes', parts), true, `all ${String(many)}`);
       assert.equal(passed('', parts), false, 'static is red');
       parts.forEach((part, i) => assert.equal(passed('yes', parts.with(i, '')), false, `${part} is red`));
     }
