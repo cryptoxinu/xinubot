@@ -1,4 +1,5 @@
 import type { MessageBlock, QuestionCard } from '@xinu/proto';
+import { wasThereFirst } from '../engine/rows.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { TextRange } from './chip.ts';
 import { type Source, sourceId } from './items.ts';
@@ -40,6 +41,27 @@ export function readSaid(r: Reader, source: Source): Said | null {
   if ('messageId' in source) return { ...about, blocks: said as MessageBlock[] };
   const card = said as QuestionCard;
   return { ...about, blocks: [answerOf(card)], asked: card.prompt };
+}
+
+/**
+ * From when on somebody may have repeated what was said here. Once the clock was put back, what came later has an earlier
+ * time than this, so it is the earliest one that anything has which came after it.
+ */
+export function repeatedSince(
+  r: Reader,
+  { source, threadId, at }: Pick<Said, 'source' | 'threadId' | 'at'>,
+): number {
+  const what = 'messageId' in source ? 'message' : 'card';
+  const row = r
+    .prepare(
+      `SELECT (SELECT min(e.at) FROM events e WHERE e.seq > (SELECT f.seq FROM events f WHERE f.thread_id = ?1
+           AND f.type = '${what}.created' AND f.payload ->> '$.${what}.id' = ?2)) AS told,
+         (SELECT min(s.started_at) FROM runs r JOIN steps s ON s.run_id = r.id WHERE r.thread_id = ?1 AND r.rowid >= (
+           SELECT iif(${wasThereFirst('m')}, g.rowid, g.rowid + 1)
+           FROM messages m JOIN runs g ON g.id = m.run_id WHERE m.id = ?2)) AS worked`,
+    )
+    .get([threadId, sourceId(source)]);
+  return Math.min(at, ...[row?.['told'], row?.['worked']].flatMap((x) => (typeof x === 'number' ? [x] : [])));
 }
 
 /** Everything that the owner said in a space in their own words, a thread of it first, and the newest first. */

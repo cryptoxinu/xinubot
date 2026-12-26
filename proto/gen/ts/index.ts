@@ -6607,6 +6607,7 @@ export interface HelperParams {
   "daemon.mac_start": VmSpaceParams;
   "daemon.mac_stop": MacStopParams;
   "daemon.mac_changed": Nothing;
+  "daemon.secret_typed": SecretName;
   "daemon.shutdown": Nothing;
 }
 
@@ -6729,5 +6730,6 @@ export interface HelperResults {
   "daemon.mac_start": VmAttempt;
   "daemon.mac_stop": Done;
   "daemon.mac_changed": Done;
+  "daemon.secret_typed": Done;
   "daemon.shutdown": Done;
 }
