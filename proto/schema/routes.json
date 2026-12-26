@@ -564,7 +564,8 @@
           "items": { "$ref": "entities.json#/$defs/MessageBlock" },
           "maxItems": 100
         },
-        "composerRev": { "type": "integer", "minimum": 0 }
+        "composerRev": { "type": "integer", "minimum": 0 },
+        "beside": { "description": "A question beside the work: when a run is at work in this talk, another one answers this message, and the first neither reads it nor stops for it. runId in the answer is that other run. When nothing is at work the message is like any other.", "type": "boolean" }
       }
     },
     "ViewQuery": {

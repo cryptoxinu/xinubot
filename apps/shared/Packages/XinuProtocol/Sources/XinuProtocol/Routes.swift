@@ -909,11 +909,13 @@ public struct MessageRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var blocks: [MessageBlock]
   public var composerRev: Int?
+  public var beside: Bool?
 
-  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil) {
+  public init(clientOpId: ClientOpId, blocks: [MessageBlock], composerRev: Int? = nil, beside: Bool? = nil) {
     self.clientOpId = clientOpId
     self.blocks = blocks
     self.composerRev = composerRev
+    self.beside = beside
   }
 }
 

@@ -25,7 +25,8 @@ export interface Shown {
  * What a guest may see of the talk that it was called into, read when it begins, so nothing of it is copied and what was
  * forgotten by then is not there. All of the talk or none of it when it holds things of a space that the bot does not
  * work in; nothing from before the owner last said that something stays from this bot; and no sentence that tells what
- * only others were told (R-526, R-543). No file and no card of before: what they hold is not told here.
+ * only others were told (R-526, R-543). No file and no card of before: what they hold is not told here. The bot of the
+ * talk itself, asked beside its work, was told all of it.
  */
 export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: Run): Shown {
   const labels = labelsOfRun(r, parent);
@@ -44,7 +45,8 @@ export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: R
   const [seq, at] = [Number(asked['seq']), Number(asked['at'])];
   const after = resetBefore(r, threadId, seq);
   const to = { bot: guest.bot, space: guest.space };
-  const since = p.keptBack.since(r, threadId, to);
+  const isOwn = guest.bot === parent.bot;
+  const since = isOwn ? 0 : p.keptBack.since(r, threadId, to);
   const all = [
     ...(after === 0 ? (entriesBefore(r, threadId) ?? []) : []),
     // What its bot has answered since is no part of what the owner asks about.
@@ -52,7 +54,7 @@ export function talkShownTo(p: DelegationParts, r: Reader, guest: Run, parent: R
   ];
   const mine = all.filter((e) => (e.at ?? 0) > since);
   const lines = newest(mine.flatMap(lineOf(nameOfBot(p, r, parent.bot))));
-  if (lines.length === 0) return { lines, labels, isLess: mine.length < all.length };
+  if (lines.length === 0 || isOwn) return { lines, labels, isLess: mine.length < all.length };
 
   const from = { id: parent.id, bot: parent.bot, space: parent.space, threadId };
   const textOf = (o: { lines: string[] }): string => o.lines.join('\n');

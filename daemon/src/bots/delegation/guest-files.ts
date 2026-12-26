@@ -28,8 +28,11 @@ export function filesLent(
   o: { messageId: string; bot: string; talk: Run },
 ): Lent[] {
   const spaces = p.roster().find(r, o.bot)?.rights.spaces ?? [];
+  // The bot of the talk, asked beside its work, has every file of it.
+  const why = (blob: string): Why | null =>
+    o.bot === o.talk.bot ? null : whyNot(p, r, { ...o, spaces, blob });
   return (askedOf(r, o.messageId) ?? []).flatMap((file) =>
-    file.type === 'attachment' ? [{ file, why: whyNot(p, r, { ...o, spaces, blob: file.blob }) }] : [],
+    file.type === 'attachment' ? [{ file, why: why(file.blob) }] : [],
   );
 }
 

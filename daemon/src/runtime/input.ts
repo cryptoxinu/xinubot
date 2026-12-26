@@ -6,7 +6,7 @@ import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
-import { GUEST_WORDS } from '../store/guests.ts';
+import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
@@ -295,15 +295,20 @@ export function ownMessage(
     .prepare('SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ?')
     .get([id]);
   if (row === undefined) return null;
-  const message = { blocks: row['blocks'], kind: row['kind'] };
-  const blocks = blocksOf(row);
+  const said = ownSaid(blocksOf(row), row['kind']);
+  return said === null ? null : { id, seq: Number(first['seq']), ...said };
+}
+/** What a message of the owner says, when all of it but the files that came with it is their own word. */
+export function ownSaid(
+  blocks: readonly MessageBlock[],
+  kind: unknown,
+): { words: string; pictures: string[]; hasFile: boolean } | null {
   const written = blocks.filter((b) => b.type !== 'attachment');
-  const words = ownWords(written, row['kind']);
+  const words = ownWords(written, kind);
   // Pictures may come without a word. With any other file it is the words that count.
-  const said = picturesIn(message) ?? (words === null ? null : { words, pictures: [] });
-  return said === null
-    ? null
-    : { id, seq: Number(first['seq']), ...said, hasFile: written.length < blocks.length };
+  const said =
+    picturesIn({ blocks: JSON.stringify(blocks), kind }) ?? (words === null ? null : { words, pictures: [] });
+  return said === null ? null : { ...said, hasFile: written.length < blocks.length };
 }
 /** Devices at which nobody but the owner writes. */
 export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
@@ -377,7 +382,7 @@ function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
  * told as stopped, and what a handler has answered comes with its answer. A message that was refused as too long does
  * not come back, and neither does what was refused with it: that run has read all up to its `input_seq`, so nothing
  * before it is looked at again. `since`: the event with which the run began that last looked here; what a guest of the
- * talk has said after it, no request of that run has brought.
+ * talk has said after it, no request of that run has brought. What the owner asked beside the work comes with its answer.
  */
 export function leftOver(r: Reader, o: { threadId: string; after: number; since: number }): Part[] {
   const from = refusedTo(r, o.threadId);
@@ -387,7 +392,7 @@ export function leftOver(r: Reader, o: { threadId: string; after: number; since:
          json_extract(e.payload, '$.message.runId') IS NOT NULL AS stops
        FROM events e JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN runs r ON r.id = m.run_id
        WHERE e.thread_id = ? AND e.type = 'message.created'
-         AND (e.seq > ? AND m.role = 'owner' AND ${FROM_OWNER} OR e.seq > ? AND ${GUEST_WORDS}) ORDER BY e.seq`,
+         AND (e.seq > ? AND m.role = 'owner' AND NOT ${ASKED_BESIDE} AND ${FROM_OWNER} OR e.seq > ? AND ${GUEST_WORDS}) ORDER BY e.seq`,
     )
     .all([o.threadId, Math.max(o.after, from), Math.max(o.since, from)]);
   const found: Part[][] = [];
@@ -508,7 +513,7 @@ export function entriesFromRows(
          AND (m.role = 'bot' OR m.role = 'owner' AND json_extract(e.payload, '$.message.runId') IS NULL
            OR ?6 AND ${TASK} AND r.thread_id = m.thread_id OR ${GUEST_WORDS})
          AND (NOT ?6 OR e.seq <= ?3 AND m.id NOT IN (${HIDDEN}))
-         AND ${FROM_OWNER}
+         AND ${FROM_OWNER} AND NOT ${ASKED_BESIDE}
          AND NOT (m.role = 'owner' AND r.state = 'failed' AND r.state_reason = 'context_too_long' AND NOT EXISTS (
            SELECT 1 FROM steps s WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.status = 'done'
              AND s.started_at >= m.created_at))

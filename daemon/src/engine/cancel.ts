@@ -2,7 +2,7 @@ import { type Tx, openOf } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy, markCancelled } from './fence.ts';
-import { begunAt, endsWith, isBelow, isNews, leftAtWork } from './links.ts';
+import { begunAt, besideWork, endsWith, isBelow, isNews, leftAtWork } from './links.ts';
 import { linkHooks } from './registry.ts';
 import { findRun, isActive, isPausedForUpdate, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
@@ -45,7 +45,8 @@ export interface Stopped {
  * One run and all that ends with it, in the caller's transaction; of a run that is over, what it left at work. When the
  * owner said "stop", it means the next one of the owner's in this thread too, and what was written up to that word counts
  * as read. What came after it starts the next run. The hard words also end what every other run of the thread had left at
- * work by then, and the news that waits to be told, and code says once what goes on (R-524).
+ * work by then, what the owner asked beside it, and the news that waits to be told, and code says once what goes on
+ * (R-524).
  */
 export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const stop = stopMessage(t, run.id, run.threadId);
@@ -59,7 +60,7 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const others =
     stop?.hard === true
       ? leftAtWork(t, run.threadId)
-          .flatMap((left) => endsWith(t, left))
+          .flatMap((left) => [...endsWith(t, left), ...besideWork(t, left.id)])
           .filter((r) => begunAt(t, r) < stop.seq)
       : [];
   // Marked already: a stop that a crash broke off has said it.

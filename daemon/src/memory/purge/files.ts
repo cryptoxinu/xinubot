@@ -20,7 +20,7 @@ import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import { PART_TYPE } from '../../store/blob-rows.ts';
 import { UPLOADED } from '../../store/file-records.ts';
-import { IS_GUEST } from '../../store/guests.ts';
+import { IS_GUEST, calledWith } from '../../store/guests.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { IS_CHECKPOINT, REMOVED, letGoIn } from '../../store/purge.ts';
 import { heldBy } from '../../tools/stored.ts';
@@ -232,7 +232,8 @@ export function conversations(
            min(coalesce(said, (SELECT max(y.n) FROM messages y WHERE y.run_id = named.run), ${NO_NUMBER})),
            min(coalesce(said, ${NO_NUMBER})),
            min(iif(said IS NULL, (SELECT rowid FROM runs WHERE id = named.run), ${NO_NUMBER}))
-         FROM named GROUP BY thread_id),
+         FROM named GROUP BY thread_id
+         UNION ALL SELECT g.thread_id, g.created_at, 0, 0, 0, 0 FROM runs g WHERE ${calledWith(REFS)}),
        had (thread_id, since, step, said, message, run) AS (SELECT * FROM first
        UNION SELECT t.id, t.created_at, 0, 0, 0, 0 FROM had JOIN threads t ON t.forked_from = had.thread_id
          JOIN events e ON e.seq = t.forked_seq LEFT JOIN messages m ON m.id = t.forked_message

@@ -61,7 +61,12 @@ export class Words implements LinkedInput {
     if (talk === null || asked === null) return [];
     const host = nameOfBot(this.#p, r, talk.bot);
     const { lines, labels, isLess } = talkShownTo(this.#p, r, run, talk);
-    const lead = `: the owner has called you by your name into their talk with ${host}, another bot of theirs. Their message stands at the end. Answer the owner yourself: your last message stands in that talk under your name, ${LENGTH}. You are there for this one message and do not stay${clockTime(run.deadlineAt, ownerZone(r))}. You can only read, so do nothing and promise nothing. What is to be done, or what you know and ${host} may not, belongs in a talk of the owner with you alone: say so, and not what it is.`;
+    const isOwn = run.bot === talk.bot;
+    const until = clockTime(run.deadlineAt, ownerZone(r));
+    const beside = `: the owner asks you something beside the work that you are doing in your talk with them. That work goes on in another run of yours, which does not read this question. Their message stands at the end. Answer it and nothing else: your last message stands in that talk, ${LENGTH}. You are here for this one message${until}. You can only read, so do nothing and promise nothing, and do not take up the work. What changes the work or is to be done, the owner tells you in the talk without asking beside it: say so.`;
+    const lead = isOwn
+      ? beside
+      : `: the owner has called you by your name into their talk with ${host}, another bot of theirs. Their message stands at the end. Answer the owner yourself: your last message stands in that talk under your name, ${LENGTH}. You are there for this one message and do not stay${until}. You can only read, so do nothing and promise nothing. What is to be done, or what you know and ${host} may not, belongs in a talk of the owner with you alone: say so, and not what it is.`;
     const less = `${lines.length === 0 ? 'What was said there before is not shown to you' : 'Something that was said there is left out'}, as it is not for you or is gone. Say so if you need it.`;
     const text = lines.join('\n\n');
     return [
@@ -77,6 +82,7 @@ export class Words implements LinkedInput {
             ),
             textPart('brought', peerBlock({ bot: talk.bot, run: talk.id, labels, text }), labels),
           ]),
+      ...(isOwn ? [noted('told', workOf(r, talk), NONE)] : []),
       noted('told', ': the message of the owner to you follows.', NONE),
       ...this.#withFiles(asked, this.#lent(r, run)),
     ];
@@ -124,8 +130,21 @@ export class Words implements LinkedInput {
     const text = textsIn(blocks).join('\n');
     if (run === null || text === '') return [];
     const labels = labelsOfRun(r, run);
-    const lead = `: ${nameOfBot(this.#p, r, run.bot)}, another bot that the owner had called into this talk, said the following to them. They are not your words.`;
+    const talk = talkOf(r, run);
+    const name = nameOfBot(this.#p, r, run.bot);
+    const isOwn = run.bot === talk?.bot;
+    const lead = isOwn
+      ? ': you answered that in a run of its own, with the following. It is done.'
+      : `: ${name}, another bot that the owner had called into this talk, said the following to them. They are not your words.`;
+    const asked = run.rootId === run.id ? askedOf(r, calledBy(run)) : null;
+    const beside = isOwn ? '' : `, and called ${name} for it`;
     return [
+      ...(asked === null
+        ? []
+        : [
+            noted('told', `: beside your work the owner asked what follows${beside}.`, NONE),
+            ...messageParts(asked),
+          ]),
       noted('told', lead, NONE),
       textPart('brought', peerBlock({ bot: run.bot, run: run.id, labels, text }), labels),
     ];
@@ -221,6 +240,24 @@ export class Words implements LinkedInput {
       NONE,
     );
   }
+}
+
+/** How far the work is beside which something is asked: the names of its tools, and nothing of what they had. */
+function workOf(r: Reader, job: Run): string {
+  const used = r
+    .prepare(
+      `SELECT tool, count(*) AS n FROM steps WHERE run_id = ? AND kind = 'tool' AND tool IS NOT NULL
+       GROUP BY tool ORDER BY min(rowid)`,
+    )
+    .all([job.id])
+    .map((s) => `${String(s['tool'])} (${Number(s['n'])})`);
+  const state =
+    job.state === 'needs_owner'
+      ? 'it waits for the owner now'
+      : isActive(job.state)
+        ? 'it is going on'
+        : 'it has ended by now';
+  return `: of that work: ${state}. ${used.length === 0 ? 'It has used no tool yet' : `Its tools so far: ${used.join(', ')}`}. Nobody knows here what they brought.`;
 }
 
 const textsIn = (blocks: readonly MessageBlock[]): string[] =>

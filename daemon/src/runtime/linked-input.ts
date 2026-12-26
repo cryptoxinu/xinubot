@@ -15,7 +15,7 @@ export interface LinkedInput {
   news(r: Reader, input: StoredInput): Part[] | null;
   /** What to say of a message of the owner that has called others into the talk, or null when it has not. */
   called(r: Reader, runId: string): Part | null;
-  /** The words that such a guest has left in the talk, for the bot of the talk. */
+  /** The words that such a guest has left in the talk, for its bot, after what the owner asked beside the work. */
   guest(r: Reader, runId: string, blocks: readonly MessageBlock[]): Part[];
   /** The files that a guest was called with and gets. They stand in the message of the other talk, and are its own for this run alone. */
   files(r: Reader, runId: string): AttachmentBlock[];

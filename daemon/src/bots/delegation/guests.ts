@@ -1,10 +1,10 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, MessageBlock } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import { lastWords, answerOf, labelsOfRun } from './answer.ts';
-import { type Reader, readRun } from '../../engine/rows.ts';
+import { type Reader, readRun, runsWhere } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
-import { FILE } from '../../runtime/input.ts';
+import { FILE, ownSaid } from '../../runtime/input.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import { guestStep } from '../../store/guests.ts';
 import type { Tx } from '../../store/index.ts';
@@ -19,6 +19,14 @@ import type { DelegationParts } from './parts.ts';
 const SECONDS = 300;
 /** The models that a bot may use are looked up in this time. */
 export const GUEST_MS = 2_000;
+
+/** A message of the owner on its way into the store. `beside`: it is asked beside the work, whoever is to answer it. */
+export interface Asking {
+  threadId: string;
+  deviceId: string;
+  blocks: readonly MessageBlock[];
+  beside: boolean;
+}
 
 /** Whom the owner calls, or why that one does not come. `getsFile`: a file comes along. */
 type Called = { bot: Bot; getsFile: boolean } | { why: string };
@@ -50,6 +58,41 @@ export class Guests {
         this.#begin(t, m, coming);
       },
     };
+  }
+
+  /**
+   * What answers a message beside the work (W35), or null: nothing is at work in its talk, or it is a word for that. The
+   * run at work does not read it and is not stopped for it, and what answers it is a root of its own, so neither spends
+   * the money of the other or ends with it. Another bot is called in the same way while the one of the talk is at work.
+   */
+  beside(r: Reader, m: Asking): ((t: Tx, messageId: string) => string) | null {
+    if (!this.#isOn()) return null;
+    const job = runsWhere(r, "thread_id = ? AND state IN ('queued', 'running', 'needs_owner')", [
+      m.threadId,
+    ]).toSorted((a, b) => Number(a.state === 'queued') - Number(b.state === 'queued'))[0];
+    if (job === undefined) return null;
+    const kind = r.prepare('SELECT kind FROM devices WHERE id = ?').get([m.deviceId])?.['kind'];
+    const words = ownSaid(m.blocks, kind)?.words ?? '';
+    const about = { id: '', words, threadId: m.threadId, runId: job.id, bot: job.bot, space: job.space };
+    const called = words.includes('@') ? this.#called(r, about) : [];
+    if (called.length === 0 && !m.beside) return null;
+    return (t, messageId) => this.#aside(t, job, { ...about, id: messageId, hasFile: true }, called);
+  }
+
+  #aside(t: Tx, job: Run, m: FirstMessage, called: readonly Called[]): string {
+    for (const c of called)
+      if ('why' in c)
+        t.putMessage({
+          ...{ role: 'system', source: 'system', origin: 'system', threadId: m.threadId },
+          blocks: [{ type: 'text', text: c.why }],
+        });
+    const coming = called.flatMap((c) => ('why' in c ? [] : [c.bot.slug]));
+    // A message is answered in any case: when nobody else can come, by the bot of the talk.
+    const [first = '', ...more] = (coming.length === 0 ? [job.bot] : coming).map((bot) =>
+      this.#enters(t, m, job, { bot, budgetMicro: 0, beside: true }),
+    );
+    this.#p.log().info('delegation.beside', { run: job.id, by: [first, ...more] });
+    return first;
   }
 
   #called(r: Reader, m: FirstMessage): Called[] {
@@ -121,23 +164,47 @@ export class Guests {
     // There is nobody else to pay for: the bot of the talk does nothing for this message.
     const budgetMicro = Math.floor(p.linked().left(t, run.id) / MOST.atOnce);
     if (budgetMicro <= 0) return `There is no money left for this, so ${name} was not called.`;
+    this.#enters(t, m, run, { bot, budgetMicro, beside: false });
+    return null;
+  }
+
+  /** Begins the run of a bot that answers in this talk from a thread of its own, and says so there. */
+  #enters(
+    t: Tx,
+    m: FirstMessage,
+    run: Run,
+    { bot, budgetMicro, beside }: { bot: string; budgetMicro: number; beside: boolean },
+  ): string {
+    const p = this.#p;
+    const name = nameOfBot(p, t, bot);
+    const isOwn = bot === run.bot;
     const threadId = openThread(p, t, {
       ...{ bot, space: run.space, caller: run, labels: 'caller' },
-      title: `Called into a talk with ${nameOfBot(p, t, run.bot)}`,
+      title: isOwn ? 'A question beside the work' : `Called into a talk with ${nameOfBot(p, t, run.bot)}`,
     });
-    const requestRef = intentOrNone(t, run);
+    // The work beside which it is asked has a message of its own.
+    const requestRef = beside ? `msg:${m.id}` : intentOrNone(t, run);
     const runId = p.linked().begin(t, {
       ...{ link: 'consult', from: run.id, stepId: guestStep(m.id, bot), threadId, bot, space: run.space },
-      ...{ mode: modeBelow(t, run.mode, bot), attended: run.attended, budgetMicro, answers: 'call' },
+      ...{
+        mode: modeBelow(t, run.mode, bot),
+        attended: beside || run.attended,
+        budgetMicro,
+        answers: 'call',
+      },
+      ...(beside ? { beside } : {}),
       deadlineAt: p.clock.now() + SECONDS * 1000,
       ...(requestRef === null ? {} : { requestRef }),
     });
     // Nothing of what the owner wrote is copied there, or it would stay when they have it forgotten here.
-    const there = 'You called it into another talk by its name. What you wrote stands there.';
+    const there = isOwn
+      ? 'You asked something beside the work in another talk. Your question and the answer stand there.'
+      : 'You called it into another talk by its name. What you wrote stands there.';
     say(p, t, { threadId, runId, text: there, origin: 'agent' });
+    if (isOwn) return runId;
     const kept = this.#files(t, m, bot).flatMap((f) => (f.why === null ? [] : [notGiven(f, name)]));
     tell(t, run.threadId, runId, [`${name} was called into this talk.`, ...kept].join(' '));
-    return null;
+    return runId;
   }
 }
 
