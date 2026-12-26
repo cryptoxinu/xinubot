@@ -52,7 +52,14 @@ public actor NearKeeper: NamespaceHandling {
   public init(_ parts: Parts) { self.parts = parts }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
-    throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    switch method {
+    case .nearStart:
+      let asked = try fromJSON(NearStartParams.self, params)
+      try await start(asked.slot, word: asked.word, port: asked.port)
+    case .nearStop: try await stop(fromJSON(NearStopParams.self, params).slot)
+    default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    }
+    return .object(["ok": .bool(true)])
   }
 
   /// From now on these are the ways out of this network. Only the programs hear of it: no log and no daemon.

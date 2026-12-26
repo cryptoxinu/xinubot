@@ -39,7 +39,9 @@ private struct Bench {
   }
 
   func start(_ slot: Int, _ port: Int = 80) async throws {
-    try await keeper.start(slot, word: Self.word, port: port)
+    let asked = NearStartParams(slot: slot, port: port, word: Self.word)
+    let done = try await keeper.handle(.nearStart, jsonValue(asked))
+    #expect(done == .object(["ok": .bool(true)]))
   }
   func fault(_ work: () async throws -> Void) async -> ErrorCode? {
     do { try await work() } catch { return (error as? HelperFailure)?.code }
@@ -76,7 +78,8 @@ private func value(_ line: Data?) throws -> JSONValue {
     await until { b.roles.count == 1 }
     #expect(b.made.map(\.signals) == [[SIGTERM], []])
     // Nothing runs there any more, and that is fine.
-    try await b.keeper.stop(1)
+    let done = try await b.keeper.handle(.nearStop, jsonValue(NearStopParams(slot: 1)))
+    #expect(done == .object(["ok": .bool(true)]))
     try await b.keeper.stop(2)
     await b.keeper.stop()
     await until { b.roles.isEmpty }

@@ -79,6 +79,16 @@ private func answer(_ id: Int, _ result: String) -> String {
   "{\"jsonrpc\":\"2.0\",\"id\":\(id),\"result\":\(result)}"
 }
 
+/// A network that never changes.
+private struct OneRouter: NetworkReading {
+  func facts() -> NetworkFacts? {
+    NetworkFacts(
+      proof: .hardware("02:00:00:00:00:01"), subnet: nil, prefixes: [], link: .wifi, since: .now,
+      waysOut: ["192.0.2.1"])
+  }
+  func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+}
+
 /// A daemon in shell that leaves the first call of `method` without an answer, and gives every other call the result of
 /// its method. What it was asked stands in the log.
 private func daemon(missing method: String, _ results: [String: String], _ log: Lines) throws
@@ -456,7 +466,7 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
         let made = NearKeeper(parts)
         keeper.withLock { $0 = made }
         return made
-      })
+      }, network: NetworkWatch(OneRouter(), key: { Data() }, clock: TestClock()))
     await b.core.begin()
     await b.running()
     #expect(programs.count == 0)
@@ -465,6 +475,11 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     let word = String(repeating: "w", count: 43)
     try await near.start(1, word: word, port: 80)
     try await near.start(4, word: word, port: 8080)
+    for one in programs.made.withLock({ $0 }) {
+      var lines = one.far.lines.makeAsyncIterator()
+      let line = try #require(await lines.next())
+      #expect(String(decoding: line, as: UTF8.self) == #"{"waysOut":["192.0.2.1"]}"#)
+    }
     // Stop goes by these records and asks nobody.
     #expect(b.run.records().all.filter { $0.role == "near" && $0.group }.count == 2)
     b.kill()
