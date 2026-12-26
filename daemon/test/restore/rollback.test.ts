@@ -144,7 +144,9 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE body LIKE '%restore_report%'"), []);
   await assert.rejects(phone.change('POST', '/restore/seen', { restore: said.epoch }), { code: 'not_found' });
   await d.mac.call('daemon.resume', {});
-  await until(() => !isOrdered(), 'the sign-in that nobody has goes');
+  // Of itself this part begins within the first minute.
+  assert.equal(await d.host.need('connections'), 'ready');
+  assert.ok(!isOrdered(), 'the sign-in that nobody has goes');
   assert.deepEqual(signedIn(), [`connector.${ACCOUNT.telegram}`]);
   await phone.change('POST', '/pause', {});
   assert.deepEqual(await resumeUnread(phone), { paused: false });

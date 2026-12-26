@@ -195,26 +195,29 @@ test('restore.no_ledger_local: without the ledger nothing goes on until every de
   assert.equal(d.script.seen.length, 0);
 });
 
-test('restore.no_ledger_local: a device that was heard after one restore is asked again after the next', async (t) => {
+test('restore.no_ledger_local: a device that was heard after one restore is asked again after each later one', async (t) => {
   const used = await usedDaemon(t);
-  const first = await onNewMac(t, newMac(t, used), []);
-  const phone = await pairAgain(first, used.d.phone);
-  await rested(Object.assign(first, { phone }));
-  await phone.change('POST', '/backup/run', {});
-  await rested(first);
-  await first.host.port('backupService').idle();
-  await first.stop();
+  let d = await onNewMac(t, newMac(t, used), []);
+  let phone = await pairAgain(d, used.d.phone);
+  // The second time it has been heard twice with the same key, and neither of the two counts for the third.
+  for (const round of ['one', 'two']) {
+    await rested(Object.assign(d, { phone }));
+    await phone.change('POST', '/backup/run', {});
+    await rested(d);
+    await d.host.port('backupService').idle();
+    await d.stop();
 
-  // What it removed from here on, only that phone knows.
-  rmSync(join(used.disk, 'ledger.age'));
-  const set = setsIn(used.disk).at(-1) ?? '';
-  const second = await onNewMac(t, newMac(t, { ...used, set }), []);
-  const { report } = await status(second);
-  assert.deepEqual([report.ledgerCopy, report.devicesRevoked], ['missing', 1]);
-  await second.mac.call('daemon.restore_seen', { epoch: report.epoch });
-  await assert.rejects(second.mac.call('daemon.resume', {}), /Pair one device again/);
-  await pairAgain(second, phone);
-  await second.mac.call('daemon.resume', {});
+    // What it removed from here on, only that phone knows.
+    rmSync(join(used.disk, 'ledger.age'));
+    const set = setsIn(used.disk).at(-1) ?? '';
+    d = await onNewMac(t, newMac(t, { ...used, set }), []);
+    const { report } = await status(d);
+    assert.deepEqual([report.ledgerCopy, report.devicesRevoked], ['missing', 1], round);
+    await d.mac.call('daemon.restore_seen', { epoch: report.epoch });
+    await assert.rejects(d.mac.call('daemon.resume', {}), /Pair one device again/, round);
+    phone = await pairAgain(d, phone);
+    await d.mac.call('daemon.resume', {});
+  }
 });
 
 test('restore.no_ledger_local: another restore from the same place asks the devices too, until all have been heard', async (t) => {
