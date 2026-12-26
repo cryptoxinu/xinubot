@@ -384,8 +384,12 @@ describe('the tool browser', { skip: noChrome }, () => {
     const good = await get('Price list');
     assert.equal(said(good)['mediaType'], 'text/csv', words(good));
     const { path } = said(good) as { path: string };
-    const known = x.p.port('workspace').labelsOf(w.run.id, path);
+    const known = x.p.port('workspace').labelsOf(w.run.id, `files/${path}`);
     assert.deepEqual([known.origin, known.labels.untrusted], ['untrusted', true]);
+    const second = said(await get('Price list')) as { path: string };
+    assert.notEqual(second.path, path);
+    for (const its of [path, second.path])
+      assert.match(words(await x.call(w, 'files', { op: 'read', path: its })), /tent;120/);
     refusedWith(await get('Tool'), 'unsupported', /kind/);
     refusedWith(await get('Brochure'), 'unsupported', /kind/);
     // A press that is no download, on a link that is one.

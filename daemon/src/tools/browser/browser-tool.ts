@@ -9,7 +9,7 @@ import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
-import type { Snapshot } from '../../browser/types.ts';
+import type { QuarantinedFile, Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
@@ -19,6 +19,7 @@ import type { Citations } from '../../web/citations.ts';
 import { isGivenByOwner } from '../../web/address-record.ts';
 
 import { readWhole, sha256 } from '../files/hash.ts';
+import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
 import { NeverBegun, requireGoing } from '../limits.ts';
 import type { PathGuard } from '../paths/guard.ts';
@@ -355,8 +356,7 @@ export function browserTool(p: BrowserToolParts): Tool {
     const labels = browser.labelsOf(o);
     try {
       await p.workspace().open(ctx.runId);
-      const path = await p.workspace().place(ctx.runId, { quarantine: basename(f.path) }, f.name);
-      p.workspace().note(ctx.runId, { relPath: path, sha256: f.sha256, origin: 'untrusted', labels });
+      const path = await putDownload(p.workspace(), ctx.runId, f, labels);
       const { name, size, mediaType, sha256: digest } = f;
       const out = result(labels, { path, name, size, mediaType, sha256: digest });
       if (ctx.approved === undefined) return out;
@@ -522,6 +522,18 @@ const lost = (pressed: Pressed): ToolResult => {
     'challenge_lost: the browser ended while the check waited for the owner, and what stood in the page is gone.';
   return { ...plain(`${text}${next[pressed]}`), isError: true };
 };
+
+/** Puts a file that the browser saved into the workspace of the run, and gives its path as every file tool takes it. */
+export async function putDownload(
+  workspace: Workspace,
+  runId: string,
+  f: Pick<QuarantinedFile, 'path' | 'name' | 'sha256'>,
+  labels: Labels,
+): Promise<string> {
+  const relPath = await workspace.place(runId, { quarantine: basename(f.path) }, f.name);
+  workspace.note(runId, { relPath, sha256: f.sha256, origin: 'untrusted', labels });
+  return nameInWorkspace(relPath);
+}
 
 const line = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** Our facts as the first block, and all that the page says, its title too, in a block that no page can end. */

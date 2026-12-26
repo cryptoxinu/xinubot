@@ -90,7 +90,7 @@ Only these. Do not load the rest of the plan.
 | `snapshot` | `tab`; `ref?` of the part to read; `offset?` integer | read | `Snapshot` |
 | `act` | `tab`, `snapshotId`, `action` (below) | by the classifier | `ActResult` |
 | `screenshot` | `tab`; `ref?` with `snapshotId` | read | image blob, longest side at most 1,280 pixels |
-| `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` in the workspace, `name`, `size`, `mediaType`, `sha256` |
+| `download` | `tab`, `snapshotId`, `ref` | by the classifier | `path` as every file tool takes it, `name`, `size`, `mediaType`, `sha256` |
 | `close` | `tab` | read | nothing |
 
 **Tool `sign_in`**, always loaded, operation `sign_in`. Parameter `account` (`acc_` id). This lane builds Tier 0, an

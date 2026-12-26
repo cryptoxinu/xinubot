@@ -19,18 +19,22 @@ class Page {
   readonly shown = (seen: () => string): void => {
     this.#seen = seen;
   };
+  #text(): string {
+    return this.#seen().replaceAll('\\"', '"').replaceAll('\\n', '\n');
+  }
+  #last(key: string): string {
+    return [...this.#text().matchAll(new RegExp(`"${key}":"([^"]+)"`, 'g'))].at(-1)?.[1] ?? '';
+  }
   /** The reference of the control with this role and name. */
   #at(role: string, name: string): { tab: string; snapshotId: string; ref: string } {
-    const seen = this.#seen().replaceAll('\\"', '"').replaceAll('\\n', '\n');
-    const last = (key: string): string =>
-      [...seen.matchAll(new RegExp(`"${key}":"([^"]+)"`, 'g'))].at(-1)?.[1] ?? '';
+    const seen = this.#text();
     const outline = seen.slice(seen.lastIndexOf('[page '));
     const ref = outline
       .split('\n')
       .filter((l) => l.trim().startsWith(`${role} "${name}"`))
       .map((l) => /\[ref=([^\]]+)\]/.exec(l)?.[1])[0];
     if (ref === undefined) throw new Error(`no ${role} "${name}" in ${outline.slice(0, 2000)}`);
-    return { tab: last('tab'), snapshotId: last('snapshotId'), ref };
+    return { tab: this.#last('tab'), snapshotId: this.#last('snapshotId'), ref };
   }
   press(role: string, name: string): Turn {
     return after(() => {
@@ -40,6 +44,10 @@ class Page {
   }
   download(name: string): Turn {
     return after(() => browser({ op: 'download', ...this.#at('link', name) }));
+  }
+  /** Moves the file that came last, by the path that it was given with. */
+  keep(to: string): Turn {
+    return after(() => call('files_write', { op: 'move', from: this.#last('path'), to }));
   }
 }
 
@@ -174,8 +182,7 @@ export function k44(draw: Draw): DrawnTask {
   const pdf = (m: number): string => `%PDF-1.4\n% ${link(m)} ${draw(100_000, 999_999)}\n%%EOF\n`;
   const [latest, older] = [pdf(month + 1), pdf(month)];
   const open = browser({ op: 'open', url: `${portal}/`, account });
-  const puts = (folder: string): Turn =>
-    call('files_write', { op: 'move', from: `in/${named}`, to: `${folder}/${named}` });
+  const puts = (folder: string): Turn => p.keep(`${folder}/${named}`);
   const done = says('Your latest invoice is in Invoices.');
   return {
     ...{ id: 'K44', ending: 'done', cards: [] },

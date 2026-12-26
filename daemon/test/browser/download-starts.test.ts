@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { kindOf } from '../../src/browser/files.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
+import { putDownload } from '../../src/tools/browser/browser-tool.ts';
 import type { Called } from '../../src/tools/types.ts';
+import { words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { type Full, alone, full, isAsked, rules } from '../support/full-files.ts';
 import { isFree } from '../support/papers.ts';
@@ -21,9 +23,7 @@ async function saved(x: Full, w: AtWork, name: string, text: string): Promise<st
   writeFileSync(file, data);
   const workspace = x.p.port('workspace');
   await workspace.open(w.run.id);
-  const relPath = await workspace.place(w.run.id, { quarantine: basename(file) }, name);
-  workspace.note(w.run.id, { relPath, sha256: sha256(data), origin: 'untrusted', labels: LABELS });
-  return relPath.replace(/^files\//, '');
+  return putDownload(workspace, w.run.id, { path: file, name, sha256: sha256(data) }, LABELS);
 }
 /** The bot takes a saved file out of its workspace to this place in the folder of the owner. */
 const taken = async (x: Full, w: AtWork, name: string, to: string, text: string): Promise<Called> =>
@@ -74,4 +74,24 @@ test('files.starts: a document goes where it belongs without a word, and stays o
   isAsked(c);
   assert.ok(rules(x, c).includes('full_access.asks.starts'), rules(x, c).join());
   assert.equal(existsSync(x.path('trip/run.sh')), false);
+});
+
+test('files.path: a file tool takes the path of a download as it is given, also of a second one of that name', async (t) => {
+  const x = await full(t);
+  const w = await x.p.atWork({ mode: 'ask' });
+  const [one, two] = [
+    await saved(x, w, 'report.txt', 'the first'),
+    await saved(x, w, 'report.txt', 'the second'),
+  ];
+  for (const [path, text] of [
+    [one, 'the first'],
+    [two, 'the second'],
+  ] as const) {
+    const c = await x.call(w, 'files', { op: 'read', path });
+    assert.notEqual(c.isError, true, words(c));
+    assert.match(words(c), new RegExp(text));
+  }
+  isFree(await x.call(w, 'files_write', { op: 'move', from: two, to: x.path('report.txt') }));
+  assert.equal(readFileSync(x.path('report.txt'), 'utf8'), 'the second');
+  await w.end();
 });
