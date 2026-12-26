@@ -1,4 +1,4 @@
-import type { Holds, Step } from '../../connections/files/steps.ts';
+import { type Holds, type Step, writtenBy } from '../../connections/files/steps.ts';
 import { type CellChange, rowsIn, valuesOf } from '../edits.ts';
 import { failed } from '../limits.ts';
 import { holdsOf } from './holds.ts';
@@ -46,7 +46,10 @@ function ofChanges(changes: readonly CellChange[]): Allowed {
   const rows = local.find((c) => c.op === 'append')?.rows.length;
   return {
     ...{ holds, mayEmpty: false, isWhole: false, hasFormulas: rows !== undefined },
-    others: rows === undefined ? [] : [(s) => s.step === 'insert' && s.count === rows],
+    others:
+      rows === undefined
+        ? []
+        : [(s) => (s.step === 'add' ? s.rows.length === rows : s.step === 'insert' && s.count === rows)],
   };
 }
 function ofBack(watched: readonly Watched[]): Allowed {
@@ -66,6 +69,20 @@ function ofBack(watched: readonly Watched[]): Allowed {
   return { ...{ holds: counted(holds), others, mayEmpty: true }, ...{ hasFormulas: false, isWhole: false } };
 }
 
+function placesOf(s: Step): unknown[] {
+  switch (s.step) {
+    case 'put':
+      return [s.row, s.column];
+    case 'add':
+      return [s.row, s.left];
+    case 'sort':
+      return [s.top, s.bottom, s.left, s.right, s.column];
+    case 'insert':
+    case 'delete':
+      return [s.row, s.count];
+  }
+}
+
 /**
  * The planner has read a file of somebody else, so nothing is believed of what it says: only values that were asked for go
  * out, and only as many rows are put in or taken out. Gives what of its formulas hands values to the outside.
@@ -79,19 +96,21 @@ export function checkSteps(
   const sends = new Set<string>();
   for (const s of steps) {
     if (!isSheet(s.sheetId)) throw other();
+    if (!placesOf(s).every(isPlace)) throw other();
     if (s.step !== 'put') {
-      const places = s.step === 'sort' ? [s.top, s.bottom, s.left, s.right, s.column] : [s.row, s.count];
       const at = may.others.findIndex((is) => is(s));
-      if (at < 0 || !places.every(isPlace)) throw other();
+      if (at < 0) throw other();
       may.others.splice(at, 1);
-      continue;
     }
-    if (!isPlace(s.row) || !isPlace(s.column) || typeof s.holds !== 'string') throw other();
-    if (s.holds.startsWith('f:')) for (const by of handsOut(s.holds.slice(3))) sends.add(by);
-    if (s.holds === '' && may.mayEmpty) continue;
-    const left = may.holds.get(s.holds) ?? 0;
-    if (left > 0) may.holds.set(s.holds, left - 1);
-    else if (!(may.hasFormulas && s.holds.startsWith('f:='))) throw other();
+    for (const holds of writtenBy([s])) {
+      if (typeof holds !== 'string') throw other();
+      if (holds.startsWith('f:')) for (const by of handsOut(holds.slice(3))) sends.add(by);
+      // A cell of a new row that nothing was given for is empty.
+      if (holds === '' && (may.mayEmpty || s.step === 'add')) continue;
+      const left = may.holds.get(holds) ?? 0;
+      if (left > 0) may.holds.set(holds, left - 1);
+      else if (!(may.hasFormulas && holds.startsWith('f:='))) throw other();
+    }
   }
   if (may.isWhole && may.others.length > 0) throw other();
   return [...sends];

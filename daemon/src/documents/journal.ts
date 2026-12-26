@@ -22,6 +22,8 @@ export interface OnlineEdit {
   notWritten?: string[];
   /** The edit that it takes back. */
   undoes?: string;
+  /** Of a changed copy: the new file, with its id where the service gives that before the bytes go out. */
+  made?: { name: string; fileId: string | null };
 }
 export interface Edit {
   threadId: string;
@@ -127,6 +129,10 @@ export class EditJournal {
   /** Right before it goes out: from here on only a look at the service says what came of it. */
   sent(id: string): void {
     this.#online(id, '$.sentAt', this.#p.clock.now());
+  }
+  /** The id that a new file has at the service. */
+  madeAs(id: string, fileId: string): void {
+    this.#online(id, '$.made.fileId', fileId);
   }
   /** It was seen at the service, all of it but these. */
   seen(id: string, notWritten: readonly string[]): void {

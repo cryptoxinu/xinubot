@@ -8,9 +8,10 @@ import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { reasonOf } from '../oauth.ts';
 import { sourceRef } from '../registry.ts';
-import { findRow, rootOf, stateOf } from '../rows.ts';
+import { changeRow, findRow, rootOf, stateOf } from '../rows.ts';
 import type { Connections } from '../service.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, Credentials, Use } from '../types.ts';
+import { isInExcel } from './excel.ts';
 import { isOnlyThere } from './google.ts';
 import { Line, Met, noSuchFile } from './line.ts';
 import {
@@ -20,12 +21,15 @@ import {
   type CloudQuery,
   type Content,
   type Drive,
+  type NewFile,
+  type Proof,
   type Taking,
   type WhoCanOpen,
   asked,
   isFileId,
+  objectOf,
 } from './types.ts';
-import type { Step } from './steps.ts';
+import type { InBook, Step } from './steps.ts';
 import { type FilesAccount, type NamedFile, filesAccounts, meant, namedIn, several } from './which.ts';
 
 /** The largest file that is taken, whatever is asked for (rule 55). */
@@ -50,6 +54,12 @@ export const notSwitched = (): XinuError =>
     'policy_blocked',
     'the owner lets bots read the files of this account and not change them. They can allow it under Connections, in the menu beside “Files”: “Let bots edit”',
   );
+/** A number for the way in which workbooks are changed. A new one asks for a new proof. */
+const WAY = 1;
+const forRun = (o: { runId?: string; signal?: AbortSignal }): { runId?: string; signal?: AbortSignal } => ({
+  ...(o.runId === undefined ? {} : { runId: o.runId }),
+  ...(o.signal === undefined ? {} : { signal: o.signal }),
+});
 const onlyThere = (): XinuError =>
   new XinuError('unsupported', 'this exists at the service only, and is no file to download');
 
@@ -200,25 +210,82 @@ export class Drives implements CloudFiles {
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void> {
-    const { steps, runId, signal } = o;
-    const { fileId } = file;
-    return this.#work(
-      a,
-      { fileId, signal, ...(runId === undefined ? {} : { runId }) },
-      async (drive, line) => {
-        if (!file.nativeSheet || drive.change === undefined)
-          throw new XinuError('unsupported', 'this file is not changed in its place');
-        const mayGo = (): void => {
-          line.goOn();
-          // The owner may have switched it off while somebody waited.
-          if (!this.mayWrite(a)) throw notSwitched();
-          o.mayGo();
-        };
-        await drive.change(line, file, { steps, mayGo });
-      },
+    const { steps, book } = o;
+    const way = { steps, ...(book === undefined ? {} : { book }) };
+    return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) =>
+      drive.change(line, file, { ...way, mayGo: this.#may(a, line, o.mayGo) }),
     );
+  }
+
+  isInPlace(a: CloudAccount, file: CloudFile): boolean {
+    return file.nativeSheet || (isInExcel(file) && this.proofOf(a) === 'holds');
+  }
+  proofOf(a: CloudAccount): Proof {
+    return this.#p.store().readTx((r) => {
+      const row = findRow(r, a.id);
+      const known = objectOf(row?.config['workbooks']);
+      // Another sign-in may be one at another service, a new program may ask in a new way, and a second account begins with
+      // what the first one knew.
+      const isOfNow =
+        row !== null &&
+        known['account'] === a.id &&
+        known['binding'] === rootOf(r, row).binding &&
+        known['way'] === WAY;
+      const { proof } = known;
+      return isOfNow && (proof === 'holds' || proof === 'fails') ? proof : 'none';
+    });
+  }
+  noteProof(a: CloudAccount, proof: Proof): void {
+    const { store, clock } = this.#p;
+    store().tx((t) => {
+      const row = findRow(t, a.id);
+      if (row === null) return;
+      const { binding } = rootOf(t, row);
+      changeRow(t, clock, a.id, { config: { workbooks: { proof, account: a.id, binding, way: WAY } } });
+    });
+  }
+
+  beside(a: CloudAccount, file: CloudFile, name: string, signal?: AbortSignal): Promise<CloudFile | null> {
+    return this.#work(a, { fileId: file.fileId, signal }, (drive, line) => drive.beside(line, file, name));
+  }
+  upload(
+    a: CloudAccount,
+    file: CloudFile,
+    o: NewFile & { mayGo: (id: string | null) => void; runId?: string; signal?: AbortSignal },
+  ): Promise<{ file: CloudFile; isBeside: boolean }> {
+    if (o.bytes.length > MOST_BYTES) throw tooLarge(MOST_BYTES);
+    return this.#work(a, { ...forRun(o), fileId: file.fileId }, (drive, line) => {
+      let id: string | null = null;
+      const mayGo = this.#may(a, line, () => o.mayGo(id));
+      return drive.upload(line, file, {
+        ...o,
+        mayGo: (given) => {
+          id = given;
+          mayGo();
+        },
+      });
+    });
+  }
+  async makeOwn(a: CloudAccount, o: NewFile & { signal?: AbortSignal }): Promise<CloudFile> {
+    const made = await this.#work(a, { signal: o.signal }, (drive, line) => {
+      const mayGo = this.#may(a, line, () => undefined);
+      return drive.upload(line, 'own', { ...o, mayGo });
+    });
+    return made.file;
+  }
+  removeOwn(a: CloudAccount, name: string, signal?: AbortSignal): Promise<void> {
+    return this.#work(a, { signal }, async (drive, line) => drive.removeOwn?.(line, name));
+  }
+
+  /** Asked right before something goes out: the owner may have switched it off while somebody waited. */
+  #may(a: CloudAccount, line: Line, own: () => void): () => void {
+    return () => {
+      line.goOn();
+      if (!this.mayWrite(a)) throw notSwitched();
+      own();
+    };
   }
 
   async #take(path: string, fn: (into: (part: Buffer) => void) => Promise<void>): Promise<void> {

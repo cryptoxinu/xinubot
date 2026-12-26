@@ -6,7 +6,7 @@ import { isIn, rangeText } from '../refs.ts';
 import type { Table } from '../tables.ts';
 import type { CellValue } from '../types.ts';
 import type { Book } from '../xlsx/workbook.ts';
-import type { Holds, Look, SortStep, Step } from '../../connections/files/steps.ts';
+import type { Holds, InBook, Look, SortStep, Step } from '../../connections/files/steps.ts';
 import { type Page, type Spot, nameOf } from './spots.ts';
 
 export type { SortStep, Step } from '../../connections/files/steps.ts';
@@ -59,6 +59,8 @@ export interface OnlinePlan {
   sends: string[];
   asText: string[];
   notes: string[];
+  /** Of a workbook of Excel: what its service needs to find the places. */
+  book?: InBook;
   /** What stood there is kept, so that undo can put it back. */
   canUndo: boolean;
 }

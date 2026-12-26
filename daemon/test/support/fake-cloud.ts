@@ -25,6 +25,8 @@ export interface Stored {
   by?: { name: string; email: string };
   /** The id of the shared drive in which it is. */
   drive?: string;
+  /** The id of its folder, where that is not the top of the drive. */
+  folder?: string;
   trashed?: boolean;
   /** Said in the place of the length of the body. */
   size?: number;
@@ -42,6 +44,8 @@ abstract class FakeCloud {
   protected readonly auth: FakeAuth;
   /** An answer in the place of the usual one, for a test. Null: the usual one. */
   instead: (path: string, r: Asked) => Answer | null | Promise<Answer | null> = () => null;
+  /** The same after something was written, so that only its answer is another. */
+  after: (path: string, r: Asked) => Answer | null = () => null;
   /** Called before the bytes of a file go out. */
   beforeBytes: (f: Stored) => void | Promise<void> = () => undefined;
 
@@ -67,15 +71,34 @@ abstract class FakeCloud {
     this.files.splice(this.files.indexOf(f), 1);
   }
 
-  protected async answer(path: string, r: Asked, scope: string, usual: () => Promise<Answer> | Answer) {
+  /** `scopes`: any of them is enough. `writes`: what answers a request that is no GET. */
+  protected async answer(
+    path: string,
+    r: Asked,
+    scopes: readonly string[],
+    usual: () => Promise<Answer> | Answer,
+    writes?: { scope: string; answer: () => Promise<Answer> | Answer },
+  ): Promise<Answer> {
     const own = await this.instead(path, r);
     if (own !== null) return own;
-    if (r.method !== 'GET') return json({ error: { code: 405, message: 'nothing is written here' } }, 405);
+    const isRead = r.method === 'GET';
+    if (!isRead && writes === undefined)
+      return json({ error: { code: 405, message: 'nothing is written here' } }, 405);
     const grant = this.auth.grantOf(r);
     if (grant === null) return json({ error: { code: 401, message: 'Invalid Credentials' } }, 401);
-    if (!grant.scopes.includes(scope)) return this.lacks();
-    return grant.person.id === this.person.id ? usual() : json({ error: { code: 404 } }, 404);
+    const wanted = isRead || writes === undefined ? scopes : [writes.scope];
+    if (!wanted.some((s) => grant.scopes.includes(s))) return this.lacks();
+    if (grant.person.id !== this.person.id) return json({ error: { code: 404 } }, 404);
+    if (isRead || writes === undefined) return usual();
+    const said = await writes.answer();
+    return this.after(path, r) ?? said;
   }
+  /** A file that somebody puts there, under an id that nobody else has. */
+  protected put(o: { id: string; name: string; type: string; body: Uint8Array; folder: string }): Stored {
+    return this.add({ ...o, made: this.now(), changed: this.now() });
+  }
+  /** What the clock of the service says. */
+  now = (): string => '2026-12-24T12:00:00Z';
   protected abstract lacks(): Answer;
 }
 
@@ -86,6 +109,8 @@ export const googleNo = (reason: string, status = 403): Answer =>
     status,
   );
 
+/** The folder at the top of a drive. */
+const TOP = 'the-top-of-the-drive';
 /** Drive, version 3, as its reference describes it: it reads the query, and gives only the fields that were asked for. */
 export class FakeGoogleDrive extends FakeCloud {
   constructor(web: FixtureWeb, auth: FakeAuth, person: Person) {
@@ -93,11 +118,46 @@ export class FakeGoogleDrive extends FakeCloud {
     web.set('www.googleapis.com/*', (_, r) => {
       const url = new URL(`https://${r.host}${r.path}`);
       const path = url.pathname.replace('/drive/v3/files', '');
-      const scope = 'https://www.googleapis.com/auth/drive.readonly';
-      return this.answer(path, r, scope, () =>
-        path === '' ? this.#list(url.searchParams) : this.#one(path.slice(1), url.searchParams),
-      );
+      const usual = (): Promise<Answer> | Answer => {
+        if (path === '') return this.#list(url.searchParams);
+        // An id of its own for each file that somebody is about to make.
+        if (path === '/generateIds') return json({ ids: [`made-at-google-${++this.#ids}`] });
+        return this.#one(path.slice(1), url.searchParams);
+      };
+      const reads = ['drive.readonly', 'drive.file'].map((s) => `https://www.googleapis.com/auth/${s}`);
+      return this.answer(path, r, reads, usual, {
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        answer: () => (path === '/upload' ? this.#upload(url, r) : googleNo('notFound', 404)),
+      });
     });
+  }
+
+  #ids = 0;
+  readonly #uploads = new Map<string, { facts: JsonObject; fields: string }>();
+  /** Folders into which this app may put nothing: `drive.file` opens only what the app has made itself. */
+  readonly closed = new Set<string>();
+  /** First the facts, then the bytes to the address that is given for them. */
+  #upload(url: URL, r: Asked): Answer {
+    const known = this.#uploads.get(url.searchParams.get('upload_id') ?? '');
+    if (r.method === 'POST' && url.searchParams.get('uploadType') === 'resumable') {
+      const facts = JSON.parse(r.body) as JsonObject;
+      const [folder] = (facts['parents'] as string[] | undefined) ?? [];
+      if (folder !== undefined && this.closed.has(folder)) return googleNo('insufficientFilePermissions');
+      const id = String(this.#uploads.size + 1);
+      this.#uploads.set(id, { facts, fields: url.searchParams.get('fields') ?? 'id' });
+      const location = `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=${id}`;
+      return { status: 200, headers: { location }, body: '' };
+    }
+    if (r.method !== 'PUT' || known === undefined) return googleNo('notFound', 404);
+    const { id, name, mimeType, parents } = known.facts as {
+      id: string;
+      name: string;
+      mimeType: string;
+      parents?: string[];
+    };
+    if (this.files.some((f) => f.id === id)) return googleNo('fileIdInUse', 409);
+    const file = this.put({ id, name, type: mimeType, body: r.bytes, folder: parents?.[0] ?? TOP });
+    return json(this.#facts(file, known.fields));
   }
 
   protected lacks(): Answer {
@@ -153,6 +213,7 @@ export class FakeGoogleDrive extends FakeCloud {
       ...{ id: f.id, name: f.name, mimeType: f.type, version: String(f.rev + 40) },
       ...(isNative ? {} : { size: String(f.size ?? f.body.length), headRevisionId: `revision-${f.rev}` }),
       ...{ createdTime: f.made, modifiedTime: f.changed, trashed: f.trashed ?? false },
+      parents: [f.folder ?? TOP],
       ...(f.drive === undefined
         ? { ownedByMe: isMine, shared: f.others.length > 0 || !isMine, owners: [person(f.owner)] }
         : { driveId: f.drive }),
@@ -197,6 +258,8 @@ export function readQuery(query: string): (f: Stored) => boolean {
       take('in');
       const list = take();
       if (list === 'owners') return (f) => f.owner.email === who;
+      if (list === 'parents')
+        return (f) => [f.folder ?? TOP, ...(f.folder === undefined ? ['root'] : [])].includes(who);
       if (list !== 'writers') throw new Error(`no such list: ${list}`);
       return (f) => f.others.some((o) => o.role === 'writer' && o.email === who);
     }
@@ -208,6 +271,7 @@ export function readQuery(query: string): (f: Stored) => boolean {
     const v = text();
     if (field === 'fullText' && op === 'contains')
       return (f) => `${f.name} ${f.text}`.toLowerCase().includes(v.toLowerCase());
+    if (field === 'name' && op === '=') return (f) => f.name.toLowerCase() === v.toLowerCase();
     if (field === 'mimeType' && op === '=') return (f) => f.type === v;
     if (field === 'mimeType' && op === '!=') return (f) => f.type !== v;
     if (field === 'mimeType' && op === 'contains') return (f) => f.type.startsWith(v);
@@ -229,22 +293,43 @@ export function readQuery(query: string): (f: Stored) => boolean {
   return test;
 }
 
+const OFFICE = 'application/vnd.openxmlformats-officedocument.';
+const ROOT = 'the-root';
+/** The folder that OneDrive keeps for this app alone. */
+export const OWN = 'the-folder-of-the-app';
+const NO_ITEM = json({ error: { code: 'itemNotFound', message: 'Item not found' } }, 404);
+const TAKEN = json({ error: { code: 'nameAlreadyExists', message: 'The name is taken' } }, 409);
+
 /** OneDrive by Microsoft Graph: bytes are handed out at another host, at an address that is the permission itself. */
 export class FakeOneDrive extends FakeCloud {
   /** Where `/content` leads. */
   handsOutAt = 'https://files.1drv.com/y4m';
+  /** `business`: the drive of an organisation, where Excel for the web can be told what to do. */
+  driveType: 'personal' | 'business' = 'personal';
+  /** Answers what is asked of the inside of a workbook (`fake-excel.ts`). */
+  workbooks: ((f: Stored, path: string, r: Asked) => Answer | Promise<Answer>) | null = null;
+  /** What becomes of the bytes of a new file. The drive of an organisation writes marks of its own into them. */
+  marks: (f: Stored) => void = () => undefined;
+  readonly #uploads = new Map<string, { name: string; folder: string }>();
 
   constructor(web: FixtureWeb, auth: FakeAuth, person: Person) {
     super(auth, person);
     web.set('graph.microsoft.com/*', (_, r) => {
       const url = new URL(`https://${r.host}${r.path}`);
       const path = decodeURIComponent(url.pathname).replace('/v1.0/me/drive', '');
-      return this.answer(path, r, 'Files.Read', () => this.#at(path, url.searchParams));
+      return this.answer(
+        path,
+        r,
+        ['Files.Read', 'Files.ReadWrite'],
+        () => this.#at(path, url.searchParams, r),
+        { scope: 'Files.ReadWrite', answer: () => this.#write(path, r) },
+      );
     });
     for (const host of ['files.1drv.com', 'files.sharepoint.com'])
       web.set(`${host}/*`, async (_, r) => {
         // It takes the address alone, and refuses whoever shows a token.
         if (r.headers.authorization !== undefined) return { status: 401 };
+        if (r.method === 'PUT') return this.#bytes(r);
         const f = this.files.find((x) => r.path.endsWith(`/${encodeURIComponent(x.id)}`));
         if (f === undefined) return { status: 404 };
         await this.beforeBytes(f);
@@ -256,8 +341,65 @@ export class FakeOneDrive extends FakeCloud {
     return json({ error: { code: 'accessDenied', message: 'Access denied' } }, 403);
   }
 
-  #at(path: string, q: URLSearchParams): Answer {
-    const no = json({ error: { code: 'itemNotFound', message: 'Item not found' } }, 404);
+  /** A file by the name that it has in a folder: `/items/{folder}:/{name}`. */
+  #named(path: string): { folder: string; name: string; rest: string; file: Stored | undefined } | null {
+    const m = /^\/(items\/[^:/]+|root|special\/approot):\/([^:]+)(?::\/(\w+))?$/.exec(path);
+    if (m === null) return null;
+    const [, at = '', name = '', rest = ''] = m;
+    const folder = at === 'root' ? ROOT : at === 'special/approot' ? OWN : at.slice('items/'.length);
+    const file = this.files.find(
+      (f) => (f.folder ?? ROOT) === folder && f.name.toLowerCase() === name.toLowerCase(),
+    );
+    return { folder, name, rest, file };
+  }
+  #write(path: string, r: Asked): Answer | Promise<Answer> {
+    const inside = /^\/items\/([^/:]+)\/workbook\/(.+)$/.exec(path);
+    const f = this.files.find((x) => x.id === inside?.[1]);
+    if (path === '/v1.0/$batch' || (f !== undefined && this.driveType === 'business')) {
+      const file = f ?? this.#ofBatch(r);
+      if (this.workbooks !== null && file !== undefined)
+        return this.workbooks(file, inside?.[2] ?? '$batch', r);
+    }
+    const at = this.#named(path);
+    if (at === null) return NO_ITEM;
+    if (r.method === 'DELETE' && at.rest === '') {
+      if (at.file === undefined) return NO_ITEM;
+      this.remove(at.file);
+      return { status: 204, body: '' };
+    }
+    if (r.method !== 'POST' || at.rest !== 'createUploadSession') return NO_ITEM;
+    // Without this word it would write over the file that has the name.
+    if (!r.body.includes('"@microsoft.graph.conflictBehavior":"fail"'))
+      throw new Error('it would replace a file');
+    if (at.file !== undefined) return TAKEN;
+    const id = `up-${this.#uploads.size + 1}`;
+    this.#uploads.set(id, at);
+    return json({ uploadUrl: `https://files.1drv.com/${id}`, expirationDateTime: '2026-12-31T00:00:00Z' });
+  }
+  #ofBatch(r: Asked): Stored | undefined {
+    const [, id] = /\/items\/([^/]+)\/workbook\//.exec(r.body) ?? [];
+    return this.files.find((f) => f.id === decodeURIComponent(id ?? ''));
+  }
+  #bytes(r: Asked): Answer {
+    const id = r.path.slice(1);
+    const to = this.#uploads.get(id);
+    if (to === undefined || r.headers['content-range'] !== `bytes 0-${r.bytes.length - 1}/${r.bytes.length}`)
+      return { status: 404 };
+    if (this.files.some((f) => (f.folder ?? ROOT) === to.folder && f.name === to.name)) return TAKEN;
+    this.#uploads.delete(id);
+    const type = to.name.endsWith('.xlsx')
+      ? `${OFFICE}spreadsheetml.sheet`
+      : `${OFFICE}wordprocessingml.document`;
+    const file = this.put({ ...to, id: `made-at-microsoft-${this.files.length + 1}`, type, body: r.bytes });
+    this.marks(file);
+    return this.after('/bytes', r) ?? json(this.#facts(file, new URLSearchParams()), 201);
+  }
+
+  #at(path: string, q: URLSearchParams, r: Asked): Answer | Promise<Answer> {
+    const no = NO_ITEM;
+    const named = this.#named(path);
+    if (named !== null)
+      return named.file === undefined || named.rest !== '' ? no : json(this.#facts(named.file, q));
     const some = (all: Stored[]): Answer => {
       const most = Number(q.get('$top') ?? 200);
       const more = all.length > most ? { '@odata.nextLink': 'https://graph.microsoft.com/v1.0/more' } : {};
@@ -274,6 +416,9 @@ export class FakeOneDrive extends FakeCloud {
     const f = this.files.find((x) => x.id === id);
     if (items !== 'items' || f === undefined) return no;
     if (what === undefined) return json(this.#facts(f, q));
+    const inside = /\/workbook\/(.+)$/.exec(path)?.[1];
+    if (inside !== undefined && this.driveType === 'business' && this.workbooks !== null)
+      return this.workbooks(f, inside, r);
     if (what === 'permissions') return json({ value: this.#permissions(f) });
     if (what !== 'content') return no;
     return { status: 302, headers: { location: `${this.handsOutAt}/${encodeURIComponent(f.id)}` } };
@@ -288,6 +433,7 @@ export class FakeOneDrive extends FakeCloud {
       ...(f.type === 'folder' ? { folder: { childCount: 1 } } : { file: { mimeType: f.type } }),
       ...{ cTag: `content-${f.rev}`, eTag: `anything-${f.rev}`, createdBy: person(f.owner) },
       ...{ createdDateTime: f.made, lastModifiedDateTime: f.changed },
+      parentReference: { id: f.folder ?? ROOT, driveType: this.driveType },
       ...(f.others.length === 0
         ? {}
         : { shared: { owner: person(f.owner), ...(f.by === undefined ? {} : { sharedBy: person(f.by) }) } }),

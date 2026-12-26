@@ -25,6 +25,8 @@ export interface Asked {
   method: string;
   headers: IncomingHttpHeaders;
   body: string;
+  /** The same as it came, for whoever sends a file. */
+  bytes: Buffer;
 }
 export interface FixtureWeb {
   /** Its names and addresses. Hosts of the examples are on it; `net.names` takes more. */
@@ -121,9 +123,10 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     req.on('end', () => {
       const host = (req.headers.host ?? '').replace(/:\d+$/, '');
       const path = req.url ?? '/';
+      const bytes = Buffer.concat(parts);
       const one: Asked = {
         ...{ host, path, method: req.method ?? '', headers: req.headers },
-        body: Buffer.concat(parts).toString('utf8'),
+        ...{ body: bytes.toString('utf8'), bytes },
       };
       asked.push(one);
       const plain = path.replace(/[?#].*$/, '');

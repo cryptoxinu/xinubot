@@ -1,7 +1,8 @@
 import type { Effect, JsonObject } from '@xinu/proto';
 import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } from '../../documents/editor.ts';
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
-import type { OnlineEditAsk } from '../../documents/online/editor.ts';
+import type { OnlineChange } from '../../documents/online/asks.ts';
+import type { DocSource } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { folderSubjects } from './files-write.ts';
@@ -11,8 +12,8 @@ import { type FileParts, bytes, facts, provably } from './parts.ts';
 /** One operation of a tool that changes a document or makes one. */
 export interface WriteOperation {
   schema: JSONSchema;
-  /** Null for a file online that this tool cannot change yet. The schema has been checked. */
-  ask: (args: JsonObject) => EditAsk | Extract<OnlineEditAsk, { op: 'online' }> | null;
+  /** The schema has been checked. */
+  ask: (args: JsonObject) => EditAsk | OnlineChange;
 }
 
 export function effectOf(editor: DocumentEditor, ask: EditAsk, ctx: ToolContext): Effect {
@@ -80,9 +81,11 @@ function wordsOf({ kind, at, why, lines, told, undoes }: Plan, ask: EditAsk, kee
   return onCard(words);
 }
 const pagesOf = ({ path, keep, add }: Extract<EditAsk, { op: 'pages' }>): string[] => [
-  `Pages ${keep ?? 'all'} of ${path}`,
-  ...(add === undefined ? [] : [`Pages ${add.pages} of ${add.path}`]),
+  `Pages ${keep ?? 'all'} of ${nameIn(path)}`,
+  ...(add === undefined ? [] : [`Pages ${add.pages} of ${nameIn(add.path)}`]),
 ];
+const nameIn = (from: DocSource): string =>
+  typeof from === 'string' ? from : `the file online with the id or link ${from.fileId}`;
 
 /** The first lines of a new file, in words. */
 const MOST_OF_A_FILE = 60;

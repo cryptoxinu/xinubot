@@ -4,7 +4,6 @@ import type { JsonObject } from '@xinu/proto';
 import type { Called } from '../../src/tools/types.ts';
 import { dayNumber } from '../support/fake-sheets.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
-import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { ANA, PIECES, asked, done, lab, set } from './support/orders.ts';
 
 test('online.own: a sheet that only the owner can open is changed unasked, in one batch, and read again', async (t) => {
@@ -278,23 +277,6 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
   ] as [JsonObject[], string, RegExp][])
     refusedWith(await edit({ changes }), code, why);
   refusedWith(await edit({ baseTag: '0'.repeat(64) }), 'conflict', /Read it again/);
-  // A workbook at the service, and a file here.
-  x.drive.add({
-    ...{
-      id: 'a-workbook',
-      name: 'Rent.xlsx',
-      body: oneSheet([
-        ['Item', 'Price'],
-        ['Tea', 4],
-      ]),
-    },
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
-  refusedWith(
-    await edit({ source: { fileId: 'a-workbook' } }),
-    'unsupported',
-    /only a sheet of Google Sheets/,
-  );
   await x.placed(x.w, 'here.csv', 'a,b\n1,2\n');
   const insert = { op: 'structure', kind: 'insert_rows', sheet: 'here', at: '2' };
   refusedWith(
@@ -308,7 +290,7 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
   refusedWith(
     await x.sheet(other, { op: 'edit', source: x.source, baseTag, changes: [PIECES] }),
     'conflict',
-    /read the sheet first/,
+    /read the file first/,
   );
 });
 

@@ -126,12 +126,12 @@ export function requestsOf(steps: readonly Step[]): JsonObject[] {
 }
 
 /** All steps in one batch, which the service carries out as a whole or not at all. */
-export function changeSheet(
+export async function changeSheet(
   line: Line,
   fileId: string,
   { steps, mayGo }: { steps: readonly Step[]; mayGo: () => void },
 ): Promise<void> {
   const url = new URL(`${SHEETS}/${fileId}:batchUpdate`);
   url.searchParams.set('fields', 'spreadsheetId');
-  return line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo });
+  await line.send(url, { requests: requestsOf(steps) }, { about: 'sheet', mayGo });
 }

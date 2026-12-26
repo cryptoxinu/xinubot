@@ -1,51 +1,84 @@
 import type { JsonObject } from '@xinu/proto';
-import type { OnlineEditAsk, OnlineEditor, OnlinePlanned } from '../../documents/online/editor.ts';
+import { reachesOut } from '../../documents/editor.ts';
+import { writtenBy } from '../../connections/files/steps.ts';
+import type { PlannedCopy } from '../../documents/online/beside.ts';
+import type { OnlineEditAsk, OnlineEditor, PlannedInPlace } from '../../documents/online/editor.ts';
+import { textsOf } from '../../documents/online/asks.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { addressesIn, inLines, listed, onCard } from './card-words.ts';
 import { bytes, facts, provably } from './parts.ts';
 
-/** What the owner is asked about a change of a sheet online, and what a policy judges it by. */
+/** What the owner is asked about a change of a file online, and what a policy judges it by. */
 export async function onlineFacts(
   editor: OnlineEditor,
   ask: OnlineEditAsk,
   ctx: ToolContext,
 ): Promise<ActionFacts> {
   const planned = await editor.plan(ask, ctx);
-  const { file, plan, who, guard, isPlain } = planned;
+  const { file, who, guard, isPlain } = planned;
+  const isCopy = 'copy' in planned;
+  const keepsEarlier = isCopy || planned.plan.canUndo;
   const target: JsonObject = {
     ...{ online: true, ...file.place, space: ctx.space, name: file.name, change: guard, access: who },
-    ...{ keepsEarlier: plan.canUndo, plain: isPlain },
+    ...{ keepsEarlier, plain: isPlain, ...(isCopy ? { newName: planned.copy.name } : {}) },
   };
+  const sends = isCopy ? reachesOut(planned.copy.told) : planned.plan.sends.length > 0;
   return {
     ...{ risks: [], machine: 'host', target, subject: null, account: file.place.account },
-    payload: bytes(wordsOf(planned)),
+    payload: bytes(isCopy ? wordsOfCopy(planned, ask) : wordsOf(planned)),
     // A formula that hands its values on reaches more than whoever can open the sheet.
-    ...(plan.sends.length > 0 ? {} : { reach: 'own' as const }),
-    ...(plan.canUndo ? { keepsEarlier: true } : {}),
+    ...(sends ? {} : { reach: 'own' as const }),
+    ...(keepsEarlier ? { keepsEarlier: true } : {}),
     ...(isPlain ? { plain: true } : {}),
   };
 }
 
-const WHO: Record<OnlinePlanned['who'], string> = {
+const WHO: Record<PlannedInPlace['who'], string> = {
   only_owner: 'Nobody but you can open it.',
   shared: 'Other people can open it and will see the change.',
   unknown: 'Nobody can say here who else can open it.',
 };
-function wordsOf({ file, plan, who, undoes }: OnlinePlanned): string {
-  const texts = plan.steps.flatMap((s) => (s.step === 'put' ? [s.holds.slice(2)] : []));
+function wordsOf({ file, plan, who, undoes }: PlannedInPlace): string {
+  const isInFile = plan.book !== undefined;
+  const what = isInFile ? 'workbook' : 'sheet';
   return onCard([
-    `${undoes === undefined ? 'Change this sheet' : 'Take back an edit of this sheet'}: ${file.name} (${file.account.label})`,
+    `${undoes === undefined ? `Change this ${what}` : `Take back an edit of this ${what}`}: ${file.name} (${file.account.label})`,
     ...[WHO[who], ''],
     ...inLines(plan.diff, plan.counts.cells),
-    ...addressesIn(texts),
+    ...addressesIn(writtenBy(plan.steps).map((h) => h.slice(2))),
     ...listed(plan.sends, 'These formulas of the sheet hand values to the outside:'),
     ...listed(plan.stale, 'Typed numbers that may not fit any more:'),
     ...listed(plan.notes, 'Note:'),
     '',
-    'Right before the change the sheet is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced.',
+    `Right before the change the ${what} is read again, and where somebody has changed one of these places nothing is done. What somebody types there in the second in which it goes out is replaced.`,
     plan.canUndo
       ? 'Undo puts back what stood there. The history of versions at the service has it, too.'
-      : 'Undo cannot take this back. The history of versions at the service has the sheet as it was.',
+      : `Undo cannot take this back. The history of versions at the service has the ${what} as it was.`,
+  ]);
+}
+
+const WHO_OF_COPY: Record<PlannedCopy['who'], string> = {
+  only_owner: 'Nobody but you can open the old one.',
+  shared: 'Other people can open the old one. Whoever can open its folder can open the new one, too.',
+  unknown: 'Nobody can say here who else can open its folder, and with it the new one.',
+};
+function wordsOfCopy({ file, copy, who, why }: PlannedCopy, ask: OnlineEditAsk): string {
+  const { lines, told } = copy;
+  const { counts } = told as { counts?: Record<string, number> };
+  const count = counts === undefined ? lines.length : Object.values(counts).reduce((a, b) => a + b, 0);
+  const list = (key: string, says: string): string[] => listed(told[key], says);
+  return onCard([
+    `Put a changed copy beside this file: ${file.name} (${file.account.label})`,
+    `The new file is called ${copy.name}. The old one stays as it is, and no other file is replaced.`,
+    `Why it is a copy: ${why}.`,
+    ...[WHO_OF_COPY[who], ''],
+    ...inLines(lines, count),
+    ...addressesIn(textsOf(ask)),
+    ...list('notUpdated', 'These show old numbers until the app refreshes them:'),
+    ...list('sends', 'When the file is opened, these formulas hand the new values to the outside:'),
+    ...list('leadsOut', 'When the file is opened, this in it leads outside by itself:'),
+    ...list('stale', 'Typed numbers that may not fit any more:'),
+    ...list('notes', 'Note:'),
   ]);
 }
 

@@ -1,5 +1,7 @@
 import type { JsonObject } from '@xinu/proto';
-import { noSuchFile, unreadable } from './line.ts';
+import { XinuError } from '../../errors.ts';
+import { changeWorkbook, isInExcel } from './excel.ts';
+import { Lost, noSuchFile, unreadable } from './line.ts';
 import {
   type CloudFile,
   type Drive,
@@ -17,7 +19,7 @@ import {
 
 const DRIVE = 'https://graph.microsoft.com/v1.0/me/drive';
 const FACTS =
-  'id,name,size,file,folder,package,remoteItem,deleted,cTag,eTag,createdDateTime,lastModifiedDateTime,createdBy,shared';
+  'id,name,size,file,folder,package,remoteItem,deleted,cTag,eTag,createdDateTime,lastModifiedDateTime,createdBy,shared,parentReference';
 /** The search takes no day and no kind, so more is read when the answer has to be looked through. */
 const WIDE = 100;
 /**
@@ -47,6 +49,7 @@ function fileOf(o: JsonObject): CloudFile | null {
   if (!isFileId(id) || isOther || o['file'] === undefined) return null;
   const shared = objectOf(o['shared']);
   const sharedBy = person(objectOf(shared['sharedBy']));
+  const { id: folder, driveType } = objectOf(o['parentReference']);
   return {
     ...{ fileId: id, name: nameOf(o['name']), size: sizeOf(o['size']) },
     mediaType: textOf(objectOf(o['file'])['mimeType']) || 'application/octet-stream',
@@ -56,8 +59,16 @@ function fileOf(o: JsonObject): CloudFile | null {
     owner: person(objectOf(shared['owner'])) || person(objectOf(o['createdBy'])),
     ...(sharedBy === '' ? {} : { sharedBy }),
     nativeSheet: false,
+    ...(isFileId(textOf(folder)) ? { folder: textOf(folder) } : {}),
+    ...(driveType === 'business' ? { isOfOrganisation: true } : {}),
   };
 }
+/** The address of a name in a folder. A place in the drive goes between two colons. */
+const placeOf = (into: CloudFile | 'own', name: string): string => {
+  const folder =
+    into === 'own' ? 'special/approot' : into.folder === undefined ? 'root' : `items/${into.folder}`;
+  return `${DRIVE}/${folder}:/${encodeURIComponent(name)}`;
+};
 
 /** One entry, and it is that of a person who owns the file. A link, a group, a guest or a second page is more than that. */
 export function whoOpens(body: JsonObject): WhoCanOpen {
@@ -115,6 +126,48 @@ export const microsoftDrive: Drive = {
     const at = await line.leadsTo(new URL(`${DRIVE}/items/${fileId}/content`));
     if (!handsOut(at)) throw unreadable();
     await line.bytes(at, o, { bare: true });
+  },
+
+  async change(line, file, { book, ...o }) {
+    if (!isInExcel(file) || book === undefined)
+      throw new XinuError('unsupported', 'this file is not changed in its place');
+    await changeWorkbook(line, file.fileId, { ...o, book });
+  },
+
+  async beside(line, file, name) {
+    const url = new URL(placeOf(file, name));
+    url.searchParams.set('$select', FACTS);
+    try {
+      return fileOf(await line.json(url, 'file'));
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return null;
+      throw e;
+    }
+  },
+
+  async upload(line, into, { name, mediaType, bytes, mayGo }) {
+    const { body } = await line.tells(
+      new URL(`${placeOf(into, name)}:/createUploadSession`),
+      { item: { '@microsoft.graph.conflictBehavior': 'fail', name } },
+      { about: 'file', isNew: true },
+    );
+    const to = URL.parse(textOf(body['uploadUrl']));
+    if (to === null || !handsOut(to)) throw unreadable();
+    const made = await line.puts(to, bytes, {
+      ...{ type: mediaType, bare: true, mayGo: () => mayGo(null) },
+      headers: { 'content-range': `bytes 0-${bytes.length - 1}/${bytes.length}` },
+    });
+    const file = fileOf(made);
+    if (file === null) throw new Lost();
+    return { file, isBeside: true };
+  },
+
+  async removeOwn(line, name) {
+    try {
+      await line.tells(new URL(placeOf('own', name)), null, { about: 'file', method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
+    }
   },
 
   async linked(line, link) {

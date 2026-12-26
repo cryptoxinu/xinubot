@@ -52,6 +52,8 @@ export interface OnlineLab extends CoreTools {
   /** Reads a sheet and changes it. */
   edit(w: AtWork, source: JsonObject, ...changes: JsonObject[]): Promise<Called>;
   undo(w: AtWork, done: JsonObject): Promise<Called>;
+  /** What was written at a service or prepared for it, as `POST /path`. */
+  written(suite: Suite): string[];
   /** The rows of `doc_edits`. */
   edits(): Record<string, unknown>[];
   /** Set while an answer is waited for: such a wait passes at once, and what is done in it is done first. */
@@ -65,8 +67,11 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
   const web = await startFixtureWeb(t);
   const runner = new PlainRunner();
   const scopes: Record<Suite, string[]> = {
-    google: [READS.google, 'https://www.googleapis.com/auth/spreadsheets'],
-    microsoft: [READS.microsoft],
+    google: [
+      READS.google,
+      ...['spreadsheets', 'drive.file'].map((s) => `https://www.googleapis.com/auth/${s}`),
+    ],
+    microsoft: ['Files.ReadWrite'],
   };
   const auth = (suite: Suite): FakeAuth =>
     ({ grantOf: () => ({ person: sam, scopes: scopes[suite] }) }) as unknown as FakeAuth;
@@ -140,6 +145,10 @@ export async function onlineTools(t: TestContext, o: { wire?: (h: Host) => void 
       looked[suite] = all.length;
       return all.slice(from).map((a) => `${a.method} ${a.path.replace(/\?.*$/, '')}`);
     },
+    written: (suite: Suite) =>
+      web.asked
+        .filter((a) => HOSTS[suite].includes(a.host) && a.method !== 'GET')
+        .map((a) => `${a.method} ${decodeURIComponent(a.path.replace(/\?.*$/, ''))}`),
     sheet: (w: AtWork, args: JsonObject) => x.call(w, 'sheet', args),
     async read(w: AtWork, args: JsonObject) {
       const c = await x.call(w, 'sheet', args);

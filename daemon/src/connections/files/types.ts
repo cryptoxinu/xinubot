@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { plain } from '../identity.ts';
 import type { Account, ConnectionReason } from '../types.ts';
 import type { Line } from './line.ts';
-import type { Step } from './steps.ts';
+import type { InBook, Step } from './steps.ts';
 import type { NamedFile } from './which.ts';
 
 /** What a search and a look tell of a file. Every text in it is one from outside. */
@@ -22,7 +22,19 @@ export interface CloudFile {
   sharedBy?: string;
   /** A sheet that exists in the service's own form and not as a file. */
   nativeSheet: boolean;
+  /** The folder in which it lies, where this account may know it. */
+  folder?: string;
+  /** It lies in the drive of an organisation at Microsoft. */
+  isOfOrganisation?: true;
 }
+/** A new file. `name` is one that `beside` has found free. */
+export interface NewFile {
+  name: string;
+  mediaType: string;
+  bytes: Uint8Array;
+}
+/** What is known of whether Excel for the web changes workbooks of an account as it says. */
+export type Proof = 'holds' | 'fails' | 'none';
 export interface CloudQuery {
   /** What the service searches for, in names and in texts. All of them have to fit. */
   words: string[];
@@ -61,14 +73,34 @@ export interface CloudFiles {
   /** Whether the owner has allowed this account to change files, beside reading them. */
   mayWrite(a: CloudAccount): boolean;
   /**
-   * Changes a sheet that exists at the service alone, all of it or nothing, and sends it once. `mayGo` is asked right
-   * before it goes out. Throws `outcome_unknown` when the answer was lost; after any other error nothing was changed.
+   * Changes a sheet where it is, in one batch that is sent once. `mayGo` is asked right before it goes out. Throws
+   * `outcome_unknown` when the answer was lost or a part of a workbook was not taken; after any other error nothing was
+   * changed. `book`: for a workbook of Excel.
    */
   change(
     a: CloudAccount,
     file: CloudFile,
-    o: { steps: readonly Step[]; mayGo: () => void; runId?: string; signal?: AbortSignal },
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void; runId?: string; signal?: AbortSignal },
   ): Promise<void>;
+  /** Whether this file is one that is changed where it is: a sheet of Google, or a workbook in an account with a proof. */
+  isInPlace(a: CloudAccount, file: CloudFile): boolean;
+  /** The proof of this account, by the sign-in that it has now (rule 33). */
+  proofOf(a: CloudAccount): Proof;
+  noteProof(a: CloudAccount, proof: Proof): void;
+  /** What lies beside this file under a name, or null. */
+  beside(a: CloudAccount, file: CloudFile, name: string, signal?: AbortSignal): Promise<CloudFile | null>;
+  /**
+   * Puts a new file beside another one, and never over one (rule 33). `mayGo` hears the id that the file will have where
+   * the service gives it beforehand. `isBeside`: false when the service let it lie only at the top of the drive.
+   */
+  upload(
+    a: CloudAccount,
+    file: CloudFile,
+    o: NewFile & { mayGo: (id: string | null) => void; runId?: string; signal?: AbortSignal },
+  ): Promise<{ file: CloudFile; isBeside: boolean }>;
+  /** A file in the folder that the service keeps for Xinu Bot alone. */
+  makeOwn(a: CloudAccount, o: NewFile & { signal?: AbortSignal }): Promise<CloudFile>;
+  removeOwn(a: CloudAccount, name: string, signal?: AbortSignal): Promise<void>;
   /** Into the workspace of this run. */
   download(
     a: CloudAccount,
@@ -102,8 +134,21 @@ export interface Drive {
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
   /** What exists at this service alone, as far as it can be read. Null: it cannot. */
   own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;
-  /** Changes a sheet that exists at this service alone, in one request. */
-  change?(line: Line, file: CloudFile, o: { steps: readonly Step[]; mayGo: () => void }): Promise<void>;
+  /** Changes a sheet where it is, in one request. */
+  change(
+    line: Line,
+    file: CloudFile,
+    o: { steps: readonly Step[]; book?: InBook; mayGo: () => void },
+  ): Promise<void>;
+  beside(line: Line, file: CloudFile, name: string): Promise<CloudFile | null>;
+  /** `into`: a file whose folder it goes to, or the folder of this app. */
+  upload(
+    line: Line,
+    into: CloudFile | 'own',
+    o: NewFile & { mayGo: (id: string | null) => void },
+  ): Promise<{ file: CloudFile; isBeside: boolean }>;
+  /** Takes a file out of the folder of this app. */
+  removeOwn?(line: Line, name: string): Promise<void>;
   /** The id in the drive of this account of what a link leads to. */
   linked?(line: Line, link: URL): Promise<string>;
   /** The name of the file that was changed last, for the proof that the sign-in works. */

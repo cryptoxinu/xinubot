@@ -15,9 +15,9 @@ const HTTPS = 443;
 
 export interface Ask {
   url: URL;
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array;
   signal: AbortSignal;
   asker: Omit<Asker, 'client'>;
   /** From the start to the last byte. */
@@ -133,7 +133,7 @@ export class Http {
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
     signal.addEventListener('abort', () => reject(broken()), { once: true });
-    const body = a.body === undefined ? undefined : Buffer.from(a.body);
+    const body = typeof a.body === 'string' ? Buffer.from(a.body) : a.body;
     // Node takes a connection for a used one, and ends it, when something can be read before the request has begun: a
     // site that is quicker than this process would fail. It does not look behind a plain stream.
     const line = Duplex.from({ readable: tls, writable: tls } as unknown as Parameters<

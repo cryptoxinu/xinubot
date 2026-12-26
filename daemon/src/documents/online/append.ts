@@ -12,6 +12,7 @@ import type { Book } from '../xlsx/workbook.ts';
 import { changedMeanwhile } from './cells.ts';
 import { handsOut, sendsOf } from './outward.ts';
 import { type Holds, type Page, holdsOf, nameOf, pagesOf, spotAt } from './spots.ts';
+import { NotInPlace, isExcel } from './excel.ts';
 import { type OnlinePlan, type Step, type Watched, checkOpen, formatIn, lookFor, seenAs } from './steps.ts';
 
 /**
@@ -29,7 +30,9 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     now === base
       ? first
       : await planRows(now, { ...change, table: await sameTable(now, page, old, first, change.table) });
-  const plan = withRoom(found, page);
+  // A table that the workbook names grows by its own rows, and only so its sums and its look go on.
+  const own = isExcel(now) ? namedIn(found) : null;
+  const plan = own === null ? withRoom(found, page) : found;
   const { last, count, left, right, isMoved, table } = plan;
   const top = last + 1;
   const { id } = page.online;
@@ -59,7 +62,8 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     const holds = holdsOf(value, at);
     const format = formatIn(table, column);
     const above = page.grid.find(last, column);
-    const look = lookFor(value, isMoved && above >= 0 ? page.grid.format(above) : null, format);
+    const isLikeAbove = (isMoved || own !== null) && above >= 0;
+    const look = lookFor(value, isLikeAbove ? page.grid.format(above) : null, format);
     const put = { step: 'put', sheetId: id, row, column, holds } as const;
     steps.push(look === undefined ? put : { ...put, look });
     rows[row - top]?.push({ column, holds });
@@ -69,8 +73,8 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
   const carried = plan.carried.map((column) => {
     const what = nameOf(page, last, column);
     try {
-      const own = follow.cell(page.at(last, column).slice(3), { sheet: index, row: last, column }, what);
-      return { column, own };
+      const text = follow.cell(page.at(last, column).slice(3), { sheet: index, row: last, column }, what);
+      return { column, own: text };
     } catch (e) {
       if (!(e instanceof DocFault)) throw e;
       throw needsApp(`nobody can say here how the formula in ${what} goes on in new rows`);
@@ -83,6 +87,16 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
       rows[row - top]?.push({ column, holds });
       line(row, column, holds.slice(2));
     }
+
+  if (own !== null) {
+    const isLooked = steps.some((s) => s.step === 'put' && s.look !== undefined);
+    if (isLooked) throw new NotInPlace('a new day would stand there as a number');
+    const cells = rows.map((row) => {
+      const at = new Map(row.map((c) => [c.column, c.holds]));
+      return Array.from({ length: right - left + 1 }, (_, i) => at.get(left + i) ?? '');
+    });
+    steps.splice(0, steps.length, { step: 'add', sheetId: id, table: own, row: top, left, rows: cells });
+  }
 
   const longer = longerIn(pages, known, plan, follow);
   for (const x of longer) {
@@ -184,6 +198,13 @@ function withRoom(plan: RowsPlan, page: Page): RowsPlan {
     return plan;
   }
   return { ...plan, isMoved: true };
+}
+/** The name of the table, where new rows can be added at its end and nothing else moves. Null: it has none. */
+function namedIn({ table, last, isMoved }: RowsPlan): string | null {
+  if (table.kind !== 'named') return null;
+  if (isMoved || table.range.bottom !== last)
+    throw new NotInPlace('a total, or something else, stands right under the rows of the table');
+  return table.id;
 }
 function checkPlace(page: Page, { last, count, left, right, isMoved }: RowsPlan): void {
   for (let column = left; column <= right; column++)

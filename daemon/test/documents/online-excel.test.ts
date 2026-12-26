@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import type { Called } from '../../src/tools/types.ts';
+import { refusedWith, words } from '../support/core-tools.ts';
+import { OWN } from '../support/fake-cloud.ts';
+import { ANA, done, set } from './support/orders.ts';
+import { type ExcelLab, STOCK, excelLab } from './support/workbooks-online.ts';
+
+const PIECES = set(['C3', { n: '12' }]);
+const append = (...rows: JsonObject[]): JsonObject => ({ op: 'append', table: 'Orders', rows });
+const order = (name: string, pieces: string): JsonObject => ({
+  ...{ Order: name, Day: { date: '2026-05-04' }, Pieces: { n: pieces }, Price: { n: '1.5' } },
+});
+const structure = (kind: string, at: string, by?: string): JsonObject => ({
+  ...{ op: 'structure', kind, sheet: 'Data', at },
+  ...(by === undefined ? {} : { by }),
+});
+const column = (x: ExcelLab, name: string, count: number): unknown[] =>
+  Array.from({ length: count }, (_, i) => x.book.at(`${name}${i + 1}`));
+
+/** Waits until nobody asks any more, for the proof runs beside everything else. */
+async function proven(x: ExcelLab): Promise<string> {
+  for (let i = 0; i < 1500; i++) {
+    const proof = x.cloud.proofOf(x.cloudAccount);
+    if (proof !== 'none' && !x.one.files.some((f) => f.folder === OWN)) return proof;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return assert.fail('there is no proof');
+}
+
+test('online.graph_batch: the first change goes into a copy, and a small workbook of ours says whether the next can go into the file', async (t) => {
+  const x = await excelLab(t, { proof: 'none' });
+  x.waits = () => undefined;
+  const before = x.file.body;
+  const first = done(await x.edit(x.w, x.source, PIECES));
+  assert.equal(first['state'], 'copy');
+  assert.match(String(first['why']), /nobody has seen yet that Excel for the web changes workbooks/);
+  assert.equal(await proven(x), 'holds');
+  // Nothing of ours is left, and no workbook of the owner was in it.
+  assert.deepEqual(
+    x.one.files.map((f) => f.id === x.file.id || f.name === first['name']),
+    [true, true],
+  );
+  assert.deepEqual([x.file.body, x.book.batches], [before, 0]);
+  const second = done(await x.edit(x.w, x.source, PIECES));
+  assert.deepEqual([second['state'], x.book.at('C3'), x.book.batches], ['done', 12, 1]);
+  assert.equal(x.one.files.length, 2, 'no further copy');
+});
+
+test('online.graph_batch: where Excel for the web does something else, every change stays a copy', async (t) => {
+  const x = await excelLab(t, { proof: 'none' });
+  x.waits = () => undefined;
+  x.excel.isWrong = true;
+  done(await x.edit(x.w, x.source, PIECES));
+  assert.equal(await proven(x), 'fails');
+  const answer = done(await x.edit(x.w, x.source, PIECES));
+  assert.equal(answer['state'], 'copy');
+  assert.deepEqual([x.book.at('C3'), x.book.batches], [10, 0]);
+});
+
+test('online.excel: values go into the workbook as they are meant, once, and undo puts back what stood there', async (t) => {
+  const x = await excelLab(t);
+  const answer = done(
+    await x.edit(
+      ...([x.w, x.source] as const),
+      set(
+        ['A2', '=1+1'],
+        ['A3', 'March 4'],
+        ['A4', "'x"],
+        ['B2', { date: '2026-12-24' }],
+        ['C3', { n: '12.5' }],
+      ),
+    ),
+  );
+  assert.equal(answer['state'], 'done', JSON.stringify(answer));
+  assert.deepEqual(
+    ['A2', 'A3', 'A4', 'B2', 'C3', 'C2', 'E3'].map((ref) => x.book.at(ref)),
+    ['=1+1', 'March 4', "'x", 46380, 12.5, 3, '=C3*D3'],
+  );
+  assert.deepEqual([x.book.lookAt('B2'), x.book.lookAt('D3')], ['yyyy-mm-dd', '#,##0.00 [$€]']);
+  assert.deepEqual([x.book.batches, x.book.sessions.size], [1, 0], 'one batch, and the session is closed');
+  // As a text, and not as the formula that it looks like.
+  const got = await x.read(x.w, { op: 'find', source: x.source, text: '=1+1' });
+  assert.match(JSON.stringify(got), /A2/);
+  const back = done(await x.undo(x.w, answer));
+  assert.equal(back['state'], 'done');
+  assert.deepEqual([column(x, 'A', 4), x.book.at('C3')], [['Order', 'A-1', 'A-2', 'A-3'], 10]);
+  assert.equal(x.one.files.length, 1);
+});
+
+test('online.excel: what somebody else changes after the reading is never overwritten', async (t) => {
+  await t.test('before the edit begins', async (t) => {
+    const x = await excelLab(t);
+    const baseTag = await x.tag(x.w, x.source);
+    const edit = (change: JsonObject): Promise<Called> =>
+      x.sheet(x.w, { op: 'edit', source: x.source, baseTag, changes: [change] });
+    x.book.type('C3', 77);
+    refusedWith(await edit(PIECES), 'conflict', /C3 held "10" and holds "77"/);
+    assert.deepEqual([x.book.at('C3'), x.book.batches], [77, 0]);
+    // A row that has moved is found again.
+    x.book.insert(2, 1);
+    assert.equal(done(await edit(set(['D4', { n: '9' }])))['state'], 'done');
+    assert.deepEqual([x.book.at('D5'), x.book.at('D4'), x.book.at('C4')], [9, 0.1, 77]);
+  });
+  await t.test('in the session, where the file does not say it yet', async (t) => {
+    for (const meddles of [
+      (x: ExcelLab) => x.book.type('C3', 77),
+      (x: ExcelLab) => x.book.insert(2, 1),
+      (x: ExcelLab) => x.book.type('A3', 'Theirs'),
+    ]) {
+      const x = await excelLab(t);
+      const c = await x.tag(x.w, x.source).then((baseTag) => {
+        // The workbook is ahead of its file, as it is for some seconds after each change.
+        x.one.instead = (path) => {
+          if (path.endsWith('/createSession')) {
+            x.book.isLate = true;
+            meddles(x);
+          }
+          return null;
+        };
+        return x.sheet(x.w, { op: 'edit', source: x.source, baseTag, changes: [PIECES] });
+      });
+      refusedWith(c, 'conflict', /somebody has changed what this edit is about/);
+      assert.deepEqual([x.book.batches, x.edits(), x.book.sessions.size], [0, [], 0]);
+    }
+  });
+  await t.test('elsewhere in the workbook, which stays', async (t) => {
+    const x = await excelLab(t);
+    x.excel.before = (w) => w.type('D2', 9);
+    assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+    assert.deepEqual([x.book.at('D2'), x.book.at('C3')], [9, 12]);
+  });
+});
+
+test('online.excel: rows go behind the last one of the table, which grows by them', async (t) => {
+  const x = await excelLab(t);
+  const answer = done(await x.edit(x.w, x.source, append(order('B-1', '5'), order('1-2', '6'))));
+  assert.equal(answer['state'], 'done', JSON.stringify(answer));
+  assert.deepEqual(column(x, 'A', 6), ['Order', 'A-1', 'A-2', 'A-3', 'B-1', '1-2']);
+  assert.deepEqual(
+    [x.book.at('E5'), x.book.at('E6'), x.book.pages[0]?.tables[0]?.bottom],
+    ['=C5*D5', '=C6*D6', 6],
+  );
+  assert.deepEqual(x.book.done, ['POST rows/add']);
+  const back = await x.undo(x.w, answer);
+  assert.equal(done(back)['state'], 'done');
+  assert.deepEqual(
+    [column(x, 'A', 5), x.book.pages[0]?.tables[0]?.bottom],
+    [['Order', 'A-1', 'A-2', 'A-3', null], 4],
+  );
+});
+
+test('online.excel: where the table has a total, the rows go into a copy, and the answer says why', async (t) => {
+  const [data] = STOCK;
+  const total = ['Total', null, { f: 'SUM(C2:C4)', v: 17 }, null, null];
+  const x = await excelLab(t, {
+    sheets: [
+      {
+        name: 'Data',
+        rows: [...(data?.rows ?? []), total],
+        tables: [{ name: 'Orders', ref: 'A1:E5', totals: 1 }],
+      },
+    ],
+  });
+  const c = await x.edit(x.w, x.source, append(order('B-1', '5')));
+  if (c.isError) refusedWith(c, 'needs_app', /total/);
+  else assert.equal(done(c)['state'], 'copy');
+  assert.equal(x.book.batches, 0);
+});
+
+test('online.excel: rows are put in, taken out and sorted by the service, and undone', async (t) => {
+  const x = await excelLab(t);
+  const put = done(await x.edit(x.w, x.source, structure('insert_rows', '3:4')));
+  assert.equal(put['state'], 'done', JSON.stringify(put));
+  assert.deepEqual(column(x, 'A', 6), ['Order', 'A-1', null, null, 'A-2', 'A-3']);
+  assert.equal(x.book.at('E5'), '=C5*D5');
+  assert.equal(done(await x.undo(x.w, put))['state'], 'done');
+  assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', 'A-2', 'A-3']);
+  const gone = done(await x.edit(x.w, x.source, structure('delete_rows', '3')));
+  assert.equal(gone['state'], 'done', JSON.stringify(gone));
+  assert.deepEqual(column(x, 'A', 4), ['Order', 'A-1', 'A-3', null]);
+  const sorted = done(await x.edit(x.w, x.source, structure('sort', 'Orders', 'Pieces desc')));
+  assert.equal(sorted['state'], 'done', JSON.stringify(sorted));
+  assert.deepEqual([column(x, 'A', 3), x.book.at('E2')], [['Order', 'A-3', 'A-1'], '=C2*D2']);
+  assert.deepEqual(x.book.done, ['POST /insert', 'POST /delete', 'POST /delete', 'POST /sort/apply']);
+});
+
+test('online.excel: a lost answer is looked up, a part that was not taken is told, and nothing is sent twice', async (t) => {
+  await t.test('it was carried out, and the file says so some seconds later', async (t) => {
+    const x = await excelLab(t);
+    let waited = 0;
+    x.book.isLate = true;
+    x.waits = (ms) => {
+      waited += ms;
+      if (waited >= 6_000) x.book.catchUp();
+    };
+    x.excel.after = () => ({ status: 504, body: '' });
+    assert.equal(done(await x.edit(x.w, x.source, PIECES))['state'], 'done');
+    assert.deepEqual([x.book.at('C3'), x.book.batches], [12, 1]);
+    assert.ok(waited >= 6_000);
+  });
+  await t.test('only a part of it', async (t) => {
+    const x = await excelLab(t);
+    x.waits = () => undefined;
+    x.excel.refuses = (n) => (n === 2 ? 400 : null);
+    const far = Array.from({ length: 2 }, (_, i): JsonObject => set([i === 0 ? 'C3' : 'C2000', { n: '5' }]));
+    const c = await x.edit(x.w, x.source, ...far);
+    const answer = done(c);
+    assert.deepEqual([answer['state'], answer['notWritten']], ['partial', ['Data!C2000']], words(c));
+    assert.deepEqual([x.book.at('C3'), x.book.at('C2000'), x.book.batches], [5, null, 1]);
+  });
+  await t.test('a no to the first request is one to all', async (t) => {
+    const x = await excelLab(t);
+    x.excel.refuses = () => 400;
+    refusedWith(await x.edit(x.w, x.source, PIECES), 'unsupported', /nothing was changed/);
+    assert.deepEqual([x.book.at('C3'), x.book.batches, x.edits()], [10, 0, []]);
+  });
+});
+
+test('online.excel: a shared workbook is changed after a yes, and a wish for a copy is kept', async (t) => {
+  const x = await excelLab(t, { others: [ANA] });
+  const c = await x.edit(x.w, x.source, PIECES);
+  assert.equal(c.wait?.needs, 'approval', words(c));
+  const card = JSON.stringify(x.p.card(x.actionOf(c).id).body);
+  assert.match(card, /Change this workbook: Stock\.xlsx/);
+  assert.match(card, /Other people can open it and will see the change/);
+  assert.match(card, /C3 \(A-2, Pieces\): 10 → 12/);
+  assert.equal(x.book.batches, 0);
+  assert.equal(done(await x.answer(x.w, c))['state'], 'done');
+  assert.equal(x.book.at('C3'), 12);
+  const y = await excelLab(t);
+  const baseTag = await y.tag(y.w, y.source);
+  const copy = done(
+    await y.sheet(y.w, { op: 'edit', source: y.source, baseTag, changes: [PIECES], to: 'copy' }),
+  );
+  assert.match(String(copy['why']), /a changed copy was asked for/);
+  assert.deepEqual([copy['state'], y.book.batches, y.one.files.length], ['copy', 0, 2]);
+});
+
+test('online.excel: a workbook in a personal OneDrive is never changed in its place, whatever was proved', async (t) => {
+  const x = await excelLab(t);
+  x.one.driveType = 'personal';
+  const answer = done(await x.edit(x.w, x.source, PIECES));
+  assert.deepEqual([answer['state'], x.book.batches], ['copy', 0]);
+});

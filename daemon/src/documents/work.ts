@@ -32,6 +32,7 @@ import { withoutShown } from './pdf/fields.ts';
 import { cutOuts, ownersPart, valuesIn } from './pdf/read.ts';
 import { type OnlineAsk, onlineWork } from './online/work.ts';
 import type { Given, InputName, Request } from './request.ts';
+import { isSameContent } from './same.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
 import { verifyText } from './verify-text.ts';
@@ -65,7 +66,9 @@ export type Work =
   | { is: 'write'; change: Change }
   | { is: 'check'; change: Change }
   /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
-  | { is: 'online'; ask: OnlineAsk };
+  | { is: 'online'; ask: OnlineAsk }
+  /** Whether two files hold the same. No file comes of it (L45c). */
+  | { is: 'same' };
 
 /** What the writer states of its work. Whoever checks it believes nothing of it. */
 export interface Stated {
@@ -103,6 +106,10 @@ export async function carryOut(
     const base = files.other === undefined ? now : await sheetIn(read('other'));
     return { kind: now.kind, answer: json(await onlineWork(work.ask, now, base)) };
   }
+  if (work.is === 'same') {
+    const [a, b] = [await opened(read('input')), await opened(read('other'))];
+    return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { isSame: await isSameContent(a, b) } };
+  }
   if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
   const done = await write(work.change, read);
   if ((done.made?.length ?? 0) > LIMITS.madeBytes)
@@ -115,8 +122,7 @@ const opened = ({ bytes, given, today }: ReturnType<Read>, separator?: Separator
   open(bytes, given.name, { ...given, today, separator });
 async function sheetIn(given: ReturnType<Read>): Promise<Book> {
   const file = await opened(given);
-  if (!('book' in file) || file.book.online === undefined)
-    throw new DocFault('unsupported', 'this is no sheet that exists at a service alone');
+  if (!('book' in file)) throw new DocFault('unsupported', 'this is no table');
   return file.book;
 }
 const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';

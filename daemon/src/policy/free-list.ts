@@ -20,7 +20,7 @@ const isEmpty = (v: unknown): boolean =>
 /** An event that names anybody else tells them of it. */
 const namesNobody = ({ target }: { target: JsonObject }): boolean =>
   isEmpty(target['attendees']) && isEmpty(target['invitees']);
-/** A sheet at a service, by an account that the owner has let edit. The tool names it only then. */
+/** A file at a service, by an account that the owner has let edit. The tool names it only then. */
 const isOnline = ({ target }: ProposedAction): boolean => target['online'] === true;
 /** The folder is one that the owner signed for writing: the tool names it only then, and refuses any other place. */
 const keepsInFolder = (a: ProposedAction): boolean => keepsPlain(a) && a.subject?.kind === 'folder';
@@ -40,11 +40,11 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
-  ...['sheet.create', 'doc.edit', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
+  ...['sheet.create', 'doc.create', 'doc.pdf'].map((operation): [string, Item] => [
     operation,
     { item: 'file', holds: keepsInFolder },
   ]),
-  ...['sheet.edit', 'sheet.undo'].map((operation): [string, Item] => [
+  ...['sheet.edit', 'sheet.undo', 'doc.edit'].map((operation): [string, Item] => [
     operation,
     { item: 'file', holds: (a) => (isOnline(a) ? keepsPlain(a) : keepsInFolder(a)) },
   ]),

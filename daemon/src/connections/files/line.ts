@@ -30,10 +30,18 @@ export class Lost extends XinuError {
   }
 }
 /** A no to one batch: the whole of it is wrong for the service, and nothing of it was done. */
-const notTaken = (): XinuError =>
+export const notTaken = (): XinuError =>
   new XinuError(
     'unsupported',
     'the service did not take this change, and nothing was changed. Something in the sheet stands against it, such as a protected cell, a filter or a merged cell',
+  );
+/** The upload has an address of its own, which the service has closed before the file was in. */
+const notUploaded = (): XinuError =>
+  new XinuError('tool_failed', 'the service did not take the new file, and no file was made. Try again');
+export const nameTaken = (): XinuError =>
+  new XinuError(
+    'conflict',
+    'a file with the name of the new one is there by now, and it stays as it is. Nothing was changed; try again',
   );
 const notAllowed = (): XinuError =>
   new XinuError(
@@ -53,9 +61,21 @@ interface Way {
   /** An address that the service made for this one download. It gets no token: the address is the permission. */
   bare?: true;
   taking?: Taking;
-  /** What is written, as JSON. `mayGo` is asked right before it goes out and throws when it must not. */
-  sends?: { body: string; mayGo: () => void };
+  sends?: Sends;
+  headers?: Record<string, string>;
+  /** It is about a new file, so a conflict is one over its name. */
+  isNew?: true;
 }
+interface Sends {
+  method: 'POST' | 'PUT' | 'DELETE';
+  type?: string;
+  body?: string | Uint8Array;
+  /** Asked right before it goes out, and throws when it must not. Without it nobody loses anything by a second time. */
+  mayGo?: () => void;
+}
+/** Whether it changes something, so that nobody may send it twice. */
+const isChange = (w: Way): boolean => w.sends?.mayGo !== undefined;
+const JSON_TYPE = 'application/json; charset=utf-8';
 interface Said {
   status: number;
   headers: IncomingHttpHeaders;
@@ -91,11 +111,45 @@ export class Line {
     if (this.isOver) throw new XinuError('paused', 'what used this account was ended');
   }
 
-  async json(url: URL, about: About): Promise<JsonObject> {
-    const said = await this.#ask(url, { about });
-    const body = jsonOf(said.body);
-    if (said.status !== 200 || typeof body !== 'object' || body === null || Array.isArray(body))
-      throw unreadable();
+  async json(url: URL, about: About, headers: Record<string, string> = {}): Promise<JsonObject> {
+    const said = await this.#ask(url, { about, headers });
+    const body = objectIn(said.body);
+    if (said.status !== 200 || body === null) throw unreadable();
+    return body;
+  }
+
+  /** Says or prepares something at the service, by which nothing of the owner changes yet. */
+  async tells(
+    url: URL,
+    body: JsonObject | null,
+    o: Pick<Way, 'about' | 'headers' | 'isNew'> & { method?: 'POST' | 'DELETE' },
+  ): Promise<{ headers: IncomingHttpHeaders; body: JsonObject }> {
+    const { method = 'POST', ...way } = o;
+    const sends: Sends = {
+      method,
+      ...(body === null ? {} : { type: JSON_TYPE, body: JSON.stringify(body) }),
+    };
+    const said = await this.#ask(url, { ...way, sends });
+    if (said.status > 204) throw unreadable();
+    return { headers: said.headers, body: objectIn(said.body) ?? {} };
+  }
+
+  /**
+   * The bytes of a new file, to the address that the service gave for them. `bare`: that address is the permission. Once,
+   * as `send`.
+   */
+  async puts(
+    url: URL,
+    bytes: Uint8Array,
+    o: { type: string; mayGo: () => void; bare?: true; headers?: Record<string, string> },
+  ): Promise<JsonObject> {
+    const { type, mayGo, headers = {}, bare } = o;
+    const said = await this.#ask(url, {
+      ...{ about: 'file', isNew: true, headers, sends: { method: 'PUT', type, body: bytes, mayGo } },
+      ...(bare === undefined ? {} : { bare }),
+    });
+    const body = objectIn(said.body);
+    if ((said.status !== 200 && said.status !== 201) || body === null) throw new Lost();
     return body;
   }
 
@@ -103,10 +157,12 @@ export class Line {
    * Writes, once. A "later" of the service says that nothing was done, so after one of those it goes out a second time,
    * and that is the last. Throws `Lost` when it may have been carried out; any other error says that it was not.
    */
-  async send(url: URL, body: JsonObject, o: { about: About; mayGo: () => void }): Promise<void> {
+  async send(url: URL, body: JsonObject, o: { about: About; mayGo: () => void }): Promise<JsonObject> {
     const { about, mayGo } = o;
-    const { status } = await this.#ask(url, { about, sends: { body: JSON.stringify(body), mayGo } });
-    if (status !== 200) throw new Lost();
+    const sends: Sends = { method: 'POST', type: JSON_TYPE, body: JSON.stringify(body), mayGo };
+    const said = await this.#ask(url, { about, sends });
+    if (said.status !== 200) throw new Lost();
+    return objectIn(said.body) ?? {};
   }
 
   /** Where the service sends whoever asks here. */
@@ -133,7 +189,8 @@ export class Line {
     }
   }
 
-  async #once(url: URL, { bare, taking, sends }: Way): Promise<Said> {
+  async #once(url: URL, way: Way): Promise<Said> {
+    const { bare, taking, sends } = way;
     const { http, credentials, signal, asker, turn } = this.#p;
     await turn();
     const token = bare === true ? null : await credentials.token();
@@ -150,15 +207,17 @@ export class Line {
       return true;
     };
     const line: { stood: boolean } = { stood: false };
-    sends?.mayGo();
+    sends?.mayGo?.();
     try {
       const got = await http.ask({
         ...{ url, signal, asker },
-        totalMs: sends !== undefined ? SEND_MS : taking === undefined ? ANSWER_MS : FILE_MS,
-        ...(sends === undefined ? {} : { method: 'POST', body: sends.body }),
+        totalMs: timeFor(way),
+        ...(sends === undefined ? {} : { method: sends.method }),
+        ...(sends?.body === undefined ? {} : { body: sends.body }),
         onLine: () => (line.stood = true),
         headers: {
-          ...(sends === undefined ? {} : { 'content-type': 'application/json; charset=utf-8' }),
+          ...way.headers,
+          ...(sends?.type === undefined ? {} : { 'content-type': sends.type }),
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(taking === undefined ? { accept: 'application/json' } : { 'accept-encoding': 'identity' }),
         },
@@ -172,7 +231,7 @@ export class Line {
       return taking === undefined ? got : { ...got, body: Buffer.concat(wrong) };
     } catch (e) {
       // From here on the service may have it, whatever has ended the wait for its answer.
-      if (sends !== undefined && line.stood) throw new Lost();
+      if (isChange(way) && line.stood) throw new Lost();
       // What was stopped here says nothing of the service.
       if (signal.aborted || reasonOf(e) === null) throw e;
       if (e instanceof XinuError && e.code === 'paused') throw e;
@@ -181,11 +240,13 @@ export class Line {
   }
 
   /** An error, or for how long the service wants to be left alone. */
-  #whatIs({ status, headers, body }: Said, { about, bare, sends }: Way): Error | number {
+  #whatIs({ status, headers, body }: Said, way: Way): Error | number {
+    const { about, bare, sends } = way;
     const later = (): number => retryAfter(headers, this.#p.clock.now()) ?? LATER_MS;
     if (status === 429) return later();
-    if (status >= 500) return sends === undefined ? new Met('server_unreachable') : new Lost();
-    if (bare === true) return noSuchFile();
+    if (status >= 500) return isChange(way) ? new Lost() : new Met('server_unreachable');
+    if (status === 409 && way.isNew === true) return nameTaken();
+    if (bare === true) return sends === undefined ? noSuchFile() : notUploaded();
     if (status === 401) return new Met('expired');
     // There may be an account and no place for files in it.
     if (status === 404 || status === 410)
@@ -200,6 +261,14 @@ export class Line {
   }
 }
 
+const timeFor = ({ sends, taking }: Way): number => {
+  if (taking !== undefined || typeof sends?.body === 'object') return FILE_MS;
+  return sends?.mayGo === undefined ? ANSWER_MS : SEND_MS;
+};
+function objectIn(bytes: Buffer): JsonObject | null {
+  const body = jsonOf(bytes);
+  return typeof body === 'object' && body !== null && !Array.isArray(body) ? body : null;
+}
 function jsonOf(body: Buffer): Json {
   try {
     return JSON.parse(body.toString('utf8')) as Json;

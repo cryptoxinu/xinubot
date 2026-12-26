@@ -41,6 +41,12 @@ export const textFile = ({ text, known }: PlainText): DocFile => ({
   reference: () => null,
 });
 
+/** Bytes of ours, for whoever works on them or checks them. */
+export const madeFile = (name: string, bytes: Uint8Array): Source => ({
+  name,
+  copy: (to) => copied(Readable.from([bytes]), to, LIMITS.placeBytes),
+});
+
 /** Copies what a stream gives, and stops at the limit before it is on the disk. */
 async function copied(
   from: AsyncIterable<Uint8Array>,
