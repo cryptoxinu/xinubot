@@ -1,6 +1,7 @@
 import Foundation
 import HelperTestSupport
 import Testing
+import XinuProtocol
 
 @testable import HelperCore
 
