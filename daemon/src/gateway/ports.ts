@@ -69,7 +69,7 @@ export interface Listener {
 /** What a listener says of a connection that did not come in under its own `names`. */
 export interface Door {
   names: readonly string[];
-  /** It came with the link key of the open pairing code, which reaches the routes of pairing and nothing else. */
+  /** It came with the link key of the open pairing code, or from a new Mac that was dialled. That reaches the routes of pairing and nothing else. */
   pairingOnly: boolean;
 }
 
@@ -89,12 +89,28 @@ export interface LinkAdmission {
 export interface LinkList {
   devices: string[];
   code?: string;
+  /** The keys of new Macs whose offers are open: dialled once, for the pairing routes alone, and never let in. */
+  offered?: string[];
   gone?: { key: string; word: string }[];
   off?: string;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
   admit(list: LinkList): Promise<void>;
+  /**
+   * Dials the new Mac of an offer that the owner signed, before `PairingHost.enrol` takes it: what was stored there and then
+   * undone counts as revoked. `link` is missing when nobody answered. Throws when Xinu Host would not take the offer.
+   */
+  dial(asked: EnrolAsked): Promise<{ link?: LinkPlace }>;
+}
+
+/** What Xinu Host is told of a new device: the offer, and the owner's signature over it, which it checks itself. */
+export interface EnrolAsked {
+  deviceId: string;
+  /** Left out for a device that cannot approve. */
+  keyId?: string;
+  owner: OwnerSigned;
+  offer: PairingOffer;
 }
 
 /** Built in L08. `confirm` is true once its key is active. */
@@ -108,7 +124,7 @@ export interface PairingHost {
   }): Promise<boolean>;
   /** The attempt is over here, for instance by the no of the new device: its window at the Mac closes. */
   cancel(pairingId: string): Promise<void>;
-  enrol(p: { deviceId: string; keyId?: string; owner: OwnerSigned; offer: PairingOffer }): Promise<boolean>;
+  enrol(asked: EnrolAsked): Promise<boolean>;
   forget(deviceId: string, keyIds: string[]): Promise<void>;
   /** `activates`: the replacement whose sign-in is complete. */
   retire(keyId: string, activates?: string): Promise<void>;

@@ -148,9 +148,15 @@ extension Store {
     }
   }
 
+  /// Where the daemon does not have the text yet. Those of a talk that it does not know are left out: it can take none,
+  /// and each try would bring it their files again.
   public func threadsWithUnsentText() async throws -> [ThreadId] {
     try await db.read {
-      try String.fetchAll($0, sql: "SELECT thread_id FROM composer WHERE dirty")
+      try String.fetchAll(
+        $0,
+        sql: """
+          SELECT thread_id FROM composer WHERE dirty AND thread_id IN (SELECT id FROM threads)
+          """)
     }
   }
 

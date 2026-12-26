@@ -9,22 +9,23 @@ import XinuSecurity
 public enum EarlierMac: Sendable, Equatable {
   /// It did not answer, or was not asked.
   case quiet
-  case answers, pausing, paused, notPaused
+  case answers, pausing, paused
+  /// It said no.
+  case notPaused
+  /// No word came back. It may be paused, and the same order again pauses once.
+  case unsure
   /// Xinu Bot did not come up there, or an update waits for the owner's word: it says so and does nothing. It can come up
   /// again, so it is still to be paused.
   case down
 
   /// It answers and is not paused, so the owner can do something about it.
-  public var isUnpaused: Bool { [.answers, .pausing, .notPaused, .down].contains(self) }
+  public var isUnpaused: Bool { [.answers, .pausing, .notPaused, .unsure, .down].contains(self) }
   var takesPause: Bool { isUnpaused && self != .pausing }
 
-  /// What it is after it did not take the pause.
+  /// What is known of it when no yes came back.
   static func after(_ error: any Error) -> EarlierMac {
-    if case DaemonError.refused(let body) = error, body.isWaitingForUpdate {
-      .down
-    } else {
-      .notPaused
-    }
+    guard case DaemonError.refused(let body) = error else { return .unsure }
+    return body.isWaitingForUpdate ? .down : .notPaused
   }
 }
 
@@ -37,10 +38,11 @@ extension Daemon {
     } catch DaemonError.tooOld { return true } catch { return false }
   }
 
-  /// The same id again pauses once.
+  /// The same id again pauses once. Whatever is no yes throws.
   func pauseEverything(_ id: UUID) async throws {
     let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
-    let _: JSONObject = try await call("POST", "/pause", order)
+    let answer: JSONObject = try await call("POST", "/pause", order)
+    guard answer["paused"] == .bool(true) else { throw DaemonError.unreadable }
   }
 }
 

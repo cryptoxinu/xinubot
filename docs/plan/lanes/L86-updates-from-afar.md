@@ -72,7 +72,7 @@ the signed body itself (SEC-291), when the update is ordered, and takes nothing 
 | 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. What fails is tried again until one of the two builds runs, and when neither does the daemon only says what is wrong (R-542, points 3 and 4). |
 | 8 | **What a rollback may not undo** is L33's rule 20: the ledger is applied first. A Xinu Host from before the memory of signed rules drops that memory at its first write (CHANGES 576). Keys, devices and grants that have ended stay ended. The page that asks for the signature says that rules taken away before are no longer checked until the owner looks through them; the next newer version says it again with the notice `rules_told_anew`. |
 | 9 | **Ages.** A daemon serves apps whose `max` is at most two releases behind its own. An app speaks to a daemon one release older or newer. The range is a number in `proto/`, raised only by a change that breaks a reader. |
-| 10 | **Too old.** The app keeps its mirror readable, its outbox, Stop and Deny, shows one page "Update [this app, or Xinu Bot on your Mac]", and sends nothing else. An older app is never given a weaker check: a body it cannot sign in the current form is refused. |
+| 10 | **Too old.** The app keeps its mirror readable, its outbox, and Stop and Deny to a Mac that proved who it is, shows one page "Update [this app, or Xinu Bot on your Mac]", and sends nothing else. An older app is never given a weaker check: a body it cannot sign in the current form is refused. |
 | 11 | **The Mac chat app** updates as L33's rule 16 says: it never replaces itself; the page opens the release. |
 | 12 | **One installation at a time.** On a host with a hosted installation each update is its own (R-254); nothing here switches two. |
 
@@ -96,6 +96,8 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
 | `update.again` | integration, macOS | "Stop", a quit and an orderly end are no fall. The newer build is tried again by a tap while the one before waits (R-542, points 15 to 19) |
 | `release` | integration | Trial, rescue, the build that waits and the way back with releases, by a port and over the link |
+| `second` | integration | A second update that fails in its copy, is refused, or is stopped leaves the way back of the first one, with its data (CHANGES 880) |
+| `WayBackTests`, `BuildSwitchTests` | Swift | One write or read that fails costs no build, and a build that was good is watched as long as there is a way back (CHANGES 883) |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
 
 ## What only a release does

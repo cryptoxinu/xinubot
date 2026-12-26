@@ -117,6 +117,7 @@ jobs:
           } > apps/ios/Config/Identity.local.xcconfig
       - name: Archive and sign
         run: |
+          set -euo pipefail
           XINU_BUILD="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT" \
             apps/ios/Tools/archive.sh app-store-connect "$RUNNER_TEMP/out" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload

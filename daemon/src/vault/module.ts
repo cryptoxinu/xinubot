@@ -189,18 +189,6 @@ export function vaultModule(o: VaultOptions = {}): DaemonModule {
         settle,
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
-      child = o.reader?.(h) ?? null;
-      if (child !== null) h.provide('vaultReader', watched(child));
-      h.extend('toolRegistry', (r) =>
-        r.register(
-          catchTool({
-            late: () => h.port('lateWords'),
-            isUntrusted: (threadId) => h.port('labels').read(threadId).labels.untrusted,
-            before: ({ runId, stepId }) => h.store.readTx((r) => catchesOf(r, runId, stepId)),
-          }),
-        ),
-      );
-      registerFacts(CATCH_TOOL, '*', []);
       // The vault of that time lacks the value, and the message of that time has it in clear: so the message goes (R-545).
       h.extend('updates', (u) =>
         u.onAgain('vault', async (sources, ours) => {
@@ -218,6 +206,18 @@ export function vaultModule(o: VaultOptions = {}): DaemonModule {
           );
         }),
       );
+      child = o.reader?.(h) ?? null;
+      if (child !== null) h.provide('vaultReader', watched(child));
+      h.extend('toolRegistry', (r) =>
+        r.register(
+          catchTool({
+            late: () => h.port('lateWords'),
+            isUntrusted: (threadId) => h.port('labels').read(threadId).labels.untrusted,
+            before: ({ runId, stepId }) => h.store.readTx((r) => catchesOf(r, runId, stepId)),
+          }),
+        ),
+      );
+      registerFacts(CATCH_TOOL, '*', []);
       h.extend('revocationLedger', (ledger) =>
         ledger.onPurged('itm_', {
           entries: forgottenIn,

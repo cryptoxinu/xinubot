@@ -21,12 +21,20 @@
       /// So many times the question was asked.
       public var questions = 0
       public var address: PushRegistration?
+      /// The push service says nothing, and so many wait for it.
+      public var isSilent = false
+      public var waiting = 0
     }
     public let state = Mutex(State())
     public let answers = NoticeReplies()
     public init() {}
-    public func register() -> PushRegistration? {
-      state.withLock { $0.permission == .allowed ? $0.address : nil }
+    public func register() async throws -> PushRegistration? {
+      if state.withLock({ $0.isSilent }) {
+        state.withLock { $0.waiting += 1 }
+        defer { state.withLock { $0.waiting -= 1 } }
+        try await Task.sleep(for: .seconds(3600))
+      }
+      return state.withLock { $0.permission == .allowed ? $0.address : nil }
     }
     public func unregister() { state.withLock { $0.address = nil } }
     public func permission() -> NoticePermission { state.withLock { $0.permission } }

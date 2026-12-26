@@ -191,8 +191,12 @@ export class FakePairingHost implements PairingHost {
     owner: OwnerSigned;
     offer: PairingOffer;
   }): Promise<boolean> {
+    const isKnown = this.enrolled.some(
+      (e) => e.deviceId === p.deviceId && this.keys.get(e.keyId ?? '') === 'active',
+    );
     this.enrolled.push(p);
-    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, 'pending');
+    // The first key of a device counts at once, as at Xinu Host.
+    if (p.keyId !== undefined && this.helper !== 'no') this.keys.set(p.keyId, isKnown ? 'pending' : 'active');
     await this.meanwhile();
     if (this.helper === 'fails') throw new Error('the helper broke');
     return this.helper === 'yes';

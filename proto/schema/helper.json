@@ -1097,6 +1097,12 @@
           "items": { "$ref": "#/$defs/LinkKey" }
         },
         "code": { "$ref": "#/$defs/LinkKey" },
+        "offered": {
+          "description": "The keys of new devices whose offers are open. Such a key is dialled once, reaches the pairing routes alone, and may not call.",
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/LinkKey" }
+        },
         "gone": {
           "description": "The devices that were revoked last. A call with such a key is closed with the daemon's own word on it.",
           "type": "array",
@@ -1109,6 +1115,12 @@
           "maxLength": 300
         }
       }
+    },
+    "LinkDialed": {
+      "description": "`link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "link": { "$ref": "#/$defs/LinkPlace" } }
     },
     "LinkGone": {
       "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs.",
@@ -1902,6 +1914,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/LinkAdmitParams" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.link_dial": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DeviceEnrolParams" },
+      "result": { "$ref": "#/$defs/LinkDialed" }
     },
     "daemon.status": {
       "from": "helper",

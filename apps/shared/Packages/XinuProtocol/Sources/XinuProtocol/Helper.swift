@@ -1981,14 +1981,25 @@ public struct LinkPlace: Codable, Sendable, Equatable {
 public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
+  public var offered: [LinkKey]?
   public var gone: [LinkGone]?
   public var off: String?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, offered: [LinkKey]? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
     self.devices = devices
     self.code = code
+    self.offered = offered
     self.gone = gone
     self.off = off
+  }
+}
+
+/// `link`: where the new device finds this Mac from then on. Left out when it could not be reached. The new device is not enrolled by it.
+public struct LinkDialed: Codable, Sendable, Equatable {
+  public var link: LinkPlace?
+
+  public init(link: LinkPlace? = nil) {
+    self.link = link
   }
 }
 
@@ -2618,6 +2629,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
   case systemLinkAdmit = "system.link_admit"
+  case systemLinkDial = "system.link_dial"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"

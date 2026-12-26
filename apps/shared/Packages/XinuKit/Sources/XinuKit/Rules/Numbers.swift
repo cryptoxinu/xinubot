@@ -11,7 +11,7 @@ public struct Amount: Equatable, Sendable {
   public var unit: String
 
   public init(n: Double, unit: String = "") {
-    self.n = n
+    self.n = Rules.sound(n)
     self.unit = unit
   }
 
@@ -367,14 +367,11 @@ public struct Moment: Equatable, Sendable {
 
 extension Rules {
   /// 12 digits, so that 0.1 + 0.2 is 0.3 in both languages.
-  static func tidy(_ n: Double) -> Double { Double(String(format: "%.11e", n)) ?? n }
+  static func tidy(_ n: Double) -> Double {
+    n.isFinite ? Double(String(format: "%.11e", n)) ?? n : n > 0 ? most : n < 0 ? -most : 0
+  }
 
   static func half(_ n: Double) -> Double { (n + 0.5).rounded(.down) }
-
-  /// A number as a whole one, whatever it is: a view that is kept may be older than its rules.
-  static func whole(_ n: Double) -> Int {
-    n.isNaN ? 0 : Int(min(Amount.most, max(-Amount.most, n)))
-  }
 
   /// 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere.
   public static func sayNumber(_ n: Double, unit: String = "", decimals: Int? = nil) -> String {

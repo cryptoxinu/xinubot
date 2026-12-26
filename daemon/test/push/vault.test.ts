@@ -41,6 +41,28 @@ for (const isOpen of [false, true])
     assert.equal(x.g.rows("SELECT 1 FROM cards WHERE id = ? AND state = 'open'", card).length, 1);
   });
 
+/** A phone shows one notice for each conversation, so a newer one takes the place of the older. */
+for (const [how, taken] of [
+  ['arrived', 0],
+  ['may have arrived', 1],
+] as const)
+  test(`push: an answer with a value, in whose place a newer one ${how}, is ${taken === 0 ? 'left alone' : 'taken away'}`, async (t) => {
+    const x = await lab(t);
+    const thread = x.g.thread();
+    const { messageId, runId } = (await x.phone.send(thread, VALUE)) as { messageId: string; runId: string };
+    await x.g.clock.advance(1000);
+    x.ends(runId, `What is ${VALUE}?`);
+    await x.told(1);
+    if (taken === 1) x.apple.next.push('drop');
+    x.ends(x.run(thread), 'It is fine now.');
+    await x.told(2);
+    await save(x, messageId);
+    await x.g.clock.advance(1000);
+    if (taken === 1) assert.deepEqual(await gone(x), [thread]);
+    await x.calm();
+    assert.equal(x.apple.quiet.length, taken);
+  });
+
 test('push: a notice that waits while the vault takes a value of it goes out with the stand-in', async (t) => {
   const x = await lab(t);
   x.secret.text = null;

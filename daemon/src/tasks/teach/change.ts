@@ -21,6 +21,16 @@ const LEAVES =
   /(?<!\p{L})(?:not|no|never|drop|without|skip|leave out|remove|exclude|take .+ out|stop|don't|do not|forget|instead of|rather than|nicht|ohne|kein\p{L}*|no longer)(?!\p{L})/iu;
 const ADDS =
   /(?<!\p{L})(?:also|too|as well|add|include|plus|instead|take|use|check|look at|auch|también|aussi)(?!\p{L})/iu;
+const LEAVING =
+  '(?:drop|skip|leave out|remove|exclude|forget|delete|stop|without|take [^,;]{1,60}? out|weglassen|auslassen|entfernen|streichen)(?!\\p{L})';
+const KEEPS = new RegExp(
+  `(?<!\\p{L})(?:never|do not|don't|dont|must not|should not|shouldn't|no longer|nie|niemals|nicht)(?: \\p{L}+){0,2} ${LEAVING}` +
+    // As far as the next word that takes something away by itself.
+    `(?:(?!(?:[,;]| and| but| und| aber)+ (?:\\p{L}+ )?${LEAVING}).)*`,
+  'gu',
+);
+/** "Never remove Kestrel, and drop Rondo": the part of plain words that says what is not to go. */
+const keptIn = (plain: string): string => (plain.match(KEEPS) ?? []).join(' ');
 /** The places of a task that some words name. */
 const placesIn = (task: TaskJson, words: string): TaskSource[] =>
   task.sources.filter((s) => {
@@ -40,7 +50,11 @@ export const rulesMeant = (task: TaskJson, words: string): TaskRule[] =>
     .filter(({ n }) => n >= 0.5)
     .sort((a, b) => b.n - a.n)
     .map(({ r }) => r);
-export const takesBack = (words: string): boolean => UNRULES.test(spokenPlainly(words));
+export const takesBack = (words: string): boolean => {
+  // "Never drop the rule" takes nothing back, and "you don't have to skip it any more" does.
+  const plain = spokenPlainly(words).replace(KEEPS, (x) => (/ (?:have|need) to /u.test(x) ? x : ' '));
+  return UNRULES.test(plain);
+};
 
 /**
  * What a statement of the owner makes of a task that is there. Code alone reads it (R-371, point 7). Null: it takes a
@@ -61,8 +75,12 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
     (n) => !named.some((s) => letters(s.label).includes(letters(n.name))),
   );
   if (named.length > 0 && LEAVES.test(plain) && isAboutPlaces(plain, named)) {
-    const going = named.filter((s) => !isKept(plain, s));
-    if (going.length > 0) return withSources(withoutSources(task, going), fresh, places, words, said);
+    const guarded = placesIn(task, keptIn(plain));
+    const going = named.filter((s) => !guarded.includes(s) && !isKept(plain, s));
+    if (going.length > 0) {
+      const now = withSources(withoutSources(task, going), fresh, places, words, said);
+      return guarded.length === 0 ? now : { ...now, task: ruled(now.task, said, at) };
+    }
   }
   if (fresh.length > 0 && ADDS.test(plain) && !LEAVES.test(plain))
     return withSources(task, fresh, places, words, said);
@@ -151,13 +169,17 @@ function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
   const rule = ruleAt(said, at, { fields, sources: task.sources, id });
   // The same thing said anew takes the place of the old rule, and is no second one.
   const over = task.rules.filter((r) => isSameThing(r, rule));
+  const ended = over.filter((r) => letters(r.words) !== letters(rule.words));
   const rules = [...task.rules.filter((r) => !over.includes(r)), rule];
   if (rules.length > LIMITS.rules)
     throw new XinuError('invalid_argument', `a task has ${LIMITS.rules} rules at most`);
   const exact = task.exact || rule.check?.kind === 'in_order';
   const result = { ...task.result, ...(fields.length === 0 ? {} : { fields }) };
-  return { task: { ...task, rules, exact, result }, line: confirmed(words) };
+  const line = [confirmed(words), ...(ended.length === 0 ? [] : [holdNoMore(ended)])].join(' ');
+  return { task: { ...task, rules, exact, result }, line };
 }
+const holdNoMore = (rules: readonly TaskRule[]): string =>
+  `This holds no more: "${rules.map((r) => voiced(r.words).replace(/[.!]+$/u, '')).join('", "')}".`;
 export function isSameThing(a: TaskRule, b: TaskRule): boolean {
   if (letters(a.words) === letters(b.words)) return true;
   const [x, y] = [a.check, b.check];
@@ -174,7 +196,7 @@ export function allowsMore(old: RuleCheck | undefined, now: RuleCheck | undefine
 export function withoutRules(task: TaskJson, going: readonly TaskRule[]): Changed {
   return {
     task: { ...task, rules: task.rules.filter((r) => !going.includes(r)) },
-    line: `This holds no more: "${going.map((r) => voiced(r.words).replace(/[.!]+$/u, '')).join('", "')}".`,
+    line: holdNoMore(going),
   };
 }
 
