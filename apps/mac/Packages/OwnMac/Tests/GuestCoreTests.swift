@@ -37,7 +37,7 @@ private final class Host {
   }
 }
 
-@Suite("guest.helper") struct GuestHelperTests {
+@Suite("guest.helper", .timeLimit(.minutes(1))) struct GuestHelperTests {
   private let system = FakeSystem()
   private let clock = TestClock()
   private let asked = Asked()

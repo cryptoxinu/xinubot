@@ -103,7 +103,7 @@ private func code(_ work: () async throws -> Void) async -> ErrorCode? {
   return nil
 }
 
-@Suite("machine.recorded") struct MachineRecordedTests {
+@Suite("machine.recorded", .timeLimit(.minutes(1))) struct MachineRecordedTests {
   @Test("it is written down before it gets its order, and forgotten when it has ended")
   func isWrittenDown() async throws {
     let b = try Bench()
@@ -186,7 +186,7 @@ private func code(_ work: () async throws -> Void) async -> ErrorCode? {
   }
 }
 
-@Suite("stop.ends_machine") struct MachineEndsTests {
+@Suite("stop.ends_machine", .timeLimit(.minutes(1))) struct MachineEndsTests {
   @Test("what the daemon asks for goes to the program, and the answer waits for what it says")
   func orders() async throws {
     let b = try Bench()
@@ -302,7 +302,7 @@ private func code(_ work: () async throws -> Void) async -> ErrorCode? {
   }
 }
 
-@Suite("own_mac.place") struct MachinePlaceTests {
+@Suite("own_mac.place", .timeLimit(.minutes(1))) struct MachinePlaceTests {
   @Test("the facts are those of the guest and its volume")
   func facts() async throws {
     let b = try Bench()

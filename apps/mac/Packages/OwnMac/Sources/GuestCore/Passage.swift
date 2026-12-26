@@ -44,7 +44,7 @@ public final class Passage: Sendable {
   }
 
   /// Asks for the one page that the proxy itself answers, so that the host sees the whole way work once.
-  static func ask(port: UInt16) -> Bool {
+  public static func ask(port: UInt16) -> Bool {
     let end = socket(AF_INET, SOCK_STREAM, 0)
     guard end >= 0 else { return false }
     defer { close(end) }
