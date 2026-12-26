@@ -21,6 +21,7 @@ import { tempRoot } from '../support/temp-store.ts';
 const LEFT_OUT = /^(?:apps|docs|spikes|\.github)\//;
 const BUT = [
   'docs/plan/07-contracts.md',
+  'apps/mac/App/Assembly.swift',
   'apps/shared/Packages/XinuProtocol/',
   'apps/shared/Packages/XinuFeatures/Sources/',
   'apps/mac/Packages/HelperCore/Sources/Schema/',
@@ -64,7 +65,9 @@ function linkPackages(from: string, to: string): void {
 }
 
 function run(root: string, args: readonly string[]): Promise<Ran> {
-  const { NODE_TEST_CONTEXT: _, XINU_TEST_DATABASE: __, ...env } = process.env;
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  delete env.XINU_TEST_DATABASE;
   const child = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
   const said: Buffer[] = [];
   child.stdout.on('data', (b: Buffer) => said.push(b));
@@ -82,7 +85,8 @@ export function copyTree(t: TestContext): Tree {
     // On a Mac the copy takes no room until it is written to.
     copyFileSync(join(ROOT, path), join(root, path), constants.COPYFILE_FICLONE);
   }
-  symlinkSync(join(ROOT, 'node_modules'), join(root, 'node_modules'));
+  // Its programs are pinned and fetched by the installation, and looked at again before they run.
+  for (const path of ['node_modules', 'tools/.cache']) symlinkSync(join(ROOT, path), join(root, path));
   for (const name of ['proto', 'daemon', 'tools', 'fakes', 'evals'])
     linkPackages(join(ROOT, name, 'node_modules'), join(root, name, 'node_modules'));
 
@@ -95,9 +99,9 @@ export function copyTree(t: TestContext): Tree {
     ...{ read, put, has: (path) => existsSync(join(root, path)) },
     behind(path, anchor, text) {
       const old = read(path);
-      const found = typeof anchor === 'string' ? anchor : (anchor.exec(old)?.[0] ?? '');
-      const at = old.indexOf(found);
-      if (found === '' || at < 0)
+      const found = typeof anchor === 'string' ? anchor : anchor.exec(old)?.[0];
+      const at = found === undefined ? -1 : old.indexOf(found);
+      if (found === undefined || at < 0)
         throw new Error(`${path} has no ${String(anchor)} any more, so the recipe has to be followed anew`);
       const end = at + found.length;
       put(path, old.slice(0, end) + text + old.slice(end));

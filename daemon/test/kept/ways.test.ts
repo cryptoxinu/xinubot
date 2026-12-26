@@ -40,7 +40,7 @@ test('kept: the backup, a kill in the middle and the way back', async (t) => {
       await phone.snapshot();
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       const { runId } = await phone.send((thread as { id: string }).id, 'Good morning.');
-      assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+      assert.equal(await d.settled(runId as string), 'succeeded', d.lines.slice(-8).join(''));
       assert.notEqual(await code(), await code(), 'a code counts once');
     },
   );

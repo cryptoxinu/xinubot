@@ -20,10 +20,10 @@ export const starter: Recipe = {
     {
       says: TEST,
       does(tree) {
-        tree.behind(TEST, /deepEqual\(starters\(\), \[[^;]*(?=\n  \]\))/, `\n    '${NAME}',`);
+        tree.behind(TEST, /deepEqual\(starters\(\), \[[^;]*(?=\n {2}\]\))/, `\n    '${NAME}',`);
         tree.behind(
           TEST,
-          /starter\(slug\)\.tools\]\)\), \{[^;]*(?=\n  \}\))/,
+          /starter\(slug\)\.tools\]\)\), \{[^;]*(?=\n {2}\}\))/,
           `\n    '${NAME}': ['browser', 'files_write', 'schedule'],`,
         );
       },

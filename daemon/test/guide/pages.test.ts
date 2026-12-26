@@ -14,7 +14,7 @@ test('guide.pages: every page of the apps is registered, and something opens it'
   const list = files.find((f) => f.path === 'Registry/Registrations.swift')?.text ?? '';
   const registered = [...list.matchAll(/\.surface\((\w+)\.self\)/g)].map(([, name = '']) => name);
   const pages = files.flatMap(({ path, text }) =>
-    [...text.matchAll(/\benum (\w+): Surface \{\s+(?:public )?static let id = "([^"]+)"/g)].map(
+    [...text.matchAll(/\benum (\w+): Surface \{\s+(?:\w+ )*static let id = "([^"]+)"/g)].map(
       ([, name = '', id = '']) => ({ name, id, path }),
     ),
   );
