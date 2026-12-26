@@ -1,4 +1,4 @@
-import type { Json, Labels, NoGrant, Origin } from '@xinu/proto';
+import type { CanSend, Json, Labels, NoGrant, Origin } from '@xinu/proto';
 
 /** `mail`, `slack` and `text` today. A connector adds its own through `registerTargetBuilder`. */
 export type Channel = string;
@@ -260,6 +260,10 @@ export interface DraftContext {
   ask: { brief: string; points: string[]; verbatim: string[]; subject?: string };
   /** The owner has said who this is, and the text is still in the voice before. */
   stale?: true;
+  /** Why the channel could not send it at the last try. Absent: it could, or nobody has tried. */
+  canSend?: CanSend;
+  /** Why the owner's last Send did not go, for the card. An edit takes it away, and so does the next Send. */
+  notSent?: string;
   /** The step of the last rewrite, so that one which runs again after a crash finds what it did. */
   step?: string;
 }

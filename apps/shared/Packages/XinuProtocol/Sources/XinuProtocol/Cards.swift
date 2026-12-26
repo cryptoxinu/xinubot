@@ -420,6 +420,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var handoff: Handoff?
   public var settles: Settles?
   public var canSend: CanSend?
+  public var notSent: String?
   public var accountName: String?
   public var noGrant: NoGrant?
   public var notes: [DraftNote]?
@@ -427,7 +428,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
   public var samePerson: SamePerson?
   public var earlier: [EarlierCopy]
 
-  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, accountName: String? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
+  public init(draftId: DraftId, rev: Int, state: DraftState, actionId: ActionId? = nil, target: SendTarget, recipients: [RecipientName], text: String, withSignature: Bool, voice: Slug, voiceVersion: Int, voiceReason: String, language: String, flags: [DraftFlag], claims: [JSONValue], lint: JSONValue, grantMaySend: Bool, undoUntil: Millis? = nil, held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, canSend: CanSend? = nil, notSent: String? = nil, accountName: String? = nil, noGrant: NoGrant? = nil, notes: [DraftNote]? = nil, audience: DraftAudience? = nil, samePerson: SamePerson? = nil, earlier: [EarlierCopy]) {
     self.draftId = draftId
     self.rev = rev
     self.state = state
@@ -449,6 +450,7 @@ public struct DraftCard: Codable, Sendable, Equatable {
     self.handoff = handoff
     self.settles = settles
     self.canSend = canSend
+    self.notSent = notSent
     self.accountName = accountName
     self.noGrant = noGrant
     self.notes = notes

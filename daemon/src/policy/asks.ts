@@ -4,7 +4,15 @@
  */
 export const CONDITIONS = [
   ...(['automation', 'package', 'first_contact', 'several_people', 'group', 'invitation', 'text'] as const),
-  ...(['same_text', 'desktop_commit', 'bulk_trash', 'bulk_move', 'errand', 'new_bot'] as const),
+  ...([
+    'other_people',
+    'same_text',
+    'desktop_commit',
+    'bulk_trash',
+    'bulk_move',
+    'errand',
+    'new_bot',
+  ] as const),
 ] as const;
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),

@@ -1644,6 +1644,7 @@ export interface DraftCard {
   handoff?: Handoff;
   settles?: Settles;
   canSend?: CanSend;
+  notSent?: string;
   accountName?: string;
   noGrant?: NoGrant;
   notes?: DraftNote[];

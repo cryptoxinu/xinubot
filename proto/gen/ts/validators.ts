@@ -28192,7 +28192,7 @@ validate687.errors = vErrors;
 return errors === 0;
 }
 
-const schema251 = {"type":"object","additionalProperties":false,"required":["draftId","rev","state","target","recipients","text","withSignature","voice","voiceVersion","voiceReason","language","flags","claims","lint","grantMaySend","earlier"],"properties":{"draftId":{"$ref":"#/$defs/DraftId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"state":{"$ref":"#/$defs/DraftState"},"actionId":{"$ref":"#/$defs/ActionId"},"target":{"$ref":"#/$defs/SendTarget"},"recipients":{"type":"array","items":{"$ref":"#/$defs/RecipientName"}},"text":{"type":"string"},"withSignature":{"type":"boolean"},"voice":{"$ref":"#/$defs/Slug"},"voiceVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"voiceReason":{"type":"string"},"language":{"type":"string"},"flags":{"type":"array","items":{"$ref":"#/$defs/DraftFlag"}},"claims":{"type":"array","items":{}},"lint":{},"grantMaySend":{"type":"boolean"},"undoUntil":{"$ref":"#/$defs/Millis"},"held":{"type":"boolean"},"handoff":{"$ref":"#/$defs/Handoff"},"settles":{"$ref":"#/$defs/Settles"},"canSend":{"$ref":"#/$defs/CanSend"},"accountName":{"type":"string"},"noGrant":{"$ref":"#/$defs/NoGrant"},"notes":{"type":"array","items":{"$ref":"#/$defs/DraftNote"}},"audience":{"$ref":"#/$defs/DraftAudience"},"samePerson":{"$ref":"#/$defs/SamePerson"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}}}};
+const schema251 = {"type":"object","additionalProperties":false,"required":["draftId","rev","state","target","recipients","text","withSignature","voice","voiceVersion","voiceReason","language","flags","claims","lint","grantMaySend","earlier"],"properties":{"draftId":{"$ref":"#/$defs/DraftId"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"state":{"$ref":"#/$defs/DraftState"},"actionId":{"$ref":"#/$defs/ActionId"},"target":{"$ref":"#/$defs/SendTarget"},"recipients":{"type":"array","items":{"$ref":"#/$defs/RecipientName"}},"text":{"type":"string"},"withSignature":{"type":"boolean"},"voice":{"$ref":"#/$defs/Slug"},"voiceVersion":{"type":"integer","minimum":0,"maximum":9007199254740991},"voiceReason":{"type":"string"},"language":{"type":"string"},"flags":{"type":"array","items":{"$ref":"#/$defs/DraftFlag"}},"claims":{"type":"array","items":{}},"lint":{},"grantMaySend":{"type":"boolean"},"undoUntil":{"$ref":"#/$defs/Millis"},"held":{"type":"boolean"},"handoff":{"$ref":"#/$defs/Handoff"},"settles":{"$ref":"#/$defs/Settles"},"canSend":{"$ref":"#/$defs/CanSend"},"notSent":{"type":"string"},"accountName":{"type":"string"},"noGrant":{"$ref":"#/$defs/NoGrant"},"notes":{"type":"array","items":{"$ref":"#/$defs/DraftNote"}},"audience":{"$ref":"#/$defs/DraftAudience"},"samePerson":{"$ref":"#/$defs/SamePerson"},"earlier":{"type":"array","items":{"$ref":"#/$defs/EarlierCopy"}}}};
 const schema252 = {"type":"object","additionalProperties":false,"required":["handle"],"properties":{"handle":{"type":"string"},"name":{"type":"string"}}};
 
 function validate703(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -29006,10 +29006,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.accountName !== undefined){
+if(data.notSent !== undefined){
 const _errs35 = errors;
-if(typeof data.accountName !== "string"){
-validate698.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.notSent !== "string"){
+validate698.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs35 === errors;
@@ -29018,11 +29018,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.noGrant !== undefined){
+if(data.accountName !== undefined){
 const _errs37 = errors;
-if(!(validate714(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
-vErrors = vErrors === null ? validate714.errors : vErrors.concat(validate714.errors);
-errors = vErrors.length;
+if(typeof data.accountName !== "string"){
+validate698.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
 }
 var valid0 = _errs37 === errors;
 }
@@ -29030,20 +29030,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.noGrant !== undefined){
+const _errs39 = errors;
+if(!(validate714(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
+vErrors = vErrors === null ? validate714.errors : vErrors.concat(validate714.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.notes !== undefined){
-let data24 = data.notes;
-const _errs38 = errors;
-if(errors === _errs38){
-if(Array.isArray(data24)){
-var valid3 = true;
-const len2 = data24.length;
-for(let i2=0; i2<len2; i2++){
+let data25 = data.notes;
 const _errs40 = errors;
-if(!(validate716(data24[i2], {instancePath:instancePath+"/notes/" + i2,parentData:data24,parentDataProperty:i2,rootData}))){
+if(errors === _errs40){
+if(Array.isArray(data25)){
+var valid3 = true;
+const len2 = data25.length;
+for(let i2=0; i2<len2; i2++){
+const _errs42 = errors;
+if(!(validate716(data25[i2], {instancePath:instancePath+"/notes/" + i2,parentData:data25,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate716.errors : vErrors.concat(validate716.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs40 === errors;
+var valid3 = _errs42 === errors;
 if(!valid3){
 break;
 }
@@ -29054,50 +29066,50 @@ validate698.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/properti
 return false;
 }
 }
-var valid0 = _errs38 === errors;
+var valid0 = _errs40 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.audience !== undefined){
-const _errs41 = errors;
+const _errs43 = errors;
 if(!(validate719(data.audience, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
 vErrors = vErrors === null ? validate719.errors : vErrors.concat(validate719.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs41 === errors;
+var valid0 = _errs43 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.samePerson !== undefined){
-const _errs42 = errors;
+const _errs44 = errors;
 if(!(validate721(data.samePerson, {instancePath:instancePath+"/samePerson",parentData:data,parentDataProperty:"samePerson",rootData}))){
 vErrors = vErrors === null ? validate721.errors : vErrors.concat(validate721.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs42 === errors;
+var valid0 = _errs44 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.earlier !== undefined){
-let data28 = data.earlier;
-const _errs43 = errors;
-if(errors === _errs43){
-if(Array.isArray(data28)){
-var valid4 = true;
-const len3 = data28.length;
-for(let i3=0; i3<len3; i3++){
+let data29 = data.earlier;
 const _errs45 = errors;
-if(!(validate723(data28[i3], {instancePath:instancePath+"/earlier/" + i3,parentData:data28,parentDataProperty:i3,rootData}))){
+if(errors === _errs45){
+if(Array.isArray(data29)){
+var valid4 = true;
+const len3 = data29.length;
+for(let i3=0; i3<len3; i3++){
+const _errs47 = errors;
+if(!(validate723(data29[i3], {instancePath:instancePath+"/earlier/" + i3,parentData:data29,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate723.errors : vErrors.concat(validate723.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs45 === errors;
+var valid4 = _errs47 === errors;
 if(!valid4){
 break;
 }
@@ -29108,10 +29120,11 @@ validate698.errors = [{instancePath:instancePath+"/earlier",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs43 === errors;
+var valid0 = _errs45 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }
@@ -40317,10 +40330,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.accountName !== undefined){
+if(data.notSent !== undefined){
 const _errs35 = errors;
-if(typeof data.accountName !== "string"){
-validate1062.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.notSent !== "string"){
+validate1062.errors = [{instancePath:instancePath+"/notSent",schemaPath:"#/properties/notSent/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs35 === errors;
@@ -40329,11 +40342,11 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.noGrant !== undefined){
+if(data.accountName !== undefined){
 const _errs37 = errors;
-if(!(validate714(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
-vErrors = vErrors === null ? validate714.errors : vErrors.concat(validate714.errors);
-errors = vErrors.length;
+if(typeof data.accountName !== "string"){
+validate1062.errors = [{instancePath:instancePath+"/accountName",schemaPath:"#/properties/accountName/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
 }
 var valid0 = _errs37 === errors;
 }
@@ -40341,20 +40354,32 @@ else {
 var valid0 = true;
 }
 if(valid0){
+if(data.noGrant !== undefined){
+const _errs39 = errors;
+if(!(validate714(data.noGrant, {instancePath:instancePath+"/noGrant",parentData:data,parentDataProperty:"noGrant",rootData}))){
+vErrors = vErrors === null ? validate714.errors : vErrors.concat(validate714.errors);
+errors = vErrors.length;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
 if(data.notes !== undefined){
-let data24 = data.notes;
-const _errs38 = errors;
-if(errors === _errs38){
-if(Array.isArray(data24)){
-var valid3 = true;
-const len2 = data24.length;
-for(let i2=0; i2<len2; i2++){
+let data25 = data.notes;
 const _errs40 = errors;
-if(!(validate716(data24[i2], {instancePath:instancePath+"/notes/" + i2,parentData:data24,parentDataProperty:i2,rootData}))){
+if(errors === _errs40){
+if(Array.isArray(data25)){
+var valid3 = true;
+const len2 = data25.length;
+for(let i2=0; i2<len2; i2++){
+const _errs42 = errors;
+if(!(validate716(data25[i2], {instancePath:instancePath+"/notes/" + i2,parentData:data25,parentDataProperty:i2,rootData}))){
 vErrors = vErrors === null ? validate716.errors : vErrors.concat(validate716.errors);
 errors = vErrors.length;
 }
-var valid3 = _errs40 === errors;
+var valid3 = _errs42 === errors;
 if(!valid3){
 break;
 }
@@ -40365,50 +40390,50 @@ validate1062.errors = [{instancePath:instancePath+"/notes",schemaPath:"#/propert
 return false;
 }
 }
-var valid0 = _errs38 === errors;
+var valid0 = _errs40 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.audience !== undefined){
-const _errs41 = errors;
+const _errs43 = errors;
 if(!(validate719(data.audience, {instancePath:instancePath+"/audience",parentData:data,parentDataProperty:"audience",rootData}))){
 vErrors = vErrors === null ? validate719.errors : vErrors.concat(validate719.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs41 === errors;
+var valid0 = _errs43 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.samePerson !== undefined){
-const _errs42 = errors;
+const _errs44 = errors;
 if(!(validate721(data.samePerson, {instancePath:instancePath+"/samePerson",parentData:data,parentDataProperty:"samePerson",rootData}))){
 vErrors = vErrors === null ? validate721.errors : vErrors.concat(validate721.errors);
 errors = vErrors.length;
 }
-var valid0 = _errs42 === errors;
+var valid0 = _errs44 === errors;
 }
 else {
 var valid0 = true;
 }
 if(valid0){
 if(data.earlier !== undefined){
-let data28 = data.earlier;
-const _errs43 = errors;
-if(errors === _errs43){
-if(Array.isArray(data28)){
-var valid4 = true;
-const len3 = data28.length;
-for(let i3=0; i3<len3; i3++){
+let data29 = data.earlier;
 const _errs45 = errors;
-if(!(validate723(data28[i3], {instancePath:instancePath+"/earlier/" + i3,parentData:data28,parentDataProperty:i3,rootData}))){
+if(errors === _errs45){
+if(Array.isArray(data29)){
+var valid4 = true;
+const len3 = data29.length;
+for(let i3=0; i3<len3; i3++){
+const _errs47 = errors;
+if(!(validate723(data29[i3], {instancePath:instancePath+"/earlier/" + i3,parentData:data29,parentDataProperty:i3,rootData}))){
 vErrors = vErrors === null ? validate723.errors : vErrors.concat(validate723.errors);
 errors = vErrors.length;
 }
-var valid4 = _errs45 === errors;
+var valid4 = _errs47 === errors;
 if(!valid4){
 break;
 }
@@ -40419,10 +40444,11 @@ validate1062.errors = [{instancePath:instancePath+"/earlier",schemaPath:"#/prope
 return false;
 }
 }
-var valid0 = _errs43 === errors;
+var valid0 = _errs45 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

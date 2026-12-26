@@ -11,7 +11,7 @@ import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { accountOf } from './answers.ts';
+import { accountOf } from './editing.ts';
 import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
@@ -265,9 +265,9 @@ export class Pipeline {
       return this.#made(t, d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
-    const old = drafts.read(t, place.old.id);
-    drafts.mustBeAt(t, old, place.old.rev);
-    drafts.changes(t, old, 'edit');
+    const seen = drafts.read(t, place.old.id);
+    drafts.mustBeAt(t, seen, place.old.rev);
+    const old = drafts.changes(t, seen, 'edit');
     // What they said before they saw this text is what they asked for, and says nothing about it. Nor do the words with
     // which they send it to somebody else: those are about the people.
     const words = areSame(old.context.recipients, place.recipients)
@@ -433,13 +433,13 @@ export class Pipeline {
         ).catch(failed('target'))
       : null;
     store().tx((t) => {
-      const there = drafts.read(t, id);
-      if (!['open', 'prepared'].includes(there.state)) return;
+      let there = drafts.read(t, id);
+      if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
       const context = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
       const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
-      if (isMoved) drafts.changes(t, there, 'edit');
+      if (isMoved) there = drafts.changes(t, there, 'edit');
       const next = {
         ...{ ...there, context },
         ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),

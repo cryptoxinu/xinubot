@@ -211,7 +211,14 @@
         "handoff": { "$ref": "entities.json#/$defs/Handoff" },
         "settles": { "$ref": "#/$defs/Settles" },
         "canSend": { "$ref": "entities.json#/$defs/CanSend" },
-        "accountName": { "description": "The account it goes out from, as the owner calls it.", "type": "string" },
+        "notSent": {
+          "description": "Why the owner's last Send did not go out, in words for them.",
+          "type": "string"
+        },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string"
+        },
         "noGrant": { "$ref": "#/$defs/NoGrant" },
         "notes": { "type": "array", "items": { "$ref": "#/$defs/DraftNote" } },
         "audience": { "$ref": "#/$defs/DraftAudience" },
@@ -432,7 +439,10 @@
           "description": "The service of a connection, as its descriptor names it. With it the card opens that connection in the app.",
           "type": "string"
         },
-        "ahead": { "description": "It still works, and ends at this time.", "$ref": "common.json#/$defs/Millis" }
+        "ahead": {
+          "description": "It still works, and ends at this time.",
+          "$ref": "common.json#/$defs/Millis"
+        }
       }
     },
     "ProposalCard": {

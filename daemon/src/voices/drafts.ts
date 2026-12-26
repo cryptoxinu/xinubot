@@ -1,10 +1,11 @@
-import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { ActionState, Json, JsonObject, Labels } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
-import { cardBody } from './card.ts';
+import { cardBody, sendingOf } from './card.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 
@@ -15,6 +16,22 @@ export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepar
 export type Change = 'edit' | 'discard' | 'expire';
 export interface Drafts {
   get(id: string): Draft;
+  read(r: Reader, id: string): Draft;
+  textOf(r: Reader, d: Draft): string;
+  labelsOf(r: Reader, d: Draft): Labels;
+  /** What it is, by the action that is linked to it. */
+  stateOf(r: Reader, d: Draft): DraftState;
+  /** Whether its card says exactly this, for this place: a secret in it is kept from every card. */
+  shows(r: Reader, d: Draft, text: string): boolean;
+  /** As a device needs it that has seen an older one. */
+  stored(r: Reader, d: Draft): JsonObject;
+  mustBeAt(r: Reader, d: Draft, rev: unknown): void;
+  others(r: Reader, d: Draft): Draft[];
+  save(
+    t: Tx,
+    next: Draft,
+    o?: { text?: string; labels?: Labels; card?: 'later' },
+  ): { d: Draft; body: ReturnType<typeof cardBody> };
   /** Blanks what it says. A draft that nobody has sent is discarded with it (R-130). */
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
@@ -47,6 +64,12 @@ function draftOf(r: Row): Draft {
     ...{ createdAt: Number(r['created_at']), context: json<DraftContext>(r['context']) },
   };
 }
+/** What a draft is while an action is linked to it (L13b). One that is over leaves it to its editor again. */
+const BY_ACTION: Readonly<Record<ActionState, DraftState>> = {
+  ...{ proposed: 'prepared', approved: 'prepared' },
+  ...{ dispatched: 'sending', unconfirmed: 'sending', confirmed: 'sent' },
+  ...{ refused: 'open', expired: 'open', superseded: 'open', failed: 'open' },
+};
 /** Its words were purged, so nothing can be read from it or done with it. */
 const isBlank = (d: Draft): boolean => d.textBlob.startsWith('purged:');
 
@@ -120,18 +143,35 @@ export class StoredDrafts implements Drafts {
     return json<Labels>(row?.['labels']);
   }
 
-  /** Throws `conflict`, with the draft as it is, unless it can be changed and the device saw it as it is. */
+  stateOf(r: Reader, d: Draft): DraftState {
+    if (d.actionId === null || !['open', 'prepared', 'sending'].includes(d.state)) return d.state;
+    const row = r.prepare('SELECT state FROM actions WHERE id = ?').get([d.actionId]);
+    return row === undefined ? d.state : BY_ACTION[row['state'] as ActionState];
+  }
+  /**
+   * Throws `conflict`, with the draft as it is, unless it can be changed and the device saw it as it is. It goes by the
+   * linked action, so that a send whose draft could not be written down makes nothing editable (rule 30).
+   */
   mustBeAt(r: Reader, d: Draft, rev: unknown): void {
-    if (d.state === 'open' || d.state === 'prepared') {
+    const state = this.stateOf(r, d);
+    if (state === 'open' || state === 'prepared') {
       if (rev === d.rev) return;
-      throw new XinuError('conflict', 'the draft has changed since', this.#stored(r, d));
+      throw new XinuError('conflict', 'the draft has changed since', this.stored(r, d));
     }
-    throw new XinuError('conflict', `the draft is ${d.state.replace('_', ' ')}`, {
-      ...this.#stored(r, d),
-      state: d.state,
+    throw new XinuError('conflict', `the draft is ${state.replace('_', ' ')}`, {
+      ...this.stored(r, d),
+      state,
     });
   }
-  #stored(r: Reader, d: Draft): JsonObject {
+  shows(r: Reader, d: Draft, text: string): boolean {
+    const row = r.prepare(
+      "SELECT body ->> 'text' AS text, body -> 'target' AS target FROM cards WHERE id = ?",
+    );
+    const card = row.get([d.cardId]);
+    if (card?.['text'] !== text) return false;
+    return canonicalJson(json<Json>(card['target'])) === canonicalJson(d.target);
+  }
+  stored(r: Reader, d: Draft): JsonObject {
     const { subject } = d.context;
     return {
       ...{ rev: d.rev, text: this.textOf(r, d), target: d.target, editedAt: d.editedAt },
@@ -174,7 +214,7 @@ export class StoredDrafts implements Drafts {
     return this.#relate(t, d);
   }
   #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
-    const body = cardBody(d, text, this.#o.choices(d.space));
+    const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d));
     t.putCard({
       ...{ id: d.cardId, threadId: d.threadId, runId: d.runId, createdBy: 'engine', labels },
       ...{ kind: 'draft', body },
@@ -206,7 +246,8 @@ export class StoredDrafts implements Drafts {
     t.prepare(
       `UPDATE drafts SET card_id = ?, target = ?, text_blob = ?, with_signature = ?, language = ?, newest_message_id = ?,
          claims = ?, voice = ?, voice_version = ?, voice_reason = ?, thread_audience = ?, exemplar_ids = ?, model = ?,
-         model_revision = ?, lint_version = ?, lint = ?, state = ?, edited_at = ?, rev = ?, context = ?, account_id = ?, channel = ? WHERE id = ?`,
+         model_revision = ?, lint_version = ?, lint = ?, state = ?, edited_at = ?, rev = ?, context = ?, account_id = ?, channel = ?, action_id = ?
+       WHERE id = ?`,
     ).run([
       ...[
         d.cardId,
@@ -218,11 +259,11 @@ export class StoredDrafts implements Drafts {
       ],
       ...[JSON.stringify(d.claims), d.voice, d.voiceVersion, d.voiceReason, d.threadAudience],
       ...[JSON.stringify(d.exemplarIds), d.model, d.modelRevision, d.lintVersion, JSON.stringify(d.lint)],
-      ...[d.state, d.editedAt, d.rev, JSON.stringify(d.context), d.accountId, d.channel, d.id],
+      ...[d.state, d.editedAt, d.rev, JSON.stringify(d.context), d.accountId, d.channel, d.actionId, d.id],
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
     this.#o.styles.narrow(t, d);
-    const body = cardBody(d, o.text ?? old, this.#o.choices(d.space));
+    const body = cardBody(d, o.text ?? old, this.#o.choices(d.space), sendingOf(t, d));
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
@@ -231,9 +272,14 @@ export class StoredDrafts implements Drafts {
   }
   #tell(t: Tx, d: Draft): void {
     const { id: draftId, cardId, rev, state, actionId, editedAt } = d;
+    const { undoUntil } = sendingOf(t, d);
     t.append({
       ...{ type: 'draft.changed', threadId: d.threadId },
-      payload: { draftId, cardId, rev, state, editedAt, ...(actionId === null ? {} : { actionId }) },
+      payload: {
+        ...{ draftId, cardId, rev, state, editedAt },
+        ...(actionId === null ? {} : { actionId }),
+        ...(undoUntil === undefined ? {} : { undoUntil }),
+      },
     });
   }
   /** Two drafts for one conversation know of each other, and one alone knows of none. */
@@ -256,9 +302,10 @@ export class StoredDrafts implements Drafts {
     return mine;
   }
 
-  /** Tells the other parts first, which may refuse it. */
-  changes(t: Tx, d: Draft, change: Change): void {
+  /** Tells the other parts first, which may refuse it. The draft as they leave it: a send that waited is taken back. */
+  changes(t: Tx, d: Draft, change: Change): Draft {
     for (const fn of this.#listeners) fn(t, d, change);
+    return this.read(t, d.id);
   }
 
   /** Those that nobody has touched for a week. */
@@ -267,9 +314,11 @@ export class StoredDrafts implements Drafts {
     const rows = t
       .prepare("SELECT * FROM drafts WHERE state IN ('open', 'prepared') AND edited_at <= ? ORDER BY id")
       .all([now - KEEPS_FOR]);
-    const due = rows.map(draftOf).filter((d) => !isBlank(d));
-    for (const d of due) {
-      this.changes(t, d, 'expire');
+    const due = rows
+      .map(draftOf)
+      .filter((d) => !isBlank(d) && ['open', 'prepared'].includes(this.stateOf(t, d)));
+    for (const old of due) {
+      const d = this.changes(t, old, 'expire');
       this.#o.styles.record(t, d, 'discarded');
       const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
       t.updateCard(ended.cardId, { body, state: 'expired' });

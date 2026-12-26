@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CanSend, JsonObject } from '@xinu/proto';
+import { rest } from '../support/engine-start.ts';
+import {
+  type OutboundTest,
+  OTHER,
+  UNDO_MS,
+  codeOf,
+  errorOf,
+  outboundStart,
+} from '../support/outbound-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
+
+const MINE = 'My own words, typed on the Mac.';
+const actions = (x: OutboundTest): number => x.count('SELECT count(*) AS n FROM actions');
+
+test('prepare.refused: what cannot go now is said, the card leads on, and the words of the owner are kept', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const cases: [CanSend, string][] = [
+    ['host_locked', 'host_locked'],
+    ['permission_missing', 'permission_missing'],
+    ['copy_only', 'unsupported'],
+    ['reply_window', 'unsupported'],
+  ];
+  for (const [n, [can, code]] of cases.entries()) {
+    x.channel.can = can;
+    const text = `${MINE} ${n}`;
+    const e = await errorOf(x.prepare(d, { text }));
+    assert.deepEqual([e.code, e.details], [code, { canSend: can }]);
+    const { body } = x.card(d);
+    assert.deepEqual([body.text, body.canSend, body.state], [text, can, 'open']);
+  }
+  assert.equal(actions(x), 0);
+  x.channel.can = 'ok';
+  await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: MINE });
+  assert.equal(x.card(d).body.canSend, undefined, 'an edit takes it away');
+
+  x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'needs_sign_in'").run());
+  assert.equal(await codeOf(x.prepare(d)), 'needs_sign_in');
+  x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok'").run());
+  assert.equal(await codeOf(x.prepare(d, { text: '  \n ' })), 'invalid_argument');
+  await x.send(d);
+  assert.deepEqual(x.service.texts(), [MINE]);
+});
+
+test('prepare.secret: a text that no card may show whole is signed by nobody', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const key = ['sk', 'ant', 'api03', 'x'.repeat(80)].join('-');
+  assert.equal(await codeOf(x.prepare(d, { text: `The key is ${key}` })), 'policy_blocked');
+  assert.deepEqual([actions(x), x.card(d).body.text.includes(key)], [0, false]);
+});
+
+test('prepare.live_target: who is in the chat has changed, so the owner sees that before they sign', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  // The look at the thread finds it, or the last question before the answer.
+  x.channel.during = (what) => {
+    if (what === 'liveTarget') x.channel.members = 'others';
+  };
+  const e = await errorOf(x.prepare(d, { text: MINE }));
+  const { body } = x.card(d);
+  assert.equal(e.code, 'conflict');
+  assert.deepEqual([body.text, body.rev, body.state], [MINE, 3, 'open']);
+  assert.equal((body.target as unknown as JsonObject)['membersDigest'], 'others');
+  assert.deepEqual((e.details as JsonObject)['target'], body.target, 'and the answer brings it along');
+  x.channel.during = null;
+  // It changes once more after the owner has signed: the send looks again, and nothing goes.
+  const p = await x.prepare(d);
+  x.sign(p);
+  x.channel.members = 'yet others';
+  await x.wait(UNDO_MS);
+  assert.deepEqual([x.service.texts(), x.states(d, p.actionId)], [[], ['open', 'superseded', 'open']]);
+  assert.match(x.card(d).body.notSent ?? '', /has changed since/);
+});
+
+test('prepare.signature: another signature block than the card shows is shown first', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  x.channel.block = 'Sam Doe\nAcorn Works, Example Street 2';
+  assert.equal(await codeOf(x.prepare(d)), 'conflict');
+  const signature = (): unknown => (x.card(d).body.lint as JsonObject)['signature'];
+  assert.equal(signature(), x.channel.block);
+  await x.send(d);
+  assert.deepEqual(x.service.texts(), [`${x.shown(d)}\n\n${x.channel.block}`]);
+  const off = await x.mail({ brief: 'and one more thing' });
+  await x.tap(off, { action: 'signature', rev: 1, on: false });
+  await x.send(off, { text: 'And one more thing.' });
+  assert.equal(x.service.texts().at(-1), 'And one more thing.');
+});
+
+const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
+  edit: (x, id) => x.tap(id, { action: 'edit', rev: 1, text: 'From the phone.' }, OTHER),
+  discard: (x, id) => x.tap(id, { action: 'discard', rev: 1 }, OTHER),
+  prepare: (x, id) => x.prepare(x.port('drafts').get(id), { text: 'From the phone.', device: OTHER }),
+  binding: (x) => x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run()),
+};
+for (const [what, act] of Object.entries(between))
+  test(`edit_during_prepare: the phone does "${what}" while the Mac waits for the outside`, async (t) => {
+    const x = await outboundStart(t);
+    for (const place of ['canSend', 'liveTarget', 'signature', 'writers']) {
+      const d = await x.mail({ brief: `the plan ${place}` });
+      let isOn = true;
+      x.channel.during = async (asked) => {
+        if (asked !== place || !isOn) return;
+        isOn = false;
+        await act(x, d.id);
+      };
+      const before = actions(x);
+      const e = await errorOf(x.prepare(d, { text: MINE }));
+      x.channel.during = null;
+      assert.equal(isOn, false, `nobody asked for ${place}`);
+      assert.equal(e.code, what === 'binding' ? 'superseded' : 'conflict', place);
+      assert.equal(actions(x) - before, what === 'prepare' ? 1 : 0, place);
+      const { text, state } = x.card(d).body;
+      const theirs = {
+        ...{ edit: ['From the phone.', 'open'], prepare: ['From the phone.', 'prepared'] },
+        ...{ discard: [x.shown(d), 'discarded'], binding: [x.shown(d), 'open'] },
+      }[what];
+      assert.deepEqual([text, state], theirs, place);
+      assert.ok(!x.f.lines.join('').includes(MINE));
+    }
+  });
+
+test('edit_during_prepare: a deleted draft keeps nothing of what was typed meanwhile', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  x.channel.during = async (what) => {
+    if (what !== 'liveTarget') return;
+    x.channel.during = null;
+    x.tx((tx) => x.port('drafts').purge(tx, d.id, 'tmb_1'));
+    await rest(1);
+  };
+  assert.equal(await codeOf(x.prepare(d, { text: MINE })), 'conflict');
+  assert.equal(actions(x), 0);
+  const kept = x.store.readTx((r) =>
+    r.prepare("SELECT 1 FROM client_ops WHERE response LIKE '%own words%'").all(),
+  );
+  assert.deepEqual(kept, []);
+});
+
+test('prepare.slow: a service that does not answer ends the wait, and the words are kept', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  x.channel.during = (what) => (what === 'canSend' ? new Promise(() => undefined) : undefined);
+  const asked = codeOf(x.prepare(d, { text: MINE }));
+  await rest();
+  await x.wait(10_000);
+  assert.equal(await asked, 'timeout');
+  assert.deepEqual([x.card(d).body.text, actions(x)], [MINE, 0]);
+});
+
+test('prepare.private: a draft of a chat that is private to another device is none', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text({}, { thread: x.chat({ privateTo: DEVICE }) });
+  assert.equal(await codeOf(x.prepare(d, { device: OTHER })), 'not_found');
+  assert.equal(actions(x), 0);
+});

@@ -1,10 +1,12 @@
-import type { JsonObject, Labels, SendTarget } from '@xinu/proto';
+import type { CanSend, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
 import { registerRepliedTo } from '../../src/policy/registries.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
+import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
 import { registerPeopleSource, registerTargetBuilder, registerThreadSource } from '../../src/voices/ports.ts';
 import type { Account, Attachment, Excerpt, Recipient, ThreadRef } from '../../src/voices/types.ts';
+import { Counting } from '../support/counting.ts';
 import { fakeModule } from '../support/fake-start.ts';
 
 export interface FixtureMessage {
@@ -21,7 +23,7 @@ export interface FixtureThread {
   messages: FixtureMessage[];
 }
 
-/** The kinds of account, and the channel of each. Their outside is this object, and nothing in it can send. */
+/** The kinds of account, and the channel of each. Their outside is this object. */
 const KINDS = { mail: 'mail', slack: 'slack', apple_messages: 'text' } as const;
 type Kind = keyof typeof KINDS;
 export const accountId = (kind: Kind, space: string): string =>
@@ -41,6 +43,14 @@ export class FixtureChannel {
   readonly asked: string[] = [];
   /** Set, and nothing can be read. */
   down = false;
+  /** Called while it is being asked something before a send, and waited for. */
+  during: ((what: string) => unknown) | null = null;
+  /** What was sent, with the key of each. A test can put another service in its place. */
+  service: Pick<Counting, 'effect' | 'look'> = new Counting();
+  /** Whether the channel can send now. */
+  can: CanSend = 'ok';
+  /** The authority that came with each send. */
+  readonly given: (string | null)[] = [];
 
   /** A conversation, and the ref that a read of it would have given. */
   thread(kind: Kind, space: string, t: FixtureThread): ThreadRef {
@@ -62,8 +72,7 @@ export class FixtureChannel {
   members = 'm';
 
   excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt> {
-    this.asked.push('excerpt');
-    return Promise.try(() => {
+    return this.#asks('excerpt').then(() => {
       const t = this.#of(ref);
       const newest = t.messages.at(-1);
       if (newest === undefined) throw new Error('an empty thread');
@@ -131,10 +140,13 @@ export class FixtureChannel {
             channel: KINDS[kind],
             build: (account, to, subject, thread, files) =>
               this.build(kind, account, to, subject, thread, files),
-            ...(kind === 'mail' ? { signature: () => Promise.resolve(this.block) } : {}),
+            ...(kind === 'mail'
+              ? { signature: async () => (await this.#asks('signature'), this.block) }
+              : {}),
             fits: (h) =>
               kind === 'mail' ? h.includes('@') : kind === 'slack' ? h.startsWith('U') : h.startsWith('+'),
           });
+          registerSender(kind, this.#sender());
           registerRepliedTo(kind, (target) => this.#writers(target as unknown as JsonObject));
         }
         registerPeopleSource('mail', {
@@ -146,12 +158,39 @@ export class FixtureChannel {
       },
     });
   }
-  #writers(target: JsonObject): Promise<string[]> {
+  async #asks(what: string): Promise<void> {
+    this.asked.push(what);
+    await this.during?.(what);
+  }
+  /** The made-up service keeps the key of each message, and by that alone it says what became of one (R-131). */
+  #sender(): Sender {
+    return {
+      send: (a, key, authority, signal) => {
+        this.given.push(authority?.kind ?? null);
+        return this.service.effect(key, new TextDecoder().decode(bytesOf(a)), a.createdAt, signal);
+      },
+      readBack: async (a) => {
+        this.asked.push('readBack');
+        const found = await this.service.look(a.id);
+        return found === 'applied' ? { level: 'read_back', ref: { key: a.id }, at: a.createdAt } : null;
+      },
+      canSend: async () => {
+        await this.#asks('canSend');
+        return this.can;
+      },
+      liveTarget: async (target) => {
+        await this.#asks('liveTarget');
+        return target.channel === 'text' ? { ...target, membersDigest: this.members } : target;
+      },
+    };
+  }
+  async #writers(target: JsonObject): Promise<string[]> {
+    await this.#asks('writers');
     const { replyTo, conversation, chat } = target as Record<'conversation' | 'chat', string | undefined> & {
       replyTo?: { threadId: string };
     };
     const t = this.threads.get(replyTo?.threadId ?? conversation ?? chat ?? '');
-    return Promise.resolve([...new Set(t?.messages.flatMap((m) => m.from ?? []))]);
+    return [...new Set(t?.messages.flatMap((m) => m.from ?? []))];
   }
 
   /** The accounts of a space, as somebody would have connected them. */
