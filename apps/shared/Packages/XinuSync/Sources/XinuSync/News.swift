@@ -12,10 +12,13 @@ public final class News {
   public private(set) var devices = 0
   /// Reminders and other work that begins by itself.
   public private(set) var automations = 0
+  /// What a row of the day can come from. There is no event for the day itself.
+  public private(set) var today = 0
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
   func take(_ events: [EventFrame]) {
+    if events.contains(where: Self.isOfToday) { today += 1 }
     for event in events {
       switch event.payload {
       case .healthChanged: health += 1
@@ -32,6 +35,14 @@ public final class News {
         onDevices?()
       default: break
       }
+    }
+  }
+
+  /// What is purged can be in a row, too.
+  private static func isOfToday(_ event: EventFrame) -> Bool {
+    switch event.payload {
+    case .inboxChanged, .cardCreated, .cardUpdated, .automationChanged, .purgeApplied: true
+    default: false
     }
   }
 }

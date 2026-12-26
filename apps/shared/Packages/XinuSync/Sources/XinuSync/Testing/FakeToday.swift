@@ -1,0 +1,54 @@
+#if DEBUG
+  import Foundation
+  import XinuProtocol
+
+  /// The day of the fake daemon. A row leaves it when the owner has answered, as in `daemon/src/attention/today.ts`.
+  extension FakeDaemon {
+    /// Every device hears that something of the day is another one.
+    public func change(today: Today) {
+      self.today = today
+      append(.inboxChanged(inbox), in: nil)
+    }
+
+    /// What the owner says to a reminder, on whichever device. "Undo" brings back what the last word took away.
+    func remind(_ words: [String], _ request: ReminderStateRequest, _ device: DeviceId) throws {
+      guard words.count == 4 else { throw refusal(.notFound) }
+      let (bot, slug) = (words[1], words[2])
+      reminded.append(request)
+      if request.state == .undo {
+        today = todayBefore ?? today
+      } else if request.state != .edit || request.at != nil {
+        todayBefore = today
+        leave { $0.on?.bot == bot && $0.on?.slug == slug }
+        for card in cards where card.state == .open {
+          guard case .reminder(let body) = card.body, body.bot == bot, body.slug == slug else {
+            continue
+          }
+          resolve(card.id, by: device)
+        }
+      }
+      append(
+        .automationChanged(
+          AutomationChanged(bot: bot, slug: slug, version: 1, enabled: true, holds: [])), in: nil)
+    }
+
+    /// One thing of a list is put away, and the rest of the list stays. False when the answer is another one.
+    func putAway(_ card: CardRecord, _ answer: JSONValue?) -> Bool {
+      guard case .digest(var list) = card.body, case .object(let fields)? = answer,
+        case .string(let item)? = fields["item"], fields["action"] == .string("dismiss")
+      else { return false }
+      list.items.removeAll { $0.id == item }
+      leave { $0.on?.cardId == card.id && $0.on?.itemId == item }
+      update(card.id) { [list] in $0.body = .digest(list) }
+      return true
+    }
+
+    private func leave(_ isGone: (TodayRow) -> Bool) {
+      guard var day = today else { return }
+      for place in day.parts.indices { day.parts[place].rows.removeAll(where: isGone) }
+      day.parts.removeAll(where: \.rows.isEmpty)
+      day.quiet = day.parts.allSatisfy { [.done, .heldBack].contains($0.name) }
+      today = day
+    }
+  }
+#endif
