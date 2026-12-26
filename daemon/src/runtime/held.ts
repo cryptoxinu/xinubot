@@ -67,7 +67,7 @@ export interface HeldSteps {
 
 /** Holds a step that is stored as unanswered in `blob`. `whole` is what makes it an answered one. */
 export function heldStep(
-  p: { contexts: HeldSteps; labels: LabelStore },
+  p: { contexts: HeldSteps; labels: Pick<LabelStore, 'read'> },
   ctx: RunContext,
   o: Pick<Held, 'by' | 'stepId' | 'shows'> & { blob: string; step: StoredStep; whole: Partial<StoredStep> },
 ): Held {

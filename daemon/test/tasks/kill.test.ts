@@ -148,16 +148,16 @@ test('one-commit-undo: what is taken back is byte for byte as it was', async (t)
 });
 
 test('a question beside a teaching: killed when its answer is kept and not yet said, the receipt does not pass for the answer', async (t) => {
+  const decides = decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null));
   const d = await teachDay(t, {
     writes: (): JsonObject =>
       proposal({
         ...{ title: 'Trip', when: 'Whenever I ask for a trip' },
         sources: [{ label: 'Kestrel', name: null, site: null }],
       }),
-    chat: decidesBy(
-      (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
-      () => says('Porto is dry.'),
-    ),
+    // Once the teaching is written, what is left is the question.
+    chat: (seen) =>
+      seen.blocks.at(-1)?.body.includes('tool_result') === true ? says('Porto is dry.') : decides(seen),
   });
   const thread = await d.thread();
   // The first answer says what teaches, and the second is for the owner.
