@@ -132,7 +132,7 @@ struct FolderPage: View {
   @State private var space: Slug = "personal"
   @State private var isBusy = false
   @State private var staged: String?
-  @Environment(\.dismiss) private var dismiss
+  @Environment(\.leave) private var leave
 
   var body: some View {
     SidePage("A folder", id: "folder") {
@@ -188,7 +188,7 @@ struct FolderPage: View {
       else { return }
       // A second look before this page is gone would take the page behind it too.
       self.staged = nil
-      dismiss()
+      leave()
     }
   }
 

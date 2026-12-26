@@ -56,6 +56,7 @@ public final class Workspace {
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
+  @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
   @ObservationIgnored private let buildEnds: Date?
@@ -109,6 +110,7 @@ public final class Workspace {
     self.now = now
     vault = platform.keys
     keys = identity.keys
+    daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
     showsPreviews = identity.previews == true
@@ -760,6 +762,29 @@ public final class Workspace {
     return allCount
   }
 
+  /// Lets the Mac in whose code was scanned (L35, rule 3). It is told nothing here: the host calls it, and it knows the
+  /// host by the tag that goes with this.
+  public func letIn(
+    _ code: OfferCode, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
+    guard let tag = code.tag(for: daemonPub) else { throw GateError.notOffered }
+    let body = try fill(code.asked, epoch: try await store.link().epoch)
+    let owner = try await signing(ifStill: isAsked) { try await $0.sign(body, reason: reason) }
+    let answer = try await engine.now(
+      Mutation(
+        kind: .other, route: "POST /devices/enrol",
+        body: [
+          "owner": try json(owner), "hostTag": .string(tag), "proof": .string(code.offer.proof),
+        ]), patience: Self.reach)
+    // The owner has just said whose it is.
+    if let new = try? JSONDecoder().decode(EnrolAnswer.self, from: answer) {
+      try? know(new.deviceId)
+    }
+  }
+
+  /// The host calls the new Mac before it answers, and Xinu Host keeps its keys.
+  private static let reach: Duration = .seconds(45)
+
   /// Who signs, when and in which epoch is set at the moment of signing.
   private func fill(_ body: OwnerBody, epoch: Int) throws -> OwnerBody {
     guard case .object(var fields) = try json(body) else { throw DaemonError.unreadable }
@@ -790,7 +815,7 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
-    // Lane L35a sends it, with the tag and the proof of the scanned offer.
+    // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])

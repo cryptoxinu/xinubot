@@ -1,0 +1,3 @@
+// The chat app for the Mac is signed by whoever signs Xinu Host, and Xinu Host knows it by the names that stand there. So
+// there is one place for them, and one Identity.local.xcconfig beside it.
+#include "../../mac/Config/Identity.xcconfig"

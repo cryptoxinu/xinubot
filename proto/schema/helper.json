@@ -1489,6 +1489,13 @@
         "hostTag": { "type": "string", "maxLength": 128 }
       }
     },
+    "PairingAnswerParams": {
+      "description": "What the owner said to the six digits in the chat app on this Mac: a `PairingAnswer`, signed with the key of its offer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["answer"],
+      "properties": { "answer": { "$ref": "routes.json#/$defs/SignedPairing" } }
+    },
     "PairingConfirmed": {
       "type": "object",
       "additionalProperties": false,
@@ -2309,6 +2316,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/PairingConfirmParams" },
       "result": { "$ref": "#/$defs/PairingConfirmed" }
+    },
+    "daemon.pairing_answer": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PairingAnswerParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.pairing_offer": {
       "from": "helper",
