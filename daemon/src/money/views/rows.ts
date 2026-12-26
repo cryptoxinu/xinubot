@@ -150,7 +150,9 @@ export class MoneyRows implements Keeper {
     }
     if (c.slug !== TRANSACTIONS) {
       const isDated = !isEmpty(out['as_of']);
-      const as_of = !isDated && (row === null || hasFigure(c, out, row)) ? { as_of: today } : {};
+      // An old figure that they say again is one of today, though it is the same.
+      const isSaid = saysFigure(c, out, words);
+      const as_of = !isDated && (row === null || isSaid || hasFigure(c, out, row)) ? { as_of: today } : {};
       return { key, values: this.#with(c, out, { ...as_of, source: 'owner' }) };
     }
     if (row !== null) return { key, values: this.#with(c, out, { source: 'owner' }) };
@@ -229,6 +231,16 @@ const hasFigure = (c: Collection, given: Values, now: Values | null): boolean =>
     ({ name, type }) =>
       (type === 'number' || type === 'money') && !isEmpty(given[name]) && !same(given[name], now?.[name]),
   );
+
+/** Whether the owner names one of these quantities or amounts, be it another one than before or not. */
+const saysFigure = (c: Collection, given: Values, words: SaidWords): boolean =>
+  c.schema.fields.some(({ name, type }) => {
+    const v = given[name];
+    if (isEmpty(v)) return false;
+    return type === 'number'
+      ? words.number(v ?? null)
+      : type === 'money' && words.amount(v as unknown as Money);
+  });
 
 /** The message whose words count, with what the owner typed or spoke in it. */
 function messageOf(r: Reader, w: KeptWrite): { id: string; words: string } | null {

@@ -10,9 +10,10 @@ import { exported } from './support.ts';
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const upsert = (key: JsonObject, values: JsonObject): Turn =>
   calls('tracker', { op: 'upsert', collection: 'holdings', key, values });
+/** A file is placed under its name and the first signs of its digest. */
 const fill = (name: string, collection = 'holdings'): Turn =>
   then((all) => {
-    const path = new RegExp(`in/[\\w.-]*${name}`).exec(all)?.[0] ?? assert.fail(`no ${name}`);
+    const path = new RegExp(`in/${name}-\\w+\\.csv`).exec(all)?.[0] ?? assert.fail(`no ${name}`);
     return calls('tracker', { op: 'fill', collection, source: path });
   });
 
@@ -20,15 +21,15 @@ test('daemon.money_views: the owner says one holding and sends exports, and the 
   const d = await trackerDay(t, [
     upsert({ instrument: 'Wren Foods' }, { quantity: 30 }),
     says('Noted.'),
-    fill('first.csv'),
+    fill('first'),
     says('They are in.'),
     calls('tracker', { op: 'query', collection: 'holdings' }),
     says('Three things.'),
-    fill('wrong.csv'),
+    fill('wrong'),
     says('Its total is not right.'),
-    fill('newer.csv'),
+    fill('newer'),
     says('Changed.'),
-    fill('bank.csv', 'money-transactions'),
+    fill('bank', 'money-transactions'),
     says('Four payments.'),
     upsert({ instrument: 'Otter Rail' }, { quantity: 99 }),
     says('Please say it yourself.'),
