@@ -1,4 +1,12 @@
-import type { Attention, AttentionChannel, AttentionItem, GateAnswer, PushGate, PushLevel } from './types.ts';
+import type {
+  Attention,
+  AttentionChannel,
+  AttentionItem,
+  GateAnswer,
+  Lowers,
+  PushGate,
+  PushLevel,
+} from './types.ts';
 import { XinuError } from '../../errors.ts';
 
 /** What cannot go on without the owner. A bot has no say in this, and no tool a parameter for it. */
@@ -26,11 +34,15 @@ export function levelOf(i: Pick<AttentionItem, 'kind' | 'class'>): PushLevel | n
   return WORTH_KNOWING.has(i.class ?? '') ? 'active' : null;
 }
 
+const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
+  ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
+};
 const SENDS: PushGate = (_item, level) => ({ as: 'send', level });
 
 /** The function of R-437 in its first form: by kind, then whatever the gate of the scheduler says. */
 export class Gate implements Attention {
   #gate: PushGate | null = null;
+  #lowers: Lowers | null = null;
   readonly #now: () => number;
 
   constructor(now: () => number) {
@@ -42,16 +54,23 @@ export class Gate implements Attention {
     this.#gate = gate;
   }
 
+  lower(by: Lowers): void {
+    if (this.#lowers !== null) throw new XinuError('conflict', 'something lowers already what is sent');
+    this.#lowers = by;
+  }
+
   /** As the sender asks it. */
   ask(item: AttentionItem): GateAnswer {
     const wanted = levelOf(item);
-    return wanted === null ? { as: 'card' } : (this.#gate ?? SENDS)(item, wanted, this.#now());
+    const now = this.#now();
+    if (wanted === null || this.#lowers?.(item, CHANNEL[wanted], now) === true) return { as: 'card' };
+    return (this.#gate ?? SENDS)(item, wanted, now);
   }
 
   offer(item: AttentionItem): { channel: AttentionChannel; at?: number } {
     const a = this.ask(item);
     if (a.as === 'card') return { channel: 'card' };
     if (a.as === 'hold') return { channel: 'notify', ...(a.until === undefined ? {} : { at: a.until }) };
-    return { channel: a.level === 'time_sensitive' ? 'urgent' : a.level === 'active' ? 'notify' : 'row' };
+    return { channel: CHANNEL[a.level] };
   }
 }

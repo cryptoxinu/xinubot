@@ -526,7 +526,9 @@ public final class ThreadModel {
   }
 
   func status(of card: CardRecord, now: Date) -> CardStatus {
-    Timeline.status(
+    var status = Timeline.status(
       of: card, content, link: workspace.link, canApprove: workspace.canApprove, now: now)
+    status.noOK = workspace.whyNoOK(card)
+    return status
   }
 }
