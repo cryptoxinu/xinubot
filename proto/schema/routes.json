@@ -1725,6 +1725,69 @@
         "rows": { "type": "array", "items": { "$ref": "#/$defs/HeldBackRow" }, "maxItems": 200 }
       }
     },
+    "Today": {
+      "description": "The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asOf", "quiet", "parts"],
+      "properties": {
+        "asOf": { "$ref": "common.json#/$defs/Millis" },
+        "quiet": { "type": "boolean" },
+        "next": { "$ref": "#/$defs/TodayRow" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/TodayPart" }, "maxItems": 40 }
+      }
+    },
+    "TodayPart": {
+      "description": "In the order in which they are shown. One without a row is not there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rows"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "enum": ["needs_you", "now", "due", "people", "prepared", "space", "done", "held_back"]
+        },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TodayRow" }, "maxItems": 200 }
+      }
+    },
+    "TodayRow": {
+      "description": "private: of a talk that only this device sees, so no detail is shown outside of the open app.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "title", "actions", "more"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 400 },
+        "kind": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 80 },
+        "why": { "type": "string", "maxLength": 200 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "private": { "type": "boolean" },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/TodayAction" }, "maxItems": 2 },
+        "more": { "type": "array", "items": { "$ref": "#/$defs/TodayMore" }, "maxItems": 3 },
+        "on": { "$ref": "#/$defs/TodayPlace" }
+      }
+    },
+    "TodayAction": {
+      "description": "done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.",
+      "type": "string",
+      "enum": ["open", "done", "1h", "tomorrow", "dismiss"]
+    },
+    "TodayMore": { "type": "string", "enum": ["not_right", "less", "open_source"] },
+    "TodayPlace": {
+      "description": "What a row stands for. inbox and held_back are screens.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "screen": { "type": "string", "enum": ["inbox", "held_back"] },
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "itemId": { "type": "string", "maxLength": 400 },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "firingId": { "type": "string", "maxLength": 300 }
+      }
+    },
     "AttentionLessRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -3345,6 +3408,7 @@
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
     },
+    "GET /today": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/Today" } },
     "GET /attention/held": {
       "auth": "device",
       "mutation": false,

@@ -2977,6 +2977,50 @@ export interface HeldBackAnswer {
   rows: HeldBackRow[];
 }
 
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+export interface Today {
+  asOf: Millis;
+  quiet: boolean;
+  next?: TodayRow;
+  parts: TodayPart[];
+}
+
+/** In the order in which they are shown. One without a row is not there. */
+export interface TodayPart {
+  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back" | "unknown";
+  space?: Slug;
+  rows: TodayRow[];
+}
+
+/** private: of a talk that only this device sees, so no detail is shown outside of the open app. */
+export interface TodayRow {
+  id: string;
+  kind: string;
+  title: string;
+  why?: string;
+  at?: Millis;
+  private?: boolean;
+  actions: TodayAction[];
+  more: TodayMore[];
+  on?: TodayPlace;
+}
+
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss" | "unknown";
+
+export type TodayMore = "not_right" | "less" | "open_source" | "unknown";
+
+/** What a row stands for. inbox and held_back are screens. */
+export interface TodayPlace {
+  screen?: "inbox" | "held_back" | "unknown";
+  threadId?: ThreadId;
+  cardId?: CardId;
+  itemId?: string;
+  bot?: Slug;
+  slug?: Slug;
+  firingId?: string;
+}
+
 export interface AttentionLessRequest {
   clientOpId: ClientOpId;
   itemId: string;
@@ -5251,6 +5295,12 @@ export interface ReceivedTypes {
   "HeldBackQuery": HeldBackQuery;
   "HeldBackRow": HeldBackRow;
   "HeldBackAnswer": HeldBackAnswer;
+  "Today": Today;
+  "TodayPart": TodayPart;
+  "TodayRow": TodayRow;
+  "TodayAction": TodayAction;
+  "TodayMore": TodayMore;
+  "TodayPlace": TodayPlace;
   "AttentionLessRequest": AttentionLessRequest;
   "AttentionLessAnswer": AttentionLessAnswer;
   "AttentionWord": AttentionWord;

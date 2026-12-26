@@ -3542,6 +3542,50 @@ export interface HeldBackAnswer {
   rows: HeldBackRow[];
 }
 
+/** The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will. */
+export interface Today {
+  asOf: Millis;
+  quiet: boolean;
+  next?: TodayRow;
+  parts: TodayPart[];
+}
+
+/** In the order in which they are shown. One without a row is not there. */
+export interface TodayPart {
+  name: "needs_you" | "now" | "due" | "people" | "prepared" | "space" | "done" | "held_back";
+  space?: Slug;
+  rows: TodayRow[];
+}
+
+/** private: of a talk that only this device sees, so no detail is shown outside of the open app. */
+export interface TodayRow {
+  id: string;
+  kind: string;
+  title: string;
+  why?: string;
+  at?: Millis;
+  private?: boolean;
+  actions: TodayAction[];
+  more: TodayMore[];
+  on?: TodayPlace;
+}
+
+/** done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names. */
+export type TodayAction = "open" | "done" | "1h" | "tomorrow" | "dismiss";
+
+export type TodayMore = "not_right" | "less" | "open_source";
+
+/** What a row stands for. inbox and held_back are screens. */
+export interface TodayPlace {
+  screen?: "inbox" | "held_back";
+  threadId?: ThreadId;
+  cardId?: CardId;
+  itemId?: string;
+  bot?: Slug;
+  slug?: Slug;
+  firingId?: string;
+}
+
 export interface AttentionLessRequest {
   clientOpId: ClientOpId;
   itemId: string;
@@ -5493,6 +5537,7 @@ export const ROUTES = {
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /attention/less": {"method":"POST","path":"/attention/less","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /accounts": {"method":"GET","path":"/accounts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

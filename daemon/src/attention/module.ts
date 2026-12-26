@@ -15,7 +15,7 @@ export function attentionModule(): DaemonModule {
   return {
     name: 'attention',
     core: false,
-    requires: ['reminders', 'homeRepo'],
+    requires: ['reminders', 'homeRepo', 'brief'],
     wire(h) {
       const talk = new ReminderTalk({
         clock: h.clock,
@@ -38,7 +38,12 @@ export function attentionModule(): DaemonModule {
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       h.extend('attention', (at) => at.lower(ownersWord({ read, decisions })));
-      mountAttention(h.clock, attention);
+      mountAttention({
+        ...{ clock: h.clock, talk: attention },
+        brief: () => h.port('brief'),
+        reminders: () => h.port('reminders'),
+        log: () => h.log,
+      });
     },
   };
 }

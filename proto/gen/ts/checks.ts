@@ -112,6 +112,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /reminders/{bot}/{slug}/state": { body: validateReminderStateRequest, query: null, whole: [] },
   "GET /reminders/upcoming": { body: null, query: validateUpcomingQuery, whole: ["limit","days"] },
   "POST /reminders/held": { body: validateHeldRequest, query: null, whole: [] },
+  "GET /today": { body: null, query: null, whole: [] },
   "GET /attention/held": { body: null, query: validateHeldBackQuery, whole: ["days"] },
   "POST /attention/less": { body: validateAttentionLessRequest, query: null, whole: [] },
   "GET /accounts": { body: null, query: validateAccountsQuery, whole: [] },

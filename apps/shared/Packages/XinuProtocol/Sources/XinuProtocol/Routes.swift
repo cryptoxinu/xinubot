@@ -2800,6 +2800,207 @@ public struct HeldBackAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// The day on one screen, made by code when it is asked for. A client asks again when it hears inbox.changed, card.created, card.updated or automation.changed. quiet: nothing in it needs the owner, and next is the first thing that will.
+public struct Today: Codable, Sendable, Equatable {
+  public var asOf: Millis
+  public var quiet: Bool
+  public var next: TodayRow?
+  public var parts: [TodayPart]
+
+  public init(asOf: Millis, quiet: Bool, next: TodayRow? = nil, parts: [TodayPart]) {
+    self.asOf = asOf
+    self.quiet = quiet
+    self.next = next
+    self.parts = parts
+  }
+}
+
+/// In the order in which they are shown. One without a row is not there.
+public struct TodayPart: Codable, Sendable, Equatable {
+  public var name: Name
+  public var space: Slug?
+  public var rows: [TodayRow]
+
+  public init(name: Name, space: Slug? = nil, rows: [TodayRow]) {
+    self.name = name
+    self.space = space
+    self.rows = rows
+  }
+
+  public enum Name: OpenEnum {
+    case needsYou
+    case now
+    case due
+    case people
+    case prepared
+    case space
+    case done
+    case heldBack
+    case unknown(String)
+
+    public static let known: [Self] = [.needsYou, .now, .due, .people, .prepared, .space, .done, .heldBack]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "needs_you": self = .needsYou
+      case "now": self = .now
+      case "due": self = .due
+      case "people": self = .people
+      case "prepared": self = .prepared
+      case "space": self = .space
+      case "done": self = .done
+      case "held_back": self = .heldBack
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .needsYou: "needs_you"
+      case .now: "now"
+      case .due: "due"
+      case .people: "people"
+      case .prepared: "prepared"
+      case .space: "space"
+      case .done: "done"
+      case .heldBack: "held_back"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// private: of a talk that only this device sees, so no detail is shown outside of the open app.
+public struct TodayRow: Codable, Sendable, Equatable {
+  public var id: String
+  public var kind: String
+  public var title: String
+  public var why: String?
+  public var at: Millis?
+  public var `private`: Bool?
+  public var actions: [TodayAction]
+  public var more: [TodayMore]
+  public var on: TodayPlace?
+
+  public init(id: String, kind: String, title: String, why: String? = nil, at: Millis? = nil, `private`: Bool? = nil, actions: [TodayAction], more: [TodayMore], on: TodayPlace? = nil) {
+    self.id = id
+    self.kind = kind
+    self.title = title
+    self.why = why
+    self.at = at
+    self.`private` = `private`
+    self.actions = actions
+    self.more = more
+    self.on = on
+  }
+}
+
+/// done, 1h and tomorrow go to POST /reminders/{bot}/{slug}/state; dismiss is the answer to an item of a card; open shows what on names.
+public enum TodayAction: OpenEnum {
+  case open
+  case done
+  case 1h
+  case tomorrow
+  case dismiss
+  case unknown(String)
+
+  public static let known: [Self] = [.open, .done, .1h, .tomorrow, .dismiss]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "open": self = .open
+    case "done": self = .done
+    case "1h": self = .1h
+    case "tomorrow": self = .tomorrow
+    case "dismiss": self = .dismiss
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .open: "open"
+    case .done: "done"
+    case .1h: "1h"
+    case .tomorrow: "tomorrow"
+    case .dismiss: "dismiss"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public enum TodayMore: OpenEnum {
+  case notRight
+  case less
+  case openSource
+  case unknown(String)
+
+  public static let known: [Self] = [.notRight, .less, .openSource]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "not_right": self = .notRight
+    case "less": self = .less
+    case "open_source": self = .openSource
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .notRight: "not_right"
+    case .less: "less"
+    case .openSource: "open_source"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// What a row stands for. inbox and held_back are screens.
+public struct TodayPlace: Codable, Sendable, Equatable {
+  public var screen: Screen?
+  public var threadId: ThreadId?
+  public var cardId: CardId?
+  public var itemId: String?
+  public var bot: Slug?
+  public var slug: Slug?
+  public var firingId: String?
+
+  public init(screen: Screen? = nil, threadId: ThreadId? = nil, cardId: CardId? = nil, itemId: String? = nil, bot: Slug? = nil, slug: Slug? = nil, firingId: String? = nil) {
+    self.screen = screen
+    self.threadId = threadId
+    self.cardId = cardId
+    self.itemId = itemId
+    self.bot = bot
+    self.slug = slug
+    self.firingId = firingId
+  }
+
+  public enum Screen: OpenEnum {
+    case inbox
+    case heldBack
+    case unknown(String)
+
+    public static let known: [Self] = [.inbox, .heldBack]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "inbox": self = .inbox
+      case "held_back": self = .heldBack
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .inbox: "inbox"
+      case .heldBack: "held_back"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct AttentionLessRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var itemId: String
@@ -5096,6 +5297,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/reminders/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/reminders/upcoming", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/reminders/held", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/attention/less", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/accounts", auth: .device, approvalKey: nil, mutation: false, transient: false),
