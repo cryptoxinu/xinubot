@@ -1,4 +1,3 @@
-import { createInterface } from 'node:readline';
 import type { Duplex } from 'node:stream';
 import {
   type FromHouse,
@@ -16,6 +15,7 @@ import { ABILITIES, isWatched } from '../model.ts';
 import type { HouseDriver, LocalDialer, SignSource } from '../ports.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
+import { linesOf } from '../lines.ts';
 
 /** How long each request may take at the devices. An act brings its own. */
 const PAIR_MS = 90_000;
@@ -59,9 +59,7 @@ export class HouseProgram {
 
   async start(): Promise<void> {
     const { drivers, stream, log } = this.#o;
-    const lines = createInterface({ input: stream, crlfDelay: Infinity });
-    lines.on('line', (line) => void this.#asked(line));
-    stream.on('error', () => undefined);
+    linesOf(stream, (line) => void this.#asked(line));
     stream.once('close', () => void this.stop());
     for (const d of drivers) {
       this.#closers.push(

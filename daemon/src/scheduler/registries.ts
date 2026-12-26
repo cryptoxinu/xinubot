@@ -1,8 +1,9 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
-import type { CardContent, Tx } from '../store/index.ts';
+import type { EngineContent, Tx } from '../store/index.ts';
 import type { Automation, AutomationId, Trigger, TriggerKind } from './automation.ts';
 import type { Occurrence, Stored } from './rows.ts';
 
@@ -26,6 +27,8 @@ export interface GateOutput {
   context?: string;
   /** At most 64 KB. */
   state?: Json;
+  /** Of what it has read. Without them a check of ours counts as untrusted; one that reads nothing from outside says so. */
+  labels?: Labels;
 }
 export interface JobInput extends GateInput {
   /** The firings that it stands for beside its own. */
@@ -36,9 +39,9 @@ export interface JobInput extends GateInput {
 export interface JobOutput {
   result: 'nothing' | 'report';
   text?: string;
-  card?: CardContent;
+  card?: EngineContent;
   /** Several, for a job with more than one result. */
-  cards?: CardContent[];
+  cards?: EngineContent[];
   state?: Json;
   /** One run of a model, inside the budget of the automation (rule 16). */
   wake?: { context: string };
@@ -74,21 +77,40 @@ export interface Job extends JobParts {
 }
 type Gate = (i: GateInput, params: JsonObject) => Promise<GateOutput>;
 
-/** L19b. A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
+/** What still holds of what fired it. */
+export interface StillTrue {
+  /** The keys of which the events go on as they are. */
+  keys: readonly string[];
+  /** What is handed over in the place of the others, as it is now. */
+  events?: JsonObject[];
+  /** Of these events. */
+  labels?: Labels;
+}
+/** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
 export interface TriggerParts {
   /** Throws for one that cannot be armed here. */
-  check(trigger: Trigger, a: AutomationId): void;
-  /** In the transaction that puts a version in force, and in the one that takes it out. */
-  arm(t: Tx, s: Stored, trigger: Trigger): void;
+  check(trigger: Trigger, id: AutomationId, at: { r: Reader; a: Automation }): void;
+  /** In the transaction that puts a version in force, and in the one that takes it out. It begins with what comes now. */
+  arm(t: Tx, s: Stored, trigger: Trigger, a: Automation): void;
   disarm(t: Tx, s: Stored, trigger: Trigger): void;
-  describe(trigger: Trigger): string;
-  /**
-   * Who fires it (R-491): `time`, `owner` for a thing of the owner's own, or `others`, which every other word and none
-   * means too.
-   */
-  firedBy?: string;
+  /** `r`: for the names of what it speaks of. */
+  describe(trigger: Trigger, at: { owner: string; r?: Reader }): string;
+  /** Right before the work, and again before its result goes out. Without it all of them hold. */
+  recheck?(
+    r: Reader,
+    id: AutomationId,
+    a: Automation,
+    keys: readonly string[],
+    when: 'start' | 'delivery',
+  ): StillTrue;
+  /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
+  confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  /** Who fires it (R-491). A mail, a message or a call is somebody else's word, whatever stands here. */
+  firedBy: FiredBy;
   /** It starts right after the commit that fired it, and folds nothing. */
   immediate?: true;
+  /** Whoever fired it was told that it will be done, so it never comes too late for that. */
+  keeps?: true;
 }
 
 const gates = new Registry<string, Gate>('gate of an automation');
@@ -114,6 +136,7 @@ export const registerTrigger = (kind: TriggerKind, parts: TriggerParts): void =>
 export const gateOf = (name: string): Gate =>
   gates.get(name) ?? notBuilt(`there is no check "${name}"`, 'gate');
 export const jobOf = (name: string): Job => jobs.get(name) ?? notBuilt(`there is no job "${name}"`, 'job');
+export const jobNames = (): string[] => jobs.keys();
 export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 /** The owner chose the time of this one, so nothing makes it wait and nothing counts against it. */
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
@@ -130,5 +153,39 @@ const firedByOf = (t: Trigger): FiredBy[] =>
       ];
 /** What a run of an automation with this trigger names as its cause. */
 export const causeOf = (t: Trigger): RunCause => causeOfJob(firedByOf(t));
+export const isKept = (t: Trigger): boolean => triggers.get(t.kind)?.keeps === true;
+export const findTrigger = (kind: TriggerKind): TriggerParts | null => triggers.get(kind) ?? null;
 export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
+/** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
+export const isByHand = (key: string): boolean => key.startsWith('n:');
+const isNothing = (s: StillTrue): boolean => s.keys.length + (s.events?.length ?? 0) === 0;
+/** What the service behind it says of these firings now. */
+export async function confirm(
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  signal: AbortSignal,
+): Promise<StillTrue & { isGone: boolean }> {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.confirm === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = await parts.confirm(id, a, fired, signal);
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
+}
+/** What still holds of these firings; `isGone`: nothing does, so there is nothing to do or to say. */
+export function recheck(
+  r: Reader,
+  id: AutomationId,
+  a: Automation,
+  keys: readonly string[],
+  when: 'start' | 'delivery',
+): StillTrue & { isGone: boolean } {
+  const parts = triggers.get(a.trigger.kind);
+  const [own, fired] = [keys.filter(isByHand), keys.filter((k) => !isByHand(k))];
+  if (parts?.recheck === undefined || fired.length === 0) return { keys, isGone: false };
+  const now = parts.recheck(r, id, a, fired, when);
+  const still = { ...now, keys: [...own, ...now.keys] };
+  return { ...still, isGone: isNothing(still) };
+}

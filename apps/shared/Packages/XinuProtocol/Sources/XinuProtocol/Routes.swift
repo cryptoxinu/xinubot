@@ -800,6 +800,69 @@ public struct ThreadAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.
+public struct ThreadPlaceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var place: Place?
+  public var until: String?
+  public var pinned: Bool?
+
+  public init(clientOpId: ClientOpId, place: Place? = nil, until: String? = nil, pinned: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.place = place
+    self.until = until
+    self.pinned = pinned
+  }
+
+  public enum Place: OpenEnum {
+    case list
+    case away
+    case asleep
+    case unknown(String)
+
+    public static let known: [Self] = [.list, .away, .asleep]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "list": self = .list
+      case "away": self = .away
+      case "asleep": self = .asleep
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .list: "list"
+      case .away: "away"
+      case .asleep: "asleep"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ThreadFileQuery: Codable, Sendable, Equatable {
+  public var after: Int?
+
+  public init(after: Int? = nil) {
+    self.after = after
+  }
+}
+
+/// A talk as a Markdown file, one part after another. next: there is more, asked for with after.
+public struct ThreadFilePart: Codable, Sendable, Equatable {
+  public var name: String
+  public var text: String
+  public var next: Int?
+
+  public init(name: String, text: String, next: Int? = nil) {
+    self.name = name
+    self.text = text
+    self.next = next
+  }
+}
+
 public struct ThreadEventsQuery: Codable, Sendable, Equatable {
   public var before: Int?
   public var limit: Int?
@@ -2538,7 +2601,7 @@ public struct RecordEvidence: Codable, Sendable, Equatable {
   }
 }
 
-/// by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted.
+/// by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted.
 public struct RecordRevision: Codable, Sendable, Equatable {
   public var rev: Int
   public var at: Millis
@@ -2549,9 +2612,10 @@ public struct RecordRevision: Codable, Sendable, Equatable {
   public var evidence: [RecordEvidence]
   public var undone: Bool
   public var undoes: Int?
+  public var together: Int?
   public var gone: Bool?
 
-  public init(rev: Int, at: Millis, by: String, origin: Origin, change: Change, changes: [RecordChange], evidence: [RecordEvidence], undone: Bool, undoes: Int? = nil, gone: Bool? = nil) {
+  public init(rev: Int, at: Millis, by: String, origin: Origin, change: Change, changes: [RecordChange], evidence: [RecordEvidence], undone: Bool, undoes: Int? = nil, together: Int? = nil, gone: Bool? = nil) {
     self.rev = rev
     self.at = at
     self.by = by
@@ -2561,6 +2625,7 @@ public struct RecordRevision: Codable, Sendable, Equatable {
     self.evidence = evidence
     self.undone = undone
     self.undoes = undoes
+    self.together = together
     self.gone = gone
   }
 
@@ -2952,13 +3017,16 @@ public struct WikiLineAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// all: with every other row of the same change.
 public struct RecordUndoRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var rev: Int
+  public var all: Bool?
 
-  public init(clientOpId: ClientOpId, rev: Int) {
+  public init(clientOpId: ClientOpId, rev: Int, all: Bool? = nil) {
     self.clientOpId = clientOpId
     self.rev = rev
+    self.all = all
   }
 }
 
@@ -3120,8 +3188,9 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var last: AutomationLast?
   public var waiting: AutomationSheet?
   public var again: AutomationSheet?
+  public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -3145,6 +3214,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.last = last
     self.waiting = waiting
     self.again = again
+    self.hooks = hooks
   }
 
   public enum Form: OpenEnum {
@@ -3172,6 +3242,31 @@ public struct AutomationView: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct HookView: Codable, Sendable, Equatable {
+  public var hook: Slug
+  public var hasKey: Bool
+
+  public init(hook: Slug, hasKey: Bool) {
+    self.hook = hook
+    self.hasKey = hasKey
+  }
+}
+
+/// Told once. The key is the text itself, and signs `timestamp.delivery.body`.
+public struct HookKey: Codable, Sendable, Equatable {
+  public var hook: Slug
+  public var key: String
+  public var address: String
+  public var headers: [String]
+
+  public init(hook: Slug, key: String, address: String, headers: [String]) {
+    self.hook = hook
+    self.key = key
+    self.address = address
+    self.headers = headers
   }
 }
 
@@ -6503,10 +6598,11 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
     case wrongCode
     case noRoom
     case noAnswer
+    case outside
     case failed
     case unknown(String)
 
-    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .failed]
+    public static let known: [Self] = [.pairing, .added, .wrongCode, .noRoom, .noAnswer, .outside, .failed]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -6515,6 +6611,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case "wrong_code": self = .wrongCode
       case "no_room": self = .noRoom
       case "no_answer": self = .noAnswer
+      case "outside": self = .outside
       case "failed": self = .failed
       default: self = .unknown(rawValue)
       }
@@ -6527,6 +6624,7 @@ public struct HousePairAnswer: Codable, Sendable, Equatable {
       case .wrongCode: "wrong_code"
       case .noRoom: "no_room"
       case .noAnswer: "no_answer"
+      case .outside: "outside"
       case .failed: "failed"
       case .unknown(let value): value
       }
@@ -6670,6 +6768,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "WS", path: "/node", auth: .node, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/threads/{id}/events", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "PUT", path: "/threads/{id}/place", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/threads/{id}/file", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/threads/{id}/reset", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/threads/{id}/model", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/threads/{id}/messages", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -6751,6 +6851,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/automations/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/automations/enable", auth: .device, approvalKey: ["automation"], mutation: true, transient: false),
     Route(method: "POST", path: "/automations/{bot}/{slug}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/automations/{bot}/{slug}/hooks/{hook}/key", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "POST", path: "/reminders", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/reminders/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/reminders/upcoming", auth: .device, approvalKey: nil, mutation: false, transient: false),

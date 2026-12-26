@@ -1,6 +1,6 @@
 import { type ExtractAnswer, type ExtractJob, MOST_TEXT } from './extract-job.ts';
 import { decoded } from './decode.ts';
-import { readHtml } from './readable.ts';
+import { NoSelector, readHtml } from './readable.ts';
 
 /**
  * A program of its own that reads one page after the other: what a page breaks here is this program and nothing else.
@@ -9,13 +9,14 @@ import { readHtml } from './readable.ts';
  */
 const LINE_END = 10;
 
-async function answer({ kind, charset, url }: ExtractJob, bytes: Uint8Array): Promise<ExtractAnswer> {
+async function answer({ kind, charset, url, select }: ExtractJob, bytes: Uint8Array): Promise<ExtractAnswer> {
   try {
-    if (kind === 'html') return { read: readHtml(decoded(bytes, charset), url) };
+    if (kind === 'html') return { read: readHtml(decoded(bytes, charset), url, select) };
     // Loaded with the first PDF, for it is large.
     const { readPdf } = await import('./pdf.ts');
     return { read: await readPdf(bytes) };
   } catch (e) {
+    if (e instanceof NoSelector) return { failed: 'no_selector' };
     return { failed: e instanceof Error && e.message === 'too many elements' ? 'too_large' : 'broken' };
   }
 }

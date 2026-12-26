@@ -232,6 +232,7 @@ export const NO_DIALER: LocalDialer = {
   connect: () => Promise.reject(new Error('nothing is dialled here')),
   udp: () => Promise.reject(new Error('nothing is dialled here')),
   own: () => [],
+  interface: () => null,
 };
 
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */

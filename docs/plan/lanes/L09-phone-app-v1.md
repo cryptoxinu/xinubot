@@ -266,7 +266,7 @@ and can answer 410, 403, 429 and 5xx.
 | 38 | **Push, links and notices.** The sender pushes to phones for approvals, questions, drafts, a run that waits with `needs: draft_review`, challenges, sign-ins, delivered results, safety notices, a new pairing or revocation, and a finished answer when no stream of that phone is live. One card has one collapse id. A push ends at the card's expiry. `PushGate` is asked first. While another device is `active` a push waits for the push hold of contracts section 11, an approval only if that device can approve, and is dropped if its card was seen or resolved by then. A card seen or resolved, or a thread read, on any device takes its notification away and sets the badge from the daemon's count: at once while the app runs, else by a background push, which may be late, and on opening. |
 | 39 | The extension opens the box and replaces the text. On any failure, or with previews switched off, the generic text stays. It writes nothing to the store and logs no content. |
 | 40 | "Deny" is the only action on a notification. It needs the phone unlocked and goes through the outbox. 410 removes the `push_tokens` row; 403 renews the provider token once; 429 and 5xx back off until expiry. A push failure never changes a run or a card. |
-| 41 | A link `xinubot://thread/<id>/card/<id>` only opens a card. If the card is not in the mirror the app syncs, then reads older events of that thread. If it is still missing it says "This item is no longer here". |
+| 41 | A link `xinubot://thread/<id>/card/<id>` only opens a card. If the card is not in the mirror the app syncs, then reads older events of that thread. If it is still missing after the whole talk was read it says "This item is no longer here". When the Mac cannot be asked, or the talk is longer than one look reads, it says "Not found yet" with "Look again", and looks by itself when the Mac is back. |
 | 42 | **Quiet host.** A local notice says "Your Mac has been quiet since [time]. It may be waiting for you to log in after a restart." It fires at the earlier of 26 hours after the last verified contact and 30 minutes after `nextExpectedAt`, and every verified contact moves it. The extension moves it too if E7 showed that it can. It needs no push and no network. |
 | 43 | **Delivery.** `testflight.yml` runs only by manual dispatch on `main`, in the protected environment `testflight`, on the image E7 fixed: clean checkout, no cache, archive, sign in a temporary keychain that is deleted in an always-run step, upload, publish the digest and a provenance statement. It has no schedule and prints no identifier. |
 | 44 | `pnpm ios:device-build` makes the build for the owner's registered devices, on the owner's Mac only. Profile, team and device ids come from an ignored local file. The script refuses to run in CI. |
@@ -284,7 +284,7 @@ differ.
 
 | # | Rule |
 |---|---|
-| S1 | **"This Mac" comes first (R-267, SEC-300).** The row `host` is the first of "Set up". Until it is done the screen shows what the Mac is waiting for and no composer; the first message the app can send is accepted only after it. After pairing the app asks once, with Face ID, to confirm the list of the host's administrators (`host_admins`). |
+| S1 | **"This Mac" comes first (R-267, SEC-300).** The row `host` is the first of "Set up". Until it is done the screen shows what the Mac is waiting for and no composer; the first message the app can send is accepted only after it. The administrators of the host are confirmed at the Mac and not in the app (R-622). |
 | S2 | **Notices say nothing by default (R-275, SEC-118).** A push and a local notice show a generic line with no bot's name, a reminder the owner wrote included. The bot's name and words appear only with previews switched on. Previews are a switch for each device and start off. Nothing is copied to the general pasteboard except by the owner's own copy. |
 | S3 | **Rehearsal on a locked phone (ST-189).** Before real data the private-copy checks run once on a real iPhone with synthetic data, and the result is recorded with the release. |
 
@@ -307,7 +307,7 @@ differ.
 | a | `CardUITests`, one for each kind; `FrameworkContract` | UI; unit | `CardHarness` on all 13 modules and on an unknown kind; rule 15, with a sample kind, part and surface added from a test target alone |
 | a | `GrantSheetUITests` | UI | Task and always sign the approval and the shown grant with one Face ID; both switches start off, and one the daemon did not offer cannot be turned on; a renewal card renews all at once; a sheet with automations names each digest (ST-14) |
 | a | `SpoofUITests` | UI | Bot text, table, draft and question that copy the sheet stay visibly different; no Approve appears (ST-15) |
-| a | `ReconnectUITests` | UI | E7's disconnect test on the scripted server: 200 cuts, nothing lost or doubled |
+| a | `ReconnectUITests` | UI | E7's disconnect test on the scripted server: 200 cuts, nothing lost or doubled, and the owner's messages in the order in which they were written. A talk that cannot be read counts as lost (`DemoFactsTests`) |
 | a | `ApprovalOffline`, `ImpostorHost`, `ReplayRefused` | UI | Approve, cut the link, deliver twice: one accepted answer; a server with another key gets no private byte (ST-05); every try has a fresh nonce (ST-06) |
 | a | `DraftPrepare`, `ComposerUITests` | UI | Rule 24 against scripted answers, `conflict` and an altered `ActionContent` included; each draft flag is one line. Text typed after Send stays; a stop word stops; a 51 MB file uploads nothing; "Ask in a new thread" after one minute; the banner for each link state of rule 8 |
 | a | `WipeTests`, `LockTests`, `NoRemoteLoad` | UI | Rules 26 to 29; signed and unsigned revocation (ST-02); image and link tricks cause no request |
@@ -320,13 +320,13 @@ differ.
 | b | `SetupUITests`, `AfterSend` | UI; L35a repeats both on the Mac | Rules 48 and 49: from an empty policy and one key, taps counted from first launch to the first answer with no account connected; a key without an entry in force leaves the row at `next`; with Work and Personal chosen, one signature leaves a model for `primary` allowed in both; an account refused before `backup` is done; the rows equal those of `GET /setup`. Rule 47 on the scripted server: undo from either device, a restart and a pause inside the time, `handed_off` and both reports (ST-76, display) |
 | b | `DeepLinkRecovery`, `QuietHost` | UI | Rule 41; rule 42 on a fake clock: 30 minutes after `nextExpectedAt`, 26 hours without one, moved by each contact |
 | b | `BuildExpiry`; `testflight.workflow` | integration | One card 14 days before, none twice, for either kind of build; no schedule and no secret outside the environment (ST-51) |
-| b | `SetupOrderTests`; `NoticeDefaultTests` | integration | No message leaves the app while `host` is not done; the administrators sheet appears once after pairing. With previews off every notice is the generic line; with them on only the encrypted form is used |
+| b | `SetupOrderTests`; `NoticeDefaultTests` | integration | No message leaves the app while `host` is not done. With previews off every notice is the generic line; with them on only the encrypted form is used |
 
 ## Gate
 | Slice | Command | Passes when |
 |---|---|---|
 | a | Pull request, `mac.yml`: `swift test` of every shared package for iOS and for macOS, and the UI tests, on the image E7 fixed | Green on both, a harness run for each of the 13 kinds on both; `FrameworkContract` green with no change to a file of `XinuCards` |
-| a | Pull request: `ReconnectUITests` with three seeds | Zero lost, zero doubled |
+| a | Pull request: `ReconnectUITests` with three seeds | Zero lost, zero doubled, all in order |
 | a | Local, on the phone, by the owner: pair, chat through a dropped connection on mobile data | Pass recorded in `PROGRESS.md` |
 | b | Pull request: `mac.yml` as for slice a; `pnpm test:area push` | Green; `SetupUITests` at or under 20 taps; `InboxAfterReconnect` at or under 2 seconds in 20 of 20 runs; every changed head in `AuditHead` raises an alert |
 | b | Protected branch: `testflight.yml` on `main`. Local: `pnpm ios:device-build` | A build from each route installs, pairs and syncs on the owner's phone and shows its expiry; a scan of it proves rule 46 |

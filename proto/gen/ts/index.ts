@@ -1524,6 +1524,8 @@ export interface ThreadRecord {
   labels: Labels;
   privateTo?: DeviceId;
   archivedAt?: Millis;
+  pinnedAt?: Millis;
+  asleepUntil?: Millis;
   forkedFrom?: ThreadFork;
   createdAt: Millis;
 }
@@ -1540,6 +1542,7 @@ export interface MessageRecord {
   origin: Origin;
   chips?: VaultChip[];
   answeredBy?: AnsweredBy;
+  guest?: Slug;
   createdAt: Millis;
 }
 
@@ -1782,6 +1785,7 @@ export interface HousePart {
   link?: HouseLinkId;
   runs?: string;
   asked?: HouseSetting;
+  untried?: boolean;
 }
 
 export interface HouseRoom {
@@ -2371,14 +2375,18 @@ export interface DigestSource {
   ref: string;
 }
 
+/** sender, link (https, where the service itself opens it) and done are said by code alone, never by a model. */
 export interface DigestItem {
   id: string;
   title: string;
   summary: string;
   source: DigestSource;
   section?: string;
+  sender?: string;
+  link?: string;
   asksOwner: boolean;
   actions: DigestAction[];
+  done?: boolean;
 }
 
 export type DigestAction = "draft_reply" | "open" | "dismiss";
@@ -2434,7 +2442,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "answer_now" | "not_me" | "run_now" | "follow" | "unfollow" | "use_now";
 
 export interface NoticeCard {
   code: string;
@@ -2912,6 +2920,25 @@ export interface ThreadRequest {
 
 export interface ThreadAnswer {
   thread: ThreadRecord;
+}
+
+/** Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place. */
+export interface ThreadPlaceRequest {
+  clientOpId: ClientOpId;
+  place?: "list" | "away" | "asleep";
+  until?: string;
+  pinned?: boolean;
+}
+
+export interface ThreadFileQuery {
+  after?: number;
+}
+
+/** A talk as a Markdown file, one part after another. next: there is more, asked for with after. */
+export interface ThreadFilePart {
+  name: string;
+  text: string;
+  next?: number;
 }
 
 export interface ThreadEventsQuery {
@@ -3569,7 +3596,7 @@ export interface RecordEvidence {
   messageId?: MessageId;
 }
 
-/** by names who made it, in words. undoes: the revision that it took back. gone: what it held was deleted. */
+/** by names who made it, in words. undoes: the revision that it took back. together: so many rows were changed at once, when all of it can be taken back now. gone: what it held was deleted. */
 export interface RecordRevision {
   rev: number;
   at: Millis;
@@ -3580,6 +3607,7 @@ export interface RecordRevision {
   evidence: RecordEvidence[];
   undone: boolean;
   undoes?: number;
+  together?: number;
   gone?: boolean;
 }
 
@@ -3680,9 +3708,11 @@ export interface WikiLineAnswer {
   rev: number;
 }
 
+/** all: with every other row of the same change. */
 export interface RecordUndoRequest {
   clientOpId: ClientOpId;
   rev: number;
+  all?: boolean;
 }
 
 export interface RecordHistoryQuery {
@@ -3752,6 +3782,20 @@ export interface AutomationView {
   last?: AutomationLast;
   waiting?: AutomationSheet;
   again?: AutomationSheet;
+  hooks?: HookView[];
+}
+
+export interface HookView {
+  hook: Slug;
+  hasKey: boolean;
+}
+
+/** Told once. The key is the text itself, and signs `timestamp.delivery.body`. */
+export interface HookKey {
+  hook: Slug;
+  key: string;
+  address: string;
+  headers: string[];
 }
 
 export interface AutomationsAnswer {
@@ -4715,7 +4759,7 @@ export interface HousePairRequest {
 }
 
 export interface HousePairAnswer {
-  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed";
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "outside" | "failed";
   words: string;
 }
 
@@ -6189,6 +6233,8 @@ export const ROUTES = {
   "WS /node": {"method":"WS","path":"/node","auth":"node","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads": {"method":"POST","path":"/threads","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /threads/{id}/events": {"method":"GET","path":"/threads/{id}/events","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /threads/{id}/place": {"method":"PUT","path":"/threads/{id}/place","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /threads/{id}/file": {"method":"GET","path":"/threads/{id}/file","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -6270,6 +6316,7 @@ export const ROUTES = {
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/run": {"method":"POST","path":"/automations/{bot}/{slug}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /automations/{bot}/{slug}/hooks/{hook}/key": {"method":"POST","path":"/automations/{bot}/{slug}/hooks/{hook}/key","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /reminders": {"method":"POST","path":"/reminders","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

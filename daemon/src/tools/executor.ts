@@ -24,6 +24,7 @@ import { CallLimits, NeverBegun, Stopped } from './limits.ts';
 import {
   type Outcome,
   brokenOff,
+  CannotDo,
   called,
   cannot,
   fieldsOf,
@@ -334,6 +335,7 @@ export class Executor implements ToolExecutor {
       const intentId = p.intentId ?? this.#intent(run.id);
       if (intentId !== undefined) p = { ...p, intentId };
     } catch (e) {
+      if (e instanceof CannotDo) return cannot(tool, e.row);
       return this.#unprepared(at, e, 'tools.facts');
     }
     let decision: Decision;
@@ -704,7 +706,7 @@ export class Executor implements ToolExecutor {
         r
           .prepare(
             `SELECT state, json_extract(body, '$.answer') AS answer FROM cards
-             WHERE run_id = ? AND kind = 'question' ORDER BY id DESC LIMIT 1`,
+             WHERE run_id = ? AND kind = 'question' AND created_by = 'bot' ORDER BY id DESC LIMIT 1`,
           )
           .get([at.ctx.run.id]),
       );

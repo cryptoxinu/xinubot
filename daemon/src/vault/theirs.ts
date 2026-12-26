@@ -306,9 +306,9 @@ export function announcedIn(
   const last = r
     .prepare(
       `SELECT blocks FROM messages m WHERE thread_id = ?1 AND source = 'owner' AND created_at > ?2
-         AND created_at <= ?3 AND (?4 IS NULL OR id < ?4)
+         AND iif(?4 IS NULL, created_at <= ?3, n < (SELECT n FROM messages WHERE id = ?4))
          AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
-       ORDER BY id DESC LIMIT 1`,
+       ORDER BY n DESC LIMIT 1`,
     )
     .get([thread, at - NEXT_MS, at, isMessage ? source.messageId : null]);
   if (last === undefined) return null;
