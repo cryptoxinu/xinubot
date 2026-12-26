@@ -135,8 +135,7 @@ test("files.parts: a part is nobody's file: not read, not named, not shown to a 
   await assert.rejects(attach(phone, thread, 'marzipan '), { code: 'not_found' });
   const { store } = g.host;
   const blobs = g.host.port('blobs');
-  const look = (words: string) =>
-    keptFile({ store: () => store }, shaOf(words), { space: 'personal', blobs, threadId: thread });
+  const look = (words: string) => keptFile({ store: () => store }, shaOf(words), { blobs, threadId: thread });
   assert.throws(() => look('marzipan '), { code: 'not_found' });
   const search = () =>
     searchBlobs(

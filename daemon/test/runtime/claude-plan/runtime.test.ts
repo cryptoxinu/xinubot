@@ -1347,6 +1347,8 @@ test('BR8-3: the plan lane stores the answer and tool arguments with a secret re
     },
     keep: () => () => undefined,
     isKept: () => false,
+    withhold: () => () => undefined,
+    withoutWithheld: (value) => value,
   };
   const m = makeRuntime({
     redactor,
