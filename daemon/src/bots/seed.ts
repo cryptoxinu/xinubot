@@ -20,7 +20,7 @@ export function seed(t: Tx, home: Home, version: string): void {
     ...{ verb: 'create', files, origin: 'system' },
     actor: { kind: 'system', job: 'seed' },
   });
-  recordGiven(t, { bot: FIRST_BOT, starter: FIRST_STARTER, version, files, made });
+  recordGiven(t, { bot: FIRST_BOT, starter: { slug: FIRST_STARTER, version }, files, made });
 }
 
 function filesOfSeed(r: Reader, home: Home): HomeFile[] {
