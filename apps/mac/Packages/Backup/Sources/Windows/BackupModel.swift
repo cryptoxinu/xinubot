@@ -397,7 +397,8 @@ public final class BackupModel {
 
   // -- Backups that still hold what was purged
 
-  var stale: [BackupSet] { status?.sets.filter { $0.stale && !$0.kept } ?? [] }
+  /// Also one that the owner has kept before, when something was purged after that: it goes unless they keep it again.
+  var stale: [BackupSet] { status?.sets.filter(\.stale) ?? [] }
 
   func decide(_ set: BackupSet, keep: Bool) async {
     fault = nil

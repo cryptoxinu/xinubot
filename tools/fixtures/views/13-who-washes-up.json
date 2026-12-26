@@ -15,19 +15,19 @@
       {
         "type": "list",
         "id": "turns",
-        "title": "First in the list washes up",
+        "title": "Washes up this week",
         "lead": "number",
         "rows": [
-          { "id": "w1", "title": "Kim", "end": 1, "endNote": "this week" },
-          { "id": "w2", "title": "Noor", "end": 2, "endNote": "this week" },
-          { "id": "w3", "title": "Tam", "end": 2, "endNote": "this week" },
-          { "id": "w4", "title": "You", "end": 3, "endNote": "this week" }
+          { "id": "w1", "title": "Kim", "end": 1, "endNote": "turns so far" },
+          { "id": "w2", "title": "Noor", "end": 2, "endNote": "turns so far" },
+          { "id": "w3", "title": "Tam", "end": 2, "endNote": "turns so far" },
+          { "id": "w4", "title": "You", "end": 3, "endNote": "turns so far" }
         ]
       },
       {
         "type": "text",
         "id": "how",
-        "text": "Shuffle, and the order is drawn anew. A wheel that spins needs a page of its own, which this version cannot show yet."
+        "text": "Shuffle, and the order is drawn anew."
       }
     ],
     "actions": [

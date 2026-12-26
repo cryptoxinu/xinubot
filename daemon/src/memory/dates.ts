@@ -23,6 +23,8 @@ export const dayIn = (at: number, zone: string): Day =>
 export const startOf = (day: Day, zone: string): number =>
   Temporal.PlainDate.from(day).toZonedDateTime(zone).epochMilliseconds;
 const plus = (day: Day, days: number): Day => Temporal.PlainDate.from(day).add({ days }).toString();
+/** The last moment of a day, which has 23 or 25 hours when the clocks change. */
+export const endOf = (day: Day, zone: string): number => startOf(plus(day, 1), zone) - 1;
 
 const monthNo = (name: string): number => SHORT.indexOf(name.toLowerCase().slice(0, 3)) + 1;
 function made(year: number, month: number, day: number): Day | null {

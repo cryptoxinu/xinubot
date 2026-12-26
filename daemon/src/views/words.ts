@@ -78,7 +78,7 @@ const NOTE = new RegExp(
 );
 /** Paths and codes of the check. */
 const CODES =
-  /\bsend_card\b|\bblocks(?:\[\d+\]|\.\w+[.[])|\b(?:no_such_\w+|no_(?:numbers|dates)|mixed_(?:units|zones)|going_round|unknown_(?:field|kind)|wrong_(?:type|number|shares)|not_one_of|two_copies|typed_count|cut_unsaid|left_out)\b/i;
+  /\bsend_card\b|\bblocks(?:\[\d+\]|\.\w+[.[])|\b(?:no_such_\w+|no_(?:numbers|dates)|mixed_(?:units|zones)|going_round|unknown_(?:field|kind)|wrong_(?:type|number|shares)|not_one_of|two_copies|word_in_sum|typed_count|cut_unsaid|left_out)\b/i;
 
 /** The text without what is for code alone to say (rule 10). Whatever only sounds like it is the bot's own and stays. */
 export function withoutCodeTalk(text: string): string {

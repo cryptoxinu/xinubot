@@ -1,5 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { modelName, vendorName } from '../models/names.ts';
+import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.ts';
+import { isLocalOnlyKey } from './host-view.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -86,7 +88,36 @@ function connector(key: string, value: Json): string {
   return `Your bots may ${act}${rule.setting === 'allow' ? ' without asking' : ', as your rules say'}`;
 }
 
+/** The choice "Full access" (R-163), and what belongs to it. */
+const PEOPLE: Readonly<Record<string, string>> = {
+  known: 'people you have written to',
+  wrote_first: 'people who wrote to you first',
+  new: 'new people',
+  group: 'groups and lists',
+  public: 'anything public',
+  site: 'sites and services',
+};
+function access(key: string, value: Json): string {
+  const kind = SEND_KEY.exec(key)?.[1];
+  if (kind !== undefined)
+    return `Messages to ${PEOPLE[kind] ?? named(kind)} ${value === 'send' ? 'go out without being shown to you' : 'are shown to you first'}`;
+  const bot = botOfAccess(key);
+  const who = bot === null ? 'Every bot' : named(bot);
+  if (value === null)
+    return bot === null ? 'Nothing is chosen for every bot' : `${who} does as every bot does`;
+  const said = accessValue(value);
+  return typeof said === 'object' && said !== null ? `${who} has full access` : `${who} asks you first`;
+}
+
 function setting(key: string, value: Json): string {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return access(key, value);
+  if (key === 'undo_seconds') return `What is sent waits ${said(value)} seconds, so that you can undo it`;
+  if (isLocalOnlyKey(key)) {
+    const space = upper(named(key.slice(key.indexOf('.') + 1)));
+    return value === true
+      ? `Nothing from ${space} goes to a search outside this Mac`
+      : `What stands in ${space} may go to a search outside this Mac`;
+  }
   if (key === 'mac_approval_on_host')
     return value === 'allow' ? 'This Mac may approve too' : 'Only your other devices approve';
   if (key.startsWith('mcp:')) return connector(key, value);

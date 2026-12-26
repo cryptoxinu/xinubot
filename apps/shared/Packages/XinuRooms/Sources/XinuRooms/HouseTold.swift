@@ -22,8 +22,9 @@ struct HouseTold {
   private var fresh: Set<PartId> = []
   /// Counts the breaks. An answer to a question from before one says nothing about now.
   private(set) var age = 0
-  /// What came while a reading was on its way, which may be older than this.
-  private var during: [(now: HousePartNow, at: Millis?)]?
+  /// What came while a reading was on its way, which may be older than this. A word keeps the age it came with: the
+  /// link can break before the reading is back.
+  private var during: [(now: HousePartNow, at: Millis?, age: Int)]?
 
   /// What was there before a word was taken, or nil when it changed nothing because a newer one is known.
   enum Taken {
@@ -58,6 +59,14 @@ struct HouseTold {
     return shown
   }
 
+  /// What others asked for, as it may be shown. Of a part that is not of now nobody knows whether it is still on its
+  /// way, so it goes when the word of the part does.
+  func underWay(isLong: Bool) -> [PartId: HouseSetting] {
+    assumed.filter { id, _ in
+      isOfNow(id) || !(isLong || part(id)?.isWatched == true)
+    }
+  }
+
   func part(_ id: PartId) -> HousePart? { view?.parts.first { $0.id == id } }
   private func index(_ id: PartId) -> Int? { view?.parts.firstIndex { $0.id == id } }
 
@@ -84,12 +93,15 @@ struct HouseTold {
     if age == self.age { isWhole = true }
     let since = during ?? []
     during = nil
-    for word in since where word.at ?? .max >= new.asOf { _ = take(word.now, at: word.at) }
+    for word in since where word.at ?? .max >= new.asOf {
+      _ = take(word.now, at: word.at, age: word.age)
+    }
   }
 
   /// What one part is now, by the stream or by an answer. `age` is that of the question, when there was one.
   mutating func take(_ new: HousePartNow, at: Millis?, age: Int? = nil) -> Taken {
-    during?.append((new, at))
+    let age = age ?? self.age
+    during?.append((new, at, age))
     guard let index = index(new.id), let before = part(new.id) else { return .unknownPart }
     let (told, setting) = Self.split(new.state, before: before.state)
     if let at, at < times[new.id] ?? .min {
@@ -99,7 +111,7 @@ struct HouseTold {
     }
     if let at { times[new.id] = at }
     asOf = max(asOf, at ?? asOf)
-    if age ?? self.age == self.age { fresh.insert(new.id) }
+    if age == self.age { fresh.insert(new.id) }
     assumed[new.id] = new.asked ?? setting
     view?.parts[index].state = told
     view?.parts[index].asked = new.asked

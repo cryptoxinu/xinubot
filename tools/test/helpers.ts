@@ -1,9 +1,27 @@
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { parse } from 'yaml';
 import { ROOT } from '../src/lib.ts';
+
+/**
+ * Whether this is the checkout of a small trial. It has a `lane.yml` of its own, with the one job `try`, on a branch
+ * `lane/try-…`, and the committed file is not there to be read. Both have to be so: on any other branch such a file is a
+ * fault, and the tests of it have to be red.
+ */
+export function isSmallTrial(ref: string | undefined, laneFile: string): boolean {
+  const { jobs = {} } = parse(laneFile) as { jobs?: Record<string, unknown> };
+  return ref?.startsWith('refs/heads/lane/try-') === true && Object.keys(jobs).join() === 'try';
+}
+/** For the `skip` of a test about `lane.yml`. The whole run of a lane has the committed file and skips none. */
+export const NO_LANE_FILE: string | false = isSmallTrial(
+  process.env['GITHUB_REF'],
+  readFileSync(join(ROOT, '.github/workflows/lane.yml'), 'utf8'),
+)
+  ? 'a small trial has a lane.yml of its own'
+  : false;
 
 /** A folder that is gone when the test ends. */
 export function scratchDir(t: TestContext): string {

@@ -214,8 +214,17 @@ const plainly = (v: JsonObject): string =>
 function whole(old: Block, block: JsonObject): JsonObject {
   if (typeof block['type'] === 'string') return block;
   const fresh = [ROWS_IN[old.type] ?? 'values', 'values'].some((k) => k in block);
+  const kept = old.type === 'calendar' ? withoutDrawn(old, block) : old;
   // The line about what was cut was said of the rows before.
-  return { ...(fresh ? omit(old as { more?: string }, 'more') : old), ...block };
+  return { ...(fresh ? omit(kept as { more?: string }, 'more') : kept), ...block };
+}
+
+/** A calendar that gets other events or rows, without the dots and the tints that code drew from those before. */
+function withoutDrawn(old: Extract<Block, { type: 'calendar' }>, block: JsonObject): Block {
+  if (!('events' in block) && !('rows' in block)) return old;
+  const ofRows = old.rows !== undefined;
+  if (!ofRows && (old.events ?? []).length === 0) return old;
+  return ofRows && old.field !== undefined ? omit(old, 'marks', 'values') : omit(old, 'marks');
 }
 
 function replaced(view: View, old: Block, block: JsonObject): View {

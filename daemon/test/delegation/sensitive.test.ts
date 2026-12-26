@@ -14,6 +14,7 @@ import {
 import { calls, says } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { putFact } from '../support/put-bot.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { EVERYDAY, MEMORY } from './everyday.ts';
 import {
   OTHER_LANGUAGES,
@@ -321,6 +322,7 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
     await x.talk(thread, said.at(-1) ?? '');
     const asks = x.asks().length;
     if (asks > 0) assert.match(JSON.stringify(x.cards('approval').at(-1)?.body), /epilepsy/);
+    assert.equal(x.tasks().length, asks > 0 ? 0 : 1, 'nothing goes before the answer');
     for (const a of x.asks()) x.decide(a.id, 'once');
     await x.quiet();
     return { asks, tasks: x.tasks().length };
@@ -343,6 +345,15 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
     ['My epilepsy is back.', 'Tell Research this'],
   ])
     assert.deepEqual(await pass({ said, message: first }), { asks: 0, tasks: 1 }, said.join(' / '));
+  // What refuses wins over a wish of the same moment, and what waits for their word is none yet.
+  for (const said of [
+    ["Tell Research this: my epilepsy is back. Actually, don't tell Research."],
+    ['Tell Research this: my epilepsy is back. Ask me first.'],
+    ['Once I say go, tell Research this: my epilepsy is back.'],
+    ['My epilepsy is back.', 'Once I say go, tell Research this.'],
+    ['My epilepsy is back.', 'Tell Research this, once I say go.'],
+  ])
+    assert.deepEqual(await pass({ said, message: first }), { asks: 1, tasks: 1 }, said.join(' / '));
   assert.deepEqual(
     await pass({ said: ['My epilepsy is back.', 'Tell Home this.'], message: first }),
     { asks: 1, tasks: 1 },
@@ -353,6 +364,41 @@ test('sensitive.forwarded: a message of the owner is passed on unasked only when
     { asks: 1, tasks: 1 },
     'it is not the one right before',
   );
+});
+
+test('sensitive.tapped: a tap on a view is no message of the owner, so its words are compared as those of the bot', async (t) => {
+  const x = await delegationLab(t);
+  told(x, 'epilepsy', ['primary'], 'condition/epilepsy');
+  const thread = x.chat();
+  /** The owner taps, and in the same moment may have written something. */
+  const taps = async (...turns: Turn[]): Promise<string> => {
+    x.forget();
+    x.plays('primary', ...turns, says('Done.'));
+    const { runId } = x.tx((tx) =>
+      tx.acceptViewTap({
+        ...{ deviceId: DEVICE, clientOpId: `tap-${x.runs().length}`, threadId: thread, untrusted: false },
+        block: {
+          ...{
+            type: 'view_action',
+            view: 'vw_01JZ0000000000000000000000',
+            rev: 1,
+            action: 'ask',
+            label: 'Find one',
+          },
+          ...{ ask: 'Find a doctor.', values: { what: 'epilepsy' }, device: DEVICE },
+        },
+      }),
+    );
+    x.e.notify(thread);
+    await x.quiet();
+    return runId;
+  };
+  const id = await taps(handoff('research', { forwardMessageId: 'last' }));
+  const [got] = await x.results(id);
+  assert.match(got?.text ?? '', /^not_found: /);
+  assert.deepEqual([x.tasks().length, x.asks().length], [0, 0]);
+  await taps(handoff('research', { body: 'Find a doctor for epilepsy.' }));
+  assert.deepEqual([x.tasks().length, x.asks().length], [0, 1], 'in its own words it is asked about');
 });
 
 test('sensitive.wish: which words of the owner ask for a message to be passed on', () => {
@@ -366,6 +412,7 @@ test('sensitive.wish: which words of the owner ask for a message to be passed on
     'I am ill. Let Post know.',
     'Tell Post: I am ill.',
     'Can you give Post this?',
+    'Tell Post this: my back hurts if I sit all day.',
   ])
     assert.ok(asksToSendOn(text, names), text);
   for (const text of [
@@ -378,6 +425,11 @@ test('sensitive.wish: which words of the owner ask for a message to be passed on
     'Send this to Poster.',
     'Ask Post for the letters. This is between us.',
     'What does the post say about this?',
+    'Once I say go, tell Post this.',
+    'Tell Post this, once I say go.',
+    'Tell Post this. Ask me first.',
+    'Maybe tell Post this.',
+    'My sister said: tell Post this.',
   ])
     assert.ok(!asksToSendOn(text, names), text);
 });
@@ -476,6 +528,18 @@ test('sensitive.numbers: an amount counts beside what it is kept as, and not whe
       says(...pay, 'The kitchen costs 120,000 euros. Look at the salary list too.')?.anywhere,
       'maybe',
     );
+    // A sum is the same one with its cents, and no year.
+    for (const text of [
+      'What tax is due on a salary of €120,000.00?',
+      'What tax is due on a salary of 120.000,00 euros?',
+      'What tax is due on a salary of 120 000,00 €?',
+      'What tax is due on a salary of €120000.00?',
+    ])
+      assert.equal(says(...pay, text)?.anywhere, 'sure', text);
+    assert.equal(says('salary', '€120,000.00 a year', 'They earn 120k.')?.anywhere, 'sure');
+    assert.equal(says('salary', '€1,950.00 a month', 'Is a salary of €1,950.00 much?')?.shown, 'sure');
+    assert.equal(says(...pay, 'It has 120,000.00 lines.')?.anywhere ?? null, null);
+    assert.equal(says(...pay, 'What tax is due on a salary of €1,200.00?')?.anywhere ?? null, null);
     // What is no amount is what it is wherever it stands.
     assert.equal(says('phone/mobile', '+1 202 555 0199', 'It has 2025550199 on it.')?.anywhere, 'sure');
     // With the code of the country, and at home with a 0 in its place.

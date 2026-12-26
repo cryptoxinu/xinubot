@@ -66,13 +66,16 @@ public final class RoomsModel {
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
 
+  @ObservationIgnored private var isFollowed = false
   @ObservationIgnored private var isLinked = false
+  /// Those who wait for a way to the server.
+  @ObservationIgnored private var ways: [CheckedContinuation<Bool, Never>] = []
   @ObservationIgnored private var count = 0
   @ObservationIgnored private var reading: Task<Void, Never>?
   /// Counts the wishes for a reading. One reading answers all that came before it.
   @ObservationIgnored private var wanted = 0
   @ObservationIgnored private var done = 0
-  @ObservationIgnored private var readers: [(wish: Int, go: CheckedContinuation<Bool, Never>)] = []
+  @ObservationIgnored private var readers: [(wish: Int, go: CheckedContinuation<Void, Never>)] = []
   @ObservationIgnored private var lastRead = Date.distantPast
   @ObservationIgnored private var aging: Task<Void, Never>?
   @ObservationIgnored private var ends: [PartId: Task<Void, Never>] = [:]
@@ -155,6 +158,7 @@ public final class RoomsModel {
   /// Runs as long as the app is open. It asks for the house when the link is made and when the server says that
   /// something is another, and never because time went by.
   public func follow() async {
+    isFollowed = true
     if view == nil, let kept = await host.keptHouse(), view == nil {
       // From before this start, so it is no word of now.
       told.take(kept, age: told.age - 1)
@@ -163,6 +167,35 @@ public final class RoomsModel {
     async let heard: Void = listen(to: host.houseNews)
     async let linked: Void = watchLink()
     _ = await (heard, linked)
+    stops()
+  }
+
+  /// The app was locked or closed. Nothing is read or waited for any more, and whoever waits is told so.
+  private func stops() {
+    (isFollowed, isLinked) = (false, false)
+    reading?.cancel()
+    aging?.cancel()
+    for timer in [ends, fading].flatMap(\.values) { timer.cancel() }
+    (reading, aging, ends, fading) = (nil, nil, [:], [:])
+    (asked, notes, left) = ([:], [:], nil)
+    told.gaveUp()
+    told.breaks()
+    isStale = true
+    show()
+    answer(upTo: .max)
+    tellWaiting(hasWay: false)
+  }
+
+  /// Waits until there is a way to the server. False when nobody follows the house any more.
+  func hasWay() async -> Bool {
+    if isLinked || !isFollowed { return isFollowed }
+    return await withCheckedContinuation { ways.append($0) }
+  }
+
+  private func tellWaiting(hasWay: Bool) {
+    let waiting = ways
+    ways = []
+    for one in waiting { one.resume(returning: hasWay) }
   }
 
   private func listen(to news: AsyncStream<HouseNews>) async {
@@ -195,6 +228,7 @@ public final class RoomsModel {
     if isLive {
       for (id, note) in notes where note == .notSent || note == .noWord { say(nil, of: id) }
       read()
+      tellWaiting(hasWay: true)
     }
   }
 
@@ -233,38 +267,41 @@ public final class RoomsModel {
       let age = told.age
       do {
         let new = try await host.readHouse()
+        if Task.isCancelled { return }
         take(new, age: age)
         (done, tries) = (wish, 0)
-        answer(upTo: wish, isRead: true)
+        answer(upTo: wish)
         await host.keep(new)
       } catch {
+        if Task.isCancelled { return }
         told.gaveUp()
-        answer(upTo: wish, isRead: false)
+        answer(upTo: wish)
         tries += 1
         guard isLinked, (try? await clock.sleep(for: .seconds(tries < 3 ? 1 : 5))) != nil,
           isLinked
         else { break }
       }
-      guard done < wanted else { break }
+      guard done < wanted, !Task.isCancelled else { break }
       wish = wanted
       told.asks()
     }
-    answer(upTo: .max, isRead: false)
+    if Task.isCancelled { return }
+    answer(upTo: .max)
     reading = nil
   }
 
-  /// Reads the house after something was changed in it. False when that failed; then it is tried again by itself.
-  @discardableResult
-  func readAgain() async -> Bool {
+  /// Reads the house after something was changed in it, and returns when it was tried. What fails is tried again by
+  /// itself.
+  func readAgain() async {
     read()
     let wish = wanted
-    return await withCheckedContinuation { readers.append((wish, $0)) }
+    await withCheckedContinuation { readers.append((wish, $0)) }
   }
 
-  private func answer(upTo wish: Int, isRead: Bool) {
+  private func answer(upTo wish: Int) {
     let ended = readers.filter { $0.wish <= wish }
     readers.removeAll { $0.wish <= wish }
-    for reader in ended { reader.go.resume(returning: isRead) }
+    for reader in ended { reader.go.resume() }
   }
 
   /// The whole house, in the place of what was known.
@@ -306,7 +343,8 @@ public final class RoomsModel {
   private func show() {
     let shown = told.shown(isLong: isStale)
     if shown != view { view = shown }
-    if told.assumed != assumed { assumed = told.assumed }
+    let underWay = told.underWay(isLong: isStale)
+    if underWay != assumed { assumed = underWay }
     if told.asOf != asOf { asOf = told.asOf }
     if told.isWhole == isOld { isOld = !told.isWhole }
   }

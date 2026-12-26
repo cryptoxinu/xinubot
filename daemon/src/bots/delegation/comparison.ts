@@ -457,9 +457,17 @@ interface SaidNumber {
   sentence: string;
 }
 const blank = (x: string): string => ';'.repeat(x.length);
+/** "120,000.00", "120.000,00" and "120 000,00": before the last two digits stands another mark than between the groups. */
+const WITH_CENTS = /^\d{1,3}([.,\s])\d{3}(?:\1\d{3})*(?!\1)[.,]\d{2}$/;
+const IN_GROUPS = /\d[.,]\d{3}(?!\d)/;
+/** Without its cents, so that a sum is the same one with them. A number of a phone has no such groups and no currency. */
+function withoutCents(n: string, before: string, behind: string): string {
+  const isMoney = /^[\d.,\s]*\d[.,]\d{2}$/.test(n) && (CURRENCY_BEFORE.test(before) || CURRENCY.test(behind));
+  return WITH_CENTS.test(n) || isMoney ? n.slice(0, -3) : n;
+}
 /** Every number of four digits or more, however they are grouped. No year, no date and no dose. */
 function numbersSaid(given: string, whole = given): SaidNumber[] {
-  const found: { digits: string; at: number; end: number }[] = [];
+  const found: { digits: string; at: number; end: number; isYear?: boolean }[] = [];
   const [text, about] = [given.normalize('NFKC'), whole.normalize('NFKC')];
   const left = text
     .replace(DATE, blank)
@@ -474,9 +482,16 @@ function numbersSaid(given: string, whole = given): SaidNumber[] {
   for (const run of left.matchAll(/\d(?:[\d\s().,/-]*\d)?/g))
     for (const x of [run, ...run[0].matchAll(/\S+/g)]) {
       const at = run.index + (x === run ? 0 : x.index);
+      const end = at + x[0].length;
+      const amount = withoutCents(
+        x[0],
+        left.slice(Math.max(0, at - AROUND), at),
+        left.slice(end, end + AROUND),
+      );
       // "+44 (0)20 …": that 0 is dialled at home only.
-      const digits = x[0].replace(/(?<=\d\s?)\(0\)/, '').replace(/\D/g, '');
-      found.push({ digits, at, end: at + x[0].length });
+      const digits = amount.replace(/(?<=\d\s?)\(0\)/, '').replace(/\D/g, '');
+      const isYear = /^(?:19|20)\d\d$/.test(digits) && amount === x[0] && !IN_GROUPS.test(amount);
+      found.push({ digits, at, end, isYear });
     }
   const sentences = sentencesOf(about);
   const sentenceAt = (at: number): string => {
@@ -484,7 +499,7 @@ function numbersSaid(given: string, whole = given): SaidNumber[] {
     return sentences.find((s) => (end += s.length) > at) ?? '';
   };
   return found
-    .filter(({ digits }) => digits.length >= 4 && !/^(?:19|20)\d\d$/.test(digits))
+    .filter(({ digits, isYear }) => digits.length >= 4 && isYear !== true)
     .map(({ digits, at, end }) => ({
       ...{ digits, sentence: sentenceAt(at) },
       ...{ before: about.slice(Math.max(0, at - AROUND), at), behind: about.slice(end, end + AROUND) },

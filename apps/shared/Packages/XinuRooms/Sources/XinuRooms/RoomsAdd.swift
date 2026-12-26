@@ -62,13 +62,13 @@ public struct RoomsAdd: View {
 
   private var canGoBack: Bool {
     switch model.step {
-    case .steps, .code, .failed: true
+    case .steps, .code, .failed, .notKnown: true
     default: false
     }
   }
 
   private var title: LocalizedStringKey {
-    if case .code(let thing?) = model.step, let kind = thing.kind {
+    if case .code(let thing?, _) = model.step, let kind = thing.kind {
       return "Add the \(HouseWords.kind(kind))"
     }
     return "Add a device"
@@ -87,7 +87,7 @@ struct AddingStep: View {
     switch model.step {
     case .list: HeardList(rooms: rooms, model: model, button: button)
     case .steps(let app): steps(app)
-    case .code(let thing): code(thing)
+    case .code(let thing, let app): code(thing, app)
     case .adding:
       Hero(
         .app, state: .working, title: Text("Adding it"),
@@ -95,14 +95,23 @@ struct AddingStep: View {
       )
       .padding(.top, Space.xxl).accessibilityElement(children: .combine)
       .accessibilityIdentifier("add.adding")
+    case .notKnown:
+      Hero(
+        .app, state: .waiting, title: Text("Not known yet"),
+        line: Text(
+          "No word came back whether it is added. The app asks again as soon as there is a way to the server."
+        )
+      )
+      .padding(.horizontal, Space.page).padding(.top, Space.xxl)
+      .accessibilityElement(children: .combine).accessibilityIdentifier("add.not_known")
     case .added: AddedThings(rooms: rooms, model: model, close: close)
-    case .failed(let words, let thing):
+    case .failed(let words, _, _):
       VStack(spacing: Space.xl) {
         Hero(.app, state: .asleep, title: Text("Not added"), line: Text(verbatim: words))
           .accessibilityElement(children: .combine).accessibilityIdentifier("add.failed")
         Pill("Try again", size: .large, id: "add.again") {
           isTyping = false
-          if let thing { model.choose(thing) } else { model.askForCode() }
+          model.tryAgain()
         }
       }
       .padding(.horizontal, Space.page).padding(.top, Space.xxl)
@@ -127,7 +136,7 @@ struct AddingStep: View {
 
   // MARK: The code
 
-  @ViewBuilder private func code(_ thing: HouseCandidate?) -> some View {
+  @ViewBuilder private func code(_ thing: HouseCandidate?, _ app: HomeApp?) -> some View {
     if let camera, !isTyping {
       VStack(spacing: Space.page) {
         CodeWindow {
@@ -138,27 +147,26 @@ struct AddingStep: View {
           }
           .accessibilityLabel("Camera, looking for the code")
         }
-        codeWords("Point at the code", thing)
+        codeWords("Point at the code", thing, app)
         WordButton("Type the eleven digits", .ink, id: "add.type") { isTyping = true }
       }
       .padding(.horizontal, Space.page).padding(.top, Space.s)
     } else {
-      TypedCode(words: codeWords("Type the eleven digits", thing)) { model.add(thing, code: $0) }
-        .padding(.horizontal, Space.page).padding(.top, Space.xl)
+      TypedCode(words: codeWords("Type the eleven digits", thing, app)) {
+        model.add(thing, code: $0)
+      }
+      .padding(.horizontal, Space.page).padding(.top, Space.xl)
     }
   }
 
-  private func codeWords(_ title: LocalizedStringKey, _ thing: HouseCandidate?) -> some View {
-    let name = thing?.kind.map { "the \(HouseWords.kind($0))" } ?? "the thing"
-    return VStack(spacing: Space.xs) {
+  private func codeWords(
+    _ title: LocalizedStringKey, _ thing: HouseCandidate?, _ app: HomeApp?
+  ) -> some View {
+    VStack(spacing: Space.xs) {
       Text(title).font(Letters.heading).foregroundStyle(Tint.ink)
         .accessibilityAddTraits(.isHeader)
-      Text(
-        verbatim: thing.map(AddingModel.isShared) == true
-          ? "The app it lives in shows it: a small square, or eleven digits."
-          : "It is on \(name) or on its box: a small square with eleven digits beside it."
-      )
-      .font(Letters.message).foregroundStyle(Tint.text2)
+      Text(verbatim: AddingModel.place(of: thing, from: app))
+        .font(Letters.message).foregroundStyle(Tint.text2)
     }
     .multilineTextAlignment(.center)
   }

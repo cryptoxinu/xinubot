@@ -173,7 +173,8 @@ function joinedTimes(o: JsonObject, fields: Fields): JsonObject {
   if (end !== undefined && 'until' in fields && !('until' in o)) {
     for (const k of ['end', 'endtime', 'end_time', 'endTime'])
       if (rest[k] === end) Reflect.deleteProperty(now, k);
-    now['until'] = `${day}${two(end)}`;
+    // One that ends at an earlier hour ends in the night after, which is not the day that was named.
+    now['until'] = two(end) < two(from) ? two(end) : `${day}${two(end)}`;
   }
   return now;
 }

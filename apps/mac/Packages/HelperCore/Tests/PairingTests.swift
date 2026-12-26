@@ -30,13 +30,17 @@ final class OpenQuestion: Sendable {
   }
 }
 
+/// What a daemon gives for one pairing: 16 bytes.
+private let oneTime = base64url(Data(repeating: 7, count: 16))
+
 struct PairingCase {
   let host: TestHost
   let phone = TestDevice("0")
 
   init(
     wantsEnclave: Bool = true, place: @escaping @Sendable () throws -> LinkPlace? = { nil },
-    signer: (any HostSigning)? = nil, qr: String = #"{"host":"mac.example.net"}"#
+    signer: (any HostSigning)? = nil, qr: String = #"{"host":"mac.example.net"}"#,
+    code: String = oneTime
   ) throws {
     host = try TestHost(wantsEnclave: wantsEnclave, place: place, signer: signer)
     let (clock, count) = (host.clock, Counter())
@@ -44,7 +48,7 @@ struct PairingCase {
       // Each attempt has a name of its own; the code is the same here, so that only the name tells them apart.
       try jsonValue(
         PairingBegun(
-          pairingId: "attempt-\(count.next())", code: "one-time", qr: qr,
+          pairingId: "attempt-\(count.next())", code: code, qr: qr,
           expiresAt: clock.millis() + 120_000))
     }
     try host.daemon.on(.daemonPairingConfirm, PairingConfirmed(state: .active))
@@ -58,7 +62,7 @@ struct PairingCase {
 
   func body(_ change: (inout JSONObject) -> Void = { _ in }) throws -> SignedPairing {
     var body: JSONObject = [
-      "v": .integer(1), "kind": .string("pairing"), "code": .string("one-time"),
+      "v": .integer(1), "kind": .string("pairing"), "code": .string(oneTime),
       "daemonKeyHash": .string(daemonKeyHash(of: try host.ownPub)), "name": .string("Phone"),
       "deviceKind": .string("phone"), "signPub": .string(phone.signPub),
       "approvePub": .string(phone.approvePub), "approveKeyKind": .string("enclave"),
@@ -133,7 +137,7 @@ struct PairingCase {
     let key = base64url(try signer.publicKey().compressedRepresentation)
     #expect(key.count == 44)
     let own: JSONObject = [
-      "v": .integer(1), "link": try jsonValue(place), "code": .string("one-time"),
+      "v": .integer(1), "link": try jsonValue(place), "code": .string(oneTime),
       "daemonKeyHash": .string(try daemonKeyHash(of: c.host.ownPub)),
       "hostSign": .string(key),
     ]
@@ -177,8 +181,54 @@ struct PairingCase {
     #expect(!verifySignature("another", signed, base64url(key.x963Representation)))
     #expect(try Secrets(vault: vault).list().isEmpty, "it is no secret that anybody can ask for")
     #expect(code { try Secrets(vault: vault).get("host.sign") } == .policyBlocked)
+    try again.replaceUnreadable()
+    #expect(try again.publicKey().rawRepresentation == key.rawRepresentation, "it can be read")
     try vault.write("host.sign", Data("broken".utf8))
-    #expect(code { try EnclaveHostSigner(vault: vault).publicKey() } == .toolFailed)
+    let broken = EnclaveHostSigner(vault: vault)
+    #expect(throws: HelperFailure.signingKeyUnreadable) { try broken.publicKey() }
+    try broken.replaceUnreadable()
+    let new = try broken.publicKey().rawRepresentation
+    #expect(new != key.rawRepresentation)
+    #expect(try EnclaveHostSigner(vault: vault).publicKey().rawRepresentation == new)
+  }
+
+  /// The owner gets out of it at the window. Nothing else makes a new key, and a locked Mac makes none.
+  @Test func aSigningKeyThatCannotBeReadIsReplacedOnlyByTheOwner() async throws {
+    final class Broken: HostSigning {
+      let new = Mutex<SoftwareHostSigner?>(nil)
+      func publicKey() throws -> P256.Signing.PublicKey {
+        guard let key = new.withLock({ $0 }) else { throw HelperFailure.signingKeyUnreadable }
+        return try key.publicKey()
+      }
+      func sign(_ text: String) throws -> String { throw HelperFailure.signingKeyUnreadable }
+      func replaceUnreadable() throws { new.withLock { $0 = SoftwareHostSigner() } }
+    }
+    let signer = Broken()
+    let c = try PairingCase(signer: signer)
+    let desk = c.host.service.pairing
+    for _ in 0..<2 {
+      await #expect(throws: HelperFailure.signingKeyUnreadable) {
+        try await desk.open(c.host.daemon)
+      }
+    }
+    c.host.mac.lock()
+    #expect(await lateCode { try await desk.replaceSigningKey() } == .hostLocked)
+    #expect(signer.new.withLock { $0 == nil })
+    c.host.mac.lock(false)
+    try await desk.replaceSigningKey()
+    #expect(try await desk.open(c.host.daemon).qr.contains("hostSign"))
+  }
+
+  /// Without a way to this Mac, or without its 16 bytes, the text is no code for any phone, so none is shown.
+  @Test(arguments: [
+    (#"{"v":1}"#, oneTime), (#"{"host":null}"#, oneTime), ("no text", oneTime),
+    (#"{"host":"mac.example.net"}"#, "one-time"), (#"{"host":"mac.example.net"}"#, ""),
+  ]) func aCodeThatNoPhoneTakesIsNotShown(qr: String, given: String) async throws {
+    let c = try PairingCase(qr: qr, code: given)
+    let desk = c.host.service.pairing
+    #expect(await lateCode { try await desk.open(c.host.daemon) } == .toolFailed)
+    #expect(await desk.look() == .ended("The code could not be made."))
+    #expect(c.host.daemon.params(.daemonPairingCancel) == [["pairingId": .string("attempt-1")]])
   }
 
   @Test func aNoOnEitherSideLeavesNothing() async throws {
@@ -429,7 +479,7 @@ struct PairingCase {
     let mac = c.host.mac
     let begun = try jsonValue(
       PairingBegun(
-        pairingId: "late", code: "one-time", qr: "qr", expiresAt: c.host.clock.millis() + 120_000))
+        pairingId: "late", code: oneTime, qr: "qr", expiresAt: c.host.clock.millis() + 120_000))
     c.host.daemon.on(.daemonPairingBegin) { _ in
       mac.lock()
       return begun

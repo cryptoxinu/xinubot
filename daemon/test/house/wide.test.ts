@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HouseAbility, HouseKind, HousePart, HouseReach, Json } from '@xinu/proto';
+import { BRIDGED, type View, describePart, thingsOf, toldBy } from '../../src/house/local/matter/map.ts';
 import { sentence } from '../../src/house/sentence.ts';
+import { prt } from './support/fake-house.ts';
 
 /**
  * Houses as chance makes them, always the same ones: one to six things of ten sorts, in every reach (R-537). The table of
@@ -125,4 +127,59 @@ test('house.wide: in 300 houses by chance no line claims more than the things ha
   const plain = `[\n${houses.map((h) => `  ${JSON.stringify(h)}`).join(',\n')}\n]\n`;
   if (process.env['XINU_WRITE_FIXTURES'] === '1') writeFileSync(FILE, plain);
   assert.equal(plain, readFileSync(FILE, 'utf8'));
+});
+
+const endpoint = (number: number, type: number, clusters: Record<string, object> = {}): View => ({
+  ...{ number, types: [type] },
+  state: (cluster) => clusters[cluster] as Record<string, unknown> | undefined,
+});
+const contact = (n: number, isClosed: boolean): View =>
+  endpoint(n, 0x0015, { booleanState: { stateValue: isClosed } });
+const water = (n: number, isWet: boolean): View =>
+  endpoint(n, 0x0043, { booleanState: { stateValue: isWet } });
+const warmth = (n: number): View => endpoint(n, 0x0302, { temperatureMeasurement: { measuredValue: 2_150 } });
+/** The parts of one device as the house keeps them, each with what it told. */
+const partsOf = (endpoints: readonly View[]): HousePart[] =>
+  thingsOf(endpoints).map((thing, i, all) => {
+    const { name, kind, abilities } = describePart(
+      thing,
+      prt(i + 1),
+      { name: 'Window' },
+      all.length > 1 ? i + 1 : null,
+    );
+    return asPart({ name, nameBy: 'device', kind, abilities, reach: 'ok', said: toldBy(thing) });
+  });
+const readings = (endpoints: readonly View[]): unknown[] =>
+  partsOf(endpoints).map((p) => p.state.find((s) => s.ability === 'sensor')?.value);
+
+test('house.wide: of two contacts in one device each speaks for itself, and "locked" is not said while one is open', () => {
+  const lock = asPart({
+    ...{ name: 'Front door', nameBy: 'device', kind: 'lock', abilities: ['lock'], reach: 'ok' },
+    said: { lock: 'locked' },
+  });
+  const line = (...endpoints: View[]): string => sentence([lock, ...partsOf(endpoints)]);
+  // Behind a bridge the device has an endpoint of its own, which carries them.
+  for (const above of [[], [endpoint(1, BRIDGED)]]) {
+    const two = (a: boolean, b: boolean): View[] => [...above, contact(2, a), contact(3, b)];
+    assert.equal(line(...two(false, true)), '“Window 1” is open.');
+    assert.equal(line(...two(true, false)), '“Window 2” is open.');
+    assert.equal(line(...two(false, false)), '“Window 1” and “Window 2” are open.');
+    assert.equal(line(...two(true, true)), '“Front door” is locked.');
+  }
+});
+
+test('house.wide: a second answer of one kind is a thing of its own, and a reading beside the first is not', () => {
+  assert.deepEqual(readings([water(1, true), water(2, false)]), [{ leak: true }, { leak: false }]);
+  assert.deepEqual(readings([water(1, false), water(2, true)]), [{ leak: false }, { leak: true }]);
+  assert.deepEqual(readings([contact(1, false), warmth(2)]), [{ contact: false, temperature: 215 }]);
+  assert.deepEqual(readings([contact(1, false), warmth(2), contact(3, true)]), [
+    { contact: false, temperature: 215 },
+    { contact: true },
+  ]);
+  // The first is asked at the same endpoint as before, so it keeps its id.
+  const things = thingsOf([contact(4, true), contact(5, true)]);
+  assert.deepEqual(
+    things.map((x) => x.endpoints.map((e) => e.number)),
+    [[4], [5]],
+  );
 });

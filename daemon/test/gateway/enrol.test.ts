@@ -4,6 +4,7 @@ import type { DeviceChanged, JsonObject } from '@xinu/proto';
 import { keyIdOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson, verifySignature } from '@xinu/proto/signing';
 import { proofHolds } from '../../src/gateway/identity.ts';
+import { trustList } from '../../src/policy/trust-feed.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { ACK, cardOf, isTheirs, withThread } from '../support/newcomers.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -390,7 +391,9 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   await resume(mac, old);
 
   // Never used: after five minutes it is dropped.
+  g.clock.passes = 1;
   await phone.enrol(mac.offer({ approve: true }));
+  g.clock.passes = 0;
   const late = mac.approve?.keyId ?? '';
   await g.clock.advance(300_002);
   assert.equal(keys(p)[late], 'dropped');
@@ -398,9 +401,11 @@ test('approval_key.replace: one that stops half-way leaves the old key in force 
   await isTheirs(p, mac);
   await resume(mac, old);
 
-  // A Mac that never came at all goes as a whole.
+  // A Mac that never came at all goes as a whole, also when the time went on between two looks at the clock.
   const other = macOf(p);
+  g.clock.passes = 1;
   const { deviceId } = await phone.enrol(other.offer({ approve: true }));
+  g.clock.passes = 0;
   await g.clock.advance(300_002);
   const [row] = g.rows('SELECT state FROM devices WHERE id = ?', deviceId as string);
   assert.equal(row?.['state'], 'revoked');
@@ -428,6 +433,34 @@ test('approval_key.replace: a write that fails changes nothing, and the next req
   p.g.audit.fails = false;
   await mac.call('GET', '/inbox');
   assert.deepEqual(keys(p, mac.id), { [old.keyId]: 'replaced', [newest]: 'active' });
+});
+
+test('approval_key.replace: a first key that is replaced before the device came leaves the new one in force', async (t) => {
+  const p = await paired(t);
+  const mac = macOf(p);
+  await p.phone.enrol(mac.offer({ approve: true }));
+  const first = mac.approve?.keyId ?? '';
+  // The answer was lost, and the Mac shows a new code. Xinu Host has counted its first key at once.
+  await p.phone.enrol(mac.offer({ approve: true }));
+  const second = mac.approve?.keyId ?? '';
+  await mac.wait();
+  await until(() => p.g.mac.keys.get(first) === 'retired');
+  assert.equal(p.g.mac.keys.get(second), 'pending');
+  await isTheirs(p, mac);
+  await mac.call('GET', '/inbox');
+  await until(() => p.g.mac.keys.get(second) === 'active');
+  await resume(mac);
+  assert.deepEqual(keys(p, mac.id), { [first]: 'dropped', [second]: 'active' });
+  // Whoever is told the whole list again hears the same.
+  const said = p.g.host.store.readTx(trustList).filter((c) => c.kind === 'key_retired');
+  assert.deepEqual(said, [{ kind: 'key_retired', keyId: first, activates: second }]);
+  // To the owner nothing was replaced: the first key was never used.
+  const changes = p.g
+    .rows("SELECT payload FROM events WHERE type = 'device.changed' ORDER BY seq")
+    .map((e) => JSON.parse(String(e['payload'])) as DeviceChanged)
+    .filter((e) => e.device.id === mac.id)
+    .map((e) => e.change);
+  assert.ok(changes.includes('paired') && !changes.includes('approval_key_replaced'));
 });
 
 test('approval_key.replace: the helper that was away is told at the next start', async (t) => {

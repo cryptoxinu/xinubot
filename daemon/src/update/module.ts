@@ -7,7 +7,7 @@ import { Http } from '../web/http.ts';
 import { type Releases, releasesOver } from './fetch.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
-import { readyRescue } from './rescue.ts';
+import { readyRescue, writeDoor } from './rescue.ts';
 import { TRIAL_MS, Updates } from './service.ts';
 import { stateIn } from './state.ts';
 
@@ -37,9 +37,25 @@ export interface UpdateOptions {
 export function updateModule(o: UpdateOptions): DaemonModule {
   let host: Host;
   let updates: Updates;
+  let unfollow: (() => void) | null = null;
   /** For a start that only says what is wrong. What waits for the owner works on a copy, which is no source for that. */
   const noteDoor = (): void => {
     if (o.waits === null) host.store.readTx((r) => readyRescue(o.dir.root, r));
+  };
+  /**
+   * Whoever has just paired is on the list at once, and whoever was just removed is not. The pairing stands already, so a
+   * list that cannot be written is only logged, and the hourly turn writes it.
+   */
+  const followDevices = (): void => {
+    if (o.waits !== null) return;
+    unfollow ??= host.store.onCommit((events) => {
+      if (!events.some((e) => e.type === 'device.changed' || e.type === 'device.enrolled')) return;
+      try {
+        host.store.readTx((r) => writeDoor(o.dir.root, r));
+      } catch (e) {
+        host.log.error('update.door', e);
+      }
+    });
   };
   return {
     name: 'update',
@@ -90,10 +106,12 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
     },
     async work() {
+      followDevices();
       noteDoor();
       await updates.settle();
     },
     async stop() {
+      unfollow?.();
       await updates.stop();
     },
   };

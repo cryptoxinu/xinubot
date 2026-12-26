@@ -44,8 +44,8 @@ struct UpdateLook: Equatable {
   static func now(
     _ status: UpdateStatus?, _ link: LinkState, releases: URL?, isPhone: Bool, at time: Date = .now
   ) -> UpdateLook {
-    if case .tooOld(let side, _) = link {
-      return tooOld(side, releases: releases, isPhone: isPhone)
+    if case .tooOld(let side, let isProven) = link {
+      return tooOld(side, isProven: isProven, releases: releases, isPhone: isPhone)
     }
     guard let status else {
       return link.takesUpdate
@@ -112,9 +112,14 @@ struct UpdateLook: Equatable {
     tone: .warn)
 
   /// Rule 10: one page that says which side to update.
-  private static func tooOld(_ side: LinkState.TooOld, releases: URL?, isPhone: Bool) -> UpdateLook
-  {
-    let rest = "Until then you can read, stop and deny here. What you write is kept and sent later."
+  private static func tooOld(
+    _ side: LinkState.TooOld, isProven: Bool, releases: URL?, isPhone: Bool
+  ) -> UpdateLook {
+    // Only a host that proved who it is still takes a Stop and a No.
+    let rest =
+      isProven
+      ? "Until then you can read, stop and deny here. What you write is kept and sent later."
+      : "Until then you can read."
     switch side {
     case .app:
       return UpdateLook(

@@ -13,8 +13,8 @@ import {
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
 import { checkFor } from './checks.ts';
-import { isNamed, isRule, leftOut, openerOf, placeOf, sitesSaid, wordsAt } from './evidence.ts';
-import { giveItem } from './items.ts';
+import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
+import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
 
@@ -184,9 +184,16 @@ export function madeOf(
     });
   }
   const steps: TaskStep[] = [];
+  /** What was proposed as a step, and what the owner has refused in the same breath. */
+  const refused: Span[] = [];
   for (const s of p.steps.slice(0, LIMITS.steps)) {
     const at = quoted(s.words, 'the step');
     if (at === null) continue;
+    const refusal = refusalAt(said, at);
+    if (refusal !== null) {
+      refused.push(refusal);
+      continue;
+    }
     const source = s.source === undefined ? undefined : idOf.get(clean(s.source).toLowerCase());
     steps.push({
       ...{ n: steps.length + 1, text: short(wordsAt(said, at), LIMITS.text) },
@@ -199,11 +206,16 @@ export function madeOf(
     .slice(0, 30);
   const rules: TaskRule[] = [];
   for (const r of p.rules.slice(0, LIMITS.rules)) {
-    const at = quoted(r.words, 'the rule');
+    const quote = quoted(r.words, 'the rule');
+    const at = quote === null ? null : (refusalAt(said, quote) ?? quote);
     if (at === null || rules.some((x) => x.from.start === at.start && x.from.messageId === at.messageId))
       continue;
     rules.push(ruleAt(said, at, { fields, sources, proposed: r.check, id: `r${rules.length + 1}` }));
   }
+  for (const at of refused)
+    if (rules.length < LIMITS.rules && !rules.some((x) => overlap(x.from, at)))
+      rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
+  used.push(...rules.map((r) => r.from));
   const named = [...p.inputs.flatMap((i) => [i.assume ?? '', ...(i.choices ?? [])]), ...p.result.fields];
   used.push(...named.flatMap((w) => placeOf(said, w) ?? []));
   for (const { messageId, items, masked } of said)
@@ -241,7 +253,11 @@ export function madeOf(
   });
   for (const { items, messageId, masked } of said) {
     for (const item of items) {
-      if (!giveItem(said, messageId, item, sources)) doubt(`where ${withoutStandIns(standIn(item))} is used`);
+      // The login of another sentence can be of another thing, and then it is none of this task's.
+      const isTold = o.whole?.some((w) => overlap(w, { ...item, messageId })) ?? true;
+      const isOther = !isTold && isOfAnother(said, messageId, item, sources);
+      if (!giveItem(said, messageId, item, sources, isOther) && !isOther)
+        doubt(`where ${withoutStandIns(standIn(item))} is used`);
       // The value is never shown: where it ends is to be seen in the vault alone.
       if (item.isDoubtful === true)
         doubt(`whether ${withoutStandIns(`password ${standIn(item)}`)} ends where I took it to`, {
@@ -260,6 +276,8 @@ export function madeOf(
   };
   return { task, notSure };
 }
+const overlap = (a: Span, b: Span): boolean =>
+  a.messageId === b.messageId && a.start < b.end && b.start < a.end;
 const hostOf = (s: string): string =>
   s
     .trim()

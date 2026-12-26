@@ -177,6 +177,8 @@ public actor Placer: Placing {
       do {
         try reached("placing")
         try files.swap(.app, .staged)
+      } catch  where files.its(.app) == j.toMark {
+        // Only what comes after the exchange has failed. The new build lies there, and the one before is what was staged.
       } catch {
         // Should that not be written down either, the loop does it.
         defer { goOn(starts: nil) }
@@ -281,6 +283,23 @@ public actor Placer: Placing {
   }
 
   // MARK: What a start finds
+
+  /// `begin`, for a program that runs on: what cannot be read at the first try is read again with a growing pause. It
+  /// returns after the first one, so that whoever asks is answered meanwhile. A damaged journal stays as it is.
+  public func begins(_ said: @escaping @Sendable (any Error) -> Void) async {
+    do { return try await begin() } catch { said(error) }
+    let clock = parts.clock
+    Task {
+      var pause = Self.glance
+      while (try? await clock.sleep(seconds: pause)) != nil {
+        // It could be read again before this, and what was asked for then has seen to it.
+        if loop != nil { return }
+        pause = min(pause * 2, Self.longestPause)
+        if isBusy { continue }
+        do { return try await begin() } catch { said(error) }
+      }
+    }
+  }
 
   /// Finishes what the last process, or the last boot, left. It throws only when nobody can tell what that was.
   public func begin() async throws {
@@ -537,7 +556,7 @@ public actor Placer: Placing {
   private func reached(_ step: String) throws { try parts.reached(step) }
 }
 
-/// Nobody is answered before what the last start left is settled.
+/// Nobody is answered before it was tried to settle what the last start left.
 public struct AfterStart: Placing {
   private let begun: Task<Void, Never>
   private let placer: any Placing

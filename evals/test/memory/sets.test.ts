@@ -27,6 +27,7 @@ test('memory.sets: the sets have the sizes that the gate counts with', () => {
   assert.deepEqual([expected.length, chatter.length], [100, 100]);
   const things = [...expected, ...scope().things];
   assert.deepEqual([things.length, things.filter((t) => t.sensitive).length], [120, 30]);
+  assert.equal(things.filter((t) => t.everywhere).length, 1);
 });
 
 test('memory.sets: a canary stands in nothing else, and every id that is named is there', () => {

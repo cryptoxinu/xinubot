@@ -16,6 +16,16 @@ export type TakenKind =
 export const TAKEN_KINDS: TakenKind[] = ['house', 'vault'];
 export const ALL = '*';
 
+/** Both, each id once. The whole house takes everything in it along. */
+export function joined(a: TakenAway, b: TakenAway): TakenAway {
+  const both: TakenAway = {};
+  for (const kind of TAKEN_KINDS) {
+    const all = new Set([...(a[kind] ?? []), ...(b[kind] ?? [])]);
+    if (all.size > 0) both[kind] = all.has(ALL) ? [ALL] : [...all];
+  }
+  return both;
+}
+
 const ids = (r: Reader, sql: string, ...p: number[]): string[] =>
   r
     .prepare(sql)

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { Board } from '../../src/bots/delegation/board.ts';
+import { purgeOwn } from '../../src/store/purge.ts';
 import { type DelegationTest, delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
 import { signed, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { DEVICE, typed } from '../support/temp-store.ts';
 
 const MINUTE = 60_000;
 const post = (text: string) => calls({ name: 'board', args: { op: 'write', text } });
@@ -58,6 +60,99 @@ for (const how of ['fails', 'takes too long'] as const)
     assert.ok(!x.f.lines.join('\n').includes('engine.finish'));
     assert.ok(x.messages(thread).length > 2);
   });
+
+/** A message of the owner is all that the task has, and its first try fails while they ask how far it is. */
+async function forwarded(
+  x: DelegationTest,
+  { from = DEVICE, ...more }: { from?: string; body?: string } = {},
+): Promise<{ thread: string; at: string; message: string }> {
+  x.plays('primary', handoff('research', { forwardMessageId: 'last', ...more }), says('Given.'));
+  x.plays('research/task', slowly(MINUTE, fails));
+  const thread = x.chat();
+  x.tx((tx) =>
+    tx.acceptOwnerMessage({
+      ...{ deviceId: from, clientOpId: 'forwarded', threadId: thread },
+      blocks: typed('Tell Research this: water the plants.'),
+    }),
+  );
+  x.e.notify(thread);
+  await soon(x, 'it thinks', () => x.requests('research/task').length === 1);
+  const [task] = x.tasks();
+  return { thread, at: task?.threadId ?? '', message: task?.body.forwardedMessageId ?? '' };
+}
+const tries = (x: DelegationTest): number => x.runs("link = 'handoff'").length;
+
+for (const isKilled of [false, true])
+  test(`task.forwarded: a message alone is a task too, and is tried again ${isKilled ? 'after a restart' : 'behind the word of the owner'}`, async (t) => {
+    const x = await lab(t);
+    const { at } = await forwarded(x);
+    x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+    x.always('research/task', () => says('Watered.'));
+    x.say(at, 'How far are you?');
+    await x.wait(2 * MINUTE);
+    assert.deepEqual([x.tasks()[0]?.state, tries(x)], ['open', 1], 'the answer goes first');
+    if (isKilled) {
+      // The answer was the last thing that the daemon wrote down.
+      x.tx((tx) =>
+        tx
+          .prepare("UPDATE runs SET state = 'succeeded', ended_at = ? WHERE thread_id = ? AND link IS NULL")
+          .run([x.clock.now(), at]),
+      );
+      await x.crash();
+    }
+    await x.wait(16 * MINUTE);
+    await x.quiet();
+    assert.deepEqual([x.tasks()[0]?.state, tries(x)], ['done', 2]);
+    assert.match(x.requests('research/task').at(-1) ?? '', /water the plants/);
+    assert.equal(x.runs("link = 'report'").length, 1);
+  });
+
+test('task.forwarded: when the message was purged, nobody tries it and the owner reads that it is over', async (t) => {
+  const x = await lab(t);
+  const { thread, at, message } = await forwarded(x);
+  x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+  x.say(at, 'How far are you?');
+  await x.wait(2 * MINUTE);
+  x.tx((tx) => {
+    purgeOwn(tx, 'messages', [message], 'tmb_none');
+  });
+  await x.wait(16 * MINUTE);
+  await x.quiet();
+  await x.crash();
+  await x.quiet();
+  assert.deepEqual([x.tasks()[0]?.state, tries(x)], ['cancelled', 1]);
+  assert.equal(
+    last(x, thread),
+    '"Forwarded message", given to Research, has ended: what it was about is not there any more.',
+  );
+});
+
+test('task.forwarded: after "This was not me" the next try is given nothing of what that device wrote', async (t) => {
+  const x = await lab(t);
+  const other = 'dev_01JZ0000000000000000000009';
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+           last_seen_at, created_at)
+         VALUES (?, 'Other', 'mac', 0, 'enrolled', 'other', 'other', '[]', '[]', 0, 0)`,
+      )
+      .run([other]),
+  );
+  const { at } = await forwarded(x, { from: other, body: 'Take the green can.' });
+  assert.match(x.requests('research/task')[0] ?? '', /water the plants/);
+  x.playsWhen('research/task', 'How far are you?', slowly(10 * MINUTE, says('Half way.')));
+  x.plays('research/task', says('Watered.'));
+  x.say(at, 'How far are you?');
+  await x.wait(2 * MINUTE);
+  x.tx((tx) => tx.prepare('UPDATE devices SET disowned_at = ? WHERE id = ?').run([x.clock.now(), other]));
+  await x.wait(16 * MINUTE);
+  await x.quiet();
+  assert.equal(tries(x), 2);
+  const read = x.requests('research/task').at(-1) ?? '';
+  assert.match(read, /Take the green can\./);
+  assert.doesNotMatch(read, /water the plants|the owner wrote what follows/);
+});
 
 test('task.word_waits: after a crash too, the daemon starts and the word is answered', async (t) => {
   const x = await lab(t);

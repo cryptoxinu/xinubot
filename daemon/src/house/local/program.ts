@@ -21,6 +21,8 @@ import { Finder } from './finder.ts';
 const PAIR_MS = 90_000;
 const READ_MS = 5_000;
 const UNPAIR_MS = 10_000;
+/** An act goes out within this or not at all (R-537, point 7): `xinud` has said by then that nothing answered. */
+const TURN_MS = 3_000;
 
 export interface ProgramOptions {
   stream: Duplex;
@@ -133,10 +135,18 @@ export class HouseProgram {
         this.#finder.again();
         return { answered };
       }),
-    act: ({ part, ability, value, deadlineMs, quiet = false }) =>
-      this.#inTurn(part, () =>
-        this.#within(deadlineMs, (signal) => this.#ofPart(part).act(part, ability, value, { signal, quiet })),
-      ),
+    act: ({ part, ability, value, deadlineMs, quiet = false }) => {
+      const { clock } = this.#o;
+      const since = clock.elapsed();
+      return this.#inTurn(part, () => {
+        // The act before it took too long. A blind that moves now moves behind his back.
+        if (clock.elapsed() - since > TURN_MS)
+          return Promise.resolve({ result: 'no_answer' as const, at: clock.now() });
+        return this.#within(deadlineMs, (signal) =>
+          this.#ofPart(part).act(part, ability, value, { signal, quiet }),
+        );
+      });
+    },
     read: ({ part }) =>
       this.#within(READ_MS, async (signal) => ({ states: await this.#ofPart(part).read(part, signal) })),
     describe: () => {

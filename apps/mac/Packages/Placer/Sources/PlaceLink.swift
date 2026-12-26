@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import HelperCore
+import Synchronization
 import XPC
 import XinuProtocol
 
@@ -158,33 +159,56 @@ public final class PlacerClient: Placing {
   static let stagePatience: Double = 9 * 60
   static let patience: Double = 30
 
-  private nonisolated(unsafe) let line: xpc_connection_t
+  /// XPC objects may be used from any thread; the Swift overlay only does not say so.
+  struct Line: @unchecked Sendable {
+    let object: xpc_connection_t
+    /// Nil when nobody can be meant by this requirement.
+    init?(service: String, requirement: String) {
+      object = xpc_connection_create_mach_service(
+        service, nil, UInt64(XPC_CONNECTION_MACH_SERVICE_PRIVILEGED))
+      let isRight = xpc_connection_set_peer_code_signing_requirement(object, requirement) == 0
+      open()
+      guard isRight else {
+        xpc_connection_cancel(object)
+        return nil
+      }
+    }
+    init(endpoint: xpc_endpoint_t) {
+      object = xpc_connection_create_from_endpoint(endpoint)
+      open()
+    }
+    private func open() {
+      xpc_connection_set_event_handler(object) { _ in }
+      xpc_connection_activate(object)
+    }
+  }
+  /// One that has found nobody once is dead, also when the program of root is there again (`XPC_ERROR_CONNECTION_INVALID`).
+  /// Then another one takes its place.
+  private let line: Mutex<Line>
+  private let lays: @Sendable () -> Line?
   private let clock: any HostClock
 
   /// `requirement`: who the other side has to be. Nil when the names of this build could not say it.
-  public init?(service: String, requirement: String?, clock: any HostClock) {
+  public convenience init?(service: String, requirement: String?, clock: any HostClock) {
     guard let requirement else { return nil }
+    self.init(clock: clock) { Line(service: service, requirement: requirement) }
+  }
+  init?(clock: any HostClock, lays: @escaping @Sendable () -> Line?) {
+    guard let first = lays() else { return nil }
     self.clock = clock
-    line = xpc_connection_create_mach_service(
-      service, nil, UInt64(XPC_CONNECTION_MACH_SERVICE_PRIVILEGED))
-    guard xpc_connection_set_peer_code_signing_requirement(line, requirement) == 0 else {
-      xpc_connection_set_event_handler(line) { _ in }
-      xpc_connection_activate(line)
-      xpc_connection_cancel(line)
-      return nil
+    self.lays = lays
+    line = Mutex(first)
+  }
+  deinit { line.withLock { xpc_connection_cancel($0.object) } }
+
+  private func replace(_ dead: Line) {
+    line.withLock { line in
+      // Another question may have done it already.
+      guard line.object === dead.object, let new = lays() else { return }
+      xpc_connection_cancel(line.object)
+      line = new
     }
-    open()
   }
-  init(endpoint: xpc_endpoint_t, clock: any HostClock) {
-    self.clock = clock
-    line = xpc_connection_create_from_endpoint(endpoint)
-    open()
-  }
-  private func open() {
-    xpc_connection_set_event_handler(line) { _ in }
-    xpc_connection_activate(line)
-  }
-  deinit { xpc_connection_cancel(line) }
 
   public func placement() async throws -> Placement {
     guard let now = try await ask(.placement, .init()) else { throw PlaceFault.notPlaced }
@@ -223,7 +247,7 @@ public final class PlacerClient: Placing {
     guard let body = try? JSONEncoder().encode(words) else { throw PlaceFault.notPlaced }
     PlaceMessage.set(message.object, "body", body)
     if let image { xpc_dictionary_set_fd(message.object, "image", image.fileDescriptor) }
-    let line = Message(object: line)
+    let line = line.withLock { $0 }
     do {
       return try await within(
         seconds: call == .stage ? Self.stagePatience : Self.patience, clock
@@ -239,6 +263,7 @@ public final class PlacerClient: Placing {
         throw CancellationError()
       }
     } catch let fault as PlaceFault {
+      if fault == .updaterMissing { replace(line) }
       throw fault
     } catch {
       throw HelperFailure(.outcomeUnknown, "the program that puts builds in place did not answer")

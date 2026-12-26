@@ -6,9 +6,10 @@ import type { JSONSchema } from '../../models/types.ts';
 import { type Link, type ReadStep, addressesIn } from '../../web/address-record.ts';
 import type { Resolved } from '../paths/guard.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
-import { lookAt, readEffect, readFacts, readOnce } from './outside.ts';
-import { type FileParts, type Known, facts, labelsOutside, nameOf, textAt } from './parts.ts';
+import { readWhole, sha256 } from './hash.ts';
+import { type FileParts, type Known, facts, labelsOutside, nameOf, ownIn, textAt } from './parts.ts';
 import { type ReadArgs, isDigest, readFileTool } from './read.ts';
+import { lookAt, readEffect, readFacts, readOnce } from './reading.ts';
 import { MOST_ENTRIES, search, walk } from './search.ts';
 
 interface ListArgs {
@@ -51,8 +52,16 @@ export function filesTool(p: FileParts): Tool {
     };
 
   /** What names in a folder bring with them: the names are the owner's or a stranger's, and never ours. */
-  const knownIn = (at: Resolved, runId: string): Known => {
-    if (at.inWorkspace === undefined) return { origin: 'untrusted', labels: labelsOutside(at) };
+  const knownIn = async (
+    at: Resolved,
+    runId: string,
+    read: { paths: readonly string[]; digests?: readonly string[] },
+  ): Promise<Known> => {
+    if (at.inWorkspace === undefined)
+      return {
+        origin: 'untrusted',
+        labels: await ownIn(p, at, labelsOutside(at), { ...read, paths: [at.real, ...read.paths] }),
+      };
     const labels = p.workspaces.labelsIn(runId);
     return { origin: labels.untrusted ? 'untrusted' : 'agent', labels };
   };
@@ -61,6 +70,7 @@ export function filesTool(p: FileParts): Tool {
     const at = await look({ path: input }, ctx);
     folderAt(at.real, input);
     const entries: Json[] = [];
+    const seen: string[] = [];
     let truncated = false;
     for await (const e of walk(at.real, {
       ...{ depth, mayEnter: mayEnter(ctx.runId, at), signal: ctx.signal },
@@ -74,6 +84,7 @@ export function filesTool(p: FileParts): Tool {
       if (s === undefined) continue;
       const modifiedAt = Math.round(s.mtimeMs);
       entries.push({ path: nameIn(at, e.path), kind: e.kind, size: s.size, modifiedAt });
+      seen.push(e.real);
     }
     // The only place where a bot learns which folders it has.
     const folders =
@@ -82,7 +93,7 @@ export function filesTool(p: FileParts): Tool {
             ...{ id, label, path: real, access },
           }))
         : [];
-    const known = knownIn(at, ctx.runId);
+    const known = await knownIn(at, ctx.runId, { paths: seen });
     return {
       ...known,
       content: facts({
@@ -95,7 +106,7 @@ export function filesTool(p: FileParts): Tool {
   async function find(args: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     const at = await look(args, ctx);
     folderAt(at.real, args.path);
-    const { matches, skipped, skippedFolders, isCut, truncated } = await search(
+    const { matches, files, skipped, skippedFolders, isCut, truncated } = await search(
       at.real,
       {
         ...{
@@ -110,8 +121,11 @@ export function filesTool(p: FileParts): Tool {
     );
     const named = matches.map((m) => ({ ...m, path: nameIn(at, m.path) }));
     const note = `Only the first ${MOST_ENTRIES} files and folders were looked at. Search a folder inside`;
+    const digests: string[] = [];
+    if (at.inWorkspace === undefined)
+      for (const real of files) digests.push(sha256((await readWhole(real)).data));
     return {
-      ...knownIn(at, ctx.runId),
+      ...(await knownIn(at, ctx.runId, { paths: matches.map((m) => join(at.real, m.path)), digests })),
       content: facts({
         ...{ matches: named, skipped, skippedFolders, truncated },
         ...(isCut ? { note } : {}),
@@ -127,7 +141,7 @@ export function filesTool(p: FileParts): Tool {
   }
 
   const effect = (args: unknown, ctx: ToolContext): Effect => readEffect(p, (args as Args).path, ctx.runId);
-  const common = { effect, labels: 'per_result' as const, idempotent: true as const };
+  const common = { effect, reach: 'own' as const, labels: 'per_result' as const, idempotent: true as const };
 
   return {
     name: 'files',

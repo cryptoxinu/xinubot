@@ -7,19 +7,27 @@ public struct AllowList: Sendable, Equatable {
   public var devices: Set<LinkKey>
   /// The key of the pairing code that is open now. It reaches the pairing routes only.
   public var code: LinkKey?
+  /// New Macs that this side may dial. They reach the pairing routes only, and a call from one of them is a stranger's.
+  public var offered: Set<LinkKey>
   /// The daemon's word for each device that was revoked.
   public var gone: [LinkKey: String]
 
-  public init(devices: Set<LinkKey> = [], code: LinkKey? = nil, gone: [LinkKey: String] = [:]) {
+  public init(
+    devices: Set<LinkKey> = [], code: LinkKey? = nil, offered: Set<LinkKey> = [],
+    gone: [LinkKey: String] = [:]
+  ) {
     self.devices = devices
     self.code = code
+    self.offered = offered
     self.gone = gone
   }
 
   enum Door { case gateway, pairing }
 
-  func door(of key: LinkKey) -> Door? {
-    devices.contains(key) ? .gateway : key == code ? .pairing : nil
+  /// `isDialled`: the connection was made from here.
+  func door(of key: LinkKey, isDialled: Bool = false) -> Door? {
+    if isDialled { return offered.contains(key) ? .pairing : nil }
+    return devices.contains(key) ? .gateway : key == code ? .pairing : nil
   }
 }
 
@@ -43,6 +51,7 @@ public final class Forwarder: Sendable {
 
   private struct Guest {
     let key: LinkKey
+    let isDialled: Bool
     let connection: any LinkConnection
   }
   private struct State {
@@ -80,14 +89,17 @@ public final class Forwarder: Sendable {
   public func allow(_ list: AllowList) {
     let gone = state.withLock { state in
       state.list = list
-      return state.guests.values.filter { list.door(of: $0.key) == nil }
+      return state.guests.values.filter { list.door(of: $0.key, isDialled: $0.isDialled) == nil }
     }
     hasList.set(true)
     guard !gone.isEmpty else { return }
     let clock = clock
     Task {
       try? await clock.sleep(for: LinkLimits.lastWord)
-      for guest in gone { guest.connection.close(.notListed(word: list.gone[guest.key])) }
+      for guest in gone {
+        // The time of a new Mac is over, which is no word on its key.
+        guest.connection.close(guest.isDialled ? .done : .notListed(word: list.gone[guest.key]))
+      }
     }
   }
 
@@ -98,6 +110,19 @@ public final class Forwarder: Sendable {
         group.addTask { await self.take(call) }
       }
       group.cancelAll()
+    }
+  }
+
+  public func mayDial(_ key: LinkKey) -> Bool {
+    state.withLock { $0.list?.door(of: key, isDialled: true) != nil }
+  }
+
+  /// Serves a new Mac that this side has dialled, until its offer is over or it hangs up.
+  public func serve(dialled connection: any LinkConnection) async {
+    await withTaskCancellationHandler {
+      await admit(connection, isDialled: true)
+    } onCancel: {
+      connection.close(.done)
     }
   }
 
@@ -115,8 +140,11 @@ public final class Forwarder: Sendable {
     let isKnown = state.withLock { state in
       call.claimed.map { state.list?.door(of: $0) != nil } ?? false
     }
-    guard let connection = await isKnown ? answer(call) : gate.pass({ await self.answer(call) })
-    else { return }
+    let answered: (any LinkConnection)?
+    do {
+      answered = try await isKnown ? answer(call) : gate.pass({ await self.answer(call) })
+    } catch { return call.drop() }
+    guard let connection = answered else { return }
     await withTaskCancellationHandler {
       await admit(connection)
     } onCancel: {
@@ -139,24 +167,25 @@ public final class Forwarder: Sendable {
     }
   }
 
-  private func admit(_ connection: any LinkConnection) async {
+  private func admit(_ connection: any LinkConnection, isDialled: Bool = false) async {
     let id = UUID()
     let key = connection.peer
     let refusal: LinkClose? = state.withLock { state in
-      guard let list = state.list, list.door(of: key) != nil else {
+      guard let list = state.list, list.door(of: key, isDialled: isDialled) != nil else {
+        if isDialled { return .done }
         state.counts.refused += 1
         return .notListed(word: state.list?.gone[key])
       }
       guard state.guests.values.count(where: { $0.key == key }) < LinkLimits.connections else {
         return .lost
       }
-      state.guests[id] = Guest(key: key, connection: connection)
+      state.guests[id] = Guest(key: key, isDialled: isDialled, connection: connection)
       state.counts.open = state.guests.count
       return nil
     }
     changed()
     if let refusal { return connection.close(refusal) }
-    await streams(of: connection)
+    await streams(of: connection, isDialled)
     connection.close(.done)
     state.withLock { state in
       state.guests[id] = nil
@@ -165,14 +194,13 @@ public final class Forwarder: Sendable {
     changed()
   }
 
-  private func streams(of connection: any LinkConnection) async {
+  private func streams(of connection: any LinkConnection, _ isDialled: Bool) async {
     let slots = Slots(LinkLimits.streams)
     await withDiscardingTaskGroup { group in
       while true {
-        await slots.take()
-        guard let stream = await connection.next() else { break }
+        guard (try? await slots.take()) != nil, let stream = await connection.next() else { break }
         group.addTask {
-          await self.join(stream, connection.peer)
+          await self.join(stream, connection.peer, isDialled)
           slots.give()
         }
       }
@@ -180,10 +208,10 @@ public final class Forwarder: Sendable {
     }
   }
 
-  private func join(_ stream: any ByteStream, _ key: LinkKey) async {
+  private func join(_ stream: any ByteStream, _ key: LinkKey, _ isDialled: Bool) async {
     // Asked again for each stream: the list may have changed since the connection was made.
     let way: Way? = state.withLock { state in
-      switch state.list?.door(of: key) {
+      switch state.list?.door(of: key, isDialled: isDialled) {
       case .gateway: gateway
       case .pairing: pairing
       case nil: nil
@@ -240,21 +268,39 @@ private func pump(_ from: any ByteStream, _ to: any ByteStream) async -> PumpEnd
 
 /// So many at once. Others wait in the order in which they came.
 public final class Slots: Sendable {
-  private let state: Mutex<(free: Int, waiting: [CheckedContinuation<Void, Never>])>
+  private struct Waiting {
+    let id: UUID
+    let one: CheckedContinuation<Void, any Error>
+  }
+  private let state: Mutex<(free: Int, waiting: [Waiting])>
 
   public init(_ count: Int) { state = Mutex((count, [])) }
 
-  public func take() async {
-    await withCheckedContinuation { one in
-      let isFree = state.withLock { state in
-        guard state.free > 0 else {
-          state.waiting.append(one)
-          return false
+  public var inLine: Int { state.withLock { $0.waiting.count } }
+
+  /// Throws when the caller is cancelled while it waits. It holds nothing then and gives nothing back.
+  public func take() async throws {
+    let id = UUID()
+    try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { (one: CheckedContinuation<Void, any Error>) in
+        let result: Result<Void, any Error>? = state.withLock { state in
+          if state.free > 0 {
+            state.free -= 1
+            return .success(())
+          }
+          // A caller that ended before this moment is seen here, and one that ends after it is found in the list.
+          if Task.isCancelled { return .failure(CancellationError()) }
+          state.waiting.append(Waiting(id: id, one: one))
+          return nil
         }
-        state.free -= 1
-        return true
+        if let result { one.resume(with: result) }
       }
-      if isFree { one.resume() }
+    } onCancel: {
+      let left = state.withLock { state -> Waiting? in
+        guard let place = state.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+        return state.waiting.remove(at: place)
+      }
+      left?.one.resume(throwing: CancellationError())
     }
   }
 
@@ -262,11 +308,11 @@ public final class Slots: Sendable {
     let next = state.withLock { state in
       guard !state.waiting.isEmpty else {
         state.free += 1
-        return nil as CheckedContinuation<Void, Never>?
+        return nil as Waiting?
       }
       return state.waiting.removeFirst()
     }
-    next?.resume()
+    next?.one.resume()
   }
 }
 
@@ -283,8 +329,9 @@ final class Gate: Sendable {
     self.clock = clock
   }
 
-  func pass<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
-    await slots.take()
+  /// Throws when the caller is cancelled before its turn.
+  func pass<T: Sendable>(_ work: @Sendable () async -> T) async throws -> T {
+    try await slots.take()
     let (clock, pause, slots) = (clock, pause, slots)
     let share = Task { try? await clock.sleep(for: pause) }
     let result = await work()

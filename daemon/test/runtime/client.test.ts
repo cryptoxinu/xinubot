@@ -114,7 +114,10 @@ test('client.close: a stream that nobody reads any more is closed, and its cost 
   await x.settled(run);
   await until('it is closed', () => seen.closed === 1);
   assert.equal(x.run(run).state, 'cancelled');
-  assert.ok(holds(x).every((h) => h['state'] === 'settled'));
+  assert.deepEqual(
+    holds(x).map((h) => [h['attempt'], h['state']]),
+    [[1, 'settled']],
+  );
   assert.equal(x.messages(thread).find((m) => m.role === 'bot')?.text, 'I begin');
 });
 

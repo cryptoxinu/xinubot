@@ -102,7 +102,11 @@ export async function mcpStart(
       if (o.wire === undefined) h.provide('egressProxy', {} as never);
     },
     beside: ({ root }, web) => [
-      coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+      coreToolsModule({
+        ...{ folder: root, volumes: oneDisk(), helper: hostOfFiles() },
+        toTrash: () => Promise.resolve(),
+        quarantined: () => Promise.resolve(false),
+      }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
       mcpModule({ folder: root, ca: web.ca }),
     ],

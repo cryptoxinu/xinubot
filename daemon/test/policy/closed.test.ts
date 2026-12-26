@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { digestOf } from '../../src/access/manifest.ts';
+import { choiceOf } from '../../src/policy/access.ts';
 import { isLocalOnly, toolsOf } from '../../src/policy/settings.ts';
 import { blankDenial } from '../../src/policy/untold.ts';
 import { countingValue, findItem } from '../../src/policy/signed-items.ts';
@@ -10,6 +12,7 @@ import { fill } from '../helper/fill.ts';
 import { RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { foldersStart } from '../support/folders.ts';
+import { FIXTURES, wireAccess } from '../support/full-access.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import type { HostMemory } from '../support/host-memory.ts';
 import { SEND, changesStart, confirm, setting, stage } from '../support/policy-changes.ts';
@@ -324,6 +327,73 @@ test('policy_closed.local_only: a space that was kept on this Mac stays there', 
   assert.equal(refused()[0]?.['refused'], 'missing');
   await set(false);
   assert.equal(local(), false);
+});
+
+test('policy_closed.access: full access that ended by one tap, or with its bot, does not come back with an old copy', async (t) => {
+  const { wire, meets, memory } = hostBeside();
+  const b = await botsStart(t, (h) => {
+    wire(h);
+    wireAccess(h);
+  });
+  const { restart, refused } = await meets(b);
+  for (const slug of ['ada', 'ben']) await b.made(slug);
+  const on: Json = { choice: 'on', manifest: digestOf(FIXTURES) };
+  const says = async (key: string, value: Json): Promise<void> => {
+    const asked = await stage(b, { kind: 'thing_setting', key, value });
+    if (asked.inForce !== true) await confirm(b, asked);
+  };
+  const isOn = (): boolean[] => ['ada', 'ben', 'primary'].map((bot) => b.port('access').on(bot));
+  await says('full_access', on);
+  await says('ada.full_access', on);
+  await says('send.known', 'send');
+  assert.deepEqual([isOn(), b.port('access').choice('known')], [[true, true, true], 'send']);
+  const old = rowsOf(b);
+
+  // One tap ends that of Ada as well, and Xinu Host hears of both.
+  await says('full_access', 'ask_first');
+  await says('send.known', 'show');
+  await rest();
+  const closed = (): string[] =>
+    memory
+      .known()
+      .rules.filter((x) => x.closed !== undefined)
+      .map((x) => x.key);
+  assert.deepEqual(closed().sort(), ['ada.full_access', 'full_access', 'send.known']);
+  assert.deepEqual([isOn(), pendingRows(b)], [[false, false, false], []]);
+  await restart(putBack(old));
+  assert.deepEqual([isOn(), b.port('access').choice('known')], [[false, false, false], 'show']);
+  assert.ok(refused().some((x) => x['refused'] === 'old'));
+  // Without its row "Ask first" still stands, in every mode.
+  await restart((db) => db.exec("DELETE FROM policy_items WHERE key LIKE '%full_access'"));
+  assert.equal(
+    b.read((r) => choiceOf(r, 'ben')),
+    'ask_first',
+  );
+
+  await says('full_access', on);
+  await says('ada.full_access', on);
+  assert.deepEqual(isOn(), [true, true, true]);
+  const again = rowsOf(b);
+  const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
+    ...{ params: { slug: 'ada' }, body: { keepKnowledge: false, clientOpId: 'op' } },
+  });
+  await rest();
+  const missed = refused().length;
+  await b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
+  await b.right('ada.spaces', ['work']);
+  await restart();
+  assert.deepEqual(isOn(), [false, true, true], 'the next bot of the name asks first');
+  assert.deepEqual(
+    refused()
+      .slice(missed)
+      .filter(({ key }) => typeof key === 'string' && key.startsWith('ada.')),
+    [],
+    'and nobody misses a rule there',
+  );
+  await restart(putBack(again));
+  assert.equal(b.port('access').on('ada'), false);
+  await says('ada.full_access', null);
+  assert.equal(b.port('access').on('ada'), true, 'until the owner says that it does as every bot does');
 });
 
 test('policy_closed.folder: a folder that was closed does not open again', async (t) => {

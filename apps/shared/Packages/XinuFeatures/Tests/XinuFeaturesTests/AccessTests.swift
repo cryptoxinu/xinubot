@@ -1,0 +1,336 @@
+import Foundation
+import Look
+import SwiftUI
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSigning
+import XinuSync
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+@MainActor @Suite("access.app") struct AccessTests {
+  private func sheet(_ body: OwnerBody, _ workspace: Workspace) async -> SigningModel {
+    let model = SigningModel(
+      SigningItem(request: .owner(body), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    return model
+  }
+
+  private func faces(_ demo: Demo) -> [String] { demo.vault.state.withLock { $0.prompts } }
+
+  @Test func oneSignatureTurnsItOnAndOneTapTakesItBack() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    await access.load()
+    #expect(!access.isFull(nil) && access.manifest != nil)
+
+    let body = try #require(try await access.turnOn(nil))
+    #expect(!access.isFull(nil), "asked for is not signed")
+    let model = SigningModel(
+      SigningItem(request: .owner(body), card: nil), workspace: workspace
+    ) {}
+    model.end(of: model.reading, isVisible: true)
+    await model.load()
+    guard case .owner(_, let text?, let words, _) = model.content else {
+      Issue.record("no text")
+      return
+    }
+    #expect(ChangeWords.isFullAccess(text) && words.isEmpty, "the whole text is shown")
+    #expect(!model.canSign, "it has not been read")
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil && model.isDone)
+    #expect(faces(demo) == ["Turn on full access"])
+    await access.load()
+    #expect(access.isFull(nil) && access.isFull("poppy") && !access.hasNews(nil))
+    #expect(access.sends(to: .known), "the same signature covers mail to people the owner knows")
+    #expect(PeopleKind.shown.filter { access.sends(to: $0) } == [.known])
+
+    #expect(try await access.askFirst(nil) == nil, "nothing to sign")
+    #expect(!access.isFull(nil) && !access.isFull("poppy"))
+    #expect(faces(demo).count == 1)
+  }
+
+  /// The daemon says what holds. The page makes nothing of its own out of what was signed.
+  @Test func whatHoldsIsWhatTheDaemonSays() async throws {
+    let (_, workspace) = try await open(.empty)
+    typealias Full = Rules.FullAccess
+    let signed = JSONValue.object(["choice": .string("on"), "manifest": .string("old")])
+    let access = AccessModel(
+      workspace: workspace,
+      rules: Rules(
+        items: [
+          Rules.Item(kind: "thing_setting", key: "full_access", value: signed),
+          Rules.Item(kind: "thing_setting", key: "send.new", value: .string("send"), counts: false),
+        ],
+        fullAccess: Full(
+          manifest: "new", every: .init(.full, news: true),
+          bots: [
+            .init("poppy", own: false, .init(.full, news: true)),
+            .init("ledger", own: true, .init(.askFirst)),
+            .init("scout", own: true, .init(.otherVersion)),
+          ])))
+    #expect(access.isFull(nil) && access.isFull("poppy") && access.hasNews("poppy"))
+    #expect(!access.isFull("ledger") && !access.hasNews("ledger"))
+    #expect(!access.isFull("scout") && !access.hasNews("scout"))
+    #expect(access.isOfOtherVersion("scout") && !access.isOfOtherVersion("ledger"))
+    #expect(!access.sends(to: .new) && !access.reaches)
+    #expect(access.own == ["ledger", "scout"])
+  }
+
+  /// Whoever wants to be asked says so at once, and signs nothing for it.
+  @Test func askFirstCanBeTheFirstChoice() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    await access.load()
+    #expect(!access.hasChosen && access.canAskFirst)
+    #expect(try await access.askFirst(nil) == nil, "nothing to sign")
+    #expect(access.hasChosen && !access.canAskFirst && !access.isFull(nil))
+    #expect(await demo.daemon.settings.choices["full_access"] == .string("ask_first"))
+    #expect(faces(demo).isEmpty)
+
+    // One bot has full access of its own, which the same tap takes back.
+    let mixed = Rules.FullAccess(
+      manifest: "new", every: .init(.askFirst), bots: [.init("poppy", own: true, .init(.full))])
+    #expect(
+      AccessModel(workspace: workspace, rules: Rules(items: [], fullAccess: mixed)).canAskFirst)
+  }
+
+  /// A word that this app does not know is no yes.
+  @Test func anUnknownWordIsNotTakenForFullAccess() throws {
+    let text = #"{"manifest":"a","reaches":false,"every":{"holds":"half","news":false},"bots":[]}"#
+    let said = try JSONDecoder().decode(Rules.FullAccess.self, from: Data(text.utf8))
+    #expect(said.every.holds == .otherVersion)
+  }
+
+  /// "Ask first" that the Mac did not get is said to be still to do, and is not kept as if it held.
+  @Test func withoutALinkFullAccessIsSaidToBeStillOn() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let access = AccessModel(workspace: workspace)
+    try await turnedOn(access, workspace)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    await #expect(throws: StillOn.self) { try await access.askFirst(nil) }
+    #expect(access.isFull(nil))
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    #expect(try await access.askFirst(nil) == nil)
+    #expect(!access.isFull(nil))
+  }
+  /// While Xinu Bot does not come up at the Mac, it answers only what an update needs. Nothing is said to be off or missing
+  /// then: what was known stays, and what is not known is not made up.
+  @Test func aMacThatDoesNotComeUpHasNoAccessTurnedOff() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let known = AccessModel(workspace: workspace)
+    try await turnedOn(known, workspace)
+    #expect(!known.isOutOfReach)
+    await demo.daemon.turn {
+      $0.waitsForUpdate = true
+      $0.cut()
+    }
+    try await eventually("it waits") { workspace.link == .updateWaits }
+    await known.load()
+    #expect(known.isFull(nil) && known.manifest != nil && !known.isOutOfReach)
+    await #expect(throws: StillOn.self) { try await known.askFirst(nil) }
+
+    let fresh = AccessModel(workspace: workspace)
+    await fresh.load()
+    #expect(fresh.rules == nil && fresh.isOutOfReach)
+    await demo.daemon.turn { $0.waitsForUpdate = false }
+    try await eventually("live again") { workspace.link.isLive }
+    await fresh.load()
+    #expect(fresh.isFull(nil) && !fresh.isOutOfReach)
+  }
+  private func turnedOn(_ access: AccessModel, _ workspace: Workspace) async throws {
+    await access.load()
+    let model = await sheet(try #require(try await access.turnOn(nil)), workspace)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    await access.load()
+    #expect(access.isFull(nil))
+  }
+
+  /// The sheet says "Turn on full access" only of a change that does that and nothing else.
+  @Test func aMixedChangeHasNoTitleOfFullAccess() {
+    let on = #"thing_setting full_access: not set -> {"choice":"on","manifest":"a"} (loosens)"#
+    let known = #"thing_setting send.known: not set -> "send" (loosens)"#
+    #expect(ChangeWords.isFullAccess("\(on)\nFull access for every bot."))
+    #expect(ChangeWords.isFullAccess("\(on)\nA\n\(known)\nB"))
+    for text in [Samples.access, Samples.newAccess] { #expect(ChangeWords.isFullAccess(text)) }
+    let others = [
+      #"thing_setting */*/shell.run: not set -> "allow" (loosens)"#,
+      #"thing_setting mac_approval_on_host: not set -> "allow" (loosens)"#,
+      #"bot_permission poppy.mode: not set -> "run_everything" (loosens)"#,
+    ]
+    for other in others {
+      #expect(!ChangeWords.isFullAccess("\(on)\nFull access for every bot.\n\(other)\nMore"))
+      #expect(!ChangeWords.isFullAccess("\(other)\nMore\n\(on)\nFull access for every bot."))
+    }
+    #expect(!ChangeWords.isFullAccess("Changed in the file rules/things.yaml\n\(on)"))
+    #expect(
+      !ChangeWords.isFullAccess("Full access for every bot."), "a sentence alone says nothing")
+    #expect(!ChangeWords.isFullAccess("\(known)\nPeople you have written to: send"))
+    #expect(
+      !ChangeWords.isFullAccess(#"thing_setting full_access: {"choice":"on"} -> "ask_first""#))
+  }
+
+  @Test func aDaemonWithoutTheListOffersNothing() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { $0.manifest = nil }
+    let access = AccessModel(workspace: workspace)
+    await access.load()
+    #expect(access.rules != nil && access.manifest == nil)
+    #expect(try await access.turnOn(nil) == nil)
+    #expect(await demo.daemon.seen.allSatisfy { !$0.path.hasPrefix("/policy/pending") })
+  }
+
+  /// Nobody signs what the sheet cannot show.
+  @Test func anotherTextOrNoneCannotBeSigned() async throws {
+    let (_, workspace) = try await open(.empty)
+    func change(_ id: String, _ digest: String) -> OwnerBody {
+      .policy(
+        OwnerPolicy(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: id, diffDigest: digest,
+          policyVersion: 3))
+    }
+    for body in [change("prp_1", sha256Hex("another text")), change("prp_9", sha256Hex("text"))] {
+      let model = await sheet(body, workspace)
+      guard case .refused = model.content else {
+        Issue.record("it was shown")
+        continue
+      }
+      model.end(of: model.reading, isVisible: true)
+      #expect(!model.canSign)
+    }
+    let good = await sheet(change("prp_1", sha256Hex(Samples.ruleDiff)), workspace)
+    good.end(of: good.reading, isVisible: true)
+    #expect(good.canSign)
+  }
+
+  /// The sheet can be open before the link is up. It asks again when the link comes, and does not give up.
+  @Test func theSheetWaitsForTheLink() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    let model = await sheet(
+      .policy(
+        OwnerPolicy(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+          diffDigest: sha256Hex(Samples.ruleDiff), policyVersion: 3)), workspace)
+    guard case .loading = model.content else {
+      Issue.record("it gave up")
+      return
+    }
+    #expect(!model.canSign && model.hint != nil)
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+  }
+
+  /// The card of a version that can do more: its button leads to the same signature.
+  @Test func theCardOfANewVersionIsSignedAsAChangeOfTheRules() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(
+      Samples.proposal(oneLine: "More", Samples.newAccess, fullAccess: true))
+    let settings = [(key: "full_access", value: JSONValue.string("newer"))]
+    guard case .proposal(let shown) = card.body else { return }
+    await demo.daemon.turn {
+      _ = $0.wait(for: settings, saying: Samples.newAccess, as: shown.proposalId)
+    }
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let actions = stage.catalog.actions(card, CardStatus())
+    #expect(actions.map(\.id) == ["keep", "drop"])
+    #expect(actions.map { String(localized: $0.title) } == ["Turn on", "Not now"])
+    await stage.perform(actions[0].effect, card: card)
+    let item = try #require(stage.signing)
+    let model = SigningModel(item, workspace: workspace) {}
+    await model.load()
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil && model.isDone)
+    #expect(await demo.daemon.settings.choices["full_access"] == .string("newer"))
+    try await eventually("the card is done") {
+      try await workspace.store.card(card.id)?.state != .open
+    }
+  }
+
+  /// What a bot writes into a suggestion makes no button of full access.
+  @Test func aSuggestionThatOnlySaysSoIsKeptOrDropped() {
+    let card = Samples().card(Samples.proposal(oneLine: "More", Samples.newAccess))
+    let actions = Catalog(registrations).actions(card, CardStatus())
+    #expect(actions.map { String(localized: $0.title) } == ["Keep", "Decline"])
+  }
+
+  @Test func everyLineOfAChangeIsShown() {
+    #expect(
+      ChangeWords.lines(
+        "thing_setting a.b: not set -> \"on\"\nFull access for every bot.\nWhat this turns on:\n• Read\n• Write: all\nEnd."
+      )
+        == [
+          .exact("thing_setting a.b: not set -> \"on\""), .plain("Full access for every bot."),
+          .heading("What this turns on:"), .point("Read"),
+          .point("Write: all"), .plain("End."),
+        ])
+    #expect(ChangeWords.isDiff("- Old\n+ New") && !ChangeWords.isDiff(Samples.access))
+    // What the signed text says itself is read there. Only what it does not say has sentences beside it.
+    #expect(ChangeWords.saysItself(Samples.access))
+    #expect(!ChangeWords.saysItself("+ provider_entry work/openai = {}"))
+    #expect(!ChangeWords.saysItself("thing_setting a.b: not set -> \"on\""))
+  }
+
+  // MARK: Pictures
+
+  private func expectAlike(_ name: String, _ view: some View) {
+    let problems = LookPicture.check(view.padding(.vertical, Space.l), name)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  /// Every line that gets signed is on the page as it opens, whatever the daemon says beside it (BR8-17).
+  @Test(arguments: [
+    "thing_setting mac_approval_on_host: not set -> \"on\"\nAccepted risk 20: a program that runs as you can approve.",
+    "denial prp_9: \"on\" -> \"off\" (loosens)\nTake back: never send mail to mara@example.com.",
+    "provider_entry work/openai: not set -> {\"model\":\"m\"} (loosens)",
+    "- limit month = 5\n+ limit month = 500",
+  ])
+  func theExactTextIsOnThePage(text: String) {
+    func texts(_ view: some View) -> Int {
+      AddedHyphens.look(at: VStack(alignment: .leading) { view }, size: .large).texts
+    }
+    func page(_ change: String?) -> OwnerPage {
+      OwnerPage(
+        request: .policy(
+          OwnerPolicy(
+            expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+            diffDigest: sha256Hex(text), policyVersion: 3)),
+        change: change, words: ["In short"], warning: nil)
+    }
+    let own = texts(WholeChange(text: text)) + (ChangeWords.isDiff(text) ? 1 : 0)
+    #expect(own > text.split(separator: "\n").count, "each line, and what stands over them")
+    #expect(texts(page(text)) == texts(page(nil)) + own)
+  }
+
+  @Test func theSheetOfFullAccess() {
+    let body = OwnerBody.policy(
+      OwnerPolicy(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+        diffDigest: sha256Hex(Samples.access), policyVersion: 3))
+    expectAlike(
+      "access-sheet",
+      VStack(alignment: .leading, spacing: 0) {
+        OwnerPage(request: body, change: Samples.access, warning: nil)
+      }
+      .padding(.horizontal, Space.page))
+  }
+}

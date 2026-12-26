@@ -116,7 +116,11 @@ test('labels: a document brings into the conversation what its file is, also whe
     await w.end();
     return { ...labelsOf(x, w), origin: r.origin };
   };
-  const theirs = { spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] };
+  // It lies in a folder of the owner and nothing says that it came from outside (R-535).
+  const theirs = {
+    ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    ownFiles: true,
+  };
   assert.deepEqual(await reads(() => join(x.owner, 'papers/rent.xlsx')), { ...theirs, origin: 'untrusted' });
   assert.deepEqual(await reads(() => join(x.owner, 'papers/broken.xlsx'), true), {
     ...{ ...theirs, origin: 'untrusted' },
@@ -131,7 +135,7 @@ test('labels: a document brings into the conversation what its file is, also whe
   });
   assert.deepEqual([unknown.private, unknown.untrusted], [true, true]);
   // The owner's own file, by the digest that its message names, taints nothing.
-  const mine = await x.sent(
+  const mine = await x.known(
     oneSheet([
       ['A', 'B'],
       [1, 2],
@@ -139,7 +143,7 @@ test('labels: a document brings into the conversation what its file is, also whe
     ]),
   );
   assert.deepEqual(await reads(() => mine), { ...NO_LABELS, origin: 'owner' });
-  const theirMail = await x.sent(
+  const theirMail = await x.known(
     oneSheet([
       ['A', 'B'],
       [5, 6],
@@ -154,15 +158,49 @@ test('labels: a document brings into the conversation what its file is, also whe
   assert.deepEqual([mailed.untrusted, mailed.privateSources], [true, ['acc_1']]);
 });
 
+test('labels: a document that came to the Mac from outside is not the own of the owner, also in one of their folders', async (t) => {
+  const x = await documentTools(t, {
+    quarantined: (paths) => Promise.resolve(paths.some((p) => p.endsWith('/downloaded.xlsx'))),
+  });
+  for (const name of ['own', 'downloaded']) x.put(`papers/${name}.xlsx`, RENT);
+  const folder = await x.addFolder(join(x.owner, 'papers'), 'read');
+  const w = await x.p.atWork();
+  const describe = async (name: string): Promise<Labels> => {
+    const path = join(x.owner, `papers/${name}.xlsx`);
+    const r = await x.call(w, 'sheet', { op: 'describe', source: { path } });
+    assert.equal(r.isError, false, words(r));
+    return labelsOf(x, w);
+  };
+  assert.equal((await describe('own')).ownFiles, true);
+  assert.equal(
+    (await describe('downloaded')).ownFiles,
+    undefined,
+    'one of them is enough for the conversation',
+  );
+  // The search gives them back without looking at the files again, so it promises nothing.
+  assert.deepEqual(
+    x.p
+      .read((r) => r.prepare('SELECT labels FROM doc_files').all())
+      .map((r) => JSON.parse(String(r['labels'])) as Labels),
+    Array.from({ length: 2 }, () => ({
+      ...{ spaces: [], private: true, untrusted: true, privateSources: [`folder:${folder}`] },
+    })),
+  );
+});
+
 test('labels: a file of another space is not there for a bot', async (t) => {
   const x = await documentTools(t);
-  const far = await x.sent(RENT, { labels: { ...NO_LABELS, spaces: ['elsewhere'] } });
-  refusedWith(
-    await alone(x, 'sheet', { op: 'describe', source: { path: far } }),
-    'not_found',
-    /no such file/,
-  );
+  const far = await x.known(RENT, { space: 'personal' });
+  const describe = (path: string): Promise<Called> => alone(x, 'sheet', { op: 'describe', source: { path } });
+  const refused = await describe(far);
+  refusedWith(refused, 'not_found', /no such file/);
+  assert.equal(words(refused), words(await describe('f'.repeat(64))), 'as one that nobody has');
   assert.deepEqual(x.runner.jobs, [], 'nothing of it was opened');
+  // Once this space has the same bytes too, they are what it knows them as.
+  const labels = { ...NO_LABELS, private: true, privateSources: ['acc_1'] };
+  assert.equal(await x.known(RENT, { origin: 'agent', labels }), far);
+  const here = await describe(far);
+  assert.deepEqual([here.isError, here.origin], [false, 'agent'], words(here));
 });
 
 test('approval: a file in no folder is read after the yes of the owner, once, and nothing of it is kept', async (t) => {

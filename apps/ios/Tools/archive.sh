@@ -3,7 +3,8 @@
 #
 # Builds the phone's app for a release, signs it and leaves "Xinu Bot.ipa" in the folder. The names come from
 # Config/Identity.local.xcconfig, the certificate from the keychain, and both provisioning profiles have to be
-# installed. What Xcode says goes into a file, because it is full of names; only errors are shown, without them.
+# installed. What Xcode says goes into a file, because it is full of names; only errors are shown, without them. The log
+# of a workflow is public, and names can stand in any words, so there it says only what kind of error it was.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 method="$1"
@@ -39,10 +40,35 @@ cat >"$work/export.plist" <<PLIST
 </dict></plist>
 PLIST
 
+errors() {
+  local said phone notices kind words
+  said="$(grep -E 'error:' "$work/log" | sort -u | head -n 40)" || return 0
+  if [ -z "${CI:-}${GITHUB_ACTIONS:-}" ]; then
+    said="${said//"$team"/<team>}"
+    said="${said//"$prefix"/<prefix>}"
+    phone="$(value XINU_PHONE_PROFILE)"
+    notices="$(value XINU_NOTICES_PROFILE)"
+    said="${said//"$phone"/<profile>}"
+    said="${said//"$notices"/<profile>}"
+    printf '%s\n' "$said"
+    return 0
+  fi
+  while IFS=';' read -r kind words; do
+    if grep -qiE "$kind" <<<"$said"; then echo "error: $words"; fi
+  done <<'KINDS'
+no profiles? (for|matching)|requires a provisioning profile;a provisioning profile is missing
+profile.*doesn.t (include|support|match);a provisioning profile does not fit the app or its certificate
+no .*signing certificate|no certificate;the certificate is missing
+has expired;a certificate or a profile has expired
+errsec;the keychain did not give the key
+KINDS
+  # Our own files are public already.
+  grep -oE 'apps/[A-Za-z0-9_/.+-]+\.swift:[0-9]+' <<<"$said" | sort -u | sed 's/^/error in /' || true
+}
+
 xcode() {
   if ! xcodebuild "$@" >"$work/log" 2>&1; then
-    grep -E 'error:' "$work/log" | sort -u | head -n 40 |
-      sed -e "s/$team/<team>/g" -e "s/$prefix/<prefix>/g" >&2 || true
+    errors >&2
     echo "xcodebuild $1 failed" >&2
     exit 1
   fi

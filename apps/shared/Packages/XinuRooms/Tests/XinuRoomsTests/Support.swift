@@ -137,5 +137,6 @@ final class Followed {
   }
 
   func id(_ name: String) -> PartId { host.view.parts.first { $0.name == name }!.id }
+  func stop() { following?.cancel() }
   deinit { following?.cancel() }
 }

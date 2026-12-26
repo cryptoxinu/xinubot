@@ -1,6 +1,26 @@
 import Foundation
 import XinuProtocol
 
+extension Filter {
+  /// Whether it holds a field against the ends of a range.
+  var hasEnds: Bool { atLeast != nil || atMost != nil }
+}
+
+extension Block {
+  /// The block with every row it has.
+  var unfiltered: Block {
+    switch self {
+    case .list(var b):
+      b.where = nil
+      return .list(b)
+    case .table(var b):
+      b.where = nil
+      return .table(b)
+    default: return self
+    }
+  }
+}
+
 extension Rules {
   static func isEmpty(_ value: JSONValue?) -> Bool {
     switch value {
@@ -30,12 +50,16 @@ extension Rules {
   }
 
   static func matches(_ row: KitRow, _ f: Filter, _ state: KitState) -> Bool {
-    let v = row[f.field]
+    // A choice is held as the list of what is chosen, also where only one can be.
+    let held = row[f.field]
+    let all: [JSONValue?] = if case .array(let list) = held { list } else { [held] }
+    let v = all.count > 1 ? held : all.first ?? nil
+    let has = { (one: JSONValue) in all.contains { same($0, one) } }
     let wanted = { (scalar: Scalar) in JSONValue(scalar) }
     if let set = f.set, set != (!isEmpty(v) && v != .bool(false)) { return false }
-    if let x = f.is.map(wanted), !(same(v, x) || (x == .bool(false) && isEmpty(v))) { return false }
-    if let x = f.not.map(wanted), same(v, x) { return false }
-    if let list = f.oneOf, !list.contains(where: { same(v, wanted($0)) }) { return false }
+    if let x = f.is.map(wanted), !(has(x) || (x == .bool(false) && isEmpty(v))) { return false }
+    if let x = f.not.map(wanted), has(x) { return false }
+    if let list = f.oneOf, !list.contains(where: { has(wanted($0)) }) { return false }
     if let x = f.atLeast.map(wanted), compare(v, x) ?? -1 < 0 { return false }
     if let x = f.atMost.map(wanted), compare(v, x) ?? 1 > 0 { return false }
     guard let control = f.control else { return true }
@@ -49,9 +73,21 @@ extension Rules {
     return chosen.isEmpty || chosen.contains { same(v, $0) }
   }
 
-  static func kept(_ rows: [KitRow], _ filter: Filter?, _ state: KitState) -> [KitRow] {
+  /// Whether nobody can tell if a row passes: what stands there cannot be held against the ends that are asked for.
+  static func isOpen(_ row: KitRow, _ filter: Filter, _ state: KitState) -> Bool {
+    let ends = [filter.atLeast, filter.atMost].compactMap { $0.map { JSONValue($0) } }
+    guard ends.contains(where: { compare(row[filter.field], $0) == nil }) else { return false }
+    var rest = filter
+    (rest.atLeast, rest.atMost) = (nil, nil)
+    return matches(row, rest, state)
+  }
+
+  static func kept(
+    _ rows: [KitRow], _ filter: Filter?, _ state: KitState, of block: Block?
+  ) -> [KitRow] {
     guard let filter else { return rows }
-    return rows.filter { matches($0, filter, state) }
+    let judge = judged(block)
+    return rows.filter { matches(judge($0), filter, state) }
   }
 
   /// The order of rows by a field; "-" before it puts the largest first. What has no value stands last.

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readTask } from '../../src/tasks/schema/check.ts';
+import { madeOf } from '../../src/tasks/teach/proposal.ts';
 import { learntLine } from '../../src/tasks/teach/receipt.ts';
 import { saidIn } from '../../src/tasks/teach/said.ts';
 import { proposalIn } from '../../src/tasks/teach/writer.ts';
-import { TRAVEL, TRAVEL_WRITTEN, blocks, made, typed } from './words.ts';
+import { NO_PLACES, TASK_ID, TRAVEL, TRAVEL_WRITTEN, blocks, made, typed } from './words.ts';
 
 const whats = (all: readonly { what: string }[]): string[] => all.map((x) => x.what);
 
@@ -124,4 +125,26 @@ test('an answer that is none of ours makes no proposal, and a broken part is lef
   assert.deepEqual(p?.sources, [{ label: 'a' }]);
   assert.deepEqual(p?.rules, [{ words: 'r' }]);
   assert.equal(p?.title, '');
+});
+
+test('writer-evidence: what the owner has refused is a rule, also when the writer leaves it out or makes a step of it', () => {
+  const ban = (more: Partial<typeof TRAVEL_WRITTEN>, words = TRAVEL) => {
+    const said = [typed(words)];
+    const whole = [{ messageId: 'msg_1', start: 0, end: words.length }];
+    const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+    const { rules, steps } = madeOf({ ...TRAVEL_WRITTEN, ...more }, said, { ...o, whole }).task;
+    return [rules.map((r) => r.words), steps.map((s) => s.text)];
+  };
+  const kept = [['Never book anything'], ['Compare them']];
+  assert.deepEqual(ban({ rules: [] }), kept, 'left out');
+  const steps = [...TRAVEL_WRITTEN.steps, { words: 'book anything' }];
+  assert.deepEqual(ban({ rules: [], steps }), kept, 'as a step');
+  assert.deepEqual(ban({ steps }), [['Never book anything.'], ['Compare them']], 'as both');
+  assert.deepEqual(ban({ rules: [{ words: 'book anything' }] }), kept, 'without the word that refuses');
+  // What is asked for with such words, and what comes after "if", is a step as before.
+  for (const last of ['Never forget to look at Kestrel.', "If you don't find one look at Kestrel."]) {
+    const words = `Whenever I ask for travel, compare them. ${last}`;
+    const look = { sources: [], rules: [], steps: [{ words: 'compare them' }, { words: 'look at Kestrel' }] };
+    assert.ok(ban(look, words)[1]?.includes('look at Kestrel'), last);
+  }
 });

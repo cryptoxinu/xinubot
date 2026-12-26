@@ -26,10 +26,21 @@ const messages = (path: string): number => {
 };
 
 test('R-542: a stop between any two files of a way back leaves the newer data aside, whole and once', async (t) => {
-  const d = await wholeDaemon(t, [says('It is noted.')]);
+  const d = await wholeDaemon(t, [says('It is read.'), says('It is noted.')]);
   const { root } = d;
   const house = join(root, 'house');
   const thread = await d.thread();
+  const shared = 'a file that both times know';
+  const known = createHash('sha256').update(shared).digest('hex');
+  await d.phone.raw('POST', '/blobs', new Uint8Array(Buffer.from(shared)), {
+    headers: { 'content-type': 'text/plain' },
+  });
+  const file = { type: 'attachment', blob: known, name: 'both.txt', mediaType: 'text/plain' };
+  const { runId } = await d.phone.change('POST', `/threads/${thread}/messages`, {
+    blocks: [{ ...file, size: shared.length, inputKind: 'attached' }],
+  });
+  await d.settled(runId as string);
+  assert.equal(readFileSync(join(root, 'blobs', known), 'utf8'), shared);
   mkdirSync(house, { recursive: true });
   writeFileSync(join(house, 'matter.json'), 'before');
   await d.host.need('bots');
@@ -44,6 +55,8 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
   writeFileSync(join(house, 'matter.json'), 'after');
   writeFileSync(join(house, 'simulated-secrets.json'), 'a key');
   const count = messages(join(root, 'xinu.db'));
+  const whole = readdirSync(blobs).sort();
+  assert.ok(whole.includes(known) && whole.includes(name));
   const files = new RestoreFiles(root);
   mkdirSync(join(root, 'restore'), { recursive: true });
   files.write({
@@ -83,6 +96,10 @@ test('R-542: a stop between any two files of a way back leaves the newer data as
     );
     assert.ok(existsSync(join(aside, 'home', '.git')) && existsSync(join(copy, 'home', '.git')), where);
     assert.equal(read(aside, 'blobs', name), later);
+    // The data of before lets go of it one day. What lies aside does not lose it with that.
+    rmSync(join(copy, 'blobs', known));
+    assert.equal(read(aside, 'blobs', known), shared, where);
+    assert.deepEqual(readdirSync(join(aside, 'blobs')).sort(), whole, where);
     assert.equal(existsSync(join(copy, 'blobs', name)), false, where);
     // The key was at its place all the time, and lies nowhere else.
     assert.equal(read(copy, 'house', 'simulated-secrets.json'), 'a key');

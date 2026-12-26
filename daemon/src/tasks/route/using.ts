@@ -43,6 +43,10 @@ const INSTEAD = word(
 const REFUSES =
   /(?<![\p{L}])(?:don't|do not|dont|never|not|no need to|without|nicht|kein\p{L}*|niemals|nunca|jamais|ne|n'|pas|niet|geen)(?![\p{L}])/u;
 const NO = word('no|nope|nah|nein|non|nee', 'u');
+/** "Never mind", "forget it": what was said before it is taken back. */
+const RETRACTS = word(
+  'never ?mind|(?:forget|cancel|scratch) (?:it|that|this)|vergiss (?:es|das)|olvídalo|laisse tomber|laat maar',
+);
 const FILLS = word(
   "yes|yep|yeah|yup|sure|ok|okay|alright|right|fine|great|good|perfect|correct|exactly|please|then|now|just|instead|rather|for|from|with|to|on|in|the|a|an|and|so|i'll|i'd|i|like|we|you|me|let's|let|us|can|could|would|will|should|may|do|go|ahead|thanks|thank|actually|there|here|here on|from now on|always|again|of|is|was|be|both|ja|jep|genau|gut|gerne?|bitte|dann|jetzt|doch|lieber|mal|für|ab jetzt|künftig|von|mit|im|ich|wir|du|kannst|können|könntest|will|möchte|danke|stattdessen|sí|si|vale|claro|bueno|por favor|entonces|ahora|para|de|del|mejor|puedes|oui|ouais|d'accord|bien|s'il te plaît|stp|alors|maintenant|plutôt|pour|du|peux-tu|tu peux|je|veux|merci|graag|nu|voor|maar",
   'gu',
@@ -83,6 +87,9 @@ function readClause(words: string, names: readonly string[]): Pick<Clause, 'is' 
     // "Not mine, the other one.": what they do take stands beside it.
     return as(takes || other ? 'sure' : 'filler');
   }
+  if (RETRACTS.test(plain)) return as('no');
+  // "Actually, don't.": it refuses, and all else in the clause is a filler.
+  if (REFUSES.test(plain) && !/[\p{L}\p{N}]/u.test(gone(without, REFUSES, NO, FILLS))) return as('no');
   if (REFUSES.test(plain) && (takes || other || isAbout || POINTS.test(plain))) return as('no');
   if (OWN_ONE.test(plain)) return as(takes || other || isAbout ? 'no' : 'other');
   if (/\?\s*$/u.test(words) && !ASKS_FOR_IT.test(plain)) return as(takes || other ? 'no' : 'other');

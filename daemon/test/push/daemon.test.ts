@@ -36,7 +36,7 @@ test('the started daemon tells a closed phone of an approval and of the answer, 
     ((await d.phone.call('GET', '/setup')) as unknown as SetupAnswer).rows
       .map((r) => `${r.name} ${r.state}`)
       .join(', ');
-  const rest = 'backup later, accounts later, voices later';
+  const rest = 'access next, permissions done, backup later, accounts later, voices later';
   assert.equal(await setup(), `host done, pair done, limits done, model_key done, ask next, ${rest}`);
   await d.phone.change('POST', '/push/register', {
     ...{ kind: 'alert', token: 'the-phone', environment: 'production', topic: 'bot.xinu.test' },
@@ -64,6 +64,9 @@ test('the started daemon tells a closed phone of an approval and of the answer, 
 
   const usage = await d.phone.call('GET', '/usage');
   assert.deepEqual(usage['askedMost'], { ruleId: 'mode.ask', count: 1, bot: 'primary', words: 'post, send' });
+  // In a thread that only another device sees, it is not counted for this one.
+  d.store.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'dev_other'").run([]));
+  assert.equal((await d.phone.call('GET', '/usage'))['askedMost'], undefined);
   const { items } = (await d.phone.call('GET', '/policy')) as unknown as { items: { words: string }[] };
   assert.ok(items.some((i) => i.words === 'In a day, all together: at most $100.00'));
 });

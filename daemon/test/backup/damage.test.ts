@@ -460,7 +460,7 @@ test('ledger.rebuilt: old purges under new numbers make no set stale, and the fi
   // The file was lost: what memory knows comes back with numbers above all that ever were.
   lab.ledgerAgain([{ n: 40, id: 'tmb_1', at: lab.ledger.list[0]?.at ?? 0 }]);
   assert.deepEqual(lab.runner.stale(), []);
-  lab.purge('tmb_2', lab.clock.now() - STALE_MS - 1);
+  lab.purge('tmb_2', { at: lab.clock.now() - STALE_MS - 1 });
   for (const more of [1, 2]) {
     await lab.say(`run ${more}`);
     await lab.runner.run('nightly');

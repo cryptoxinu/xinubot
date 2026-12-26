@@ -40,11 +40,11 @@ export interface Holder {
 /**
  * Reads who may write here (rule 34), and says so for us when it is free or was held by an install before ours. `taken`:
  * another one with an epoch as high as ours has restored from here, so this Mac has been replaced. `anew`: the owner
- * has just chosen this Mac, so what was said of a second copy is over.
+ * has just chosen this Mac, so what was said of a second copy is over. `lacks`: as in the claim.
  */
 export async function claimPlace(
   place: SealedPlace,
-  me: { installId: string; epoch: number },
+  me: { installId: string; epoch: number; lacks: boolean },
   now: number,
   anew: boolean,
 ): Promise<Holder> {
@@ -53,17 +53,33 @@ export async function claimPlace(
     return { is: 'taken', twin: null };
   const isNew = !stated || claim?.installId !== me.installId || claim.epoch !== me.epoch;
   if (isNew || (anew && claim.twin !== undefined)) {
-    await place.putText('claim.age', JSON.stringify({ ...me, at: now } satisfies Claim));
+    const { installId, epoch } = me;
+    const ours: Claim = { installId, epoch, at: now, ...(me.lacks ? { lacks: true } : {}) };
+    await place.putText('claim.age', JSON.stringify(ours));
     return { is: 'ours', twin: null };
   }
   return { is: 'ours', twin: claim.twin ?? null };
 }
 
-/** After the ledger there: how far it goes, in a second place. A claim that is not ours, or not to be read, stays. */
-export async function noteLedger(place: SealedPlace, installId: string, head: number): Promise<void> {
+/**
+ * After the ledger there: how far it goes, in a second place, and whether it may still lack something. A claim that is
+ * not ours, or not to be read, stays.
+ */
+export async function noteLedger(
+  place: SealedPlace,
+  installId: string,
+  { head, lacks }: { head: number; lacks: boolean },
+): Promise<void> {
   const { claim, stated } = await readHolder(place);
-  if (claim === null || !stated || claim.installId !== installId || claim.ledger === head) return;
-  await place.putText('claim.age', JSON.stringify({ ...claim, ledger: head } satisfies Claim));
+  if (claim === null || !stated || claim.installId !== installId) return;
+  if (claim.ledger === head && (claim.lacks === true) === lacks) return;
+  const { epoch, at, twin } = claim;
+  const next: Claim = {
+    ...{ installId, epoch, at, ledger: head },
+    ...(twin === undefined ? {} : { twin }),
+    ...(lacks ? { lacks: true } : {}),
+  };
+  await place.putText('claim.age', JSON.stringify(next));
 }
 
 /** For the first copy, which reads it at its next run. It is the last thing that a second copy writes there. */

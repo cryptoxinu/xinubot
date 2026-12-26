@@ -350,10 +350,10 @@ import XinuProtocol
     let derived = try RecoveryKey.make().derive()
     try bench.service.secrets.keepBackupKey(derived)
     bench.place.save(try BackupPlace(bench.disk))
-    let set = { (kept: Bool) in
-      #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":\#(kept),"stale":true}"#
+    let set = { (kept: Bool, stale: Bool) in
+      #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":\#(kept),"stale":\#(stale)}"#
     }
-    try status("ok", set(false))
+    try status("ok", set(false, true))
     try bench.control.says(.daemonBackupKeep, #"{"ok":true}"#)
     await model.look()
     let one = try #require(model.stale.first)
@@ -367,9 +367,17 @@ import XinuProtocol
     #expect(
       bench.owner.asked.withLock { $0.last }
         == .deleteBackup(Date(timeIntervalSince1970: 1_798_083_000)))
-    try status("ok", set(true))
+    try status("ok", set(true, false))
     await model.look()
     #expect(model.stale.isEmpty)
+    // Something else was purged after that, so the owner is asked again.
+    try status("ok", set(true, true))
+    await model.look()
+    let again = try #require(model.stale.first)
+    await model.decide(again, keep: true)
+    #expect(
+      bench.control.params(.daemonBackupKeep).last
+        == ["set": .string(one.name), "keep": .bool(true)])
   }
 
   @Test func aReportThatNobodyReadLeadsHere() async throws {

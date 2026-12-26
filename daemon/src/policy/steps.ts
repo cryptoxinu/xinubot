@@ -5,7 +5,9 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
+import { isHeldToAsk } from './access.ts';
 import { freeRule, sharedRule } from './free-list.ts';
+import { type AccessAnswer, isNewSinceSigned, startsByItself } from './kinds.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
@@ -141,7 +143,11 @@ export const carriesOn = (c: Case): boolean =>
  * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the
  * free list goes in every mode that reaches this step (R-155).
  */
-export function startOf(c: Case, doubt: Doubt | null): { answer: 'allow' | 'ask'; rules: Fired[] } {
+export function startOf(
+  c: Case,
+  doubt: Doubt | null,
+  access: AccessAnswer | null = null,
+): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
   if (doubt !== null) return { answer: 'ask', rules: [fired(5, doubt)] };
   if (asksForDesktop(c)) return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
@@ -149,14 +155,33 @@ export function startOf(c: Case, doubt: Doubt | null): { answer: 'allow' | 'ask'
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
+  if (startsByItself(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.starts')] };
   const free = freeRule(c);
   if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
+  if (access !== null) return byAccess(c, access);
   if (run.mode === 'run_everything') {
+    if (isHeldToAsk(c.t, run)) return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'ask_first')] };
+    if (isNewSinceSigned(c)) return { answer: 'ask', rules: [fired(5, 'full_access.asks.new')] };
     if (run.attended && run.source === 'owner')
       return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
     return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'unattended_cap')] };
   }
   return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mode.ask')] };
+}
+
+/** What the owner chose with full access, attended or not (R-163). */
+function byAccess({ a }: Case, access: AccessAnswer): { answer: 'allow' | 'ask'; rules: Fired[] } {
+  if (access.goes === 'own')
+    return access.asks === undefined
+      ? { answer: 'allow', rules: [fired(5, 'full_access.own')] }
+      : { answer: 'ask', rules: [fired(5, `full_access.asks.${access.asks}`)] };
+  if (access.goes === 'send')
+    return { answer: 'allow', rules: access.kinds.map((k) => fired(5, `full_access.send.${k}`)) };
+  const shared = a.store === undefined || a.store.access === 'only_owner' ? [] : [`store.${a.store.access}`];
+  return {
+    answer: 'ask',
+    rules: [`full_access.show.${access.because}`, ...shared].map((id) => fired(5, id)),
+  };
 }
 
 /**

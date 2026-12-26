@@ -4,6 +4,7 @@ import { readBot } from '../../src/bots/bot-file.ts';
 import { likeness } from '../../src/bots/like-names.ts';
 import { COLOURS, SHAPES, lookOf } from '../../src/bots/look.ts';
 import { starter, starters } from '../../src/bots/starters.ts';
+import type { XinuError } from '../../src/errors.ts';
 import { RECIPE, botsStart } from '../support/bots-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -110,6 +111,43 @@ test('bot.names: one that could be taken for another bot is refused, with one th
     });
   await assert.rejects(rename('АDA'), codeIs('conflict'));
   assert.equal((await rename('Evelyn')).status, 'queued');
+});
+
+test('bot.names: a name that another bot has got meanwhile is refused by every way that writes it', async (t) => {
+  const b = await botsStart(t);
+  await b.made('ada');
+  await b.made('ivy');
+  const called = (slug: string, name: string) =>
+    (b.text(`bots/${slug}/BOT.yaml`) ?? '').replace(/^name: .*$/m, `name: ${name}`);
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const asked = await b.admin(w, 'propose_edit', {
+    ...{ bot: 'ada', path: 'BOT.yaml', newText: called('ada', 'Eve'), reason: 'A name' },
+    baseCommit: b.commitOf('bots/ada/BOT.yaml'),
+  });
+  assert.equal(asked.status, 'queued');
+  await b.made('eva', { name: 'Eve' });
+  const before = [b.text('bots/ada/BOT.yaml'), b.text('bots/eva/BOT.yaml')];
+  const isTaken = (e: unknown): boolean => {
+    const { code, details } = e as XinuError;
+    assert.deepEqual(
+      [code, details?.['reason'], details?.['proposed']],
+      ['conflict', 'name_in_use', 'Eve 2'],
+    );
+    return true;
+  };
+  await assert.rejects(b.accept(String(asked.proposalId)), isTaken);
+  await assert.rejects(b.edit('bots/ada/BOT.yaml', called('ada', 'Eve')), isTaken);
+  assert.deepEqual([b.text('bots/ada/BOT.yaml'), b.text('bots/eva/BOT.yaml')], before);
+  // A bot that comes back does not take its name from the one that has it now.
+  const { changeId } = await b.route<{ changeId: string }>('DELETE /bots/{slug}', {
+    ...{ params: { slug: 'eva' }, body: { keepKnowledge: false, clientOpId: 'op' } },
+  });
+  await b.edit('bots/ada/BOT.yaml', called('ada', 'Eve'));
+  const back = () => b.route('POST /home/revert', { body: { commit: changeId, clientOpId: 'op' } });
+  await assert.rejects(back(), isTaken);
+  await b.edit('bots/ada/BOT.yaml', called('ada', 'Ada'));
+  await back();
+  assert.match(b.text('bots/eva/BOT.yaml') ?? '', /^name: "?Eve"?$/m);
 });
 
 test('bot.names: a short name that passes for another one is refused too', async (t) => {

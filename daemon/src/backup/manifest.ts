@@ -37,6 +37,11 @@ export interface Claim {
   twin?: number;
   /** The number of the newest line of the ledger that lies there. One that ends before it is an old one (rule 23). */
   ledger?: number;
+  /**
+   * That copy may lack lines which only the owner's devices still know: this installation came back without a ledger, and
+   * not all of them have been heard (rule 26). Whoever restores from here asks them too, whichever set it is.
+   */
+  lacks?: true;
 }
 /** `kept.age`: the owner keeps this set although these purges came after it. */
 export interface Kept {
@@ -115,6 +120,7 @@ export function readClaim(text: string): Claim {
     isText(c['installId']) &&
     isCount(c['epoch']) &&
     isCount(c['at']) &&
+    (c['lacks'] === undefined || c['lacks'] === true) &&
     [c['twin'], c['ledger']].every((n) => n === undefined || isCount(n));
   return right ? (c as unknown as Claim) : damaged('claim');
 }

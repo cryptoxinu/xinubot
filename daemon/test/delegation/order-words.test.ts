@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Named, heldBack, holdsBack, orderIn } from '../../src/bots/delegation/order-words.ts';
-import { HELD, NO_ORDER, ORDER } from './order-sentences.ts';
+import { HELD, NOT_ON_THEIR_WORD, NO_ORDER, ON_THEIR_WORD, ORDER } from './order-sentences.ts';
 
 const RESEARCH = ['research', 'Research'];
 const BOTS: Named[] = ['Research', 'Post', 'Planner'].map((name) => ({
@@ -19,6 +19,14 @@ test('order.yes: only an order to that bot is one, and no sentence that refuses 
     Object.values(ORDER)
       .flat()
       .filter((text) => !isYes(text)),
+    [],
+  );
+});
+
+test('order.on_their_word: what holds only once the owner says so is no order, wherever that stands', () => {
+  assert.deepEqual(ON_THEIR_WORD.filter(isYes), []);
+  assert.deepEqual(
+    NOT_ON_THEIR_WORD.filter((text) => !isYes(text)),
     [],
   );
 });

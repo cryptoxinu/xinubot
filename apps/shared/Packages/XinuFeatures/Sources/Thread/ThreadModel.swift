@@ -162,11 +162,8 @@ public final class ThreadModel {
 
   /// Puts earlier words before what is in the field.
   private func showFirst(_ earlier: UnsentText) {
-    let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
     show(
-      UnsentText(
-        text: lead + text, ranges: earlier.ranges + Composition.moved(ranges, by: lead),
-        attachments: earlier.attachments + attachments))
+      earlier.followed(by: UnsentText(text: text, ranges: ranges, attachments: attachments)))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.

@@ -11,8 +11,12 @@ export interface StoreAccess {
 export interface EffectFacts {
   /** Whom it touches. None stated is `others`. */
   reach?: 'own' | 'others' | 'money';
-  /** The tool keeps the earlier state before it changes anything, so that it can be put back. */
+  /** The tool keeps what it takes to put everything back, before it changes anything: contents, or both places. */
   keepsEarlier?: boolean;
+  /** It writes a plain document, which no program runs (R-155). */
+  plain?: boolean;
+  /** Of a file it writes or moves. `itself`: something starts it unasked. `later`: somebody runs it. Missing: it is read. */
+  starts?: 'itself' | 'later';
   /** Set by the policy engine alone, from the registered reader. What a tool states here is dropped. */
   store?: StoreAccess;
 }

@@ -135,11 +135,14 @@ export class LocalServers {
       r.usedAt = this.#p.clock.elapsed();
       if (r.uses === 0) {
         // One that ended meanwhile rests no more, and by now its name may be that of another program.
-        if (this.#up.get(server) === r)
-          r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
+        if (this.#up.get(server) === r) this.#rest(server, r);
         this.#makeRoom();
       }
     }
+  }
+  /** It ends after five minutes unless somebody works with it. */
+  #rest(server: string, r: Running): void {
+    r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
   }
   /** The program that has this key. One with another key ends first. */
   async #held(
@@ -257,6 +260,8 @@ export class LocalServers {
         gone: exited.catch(() => undefined).then(clear),
       };
       this.#up.set(server, running);
+      // Whoever started it may have gone meanwhile, and then nobody else would end it.
+      this.#rest(server, running);
       this.#p.audit(server, 'start');
       void line.over.then((why) => {
         this.#gone(server, running);

@@ -43,6 +43,9 @@ export interface Paid {
   cap: number;
 }
 export function overNetwork(p: Paid, call: typeof fetch = fetch): Model {
+  // A comparison with NaN is always false, so a slip in one of these would lift the cap.
+  for (const [what, n] of Object.entries({ input: p.input, output: p.output, cap: p.cap }))
+    if (!Number.isFinite(n) || n < 0) throw new Error(`${what} has to be a number of dollars, 0 or more`);
   let spent = 0;
   return {
     name: p.model,
@@ -65,12 +68,11 @@ export function overNetwork(p: Paid, call: typeof fetch = fetch): Model {
       if (!r.ok) throw new Error(`the model answered ${r.status}`);
       const a = (await r.json()) as {
         choices: { message: { content: string } }[];
-        usage?: { prompt_tokens: number; completion_tokens: number };
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
-      spent +=
-        a.usage === undefined
-          ? worst
-          : (a.usage.prompt_tokens * p.input + a.usage.completion_tokens * p.output) / 1e6;
+      const used =
+        ((a.usage?.prompt_tokens ?? NaN) * p.input + (a.usage?.completion_tokens ?? NaN) * p.output) / 1e6;
+      spent += Number.isFinite(used) && used >= 0 ? used : worst;
       return a.choices[0]?.message.content ?? '';
     },
     spent: () => spent,

@@ -15,6 +15,9 @@ function numbers(seed: number): (below: number) => number {
     return Math.floor((s / 2_147_483_648) * below);
   };
 }
+/** What begins a run or hands one on, which nobody who was given work may do. */
+const passesOn = (tool: string, operation: string): boolean =>
+  ['consult_bot', 'spawn_task'].includes(tool) || (tool === 'task' && operation === 'handoff');
 const EFFECTS: Effect[] = ['read', 'internal_write', 'external_effect'];
 
 test('rights.intersection: a child has no tool that its parent, its bot or the request has not', () => {
@@ -61,14 +64,26 @@ test('rights.intersection: a child has no tool that its parent, its bot or the r
       assert.ok(has(asked, tool, operation), told);
       if (effect === 'external_effect')
         assert.ok(has(parent, tool, operation) && has(bot, tool, operation), told);
-      assert.ok(
-        (tool !== 'consult_bot' && tool !== 'spawn_task' && operation !== 'handoff') || tool !== 'task',
-        told,
-      );
+      assert.ok(!passesOn(tool, operation), told);
     }
     // What was named and is not there is said, and not left out in silence.
     for (const name of asked)
       if (name === 'nowhere' || name.startsWith('spawn_task')) assert.ok(missing.includes(name));
+  }
+
+  // Two guards, each by itself: the child is not given it, and is refused it also when its list has it.
+  const ways = known.filter((k) => passesOn(k.tool, k.operation));
+  assert.equal(ways.length, 7);
+  for (const { tool, operation } of ways) {
+    const name = `${tool}.${operation}`;
+    assert.deepEqual(
+      childTools({ asked: [name], known, parent: null, bot: null }),
+      { tools: [], missing: [name] },
+      name,
+    );
+    const run = { link: 'spawn' as const, linkTools: [tool, name], parentId: 'run_1' };
+    for (const effect of EFFECTS)
+      assert.equal(refusedTo(run, { tool, operation, effect })?.reason, 'depth', `${name}, ${effect}`);
   }
 });
 
@@ -116,18 +131,25 @@ test('rights.no_escalation: what a run gives away has no more rights than it has
     { attended: true },
     { parentId: 'x' },
   ];
-  x.plays(
-    'primary',
-    calls(
-      ...forged
-        .slice(0, 4)
-        .map((f) => ({ name: 'spawn_task', args: { op: 'spawn', ...more, tools: ['board'], ...f } })),
-    ),
-    says('No.'),
-  );
-  const second = await x.talk(x.chat(), 'Try it.');
-  for (const r of await x.results(second)) assert.match(r.text, /^invalid_argument: spawn_task\.spawn/);
-  x.forget();
+  // In two talks, as five failures in a row end a run.
+  for (const some of [forged.slice(0, 4), forged.slice(4)]) {
+    x.plays(
+      'primary',
+      calls(
+        ...some.map((f) => ({ name: 'spawn_task', args: { op: 'spawn', ...more, tools: ['board'], ...f } })),
+      ),
+      says('No.'),
+    );
+    const refused = (await x.results(await x.talk(x.chat(), 'Try it.'))).map((r) => r.text);
+    assert.deepEqual(
+      refused,
+      some.map(
+        (f) =>
+          `invalid_argument: spawn_task.spawn: the arguments: there is no field "${Object.keys(f).join()}"`,
+      ),
+    );
+    x.forget();
+  }
   x.plays('primary', spawn('C', ['chatter'], { bot: 'research' }), says('No.'));
   const third = await x.talk(x.chat(), 'Try that.');
   assert.match(

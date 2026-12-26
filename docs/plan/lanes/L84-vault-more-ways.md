@@ -90,7 +90,9 @@ Until this lane is built, a photo of a card that is sent in chat goes to the mod
    memory, as on a typed message. With a find, the file becomes a sealed item, the message shows its chip,
    and the blob store, the index, picture descriptions (L48) and every model get nothing of it.
 4. Without a find the attachment goes on as before, within 2 seconds at the 95th percentile for a picture.
-5. A PDF and an office file are read as text the same way; one larger than 20 MB is not read and goes on as before.
+5. A PDF and an office file are read as text the same way; it is read up to the upload's own limit, the first 30 pages,
+   inside the time of rule 4. What was not read is said in one line under the file, and the file goes on. Test: files
+   of 19, 21 and 49 MB with a card number on page one.
 6. "Put back" on such a chip stores the file as an ordinary attachment.
 
 ### L84a: share and import
@@ -129,10 +131,10 @@ Until this lane is built, a photo of a card that is sent in chat goes to the mod
 21. A link to sign in or to reset a password is never kept (SEC-056).
 
 ### L84b: a bot may read
-22. The switch names the thing, "Let bots see the password" (the card number, the note), with "Off: bots can fill
-    it in but never see it." under it. It is off on every item. Switching it on asks for Face ID and offers, in this order, "on this
-    Mac only", where a local model is set up for the space, and each provider allowed for the space, by name, with
-    the sentence "<provider> will then see this text when a bot reads it."
+22. The switch names the thing, "Let bots see the password" (the card number, the note), with "Off: bots can fill it in
+    but never see it." under it. It is off on every item. Switching it on asks for Face ID and offers, in this order,
+    "on this Mac only", where a local model is set up for the space, and each provider allowed for the space, by name,
+    with the sentence "<provider> will then see this text when a bot reads it." For a card it covers the number alone.
 23. `vault read(item)` then gives the text as the result of that one call, to a model of the chosen kind only. Any
     other model gets `not_readable`.
 24. The result is not stored, not indexed, not remembered (R-304), not in a child's context unless that child's
@@ -147,8 +149,9 @@ Until this lane is built, a photo of a card that is sent in chat goes to the mod
     content raises none and gets `not_readable`, so that a page cannot make the host ask him.
 
 ### L84b: dates
-27. A job of code looks once a day at the dates among the plain fields. A card or a paper past its date gets a line
-    on its item, a line on the card when it is about to be used, and one line in a brief. Nothing asks.
+27. A job of code looks once a day at the dates among the plain fields. For an identity document that is `expiry`. A
+    card or a paper past its date gets a line on its item, a line on the card when it is about to be used, and one line
+    in a brief. Nothing asks.
 
 ## Files
 

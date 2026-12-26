@@ -22,8 +22,10 @@ import { DUE_MS, tellOnce } from './health.ts';
 import { BackupIndex, type IndexedSet } from './index.ts';
 import { type Shown, markLost, shownIn } from './let-go.ts';
 import {
+  keepsDone,
   letGoFiles,
   noteExportPub,
+  noteKeepsDone,
   noteLetGo,
   notePutBack,
   noteRepair,
@@ -98,6 +100,8 @@ export interface LedgerSide {
   purges(): PurgeLine[];
   /** The number of the newest line. */
   head(): number;
+  /** Whether it may lack lines that only the owner's devices know: after a restore without a ledger, until all are heard. */
+  lacks(): boolean;
   /** Joins the ledger here with the one at the destination, which then holds both, up to the line of this number. */
   exchange(place: SealedPlace): Promise<number>;
 }
@@ -279,8 +283,10 @@ export class BackupRunner {
   }
 
   async #exchange({ place, installId }: Run): Promise<void> {
-    const head = await this.#p.ledger()?.exchange(place);
-    if (head !== undefined) await noteLedger(place, installId, head);
+    const ledger = this.#p.ledger();
+    if (ledger === null) return;
+    const head = await ledger.exchange(place);
+    await noteLedger(place, installId, { head, lacks: ledger.lacks() });
   }
 
   /** Lends the place, a thread and an empty folder for the test of a set. It ends as a run does when something is purged. */
@@ -325,7 +331,8 @@ export class BackupRunner {
     await place.checkFormat({ write: true });
     const { clock, store } = this.#p;
     const wrote = store().readTx((t) => metaOf(t, WROTE));
-    const { is, twin } = await claimPlace(place, { installId, epoch }, clock.now(), wrote === null);
+    const me = { installId, epoch, lacks: this.#p.ledger()?.lacks() ?? false };
+    const { is, twin } = await claimPlace(place, me, clock.now(), wrote === null);
     if (is === 'taken') {
       await this.#p.superseded();
       throw trouble('superseded');
@@ -386,7 +393,7 @@ export class BackupRunner {
     for (const name of index.sets.keys())
       if (sets.get(name)?.has('manifest.age') !== true) {
         await this.#mustBeGone(r, name);
-        index.sets.delete(name);
+        index.dropped(name);
       }
     index.missing([...index.blobs.values()], isThere);
     for (const [name, files] of sets) {
@@ -396,7 +403,7 @@ export class BackupRunner {
       for (const b of found.blobs)
         if (!index.isBad(b.stored) && !index.blobs.has(b.plain))
           index.blobs.set(b.plain, { stored: b.stored, size: b.size, read: 0 });
-      index.sets.set(name, found.set);
+      index.named(name, found.set, found.blobs);
     }
     // What nobody had a good copy of may have one here: another disk, or the old one again.
     for (const sha256 of [...lost, ...this.#p.store().readTx(letGoFiles)])
@@ -416,7 +423,7 @@ export class BackupRunner {
   ): Promise<{ set: IndexedSet; blobs: BackupManifest['blobs'] }> {
     try {
       const m = await this.#manifest(r, index, name);
-      const kept = files.has('kept.age') ? await keptOf(r.place, name) : null;
+      const kept = files.has('kept.age') ? await this.#keptAs(r, index, name) : null;
       const whole = m.files.every((f) => files.get(f.name) === f.size);
       return { set: { ...factsOf(m), kept, whole }, blobs: m.blobs };
     } catch (e) {
@@ -432,19 +439,59 @@ export class BackupRunner {
    * The manifest of a set that is listed there. One that the disk refuses ends what is under way, as nobody knows what
    * it names. When that goes on for days, while the disk gives all other files, the set counts as damaged.
    */
-  async #manifest(r: Run, index: BackupIndex, set: string): Promise<BackupManifest> {
-    const name = inSet(set, 'manifest.age');
+  #manifest(r: Run, index: BackupIndex, set: string): Promise<BackupManifest> {
+    const read = (): Promise<BackupManifest> => manifestOf(r.place, set);
+    return this.#patiently(index, inSet(set, 'manifest.age'), read, () => damaged('manifest'));
+  }
+  /** The purges in spite of which the owner keeps it, as the mark there says. The same holds when the disk refuses that. */
+  #keptAs(r: Run, index: BackupIndex, set: string): Promise<string[] | null> {
+    return this.#patiently(
+      index,
+      inSet(set, 'kept.age'),
+      () => keptOf(r.place, set),
+      () => null,
+    );
+  }
+  async #patiently<T>(index: BackupIndex, name: string, read: () => Promise<T>, over: () => T): Promise<T> {
     try {
-      const m = await manifestOf(r.place, set);
+      const found = await read();
       index.gave(name);
-      return m;
+      return found;
     } catch (e) {
       if (reasonOf(e) !== 'destination_unreadable') throw e;
       const isOver = index.refused(name, this.#p.clock.now());
       index.save();
-      if (isOver) damaged('manifest');
+      if (isOver) return over();
       throw e;
     }
+  }
+
+  /**
+   * What the owner keeps, before anything is chosen to go. The mark at the destination counts and not the index, as a
+   * crash can have come between the two. A purge that was signed with `keepOldSets` marks the sets from before it here,
+   * once: after that it is the owner's word on each set that counts. Which sets those are their manifests say, and no
+   * clock: the time in a name can lie after the purge.
+   */
+  async #marks(r: Run, index: BackupIndex): Promise<void> {
+    const there = await setsThere(r.place.to);
+    for (const [name, s] of index.sets)
+      s.kept = there.get(name)?.has('kept.age') === true ? await this.#keptAs(r, index, name) : null;
+    index.save();
+    const keeps = this.#purges().filter((p) => p.keep === true);
+    if (keeps.length === 0) return;
+    for (const s of knownSets(index)) {
+      if (index.sets.get(s.name)?.installId === '') continue;
+      const its = keeps.filter((p) => !s.purges.includes(p.id)).map((p) => p.id);
+      if (its.length > 0) await this.#keepIn(r, index, s.name, [...new Set([...(s.kept ?? []), ...its])]);
+    }
+    const { store, clock } = this.#p;
+    store().tx((t) => noteKeepsDone(t, [...keepsDone(t), ...keeps.map((p) => p.id)], clock.now()));
+  }
+  async #keepIn(r: Run, index: BackupIndex, set: string, purges: string[]): Promise<void> {
+    await r.place.putText(inSet(set, 'kept.age'), JSON.stringify({ v: 1, set, purges } satisfies Kept));
+    const known = index.sets.get(set);
+    if (known !== undefined) known.kept = purges;
+    index.save();
   }
 
   /** A listing without a set that was there is not taken at its word: the set itself is asked for. */
@@ -739,6 +786,7 @@ export class BackupRunner {
     const { clock, store, held } = this.#p;
     const there = await setsThere(r.place.to);
     const best = this.newestGood()?.name;
+    if (store().readTx(unfinishedSets).length >= UNFINISHED_MAX) await this.#marks(r, index);
     const left = store()
       .readTx(unfinishedSets)
       .filter((name) => there.has(name) && readSetName(name)?.epoch === r.epoch)
@@ -751,7 +799,7 @@ export class BackupRunner {
       try {
         if (!index.sets.has(name)) await this.#mustBeGone(r, name);
         await removeSet(r.place.to, name);
-        index.sets.delete(name);
+        if (index.sets.has(name)) index.dropped(name);
         stays.delete(name);
       } catch (e) {
         if (reasonOf(e) !== 'destination_unreadable') throw e;
@@ -863,7 +911,7 @@ export class BackupRunner {
       const wrong = (await this.#check(r, set, manifest)).filter((c) => !c.ok);
       if (wrong.length > 0) throw trouble('not_as_written');
       goOn(r.signal);
-      index.sets.set(set, { ...factsOf(manifest), kept: null, whole: true });
+      index.named(set, { ...factsOf(manifest), kept: null, whole: true }, manifest.blobs);
       index.save();
       await this.#nameHere(
         r,
@@ -915,7 +963,10 @@ export class BackupRunner {
     return { ledgerN, purges: over.map((p) => p.id) };
   }
   #purges(): PurgeLine[] {
-    return this.#p.ledger()?.purges() ?? [];
+    const all = this.#p.ledger()?.purges() ?? [];
+    if (!all.some((p) => p.keep === true)) return all;
+    const done = new Set(this.#p.store().readTx(keepsDone));
+    return all.map(({ keep, ...p }) => (keep === true && !done.has(p.id) ? { ...p, keep } : p));
   }
 
   /** `lost`: those that are damaged here, and lie nowhere else. They end no run. */
@@ -942,6 +993,7 @@ export class BackupRunner {
         await r.place.put(blobName(made.sha256), made, to);
         FAULT: await faultAt('after_blob_put');
         index.blobs.set(sha256, { stored: made.sha256, size: made.size, read: this.#p.clock.now() });
+        index.loose.add(made.sha256);
         sent += made.size;
         if (++unsaved % INDEX_EVERY === 0) index.save();
       }
@@ -1057,6 +1109,7 @@ export class BackupRunner {
     when: 'before' | 'after' = 'after',
   ): Promise<boolean> {
     const { clock, store, held } = this.#p;
+    await this.#marks(r, index);
     const [now, purges] = [clock.now(), this.#purges()];
     const coming: KnownSet = {
       ...{ name: '', at: now, epoch: r.epoch, headSeq: Number.MAX_SAFE_INTEGER },
@@ -1067,7 +1120,7 @@ export class BackupRunner {
       ...{ sets, purges, verified, now, held: held?.() ?? [] },
       zone: store().readTx((t) => ownerZone(t)),
     });
-    const wentToo = await this.#clear(r, index, gone);
+    const wentToo = await this.#clear(r, index, gone, when);
     if (gone.length > 0) this.#audit({ did: 'prune', sets: gone });
     return gone.length > 0 || wentToo;
   }
@@ -1076,9 +1129,14 @@ export class BackupRunner {
    * Takes these sets away, then what a crash or a pulled plug left half, and then the blobs that no manifest names any
    * more. Nothing goes before all that stays was found and read: a disk that hides or refuses a file ends it here. When
    * a manifest is damaged, nobody knows what it named, and all blobs stay. Resolves with whether anything else than
-   * these sets went.
+   * these sets went. `before` a new set, what was sent for it alone is no reason to look for more.
    */
-  async #clear(r: Run, index: BackupIndex, gone: readonly string[]): Promise<boolean> {
+  async #clear(
+    r: Run,
+    index: BackupIndex,
+    gone: readonly string[],
+    when: 'before' | 'after' = 'after',
+  ): Promise<boolean> {
     const { to } = r.place;
     const now = this.#p.clock.now();
     const sets = await setsThere(to);
@@ -1093,7 +1151,8 @@ export class BackupRunner {
     if ([...index.sets.keys()].some((name) => !sets.has(name))) throw trouble('destination_unreadable');
     const there = await to.list('blobs/');
     const known = new Set([...index.blobs.values()].map((b) => blobName(b.stored)));
-    const isTidy = index.bad.size + index.gone.size === 0 && there.every((f) => known.has(f.name));
+    const isNamed = when === 'before' || index.loose.size === 0;
+    const isTidy = isNamed && index.bad.size + index.gone.size === 0 && there.every((f) => known.has(f.name));
     const stays = [...sets].flatMap(([name, files]) =>
       files.has('manifest.age') && !gone.includes(name) ? [name] : [],
     );
@@ -1105,17 +1164,19 @@ export class BackupRunner {
     }
     for (const set of gone) {
       await removeSet(to, set);
-      index.sets.delete(set);
+      index.dropped(set);
       index.save();
     }
     for (const set of half) await removeSet(to, set);
-    index.doubtOnly(new Set([...there.map((f) => f.name), ...stays.map((s) => inSet(s, 'manifest.age'))]));
+    const ofSets = stays.flatMap((s) => [inSet(s, 'manifest.age'), inSet(s, 'kept.age')]);
+    index.doubtOnly(new Set([...there.map((f) => f.name), ...ofSets]));
     index.save();
     if (needed === null) return half.length > 0;
     const unnamed = there.filter((f) => !needed.has(f.name));
     for (const { name } of unnamed) await r.place.to.remove(requireStoredName(name));
     for (const names of [index.bad, index.gone])
       for (const stored of names.keys()) if (!needed.has(blobName(stored))) names.delete(stored);
+    index.loose.clear();
     index.save();
     return half.length + unnamed.length > 0;
   }
@@ -1147,15 +1208,20 @@ export class BackupRunner {
       const index = await this.#indexOf(r);
       const known = index.sets.get(set);
       if (known === undefined) throw new XinuError('not_found', 'there is no such set');
+      await this.#marks(r, index);
       const purges = this.#purges();
       const [one] = knownSets(index).filter((s) => s.name === set);
       if (keep) {
-        const kept: Kept = { v: 1, set, purges: purges.map((p) => p.id) };
-        await r.place.putText(inSet(set, 'kept.age'), JSON.stringify(kept));
-        known.kept = kept.purges;
-        index.save();
+        await this.#keepIn(
+          r,
+          index,
+          set,
+          purges.map((p) => p.id),
+        );
       } else if (one !== undefined && isStale(one, purges)) {
+        const best = this.newestGood()?.name;
         await this.#clear(r, index, [set]);
+        this.#noteBest(best);
       } else {
         await r.place.to.remove(inSet(set, 'kept.age'));
         known.kept = null;
@@ -1163,6 +1229,14 @@ export class BackupRunner {
       }
       this.#audit({ did: keep ? 'keep' : 'let_go', set });
     });
+  }
+
+  /** After a set went on the owner's word: the last good backup is the one that is left, and there may be none. */
+  #noteBest(before: string | undefined): void {
+    const { store, clock } = this.#p;
+    const best = this.newestGood();
+    if (best === null || best.name !== before)
+      store().tx((t) => putMeta(t, 'backup_last_good_at', best?.at ?? null, clock.now()));
   }
 
   #audit(body: JsonObject): void {

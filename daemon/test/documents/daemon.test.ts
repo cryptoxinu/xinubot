@@ -10,10 +10,8 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { oneDisk } from '../support/mac-disk.ts';
-import { openFolder } from '../support/open-folder.ts';
+import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import { freePort, program } from '../support/program.ts';
 import { quickStore } from '../support/quick-store.ts';
@@ -58,9 +56,7 @@ async function started(
     swap: (m, folder) =>
       m.name === 'documents'
         ? documentsModule({ folder, ...(runner === undefined ? ON_ANY : { sandbox: runner }) })
-        : m.name === 'core-tools'
-          ? coreToolsModule({ folder, volumes: oneDisk() })
-          : m,
+        : onOneDisk(m, folder),
   });
   watch(d.script);
   return d;

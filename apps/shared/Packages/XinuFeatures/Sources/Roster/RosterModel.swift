@@ -56,7 +56,13 @@ public final class RosterModel {
   static let large = 3
   private static let smile: Duration = .milliseconds(3400)
 
-  public init(workspace: Workspace) { self.workspace = workspace }
+  /// What the bots may do without asking.
+  let access: AccessModel
+
+  public init(workspace: Workspace) {
+    self.workspace = workspace
+    access = AccessModel(workspace: workspace)
+  }
 
   public func follow() async {
     await withTaskGroup { group in

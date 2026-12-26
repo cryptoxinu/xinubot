@@ -53,11 +53,12 @@ import XinuSync
   }
 
   @Test func whatWentWrongIsSaidAndTheSameThingCanBeTriedAgain() async throws {
-    let (host, _, adding) = open()
+    let (host, rooms, adding) = open()
+    defer { withExtendedLifetime(rooms) {} }
     let new = try #require(adding.new.first)
     host.pairing = HousePairAnswer(state: .wrongCode, words: "That code did not work.")
     adding.add(new, code: code)
-    try await eventually("said") { adding.step == .failed("That code did not work.", new) }
+    try await eventually("said") { adding.step == .failed("That code did not work.", new, nil) }
   }
 
   /// Whether it has a home is in its sign. "New" is only how the server tells what turned up later.
@@ -98,7 +99,7 @@ import XinuSync
     adding.add(nil, code: code)
     adding.close()
     #expect(rooms.left === adding)
-    try await eventually("ended") { adding.step == .failed("It does not answer.", nil) }
+    try await eventually("ended") { adding.step == .failed("It does not answer.", nil, nil) }
     #expect(rooms.left?.short == "Not added")
     // Seen and closed, it is over.
     adding.close()
@@ -125,12 +126,95 @@ import XinuSync
   }
 
   @Test func whatANewNameChangedElsewhereIsSaid() async throws {
-    let (host, _, adding) = open()
+    let (host, rooms, adding) = open()
+    defer { withExtendedLifetime(rooms) {} }
     host.also = "“Lamp” means the desk lamp no longer."
     adding.rename("prt_01JZ0000000000000000000099", "  ")
     #expect(host.changes.isEmpty)
     adding.rename("prt_01JZ0000000000000000000099", " Lamp ")
     try await eventually("said") { adding.alsoChanged == "“Lamp” means the desk lamp no longer." }
     #expect(host.changes.first?.body == ["name": .string("Lamp")])
+  }
+
+  /// It left, and then the way was gone. "Not added" would be a guess, so the same question goes until it is answered.
+  @Test func whatHasLeftIsNotKnownUntilTheServerSaysHowItEnded() async throws {
+    let house = Followed(.design())
+    try await house.start()
+    let adding = AddingModel(rooms: house.model, clock: house.clock)
+    house.host.pairFails = [.noWord, .notSent]
+    adding.add(nil, code: code)
+    try await eventually("not known") { adding.step == .notKnown }
+    house.host.link = .hostSilent(.now)
+    try await eventually("a break") { house.model.isOld }
+    adding.close()
+    #expect(house.model.left?.short == "Not known yet")
+    try await eventually("a pause") { house.clock.waits.contains(AddingModel.pause) }
+    house.clock.pass(AddingModel.pause)
+    plug(in: &house.host.view)
+    house.host.link = .live
+    try await eventually("asked again") { house.host.pairs.count == 2 }
+    try await eventually("a pause") { house.clock.waits.contains(AddingModel.pause) }
+    #expect(adding.step == .notKnown, "this question did not leave, the first one did")
+    house.clock.pass(AddingModel.pause)
+    try await eventually("added") { adding.step == .added }
+    #expect(house.host.pairs.count == 3 && Set(house.host.pairs).count == 1)
+    #expect(adding.added.map(\.name) == ["Plug"])
+    #expect(house.model.left === adding)
+  }
+
+  /// Whoever goes back to the list is not brought to the end of an adding that they left.
+  @Test func whoGoesBackIsNotAskedForAnyMore() async throws {
+    let house = Followed(.design())
+    try await house.start()
+    let adding = AddingModel(rooms: house.model, clock: house.clock)
+    house.host.pairFails = [.noWord]
+    adding.add(nil, code: code)
+    try await eventually("a pause") { house.clock.waits.contains(AddingModel.pause) }
+    adding.backToList()
+    try await eventually("over") { !house.clock.waits.contains(AddingModel.pause) }
+    #expect(adding.step == .list)
+    #expect(house.host.pairs.count == 1)
+  }
+
+  /// Rooms keeps the adding for its page. The adding does not keep Rooms.
+  @Test func anAddingThatNobodyLooksAtKeepsNothing() async throws {
+    let view = SampleHouse.design().view
+    let host = StandInHouse(view)
+    weak var kept: RoomsModel?
+    do {
+      let rooms = RoomsModel(host: host)
+      kept = rooms
+      rooms.show(view)
+      let adding = AddingModel(rooms: rooms)
+      adding.add(nil, code: code)
+      adding.close()
+      try await eventually("ended") { rooms.left?.step == .added }
+    }
+    try await eventually("let go") { kept == nil }
+  }
+
+  /// A thing that lives in another app has its code there, and the words say so until it is added.
+  @Test func theCodeOfAnAppIsLookedForInThatApp() async throws {
+    let (host, rooms, adding) = open()
+    defer { withExtendedLifetime(rooms) {} }
+    func place() -> String? {
+      guard case .code(let thing, let app) = adding.step else { return nil }
+      return AddingModel.place(of: thing, from: app)
+    }
+    let inTheApp = "Apple Home shows it: a small square, or eleven digits."
+    adding.show(.appleHome)
+    adding.askForCode()
+    #expect(place() == inTheApp)
+    host.pairing = HousePairAnswer(state: .wrongCode, words: "That code did not work.")
+    adding.add(nil, code: code)
+    try await eventually("failed") { if case .failed = adding.step { true } else { false } }
+    adding.tryAgain()
+    #expect(place() == inTheApp)
+    // Without an app it is a new thing, and that has its code on itself.
+    adding.backToList()
+    adding.askForCode()
+    #expect(place()?.hasPrefix("It is on the thing or on its box") == true)
+    adding.choose(try #require(adding.new.first))
+    #expect(place()?.contains("on its box") == true)
   }
 }

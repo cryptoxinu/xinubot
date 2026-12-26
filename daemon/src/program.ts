@@ -16,6 +16,7 @@ import { checkRuntime } from './runtime-check.ts';
 import { type DataDir, dataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
+import type { ToTrash } from './tools/files/trash.ts';
 import { emptyTemp, useOwnTemp } from './store/temp.ts';
 import { UpdateFiles } from './update/journal.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
@@ -34,6 +35,7 @@ export interface ProgramOptions {
   dir: DataDir;
   /** Null: no port at all, only the sockets in the data folder (R-351). */
   address: Address | null;
+  toTrash: ToTrash;
   /** It has fallen five times, and only says so (R-542). */
   rescue?: boolean;
   /** Only the program of the evals gives these two: a clock that it can move, and parts beside those that ship. */
@@ -47,7 +49,8 @@ export interface ProgramOptions {
  * Xinu Host is gone.
  */
 export async function runProgram(o: ProgramOptions): Promise<void> {
-  const { clock = systemClock, address, dir: own, rescue = false, entries = (shipped) => shipped } = o;
+  const { clock = systemClock, address, dir: own, toTrash, rescue = false } = o;
+  const { entries = (shipped) => shipped } = o;
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock, redactor });
   // Node would print the message, which can hold content.
@@ -131,7 +134,9 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
   daemon = await start({
     clock,
     log,
-    entries: entries(modules({ ...shared, dir, ...(waits === null ? {} : { waits }), ...o.outside })),
+    entries: entries(
+      modules({ ...shared, dir, toTrash, ...(waits === null ? {} : { waits }), ...o.outside }),
+    ),
     steps: {
       guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);

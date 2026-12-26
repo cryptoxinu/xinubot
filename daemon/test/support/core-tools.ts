@@ -8,6 +8,7 @@ import type { Action, RunContext } from '../../src/engine/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Helper } from '../../src/helper/client.ts';
 import type { VolumeReader } from '../../src/tools/files/local-volume.ts';
+import type { Quarantined } from '../../src/tools/files/outside.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Executor } from '../../src/tools/executor.ts';
@@ -104,11 +105,14 @@ export async function coreTools(
     volumes = oneDisk(),
     helper = hostOfFiles(),
     more,
+    quarantined = () => Promise.resolve(false),
     ...shell
   }: ShellTestParts & {
     wire?: (h: Host) => void;
     volumes?: VolumeReader;
     helper?: Pick<Helper, 'call'>;
+    /** What macOS marked as brought from outside: here nothing, unless the test says so. */
+    quarantined?: Quarantined;
     more?: (root: string) => DaemonModule[];
   } = {},
 ): Promise<CoreTools> {
@@ -130,7 +134,7 @@ export async function coreTools(
     },
     {
       tools: ({ root }) => [
-        coreToolsModule({ folder: root, toTrash, volumes, helper }),
+        coreToolsModule({ folder: root, toTrash, volumes, helper, quarantined }),
         onRealTime(coreShellModule({ folder: root, ...shell })),
         ...(more?.(root) ?? []),
       ],

@@ -9,7 +9,7 @@ test('intent.travels: two bots that answer for one request send one answer, and 
   const send = (text: string) => calls({ name: 'chatter', args: { op: 'send', text } });
   x.tx((tx) => {
     const at = x.clock.now();
-    x.port('contactsSent').record(tx, x.account, 'sam@known.example', at);
+    x.port('contactsSent').record(tx, x.account, 'sam@known.example', at, 'owner');
     for (const bot of ['primary', 'research'])
       signed(tx, { kind: 'bot_permission', key: `${bot}.tools.allow`, value: ['chatter'], at });
   });

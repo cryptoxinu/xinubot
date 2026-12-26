@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Rule, Scalar, View, Worked } from '@xinu/proto';
-import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
+import { cardBlocks, standing } from '../../src/views/cut.ts';
+import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
+import { fallbackOf } from '../../src/views/fallback.ts';
 import { amountOf, sayAmount, saySpan } from '../../src/views/numbers.ts';
 import { bareView, fixtures, viewOf } from './support.ts';
 
@@ -114,6 +116,32 @@ test('view.derive: nights and days are counted from dates, each once', () => {
   assert.equal(result('days', stay), 8);
   assert.equal(result('nights', [...stay, { at: '2027-03-13', until: '2027-03-14' }]), 7);
   assert.equal(result('days', [{ at: '2027-03-28', until: '2027-03-29' }]), 2);
+  const turned = [{ at: '2027-03-20', until: '2027-03-01' }];
+  assert.deepEqual([result('nights', turned), result('days', turned)], [0, 0]);
+});
+
+test('view.derive: twelve rows from the year 1000 to 9999 under ten rules take no longer than any others', () => {
+  const ages = Array.from({ length: 12 }, () => ({ title: 'x', at: '1000-01-01', until: '9999-12-31' }));
+  const view = viewOf([
+    ...Array.from({ length: 10 }, (_, i) => ({
+      type: 'stat',
+      id: `s${i}`,
+      value: { rule: i % 2 === 0 ? 'nights' : 'days', of: { block: 'list' } },
+    })),
+    { type: 'list', rows: ages },
+  ]);
+  // The time of the processor, so that a busy machine changes nothing; the least of three, after the first.
+  const times = [0, 1, 2, 3].map(() => {
+    const began = process.cpuUsage();
+    const [first, second] = derive(view).view.blocks;
+    const used = process.cpuUsage(began);
+    assert.ok(first?.type === 'stat' && typeof first.value === 'object' && second?.type === 'stat');
+    assert.equal(first.value.result, 3_287_181);
+    assert.ok(typeof second.value === 'object');
+    assert.equal(second.value.result, 3_287_182);
+    return (used.user + used.system) / 1000;
+  });
+  assert.ok(Math.min(...times) < 50, `${Math.min(...times)} ms`);
 });
 
 test('view.derive: the last and the change go by the date of the rows, however they stand', () => {
@@ -148,7 +176,6 @@ test('view.derive: columns of a share, a sum and a score are filled by code', ()
       rows: [
         { cells: { name: 'a', price: 10, fees: 5, total: 99 } },
         { cells: { name: 'b', price: 40, fees: 5 } },
-        { cells: { name: 'c' } },
       ],
     },
     { type: 'slider', label: 'Price', min: 0, max: 10, value: 5 },
@@ -160,7 +187,118 @@ test('view.derive: columns of a share, a sum and a score are filled by code', ()
     [
       { name: 'a', price: 10, fees: 5, total: 15, part: 25, fit: 100 },
       { name: 'b', price: 40, fees: 5, total: 45, part: 75, fit: 0 },
-      { name: 'c' },
+    ],
+  );
+});
+
+/** Three offers, and nobody knows the fees of the one that looks cheapest. */
+const OFFERS = viewOf([
+  { type: 'stat', id: 'all', value: { rule: 'sum', of: { block: 't', field: 'total' } }, unit: 'EUR' },
+  { type: 'stat', id: 'best', value: { rule: 'min', of: { block: 't', field: 'total' }, show: 'name' } },
+  { type: 'stat', id: 'mean', value: { rule: 'mean', of: { block: 't', field: 'total' } } },
+  { type: 'stat', id: 'left', value: { rule: 'left', a: 100, b: 't.a.total' } },
+  {
+    ...{ type: 'table', id: 't', sort: 'total', total: ['total'] },
+    columns: [
+      { key: 'name', title: 'Name' },
+      { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+      { key: 'fees', title: 'Fees, EUR', kind: 'money', unit: 'EUR' },
+      { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+      { key: 'part', title: 'Part', kind: 'share', of: ['total'] },
+      { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'total', good: 'low' }] },
+    ],
+    rows: [
+      { id: 'a', cells: { name: 'a', price: 10 } },
+      { id: 'b', cells: { name: 'b', price: 40, fees: 5 } },
+      { id: 'c', cells: { name: 'c', price: 30, fees: 0 } },
+    ],
+  },
+  { type: 'chart', id: 'bars', kind: 'bars', rows: 't', by: 'name', series: [{ name: 'T', field: 'total' }] },
+]);
+
+test('view.derive: an empty cell is not known and never 0, and a sum in a row says what it lacks', () => {
+  const { view, faults } = derive(OFFERS);
+  const table = view.blocks.find((b) => b.type === 'table');
+  assert.ok(table);
+  assert.deepEqual(faults, []);
+  assert.deepEqual(
+    table.rows.map((r) => [r.cells['total'], sayLack(table, r.cells, 'total')]),
+    [
+      [10, 'fees not known'],
+      [45, ''],
+      // Whoever means none writes 0.
+      [30, ''],
+    ],
+  );
+  assert.equal(sayMissing(table.foot?.[0], view), '1 total not known');
+  assert.equal(table.foot?.[0]?.result, 85);
+});
+
+test('view.derive: no row is best, first or cheapest because a part of it is not known', () => {
+  const { view } = derive(OFFERS);
+  const said = view.blocks.flatMap((b) =>
+    b.type === 'stat' ? [[b.id, sayValue(b.value), sayMissing(b.value, view)]] : [],
+  );
+  assert.deepEqual(said, [
+    ['all', '85 EUR', '1 total not known'],
+    ['best', 'c', '1 total not known'],
+    ['mean', '37.50 EUR', '1 total not known'],
+    ['left', '90 EUR', '1 not known'],
+  ]);
+  const table = view.blocks.find((b) => b.type === 'table');
+  const chart = view.blocks.find((b) => b.type === 'chart');
+  assert.ok(table && chart);
+  assert.deepEqual(
+    table.rows.map((r) => [r.cells['fit'], r.cells['part']]),
+    [
+      // The share of a whole that nobody knows is not known either.
+      [undefined, undefined],
+      [0, undefined],
+      [100, undefined],
+    ],
+  );
+  assert.deepEqual(chart.series[0]?.values, [null, 45, 30]);
+  assert.deepEqual(
+    standing(view, table).map((s) => s.row['id']),
+    ['c', 'b', 'a'],
+  );
+  const state = { 't:where': { field: 'total', atMost: 40 } };
+  assert.deepEqual(
+    standing(view, table, state).map((s) => s.row['id']),
+    ['c'],
+  );
+  assert.match(fallbackOf({ ...view, lead: 't' }), /a: 10 EUR, 10 EUR \(fees not known\)/);
+});
+
+test('view.derive: a sum of sums lacks what these lack', () => {
+  const { view } = derive(
+    viewOf([
+      {
+        type: 'table',
+        columns: [
+          { key: 'all', title: 'All', kind: 'sum', of: ['ride', 'x', 'food'] },
+          { key: 'ride', title: 'Ride', kind: 'sum', of: ['ticket', 'seat'] },
+          { key: 'ticket', title: 'Ticket' },
+          { key: 'seat', title: 'Seat' },
+          { key: 'food', title: 'Food' },
+          { key: 'x', title: 'VAT' },
+        ],
+        rows: [
+          { cells: { ticket: 8, food: 2, x: 1 } },
+          { cells: { ticket: 8, seat: 1 } },
+          { cells: { food: 3 } },
+        ],
+      },
+    ]),
+  );
+  const [table] = view.blocks;
+  assert.ok(table?.type === 'table');
+  assert.deepEqual(
+    table.rows.map((r) => [r.cells['all'], sayLack(table, r.cells, 'all')]),
+    [
+      [11, 'seat not known'],
+      [9, 'VAT, food not known'],
+      [3, '3 not known'],
     ],
   );
 });
@@ -242,6 +380,31 @@ test('view.derive: numbers are read as people write them, and said one way', () 
   assert.equal(sayAmount(-6.2, '%'), '−6.2%');
   assert.equal(sayAmount(1200, '€'), '€1,200');
   assert.deepEqual([255, 45, 240].map(saySpan), ['4 h 15', '45 min', '4 h']);
+});
+
+test('view.compose: a part stands when its choice is the one that it asks for', () => {
+  const block = (id: string, is: Scalar): View['blocks'][number] => ({
+    type: 'text',
+    id,
+    text: id,
+    when: { field: 'how', is },
+  });
+  const options = [
+    { title: 'Train', id: 'train' },
+    { title: 'Car', id: 'car' },
+  ];
+  const view = {
+    ...viewOf([]),
+    blocks: [
+      { type: 'choice', id: 'how', kind: 'segment', options },
+      block('platform', 'train'),
+      block('garage', 'car'),
+    ],
+  } as View;
+  const texts = (how: string[]): string[] => cardBlocks(view, { how }).filter((id) => id !== 'how');
+  assert.deepEqual(texts(['train']), ['platform']);
+  assert.deepEqual(texts(['car']), ['garage']);
+  assert.deepEqual(texts([]), []);
 });
 
 test('view.derive: the common ways to write money are read, and what is no one number is told', () => {
@@ -333,10 +496,11 @@ test('view.derive: a number that a block names by its unit alone carries it', ()
         ...more,
       },
     ]);
-  const [stat, foot] = derive(table([375, null, 200])).view.blocks;
+  const { view } = derive(table([375, null, 200]));
+  const [stat, foot] = view.blocks;
   assert.ok(stat?.type === 'stat' && foot?.type === 'table');
   assert.equal(sayValue(stat.value), '575 EUR');
-  assert.equal(sayMissing(stat.value), '1 not known');
+  assert.equal(sayMissing(stat.value, view), '1 cost not known');
   assert.deepEqual(foot.foot, [
     { rule: 'sum', of: { block: 'table', field: 'cost' }, result: 575, missing: 1, unit: 'EUR' },
   ]);
@@ -347,6 +511,78 @@ test('view.derive: a number that a block names by its unit alone carries it', ()
   // A bare number beside dollars is of the unit of the column.
   assert.equal(derive(table(['480 USD', 210])).faults.length, 2);
   assert.equal(worked('sum', [{ cells: { n: '' } }, { cells: { n: '' } }], 'n').result, undefined);
+});
+
+test('view.derive: what is missing has the name of its column, where it has one', () => {
+  const missing = (title: string, more: (number | null)[]): string => {
+    const { view } = derive(
+      viewOf([
+        { type: 'stat', value: { rule: 'mean', of: { block: 'table', field: 'n' } } },
+        {
+          type: 'table',
+          columns: [
+            { key: 'shop', title: 'Shop' },
+            { key: 'n', title, kind: 'number' },
+          ],
+          rows: [3, ...more].map((n, i) => ({ cells: { shop: `S${i}`, ...(n === null ? {} : { n }) } })),
+        },
+      ]),
+    );
+    const [stat] = view.blocks;
+    assert.ok(stat?.type === 'stat');
+    return sayMissing(stat.value, view);
+  };
+  assert.equal(missing('Cost', [2]), '');
+  assert.equal(missing('Cost', [null]), '1 cost not known');
+  assert.equal(missing('Cost, EUR', [null, null]), 'cost not known for 2');
+  assert.equal(missing('VAT (19%)', [null]), '1 VAT not known');
+  assert.equal(missing('Price a Night', [null]), '1 price a night not known');
+  assert.equal(missing('', [null]), '1 not known');
+  const list = derive(
+    viewOf([
+      { type: 'stat', value: { rule: 'sum', of: { block: 'list', field: 'end' } } },
+      { type: 'list', rows: [{ title: 'Rent', end: 900 }, { title: 'Power' }] },
+    ]),
+  ).view;
+  const [stat] = list.blocks;
+  assert.ok(stat?.type === 'stat');
+  assert.equal(sayMissing(stat.value, list), '1 not known');
+});
+
+test('view.derive: of two values the one that lacks something gives its name', () => {
+  const said = (a: unknown, b: unknown): string => {
+    const { view, faults } = derive(
+      viewOf([
+        { type: 'stat', id: 'left', value: { rule: 'left', a, b } },
+        { type: 'stat', id: 'spent', value: sum('cost') },
+        { type: 'stat', id: 'paid', value: sum('paid') },
+        { type: 'slider', id: 'plan', label: 'Plan', min: 0, max: 900, value: 600 },
+        { type: 'picker', id: 'who', kind: 'who', label: 'Who' },
+        {
+          type: 'table',
+          columns: [
+            { key: 'shop', title: 'Shop' },
+            { key: 'cost', title: 'Cost', kind: 'number' },
+            { key: 'paid', title: 'Paid', kind: 'number' },
+          ],
+          rows: [{ cells: { shop: 'A', cost: 3, paid: 3 } }, { cells: { shop: 'B', paid: 1 } }],
+        },
+      ]),
+    );
+    assert.deepEqual(faults, []);
+    const [stat] = view.blocks;
+    assert.ok(stat?.type === 'stat');
+    return sayMissing(stat.value, view);
+  };
+  const sum = (field: string): object => ({ rule: 'sum', of: { block: 'table', field } });
+  for (const all of [2040, '2040', 'plan', 'paid']) {
+    assert.equal(said(all, sum('cost')), '1 cost not known');
+    assert.equal(said(all, 'spent'), '1 cost not known');
+  }
+  assert.equal(said('spent', sum('cost')), 'cost not known for 2');
+  // Which of the two it is cannot be told, so nothing is said of it.
+  assert.equal(said(sum('paid'), sum('cost')), '1 not known');
+  assert.equal(said('who', 'spent'), '2 not known');
 });
 
 test('view.derive: left, per and until are worked out of two values', () => {
@@ -422,4 +658,136 @@ test('view.derive: a side that is not there, no number or of another unit is a f
   // Two steps and no more.
   const deep = { rule: 'left', of: { block: 'list' } };
   assert.deepEqual(code({ rule: 'per', a: deep, b: 3 }), ['a', 'no_such_value']);
+});
+
+/** One offer has its fees in the price, and of one nobody knows them. */
+const INCLUDED = (more: object = {}, fees: unknown = 'included'): View =>
+  viewOf([
+    ...[
+      { id: 'cheap', value: { rule: 'sum', of: { block: 't', field: 'price' } } },
+      { id: 'count', value: { rule: 'count', of: { block: 't' } } },
+      { id: 'share', value: { rule: 'share', of: { block: 't', field: 'price' } } },
+      { id: 'best', value: { rule: 'min', of: { block: 't', field: 'price' }, show: 'name' } },
+    ].map(({ id, value }) => ({
+      ...{ type: 'stat', id },
+      value: { ...value, where: { field: 'total', atMost: 40 } },
+    })),
+    { type: 'stat', id: 'fees', value: { rule: 'sum', of: { block: 't', field: 'fees' } } },
+    { type: 'stat', id: 'one', value: { rule: 'left', a: 100, b: 't.a.total' } },
+    {
+      ...{ type: 'table', id: 't', total: ['total'], ...more },
+      columns: [
+        { key: 'name', title: 'Name' },
+        { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+        { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+        { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+      ],
+      rows: [
+        { id: 'a', cells: { name: 'a', price: 10, fees } },
+        { id: 'b', cells: { name: 'b', price: 40, fees: 5 } },
+        { id: 'c', cells: { name: 'c', price: 30, fees: 0 } },
+        { id: 'd', cells: { name: 'd', price: 20 } },
+      ],
+    },
+  ]);
+const saidOf = (view: View): Record<string, [string, string]> =>
+  Object.fromEntries(
+    view.blocks.flatMap((b) =>
+      b.type === 'stat' ? [[b.id, [sayValue(b.value, b.unit), sayMissing(b.value, view)]]] : [],
+    ),
+  );
+
+test('view.derive: a word in a cell that a sum needs is said as it stands, and the row is not ranked', () => {
+  const lacks = (view: View): string[] => {
+    const table = derive(view).view.blocks.find((b) => b.type === 'table');
+    assert.ok(table);
+    return table.rows.map((r) => sayLack(table, r.cells, 'total'));
+  };
+  assert.deepEqual(lacks(INCLUDED()), ['fees included', '', '', 'fees not known']);
+  const ranked = ['fees included, not ranked', '', '', 'fees not known'];
+  assert.deepEqual(lacks(INCLUDED({ sort: 'total' })), ranked);
+  assert.deepEqual(lacks(INCLUDED({ sort: '-total' })), ranked);
+  // Another order says nothing of the total.
+  assert.equal(lacks(INCLUDED({ sort: 'price' }))[0], 'fees included');
+  assert.equal(lacks(INCLUDED({}, true))[0], 'fees yes');
+  assert.equal(lacks(INCLUDED({}, 'a'.repeat(60)))[0], `fees ${'a'.repeat(40)}…`);
+  const { view } = derive(INCLUDED({ sort: 'total' }));
+  const table = view.blocks.find((b) => b.type === 'table');
+  assert.ok(table);
+  assert.deepEqual(
+    standing(view, table).map((s) => s.row['id']),
+    ['c', 'b', 'a', 'd'],
+  );
+  assert.equal(table.foot?.[0]?.result, 105);
+  assert.equal(sayMissing(table.foot?.[0], view), 'fees not counted for 2');
+  assert.match(fallbackOf({ ...view, lead: 't' }), /10 EUR \(fees included, not ranked\)/);
+});
+
+test('view.derive: a rule with a filter says how many rows nobody can judge', () => {
+  assert.deepEqual(saidOf(derive(INCLUDED()).view), {
+    cheap: ['30 EUR', 'fees not counted for 2'],
+    count: ['1', 'fees not counted for 2'],
+    share: ['30%', 'fees not counted for 2'],
+    best: ['c', 'fees not counted for 2'],
+    fees: ['5 EUR', 'fees not counted for 2'],
+    one: ['90 EUR', '1 not counted'],
+  });
+  const empty = saidOf(derive(INCLUDED({}, null)).view);
+  assert.deepEqual(
+    [empty['cheap'], empty['one']],
+    [
+      ['30 EUR', 'total not known for 2'],
+      ['90 EUR', '1 not known'],
+    ],
+  );
+  // A row that something else keeps out is not open, and a filter without ends judges every row.
+  const where = (more: object): (number | undefined)[] => {
+    const rows = [{ cells: { n: 1, kind: 'x' } }, { cells: { kind: 'x' } }, { cells: { kind: 'y' } }];
+    const { missing } = worked('count', rows, undefined, { where: { field: 'n', ...more } });
+    return [missing];
+  };
+  assert.deepEqual(where({ atLeast: 1 }), [2]);
+  assert.deepEqual(where({ atLeast: 1, set: true }), [undefined]);
+  assert.deepEqual(where({ set: true }), [undefined]);
+});
+
+test('view.derive: left and per count no total row', () => {
+  const bill = [
+    { title: 'Hotel', end: 900 },
+    { title: 'Ferry', end: 100 },
+    { title: 'Total', end: 1000, isTotal: true },
+  ];
+  const { view, faults } = derive(
+    viewOf([
+      ...['list', 'table'].flatMap((block) => {
+        const [sum, count] = ['sum', 'count'].map((rule) => ({
+          rule,
+          of: { block, ...(rule === 'sum' ? { field: 'end' } : {}) },
+        }));
+        return [
+          { type: 'stat', id: `left_${block}`, value: { rule: 'left', a: '15000 EUR', b: sum } },
+          { type: 'stat', id: `per_${block}`, value: { rule: 'per', a: sum, b: count } },
+        ];
+      }),
+      { type: 'list', unit: 'EUR', rows: bill },
+      {
+        type: 'table',
+        columns: [
+          { key: 'title', title: 'What' },
+          { key: 'end', title: 'Cost', kind: 'money', unit: 'EUR' },
+        ],
+        rows: bill.map(({ title, end, isTotal }) => ({
+          cells: { title, end },
+          ...(isTotal === true ? { isTotal } : {}),
+        })),
+      },
+    ]),
+  );
+  assert.deepEqual(faults, []);
+  assert.deepEqual(saidOf(view), {
+    left_list: ['14,000 EUR', ''],
+    per_list: ['500 EUR', ''],
+    left_table: ['14,000 EUR', ''],
+    per_table: ['500 EUR', ''],
+  });
 });

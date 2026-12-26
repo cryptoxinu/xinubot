@@ -108,6 +108,10 @@ final class Site: Sendable {
   /// The step from which on it is full.
   let fillsAt = Mutex<String?>(nil)
   let free = Mutex<Int>(100_000_000_000)
+  /// The folder that does not come onto the disk, once.
+  let unflushed = Mutex<String?>(nil)
+  /// How often still the journal cannot be read.
+  let unread = Mutex(0)
   /// Which start of the Mac it is.
   let boot = Mutex("one")
 
@@ -139,12 +143,28 @@ final class Site: Sendable {
       app: at.appending(path: "Applications/Xinu Host.app"), work: at.appending(path: "work"),
       owner: getuid(), commands: commands)
     files.free = { [self] in free.withLock { $0 } }
+    files.onFlush = { [self] folder in
+      let fails = unflushed.withLock { name in
+        guard name == folder.lastPathComponent else { return false }
+        name = nil
+        return true
+      }
+      if fails { throw POSIXError(.EIO) }
+    }
     var journal = JournalFile(folder: at.appending(path: "work"))
     let spare = journal.spare
     journal.onWrite = { [self] in
       if isFull.withLock({ $0 }) || isFullUntilSpared.withLock({ $0 }) && exists(spare) {
         throw POSIXError(.ENOSPC)
       }
+    }
+    journal.onRead = { [self] in
+      let fails = unread.withLock { left in
+        guard left > 0 else { return false }
+        left -= 1
+        return true
+      }
+      if fails { throw POSIXError(.EIO) }
     }
     var parts = Placer.Parts(
       files: files, journal: journal, check: check, starter: starter, clock: clock, version: "7")

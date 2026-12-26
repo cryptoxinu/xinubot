@@ -237,7 +237,9 @@ export class FileBlobStore implements BlobStore {
     for (const sha256 of this.#unnamed.keys()) if (goes(sha256)) this.#finish(sha256);
     const { db, afterCommit } = openOf(t);
     const names = readdirSync(this.#dir).filter((name) => NAME.test(name) && goes(name));
-    for (const name of names) db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([name]);
+    // With what is known of them, or the bytes would be there again for these conversations once another one has them.
+    for (const table of ['blobs', 'file_records'])
+      for (const name of names) db.prepare(`DELETE FROM ${table} WHERE sha256 = ?`).run([name]);
     afterCommit.push(() => names.forEach((name) => rmSync(this.#path(name), { force: true })));
   }
 

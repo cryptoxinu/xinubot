@@ -83,11 +83,13 @@ interface NodeRegistry {
 }
 ```
 
-**What a node may offer**, a second Mac and a guest alike
+**What a node may offer**, a second Mac
 
 | May be approved | Always served | Never |
 |---|---|---|
 | `desktop.*`; `system.health`, `session_state`, `keep_awake`, `notify` | `system.device_enrol`, `key_retired`, `device_revoked`, `grant_revoked`, served by L08's `HelperCore`: it checks the first itself, and the others only take trust away | `cred.*`, `files.*`, `apple.*`, `secret_get`, `secret_put`, `secret_store`, `local_auth` |
+
+A guest (role `vm`) is registered as L60 rule 24 says, with the namespaces of L60 and no digits, and rules 1 and 2 are not for it.
 
 **Storage, no new tables or columns.** A node is a row in `devices` with `kind = node`. `namespaces` holds the
 owner-approved list and `capabilities` the node's last report. The owner's choices are `policy_items` of kind

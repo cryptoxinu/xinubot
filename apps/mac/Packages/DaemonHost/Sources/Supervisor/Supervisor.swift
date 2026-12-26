@@ -117,7 +117,7 @@ public actor Supervisor {
   private var starts: [Date] = []
   private var isEnding = false
   /// While its builds change, nothing starts it.
-  private var isHeld = false
+  private(set) var isHeld = false
   /// How often in a row it fell too often.
   private(set) var rescues = 0
   /// While it only says what is wrong.

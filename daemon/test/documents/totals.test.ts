@@ -142,3 +142,10 @@ test('tables.totals: the words of a total in six languages, at the start or the 
   ])
     assert.notEqual(signOf(text)?.isSure, true, text);
 });
+
+test('tables.totals: a Korean word for a total is one alone, and no part of another word', () => {
+  for (const word of ['합계', '소계', '총계', '계', ' 계 '])
+    assert.deepEqual(signOf(word), { isSure: true, of: '' }, word);
+  assert.deepEqual(signOf('서울 합계'), { isSure: false, of: '서울' });
+  for (const word of ['기계', '시계', '세계']) assert.equal(signOf(word), null, word);
+});

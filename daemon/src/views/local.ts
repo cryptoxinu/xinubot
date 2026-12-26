@@ -1,4 +1,4 @@
-import type { ChartBlock, ChoiceBlock, Json, LocalOp, SliderBlock, View } from '@xinu/proto';
+import type { ChoiceBlock, Json, LocalOp, SliderBlock, View } from '@xinu/proto';
 import { amountOf, instant, momentOf } from './numbers.ts';
 import { type Row, type State, compare, fold, isEmpty, same, textOf } from './rows.ts';
 
@@ -70,12 +70,6 @@ export function firstOf(x: readonly string[], span: string): number {
     return m !== null && instant(m) >= from;
   });
   return Math.max(0, first);
-}
-
-export function chartFrom(chart: ChartBlock, state: State): number {
-  const chosen = chart.range === undefined ? undefined : state[chart.range];
-  const span = Array.isArray(chosen) ? chosen[0] : chosen;
-  return typeof span === 'string' ? firstOf(chart.x ?? [], span) : 0;
 }
 
 export const DRAWN_POINTS = 400;

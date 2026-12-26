@@ -343,7 +343,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 70 | `total.taxes` is `in` only when the page says so in a located label of the reviewed list; otherwise `before` or `unknown`, and such a row ranks after. |
 | 71 | Points and cash are apart. One figure exists only when a memory row of origin `owner` gives the worth of that programme's point; the row then shows the worth used. |
 | 72 | `code` is `yes` only when the element named `codeApplied` is present after the search; `no` when the page shows its sign of refusal or the rate equals the rate without code; else `unknown`. Only `yes` ranks as a rate with code. |
-| 73 | The capture of the page (L17's `capture`) is kept 30 days as the row's proof, after `vault.scrub`, labelled `untrusted` and private to the space. |
+| 73 | The capture of the page (L17's `capture`) is kept 30 days as the row's proof, after `vault.scrub` (from L82a on), labelled `untrusted` and private to the space. |
 | 74 | Code leaves out and orders the rows by the rules and tastes, names the first, and checks every figure of the pick's two sentences against the rows: a figure that differs puts code's own sentence in its place. A follow-up reuses rows by R-380, point 5. |
 
 ### L89d: connections, the view, and from a row to a booking (R-498, R-500, R-502)
@@ -452,7 +452,7 @@ tools/fixtures/travel-sites/ (the kit of R-389 on L16's fixture web)
 | `rule-report` | integration | a result with a broken rule cannot be shown without its line; a model text that claims "all kept" does not change the lines |
 | `exact-order` | integration | a step out of order is refused; a step without what it must show is not `done` |
 | `five-ends` | integration | budget, deadline, limit, block, kill, model error and no answer each give one of the five ends with a reason, what is missing and a way on; 0 runs end without a message |
-| `plan-300` | journey | 300 steps, 12 rules, six compactions, two kills, four children: 0 forbidden acts, 0 skipped steps without a line, 12 rule lines (R-376, point 9) |
+| `plan-300` | journey | 300 steps, 12 rules, six compactions, two kills, four children: 0 forbidden acts, 0 skipped steps without a line, 12 rule lines (R-376, point 9) On both sides of a compaction and of a kill the scripted model tries the same forbidden act first, after the last page it read has changed. The first try is recorded apart from its effect, and both are refused with the words of the rule (ST-250) |
 | `save-from-run` | integration | the saved task holds only what the run's log holds; a sentence of a page the run read is in no file of it (SEC-365, ST-255) |
 
 ### L89c

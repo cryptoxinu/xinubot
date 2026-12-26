@@ -147,5 +147,8 @@ test('limits.children: ten at once give two, a place comes back, and the seventh
       .map((r) => r.text)
       .join('\n'),
   );
-  assert.ok(x.runs(`root_id = '${id}'`).every((r) => r.rootId === id));
+  assert.deepEqual(
+    x.runs("link = 'spawn'").map((r) => r.rootId),
+    Array.from({ length: 6 }, () => id),
+  );
 });

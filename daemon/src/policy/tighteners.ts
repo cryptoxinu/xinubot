@@ -1,7 +1,9 @@
 import type { Case } from './case.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
-import { freeRule } from './free-list.ts';
+import { FILES, freeRule } from './free-list.ts';
+import type { AccessAnswer } from './kinds.ts';
+import { isFromOutside } from '../tools/labels.ts';
 import { answerFor } from './named-sites.ts';
 import { neededFacts } from './registries.ts';
 
@@ -21,7 +23,7 @@ export interface Tight {
 const EACH_ALONE = 'web_fetch';
 
 /** Step 7: what the labels of the context add. */
-export function tightenersOf(c: Case): Tight {
+export function tightenersOf(c: Case, access: AccessAnswer | null = null): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c);
@@ -29,13 +31,14 @@ export function tightenersOf(c: Case): Tight {
   const text = marked && types ? typedInto(c, typed) : null;
   // With private content in the context the disclosure asks already.
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
-  const isFree = freeRule(c) !== null;
+  const isOwn = access?.goes === 'own';
+  const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c));
   const disclosure = disclosureOf(c);
   const over = text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text);
   return {
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
-    disclosure: isFree && disclosure === 'ask' ? 'logged' : disclosure,
+    disclosure: (isFree || isOwn) && disclosure === 'ask' ? 'logged' : disclosure,
     typed: !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),
     outward: [address.outward, text].filter(
@@ -43,6 +46,13 @@ export function tightenersOf(c: Case): Tight {
     ) as Outward[],
   };
 }
+
+/**
+ * Whether the labels say nothing against an act on the owner's own things that can be undone (R-535). Text that a bot read
+ * in the opened folders is no text from outside for files there; after any other, what somebody runs still asks.
+ */
+const staysOwn = ({ a }: Case): boolean =>
+  a.keepsEarlier === true && (a.tool !== FILES || a.starts === undefined || !isFromOutside(a.labels));
 
 /** Rule 7 (b): an address that the model wrote, or the choice among many, can carry out what it read. */
 function addressOf(c: Case): { answer: AddressAnswer; outward: Outward | null } {

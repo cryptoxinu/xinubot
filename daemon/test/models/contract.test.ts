@@ -128,8 +128,13 @@ for (const wire of WIRES) {
     const second = await lab.ask({ chain: MAIN, tools, messages });
     assert.equal(textOf(second), 'Both are done');
     const sent = lab.server.calls()[1]?.body ?? '';
-    assert.ok(sent.indexOf('files listed') < sent.indexOf('mail failed'), sent);
-    assert.ok(sent.indexOf('mail failed') < sent.indexOf('and?'), sent);
+    const places = ['files listed', 'mail failed', 'and?'].map((words) => sent.indexOf(words));
+    assert.ok(!places.includes(-1), sent);
+    assert.deepEqual(
+      places,
+      places.toSorted((a, b) => a - b),
+      sent,
+    );
     lab.script.check();
   });
 
@@ -420,9 +425,12 @@ test('render.stable_bytes: the same request is the same bytes a hundred times, w
       const tools = [i % 2 === 0 ? tool('files') : turned, tool('a')];
       await lab.ask({ chain: MAIN, tools, system: [{ text: 'sys', cacheMark: true }] });
     }
+    lab.script.check();
+    assert.equal(lab.server.calls().length, 100, wire);
     assert.equal(new Set(lab.server.calls().map((r) => r.body)).size, 1, wire);
     const { body: sent = '' } = lab.server.calls()[0] ?? {};
-    assert.ok(sent.indexOf('The tool files') < sent.indexOf('The tool a'));
+    const [files, a] = [sent.indexOf('The tool files'), sent.indexOf('The tool a')];
+    assert.ok(files >= 0 && files < a, wire);
   }
 });
 

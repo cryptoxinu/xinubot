@@ -469,6 +469,43 @@ test('LN-33: a "rejected" frame with no result ends as a limit after the short w
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
 });
 
+// EN-31: on the way back to a wait (an approved call resumes but asks for a sign-in, or a crash is recovered), nothing
+// reached the model and no step holds the owner's follow-up. Consuming the input here would mark that follow-up read and
+// clear stored inputs, and `told` would mark a still-waiting call as delivered -- together losing the follow-up
+// silently. The turn must end as a wait having taken neither, so the engine sees the unread message and goes on at once.
+// RED before the repair: the stillWaiting branch committed `input.take` and `told`.
+test('EN-31: a resumed call that still waits takes neither the owner follow-up nor the call', async () => {
+  let toldCalled = false;
+  const stillWaiting: Resumed = {
+    callId: 'call_1',
+    late: false,
+    told: () => {
+      toldCalled = true;
+    },
+    result: {
+      content: [],
+      origin: 'owner',
+      stepId: 'tool-1',
+      wait: { needs: 'sign_in', expiresAt: 1_800_000_100_000 },
+    },
+  };
+  const m = makeRuntime({
+    onTurn: () => [say('this must never reach the model'), resultOk()],
+    executor: new FakeExecutor(undefined, () => [stillWaiting]),
+  });
+  const { events, taken } = await turn(m, {
+    input: [userEntry(part('owner', { type: 'text', text: 'a follow-up while it still waits' }, HOME))],
+  });
+
+  assert.ok(
+    events.some((e) => e.type === 'waiting'),
+    `the turn ends as a wait; got ${types(events).join(',')}`,
+  );
+  assert.equal(m.transport.sessions.length, 0, 'no child session opened: nothing was pushed to the model');
+  assert.equal(taken, false, 'the owner follow-up stays unread, so the engine picks it up at once');
+  assert.equal(toldCalled, false, 'a call that still waits is not marked told');
+});
+
 // LN-33: a reached-limit frame that arrives BEFORE the first `init` frame must be kept, not dropped by readInit; it
 // ends the turn as a held limit so the next model answers.
 test('LN-33: a limit frame before init is kept, not dropped', async () => {

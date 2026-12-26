@@ -23,6 +23,8 @@ export interface ResultParts {
   /** Without secrets. */
   clean: (text: string) => string;
   labels: Labels;
+  /** Gets the digest of each file that the answer names in words. */
+  files: string[];
   /** Writes a file of the run beside the answer, and gives the path that the file tools know. */
   keep: (name: string, data: Uint8Array) => Promise<string>;
 }
@@ -70,7 +72,10 @@ export async function contentOf(result: JsonObject, p: ResultParts): Promise<Con
     const about = { mediaType, origin: 'untrusted' as const, labels: p.labels };
     const { sha256, size } = await p.blobs.put(once(bytes), { ...about, maxBytes: KEPT_BYTES });
     if (PICTURES.has(mediaType)) pictures.push({ type: 'image', blob: sha256, mediaType });
-    else texts.push(`[A file of the type ${mediaType}, ${size} bytes, kept as the blob ${sha256}.]`);
+    else {
+      p.files.push(sha256);
+      texts.push(`[A file of the type ${mediaType}, ${size} bytes, kept as the blob ${sha256}.]`);
+    }
   }
   async function addText(whole: string, type = ''): Promise<void> {
     const words = cutAtSpace(whole, room);

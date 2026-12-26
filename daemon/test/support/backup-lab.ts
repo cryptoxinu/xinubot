@@ -37,6 +37,9 @@ export class HandLedger implements LedgerSide {
   head(): number {
     return this.list.at(-1)?.n ?? 0;
   }
+  lacks(): boolean {
+    return false;
+  }
   /** The file was lost and is made again: these lines, under these numbers. */
   again(lines: PurgeLine[]): void {
     this.list.splice(0, Infinity, ...lines);
@@ -60,8 +63,8 @@ export interface BackupLab extends HomeTest {
   say(text: string, file?: number): Promise<string | null>;
   /** So many small files, in messages of ten. */
   many(count: number): Promise<void>;
-  /** A purge as the ledger sees it. */
-  purge(id: string, at?: number): void;
+  /** A purge as the ledger sees it. `keep`: the owner keeps the sets from before it. */
+  purge(id: string, o?: { at?: number; keep?: true }): void;
   /** As the ledger does it at a start that finds its file damaged. */
   ledgerAgain(lines: PurgeLine[]): void;
   /** The owner has chosen the place. */
@@ -144,8 +147,8 @@ export async function backupLab(t: TestContext): Promise<BackupLab> {
         );
       }
     },
-    purge(id: string, at = h.clock.now()) {
-      lab.ledger.list.push({ n: lab.ledger.head() + 1, id, at });
+    purge(id: string, o: { at?: number; keep?: true } = {}) {
+      lab.ledger.list.push({ n: lab.ledger.head() + 1, id, at: h.clock.now(), ...o });
       h.store.tx((tx) => putMeta(tx, 'ledger_n', lab.ledger.head(), 0));
     },
     ledgerAgain(lines: PurgeLine[]) {

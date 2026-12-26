@@ -21,7 +21,7 @@ async function hanging(t: TestContext): Promise<DelegationTest> {
   const x = await delegationLab(t);
   x.tx((tx) => {
     const at = x.clock.now();
-    x.port('contactsSent').record(tx, x.account, 'sam@known.example', at);
+    x.port('contactsSent').record(tx, x.account, 'sam@known.example', at, 'owner');
     for (const bot of ['primary', 'research'])
       signed(tx, { kind: 'bot_permission', key: `${bot}.tools.allow`, value: ['chatter'], at });
   });

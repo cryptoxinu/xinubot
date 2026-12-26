@@ -84,25 +84,59 @@ export function withoutRuleLines(view: HomeView | null, bot: string, gone: reado
   }));
 }
 
+/** A change of the rules with the files as they were before and after it. */
+interface Sides {
+  change: { paths: readonly string[] };
+  before: HomeView | null;
+  after: HomeView;
+}
+const linesIn = (view: HomeView | null, path: string): string[] =>
+  (view?.read(path) ?? '').split('\n').filter((x) => x !== '');
+/** What a line says, and the space that it is for; null for all of them. */
+function saidIn(path: string, line: string): { words: string; space: string | null } {
+  const [read] = path === STANDING ? [] : readJournal(line);
+  return read === undefined
+    ? { words: line.replace(/^\s*[-*]\s*/u, ''), space: null }
+    : { words: read.text, space: read.space };
+}
+/**
+ * Whether a rule that came after a change holds in the place of a line that the change took out. One for all bots does so
+ * only where it ended what this bot had of its own: beside a rule of its own that still holds, it says nothing (R-529).
+ */
+function isEnded(now: HomeView | null, { before, after }: Sides, path: string, line: string): boolean {
+  const old = saidIn(path, line);
+  const [was, is, has] = [linesIn(before, path), linesIn(after, path), linesIn(now, path)];
+  const isOwn = is.some((x) => !was.includes(x) && has.includes(x));
+  const homes = isOwn || path === STANDING ? [path] : [path, STANDING];
+  return homes.some((home) => {
+    const then = linesIn(after, home);
+    return linesIn(now, home)
+      .filter((x) => !then.includes(x))
+      .map((x) => saidIn(home, x))
+      .some(
+        (x) =>
+          (x.space === null || x.space === old.space) &&
+          (letters(x.words) === letters(old.words) || takesThePlaceOf(x.words, old.words)),
+      );
+  });
+}
+/** Whether these files bring a rule back that a newer one has ended. */
+export const bringsBackEnded = (now: HomeView | null, sides: Sides, files: readonly HomeFile[]): boolean =>
+  files.some(({ path, text }) => {
+    const has = linesIn(now, path);
+    return (text ?? '').split('\n').some((x) => x !== '' && !has.includes(x) && isEnded(now, sides, path, x));
+  });
+
 /**
  * What takes one change of the rules back line by line, where later lines keep the whole file from going back: a line that
- * came goes, and one that went comes back at the end.
+ * came goes, and one that went comes back at the end, unless a newer rule holds in its place.
  */
-export function rulesBack(
-  now: HomeView | null,
-  {
-    change,
-    before,
-    after,
-  }: { change: { paths: readonly string[] }; before: HomeView | null; after: HomeView },
-): HomeFile[] {
+export function rulesBack(now: HomeView | null, sides: Sides): HomeFile[] {
+  const { change, before, after } = sides;
   return change.paths.flatMap((path): HomeFile[] => {
-    const [was, is, has] = [before, after, now].map((v) =>
-      (v?.read(path) ?? '').split('\n').filter((x) => x !== ''),
-    );
-    if (was === undefined || is === undefined || has === undefined) return [];
+    const [was, is, has] = [linesIn(before, path), linesIn(after, path), linesIn(now, path)];
     const came = is.filter((x) => !was.includes(x) && has.includes(x));
-    const went = was.filter((x) => !is.includes(x) && !has.includes(x));
+    const went = was.filter((x) => !is.includes(x) && !has.includes(x) && !isEnded(now, sides, path, x));
     if (came.length === 0 && went.length === 0) return [];
     return [{ path, text: `${[...has.filter((x) => !came.includes(x)), ...went].join('\n')}\n` }];
   });

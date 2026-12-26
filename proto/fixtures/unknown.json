@@ -69,5 +69,33 @@
       "hostInstalled": true,
       "presence": "idle"
     }
+  },
+  {
+    "name": "a kind of relay beside one that is known",
+    "type": "PairStatus",
+    "value": {
+      "deviceId": "dev_01JZ0000000000000000000000",
+      "epoch": 1800000000,
+      "daemonPub": "key",
+      "link": {
+        "id": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        "relays": [
+          { "kind": "mesh", "url": "https://mesh.example/" },
+          { "kind": "free", "url": "https://relay.example/" }
+        ]
+      }
+    },
+    "decoded": {
+      "deviceId": "dev_01JZ0000000000000000000000",
+      "epoch": 1800000000,
+      "daemonPub": "key",
+      "link": {
+        "id": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        "relays": [
+          { "kind": "unknown", "url": "https://mesh.example/" },
+          { "kind": "free", "url": "https://relay.example/" }
+        ]
+      }
+    }
   }
 ]

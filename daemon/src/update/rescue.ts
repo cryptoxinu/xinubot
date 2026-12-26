@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RouteId, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { COMMIT } from '../build-info.ts';
@@ -62,12 +62,20 @@ function doorIn(r: Reader): Door {
   };
 }
 
-/** At each good start: what a start in rescue needs when the database cannot be read, and room for it. */
-export function readyRescue(root: string, r: Reader): void {
+/** The list for a start in rescue that cannot read the database. A stop in the middle leaves the one before. */
+export function writeDoor(root: string, r: Reader): void {
   const text = JSON.stringify(doorIn(r));
   const door = doorOf(root);
-  if (!existsSync(door) || readFileSync(door, 'utf8') !== text)
-    writeFileSync(door, text, { mode: 0o600, flush: true });
+  if (existsSync(door) && readFileSync(door, 'utf8') === text) return;
+  const part = `${door}.part`;
+  rmSync(part, { force: true });
+  writeFileSync(part, text, { flag: 'wx', mode: 0o600, flush: true });
+  renameSync(part, door);
+}
+
+/** At each good start: what a start in rescue needs when the database cannot be read, and room for it. */
+export function readyRescue(root: string, r: Reader): void {
+  writeDoor(root, r);
   rmSync(join(new UpdateFiles(root).folder, 'rescue'), { recursive: true, force: true });
   // Not noughts, which a disk may keep without any room for them.
   if (!existsSync(spareOf(root)))

@@ -114,7 +114,11 @@
     static func rules(_ items: JSONValue) -> [DemoRule]? {
       guard let data = try? JSONEncoder().encode(items),
         let items = try? JSONDecoder().decode([PolicyNow.Item].self, from: data),
-        !items.isEmpty, items.allSatisfy({ $0.kind == "thing_setting" })
+        !items.isEmpty,
+        items.allSatisfy({ item in
+          item.kind == "thing_setting"
+            && ["mcp:", "connection."].contains { item.key.hasPrefix($0) }
+        })
       else { return nil }
       return items.map { DemoRule($0.key, $0.value) }
     }

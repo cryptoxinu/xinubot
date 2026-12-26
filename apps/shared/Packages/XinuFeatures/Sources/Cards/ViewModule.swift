@@ -1,0 +1,172 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuKit
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// A screen that a bot composed. The card names it, the daemon has it, and the kit alone decides how it looks.
+public enum ViewModule: CardModule {
+  public static let kind = CardKind.view
+  /// Its picture reaches to the edges of the card, so the kit draws the distances.
+  public static let look = CardLook.bare
+  public static let opensAsPage = true
+
+  public static func model(_ card: CardRecord) throws -> ViewCard {
+    guard case .view(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  /// Those of the view stand in it.
+  public static func actions(_ model: ViewCard, _ status: CardStatus) -> [CardAction] { [] }
+
+  public static func row(_ model: ViewCard, _ context: CardContext) -> some View {
+    ShownView(body: model, context: context, place: .card)
+  }
+
+  public static func detail(_ model: ViewCard, _ context: CardContext) -> some View {
+    ShownView(body: model, context: context, place: .page)
+  }
+}
+
+/// A view in one of its places, read from the daemon or from the copy on this device.
+struct ShownView: View {
+  enum Place { case card, page, panel }
+
+  let context: CardContext
+  let place: Place
+  @State private var reader: ViewReader
+  /// Asked for in full size.
+  @State private var picture: Sha256?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  init(body: ViewCard, context: CardContext, place: Place) {
+    self.context = context
+    self.place = place
+    sent = body
+    _reader = State(initialValue: ViewReader.of(body, context))
+  }
+
+  private let sent: ViewCard
+
+  var body: some View {
+    let model = reader.model
+    Group {
+      if let why = reader.missing {
+        MissingView(words: context.card.fallback, why: why, retry: { reader.read() })
+          .modifier(Ground(isCard: place == .card))
+      } else {
+        switch place {
+        case .card:
+          KitCard(model, bot: context.bot, act: act).modifier(Ground(isCard: true))
+        case .page:
+          KitRead(model) { read in
+            KitPage(model, bot: context.bot, act: act).pageTitle(model.view.title, note: read)
+          }
+        case .panel: KitPanel(model, bot: context.bot, act: act)
+        }
+      }
+    }
+    .animation(Motion.unless(reduceMotion, Motion.settle), value: reader.model.view.rev)
+    .animation(Motion.unless(reduceMotion), value: reader.model.changed)
+    .environment(\.kitPictures, reader.pictures)
+    .modifier(PictureViewer(shown: $picture, stage: context.stage))
+    .onChange(of: model.state) { reader.keep($1) }
+    .task(id: sent.rev) { await reader.follow(sent.rev) }
+  }
+
+  private func act(_ outgoing: KitOutgoing) {
+    switch outgoing {
+    case .open where place == .card: context.open()
+    case .picture(let sha): picture = sha
+    default: reader.take(outgoing)
+    }
+  }
+
+  private struct Ground: ViewModifier {
+    let isCard: Bool
+
+    func body(content: Content) -> some View {
+      if isCard {
+        content.frame(maxWidth: .infinity, alignment: .leading).clipped(to: .card).ground(.card)
+      } else {
+        content
+      }
+    }
+  }
+}
+
+/// The view is on the other computer, and that does not give it. Its words came with the card.
+private struct MissingView: View {
+  /// What the view says in words, made by the daemon.
+  let words: String?
+  let why: KitFreshness.Why
+  let retry: () -> Void
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let words {
+        Text(MarkedText.attributed(words)).font(Letters.message).foregroundStyle(Tint.ink)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      HStack(spacing: Space.s) {
+        note.frame(maxWidth: .infinity, alignment: .leading)
+        QuietAction(.tryNow, id: "view.tryNow", action: retry)
+      }
+    }
+    .padding(Space.l)
+  }
+
+  private var note: NoteLine {
+    if case .because(let words) = why {
+      return NoteLine(symbol: "exclamationmark.triangle", text: Text(verbatim: words))
+    }
+    return NoteLine(symbol: "wifi.slash", text: Text("The rest is on your Mac."))
+  }
+}
+
+/// A picture of a view in the viewer of the system.
+struct PictureViewer: ViewModifier {
+  @Binding var shown: Sha256?
+  let stage: Stage
+  @State private var file: URL?
+
+  /// The viewer of the system goes by the end of the name. What a file is stands in its first bytes.
+  static func name(of data: Data) -> String {
+    let head = Array(data.prefix(12))
+    guard head.count == 12 else { return "Picture.jpg" }
+    let letters = { (range: Range<Int>) in String(decoding: head[range], as: UTF8.self) }
+    if letters(4..<8) == "ftyp" {
+      switch letters(8..<12) {
+      case "qt  ": return "Clip.mov"
+      case "heic", "heix", "mif1", "msf1", "heif": return "Picture.heic"
+      case "avif", "avis": return "Picture.avif"
+      default: return "Clip.mp4"
+      }
+    }
+    if letters(1..<4) == "PNG" { return "Picture.png" }
+    if letters(0..<4) == "GIF8" { return "Picture.gif" }
+    return letters(8..<12) == "WEBP" ? "Picture.webp" : "Picture.jpg"
+  }
+
+  func body(content: Content) -> some View {
+    content.quickLookPreview($file)
+      .onChange(of: shown) { _, sha in
+        guard let sha else { return }
+        shown = nil
+        Task {
+          do {
+            let data = try await stage.host.blob(sha)
+            file = try await stage.host.viewerCopy(data, named: Self.name(of: data))
+          } catch { stage.problem = Words.problem(error) }
+        }
+      }
+      .onChange(of: file) { old, new in
+        if let old, new == nil {
+          try? FileManager.default.removeItem(at: old.deletingLastPathComponent())
+        }
+      }
+  }
+}

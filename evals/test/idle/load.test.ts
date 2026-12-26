@@ -33,15 +33,34 @@ async function settled(t: TestContext): Promise<World> {
     return components.every((c) => c.state !== 'starting') && w.children() === 0;
   });
   for (let i = 0; i < 10; i++) await w.later(MINUTE_MS);
-  await w.sees('the jobs of the last minute have ended', async () => {
+  await rests(w);
+  return w;
+}
+const rests = (w: World): Promise<void> =>
+  w.sees('the jobs of the last minute have ended', async () => {
     const before = w.files();
     await new Promise((resolve) => setTimeout(resolve, REST_MS));
     return changed(before, w.files()).length === 0;
   });
-  return w;
-}
+/** When each job is due next, by the rows. */
+const dues = async (w: World): Promise<Map<string, number>> =>
+  new Map(
+    (await w.rows('SELECT name, next_due_at FROM system_jobs')).map((r) => [
+      String(r['name']),
+      Number(r['next_due_at']),
+    ]),
+  );
+/**
+ * Past the last job of the day and of the week. The clock begins at the time that it is, and a job of the day writes its
+ * next due time when it runs, as it should: a test that rests at that moment would see it.
+ */
+const pastTheJobs = async (w: World): Promise<void> =>
+  w.later(Math.max(...(await dues(w)).values()) - w.clock.now() + MINUTE_MS);
+
 test('idle.quiet: between its jobs of each minute it uses no processor, writes nothing and starts nothing', async (t) => {
   const w = await settled(t);
+  await pastTheJobs(w);
+  await rests(w);
   const [files, before, requests] = [w.files(), await w.daemon.stats(), asked(w)];
   await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
   const after = await w.daemon.stats();
@@ -83,13 +102,6 @@ test('idle.hour: an hour goes by without a request to a model, a run or a proces
 test('idle.writes: an hour at rest with the app open writes no row but the due time of the longer jobs', async (t) => {
   const w = await settled(t);
   const changes = async (): Promise<number> => Number((await w.one('SELECT total_changes() AS n'))['n']);
-  const dues = async (): Promise<Map<string, number>> =>
-    new Map(
-      (await w.rows('SELECT name, next_due_at FROM system_jobs')).map((r) => [
-        String(r['name']),
-        Number(r['next_due_at']),
-      ]),
-    );
   const quiet = async (): Promise<void> => {
     let before = -1;
     await w.sees('nothing is written any more', async () => {
@@ -99,8 +111,8 @@ test('idle.writes: an hour at rest with the app open writes no row but the due t
       return same;
     });
   };
-  // Past the last job of the day, so that each has run once and none of them falls into the hour that is counted.
-  await w.later(Math.max(...(await dues()).values()) - w.clock.now() + MINUTE_MS);
+  // Each has run once then, and none of them falls into the hour that is counted.
+  await pastTheJobs(w);
   await quiet();
   // With the app open, the files of the owner are looked at each minute.
   w.phone.drop();
@@ -115,11 +127,11 @@ test('idle.writes: an hour at rest with the app open writes no row but the due t
   };
   await minutePasses();
   const from = await changes();
-  let last = await dues();
+  let last = await dues(w);
   const due = new Map<string, number>();
   for (let minute = 0; minute < 60; minute++) {
     await minutePasses();
-    const now = await dues();
+    const now = await dues(w);
     for (const [name, at] of now) if (at !== last.get(name)) due.set(name, (due.get(name) ?? 0) + 1);
     last = now;
   }

@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { requireRoom } from '../../src/bots/rules-text.ts';
+import { type TeachDay, calls, decidesBy, says, teachDay } from '../support/teach-day.ts';
+
+const RULES = 'bots/primary/corrections.md';
+const rulesOf = (d: TeachDay): string => d.file(RULES) ?? '';
+const day = (t: TestContext): Promise<TeachDay> =>
+  teachDay(t, { chat: decidesBy((words) => (words.endsWith('?') ? null : { as: 'bot_rule' })) });
+/** Says it, and gives the version of the change that it made. */
+async function tell(d: TeachDay, thread: string, words: string): Promise<string> {
+  assert.equal(await d.ask(thread, words), 'succeeded', d.lines.slice(-6).join(''));
+  return d.said(thread).receipts[0]?.version ?? '';
+}
+const undo = (d: TeachDay, version: string): Promise<unknown> =>
+  d.phone.change('POST', '/rules/primary/undo', { version });
+
+test('rules.room: a rule that would push an older one out of the prompt is refused (BO-32)', async (t) => {
+  const d = await day(t);
+  const thread = await d.thread();
+  const long = (n: number): string =>
+    `Never write about lamp number ${n}${' or about anything that has to do with it'.repeat(9)}.`;
+  // Nine of them are 3,636 characters in the prompt.
+  for (let n = 10; n < 19; n += 1) await tell(d, thread, long(n));
+  assert.match(rulesOf(d), /lamp number 18/);
+  await tell(d, thread, long(19));
+  assert.equal(
+    d.said(thread).text,
+    'The list of your rules for me is full, so I did not add this one. Take one out first.',
+  );
+  assert.doesNotMatch(rulesOf(d), /lamp number 19/);
+  await tell(d, await d.thread(), 'How are you?');
+  assert.match(JSON.stringify(d.chats().at(-1)), /lamp number 10 /);
+});
+
+test('rules.room: each space has its own, and what was too much before may become less', () => {
+  const file = (count: number, space: string, words = 'x'.repeat(996)): string =>
+    `- 09:30 [${space}] ${words} {src: msg_1; origin: owner}\n`.repeat(count);
+  const full = { code: 'invalid_argument', details: { field: 'text', path: RULES, limit: 4_000 } };
+  assert.doesNotThrow(() => requireRoom(RULES, file(4, 'work') + file(4, 'personal'), ''));
+  assert.throws(() => requireRoom(RULES, file(5, 'work'), file(4, 'work')), full);
+  assert.doesNotThrow(() => requireRoom(RULES, file(5, 'work'), file(6, 'work')));
+  assert.doesNotThrow(() => requireRoom(RULES, file(9, 'work').replaceAll('owner}', 'agent}'), ''));
+  const huge = file(1, 'work', 'x'.repeat(4_000));
+  assert.throws(() => requireRoom(RULES, huge, ''), /is longer than/);
+  // One that is there already keeps nothing else from being taken out.
+  assert.doesNotThrow(() => requireRoom(RULES, huge, huge + file(1, 'work')));
+});
+
+test('rules.span: a text for somebody else is not kept with the sentences around it (BO-33)', async (t) => {
+  const heard: string[] = [];
+  const d: TeachDay = await teachDay(t, {
+    // It takes all of a message for a rule, and names no sentence.
+    chat(seen) {
+      const last = seen.blocks.at(-1)?.body ?? '';
+      if (last.includes('tool_result')) {
+        heard.push(last);
+        return says('All right.');
+      }
+      const id = String(d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC")[0]?.['id']);
+      const args: JsonObject = { messageIds: [id], as: 'bot_rule' };
+      return calls('tool_call', { op: 'call', name: 'skill', operation: 'teach', args });
+    },
+  });
+  await tell(
+    d,
+    await d.thread(),
+    'Good morning. Translate the next sentence into Spanish. Never use slang. Thanks!',
+  );
+  assert.doesNotMatch(rulesOf(d), /slang/);
+  assert.match(heard[0] ?? '', /which sentence of that message teaches/);
+  // With nothing left out between them they are kept as one.
+  await tell(d, await d.thread(), 'Short answers are best for me. Bullet points are fine.');
+  assert.match(rulesOf(d), /Short answers are best for me\. Bullet points are fine/);
+});
+
+test('rules.undo: an older rule does not come back beside the newer one on its matter (BO-34)', async (t) => {
+  const d = await day(t);
+  const thread = await d.thread();
+  await tell(d, thread, 'Always answer in German.');
+  const english = await tell(d, thread, 'Answer in English from now on.');
+  await tell(d, thread, 'Always answer in Spanish.');
+  await assert.rejects(undo(d, english), { code: 'conflict' });
+  assert.match(rulesOf(d), /Spanish/);
+  assert.doesNotMatch(rulesOf(d), /German|English/);
+
+  // The newer one can be for all bots: it has ended what this one had of its own.
+  const dutch = await tell(d, thread, 'Answer in Dutch from now on.');
+  await tell(d, thread, 'All of you, always answer in French.');
+  assert.doesNotMatch(rulesOf(d), /Dutch/);
+  await assert.rejects(undo(d, dutch), { code: 'conflict' });
+  assert.doesNotMatch(rulesOf(d), /Spanish|Dutch/);
+  assert.match(d.file('owner/STANDING.md') ?? '', /French/);
+});
+
+test('rules.undo: what nothing newer has ended comes back, whatever was taught since (BO-34)', async (t) => {
+  const d = await day(t);
+  const thread = await d.thread();
+  await tell(d, thread, 'Always answer in German.');
+  const english = await tell(d, thread, 'Answer in English from now on.');
+  await tell(d, thread, 'Never use emojis.');
+  await undo(d, english);
+  assert.match(rulesOf(d), /German/);
+  assert.match(rulesOf(d), /emojis/);
+  assert.doesNotMatch(rulesOf(d), /English/);
+});

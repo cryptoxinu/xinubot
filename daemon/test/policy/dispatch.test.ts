@@ -177,7 +177,10 @@ test('dispatch.judged_again', async (t) => {
         ['setting.block'],
         by,
       );
-      assert.equal(p.port('policy').askedMost(0)?.ruleId, by === 'owner' ? 'mode.ask' : undefined);
+      assert.equal(
+        p.port('policy').askedMost(0, p.phone.deviceId)?.ruleId,
+        by === 'owner' ? 'mode.ask' : undefined,
+      );
     }
   });
 

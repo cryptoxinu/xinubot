@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
-import type { DeviceChanged, DeviceRecord, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
+import type { DeviceChanged, DeviceRecord, Json, OwnerBody, OwnerSigned, PairingOffer } from '@xinu/proto';
 import { offerProofText, parseSignedBody } from '@xinu/proto/signing';
 import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -130,7 +130,7 @@ export class FakeDevices
     const old = o.for;
     p.tx((t) => {
       enrol(t, s, {
-        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: { ...offer } },
+        ...{ at: now, hostInstalled, state: 'pending', owner: { ...owner }, offer: offer as unknown as Json },
         ...(old === undefined ? {} : { replaces: old.keyId }),
       });
     });

@@ -138,6 +138,17 @@ test('house.talk: a scene is run by its name, and what is silent is named', asyn
     [prt(1)],
   );
   assert.ok(SCENE.length > 0);
+
+  // A scene is done whole. What he wants left alone may be in it, so code does none of it.
+  const before = acts(h.driver).length;
+  for (const words of [
+    'leave the desk lamp alone and run movie night',
+    'run movie night and leave the desk lamp alone',
+    'turn on the kitchen lamp, leave the desk lamp alone and run movie night',
+  ])
+    assert.equal(h.says(words), false, words);
+  await h.clock.advance(10);
+  assert.equal(acts(h.driver).length, before);
 });
 
 test('house.talk: away from home the card says where the server is, and nothing is kept for later (rule 3)', async (t) => {

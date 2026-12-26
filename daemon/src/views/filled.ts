@@ -2,7 +2,7 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { isObject } from './form.ts';
 import { dayText, momentOf } from './numbers.ts';
 import type { Report } from './report.ts';
-import { omit, textOf } from './rows.ts';
+import { fold, omit, textOf } from './rows.ts';
 
 /** What a chart and a calendar leave open and what stands in them already says (K90-8). */
 
@@ -26,6 +26,22 @@ function points(list: Json): { x: Json[]; values: Json[] } | undefined {
   });
   if (x.some((v) => v === undefined || typeof v === 'object') || !values.every(isNumber)) return undefined;
   return { x: x.map((v) => textOf(v)), values: values as Json[] };
+}
+
+const spelled = (v: Json): string => fold(textOf(v)).trim();
+
+/**
+ * The values of a labelled series in the order of the axis. Where its labels are not those of the axis none has a place,
+ * and the check sends the chart back as uneven. Only an axis that the chart names itself may call all points otherwise.
+ */
+function onAxis(axis: Json, { x, values }: { x: Json[]; values: Json[] }, isOwn: boolean): Json[] {
+  const names = Array.isArray(axis) ? axis.map(spelled) : [];
+  const labels = x.map(spelled);
+  if (names.length !== labels.length || labels.every((l, i) => l === names[i])) return values;
+  const byLabel = new Map(labels.map((l, i) => [l, values[i] ?? null]));
+  const isSame = byLabel.size === names.length && new Set(names).size === names.length;
+  if (isSame && names.every((n) => byLabel.has(n))) return names.map((n) => byLabel.get(n) ?? null);
+  return isOwn && !names.some((n) => byLabel.has(n)) ? values : [];
 }
 
 export function chartOf(b: JsonObject, path: string, report: Report): JsonObject {
@@ -55,6 +71,7 @@ export function chartOf(b: JsonObject, path: string, report: Report): JsonObject
   ({ series } = out);
   if (Array.isArray(series)) {
     const list = series;
+    const hasAxis = out['x'] !== undefined;
     const now = list.map((s, i): Json => {
       if (!isObject(s)) return s;
       const own: JsonObject = { ...s };
@@ -70,7 +87,8 @@ export function chartOf(b: JsonObject, path: string, report: Report): JsonObject
       if (key === undefined && read === undefined) return own;
       if (key !== undefined) Reflect.deleteProperty(own, key);
       if (read !== undefined && out['x'] === undefined) out['x'] = read.x;
-      own['values'] = report.mended(`${at}.${key ?? 'values'}`, 'named', read?.values ?? given ?? null);
+      const values = read === undefined ? given : onAxis(out['x'] ?? null, read, hasAxis);
+      own['values'] = report.mended(`${at}.${key ?? 'values'}`, 'named', values ?? null);
       return own;
     });
     out = { ...out, series: now };

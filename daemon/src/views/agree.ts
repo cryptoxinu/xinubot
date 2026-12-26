@@ -10,10 +10,23 @@ import {
   tidy,
 } from './numbers.ts';
 import type { Report } from './report.ts';
-import { type Row, blockRows, countedRows, flat, fold, isEmpty, isWorked, same, textOf } from './rows.ts';
+import {
+  type Row,
+  Lacks,
+  blockRows,
+  countedRows,
+  flat,
+  fold,
+  isEmpty,
+  isWorked,
+  judged,
+  same,
+  textOf,
+} from './rows.ts';
 import { workedAt } from './sums.ts';
 import { isPlainTotal } from './total-names.ts';
 import { agrees, isComplete, nameOf } from './total-rows.ts';
+import { shortened } from './words.ts';
 
 /**
  * What a view says of its own figures (R-405). Code vouches for the figures that name a rule and for no other. A number
@@ -35,7 +48,7 @@ function columnsOf(view: View): Column[] {
   const lacks = view.blocks.some((b) => b.type === 'left_out');
   return view.blocks.flatMap((b): Column[] => {
     if (b.type !== 'list' && b.type !== 'table') return [];
-    const rows = countedRows(view, b) ?? [];
+    const rows = (countedRows(view, b) ?? []).map(judged(b));
     const totals = b.rows.filter((r) => r.isTotal === true).map(flat);
     const named = (r: Row): boolean => isPlainTotal(textOf(r[nameOf(b, r)]));
     const complete = isComplete(b) && !lacks && rows.length > 1 && !rows.some(named);
@@ -90,6 +103,34 @@ export function questionTotals(view: View, report: Report): void {
         `it says ${sayAmount(typed.n, unit)}, and the rows of ${one.block} make ${sayAmount(one.n, one.unit)}`,
         `If it is of those rows, let code work it out with \`value\`: ${ruleOf(one)}`,
       );
+  }
+}
+
+/**
+ * Asks once about a word that stands where a sum in the row needs a number: "included" beside a total. Code cannot tell
+ * whether it means 0. Sent again as it was, it stands: the owner reads the word, and no such row is ranked.
+ */
+export function questionWords(view: View, report: Report): void {
+  for (const b of view.blocks) {
+    if (b.type !== 'table') continue;
+    const lacks = new Lacks(b);
+    const sums = b.columns.filter((c) => lacks.isSum(c.key));
+    const asked = new Set<string>();
+    for (const [i, r] of b.rows.entries()) {
+      if (r.isTotal === true) continue;
+      const own = lacks.of(r.cells);
+      for (const sum of sums)
+        for (const key of own.isPart(sum.key) ? own.in(sum.key) : []) {
+          if (isEmpty(r.cells[key]) || asked.has(key)) continue;
+          asked.add(key);
+          report.ask(
+            `blocks.${b.id}.rows[${i}].cells.${key}`,
+            'word_in_sum',
+            `${JSON.stringify(shortened(textOf(r.cells[key]), 40))} is no number, so ${JSON.stringify(sum.key)} does not count it and the row is not ranked by it`,
+            'If it costs nothing more, write 0 there',
+          );
+        }
+    }
   }
 }
 

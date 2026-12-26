@@ -6,6 +6,7 @@ import LinkCore
 /// package in `Package.swift`.
 public enum RealCarrier {
   /// Xinu Host starts `xinu-link` and closes the daemon's port, and a code names the link, only where this is true.
+  /// Before it is, the sandbox of `xinu-link` has to refuse datagrams to other programs of this Mac (L88, "Owed").
   public static let isBuilt = false
 
   /// The free relays of the maker, for `LinkOrder.choose`.

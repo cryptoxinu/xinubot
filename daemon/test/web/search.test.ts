@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, Labels } from '@xinu/proto';
 import { MAX_RESULT_CHARS } from '../../src/tools/cut.ts';
-import { hit, post } from '../support/fake-search.ts';
+import { type FakeHit, hit, post } from '../support/fake-search.ts';
+import type { Answer } from '../support/fixture-web.ts';
+import { until } from '../support/model-lab.ts';
 import { said, words } from '../support/core-tools.ts';
 import { type WebLab, webLab } from '../support/web-lab.ts';
 
@@ -105,6 +107,38 @@ test('breaker.cooling: a service that asked for rest gets no request from any ru
   assert.equal((await x.ask(w, 'six'))['answeredBy'], 'tavily');
 });
 
+test('breaker.cooling: a good answer that comes late does not end a rest that began meanwhile', async (t) => {
+  const x = await webLab(t);
+  let w = await x.p.atWork();
+  x.list('tavily');
+  const [first, second, probed] = Array.from({ length: 3 }, () => Promise.withResolvers<Answer>());
+  const held = [first, second];
+  const { url, title } = hit(1);
+  const results = [{ url, title, content: 'What it says.' }];
+  const good: Answer = { type: 'application/json', body: JSON.stringify({ results }) };
+  x.web.set('api.tavily.com/search', (n) => held[n - 1]?.promise ?? good);
+  const one = x.ask(w, 'one');
+  await until('the first is asked', () => x.search.hits('tavily') === 1);
+  const two = x.ask(w, 'two');
+  await until('the second is asked', () => x.search.hits('tavily') === 2);
+  second?.resolve({ status: 429, headers: { 'retry-after': '600' } });
+  assert.equal(why(await two, 'tavily'), 'too many requests');
+  first?.resolve(good);
+  assert.equal((await one)['answeredBy'], 'tavily');
+
+  assert.match(String(why(await x.ask(w, 'three'), 'tavily')), /^resting: rate_limit/);
+  assert.equal(x.search.hits('tavily'), 2);
+  await x.p.clock.advance(10 * MINUTE + 1);
+  w = await x.p.atWork();
+  held.push(probed);
+  const probe = x.ask(w, 'four');
+  await until('one finds out', () => x.search.hits('tavily') === 3);
+  assert.match(String(why(await x.ask(w, 'five'), 'tavily')), /^resting/);
+  probed?.resolve(good);
+  assert.equal((await probe)['answeredBy'], 'tavily');
+  assert.equal(x.search.hits('tavily'), 3);
+});
+
 test('breaker.cooling: a body that speaks of 402 is a body, and a new key ends the rest of a refused one', async (t) => {
   const x = await webLab(t);
   const w = await x.p.atWork();
@@ -177,6 +211,59 @@ test('cost.per_item: what is billed by the item is asked only within a sum that 
   assert.equal((await posts('six'))['answeredBy'], 'xai-search');
   // Nobody counted, so all that was held stands.
   assert.deepEqual([spent(x)[2]?.['cost'], spent(x)[2]?.['estimated']], [2_000_000, 1]);
+});
+
+test('cost.per_item: a cap in the entry of a service that has none is no cap', async (t) => {
+  const x = await webLab(t);
+  const w = await x.p.atWork();
+  x.list('xai-search', { billing: { cap: 'enforced' } });
+  x.search.answers('xai', [post(1)], { posts: 300 });
+  const a = await x.ask(w, 'one', { op: 'x_search', maxPosts: 1 });
+  assert.equal(why(a, 'xai-search'), 'no_cap', JSON.stringify(a));
+  assert.deepEqual([x.web.hits(), notices(x, 'search_no_cap')], [0, 1]);
+});
+
+test('search.freshness: what the vendor finds from before the time that was asked for is no answer', async (t) => {
+  const x = await webLab(t);
+  const w = await x.p.atWork();
+  const day = (back: number): string => new Date(x.p.clock.now() - back * 24 * HOUR).toISOString();
+  x.speaks(w, 'anthropic', 'claude-opus-5-6');
+  x.list('anthropic-search', { billing: { cap: 'enforced' } });
+  x.list('tavily');
+  x.search.answers('anthropic', [{ ...hit(1), at: day(365) }]);
+  x.search.answers('tavily', [{ ...hit(2), at: day(0) }]);
+  const fresh = await x.ask(w, 'storm in the north', { freshness: 'day' });
+  assert.equal(fresh['answeredBy'], 'tavily', JSON.stringify(fresh));
+  const [sent] = x.search.asked('anthropic');
+  const first = day(1).slice(0, 10);
+  assert.ok(String(sent?.json['system']).includes(first), String(sent?.json['system']));
+  assert.deepEqual(sent?.json['messages'], [{ role: 'user', content: 'storm in the north' }]);
+
+  // Without a time it wins, as it is asked first.
+  const any = await x.ask(w, 'tents for two');
+  assert.equal(any['answeredBy'], 'anthropic-search');
+  assert.ok(!String(x.search.asked('anthropic')[1]?.json['system']).includes(first));
+
+  // What has no date stays, and a day that is named without a time is that day wherever this Mac is.
+  const zone = process.env['TZ'];
+  t.after(() => {
+    if (zone === undefined) delete process.env['TZ'];
+    else process.env['TZ'] = zone;
+  });
+  process.env['TZ'] = 'Asia/Tokyo';
+  const { url, title, text } = hit(4);
+  const undated: FakeHit = { url, title, text };
+  const named = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' });
+  const asPage = { ...hit(3), at: named.format(x.p.clock.now() - 24 * HOUR) };
+  x.search.answers('anthropic', [{ ...hit(1), at: day(40) }, asPage, undated]);
+  const some = await x.ask(w, 'rain in the south', { freshness: 'day' });
+  assert.deepEqual(
+    (some['results'] as JsonObject[]).map((r) => [r['url'], r['publishedAt']]),
+    [
+      [hit(3).url, first],
+      [url, undefined],
+    ],
+  );
 });
 
 test('cost.per_item: with less left than it may cost nothing is sent, and without a price neither', async (t) => {

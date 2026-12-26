@@ -6,6 +6,8 @@ import type { Redactor } from '../../ports.ts';
 import { placeAttachments } from '../files/attachments.ts';
 import { type FileParts, bytes, facts, joined, labelsOutside, provably } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import type { Folder } from '../paths/folders.ts';
+import { isIn } from '../paths/guard.ts';
 import { requireGoing } from '../limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult } from '../types.ts';
 import { classify } from './classify.ts';
@@ -34,6 +36,9 @@ export interface ShellParts extends FileParts {
   /** The steps whose job is at work here, from before its folder is there until it is gone. */
   atWork: Set<string>;
 }
+
+/** What a command prints is no word of the owner's. Without a network it is no text from outside either (R-535). */
+const OWN_OUTPUT: Labels = { ...NONE, untrusted: true, ownFiles: true };
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
   time: 'it took longer than its time; give more timeoutSeconds, or make it a smaller step',
@@ -66,6 +71,14 @@ export function shellTool(p: ShellParts): Tool {
         return 'external_effect';
     }
   };
+
+  /** A command can read anything in a folder that it was given, so one file from outside in there is enough. */
+  async function labelsOfMount(f: Folder, ctx: ToolContext): Promise<Labels> {
+    const labels = labelsOutside({ folderId: f.id });
+    const inside = p.folders.list(ctx.space).filter((x) => isIn(x.path, f.path));
+    const isOutside = await p.outside.anyIn({ path: f.path, ids: [f.id, ...inside.map((x) => x.id)] });
+    return isOutside ? labels : { ...labels, ownFiles: true };
+  }
 
   async function stated(args: RunArgs, ctx: ToolContext): Promise<ActionFacts> {
     const common = { risks: [], account: null, machine: 'host', payload: bytes(args.command) };
@@ -130,12 +143,12 @@ export function shellTool(p: ShellParts): Tool {
         data: realpathSync.native(p.data),
       },
     };
-    const mounted = plan.mounts.map((f) => labelsOutside({ folderId: f.id }));
+    const mounted = await Promise.all(plan.mounts.map((f) => labelsOfMount(f, ctx)));
     // A folder of the owner, or a file from outside that it could read, may be in all that it has written.
     const strange = mounted.length > 0 || (!opaque && plan.strange.length > 0);
     const before = reads ? null : p.workspaces.look(ctx.runId);
     // What it could read, it could write into any file, and print.
-    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, { ...NONE, untrusted: true }]);
+    const read = joined([p.workspaces.labelsIn(ctx.runId), ...mounted, OWN_OUTPUT]);
     let result: JobResult;
     let changed: string[] = [];
     requireGoing(ctx);
@@ -177,6 +190,7 @@ export function shellTool(p: ShellParts): Tool {
     operations: {
       run: {
         effect,
+        reach: 'own',
         labels: { readsPrivate: false, returnsUntrusted: true },
         timeoutMs: MAX_SECONDS * 1000 + AROUND_MS,
         schema: {

@@ -4,10 +4,11 @@ import { textTokens } from '../prompt/estimate.ts';
 import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { shownValue } from './inputs/resolve.ts';
-import type { TaskJson } from './schema/types.ts';
+import type { TaskJson, TaskRule } from './schema/types.ts';
 import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
+import { listed } from './teach/receipt.ts';
 import { taughtOf } from './teach/taught.ts';
 
 /** Below `TASK_TOKENS`, over which a run does not begin. */
@@ -18,23 +19,27 @@ const flat = (s: string, max = 300): string => s.replace(/\s+/g, ' ').trim().sli
 /** The task that a run works on, as it stands beside the message: the owner's rules whole, the steps as short as it takes. */
 export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>, most: number): string {
   const { rules, steps } = task;
-  const text = (words: number, shown: number): string =>
+  const text = (words: number, shown: readonly TaskRule[], hasPlaces = true): string =>
     [
       `The owner asks for "${task.title}" (${task.name}), which they taught you. Do it as they said.`,
       ...(task.sources.length === 0
         ? []
-        : [`Where: ${task.sources.map((s) => flat(s.label, 80)).join('; ')}`]),
-      ...(steps.length === 0
+        : hasPlaces
+          ? [`Where: ${task.sources.map((s) => flat(s.label, 80)).join('; ')}`]
+          : []),
+      ...(steps.length === 0 || words === 0
         ? []
         : [
             `Steps${task.exact ? ', in exactly this order' : ''}: ${steps
               .map((s) => `${s.n}. ${s.text.split(/\s+/).slice(0, words).join(' ')}`.trim())
               .join('; ')}`,
           ]),
-      ...rules.slice(0, shown).map((r) => `Rule: ${flat(r.words)}`),
-      ...(rules.length > shown
-        ? [`${rules.length - shown} more rules: load the skill ${task.name} and read them before you begin.`]
-        : []),
+      ...shown.map(ruleLine),
+      ...leftOut(task, [
+        ...(hasPlaces || task.sources.length === 0 ? [] : ['the places']),
+        ...(words > 0 || steps.length === 0 ? [] : ['the steps']),
+        ...(rules.length > shown.length ? [`${rules.length - shown.length} more rules`] : []),
+      ]),
       ...run.inputs.map((i) => `${i.name}: ${shownValue(i.value)} (from: ${i.from})`),
       ...(run.missing.length === 0
         ? []
@@ -43,43 +48,85 @@ export function blockOf(task: TaskJson, run: Pick<TaskRun, 'inputs' | 'missing'>
           ]),
     ].join('\n');
   for (const words of [40, 12, 6, 0]) {
-    const block = text(words, rules.length);
+    const block = text(words, rules);
     if (textTokens(block) <= most) return block;
   }
-  let shown = rules.length;
-  while (shown > 0 && textTokens(text(0, shown)) > most) shown -= 1;
-  return text(0, shown);
+  // Never half a rule: what it makes an exception of can stand at its end.
+  const shown: TaskRule[] = [];
+  for (const rule of rules) if (textTokens(text(0, [...shown, rule], false)) <= most) shown.push(rule);
+  return text(0, shown, false);
 }
+const leftOut = (task: TaskJson, what: string[]): string[] =>
+  what.length === 0 ? [] : [`${listed(what)}: load the skill ${task.name} and read them before you begin.`];
+const ruleLine = (r: TaskRule): string => `Rule: ${flat(r.words, Infinity)}`;
 
+/** How the owner's rules are not what they were when the conversation began, the newest last. */
+interface News {
+  come: string[];
+  gone: string[];
+}
 /** The rules that hold now and that the conversation did not begin with, and those that hold no more (rule 4). */
-function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string; space: string }): string[] {
+function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string; space: string }): News {
+  const none: News = { come: [], gone: [] };
   const session = sessionOf(r, w.runId);
-  if (session === null) return [];
+  if (session === null) return none;
   const then = r
     .prepare('SELECT change_id FROM home_changes WHERE created_at <= ? ORDER BY n DESC LIMIT 1')
     .get([session.since])?.['change_id'];
-  if (typeof then !== 'string') return [];
+  if (typeof then !== 'string') return none;
   const wordsAt = (view: Parameters<typeof rulesOf>[0]): Map<string, RuleHome> =>
-    new Map(rulesOf(view, w.bot, w.space).map((x) => [flat(x.words), x.home]));
+    new Map(rulesOf(view, w.bot, w.space).map((x) => [flat(x.words, Infinity), x.home]));
   const [before, now] = [wordsAt(home.sides(r, then).after), wordsAt(home.view(r))];
-  const [come, gone] = [
-    [...now].filter(([x]) => !before.has(x)),
-    [...before.keys()].filter((x) => !now.has(x)),
-  ];
-  return [
-    ...come
-      .slice(-MOST_NEWS)
+  // One that is not whole here says so.
+  const short = (x: string): string => (flat(x).length < x.length ? `${flat(x)} [and more]` : x);
+  return {
+    come: [...now]
+      .filter(([x]) => !before.has(x))
       .map(([x, home]) =>
         home === 'bot_rule'
-          ? `New rule of the owner, in force now: ${x}`
-          : `New rule of the owner for all bots, in force now, except where a rule for you alone says otherwise: ${x}`,
+          ? `New rule of the owner, in force now: ${short(x)}`
+          : `New rule of the owner for all bots, in force now, except where a rule for you alone says otherwise: ${short(x)}`,
       ),
-    ...gone.slice(-MOST_NEWS).map((x) => `No longer a rule of the owner: ${x}`),
-  ];
+    gone: [...before.keys()]
+      .filter((x) => !now.has(x))
+      .map((x) => `No longer a rule of the owner: ${short(x)}`),
+  };
+}
+/** The newest of each kind, and how many more there are. */
+function newsLines({ come, gone }: News, most: number): string[] {
+  const newest = (of: string[]): string[] => of.slice(Math.max(0, of.length - most));
+  const shown = [...newest(come), ...newest(gone)];
+  const more = come.length + gone.length - shown.length;
+  return more === 0
+    ? shown
+    : [...shown, `${more} more of the owner's rules changed since this conversation began.`];
 }
 
 const MOST_DOUBTS = 5;
 const MOST_TASKS = 12;
+/** How much of each part stands in the note. */
+export interface Room {
+  names: number;
+  news: number;
+  /** Doubtful sentences with their words, and those that only a number names. */
+  sentences: number;
+  numbers: number;
+  changes: number;
+}
+const FULL: Room = {
+  ...{ names: MOST_TASKS, news: MOST_NEWS, sentences: MOST_DOUBTS },
+  ...{ numbers: Infinity, changes: Infinity },
+};
+const below = (from: number, to: number): number[] =>
+  Array.from({ length: from - to }, (_, i) => from - 1 - i);
+/** What goes first when it is too much: names of tasks, then the older news, then the sentences beyond the first. */
+const ROOMS: readonly Room[] = [
+  FULL,
+  ...below(MOST_TASKS, 0).map((names) => ({ ...FULL, names })),
+  ...below(MOST_NEWS, 0).map((news) => ({ ...FULL, names: 0, news })),
+  ...below(MOST_DOUBTS, 1).map((sentences) => ({ ...FULL, names: 0, news: 0, sentences })),
+  ...[12, 4, 0].map((n) => ({ names: 0, news: 0, sentences: 1, numbers: n, changes: Math.min(n, 3) })),
+];
 /**
  * What the model that answers has to decide, in the turn that it runs anyway: which sentences are meant for good, and as
  * what. The candidates are given, so that it picks and makes up nothing.
@@ -89,15 +136,15 @@ export function doubtLines(
   tasks: readonly Pick<TaskJson, 'name' | 'title'>[],
   /** What the last answer changed: its number is its place in this list, from 1. */
   changes: readonly string[] = [],
+  room: Room = FULL,
 ): string[] {
   const [first] = doubts;
   if (first === undefined) return [];
-  const shown = doubts.filter((d) => d.messageId === first.messageId).slice(0, MOST_DOUBTS);
-  // Nobody has read these either, so each is named, however many there are.
-  const others = Map.groupBy(
-    doubts.filter((d) => !shown.includes(d)),
-    (d) => d.messageId,
-  );
+  const shown = doubts.filter((d) => d.messageId === first.messageId).slice(0, room.sentences);
+  // Nobody has read these either, so each is named, as many as there is room for.
+  const rest = doubts.filter((d) => !shown.includes(d));
+  const others = Map.groupBy(rest.slice(0, room.numbers), (d) => d.messageId);
+  const unnamed = rest.length - Math.min(rest.length, room.numbers);
   const asOf = (g: NonNullable<Doubted['guess']>): string =>
     g.act === undefined
       ? g.home
@@ -116,8 +163,10 @@ export function doubtLines(
     return `- sentence ${d.n}: "${flat(d.words, 100)}"${guess}`;
   });
   const mayBeText = shown.filter((d) => d.mayBeText === true).map((d) => d.n);
-  const names = tasks.slice(0, MOST_TASKS).map((t) => `${t.name} ("${t.title}")`);
-  const more = tasks.length > MOST_TASKS ? ` and ${tasks.length - MOST_TASKS} more` : '';
+  const names = tasks.slice(0, room.names).map((t) => `${t.name} ("${t.title}")`);
+  const left = tasks.length - names.length;
+  const more = left === 0 ? '' : names.length === 0 ? `${left}, each among your skills` : ` and ${left} more`;
+  const last = changes.slice(0, room.changes);
   return [
     'Decide what the owner means by:',
     ...sentences,
@@ -127,17 +176,18 @@ export function doubtLines(
           `Just before, they gave you a text for somebody else, or said that one comes. Sentence ${mayBeText.join(', ')} may still be of that text: then it teaches nothing, and you do with it what they asked. If it speaks to you, it counts.`,
         ]),
     `If it holds from now on and not only now, or takes back what they taught you, call skill.teach with messageIds ["${first.messageId}"], sentence, as, and task where one is meant. as: "task" = a job and how to do it whenever they ask for it; "task_rule" = how one task is done, also a place that comes to it or goes; "bot_rule" = how you always answer or work; "all_bots_rule" = the same said to all bots; "remove_task", "remove_rule", "rename_task", "undo" = only when they speak of the task or rule itself.`,
-    ...(changes.length === 0
+    ...(last.length === 0
       ? []
       : [
-          `Changed last: ${changes.map((c, i) => `${i + 1} = ${flat(c, 100)}`).join('; ')}. When they take back one of these, however they say it, use as "undo" with change = its number; for all of them leave change out.`,
+          `Changed last: ${last.map((c, i) => `${i + 1} = ${flat(c, 100)}`).join('; ')}${last.length < changes.length ? ` and ${changes.length - last.length} more` : ''}. When they take back one of these, however they say it, use as "undo" with change = its number; for all of them leave change out.`,
         ]),
     ...(others.size === 0
       ? []
       : [
           `Decide the same way about: ${[...others].map(([id, of]) => `sentence ${of.map((d) => d.n).join(', ')} of ${id}`).join('; ')}.`,
         ]),
-    `Your tasks: ${names.length === 0 ? 'none yet' : `${names.join(', ')}${more}`}.`,
+    ...(unnamed === 0 ? [] : [`${unnamed} more of their sentences may teach. Read them all the same way.`]),
+    `Your tasks: ${tasks.length === 0 ? 'none yet' : `${names.join(', ')}${more}`}.`,
     'If it is a request for now, a question, a wish of the moment, something that others said, or work on the thing itself ("cancel the rental car"), do not call it: just answer. When both can be meant, do the request and take nothing away.',
   ];
 }
@@ -155,7 +205,7 @@ export function taskNote(
   const view = home.view(r);
   const news = newsOfRules(r, home, w);
   const kept = taughtOf(r, of.messageIds);
-  const lines = [...news];
+  const lines: string[] = [];
   const done = kept.filter((x) => x.state === 'done');
   if (done.length > 0)
     lines.push(
@@ -168,18 +218,34 @@ export function taskNote(
   );
   const settings = open.filter((d) => d.guess?.setting === true);
   const doubts = open.filter((d) => d.guess?.setting !== true);
-  if (doubts.length > 0) lines.push(...doubtLines(doubts, tasksOf(view, w.bot, w.space), of.changes));
-  if (settings.length > 0)
-    lines.push(
-      'What the owner says here of your mode, or of what you may do without asking, is a setting and no rule to write down. Change it with the tool for it, or say where they change it.',
+  const tasks = doubts.length === 0 ? [] : tasksOf(view, w.bot, w.space);
+  const after =
+    settings.length === 0
+      ? []
+      : [
+          'What the owner says here of your mode, or of what you may do without asking, is a setting and no rule to write down. Change it with the tool for it, or say where they change it.',
+        ];
+  const textIn = (room: Room): string =>
+    [...newsLines(news, room.news), ...lines, ...doubtLines(doubts, tasks, of.changes, room), ...after].join(
+      '\n',
     );
-  const text = lines.join('\n');
   const runs = taskRunsOf(r, w.runId).flatMap((run) => {
     const task = taskOf(view, w.bot, run.task);
     return task === null ? [] : [{ run, task }];
   });
   const [current] = runs;
-  if (current === undefined) return text;
-  const block = blockOf(current.task, current.run, MOST_TOKENS - textTokens(text) - 5);
-  return text === '' ? block : `${block}\n${text}`;
+  let note = '';
+  // A run whose note is over the limit does not begin, and the owner's message would stay without an answer.
+  for (const room of ROOMS) {
+    const text = textIn(room);
+    if (current === undefined) note = text;
+    else {
+      const block = blockOf(current.task, current.run, MOST_TOKENS - textTokens(text) - 5);
+      note = text === '' ? block : `${block}\n${text}`;
+    }
+    // The rules of the task that runs are the last to be cut.
+    const isWhole = current?.task.rules.every((x) => note.includes(ruleLine(x))) ?? true;
+    if (isWhole && textTokens(note) <= MOST_TOKENS) break;
+  }
+  return note;
 }

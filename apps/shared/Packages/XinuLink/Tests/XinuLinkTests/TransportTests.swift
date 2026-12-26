@@ -103,6 +103,45 @@ struct TransportTests {
     #expect(host.gateway.seen.atOnce < LinkLimits.streams / 2)
   }
 
+  @Test("link.parts: whoever leaves while it waits for its turn is gone at once and holds no place")
+  func leftInTheLine() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone)
+    let part = Server.bytes(2 * LinkLimits.piece)
+    let send: @Sendable (String) -> Task<WireAnswer, any Error> = { path in
+      Task { try await way.send(request("POST", path, part)) }
+    }
+    let busy = (0..<LinkTransport.uploads).map { _ in send("/never") }
+    try await eventually("every place is taken") {
+      host.gateway.seen.requests.count == LinkTransport.uploads
+    }
+    let waiting = send("/sum")
+    try await eventually("it stands in the line") { way.inLine == 1 }
+    let start = ContinuousClock.now
+    waiting.cancel()
+    await #expect(throws: CancellationError.self) { try await waiting.value }
+    #expect(start.duration(to: .now) < .seconds(1))
+    #expect(way.inLine == 0)
+    // Its place in the line has gone with it, so the next one gets the first place that is free.
+    let next = send("/sum")
+    try await eventually("the next one stands there") { way.inLine == 1 }
+    busy[0].cancel()
+    #expect(try await next.value.status == 200)
+
+    let last = send("/never")
+    try await eventually("it has the last place") {
+      host.gateway.seen.requests.count { $0 == "POST /never" } == LinkTransport.uploads + 1
+    }
+    let late = (0..<4).map { _ in send("/sum") }
+    try await eventually("all of them wait") { way.inLine == late.count }
+    way.close()
+    for one in busy + [last] + late {
+      await #expect(throws: (any Error).self) { try await one.value }
+    }
+    #expect(net.dials.count == 1, "a line that was closed dials nobody")
+  }
+
   @Test("a file that became shorter on the way is no file")
   func shortFile() async throws {
     let host = try await host()

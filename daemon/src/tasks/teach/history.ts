@@ -15,6 +15,12 @@ export function filesBack(now: HomeView | null, was: HomeView | null, folder: st
     .map((path) => ({ path, text: before.get(path) ?? null }));
 }
 
+/** Refuses when another task or skill has the folder now: it would go without a word, and nobody asked for that. */
+export function requireOwnFolder(now: HomeView | null, bot: string, name: string, id: string): void {
+  if (contentOf(now, folderOf(bot, name)).size > 0 && taskAt(now, bot, name)?.id !== id)
+    throw new XinuError('conflict', 'There is a newer task in its place. Forget that one first.');
+}
+
 export interface TakenBack {
   change: LoggedChange;
   files: HomeFile[];
@@ -26,9 +32,15 @@ export interface TakenBack {
 /**
  * What takes one change of a task back. The last one leaves the folder byte for byte as it was before it. An older one
  * is taken out of what came later, and `conflict` when that touched the same lines. When the task was made by it, the
- * task goes.
+ * task goes. `of`: its id, for one that was made later can have the same folder.
  */
-export function takeBack(home: HomeRepo, r: Reader, bot: string, task: string, version?: string): TakenBack {
+export function takeBack(
+  home: HomeRepo,
+  r: Reader,
+  bot: string,
+  { name: task, id: of }: { name: string; id: string },
+  version?: string,
+): TakenBack {
   const folder = folderOf(bot, task);
   const [newest] = changesOf(r, folder, 1);
   const id = version ?? newest?.changeId;
@@ -36,7 +48,10 @@ export function takeBack(home: HomeRepo, r: Reader, bot: string, task: string, v
   const { change, before, after } = home.sides(r, id);
   if (!change.paths.some((p) => p.startsWith(`${folder}/`)))
     throw new XinuError('not_found', 'this change is of something else');
+  if (![before, after].some((v) => taskAt(v, bot, task)?.id === of))
+    throw new XinuError('not_found', 'this change is of something else');
   const now = home.view(r);
+  requireOwnFolder(now, bot, task, of);
   const made = taskAt(before, bot, task) === null && taskAt(after, bot, task) !== null;
   const whole = made || change.changeId === newest?.changeId;
   const files = whole

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { SAY_FIRST, itIsMine, letIn, notMe } from '../support/strangers.ts';
-import { type TeachDay, askedToDecide, decidesBy, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, askedToDecide, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 // While the owner is still asked whether a device is theirs, nothing that it says or answers teaches a bot (R-541).
 
@@ -80,4 +80,44 @@ test('in_question.routes: it takes back no task, and gives no rule to all bots',
     ['/tasks/primary/tsk-01jz0000000000000000000000/undo', { version }],
   ] as const)
     await assert.rejects(mac.change('POST', path, body), SAY_FIRST, path);
+});
+
+test('in_question.inputs: what such a device said fills nothing of a task, before the owner has called it theirs or after they said it is not', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Trip search', when: 'Whenever I ask for a trip' },
+        inputs: [{ name: 'place', type: 'place', required: true, choices: [], assume: null }],
+        sources: [{ label: 'Farefinch', name: null, site: null }],
+      }),
+    chat: decidesBy((words) => (words.startsWith('Whenever') ? { as: 'task' } : null)),
+  });
+  await tell(d, d.phone, await d.thread(), 'Whenever I ask for a trip, check Farefinch.');
+  /** What the task has found when the owner's own phone asks for it here. */
+  const asksIn = async (thread: string): Promise<Record<string, unknown>> => {
+    const { runId } = await d.phone.send(thread, 'Trip search, please.');
+    await d.settled(runId as string);
+    const [run] = d.rows('SELECT plan FROM task_runs WHERE run_id = ?', runId as string);
+    const { inputs, missing } = JSON.parse(String(run?.['plan'])) as Record<string, unknown>;
+    return { inputs, missing };
+  };
+  const nothing = { inputs: [], missing: ['place'] };
+
+  const stranger = await letIn(d, d.phone);
+  const one = await d.thread();
+  await tell(d, stranger, one, 'Lisbon.');
+  assert.deepEqual(await asksIn(one), nothing, 'while the owner is still asked');
+  await notMe(d, stranger);
+  assert.deepEqual(await asksIn(one), nothing, 'after "This was not me"');
+  assert.doesNotMatch(JSON.stringify(d.chats().at(-1)), /Lisbon/);
+
+  const mac = await letIn(d, d.phone);
+  const other = await d.thread();
+  await tell(d, mac, other, 'Lisbon.');
+  d.later(1000);
+  await itIsMine(d, mac);
+  assert.deepEqual(await asksIn(other), {
+    inputs: [{ name: 'place', value: 'Lisbon', from: 'thread' }],
+    missing: [],
+  });
 });

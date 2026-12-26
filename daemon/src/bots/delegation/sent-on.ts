@@ -1,3 +1,5 @@
+import { isReserved, isUnsaid } from './conditions.ts';
+
 const SENTENCES = new Intl.Segmenter('en', { granularity: 'sentence' });
 /** With the space behind each, so that together they are the text again. */
 export const sentencesOf = (text: string): string[] =>
@@ -13,7 +15,8 @@ const ON = '(?:\\s+(?:on|over|along))?';
 
 /**
  * Whether the owner asks in these words for a message to be passed on as it is to that bot: "tell Post this", "send it to
- * Post", "Tell Post: …" (R-543). To be told to do something with it is no such wish.
+ * Post", "Tell Post: …" (R-543). To be told to do something with it is no such wish, and neither is one that waits for
+ * their word.
  */
 export function asksToSendOn(text: string, names: readonly string[]): boolean {
   const bot = `(?:the\\s+)?(?:${names.map((n) => RegExp.escape(n)).join('|')})(?:\\s+bot)?`;
@@ -24,9 +27,11 @@ export function asksToSendOn(text: string, names: readonly string[]): boolean {
     `${start}let\\s+${bot}\\s+know(?:\\s+(?:about\\s+)?${THIS}|\\s*(?=$|[.!:]))`,
     `${start}${GIVE}\\s+${bot}\\s*:`,
   ].map((x) => new RegExp(x, 'iu'));
+  if (isReserved(text)) return false;
   return sentencesOf(text).some((s) => {
     const at = asks.map((x) => s.search(x)).filter((i) => i >= 0);
-    if (at.length === 0 || NOT.test(s.slice(0, Math.min(...at)))) return false;
+    const before = s.slice(0, Math.min(...at));
+    if (at.length === 0 || NOT.test(before) || isUnsaid(before)) return false;
     return !/\?\s*$/.test(s) || WISH.test(s);
   });
 }

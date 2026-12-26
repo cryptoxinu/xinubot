@@ -63,7 +63,7 @@ export const homeWords = (o: {
     try {
       const now = o.home.onDisk(path);
       const text = now === null ? null : change(now);
-      if (text !== null) o.home.reword({ path, text: now }, text);
+      if (now !== null && text !== null) o.home.reword({ path, text: now }, text);
     } catch (e) {
       // A link, or no text: the next look says so.
       if (!(e instanceof XinuError)) throw e;

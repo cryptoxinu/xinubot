@@ -19,6 +19,7 @@ export const toolCall: Tool = {
       },
       // Never read: the effect and the labels are those of the target.
       effect: () => 'external_effect',
+      reach: 'own',
       labels: 'per_result',
     },
   },

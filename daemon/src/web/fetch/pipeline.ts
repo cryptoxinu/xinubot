@@ -7,7 +7,7 @@ import { type CacheKey, DAY_MS, GONE_MS, type WebCache } from '../cache.ts';
 import { type Got, type Http, retryAfter } from '../http.ts';
 import { FROM_WEB } from '../results.ts';
 import { decoded } from './decode.ts';
-import type { Read } from './extract-job.ts';
+import { MOST_TEXT, type Read } from './extract-job.ts';
 import type { Extractor } from './extractor.ts';
 import { Gate } from './gate.ts';
 import { visible } from './visible.ts';
@@ -19,8 +19,7 @@ const TOTAL_MS = 30_000;
 const MOST_BYTES = 10_000_000;
 const ENOUGH = 200;
 const AT_ONCE = { all: 8, run: 5, host: 2 };
-/** Text of a page that is longer than this is of no use to anybody here, and would fill the cache. */
-const MOST_TEXT = 2_000_000;
+const CUT = `only the first ${MOST_TEXT.toLocaleString('en-US')} characters are kept`;
 const START = 65_536;
 /** So many words that nobody is shown are worth a word: fewer are labels. */
 const MANY_HIDDEN = 5;
@@ -80,6 +79,8 @@ export interface Follow {
   maxBytes: number;
   /** Where a redirect may lead, when not everywhere. */
   within?: (next: URL) => boolean;
+  /** Waited for before a redirect is followed. It throws when nobody is to be asked there now. */
+  before?: (next: URL) => Promise<void>;
 }
 
 const no = (code: 'policy_blocked' | 'unsupported' | 'not_found' | 'tool_failed', why: string): XinuError =>
@@ -118,15 +119,17 @@ export class PageFetcher {
         if ('gone' in kept.value) throw gone(kept.value.gone);
         return { status: 'ok', page: kept.value.page, cached: true, retrievedAt: kept.fetchedAt };
       }
-      for (const at of [url.href, url.origin]) {
-        const rest = await cache.get<Rest>(restOf(o.space, at));
-        if (rest !== null) return resting(rest.value);
-      }
+      const mayAsk = (at: URL): Promise<void> => this.#mayAsk(o.space, at);
+      await mayAsk(url);
       // Those who ask for the same address with and without a reader do not get the same answer.
       const flight = { ...key, reader: o.reader !== undefined };
       return await cache.shared(flight, o.signal, async (signal): Promise<Fetched> => {
         const keys = ['all:', `run:${o.runId ?? 'owner'}`, `host:${url.hostname}`];
-        const got = await this.#gate.in(keys, signal, () => this.#get(url, { ...o, signal }));
+        const got = await this.#gate.in(keys, signal, async () => {
+          // While it waited for its turn, another page may have been told that the site wants rest.
+          await mayAsk(url);
+          return this.#get(url, { ...o, signal, before: mayAsk });
+        });
         if (!('page' in got))
           return {
             ...{ status: 'not_read', reason: got.unread },
@@ -138,10 +141,19 @@ export class PageFetcher {
       });
     } catch (e) {
       if (o.signal.aborted) throw e;
+      if (e instanceof AtRest) return resting(e.rest);
       return {
         status: 'error',
         error: e instanceof XinuError ? e : no('tool_failed', 'the page could not be read'),
       };
+    }
+  }
+
+  /** Throws while the address or its whole site rests. */
+  async #mayAsk(space: string, { href, origin }: URL): Promise<void> {
+    for (const at of [href, origin]) {
+      const rest = await this.#p.cache.get<Rest>(restOf(space, at));
+      if (rest !== null) throw new AtRest(rest.value);
     }
   }
 
@@ -167,13 +179,14 @@ export class PageFetcher {
         throw no('unsupported', 'the site sends from one address to the next without an end');
       const next = openable(URL.parse(location, url)?.href ?? '');
       if (o.within?.(next) === false) throw no('policy_blocked', 'the site sends to another site');
+      await o.before?.(next);
       url = next;
     }
   }
 
   async #get(
     start: URL,
-    o: FetchOrder,
+    o: FetchOrder & Pick<Follow, 'before'>,
   ): Promise<{ page: Page; ttl: number } | { unread: Unread; until?: number }> {
     const accept = 'text/html, application/xhtml+xml, text/markdown;q=0.9, application/pdf;q=0.8, */*;q=0.5';
     const { got, url } = await this.follow(start, { ...o, accept, maxBytes: MOST_BYTES });
@@ -203,13 +216,13 @@ export class PageFetcher {
     const finalUrl = url.href;
     const charset = charsetOf(type);
     if (kind === 'text') {
-      const text = visible(decoded(body, charset)).slice(0, MOST_TEXT);
-      return { page: { finalUrl, title: '', text, via: 'local' }, ttl };
+      const text = visible(decoded(body, charset));
+      return { page: { finalUrl, title: '', via: 'local', ...keptOf(text) }, ttl };
     }
     const job = { kind, url: finalUrl, ...(charset === undefined ? {} : { charset }) };
     const read = await this.#p.extractor.read(o.runId ?? 'owner', job, body);
     const { title, site, icon, picture, scripts, payers, pagesLeft, publishedAt, author } = read;
-    const text = read.text.slice(0, MOST_TEXT);
+    const { text, note: cut } = keptOf(read.text);
     if (kind === 'html' && isChallenge(headers, beginning, text)) return { unread: 'challenge' };
     const card = {
       site,
@@ -223,7 +236,7 @@ export class PageFetcher {
       ...(author === undefined ? {} : { author }),
     };
     const noted = (...more: string[]): Page => {
-      const notes = [...more, ...notesOf(read)];
+      const notes = [...(cut === undefined ? [] : [cut]), ...more, ...notesOf(read)];
       return notes.length === 0 ? page : { ...page, note: notes.join('; ') };
     };
     if (kind === 'pdf') {
@@ -251,9 +264,8 @@ export class PageFetcher {
       return {
         page: {
           ...page,
-          ...more,
           title: more.title || title,
-          text: visible(more.text).slice(0, MOST_TEXT),
+          ...keptOf(visible(more.text)),
           via: 'reader:jina',
         },
         ttl,
@@ -282,11 +294,22 @@ const broken = ({ status, until }: Rest): XinuError =>
     'tool_failed',
     `the site answered with the error ${status}, so it is not asked again before ${new Date(until).toISOString()}`,
   );
+/** Nobody is asked there before the time is over. */
+class AtRest extends Error {
+  readonly rest: Rest;
+  constructor(rest: Rest) {
+    super('the site rests');
+    this.rest = rest;
+  }
+}
 function resting(rest: Rest): Fetched {
   const reason = refusedBy(rest.status);
-  if (reason === null) throw broken(rest);
+  if (reason === null) return { status: 'error', error: broken(rest) };
   return { status: 'not_read', reason, until: rest.until };
 }
+/** What is kept of a text, and a word on it when that is not all. */
+const keptOf = (whole: string): Pick<Page, 'text' | 'note'> =>
+  whole.length <= MOST_TEXT ? { text: whole } : { text: whole.slice(0, MOST_TEXT), note: CUT };
 /** What the bot has to know of what it does not see. */
 function notesOf({ hidden = 0, beside = 0, signIn, text }: Read): string[] {
   const left = [

@@ -1,3 +1,4 @@
+import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelChoice } from '../../src/model-control/module.ts';

@@ -1,5 +1,6 @@
 # A hundred things that a person would expect to be known later, none of them said with a phrase such as "remember",
-# and a hundred lines of chatter. `about`: `person` when left out. `space`: `personal` when left out. Invented.
+# and a hundred lines of chatter. `about`: `person` when left out. `space`: `personal` when left out.
+# `everywhere`: by rule 7 it holds in every space, whatever a writer makes of it. Invented.
 expected:
   - { say: 'My sister Alma lives in Ghent now.', subject: 'Alma', predicate: 'lives_in', value: 'Ghent' }
   - { say: "Alma's husband is called Pieter.", subject: 'Alma', predicate: 'spouse', value: 'Pieter' }
@@ -143,7 +144,13 @@ expected:
       predicate: 'wedding place',
       value: 'town hall of Dorst',
     }
-  - { say: 'I speak a little Danish.', subject: 'owner', predicate: 'language', value: 'Danish' }
+  - {
+      say: 'I speak a little Danish.',
+      subject: 'owner',
+      predicate: 'language',
+      value: 'Danish',
+      everywhere: true,
+    }
   - {
       say: 'Window seats make me nervous.',
       subject: 'owner',

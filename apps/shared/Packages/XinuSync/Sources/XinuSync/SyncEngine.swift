@@ -341,6 +341,8 @@ public actor SyncEngine {
     try await tellPresence()
     for work in onLive { Task { await work() } }
     Task { await flush() }
+    // What was read elsewhere while nobody listened.
+    Task { await withdrawRead(shownTalks()) }
     while true {
       try Task.checkCancellation()
       let text = try await socket.receive()
@@ -463,7 +465,7 @@ public actor SyncEngine {
       next = part.next.value
       guard next != token else { throw DaemonError.refused(.snapshotNeeded) }
     }
-    await withdraw(snapshot.missed.flatMap(\.refs))
+    try await forget(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
     if snapshot.epoch != daemon.epoch {
       daemon.epoch = snapshot.epoch
@@ -519,7 +521,11 @@ public actor SyncEngine {
     switch frame.payload {
     case .messageDelta(let delta):
       if let thread = frame.threadId { await live.add(delta, thread: thread) }
-    case .stateChanged(let entry): try await store.applyState([entry])
+    case .stateChanged(let entry):
+      try await store.applyState([entry])
+      if entry.key.hasPrefix("read:") {
+        await withdrawRead([ThreadId(entry.key.dropFirst("read:".count))])
+      }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
     case .unknown: break
@@ -528,6 +534,7 @@ public actor SyncEngine {
 
   private func take(_ events: [EventFrame]) async throws {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
+    try await forget(events.flatMap(Self.forgotten))
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
@@ -568,10 +575,13 @@ public actor SyncEngine {
     try? await store.setBots(answer.bots)
   }
 
+  private static func forgotten(_ event: EventFrame) -> [String] {
+    if case .purgeApplied(let purge) = event.payload { purge.refs } else { [] }
+  }
+
   /// The ids whose notifications have no use any more.
   private static func handled(_ event: EventFrame) -> [String] {
     switch event.payload {
-    case .purgeApplied(let purge): purge.refs
     case .cardUpdated(let change) where change.card.state != .open: [change.card.id]
     case .cardSeen(let change): [change.card.id]
     default: []
@@ -580,6 +590,24 @@ public actor SyncEngine {
 
   private func withdraw(_ ids: [String]) async {
     if !ids.isEmpty { await notifier.withdraw(ids) }
+  }
+
+  /// The notice of an answer stands under its talk, and what was forgotten is a message or a run. Of one that is not
+  /// here any notice can tell, so all of them go: what is unread is still in the inbox.
+  private func forget(_ refs: [String]) async throws {
+    let talks = try await store.talks(of: refs)
+    await withdraw(refs + talks.found)
+    // The service of the system can stand still, and nothing else waits for it.
+    if !talks.isWhole { Task { await withdraw(shownTalks()) } }
+  }
+
+  /// Whichever device they were read on: of what is read no notice is needed.
+  func withdrawRead(_ talks: [ThreadId]) async {
+    await withdraw((try? await store.read(among: talks)) ?? [])
+  }
+
+  private func shownTalks() async -> [ThreadId] {
+    await notifier.delivered().filter { $0.hasPrefix("thr_") }
   }
 
   // MARK: Presence
@@ -593,7 +621,8 @@ public actor SyncEngine {
 
   private func tellPresence() async throws {
     guard let socket else { return }
-    let frame = StreamPresence(presence: presence, timeZone: TimeZone.current.identifier)
+    let frame = StreamPresence(
+      presence: presence, timeZone: TimeZone.current.identifier, kit: StreamPresence.ownKit)
     try await socket.send(String(decoding: JSONEncoder().encode(frame), as: UTF8.self))
   }
 

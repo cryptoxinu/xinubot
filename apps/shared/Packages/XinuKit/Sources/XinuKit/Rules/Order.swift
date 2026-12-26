@@ -125,7 +125,7 @@ enum Order {
     case "Q": [Reading(turn: 4) { $0[0] }]
     case "QY": [Reading(turn: 0) { $0[1] * 4 + $0[0] }]
     case "YQ": [Reading(turn: 0) { $0[0] * 4 + $0[1] }]
-    case "WNY": [Reading(turn: 0) { $0[2] * 53 + $0[1] }]
+    case "WNY": [Reading(turn: 0) { (1...53).contains($0[1]) ? $0[2] * 53 + $0[1] : nil }]
     default: []
     }
   }
@@ -181,6 +181,7 @@ enum Order {
   /// 0 for the first, 1 for the next: two readings that give the same order are one.
   private static func ranks(_ places: [Int]) -> [Int] {
     let sorted = Set(places).sorted()
-    return places.map { sorted.firstIndex(of: $0) ?? 0 }
+    let rank = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($1, $0) })
+    return places.map { rank[$0] ?? 0 }
   }
 }

@@ -157,6 +157,39 @@ test('view.row_ids: a row is found by the id that the bot gave it before code to
   assert.match(JSON.stringify(now?.view), /"cost":35/);
 });
 
+test('view.row_ids: a former id that two rows may have had changes and removes nothing, and both are named', () => {
+  const march = { id: 'water_jan', cells: { what: 'March', cost: 40 } };
+  for (const [first, name] of [
+    [march, 'March'],
+    [january(31, 'jan'), 'January'],
+  ] as const) {
+    const base = check([
+      bill('power', 'Power', [january(80, 'jan')]),
+      bill('water', 'Water', [first, january(30, 'jan')]),
+    ]).whole;
+    assert.ok(base);
+    assert.deepEqual(idsOf(base), ['jan', 'water_jan', 'water_jan_2']);
+    for (const op of [
+      { op: 'row', block: 'water', row: { id: 'jan', cells: { cost: 35 } } },
+      { op: 'remove', block: 'water', row: 'jan' },
+    ]) {
+      const report = new Report();
+      assert.equal(changed(base, [op], report), undefined, `${op.op} beside ${name}`);
+      assert.deepEqual(
+        report.faults.map((f) => f.code),
+        ['same_name'],
+      );
+      const [{ says: told = '' } = {}] = report.faults;
+      assert.ok(told.includes(`water_jan (${name}) in place 1 and water_jan_2 (January) in place 2`), told);
+    }
+    // By the name it has now, each of them is found.
+    const own = { op: 'row', block: 'water', row: { id: 'water_jan', cells: { cost: 41 } } };
+    const now = changed(base, [own], new Report())?.view as unknown as View;
+    const costs = now.blocks.flatMap((b) => (b.type === 'table' ? b.rows.map((r) => r.cells['cost']) : []));
+    assert.deepEqual(costs, [80, 41, 30]);
+  }
+});
+
 test('view.row_ids: a tap that filters or changes a row follows its new name (K90-42)', () => {
   const only = { op: 'filter', block: 'water', where: { field: 'id', is: 'jan' } };
   const found = checkView(

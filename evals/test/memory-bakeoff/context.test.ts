@@ -116,3 +116,36 @@ test('bakeoff.model: a paid call stops at the cap and counts what was used', asy
   await assert.rejects(m.ask('a', 'b'.repeat(3000), 10), /cap/);
   assert.equal(calls, 1);
 });
+
+test('bakeoff.model: a price or a cap that is no number of dollars is refused before the first call', () => {
+  const good = { url: 'http://127.0.0.1:9', model: 'x', key: 'k', input: 10, output: 50, cap: 2 };
+  const none = (): Promise<Response> => assert.fail('nothing is called');
+  for (const field of ['cap', 'input', 'output'])
+    for (const n of [NaN, -1, Infinity])
+      assert.throws(() => overNetwork({ ...good, [field]: n }, none), new RegExp(`^Error: ${field} has`));
+});
+
+test('bakeoff.model: an answer that does not say what it used counts as the most it can have cost', async () => {
+  const usages = [
+    undefined,
+    null,
+    {},
+    { completion_tokens: 3 },
+    { prompt_tokens: null, completion_tokens: 3 },
+  ];
+  for (const usage of usages) {
+    let calls = 0;
+    const reply = (): Promise<Response> => {
+      calls++;
+      return Promise.resolve(Response.json({ choices: [{ message: { content: 'yes' } }], usage }));
+    };
+    const m = overNetwork(
+      { url: 'http://127.0.0.1:9', model: 'x', key: 'k', input: 0, output: 1000, cap: 0.015 },
+      reply,
+    );
+    await m.ask('a', 'b', 10);
+    assert.equal(m.spent(), 0.01, `usage: ${JSON.stringify(usage)}`);
+    await assert.rejects(m.ask('a', 'b', 10), /cap/);
+    assert.equal(calls, 1);
+  }
+});

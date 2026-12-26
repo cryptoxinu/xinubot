@@ -56,6 +56,18 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Your bots may never use add_task of tasks',
     ],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
+    ['thing_setting', 'full_access', { choice: 'on', manifest: 'a'.repeat(64) }, 'Every bot has full access'],
+    ['thing_setting', 'full_access', 'ask_first', 'Every bot asks you first'],
+    ['thing_setting', 'full_access', null, 'Nothing is chosen for every bot'],
+    ['thing_setting', 'ada.full_access', { choice: 'on', manifest: 'odd' }, 'Ada asks you first'],
+    ['thing_setting', 'ada.full_access', null, 'Ada does as every bot does'],
+    [
+      ...(['thing_setting', 'send.known', 'send'] as const),
+      'Messages to people you have written to go out without being shown to you',
+    ],
+    ['thing_setting', 'send.new', 'show', 'Messages to new people are shown to you first'],
+    ['thing_setting', 'undo_seconds', 20, 'What is sent waits 20 seconds, so that you can undo it'],
+    ['thing_setting', 'local_only.work', true, 'Nothing from Work goes to a search outside this Mac'],
     [
       'thing_setting',
       'mcp:tasks:list',

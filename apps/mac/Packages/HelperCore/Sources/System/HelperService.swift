@@ -30,6 +30,8 @@ public final class HelperService: Sendable {
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
+    /// Calls a new Mac there, and says where that one finds this Mac. Nil when nobody answers.
+    public var dial: @Sendable (OfferedLink) async throws -> LinkPlace?
     public var signer: (any HostSigning)?
 
     public init(
@@ -41,6 +43,7 @@ public final class HelperService: Sendable {
       updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
+      dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
       signer: (any HostSigning)? = nil
     ) {
       self.state = state
@@ -60,6 +63,7 @@ public final class HelperService: Sendable {
       self.files = files
       self.admit = admit
       self.place = place
+      self.dial = dial
       self.signer = signer
     }
   }
@@ -75,6 +79,7 @@ public final class HelperService: Sendable {
   public let pairing: PairingDesk
   public let offers: OfferDesk
   public let enrolment: Enrolment
+  let offered = OfferedWays()
   public let policy: PolicyRules
 
   public init(_ given: Parts) {
@@ -298,6 +303,14 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemLinkDial:
+      let p = try fromJSON(DeviceEnrolParams.self, params)
+      // Kept only once the Mac has answered: a device that is stored and then taken back counts as revoked for good.
+      try service.enrolment.check(p)
+      guard let to = service.offered.take(p.offer, now: parts.clock.millis()) else {
+        return .object([:])
+      }
+      return try jsonValue(LinkDialed(link: try await parts.dial(to)))
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)

@@ -11,6 +11,7 @@ public let registrations: [Registration] = [
   .card(ProgressModule.self),
   .card(TableModule.self),
   .card(TripModule.self),
+  .card(ViewModule.self),
   .card(ChallengeModule.self),
   .card(SignInModule.self),
   .card(ProposalModule.self),

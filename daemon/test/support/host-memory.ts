@@ -61,6 +61,9 @@ export class HostMemory {
   readonly devices = new Set<string>();
   /** Those that came in through another device, until the owner has said that they are theirs. */
   readonly #asked = new Set<string>();
+  /** The keys that sign requests: of each device that came through another one, and of those that were removed. */
+  readonly #signers = new Map<string, string>();
+  readonly #struckOff = new Set<string>();
   /** What such a device gave, by its id. */
   readonly aside = new Map<string, Map<string, string>>();
   readonly grants = new Set<string>();
@@ -330,6 +333,11 @@ export class HostMemory {
     }
   }
 
+  /** Whether a device with this key was enrolled through another one and then removed. It never comes back with it. */
+  isStruckOff(signPub: string): boolean {
+    return this.#struckOff.has(signPub);
+  }
+
   /** What the calls `system.*` tell of trust, by their names. */
   hear(method: string, p: JsonObject): void {
     const list = (v: Json | undefined): string[] => (Array.isArray(v) ? v.map(String) : []);
@@ -339,9 +347,12 @@ export class HostMemory {
     };
     if (method === 'system.grant_revoked') this.grants.add(text('grantId'));
     else if (method === 'system.key_retired') this.endKey(text('keyId'));
-    else if (method === 'system.device_revoked') this.endDevice(text('deviceId'), list(p['keyIds']));
-    else if (method === 'system.device_enrol') {
-      const { approvePub } = p['offer'] as { approvePub?: string };
+    else if (method === 'system.device_revoked') {
+      this.endDevice(text('deviceId'), list(p['keyIds']));
+      this.#struckOff.add(this.#signers.get(text('deviceId')) ?? '');
+    } else if (method === 'system.device_enrol') {
+      const { approvePub, signPub } = p['offer'] as { approvePub?: string; signPub: string };
+      this.#signers.set(text('deviceId'), signPub);
       // Said again it is no new enrolment.
       if (!this.keys.has(text('keyId'))) this.#asked.add(text('deviceId'));
       if (approvePub !== undefined)

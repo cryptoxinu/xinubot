@@ -217,7 +217,9 @@ extension HouseWords {
     case .power: return value.word == "on" ? "On" : "Off"
     case .level: return "\(value.whole ?? 0)%"
     case .target: return "Set to \(degrees(value.whole ?? 0))"
-    case .cover: return value.fields["position"]?.whole.map(open) ?? "Stopped"
+    case .cover:
+      if value.fields["moving"]?.isTrue == true { return "Moving" }
+      return value.fields["position"]?.whole.map(open) ?? "Stopped"
     case .colour, .white: return "New colour"
     case .media:
       return value.fields["play"]?.word.map(capital)

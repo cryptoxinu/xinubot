@@ -88,7 +88,9 @@ private struct EnrolCase {
       (.approvalMismatch, try c.params(change: { $0.hostInstalled = false })),
       // The key of the link is one of the things that the owner signed.
       (
-        .approvalMismatch, try c.params(change: { $0.linkPub = String(repeating: "0a", count: 32) })
+        .approvalMismatch,
+        try c.params(change: { $0.link = .init(id: String(repeating: "0a", count: 32), relays: []) }
+        )
       ),
       (.approvalMismatch, try c.params(change: { $0.offerExpiresAt = 2001 })),
       (.approvalMismatch, try c.params(change: { $0.deviceId = other })),
@@ -130,6 +132,22 @@ private struct EnrolCase {
     var fresh = try c.params(approve: TestDevice("7").approvePub, offerId: "o2")
     fresh.deviceId = moved.deviceId
     #expect(c.refused(fresh) == .deviceRevoked)
+  }
+
+  /// Its answer was lost, so the Mac shows a second code before it has ever called.
+  @Test func aFirstKeyThatIsReplacedBeforeItsUseGivesWayAtTheFirstCall() throws {
+    let c = try EnrolCase()
+    let next = TestDevice("7")
+    #expect(c.refused(try c.params()) == nil)
+    #expect(c.refused(try c.params(approve: next.approvePub, offerId: "o2")) == nil)
+    try c.enrolment.keyRetired(c.mac.approveId, activates: nil)
+    #expect(c.keys[next.approveId]?.state == .pending)
+    // With the first call, and once more at the next start.
+    for _ in 0..<2 {
+      try c.enrolment.keyRetired(c.mac.approveId, activates: next.approveId)
+      #expect(c.keys[next.approveId]?.state == .active)
+    }
+    #expect(c.keys[c.mac.approveId]?.state == .retired)
   }
 
   @Test func anOfferWithoutAnApprovalKeyAddsNone() throws {

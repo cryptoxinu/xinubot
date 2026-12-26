@@ -158,3 +158,31 @@ test('house.order: a device that has not said what it is can be seen, and remove
   h.store.tx((x) => h.house.forget(x, dev(1)));
   assert.deepEqual(h.view().bare, []);
 });
+
+test('house.order: an act that waits for the one before it goes out within 3 seconds or not at all (R-537, point 7)', async (t) => {
+  const h = await fakeHouse(t, {
+    has: (d) => d.has(1, { name: 'Blind', kind: 'blind', told: { cover: { position: 100, moving: false } } }),
+  });
+  let answers = (): void => undefined;
+  const holds = () => new Promise<'confirmed'>((resolve) => (answers = () => resolve('confirmed')));
+  const sent = () => h.driver.asked.filter((a) => a.startsWith('act'));
+  /** Two taps, 100 ms apart. The blind answers the first one after `ms`, and the second one at once. */
+  const taps = async (first: number, second: number, ms: number) => {
+    h.driver.asked.length = 0;
+    h.driver.answers.set(prt(1), holds);
+    h.act(1, 'cover', first);
+    await h.clock.advance(100);
+    const last = h.act(1, 'cover', second);
+    await h.clock.advance(ms - 100);
+    assert.deepEqual(sent(), [`act cover ${first}`], 'one at a time');
+    h.driver.answers.delete(prt(1));
+    answers();
+    await h.clock.advance(10);
+    return h.house.ended(last);
+  };
+  assert.equal((await taps(40, 60, 1_000))[0]?.result, 'confirmed');
+  assert.deepEqual(sent(), ['act cover 40', 'act cover 60']);
+  const [late] = await taps(20, 80, 8_000);
+  assert.deepEqual(sent(), ['act cover 20'], 'nothing moves so long after the tap');
+  assert.equal(late?.result, 'no_answer');
+});

@@ -295,11 +295,13 @@ test('aside.handed_on: a word in the talk of a task that another bot has marks t
     });
   });
   assert.equal(await d.ask(threadId, 'Give it to Ada.'), 'succeeded', lines(d));
-  await until('the result is back', () =>
-    d
-      .rows("SELECT state FROM runs WHERE link IN ('handoff', 'report')")
-      .every((r, _n, all) => all.length === 2 && r['state'] === 'succeeded'),
-  );
+  await until('the result is back', () => {
+    const rows = d.rows("SELECT link, state FROM runs WHERE link IN ('handoff', 'report') ORDER BY link");
+    return (
+      rows.map((r) => `${String(r['link'])} ${String(r['state'])}`).join() ===
+      'handoff succeeded,report succeeded'
+    );
+  });
   const [task] = d.rows("SELECT id, thread_id FROM runs WHERE link = 'handoff'");
   const doubts = async (thread: string): Promise<boolean> => {
     const run = await start(d, d.phone, 'And now?', thread);

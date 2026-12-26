@@ -91,3 +91,60 @@ test('a rule goes by being said, and code asks when it is not clear which', () =
   assert.deepEqual([gone?.task.rules.length, lost(task, gone?.task).length], [0, 1]);
   assert.equal(after(task, 'Drop the rule about luggage.'), null);
 });
+
+test('a place that is never to go stays, and the owner is taken at their word', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  for (const words of [
+    'Never remove Kestrel.',
+    "Don't drop Kestrel.",
+    "Don't stop checking Kestrel.",
+    'Never search without Kestrel, Rondo and Wayline.',
+    "Don't ever take Kestrel out.",
+    "You don't have to skip Kestrel any more.",
+  ]) {
+    const now = after(task, words)?.task;
+    assert.deepEqual(labels(now), labels(task), words);
+    assert.deepEqual(
+      now?.rules.map((r) => r.words),
+      ['Never book anything.', words],
+    );
+  }
+  const both = after(task, 'Drop Rondo, but never remove Kestrel.')?.task;
+  assert.deepEqual(labels(both), ['award seats at Larkwing', 'fares on Farefinch', 'Kestrel', 'Wayline']);
+  assert.equal(both?.rules.length, 2);
+  // A rule that is never to go does not go either.
+  assert.equal(after(task, 'Never drop the rule about booking.')?.task.rules.length, 2);
+});
+
+test('the least and the most are two rules, and a rule whose place is taken is named', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const most = after(task, 'Never above 900 euros.');
+  assert.equal(most?.line, 'From now on: never above 900 euros.');
+  const both = after(most.task, 'Never below 500 euros.');
+  assert.deepEqual(
+    both?.task.rules.slice(1).map((r) => r.check),
+    [
+      { kind: 'limit', field: 'price', op: 'max', value: '900 EUR' },
+      { kind: 'limit', field: 'price', op: 'min', value: '500 EUR' },
+    ],
+  );
+  assert.doesNotMatch(both?.line ?? '', /holds no more/);
+  for (const [words, op] of [
+    ['Never below 4 stars.', 'min'],
+    ['Not less than 4 stars.', 'min'],
+    ['No less than 4 stars.', 'min'],
+    ["Don't go under 4 stars.", 'min'],
+    ['Skip hotels under 4 stars.', 'min'],
+    ['Never go over 4 stars.', 'max'],
+    ['No breakfast, and under 4 stars.', 'max'],
+    ['Show at least 5 results under 4 stars.', 'max'],
+  ] as const)
+    assert.deepEqual(
+      after(task, words)?.task.rules[1]?.check,
+      { kind: 'limit', field: 'rating', op, value: '4' },
+      words,
+    );
+  const less = after(both?.task ?? task, 'Never above 700 euros.');
+  assert.equal(less?.task.rules.length, 3);
+  assert.match(less.line, /This holds no more: "Never above 900 euros"\.$/);
+});

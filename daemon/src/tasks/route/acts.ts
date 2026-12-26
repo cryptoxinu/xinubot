@@ -52,15 +52,6 @@ const LITTLE =
 
 /** Things of the world that can be undone or cancelled, and are no change of a task. */
 export const DONE_THINGS = OTHER;
-const afterwards =
-  (form: RegExp) =>
-  (plain: string): string | null => {
-    const m = form.exec(plain);
-    return m === null ? null : plain.slice(m.index + m[0].length);
-  };
-/** What stands after a word that takes back, or after one that takes away. Null: there is none. */
-export const undoesIn = afterwards(UNDO);
-export const removesIn = afterwards(REMOVE);
 
 /** The name of a task as somebody says it, and as it is written. */
 export const spelled = (name: string): string[] => [name.replaceAll('-', ' '), name];

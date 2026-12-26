@@ -127,7 +127,7 @@ export function mountReads(p: Parts): void {
     },
     handle(_t, _q, c, budget) {
       const week = h().clock.now() - WEEK_MS;
-      const askedMost = h().optional('policy')?.askedMost(week) ?? null;
+      const askedMost = h().optional('policy')?.askedMost(week, c.deviceId) ?? null;
       return ok(
         asJson({ ...(budget as Budget).report(c.deviceId), ...(askedMost === null ? {} : { askedMost }) }),
       );

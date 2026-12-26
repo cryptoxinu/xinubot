@@ -181,8 +181,8 @@ extension KitView {
   /// Every row of a block as it is drawn; nil for a block that has none.
   public func rows(of block: Block, state: KitState) -> [KitRow]? {
     switch block {
-    case .list(let b): Rules.kept(b.rows.map(\.row), b.where, state)
-    case .table(let b): Rules.kept(b.rows.map(\.row), b.where, state)
+    case .list(let b): Rules.kept(b.rows.map(\.row), b.where, state, of: block)
+    case .table(let b): Rules.kept(b.rows.map(\.row), b.where, state, of: block)
     case .timeline(let b): b.events.map(\.row)
     case .calendar(let b): calendarRows(b, state)
     case .chart(let b):
@@ -212,7 +212,7 @@ extension KitView {
     let all: [KitRow]
     switch b.rows == b.id ? nil : block(b.rows) {
     case .calendar(let from): all = (from.events ?? []).map(\.row)
-    case .some(let from): all = counted(from, state: state) ?? []
+    case .some(let from): all = (counted(from, state: state) ?? []).map(Rules.judged(from))
     case nil: all = b.events?.map(\.row) ?? b.values?.map(\.row) ?? []
     }
     let ends = b.kind == .day ? (b.day, b.day) : (b.from, b.to)

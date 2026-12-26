@@ -6,6 +6,7 @@ import { visible } from '../fetch/visible.ts';
 import { type Got, type Http, retryAfter } from '../http.ts';
 import {
   type Found,
+  type Freshness,
   type Outcome,
   type Question,
   type SearchResult,
@@ -42,6 +43,8 @@ export interface Source {
   costClass: 'free' | 'paid';
   /** It bills what it finds, so a single question can cost any sum unless something caps it (rule 12). */
   perItem?: { offeredMicro: number };
+  /** It can hold a request to what is reserved for it, so that `billing.cap: enforced` in its entry says something. */
+  hasCap?: true;
   ready(q: Question): Promise<Ready | Skip>;
 }
 export interface SourceParts {
@@ -129,15 +132,25 @@ export async function postJson(
   }
 }
 
+const DAY = 24 * 60 * 60_000;
+const DAYS: Record<Freshness, number> = { day: 1, week: 7, month: 31, year: 366 };
+/** When the time that was asked for begins, in ISO form. */
+export const sinceOf = (f: Freshness | undefined, now: number): string | undefined =>
+  f === undefined ? undefined : new Date(now - DAYS[f] * DAY).toISOString();
+
 const oneLine = (s: string, most: number): string => {
   const line = visible(s).replace(/\s+/g, ' ').trim();
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
 };
-/** The results that have an address of the web, each once, in the order of the service. */
+/**
+ * The results that have an address of the web, each once, in the order of the service. `since`: a day (`YYYY-MM-DD`);
+ * what is known to be older is left out.
+ */
 export function resultsOf(
   given: { url: unknown; title: unknown; snippet: unknown; publishedAt?: unknown }[],
   provider: string,
   most: number,
+  since = '',
 ): SearchResult[] {
   const seen = new Set<string>();
   return given
@@ -148,12 +161,14 @@ export function resultsOf(
       if (seen.has(url.href)) return [];
       seen.add(url.href);
       const at = Date.parse(textOf(r.publishedAt));
+      const publishedAt = Number.isNaN(at) ? undefined : new Date(at).toISOString().slice(0, 10);
+      if (publishedAt !== undefined && publishedAt < since) return [];
       return [
         {
           ...{ url: url.href, provider },
           title: oneLine(textOf(r.title), TITLE) || url.hostname,
           snippet: oneLine(textOf(r.snippet), SNIPPET),
-          ...(Number.isNaN(at) ? {} : { publishedAt: new Date(at).toISOString().slice(0, 10) }),
+          ...(publishedAt === undefined ? {} : { publishedAt }),
         },
       ];
     })

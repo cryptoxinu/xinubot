@@ -50,6 +50,20 @@ private struct SealThief: CardModule {
   static func detail(_ model: String, _ context: CardContext) -> some View { Text(model) }
 }
 
+/// A page of its own that is high enough and shows nothing.
+private struct Blank: CardModule {
+  static let kind = CardKind.notice
+  static let look = CardLook.bare
+  static func model(_ card: CardRecord) throws -> String { try SampleModule.model(card) }
+  static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
+  static func row(_ model: String, _ context: CardContext) -> some View {
+    Text(model).frame(height: 40)
+  }
+  static func detail(_ model: String, _ context: CardContext) -> some View {
+    Color.clear.frame(height: 200)
+  }
+}
+
 /// Draws below its own content, where the framework has the state and the actions.
 private struct Intruder: CardModule {
   static let kind = CardKind.notice
@@ -310,6 +324,20 @@ private func notice(
     #expect(CardHarness.run(NoticeSample.self, fixtures: fixtures) == [])
     #expect(CardHarness.run(NoticePart.self, on: NoticeSample.self, fixtures: fixtures) == [])
     #expect(!CardHarness.run(SealThief.self, fixtures: [.init("thief", notice())]).isEmpty)
+    // Every page is blank, and no row is.
+    let blank = CardHarness.run(Blank.self, fixtures: [.init("blank", notice())])
+    #expect(blank.count == 4 && blank.allSatisfy { $0.hasSuffix("detail): empty") }, "\(blank)")
+  }
+
+  /// A view that was read by an old number is the old one, so that no test passes for want of the newest.
+  @Test func theHarnessGivesTheRevisionThatIsAskedFor() async throws {
+    let host = HarnessHost()
+    let id = "vw_01JZ0000000000000000000001"
+    for rev in 1...2 { host.views[id] = KitView(id: id, rev: rev, title: "\(rev)", blocks: []) }
+    let read = { (rev: Int?) in try await host.view(id, rev: rev, in: "thr_1").view.rev }
+    #expect(try await read(nil) == 2)
+    #expect(try await read(1) == 1)
+    await #expect(throws: DaemonError.self) { try await read(3) }
   }
 }
 

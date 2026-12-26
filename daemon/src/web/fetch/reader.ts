@@ -42,7 +42,10 @@ export async function askReader(
     const text = textOf(data['content']).trim();
     return text === '' ? null : { title: textOf(data['title']).slice(0, 300), text };
   } catch (e) {
-    if (o.signal.aborted) throw e;
+    if (o.signal.aborted) {
+      p.breaker.unused(name);
+      throw e;
+    }
     if (e instanceof XinuError && e.code === 'timeout') p.breaker.report(name, 'timeout');
     else p.breaker.unused(name);
     return null;

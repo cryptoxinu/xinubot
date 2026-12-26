@@ -45,6 +45,20 @@ test('view.check: a cut says how many it hides, and what they are', () => {
   ]);
 });
 
+test('view.check: a total that a card hides above the last one is named, and is none of the rows', () => {
+  const lines = (n: number, ...totals: string[]): (string | null)[] =>
+    line(
+      viewOf([
+        { type: 'list', rows: [...rows(n), ...totals.map((title) => ({ title, end: 1, isTotal: true }))] },
+      ]),
+      'list',
+    );
+  assert.deepEqual(lines(5, 'Total'), ['2 more: Row 3, Row 4']);
+  assert.deepEqual(lines(5, 'Net', 'VAT', 'Total'), ['2 more: Row 3, Row 4; also Net, VAT']);
+  assert.deepEqual(lines(2, 'Net', 'VAT', 'Total'), ['Also Net, VAT']);
+  assert.deepEqual(lines(2, 'Net', 'VAT', 'Tip', 'Total'), ['Also Net, VAT and 1 other']);
+});
+
 test('view.check: what was not checked and what is picked is never cut', () => {
   const view = viewOf([
     {

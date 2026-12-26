@@ -523,7 +523,9 @@ export function saved(
 /** Why something was not kept, in one line and without a word of what it was. */
 function notKept(e: XinuError): string {
   if (/ skills of its own that are on/u.test(e.message)) return SO_MANY;
-  const field = e.details?.['field'];
+  const { field, limit } = e.details ?? {};
+  if (limit !== undefined)
+    return 'I could not keep that: the list of your rules is full. Take one out first.';
   if (field === 'the file')
     return 'I could not keep that: this task has grown too long. Take something out of it first.';
   if (/is longer than/u.test(e.message))
@@ -596,10 +598,13 @@ function meantIn(
     };
   };
   if (ours.length > 0) return ours.map(read);
-  // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do.
+  // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do. With one
+  // between them that is left out, only the model can say which it means, and the one between is never kept with them.
   const free = wanted.filter((x) => as === 'undo' || !s.words.slice(x.start, x.end).trimEnd().endsWith('?'));
   const [first, last] = [free[0], free.at(-1)];
   if (first === undefined || last === undefined) return [];
+  if (all.some((x) => x.start > first.start && x.end < last.end && !free.includes(x)))
+    throw new XinuError('invalid_argument', 'say in "sentence" which sentence of that message teaches');
   return [
     read({
       ...{ messageId: s.messageId, start: first.start, end: last.end, sure: false },

@@ -54,6 +54,7 @@ const chunkIs = (q: Reach): string =>
       ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')} OR c.scope = $here`} ELSE 0 END`,
     ...(q.kinds === undefined ? [] : [`c.kind IN ${IN('kinds')}`]),
     ...(q.within === undefined ? [] : ['c.created_at BETWEEN $from AND $to']),
+    ...(q.asOf === undefined ? [] : ['c.created_at <= $asOf']),
     `c.id NOT IN (${HIDDEN}) AND c.path NOT IN (${HIDDEN})`,
   ].join(' AND ');
 

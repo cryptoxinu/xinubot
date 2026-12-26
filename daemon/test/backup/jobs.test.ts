@@ -52,6 +52,37 @@ test('gate.first_account: each condition by itself, a key that changes, and a dr
   await b.idle();
 });
 
+test('gate.first_account: when the only set goes on the word of the owner, nothing is proven until a new one is there', async (t) => {
+  const lab = await backupLab(t);
+  const { b, hour } = jobsOf(lab);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  const [first = ''] = lab.sets();
+  assert.deepEqual([b.status().state, b.mayConnect()], ['ok', null]);
+  lab.purge('tmb_1');
+  lab.free = 0;
+  await b.keep(first, false);
+  await b.idle();
+  assert.deepEqual(lab.sets(), []);
+  assert.deepEqual([b.status().state, b.status().lastGoodAt], ['failed', undefined]);
+  assert.equal(b.mayConnect(), 'restore_not_proven');
+  lab.free = 100 * GB;
+  await hour();
+  assert.equal(lab.sets().length, 1);
+  assert.deepEqual([b.status().state, b.mayConnect()], ['ok', null]);
+  // With room for it the next one is made at once, and one that is left counts as the last good one.
+  lab.purge('tmb_2');
+  await b.keep(lab.sets()[0] ?? '', false);
+  await b.idle();
+  assert.equal(lab.sets().length, 1);
+  const [older] = lab.runner.sets();
+  await lab.clock.advance(DAY);
+  await b.run('nightly');
+  lab.purge('tmb_3');
+  await b.keep(lab.sets().at(-1) ?? '', false);
+  assert.deepEqual([lab.sets(), b.status().lastGoodAt], [[older?.name], older?.at]);
+});
+
 test('destination.missing: health says so within the hour, a notice comes after two nights, and its return is enough', async (t) => {
   const lab = await backupLab(t);
   const { b, notices, health, hour } = jobsOf(lab);

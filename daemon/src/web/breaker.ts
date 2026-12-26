@@ -88,7 +88,8 @@ export class Breaker implements CircuitBreaker {
     const row = this.#row(provider);
     if (o === 'ok') {
       this.#failed.delete(provider);
-      if (row !== null)
+      // One that rests has let nobody go since: this answers an older request, and ends no rest that began after it.
+      if (row !== null && row.state !== 'open')
         this.#store().tx((t) => t.prepare('DELETE FROM breakers WHERE provider = ?').run([provider]));
       return;
     }

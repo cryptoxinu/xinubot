@@ -60,16 +60,22 @@ extension Rules {
 
   private static func isTotal(_ row: KitRow) -> Bool { row["isTotal"] == .bool(true) }
 
-  private static func seen(_ block: Block, _ row: KitRow, _ index: Int) -> Seen {
+  private static func isKept(_ row: KitRow) -> Bool {
+    row["keep"] == .bool(true) || row["state"] == .string("not_checked")
+  }
+
+  private static func seen(
+    _ block: Block, _ row: KitRow, _ index: Int, _ judge: (KitRow) -> KitRow
+  ) -> Seen {
     var seen = Seen(index: index)
     seen.pick = row["pick"] == .bool(true)
-    seen.keep = row["keep"] == .bool(true) || row["state"] == .string("not_checked")
+    seen.keep = isKept(row)
     seen.total = isTotal(row)
     seen.group = text(row["group"])
     if case .table(let table) = block {
       let key = valueColumn(table)
       seen.name = text(table.columns.first.flatMap { row[$0.key] })
-      seen.value = key.flatMap { Amount(row[$0]) }
+      seen.value = key.flatMap { Amount(judge(row)[$0]) }
       if seen.value?.unit == "" {
         seen.value?.unit = table.columns.first { $0.key == key }?.unit ?? ""
       }
@@ -82,12 +88,12 @@ extension Rules {
     return seen
   }
 
-  private static func more(_ hidden: [Seen]) -> More? {
+  private static func more(_ hidden: [Seen], _ hand: Hand) -> More? {
     if hidden.isEmpty { return nil }
     let names = hidden.prefix(2).map { s in
-      if let time = s.time { return "\(s.name) at \(time)" }
+      if let time = s.time { return "\(s.name) at \(hand.time(time))" }
       guard hidden.count == 1, let value = s.value, !value.unit.isEmpty else { return s.name }
-      return "\(s.name), \(sayAmount(value.n, unit: value.unit))"
+      return "\(s.name), \(hand.number(sayAmount(value.n, unit: value.unit)))"
     }
     var more = More(count: hidden.count, names: names, others: hidden.count - names.count)
     let values = hidden.compactMap(\.value)
@@ -101,7 +107,7 @@ extension Rules {
   }
 
   /// "2 more: Dentist at 15:30, Pick up the print at 18:00", "3 more, from 240 to 301 EUR".
-  public static func say(_ m: More) -> String {
+  static func say(_ m: More, _ hand: Hand = .shared) -> String {
     guard let v = m.valued else {
       let rest = m.others == 0 ? "" : " and \(m.others) \(m.others == 1 ? "other" : "others")"
       let between = m.names.contains { $0.contains(",") } ? "; " : ", "
@@ -109,10 +115,19 @@ extension Rules {
     }
     let range =
       v.from == v.to
-      ? "at \(sayAmount(v.from, unit: v.unit))"
-      : "from \(sayNumber(v.from, unit: v.unit)) to \(sayAmount(v.to, unit: v.unit))"
+      ? "at \(hand.number(sayAmount(v.from, unit: v.unit)))"
+      : "from \(hand.number(sayNumber(v.from, unit: v.unit))) to \(hand.number(sayAmount(v.to, unit: v.unit)))"
     return v.count == m.count
       ? "\(m.count) more, \(range)" : "\(m.count) more, \(v.count) of them \(range)"
+  }
+
+  /// "2 more: Paint, Lamps; also Net, VAT": a total that stands over the last one is no row that is counted, and is named.
+  private static func line(_ more: More?, _ totals: [Seen], _ hand: Hand) -> String? {
+    if totals.isEmpty { return more.map { say($0, hand) } }
+    let rest = totals.count - 2
+    let names = totals.prefix(2).map(\.name).joined(separator: ", ")
+    let also = names + (rest <= 0 ? "" : " and \(rest) \(rest == 1 ? "other" : "others")")
+    return more.map { "\(say($0, hand)); also \(also)" } ?? "Also \(also)"
   }
 
   /// The rows of a block in the order they stand: sorted, filtered and shuffled as the state says. A total row stands
@@ -135,8 +150,9 @@ extension Rules {
     }
     let tapped = filter(state[key(block.id, .where)])
     let wheres = [own, tapped].compactMap(\.self)
+    let judge = judged(block)
     let kept = (view.rows(of: bare, state: state) ?? []).enumerated().map { (index: $0, row: $1) }
-      .filter { entry in wheres.allSatisfy { matches(entry.row, $0, state) } }
+      .filter { entry in wheres.allSatisfy { matches(judge(entry.row), $0, state) } }
       .filter { tapped == nil || !isTotal($0.row) }
     let below = { (list: [(index: Int, row: KitRow)]) in
       list.filter { !isTotal($0.row) } + kept.filter { isTotal($0.row) }
@@ -149,7 +165,7 @@ extension Rules {
       return below(kept.sorted { (place($0), $0.index) < (place($1), $1.index) })
     }
     guard let field = state[key(block.id, .sort)]?.text ?? by else { return kept }
-    return below(sorted(kept.map(\.row), by: field).map { kept[$0] })
+    return below(sorted(kept.map { judge($0.row) }, by: field).map { kept[$0] })
   }
 
   /// The first row that is not over: by its state, else by the clock where rows have a time.
@@ -176,9 +192,9 @@ extension Rules {
   /// At most `limit` rows a group, and the last total row below them. A pick, a row that was not checked and one that
   /// failed are never cut. What happens in order is shown from where it stands now, with the last thing done before it.
   /// `now` is local: "2027-03-11T09:41".
-  public static func cut(
+  static func cut(
     _ view: KitView, _ block: Block, state: KitState = [:], limit: Int = Card.rows,
-    now: String? = nil
+    now: String? = nil, hand: Hand = .shared
   ) -> [CutGroup] {
     var limit = limit
     var before = 0
@@ -186,7 +202,8 @@ extension Rules {
     if case .timeline = block { before = 1 }
     let standing = standing(view, block, state: state)
     let source = Dictionary(uniqueKeysWithValues: standing.map { ($0.index, $0.row) })
-    let rows = standing.map { seen(block, $0.row, $0.index) }
+    let judge = judged(block)
+    let rows = standing.map { seen(block, $0.row, $0.index, judge) }
     var groups: [String] = []
     for row in rows where !groups.contains(row.group) { groups.append(row.group) }
     return groups.map { group in
@@ -202,10 +219,10 @@ extension Rules {
       let totals = own.filter { $0.index == total?.index || ($0.total && $0.keep) }
       let stand = Set((held + free + totals).map(\.index))
       let hidden = (mine[from...] + mine[..<from]).filter { !stand.contains($0.index) }
-      let more = more(hidden)
+      let more = more(hidden, hand)
       return CutGroup(
         group: group, rows: own.map(\.index).filter(stand.contains), more: more,
-        line: more.map { say($0) })
+        line: line(more, own.filter { $0.total && !stand.contains($0.index) }, hand))
     }
   }
 
@@ -235,7 +252,7 @@ extension Rules {
       case .text(let b): b.kind == .warning
       case .leftOut: true
       case .list, .timeline:
-        (view.rows(of: block, state: state) ?? []).contains { seen(block, $0, 0).keep }
+        (view.rows(of: block, state: state) ?? []).contains(where: isKept)
       default: false
       }
     }

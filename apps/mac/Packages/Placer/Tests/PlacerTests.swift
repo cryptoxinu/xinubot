@@ -260,12 +260,39 @@ import XinuProtocol
     #expect(SystemBuildCheck(team: "A\" or true", bundleId: "x", commands: commands) == nil)
   }
 
+  private func reach(_ service: PlaceService) -> PlacerClient? {
+    PlacerClient(clock: SystemClock()) { PlacerClient.Line(endpoint: service.endpoint) }
+  }
+
+  /// The program of root was not there for a moment: Xinu Host finds it again without a new start (GA-9).
+  @Test func aLineThatFoundNobodyIsReplaced() async throws {
+    let site = try Site()
+    let service = PlaceService(
+      service: nil, caller: .init(requirement: "", account: getuid(), app: ""),
+      placer: site.placer()
+    ) { _ in true }
+    let isThere = Mutex(false)
+    let client = try #require(
+      PlacerClient(clock: SystemClock()) {
+        isThere.withLock { $0 }
+          ? PlacerClient.Line(endpoint: service.endpoint)
+          : PlacerClient.Line(service: "org.example.place.none", requirement: "anchor apple")
+      })
+    for _ in 0..<2 {
+      #expect(await fault { _ = try await client.placement() } == .updaterMissing)
+    }
+    isThere.withLock { $0 = true }
+    // This question still goes to the dead one.
+    #expect(await fault { _ = try await client.placement() } == .updaterMissing)
+    #expect(try await client.placement() == .init(.none, updater: "7"))
+  }
+
   @Test func whatXinuHostAsksForArrivesAndNobodyElseIsHeard() async throws {
     let site = try Site()
     let placer = site.placer()
     let caller = PlaceService.Caller(requirement: "", account: getuid(), app: "")
     let service = PlaceService(service: nil, caller: caller, placer: placer) { _ in true }
-    let client = PlacerClient(endpoint: service.endpoint, clock: SystemClock())
+    let client = try #require(reach(service))
     #expect(try await client.placement() == .init(.none, updater: "7"))
     #expect(await fault { try await client.place(site.release.sha256) } == .notSigned)
     try await client.stage(site.release, image: FileHandle(forReadingFrom: site.image))
@@ -285,7 +312,7 @@ import XinuProtocol
       service: nil, caller: .init(requirement: "", account: getuid() + 1, app: ""), placer: placer
     ) { _ in true }
     for service in [elsewhere, other] {
-      let client = PlacerClient(endpoint: service.endpoint, clock: SystemClock())
+      let client = try #require(reach(service))
       await #expect(throws: (any Error).self) { try await client.placement() }
     }
     // And a Mac on which no administrator has installed it.

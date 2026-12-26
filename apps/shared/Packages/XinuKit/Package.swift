@@ -1,14 +1,22 @@
 // swift-tools-version: 6.4
 import PackageDescription
 
-// Every block, control and layout of a view that a bot composed. `Model` and `Rules` know nothing of how it looks.
+// What draws the screens that bots compose. It links nothing of the signing sheet, nothing that holds a key and nothing
+// that reaches the network: `PackageGraphTests` watches the first, and what a tap asks for leaves through one protocol.
 let package = Package(
   name: "XinuKit",
   platforms: [.iOS("27.0"), .macOS("27.0")],
   products: [.library(name: "XinuKit", targets: ["XinuKit"])],
-  dependencies: [.package(path: "../XinuProtocol")],
+  dependencies: [
+    .package(path: "../Look"), .package(path: "../XinuProtocol"),
+    .package(path: "../XinuPlatform"),
+  ],
   targets: [
-    .target(name: "XinuKit", dependencies: ["XinuProtocol"]),
-    .testTarget(name: "XinuKitTests", dependencies: ["XinuKit"]),
+    .target(
+      name: "XinuKit",
+      dependencies: [
+        "Look", "XinuProtocol", .product(name: "XinuCompat", package: "XinuPlatform"),
+      ]),
+    .testTarget(name: "XinuKitTests", dependencies: ["XinuKit", "Look"], exclude: ["Pictures"]),
   ],
   swiftLanguageModes: [.v6])

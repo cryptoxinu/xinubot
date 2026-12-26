@@ -21,6 +21,10 @@ menu-bar item, a quick question from anywhere, several windows, the keyboard, dr
 | L35a, the Mac app | 2 | L08, L09b | 1 to 31, 43 to 45 | group A | table A | list A |
 | L35b, what a Mac does better | 5 | L25b, L35a | 32 to 42 | group B | table B | list B |
 
+**L35a joins in two pull requests** (R-581). The first holds pairing, the approval key, approve and deny, revoking a device, the
+row `second_device` of "Set up" with the line "Only one device can approve" in Health, and their tests. It comes before the
+first real account (R-333). The second holds the rest.
+
 ## Read first
 - `docs/design/DESIGN.md` sections 2 to 6, 10 and 11, and the Mac windows of `docs/design/screens.html`: the look.
 - `08-rulings.md` R-350 to R-356 (the link) and R-519 (a further Mac finds the host without an address).

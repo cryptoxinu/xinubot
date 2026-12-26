@@ -5,7 +5,10 @@ import { ceilingOf, itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { SetupName, SetupRead } from './ports.ts';
 
-const ORDER: SetupName[] = ['host', 'pair', 'limits', 'model_key', 'ask', 'backup', 'accounts', 'voices'];
+const ORDER: SetupName[] = [
+  ...(['host', 'pair', 'limits', 'model_key', 'ask', 'access', 'permissions'] as const),
+  ...(['backup', 'accounts', 'voices'] as const),
+];
 type Read = Omit<SetupRow, 'name'>;
 const DONE: Read = { state: 'done' };
 const next = (reason: string): Read => ({ state: 'next', reason });

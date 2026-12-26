@@ -1,3 +1,4 @@
+import '../../../daemon/test/support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ConnectionDescriptor } from '../../../daemon/src/connections/types.ts';

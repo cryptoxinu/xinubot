@@ -43,6 +43,8 @@ public actor PairingDesk {
 
   /// The daemon stops waiting for `local_auth` after 120 seconds. Ending first leaves both sides with the same answer.
   static let patience: Double = 115
+  /// The bytes of a one-time code. A phone takes no other text for one.
+  private static let codeLength = 16
 
   private let state: StateBox
   private let secrets: Secrets
@@ -104,6 +106,9 @@ public actor PairingDesk {
   /// those that the phone will trust, and a daemon that was taken over must not name one of its own. The name of a Mac
   /// that is found without the link is known to the daemon alone, and leads to nobody without the key beside it.
   private func text(of begun: PairingBegun, _ link: LinkPlace?) throws -> String {
+    guard bytes(ofBase64url: begun.code)?.count == Self.codeLength else {
+      throw HelperFailure(.toolFailed, "the daemon gave no code")
+    }
     let own = base64url(try secrets.identity().publicKey.x963Representation)
     var text: JSONObject = [
       "v": .integer(1), "code": .string(begun.code),
@@ -113,10 +118,19 @@ public actor PairingDesk {
       text["link"] = try jsonValue(link)
     } else {
       let given = try? JSONDecoder().decode(JSONValue.self, from: Data(begun.qr.utf8))
-      text["host"] = given?.fields["host"]
+      guard case .string(let host)? = given?.fields["host"], !host.isEmpty else {
+        throw HelperFailure(.toolFailed, "the daemon named no place for this Mac")
+      }
+      text["host"] = .string(host)
     }
     if let key = try signingKey() { text["hostSign"] = .string(base64url(key)) }
     return try canonicalJson(.object(text))
+  }
+
+  /// The way out when that key cannot be read. The window calls it once the owner has said so, and no daemon can.
+  public func replaceSigningKey() throws {
+    guard !isLocked() else { throw Self.locked }
+    try signer?.replaceUnreadable()
   }
 
   /// Compressed, so that the code stays easy to scan. A Mac without a Secure Enclave has none, and the phone knows then

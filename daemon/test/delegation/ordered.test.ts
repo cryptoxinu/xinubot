@@ -101,6 +101,7 @@ test('ordered.no_order: a message that names the bot and the thing and is no ord
     'Have Research plan the trip, only leave out my lower back pain.',
     'Research keeps asking about my lower back pain.',
     'Once I say go, have Research look into my lower back pain.',
+    'Have Research look into my lower back pain, once I say go.',
   ])
     assert.deepEqual(await goes(x, x.chat(), said, find, null), ASKED, said);
 });
@@ -156,6 +157,22 @@ test('ordered.strict: what the owner has said that only some may know is asked a
   const chat = x.chat();
   assert.deepEqual(await goes(x, chat, STRETCHES, find), ASKED);
   assert.deepEqual(await goes(x, chat, STRETCHES, find), ASKED);
+});
+
+test('ordered.strict: and also when their message is passed on as it is', async (t) => {
+  const x = await lab(t);
+  const [fact] = x.rows();
+  await x.port('memoryService').audience([fact?.id ?? ''], { to: 'bot', bot: 'primary' }, 'owner');
+  const chat = x.chat();
+  const forward = handoff('research', { forwardMessageId: 'last' });
+  const said = 'Tell Research this: my lower back pain is back.';
+  assert.deepEqual(await goes(x, chat, said, forward, null), ASKED);
+  assert.equal(x.tasks().length, 0, 'nothing goes before the answer');
+  x.decide(x.asks()[0]?.id ?? '', 'once');
+  await x.quiet();
+  assert.equal(x.tasks().length, 1);
+  assert.deepEqual(await goes(x, chat, said, forward, null), ASKED, 'a yes holds for that once');
+  assert.equal(x.tasks().length, 1);
 });
 
 test('ordered.names: when the owner speaks of a bot, and when its name is only a word', () => {

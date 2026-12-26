@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Json, JsonObject, ReleaseEntry } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { type Build, Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
+import { type Build, REPOSITORY, Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 const PLANTED = "SELECT count(*) FROM sqlite_schema WHERE name = 'planted'";
@@ -156,6 +156,28 @@ test('R-542: what was purged during the trial goes from the copy when the new bu
   await mac.settled();
   await mac.down();
   assert.deepEqual(mac.left(), []);
+});
+
+test('R-542: while the program of root does not answer the trial takes its time, and its way back stays', async (t) => {
+  const shelf = await Shelf.open(t);
+  const mac = new UpdateMac(t, shelf);
+  await signedFor(mac, shelf, await newerSchema(t, '2.0.0'));
+  await mac.takes();
+  const watching = mac.seen;
+  mac.seen = { state: 'none', updater: false, repository: REPOSITORY };
+  await mac.up();
+  await mac.rowIs('trial');
+  await mac.rowIs('ok');
+  // Nobody has called it good, and nobody has laid it there by hand.
+  assert.equal((await mac.status()).state?.state, 'trial');
+  mac.seen = watching;
+  mac.good();
+  const { previous } = await mac.rests('good');
+  assert.equal(previous?.version, '1.0.0');
+  assert.ok(previous.dataFrom !== undefined, 'the copy is there');
+  await mac.settled();
+  await mac.down();
+  assert.deepEqual(mac.left(), ['previous/snapshot', 'update/kept.json']);
 });
 
 test('R-542: only a way back that is there is offered', async (t) => {

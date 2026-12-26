@@ -36,7 +36,7 @@ interface Updating {
   /** Until the daemon has said "install": what comes then is the work of Xinu Host. */
   asksToInstall(): Promise<void>;
   /** Xinu Host has put the new build in its place, and starts it. */
-  asNew(): Promise<WholeDaemon>;
+  asNew(state?: 'good' | 'watching'): Promise<WholeDaemon>;
   /** The same build starts again, and what begins before its part for updates needs until `turn`. */
   asBefore(turn: Promise<void>): Promise<WholeDaemon>;
 }
@@ -68,6 +68,10 @@ async function updating(
       },
       'system.update.install'() {
         asked.push(`install, paused ${paused()}`);
+        return { ok: true };
+      },
+      'system.update.back'() {
+        asked.push('back');
         return { ok: true };
       },
     },
@@ -104,9 +108,9 @@ async function updating(
       });
     },
     asksToInstall: () => until('install', () => asked.some((a) => a.startsWith('install'))),
-    async asNew() {
+    async asNew(state = 'good') {
       await d.stop();
-      Object.assign(seen, { state: 'good', from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
+      Object.assign(seen, { state, from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
       return again('1.1.0');
     },
     asBefore: (turn) =>
@@ -177,6 +181,8 @@ test('a signature that comes before a paused start has seen to what was left is 
 function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
   const { sign, approve, id, epoch, daemonPub } = d.phone;
   Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
+  // The chance of the test begins anew with each daemon, and this one knows what the phone has signed with before.
+  for (let i = 0; i < 200; i += 1) n.phone.nonce();
 }
 
 test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
@@ -347,3 +353,52 @@ test('what the owner purges after an update is gone from the copy too, and so is
   });
   assert.equal(existsSync(copy), false);
 });
+
+for (const inTrial of [false, true])
+  test(`R-542: a way back that cannot be written down ${inTrial ? 'in the trial ' : ''}ends as refused without a restart, and is taken the next time`, async (t) => {
+    const u = await updating(t, []);
+    await u.sign();
+    await u.asksToInstall();
+    const n = await u.asNew(inTrial ? 'watching' : 'good');
+    takesPhone(n, u.d);
+    const state = (): string => String(metaOf(n, 'update_state'));
+    await until('it runs', () => state().includes(inTrial ? '"trial"' : '"good"'));
+    // In the trial the owner has paused it before, and that stays theirs.
+    if (inTrial) await n.phone.change('POST', '/pause', {});
+    const goesBack = (): Promise<JsonObject> =>
+      n.phone.change('POST', '/update/back', {
+        authority: n.phone.own({ kind: 'rollback', version: '1.0.0' }) as unknown as JsonObject,
+      });
+
+    // The disk is full right after the pause, and still when it is written down that nothing came of it.
+    const full = (): Error => diskError(Object.assign(new Error('full'), { code: 'ENOSPC' })) as Error;
+    const [engine, audit] = [n.host.port('engine'), n.host.port('audit')];
+    const [pause, append] = [engine.pause.bind(engine), audit.append.bind(audit)];
+    engine.pause = async (...a) => {
+      engine.pause = pause;
+      await pause(...a);
+      throw full();
+    };
+    let failed = false;
+    audit.append = (tx, entry) => {
+      if (entry.body['what'] !== 'back_refused') return append(tx, entry);
+      audit.append = append;
+      failed = true;
+      throw full();
+    };
+    await goesBack();
+    await until('the second fault', () => failed);
+    assert.match(state(), /"installing"/);
+    await n.waited(61_000);
+    await until('refused', () => state().includes('"refused"'));
+    assert.match(state(), /"disk_low"/);
+    assert.equal(metaOf(n, 'paused'), inTrial ? '1' : '0');
+    if (inTrial)
+      await n.phone.change('POST', '/resume', {
+        authority: n.phone.own({ kind: 'resume' }) as unknown as JsonObject,
+      });
+    assert.equal(metaOf(n, 'paused'), '0');
+    assert.equal(u.asked.includes('back'), false);
+    await goesBack();
+    await until('it is taken', () => u.asked.includes('back'));
+  });

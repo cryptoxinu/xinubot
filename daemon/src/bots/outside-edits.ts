@@ -152,6 +152,10 @@ export class OutsideEdits {
     if (sealed.length === 0) return [];
     const write = (t: Tx, stays: boolean): void => {
       for (const f of files.values()) intake.write(t, f, { stays });
+      home.owe(
+        t,
+        sealed.map(({ edit, file }) => ({ edit, text: file.text })),
+      );
     };
     const inHistory = sealed.filter(({ edit }) => home.isInHistory(edit));
     let stays = false;
@@ -183,7 +187,7 @@ export class OutsideEdits {
       for (const f of files.values()) await intake.undo(f);
       throw e;
     }
-    for (const { edit, file } of sealed) home.reword(edit, file.text);
+    home.payWords();
     if (stays) home.forget(inHistory.map(({ edit }) => edit));
     return sealed.map(({ edit }) => edit);
   }

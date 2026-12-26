@@ -205,7 +205,8 @@ test('presence.memory_only: active until idle or the last socket ends, and nowhe
   await phone.connect();
   await until(() => phone.cursor > 0);
   assert.equal(await shown(), 'idle');
-  phone.presence('active', 'Asia/Tokyo');
+  // An app says with which kit it draws, too.
+  phone.presence('active', 'Asia/Tokyo', 1);
   await until(() => active().length === 1);
   assert.deepEqual(active(), [`${phone.id} true`]);
   assert.equal(await shown(), 'active');

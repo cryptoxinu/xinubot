@@ -295,3 +295,34 @@ test('house.truth: a garage door is shown, and closing it is not offered (R-476)
   );
   assert.deepEqual(acts(h.driver), []);
 });
+
+test('house.scene: "Undo" gives a lamp that was on its old light back, and is not there when nothing changed', async (t) => {
+  const h = await chatHouse(t, (d) => d.has(1, light('Desk lamp', { power: 'on', level: 80 })));
+  h.scene('Evening', [
+    {
+      part: prt(1),
+      set: [
+        { ability: 'level', value: 30 },
+        { ability: 'power', value: 'on' },
+      ],
+    },
+  ]);
+  const is = () => Object.fromEntries((h.part(1)?.state ?? []).map((s) => [s.ability, s.value]));
+  assert.equal(h.says('evening'), true);
+  await h.clock.advance(10);
+  assert.deepEqual(is(), { power: 'on', level: 30 });
+  const { id, body } = h.last();
+  assert.deepEqual(body.undo?.before.map((b) => [b.ability, b.value]).sort(), [
+    ['level', 80],
+    ['power', 'on'],
+  ]);
+  h.taps(id, { action: 'undo' });
+  await h.clock.advance(10);
+  assert.deepEqual(is(), { power: 'on', level: 80 });
+
+  h.says('evening');
+  await h.clock.advance(10);
+  h.says('evening');
+  await h.clock.advance(10);
+  assert.deepEqual([is(), h.last().body.undo], [{ power: 'on', level: 30 }, undefined]);
+});

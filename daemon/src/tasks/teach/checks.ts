@@ -21,7 +21,7 @@ const FIELD: readonly [RegExp, string][] = [
 ];
 const fieldIn = (words: string): string | undefined => FIELD.find(([form]) => form.test(words))?.[1];
 const MONEY =
-  /(?:(€|\$|£)\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)?)(?![\d\p{L}])/iu;
+  /(?:(€|\$|£)\s?(\d[\d.,]*)|(\d[\d.,]*)\s?(€|\$|£|euros?|eur|dollars?|usd|pounds?|gbp|francs?|chf)?)(?![\d\p{L}])/giu;
 const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:€|euros?|eur)$/i, 'EUR'],
   [/^(?:\$|dollars?|usd)$/i, 'USD'],
@@ -29,18 +29,45 @@ const CURRENCY: readonly [RegExp, string][] = [
   [/^(?:francs?|chf)$/i, 'CHF'],
 ];
 
-/** The amount in words, as a decimal text with its currency; null when there is none. */
-export function amountIn(words: string): { value: string; currency?: string } | null {
-  const m = MONEY.exec(words);
-  if (m === null) return null;
-  const digits = (m[2] ?? m[3] ?? '')
+/** "1,200.50" and "1.200,50" as a decimal text; null for what is no number. */
+export function decimalOf(said: string): string | null {
+  const digits = said
     .replace(/[.,](?=\d{3}(?:\D|$))/g, '')
     .replace(',', '.')
     .replace(/\.$/, '');
-  if (!/^\d+(?:\.\d+)?$/.test(digits)) return null;
-  const sign = m[1] ?? m[4] ?? '';
-  const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
-  return { value: digits, ...(currency === undefined ? {} : { currency }) };
+  return /^\d+(?:\.\d+)?$/.test(digits) ? digits : null;
+}
+/** A number in words that can be an amount, as a decimal text with its currency, and where it stands. */
+export interface Amount {
+  value: string;
+  currency?: string;
+  start: number;
+  end: number;
+}
+export const amountsIn = (words: string): Amount[] =>
+  [...words.matchAll(MONEY)].flatMap((m): Amount[] => {
+    const value = decimalOf(m[2] ?? m[3] ?? '');
+    if (value === null) return [];
+    const sign = m[1] ?? m[4] ?? '';
+    const currency = CURRENCY.find(([form]) => form.test(sign))?.[1];
+    // The point after it ends the sentence.
+    const end = m.index + m[0].replace(/[\s.,]+$/u, '').length;
+    return [{ value, start: m.index, end, ...(currency === undefined ? {} : { currency }) }];
+  });
+
+const BOUND =
+  /(?<!\p{L})(?:under|below|less than|at most|max(?:imum)?|up to|no more than|not more than|over|above|more than|höchstens|unter)(?!\p{L})/iu;
+const LOWER = /^(?:under|below|less than|unter)$/iu;
+/** "Never go", "no less", "skip hotels": what comes right after these words is refused. */
+const REFUSED =
+  /(?<!\p{L})(?:never|do not|don't|don’t|not|no|nothing|skip|leave out|exclude|avoid|ignore|nie|niemals|nicht|nichts|kein\p{L}*|nunca)(?!\p{L})(?:(?!(?<!\p{L})(?:and|but|except|unless|only|und|aber|nur)(?!\p{L}))[^,.;:!?\n])*$/iu;
+/** The first amount that some words bound. What may not be below it is the least, and all else the most. */
+function boundIn(words: string): { amount: Amount; op: 'min' | 'max' } | null {
+  const bound = BOUND.exec(words);
+  const [amount] = bound === null ? [] : amountsIn(words.slice(bound.index));
+  if (bound === null || amount === undefined) return null;
+  const isMin = LOWER.test(bound[0]) && REFUSED.test(words.slice(0, bound.index));
+  return { amount, op: isMin ? 'min' : 'max' };
 }
 
 /** The check that the words of a rule stand for, where code is sure of it. Without one the rule holds by its words. */
@@ -51,15 +78,11 @@ export function checkFor(words: string, sources: readonly TaskSource[]): RuleChe
     (s) => s.origin !== undefined && words.toLowerCase().includes(s.label.toLowerCase()),
   );
   if (site?.origin !== undefined && NEVER.test(words)) return { kind: 'never_site', origin: site.origin };
-  const most =
-    /(?<!\p{L})(?:under|below|less than|at most|max(?:imum)?|up to|no more than|not more than|over|above|more than|höchstens|unter)(?!\p{L})/iu.exec(
-      words,
-    );
-  const amount = most === null ? null : amountIn(words.slice(most.index));
-  if (amount !== null && (amount.currency !== undefined || fieldIn(words) !== undefined)) {
-    const isMin = /(?<!\p{L})(?:at least|min(?:imum)?|not (?:under|below)|mindestens)(?!\p{L})/iu.test(words);
-    const value = `${amount.value}${amount.currency === undefined ? '' : ` ${amount.currency}`}`;
-    return { kind: 'limit', field: fieldIn(words) ?? 'price', op: isMin ? 'min' : 'max', value };
+  const bound = boundIn(words);
+  if (bound !== null && (bound.amount.currency !== undefined || fieldIn(words) !== undefined)) {
+    const { value, currency } = bound.amount;
+    const limit = [value, currency].filter(Boolean).join(' ');
+    return { kind: 'limit', field: fieldIn(words) ?? 'price', op: bound.op, value: limit };
   }
   if (act !== undefined && NEVER.test(words)) return { kind: 'never_act', act };
   const field = fieldIn(words);

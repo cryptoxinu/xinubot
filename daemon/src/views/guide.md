@@ -39,7 +39,7 @@ Layouts
 - tabs: one part at a time
 - strip: sideways
 
-Send numbers bare: 1240. Every total, rest, share, change or countdown is a rule that code counts, never a number you typed: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read at another time gets `readAt`. Total rows as in `bill` are never counted twice; one with an unclear name gets `isTotal`.
+Send numbers bare: 1240. An empty cell is not known; for none write 0. A total, rest, share, change or countdown is a rule, never typed: {"rule":"sum","of":"pumps.price"}. Rules: count, sum, share, mean, min, max, last, change, progress, booked, free_from, nights, days; left (`a` minus `b`), per (`a` by `b`), until (days to the date `a`). A side is a number, a date, a block or "pumps.Vera 8.price". What you read earlier gets `readAt`. Total rows as in `bill` are never counted twice; one with an unclear name gets `isTotal`.
 
 `pick` stands out and needs `means`: why. `keep` is never cut: what failed or was not checked.
 

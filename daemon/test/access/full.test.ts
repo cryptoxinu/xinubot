@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Manifests } from '../../src/access/covers.ts';
+import { type OnRow, digestOf } from '../../src/access/manifest.ts';
+import { PRESENT } from '../../src/access/rows.ts';
+import { accessRow } from '../../src/access/setup.ts';
+import type { Labels } from '@xinu/proto';
+import { type Call, mail, send } from '../fakes/fixture-tools.ts';
+import type { AtWork } from '../support/engine-start.ts';
+import {
+  FIXTURES,
+  audience,
+  manifestOf,
+  manifests,
+  onRow,
+  turnOn,
+  wireAccess,
+} from '../support/full-access.ts';
+import { changesStart, confirm, itemOf, setting, stage } from '../support/policy-changes.ts';
+import type { PolicyTest } from '../support/policy-start.ts';
+import { other, ruleIds } from '../support/policy-table.ts';
+import { reasonOf, settled } from '../support/race.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+
+const KNOWN = 'sam@known.example';
+interface Full {
+  p: PolicyTest;
+  w: AtWork;
+  /** An effect that reaches somebody whom the owner has written to. */
+  call: (more?: Partial<Call>) => Call;
+  answer: (call: Call, labels?: Labels) => Promise<string>;
+}
+async function full(t: TestContext, m?: Manifests): Promise<Full> {
+  const { p } = await changesStart(t, (h) => wireAccess(h, m));
+  const w = await p.atWork();
+  turnOn(p, ['known', 'wrote_first', 'new', 'group', 'public', 'site']);
+  const target = { path: '/x', audience: audience({ recipients: [{ account: p.mail, handle: KNOWN }] }) };
+  return {
+    ...{ p, w, call: (more = {}) => other({ target, ...more }) },
+    answer: async (call, labels = NO_LABELS) => (await p.judge(w.ctx, call, { labels })).answer,
+  };
+}
+
+test('manifest.snapshot: what changed since the signature asks until the new list is signed (ST-127)', async (t) => {
+  const row = (op: string, rowId: string, reach: 'own' | 'others' = 'others'): OnRow =>
+    onRow(`fixture_other.${op}`, reach, rowId);
+  // `do` stays, `widen` got a new row because it does more, `reach` was for the owner's own only, and `fresh` is new.
+  const one = manifestOf(
+    1,
+    row('do', 'web.fetch'),
+    row('widen', 'web.search'),
+    row('reach', 'files.read', 'own'),
+  );
+  const two = manifestOf(
+    2,
+    ...[row('do', 'web.fetch'), row('widen', 'web.x_search'), row('reach', 'files.list')],
+    row('fresh', 'files.search'),
+  );
+  const { p } = await changesStart(t, (h) =>
+    wireAccess(h, manifests(one, two), ['do', 'widen', 'reach', 'fresh']),
+  );
+  const w = await p.atWork();
+  turnOn(p, ['known'], one);
+  const target = { path: '/x', audience: audience({ recipients: [{ account: p.mail, handle: KNOWN }] }) };
+  const answers = async (): Promise<string[]> => {
+    const all: string[] = [];
+    for (const operation of ['do', 'widen', 'reach', 'fresh'])
+      all.push((await p.judge(w.ctx, other({ operation, target }))).answer);
+    return all;
+  };
+  assert.deepEqual(await answers(), ['allow', 'ask', 'ask', 'ask']);
+  p.tx((t) => p.port('policyChanges').offerAgain(t));
+  const cards = p.cards('proposal').filter((c) => c.state === 'open');
+  assert.equal(cards.length, 1, 'one card');
+  const a = await stage(p, setting({ choice: 'on', manifest: digestOf(two) }, 'full_access'));
+  await confirm(p, a);
+  assert.deepEqual(await answers(), ['allow', 'allow', 'allow', 'allow']);
+  assert.equal(p.cards('proposal').filter((c) => c.state === 'open').length, 0, 'and it is gone once signed');
+});
+
+test('manifest.snapshot: what is new asks also of a bot that does everything without asking', async (t) => {
+  const row = (op: string, rowId: string): OnRow => onRow(`fixture_other.${op}`, 'others', rowId);
+  const one = manifestOf(1, row('do', 'web.fetch'), row('widen', 'web.search'));
+  const two = manifestOf(
+    2,
+    ...[row('do', 'web.fetch'), row('widen', 'web.x_search'), row('fresh', 'files.search')],
+  );
+  const operations = ['do', 'widen', 'fresh', 'unlisted'];
+  const { p } = await changesStart(t, (h) => wireAccess(h, manifests(one, two), operations));
+  const w = await p.atWork({ mode: 'run_everything' });
+  const target = { path: '/x', audience: audience({ recipients: [{ account: p.mail, handle: KNOWN }] }) };
+  const answers = async (): Promise<string[]> => {
+    const all: string[] = [];
+    for (const operation of operations) {
+      const d = await p.judge(w.ctx, other({ operation, target }));
+      all.push(d.answer);
+      if (d.answer === 'ask') assert.deepEqual(ruleIds(d), ['full_access.asks.new']);
+    }
+    return all;
+  };
+  const asTheMode = ['allow', 'allow', 'allow', 'allow'];
+  assert.deepEqual(await answers(), asTheMode, 'nobody chose, so the mode decides (R-536)');
+  turnOn(p, ['known'], one);
+  assert.deepEqual(await answers(), ['allow', 'ask', 'ask', 'allow']);
+  await t.test('and after a way back to a version that does not know the list', async () => {
+    turnOn(p, ['known'], manifestOf(3, row('do', 'web.fetch')));
+    assert.deepEqual(await answers(), ['ask', 'ask', 'ask', 'allow']);
+  });
+  turnOn(p, ['known'], two);
+  assert.deepEqual(await answers(), asTheMode);
+});
+
+test('manifest.local_wins: what the owner set, and what is closed at the Mac, holds whatever the list says', async (t) => {
+  const x = await full(t);
+  const { p, call, answer } = x;
+  const key = '*/*/fixture_other.do';
+  assert.equal(await answer(call()), 'allow');
+  p.item('thing_setting', key, 'always_ask');
+  assert.equal(await answer(call()), 'ask');
+  p.item('thing_setting', key, 'block');
+  assert.equal(await answer(call()), 'block');
+  p.item('thing_setting', key, null);
+  assert.equal(await answer(call({ risks: ['purchase'] })), 'block', 'a hard block');
+  p.item('bot_permission', 'primary.tools.allow', ['fixture_read']);
+  assert.equal(await answer(call()), 'block', 'the tools of the bot');
+  p.item('bot_permission', 'primary.tools.allow', null);
+  p.tx((t) => t.prepare("UPDATE runs SET mode = 'read_only' WHERE id = ?").run([x.w.run.id]));
+  assert.equal(await answer(call()), 'block', 'a run that only reads');
+  p.tx((t) => t.prepare("UPDATE runs SET mode = 'ask' WHERE id = ?").run([x.w.run.id]));
+  // The device that signed is gone, and its signature with it.
+  p.tx((t) => t.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([p.phone.deviceId]));
+  assert.equal(await answer(call()), 'ask');
+});
+
+test('manifest.never: each row that full access never turns on still asks, is blocked, or is the owner’s own act', async (t) => {
+  const risk = (r: string): Partial<Call> => ({ risks: [r] as unknown as Call['risks'] });
+  const atHome = (operation: string): Call => other({ operation, target: { path: '/lamp' } });
+  const turnedOn = (operation: string): boolean =>
+    PRESENT.on.some((r) => r.kind === 'operation' && r.tool === 'house' && r.operation === operation);
+  const cases: Record<string, (x: Full) => Promise<string>> = {
+    money: ({ answer, call }) => answer(call(risk('purchase'))),
+    vault: ({ answer, call }) => answer(call(risk('credential_release'))),
+    // No tool of a bot reaches the backups, and a tool that did would be on no list.
+    async backup({ answer }) {
+      assert.ok(!PRESENT.on.some((r) => r.kind === 'namespace' && r.namespace === 'backup'));
+      return answer(other({ operation: 'turn_off', target: { path: '/backups' } }));
+    },
+    connect: ({ answer, call }) => answer(call(risk('install_extension'))),
+    delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
+    other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
+    // No tool of the house is on the list, so each of them asks as without full access.
+    house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
+    'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
+    'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),
+    outside_text: ({ answer, call }) => answer(call(), { ...NO_LABELS, untrusted: true }),
+    async earlier_copy({ p, w }) {
+      const to = send(mail(p.mail), 'Hello', { draftHolds: true });
+      assert.equal((await p.act(w.ctx, to)).action?.state, 'confirmed');
+      const d = await p.judge(w.ctx, to, { intentId: 'msg:again' });
+      assert.ok(ruleIds(d).includes('dup.recent'));
+      return d.answer;
+    },
+    failed_check: ({ answer, call }) => answer(call(risk('lint_failed_twice'))),
+    async authority({ p }) {
+      const key = 'mac_approval_on_host';
+      await stage(p, setting('allow', key));
+      return itemOf(p, key) === null ? 'ask' : 'allow';
+    },
+    'bot_admin.create': ({ answer, call }) => answer(call(risk('new_bot'))),
+    async command_line({ p, answer, call }) {
+      p.tx((t) => t.prepare("UPDATE devices SET kind = 'cli' WHERE id = ?").run([p.phone.deviceId]));
+      const said = await answer(call());
+      p.tx((t) => t.prepare("UPDATE devices SET kind = 'phone' WHERE id = ?").run([p.phone.deviceId]));
+      return said;
+    },
+    async always_ask({ p, answer, call }) {
+      p.item('thing_setting', '*/*/fixture_other.do', 'always_ask');
+      return await answer(call());
+    },
+  };
+  // With the real tools: `access.starts` in `test/tools/full-access.test.ts`, and `manifest.never_real`.
+  const elsewhere = ['starts_itself', 'mcp:*.*'];
+  assert.deepEqual(
+    [...Object.keys(cases), ...elsewhere].sort(),
+    PRESENT.never.map((n) => n.what).sort(),
+    'every row has its case',
+  );
+  const x = await full(t);
+  for (const what of Object.keys(cases)) {
+    if (what !== 'always_ask') assert.equal(await x.answer(x.call()), 'allow', `before ${what}`);
+    assert.match(await (cases[what] ?? assert.fail(what))(x), /^(ask|block)$/, what);
+  }
+});
+
+test('setup.row: "Access" is done with either choice, and asks again when the signature is gone', async (t) => {
+  const { p } = await changesStart(t, (h) => wireAccess(h));
+  const row = (): string => p.read(accessRow).state;
+  assert.equal(row(), 'next');
+  await stage(p, setting('ask_first', 'full_access'));
+  assert.equal(row(), 'done');
+  await confirm(p, await stage(p, setting({ choice: 'on', manifest: digestOf(FIXTURES) }, 'full_access')));
+  assert.equal(row(), 'done');
+  p.tx((t) => t.prepare("UPDATE policy_items SET signature = NULL WHERE key = 'full_access'").run([]));
+  assert.equal(row(), 'next');
+  assert.match(p.read(accessRow).reason ?? '', /no longer counts/);
+  assert.equal(reasonOf(await settled(() => stage(p, setting('off', 'full_access')))), 'invalid_argument');
+});

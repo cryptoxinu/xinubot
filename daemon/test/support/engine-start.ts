@@ -439,7 +439,7 @@ export function ownerOf(t: Tx): Signer {
 }
 
 /** The owner's phone, whose time zone days and months follow. The device that signed the limits stays. */
-export function phone(x: EngineTest, zone: string): void {
+export function phone(x: { tx(work: (t: Tx) => void): void }, zone: string): void {
   x.tx((t) => {
     t.prepare("DELETE FROM devices WHERE kind = 'phone'").run();
     t.prepare(

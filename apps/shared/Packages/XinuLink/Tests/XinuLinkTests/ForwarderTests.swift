@@ -86,13 +86,13 @@ struct ForwarderTests {
     await withTaskGroup(of: Void.self) { group in
       for _ in 0..<20 {
         group.addTask {
-          await gate.pass {
-            await lock.take()
+          try? await gate.pass {
+            try? await lock.take()
             running.set(running.value + 1)
             most.set(max(most.value, running.value))
             lock.give()
             try? await Task.sleep(for: .milliseconds(5))
-            await lock.take()
+            try? await lock.take()
             running.set(running.value - 1)
             lock.give()
           }
@@ -154,6 +154,39 @@ struct ForwarderTests {
       try await guest.send(request("GET", "/bytes/2"))
     }
     #expect(host.pairing.seen.connections == 1 && host.gateway.seen.connections == 0)
+  }
+
+  @Test("link.offered_mac: what was dialled goes with its offer, and streams of it with it")
+  func dialled() async throws {
+    let host = try await Host(on: net)
+    defer { host.end() }
+    let mac = LinkKeys.newSecret()
+    let shown = try await net.endpoint(secret: mac, relay: Host.relay, accepts: true)
+    func dial() async throws -> (here: any LinkConnection, there: any LinkConnection) {
+      let caller = try await net.endpoint(secret: host.secret, relay: Host.relay, accepts: false)
+      let there = Task { try await shown.next()?.answer() }
+      let here = try await caller.dial(key(mac))
+      return (here, try #require(try await there.value))
+    }
+    host.forwarder.allow(AllowList(offered: [key(mac)]))
+    #expect(host.forwarder.mayDial(key(mac)) && !host.forwarder.mayDial(key(phone)))
+    let first = try await dial()
+    let serving = Task { await host.forwarder.serve(dialled: first.here) }
+    let stream = try await first.there.open()
+    try await stream.write(Data("GET /never HTTP/1.1\r\n\r\n".utf8))
+    try await eventually("it runs") { host.pairing.seen.requests == ["GET /never"] }
+    #expect(host.gateway.seen.connections == 0)
+    // It is a device by now, and still no more over this connection.
+    host.forwarder.allow(AllowList(devices: [key(mac)]))
+    #expect(await first.there.ended() == .done)
+    await #expect(throws: (any Error).self) { while try await !stream.read().isEmpty {} }
+    await serving.value
+
+    // One that answers after its offer is over is not served, and counts as no stranger.
+    let late = try await dial()
+    await host.forwarder.serve(dialled: late.here)
+    #expect(await late.there.ended() == .done)
+    #expect(host.forwarder.counts.refused == 0 && host.pairing.seen.connections == 1)
   }
 
   @Test("link.code_key: before the first list nobody is let in and nobody is sent away")

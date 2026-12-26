@@ -16,7 +16,7 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import { dataDir } from '../store/datadir.ts';
 import { asideOf } from '../update/aside.ts';
-import { HELD } from '../update/folders.ts';
+import { HELD, cloneFile } from '../update/folders.ts';
 import { fetchSet, fetchSnapshot, partsOf, verifyStaged } from './fetch.ts';
 import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
 
@@ -210,8 +210,16 @@ async function intoPlace(
     for (const name of Object.keys(HELD)) comeBack(join(aside, name), join(root, name), HELD[name]?.stays);
     // The older data does not know these files, and the daily sweep would delete them.
     const known = new Set([...found.blobs, ...found.lost.map((l) => l.plain), ...found.lostBefore]);
-    for (const name of readdirSync(dir.blobs))
-      if (isDigest(name) && !known.has(name)) await move(join(dir.blobs, name), join(aside, 'blobs', name));
+    for (const name of readdirSync(dir.blobs).filter(isDigest)) {
+      const [here, there] = [join(dir.blobs, name), join(aside, 'blobs', name)];
+      if (!known.has(name)) await move(here, there);
+      else if (!existsSync(there)) {
+        // The older data may let go of it one day, and what lies aside has to stay whole.
+        rmSync(`${there}.part`, { force: true });
+        await cloneFile(here, `${there}.part`);
+        await move(`${there}.part`, there);
+      }
+    }
     for (const folder of [join(aside, 'blobs'), aside, dirname(aside), join(root, 'previous')])
       flushFolder(folder);
   }

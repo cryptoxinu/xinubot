@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { ContactSensorDevice } from '@matter/node/devices/contact-sensor';
 import type { HouseActAnswer, HouseCard, JsonObject } from '@xinu/proto';
 import { PLACE } from '../../src/house/simulated-host.ts';
 import { until } from '../support/model-lab.ts';
@@ -138,4 +139,26 @@ test('house.daemon: neither an act in a chat nor "Check again" makes a lock "loc
   );
   assert.equal(d.server.calls().length, 0, 'the plain sentence, without a model');
   await isNotLocked('after "lock the front door"');
+});
+
+test('house.daemon: a device with two contacts is two things, and opening one of them ends "locked"', async (t) => {
+  const { d, home } = await withHouse(t);
+  const lock = await home.lock('Front door');
+  await lock.set('doorLock', { lockState: 1 });
+  const windows = await home.device('Windows');
+  for (const side of ['left', 'right'])
+    await windows.add(ContactSensorDevice, side, { booleanState: { stateValue: true } });
+  await windows.node.start();
+  for (const { code } of [lock, windows]) assert.equal((await pair(d, code)).state, 'added');
+  await until('all is shut', () => now(d).line === '“Front door” is locked.');
+  assert.deepEqual(
+    now(d)
+      .parts.filter((p) => p.kind === 'sensor')
+      .map((p) => p.name),
+    ['Windows 1', 'Windows 2'],
+  );
+  // The other one stays closed and says so.
+  await windows.set('booleanState', { stateValue: false }, 'left');
+  await until('it is open', () => now(d).line === '“Windows 1” is open.');
+  assert.equal((await view(d)).line, '“Windows 1” is open.');
 });

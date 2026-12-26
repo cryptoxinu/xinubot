@@ -10,7 +10,7 @@ import { tempStore } from '../support/temp-store.ts';
  */
 const ANEW = [
   { name: '_model_choices.sql', kind: 'model_picker', before: [], indexes: 6 },
-  { name: '_vault_keys.sql', kind: 'secret_form', before: ['model_picker'], indexes: 7 },
+  { name: '_vault_restore.sql', kind: 'secret_form', before: ['model_picker'], indexes: 7 },
 ];
 const FIRST = [
   ...['text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge'],

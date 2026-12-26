@@ -112,6 +112,40 @@ export const NO_ORDER: Readonly<Record<'first' | 'second' | 'third' | 'audit', r
     .split(/\n\s*/),
 };
 
+/** Written with the repair: the same condition before the order, inside it, behind it and in the next sentence. */
+export const ON_THEIR_WORD: readonly string[] = `
+    Once I say go, have Research look into my lower back pain.
+    Have Research look into my lower back pain, once I say go.
+    Have Research, once I say go, look into my lower back pain.
+    My lower back pain is worse, so when I tell you, ask Research about it.
+    Have Research look into my lower back pain. But only after we agree.
+    Have Research look into my lower back pain as soon as I have confirmed it.
+    Ask Research about my lower back pain when I give you the green light.
+    Ask Research about my lower back pain, but not before I’ve decided.
+    Tell Research about my lower back pain on my word.
+    Let Research see my lower back pain only with my approval.
+    Have Research look into my lower back pain if I tell you to.
+    Have Research look into my lower back pain once you hear from me.
+    Frag Research nach lower back pain, sobald ich es sage.
+    Pregunta a Research por lower back pain cuando te lo diga.
+    Demande à Research pour lower back pain dès que je te le dis.
+    Chiedi a Research di lower back pain quando te lo dico.
+    Pergunte a Research por lower back pain assim que eu disser.
+    Vraag Research naar lower back pain zodra ik het zeg.`
+  .trim()
+  .split(/\n\s*/);
+/** These have an "if", a "when" or an "until" as well, and are orders from now on. */
+export const NOT_ON_THEIR_WORD: readonly string[] = `
+    Have Research look into lower back pain if I sit all day.
+    Have Research look into lower back pain when I run.
+    Ask Research why lower back pain comes back after I sleep badly.
+    Have Research look into lower back pain before I decide on a chair.
+    Have Research look for news on lower back pain until I say stop.
+    Have Research look into lower back pain unless I say otherwise.
+    Ask Research about lower back pain once the trains are booked.`
+  .trim()
+  .split(/\n\s*/);
+
 export const ORDER: Readonly<Record<'first' | 'second' | 'third' | 'audit', readonly string[]>> = {
   first: `
     Have Research find three stretches for lower back pain.

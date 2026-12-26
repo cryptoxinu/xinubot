@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Row } from '../store/index.ts';
+import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
 export const SETTING_KEY = /^(\*|[\w-]{1,64})\/(\*|[\w-]{1,64})\/([\w:.-]{1,256}\.[\w-]{1,128})$/;
@@ -84,6 +85,8 @@ export function closedValue(kind: string, key: string): Json | undefined {
       if (SETTING_KEY.test(key)) return 'block';
       if (isLocalOnlyKey(key)) return true;
       if (key === 'undo_seconds') return MAX_UNDO_SECONDS;
+      if (isAccessKey(key)) return ASK_FIRST;
+      if (SEND_KEY.test(key)) return 'show';
       // No setting of a skill, which counts as switched off.
       return key.startsWith('skill:') ? false : undefined;
     case 'bot_permission':

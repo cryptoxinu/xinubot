@@ -88,7 +88,7 @@ test('files.edits', async (t) => {
     assert.deepEqual([change.file, change.fromDisk], ['rules.yaml', true]);
     assert.equal(
       change.diff,
-      'Changed in the file rules/rules.yaml\nthing_setting undo_seconds: 15 -> 12 (loosens)',
+      'Changed in the file rules/rules.yaml\nthing_setting undo_seconds: 15 -> 12 (loosens)\nWhat is sent waits 12 seconds, so that you can undo it.',
     );
     assert.equal(text('rules'), edited, 'nothing is written over it');
     // Another change in the app: the edit waits on, over the rules of now.
@@ -122,7 +122,7 @@ test('files.edits', async (t) => {
     assert.equal(change.lines.length, 4);
     assert.deepEqual(
       change.diff.split('\n').slice(1),
-      change.lines.map((l) => l.text),
+      change.lines.flatMap((l) => l.text.split('\n')),
     );
     const keyOf = (part: string): string => change.lines.find((l) => l.key.includes(part))?.key ?? '';
     for (const lines of [[], ['made up'], [keyOf('undo'), 'made up']])
@@ -237,7 +237,7 @@ test('files.unreadable', async (t) => {
   writeFileSync(path('rules'), good.replace('block', 'allow'));
   await look();
   assert.deepEqual(
-    (await only(p)).lines.map((l) => l.text),
+    (await only(p)).lines.map((l) => l.text.split('\n')[0]),
     [`thing_setting ${SEND}: "block" -> "allow" (loosens)`],
   );
   // Deleted, a new copy is written, and nothing is taken out of force by it.

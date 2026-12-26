@@ -66,7 +66,11 @@ export async function skillsStart(
       });
     },
     ({ root }) => [
-      coreToolsModule({ folder: root, toTrash: () => Promise.resolve() }),
+      coreToolsModule({
+        folder: root,
+        toTrash: () => Promise.resolve(),
+        quarantined: () => Promise.resolve(false),
+      }),
       skillsModule({ folder: root, builtin }),
     ],
   );

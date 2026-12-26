@@ -88,3 +88,35 @@ export function sorted(v: Json): Json {
       .map(([k, x]) => [k, sorted(x)]),
   );
 }
+
+/** A table of sums that stand on one another: `of` gives what the sum at a place is of, from the first column on. */
+const sums = (count: number, of: (i: number) => number[], rows: number, first: object): View =>
+  viewOf([
+    { type: 'stat', id: 'all', value: { rule: 'sum', of: { block: 't', field: `c${count}` } } },
+    {
+      ...{ type: 'table', id: 't', sort: `c${count}`, total: [`c${count}`] },
+      columns: [
+        { key: 'c0', title: 'Price', kind: 'number' },
+        ...Array.from({ length: count }, (_, i) => ({
+          ...{ key: `c${i + 1}`, title: `Sum ${i + 1}`, kind: 'sum' },
+          of: of(i + 1).map((k) => `c${k}`),
+        })),
+      ],
+      rows: Array.from({ length: rows }, () => ({ cells: first })),
+    },
+  ]);
+/** Ten sums, each of the one before it, named twelve times. */
+export const TWELVE_TIMES = sums(10, (i) => Array.from({ length: 12 }, () => i - 1), 3, { c0: 0 });
+/** Ten sums, each of every column before it. */
+export const allBefore = (rows: number): View =>
+  sums(10, (i) => Array.from({ length: i }, (_, k) => k), rows, { c0: 0 });
+/** Eleven sums, each of all the others. */
+export const EACH_OTHER = sums(
+  11,
+  (i) => Array.from({ length: 11 }, (_, k) => k + 1).filter((k) => k !== i),
+  3,
+  {
+    c0: 1,
+    c1: 5,
+  },
+);

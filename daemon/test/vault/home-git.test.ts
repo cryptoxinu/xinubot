@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import {
   type HomeLab,
   PASSWORD,
@@ -214,6 +215,42 @@ test('home.still_in_git: a file outside the folders of home/, committed beside o
   await x.look();
   assert.deepEqual(x.notices('vault_in_git'), [named(both)]);
   assert.equal(readFileSync(join(x.home, 'mine.md'), 'utf8'), TELLS);
+});
+
+test('home.still_in_git: with a tag and a stash made after a kill the owner has both, and is told of the commit', async (t) => {
+  const x = await homeLab(t);
+  const mine = commit(x, TELLS);
+  // The database has the new history, and the folder has the old one yet.
+  const killed = await x.asProcess({ XINU_FAULT: 'rewrite_committed:1' });
+  assert.equal((await killed.ended).signal, 'SIGKILL');
+  gitIn(x.home, 'tag', 'spring', mine);
+  x.write('Half a thought.\n');
+  gitIn(x.home, 'stash', '-q');
+  const stash = gitIn(x.home, 'rev-parse', 'refs/stash');
+
+  x.phone.drop();
+  const next = await x.asProcess();
+  // The daemon looks at the folder while an app is open. It keeps its database to itself, so the phone sees the line.
+  await x.phone.connect();
+  x.phone.presence('active');
+  const isTold = (): boolean => JSON.stringify(x.phone.applied()).includes('"vault_in_git"');
+  for (const end = performance.now() + 90_000; !isTold(); await wait(50))
+    assert.ok(performance.now() < end, 'the phone never showed the line about the commit');
+  await next.helper.call('daemon.shutdown', {});
+  await next.ended;
+  assert.equal(gitIn(x.home, 'rev-parse', 'spring'), mine);
+  assert.equal(gitIn(x.home, 'rev-parse', 'refs/stash'), stash);
+  assert.equal(gitIn(x.home, 'show', `stash@{0}:${SOUL}`), 'Half a thought.');
+  const [line, ...more] = x.notices('vault_in_git');
+  assert.ok(line?.includes(mine.slice(0, 10)), line);
+  assert.deepEqual(more, []);
+  assert.ok(![...killed.lines(), ...next.lines()].join('').includes(PASSWORD));
+  // What was sealed before the kill is not sealed a second time.
+  assert.equal(x.disk(), SEALED);
+  assert.deepEqual(
+    [x.rows('SELECT id FROM vault_items').length, x.lines_().map((l) => l.body.text)],
+    [1, [MOVED]],
+  );
 });
 
 test('home.still_in_git: ordinary work in git is nobody told of', async (t) => {

@@ -550,8 +550,11 @@ class Reader {
     const spared: (Step & { is: 'except' })[] = [];
     for (const s of steps) {
       if (s.is === 'ask') return steps.length === 1 ? s.ask : null;
-      if (s.is === 'scene') done.push({ do: 'scene', group: s.group });
-      else if (s.is === 'acts')
+      if (s.is === 'scene') {
+        // A scene is done whole, so what he wants left alone may be in it. A model can say so.
+        if (steps.some((x) => x.is === 'except')) return null;
+        done.push({ do: 'scene', group: s.group });
+      } else if (s.is === 'acts')
         for (const act of s.acts) {
           for (const w of wishes) if (!giveWay(w, { act, about: s.about })) return null;
           for (const e of spared) if (!spare(act, e)) return null;

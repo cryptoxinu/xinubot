@@ -234,4 +234,38 @@ private struct Story: Decodable {
     await daemon.turn { $0.house?.silent = [lamp] }
     await #expect(throws: HouseError.refused(.houseNoAnswer)) { try await workspace.check(lamp) }
   }
+
+  /// The adding was under way when the link went. The next question does not leave, but the adding did: nobody may call
+  /// that "not sent". The same question tells later how it ended, and nothing is added twice.
+  @Test func anAddingThatIsUnderWayIsNeverNotSent() async throws {
+    let (code, op, clock) = ("34970112332", UUID(), HoldingClock())
+    var plug = home().parts[0]
+    (plug.id, plug.name) = ("prt_01JZ0000000000000000000002", "Plug")
+    await daemon.turn { [plug] in
+      $0.house = FakeHouse(home())
+      $0.house?.codes = [code: plug]
+      $0.house?.stillPairing = 1
+    }
+    let device = try await Device(daemon, id: "dev_01JZ0000000000000000000001", clock: clock)
+    let workspace = try await device.open()
+    clock.holdsNext(.seconds(2))
+    let adding = Task { try await workspace.pair(candidate: nil, code: code, as: op) }
+    try await eventually("it is under way") { clock.isHolding }
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
+    clock.letGo()
+    await #expect(throws: HouseError.noWord) { try await adding.value }
+
+    await daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("live") { workspace.link.isLive }
+    #expect(try await workspace.pair(candidate: nil, code: code, as: op).state == .added)
+    #expect(await daemon.house?.pairs.count == 1)
+    #expect(try await workspace.readHouse().parts.map(\.name) == ["Big lamp", "Plug"])
+  }
 }

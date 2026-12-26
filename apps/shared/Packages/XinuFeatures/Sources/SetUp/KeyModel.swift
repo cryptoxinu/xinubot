@@ -35,10 +35,11 @@ final class KeyModel {
   }
   enum Step { case key, models }
 
-  var vendor = Vendor.anthropic
+  var vendor = Vendor.anthropic { didSet { if vendor != oldValue { doesNotTrain = false } } }
   /// Nil means both.
   var space: Slug?
-  /// Without this nobody may send them anything private, so no bot could answer.
+  /// Without this nobody may send them anything private, so no bot could answer. It is said of one company, and of the
+  /// terms of one key.
   var doesNotTrain = false
   var key = "" { didSet { if key != oldValue { keyChanged() } } }
 
@@ -112,6 +113,7 @@ final class KeyModel {
   /// Back to the field, for another key.
   func useAnother() {
     kept = nil
+    doesNotTrain = false
     problem = nil
     step = .key
   }

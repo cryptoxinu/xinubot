@@ -10,6 +10,7 @@ struct HealthWindow: View {
   @State private var revoking: HostDevices.Device?
   @State private var membership = Date()
   @State private var isChecking = false
+  @Environment(\.openWindow) private var openWindow
 
   private func rows(_ weights: HealthRow.Weight...) -> [HealthRow] {
     weights.flatMap { weight in model.rows.filter { $0.weight == weight } }
@@ -20,7 +21,6 @@ struct HealthWindow: View {
       state
       pairedDevices
       membershipDate
-      notices
     }
     .formStyle(.grouped)
     .frame(minWidth: 460, minHeight: 420)
@@ -51,6 +51,9 @@ struct HealthWindow: View {
       let trouble = rows(.critical, .fault)
       if trouble.isEmpty { Label("Nothing right now.", systemImage: "checkmark.circle") }
       ForEach(trouble) { HealthLine(row: $0) }
+      if trouble.contains(where: \.isPermission) {
+        Button("Open Permissions…") { openWindow(id: HostWindow.permissions.rawValue) }
+      }
     }
     if !rows(.notice).isEmpty {
       Section("Good to Know") { ForEach(rows(.notice)) { HealthLine(row: $0) } }
@@ -106,14 +109,6 @@ struct HealthWindow: View {
           await check()
         }
       }
-    }
-  }
-
-  private var notices: some View {
-    Section {
-      Button("Allow Notices…") { Task { _ = await SystemNotices.ask() } }
-    } footer: {
-      Text("Xinu Host tells you when Xinu Bot stays down or a date is near.")
     }
   }
 

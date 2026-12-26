@@ -1,7 +1,7 @@
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
 import { isObject, nearest } from './form.ts';
 import type { Report } from './report.ts';
-import { fold, omit, same, textOf } from './rows.ts';
+import { fold, isEmpty, isWorked, omit, same, textOf } from './rows.ts';
 
 /** One row of a block by its id: a list to tick off is not sent whole for each tick (rule 20). */
 
@@ -34,15 +34,23 @@ function withoutName(b: Block, row: JsonObject): JsonObject {
   return isObject(row['cells']) ? { ...row, cells: omit(row['cells'], key) } : row;
 }
 
-/** The places of the rows that this names: by the id, also as code has told it apart, else by the title. */
+/**
+ * The places of the rows that this names: by the id, also as code has told it apart, else by the title. "jan" may have
+ * become "water_jan" or "water_jan_2": where both are there, both are given back, for only the bot knows which it means.
+ */
 function placesOf(b: Block, row: JsonObject): number[] {
   const rows = rowsIn(b);
   const all = (is: (r: JsonObject) => boolean): number[] => rows.flatMap((r, i) => (is(r) ? [i] : []));
   const { id } = row;
   if (id !== undefined) {
-    const [own, apart] = [id, `${b.id}_${textOf(id)}`].map((x) => all((r) => r['id'] === x));
-    if (own !== undefined && own.length > 0) return own;
-    if (apart !== undefined && apart.length > 0) return apart;
+    const own = all((r) => r['id'] === id);
+    if (own.length > 0) return own;
+    const apart = `${b.id}_${textOf(id)}`;
+    if (rows.some((r) => r['id'] === apart)) {
+      const isNumbered = (now: string): boolean =>
+        now.startsWith(`${apart}_`) && /^\d+$/.test(now.slice(apart.length + 1));
+      return all((r) => r['id'] === apart || isNumbered(textOf(r['id'])));
+    }
     return all((r) => r['id'] === undefined && same(nameOf(b, r), id));
   }
   const name = nameOf(b, row);
@@ -73,11 +81,21 @@ function inCells(b: Block, row: JsonObject): JsonObject {
   return { ...omit(row, ...keys), cells: { ...cells, ...(isObject(row['cells']) ? row['cells'] : {}) } };
 }
 
+const cellsOf = ({ cells }: JsonObject): JsonObject => (isObject(cells) ? cells : {});
+
+/** Whether a cell and the end of a row are one figure: in each row that has both. Two people at 2 EUR are two figures. */
+const isTwin = (rows: readonly JsonObject[], key: string): boolean =>
+  rows.every((r) => {
+    const [end, cell] = [r['end'], cellsOf(r)[key]];
+    return isEmpty(end) || isEmpty(cell) || isWorked(end) || same(end, cell);
+  });
+
 /** The old row with what the new one names. The figure at its end and the cell that says the same stay one figure. */
-function merged(old: JsonObject, row: JsonObject): JsonObject {
-  const cellsOf = ({ cells }: JsonObject): JsonObject => (isObject(cells) ? cells : {});
+function merged(old: JsonObject, row: JsonObject, rows: readonly JsonObject[]): JsonObject {
   const [had, sent] = [cellsOf(old), cellsOf(row)];
-  const twin = Object.keys(had).filter((k) => old['end'] !== undefined && had[k] === old['end']);
+  const twin = Object.keys(had).filter(
+    (k) => old['end'] !== undefined && had[k] === old['end'] && isTwin(rows, k),
+  );
   const [key] = twin.length === 1 ? twin : [];
   const { end } = row;
   const cells = { ...had, ...sent };
@@ -139,7 +157,7 @@ export function withRow(
   if (old !== undefined) {
     const named = old['id'] === undefined || old['id'] !== row['id'] ? omit(row, 'id') : row;
     const own = 'id' in row ? named : withoutName(b, row);
-    return withRows(view, b, rows.with(at, merged(old, own)));
+    return withRows(view, b, rows.with(at, merged(old, own, rows)));
   }
   const name = row['id'] ?? nameOf(b, row);
   const full = b.type === 'table' ? isObject(row['cells']) : 'title' in row || b.type === 'tree';

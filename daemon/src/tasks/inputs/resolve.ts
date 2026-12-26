@@ -26,7 +26,10 @@ interface Words {
   words: string;
   day: Day;
 }
-/** The owner's own words of this run, and then of the thread from the newest back. */
+/**
+ * The owner's own words of this run, and then of the thread from the newest back. What a device said that is not known to be
+ * theirs is none of them (R-541).
+ */
 function wordsOf(
   r: Reader,
   threadId: string,
@@ -36,7 +39,7 @@ function wordsOf(
   const rows = r
     .prepare(
       `SELECT m.id, m.blocks, m.run_id, m.created_at FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac')
+         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' ORDER BY m.n DESC LIMIT 20`,
     )
     .all([threadId])

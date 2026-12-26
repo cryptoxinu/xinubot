@@ -27,6 +27,17 @@ public struct LinkOrder: Codable, Sendable, Equatable {
     }
   }
 
+  /// Dials a new Mac, whose key is in `offered` of the list. It is joined to the pairing routes and to nothing else.
+  public struct Dial: Codable, Sendable, Equatable {
+    public var n: Int
+    public var to: OfferedLink
+
+    public init(n: Int, to: OfferedLink) {
+      self.n = n
+      self.to = to
+    }
+  }
+
   public var start: Start?
   /// The whole list of who may call.
   public var allow: LinkAdmitParams?
@@ -36,16 +47,18 @@ public struct LinkOrder: Codable, Sendable, Equatable {
   /// Asks for the free relay of the maker's list that answers first. Xinu Host keeps the answer and gives it from then
   /// on as one of the `relays`.
   public var choose: Bool?
+  public var dial: Dial?
 
   public init(
     start: Start? = nil, allow: LinkAdmitParams? = nil, relays: [LinkRelay]? = nil,
-    probe: Probe? = nil, choose: Bool? = nil
+    probe: Probe? = nil, choose: Bool? = nil, dial: Dial? = nil
   ) {
     self.start = start
     self.allow = allow
     self.relays = relays
     self.probe = probe
     self.choose = choose
+    self.dial = dial
   }
 }
 
@@ -81,6 +94,7 @@ public struct LinkReport: Codable, Sendable, Equatable {
       self.words = words
     }
   }
+  /// The answer to a `probe`, and to a `dial`.
   public struct Probed: Codable, Sendable, Equatable {
     public var n: Int
     public var answers: Bool
@@ -95,6 +109,7 @@ public struct LinkReport: Codable, Sendable, Equatable {
   public var state: State?
   public var counts: Counts?
   public var probed: Probed?
+  public var dialled: Probed?
   /// The answer to `choose`. It is one of the addresses that everybody knows, and not one of the owner's.
   public var chosen: LinkRelay?
   /// Written every `pace` seconds, so that Xinu Host can tell a program that hangs from one that has nothing to say.
@@ -104,12 +119,13 @@ public struct LinkReport: Codable, Sendable, Equatable {
 
   public init(
     ready: Ready? = nil, state: State? = nil, counts: Counts? = nil, probed: Probed? = nil,
-    chosen: LinkRelay? = nil, alive: Bool? = nil
+    dialled: Probed? = nil, chosen: LinkRelay? = nil, alive: Bool? = nil
   ) {
     self.ready = ready
     self.state = state
     self.counts = counts
     self.probed = probed
+    self.dialled = dialled
     self.chosen = chosen
     self.alive = alive
   }
@@ -125,4 +141,11 @@ public enum LinkExit {
   public static let notBuilt: Int32 = 69
   /// Asks for nothing but the answer whether the build has the library: 0 or `notBuilt`.
   public static let check = "--check"
+}
+
+extension LinkRelay {
+  /// One that a new device has named in its signed offer.
+  public init(_ offered: OfferedRelay) {
+    self.init(kind: .init(rawValue: offered.kind.rawValue), url: offered.url)
+  }
 }

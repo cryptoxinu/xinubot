@@ -1805,10 +1805,10 @@ Drift is repaired and not prevented.
 ## D62. One interface for the view; one holder with a counter; a take is one Face ID
 
 **Decision (R-197 to R-199).** The view of a bot's computer is written against `ComputerSource`, and the browser is its
-one source in this round; the view and the browser are gated together on real Chrome. Control has one holder and a
-counter that the place delivering input judges. A take is one signature, used once, alive while the app is in front.
-A hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures
-come from a measurement (spike E16).
+one source in this round; the view is gated on real Chrome, after the browser. Control has one holder and a counter
+that the place delivering input judges. A take is one signature, used once, alive while the app is in front. A
+hand-back is checked for what the owner left on the page. No timer gives control to the bot. The stream's figures come
+from a measurement (spike E16).
 
 **What comparable products do** (their public help pages, read 2026-12-23): the view only watches at first; taking over
 stops the agent's own actions; handing back makes the agent take a fresh look before it goes on.

@@ -27,7 +27,7 @@ export interface IndexedSet {
   lost: string[];
 }
 interface Content {
-  v: 4;
+  v: 5;
   fingerprint: string;
   blobs: Record<string, [stored: string, size: number, read: number]>;
   sets: Record<string, IndexedSet>;
@@ -35,17 +35,19 @@ interface Content {
   gone: Record<string, number>;
   here: Record<string, number>;
   doubt: Record<string, number>;
+  loose: string[];
 }
 
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 0;
 const areDigests = (v: unknown): boolean => Array.isArray(v) && v.every(isDigest);
 function isContent(v: unknown): v is Content {
   const c = v as Partial<Content> | null;
-  if (c?.v !== 4 || typeof c.fingerprint !== 'string') return false;
+  if (c?.v !== 5 || typeof c.fingerprint !== 'string') return false;
   if ([c.blobs, c.sets, c.gone, c.here, c.doubt].some((part) => typeof part !== 'object' || part === null))
     return false;
   return (
     areDigests(c.bad) &&
+    areDigests(c.loose) &&
     [c.gone, c.here].every((part) =>
       Object.entries(part ?? {}).every(([name, n]) => isDigest(name) && isCount(n)),
     ) &&
@@ -84,6 +86,8 @@ export class BackupIndex {
   readonly here: Map<string, number>;
   /** Files that the disk refuses to read while it gives others, by name, each with when that began. */
   readonly #doubt: Map<string, number>;
+  /** Sealed files that were sent, and that perhaps no manifest names: the next clearing looks. */
+  readonly loose: Set<string>;
 
   private constructor(path: string, part: string, c: Content) {
     this.#path = path;
@@ -97,6 +101,7 @@ export class BackupIndex {
     this.gone = new Map(Object.entries(c.gone));
     this.here = new Map(Object.entries(c.here));
     this.#doubt = new Map(Object.entries(c.doubt));
+    this.loose = new Set(c.loose);
   }
 
   /** Null when there is none that can be read for this key. */
@@ -112,10 +117,21 @@ export class BackupIndex {
   }
   static empty(root: string, fingerprint: string): BackupIndex {
     const none: Content = {
-      ...{ v: 4, fingerprint, blobs: {}, sets: {} },
-      ...{ bad: [], gone: {}, here: {}, doubt: {} },
+      ...{ v: 5, fingerprint, blobs: {}, sets: {} },
+      ...{ bad: [], gone: {}, here: {}, doubt: {}, loose: [] },
     };
     return new BackupIndex(join(root, NAME), join(root, 'backup', PART), none);
+  }
+
+  /** A set as its manifest says it: what that names is not loose. */
+  named(name: string, set: IndexedSet, blobs: BackupManifest['blobs']): void {
+    this.sets.set(name, set);
+    for (const b of blobs) this.loose.delete(b.stored);
+  }
+  /** This set is not there any more, and which files it alone named is not known here. */
+  dropped(name: string): void {
+    this.sets.delete(name);
+    for (const b of this.blobs.values()) this.loose.add(b.stored);
   }
 
   /** Takes these sealed files out: the next run sends what they held again. */
@@ -161,11 +177,12 @@ export class BackupIndex {
   /** The whole file at once, so that a crash leaves the old one or the new one. */
   save(): void {
     const content: Content = {
-      ...{ v: 4, fingerprint: this.fingerprint },
+      ...{ v: 5, fingerprint: this.fingerprint },
       blobs: Object.fromEntries([...this.blobs].map(([k, b]) => [k, [b.stored, b.size, b.read]])),
       sets: Object.fromEntries(this.sets),
       ...{ bad: [...this.bad], gone: Object.fromEntries(this.gone) },
       ...{ here: Object.fromEntries(this.here), doubt: Object.fromEntries(this.#doubt) },
+      loose: [...this.loose],
     };
     rmSync(this.#part, { force: true });
     const file = openSync(this.#part, 'wx', 0o600);

@@ -57,8 +57,10 @@ interface Waiting {
 }
 
 /** The link key that a new device brought, where it brought one. */
-export const linkKeyIn = (o: { linkPub?: string } | undefined): { linkPub?: string } =>
-  o?.linkPub === undefined ? {} : { linkPub: o.linkPub };
+export const linkKeyIn = (o: PairingOffer | PairingBody | undefined): { linkPub?: string } => {
+  const key = o === undefined ? undefined : 'offerId' in o ? o.link?.id : o.linkPub;
+  return key === undefined ? {} : { linkPub: key };
+};
 
 /** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
 export class Silent extends Error {}
@@ -366,19 +368,17 @@ export class Pairing implements PairingService {
         const claim = { signKeyId: w.signKeyId, former: request?.body.rePair?.deviceId };
         // Looked at again: the device whose place it takes can have called while the digits were compared.
         const before = request === undefined ? null : this.#devices.placeOf(t, claim);
-        this.#devices.enrol(t, {
-          ...{
-            id: deviceId,
-            name: w.name,
-            kind: offer?.kind ?? request?.body.deviceKind ?? 'cli',
-          },
+        const now = h.clock.now();
+        const device = {
+          ...{ id: deviceId, name: w.name, kind: offer?.kind ?? request?.body.deviceKind ?? 'cli' },
           ...{ signPub: w.signPub, signKeyId: w.signKeyId, hostInstalled: offer?.hostInstalled ?? false },
           ...(w.hostTag === undefined ? {} : { hostTag: w.hostTag }),
           ...linkKeyIn(offer ?? request?.body),
-        });
+        };
+        this.#devices.enrol(t, device, now);
         if (w.approveKeyId !== undefined) {
           const pub = request?.body.approvePub ?? '';
-          this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
+          this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' }, now);
         }
         if (before !== null) this.#devices.revokeIn(t, before, 'host');
         this.#devices.succeeds(t, { id: deviceId, ...claim });

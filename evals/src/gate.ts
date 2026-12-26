@@ -23,11 +23,12 @@ const RUN: Readonly<Record<Place, string>> = {
 
 /** Why a run says nothing about this commit, whatever its numbers are. */
 export function refusals({ place, results: r }: Taken, commit: string): string[] {
-  const { failed = [], whole = false } = r;
+  const { failed = [], skipped = [], whole = false } = r;
   return [
     ...(r.commit === commit ? [] : [`${RUN[place]} was at ${r.commit}, and this is ${commit}`]),
     ...(whole ? [] : [`${RUN[place]} did not take in everything, or broke before its end`]),
     ...failed.map((name) => `${name}: failed`),
+    ...skipped.map((name) => `${name}: left out, so it did not pass`),
   ];
 }
 
@@ -94,8 +95,6 @@ function main(): number {
     taken.push(...live(resolve(values.live)).map((results) => ({ place: 'live' as const, results })));
   const wrong = wrongWith(taken, phase, commitNow());
   for (const line of wrong) console.error(line);
-  const { skipped = [] } = ci;
-  if (skipped.length > 0) console.log(`left out, and proved nothing: ${skipped.join(', ')}`);
   console.log(LEAST);
   console.log(
     wrong.length === 0 ? `phase ${phase}: every gate is met` : `phase ${phase}: ${wrong.length} gap(s)`,

@@ -121,9 +121,12 @@ test('compaction.cases: within a run it starts above 90,000 tokens, and no call 
     const last = x.script.seen.at(-1);
     assert.match(textOf(last), /Read all eight pages, please\./);
     assert.match(textOf(last), /Now: /);
-    const ids = (type: string): number => last?.blocks.filter((b) => b.type === type).length ?? 0;
-    assert.equal(ids('tool_call'), ids('tool_result'));
-    assert.ok(ids('tool_call') >= 1);
+    const ids = (type: string): string[] =>
+      (last?.blocks ?? []).flatMap((b) =>
+        b.type === type ? [String((JSON.parse(b.body) as string[])[0])] : [],
+      );
+    assert.ok(ids('tool_call').length > 0);
+    assert.deepEqual(ids('tool_call'), ids('tool_result'));
   }
 });
 

@@ -16,7 +16,8 @@ interface Day {
 }
 const wattsOf = (json: unknown): number | null => {
   if (typeof json !== 'string') return null;
-  const { watts } = JSON.parse(json) as JsonObject;
+  // A meter that did not know told a null.
+  const watts = (JSON.parse(json) as JsonObject | null)?.['watts'];
   return typeof watts === 'number' ? watts : null;
 };
 

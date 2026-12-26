@@ -46,8 +46,8 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
   section 16).
 - **Xinu Bot for iPhone and for Mac** are two native apps from the same code, kept in step within a second, from
   any network, sealed end to end, with no VPN app (R-350). Approvals are signed with Face ID or Touch ID.
-- **Any model** through an API key in the daemon's own loop; vendors' own programs on a subscription login only if a
-  real task needs them.
+- **Any model** through an API key in the daemon's own loop. Turns the owner starts may run on their Claude plan, through
+  the vendor's own program (L39); the same for their ChatGPT plan is in work (L32).
 - **Connecting a service is one sign-in** on one screen, as with the plug-ins of the big assistants (R-098).
 - **One evening to set up.** One screen in both apps leads from pairing to the first answer, and then to backup and
   accounts (R-118).
@@ -63,7 +63,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 | 3 | Channels and schedule | Mail, calendar, Slack, Telegram, texts, a directory of outside services, trackers, jobs that react to what happens, the rest of what the bots do unasked (section 28 of the rulings), automations of the house made by talking, with locks behind his signature (section 29), and a wiki the bots keep. Milestone "Daily": it can stand in for the reference product for accounts reachable by API |
 | 4 | Browser, the view, sign-in and documents | Watching a bot work in its browser and taking over from either app; challenge hand-off; sign-in by hand, with a login picked from Apple Passwords, or with a kept login; documents from templates |
 | 5 | Phone polish and extension | The full apps, voice, skills and plug-ins. Milestone "Extended" |
-| 6 | Reach | Desktop control on a second Mac paired as a node, hardening, the soak. Containers and vendor runtimes only when a real task has failed without them. The bot's Mac gets its screen and hands here; its machine is built in Phase 5, and the browser is the bot's computer from Phase 4 (D70) |
+| 6 | Reach | Desktop control on a second Mac paired as a node, hardening, the soak. Containers only when a real task has failed without them. The bot's Mac gets its screen and hands here; its machine is built in Phase 5, and the browser is the bot's computer from Phase 4 (D70) |
 
 ## Rules that never bend
 
@@ -85,8 +85,8 @@ The builder's first message is: "Read `docs/plan/README.md` and the live tracker
 `docs/plan/05-build-plan.md` section 1." The auditor's is: "Audit lane or slice Lxx against `docs/plan/lanes/Lxx-*.md`
 using `docs/plan/06-verification.md` section 7, and write your findings to a file outside the repository."
 
-The first work is lane L00 (scaffold, CI and the leak checks), then the Phase 0 spikes E1, E3, E5, E6 and E7. E5 and
-parts of E3, E6 and E7 need the owner. E10 waits for Phase 3, E16 and E12 for Phase 4, E4 for Phase 6, and E2 for a real need after it.
+The build is under way: `PROGRESS.md` says what is merged and what is open. E1, E5, E7 and parts of E6 need the owner.
+E10 is due before L50a, E16 before L54, E12 before L52a and E4 before L29.
 
 ## How this plan was made
 

@@ -1,13 +1,13 @@
 import { extname } from 'node:path';
-import type { Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { knownFile } from '../../store/file-records.ts';
 import { tailOf } from '../cut.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readBlob } from '../stored.ts';
 import { MAX_READ_BYTES, readWhole, sha256 } from './hash.ts';
 import { pictureType, unreadKind } from './kinds.ts';
+import { type FileParts, type Known, facts, knownAt, nameOf, readable } from './parts.ts';
 import { readerOf } from './previews.ts';
-import { type FileParts, type Known, facts, knownOf, nameOf, readable } from './parts.ts';
 
 export interface ReadArgs {
   path: string;
@@ -47,20 +47,19 @@ interface Bytes {
 async function onDisk(p: FileParts, path: string, ctx: ToolContext): Promise<Bytes> {
   const at = readable(p, path, ctx.runId);
   const { data, modifiedAt } = await readWhole(at.real);
-  return { name: nameOf(at), data, modifiedAt, known: knownOf(p, at, sha256(data), ctx.runId) };
+  return { name: nameOf(at), data, modifiedAt, known: await knownAt(p, at, sha256(data), ctx.runId) };
 }
 
 async function kept(p: FileParts, digest: string, ctx: ToolContext): Promise<Bytes> {
-  const row = p
-    .store()
-    .readTx((r) => r.prepare('SELECT size, origin, labels FROM blobs WHERE sha256 = ?').get([digest]));
-  const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-  if (row === undefined || labels === null || labels.spaces.some((s) => s !== ctx.space))
+  const { known, size } = p.store().readTx((r) => ({
+    known: knownFile(r, digest, ctx.threadId),
+    size: r.prepare('SELECT size FROM blobs WHERE sha256 = ?').get([digest])?.['size'],
+  }));
+  if (known === null || size === undefined)
     throw new XinuError('not_found', 'there is no such file in this conversation');
-  if (Number(row['size']) > MAX_READ_BYTES)
+  if (Number(size) > MAX_READ_BYTES)
     throw new XinuError('invalid_argument', 'this file is too large to be read at once');
-  const data = await readBlob(ctx.blobs, digest);
-  return { name: digest, data, known: { origin: row['origin'] as Origin, labels } };
+  return { name: digest, data: await readBlob(ctx.blobs, digest), known };
 }
 
 async function picture(f: Bytes & { mediaType: string }, ctx: ToolContext): Promise<ToolResult> {

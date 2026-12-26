@@ -12,6 +12,7 @@ import { type Outside, runProgram } from '../../src/program.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { FakeNetwork, PUBLIC } from './fake-network.ts';
 import { RELEASE_HOSTS } from './fixture-web.ts';
+import { trashIn } from './open-folder.ts';
 
 const more = JSON.parse(process.env['XINU_TEST_ARGS'] ?? '[]') as string[];
 const { values } = parseArgs({
@@ -46,7 +47,7 @@ if (values.falls !== undefined) {
 try {
   const { data = '', port, rescue = false } = values;
   const address = port === undefined ? null : { port: Number(port) };
-  await runProgram({ dir: dataDir(data), address, outside, rescue });
+  await runProgram({ dir: dataDir(data), address, outside, rescue, toTrash: trashIn(data) });
 } catch (e) {
   console.error(errorFields(e));
   process.exit(1);
