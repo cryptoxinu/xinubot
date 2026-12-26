@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type Duplex, duplexPair } from 'node:stream';
 import {
@@ -281,6 +282,15 @@ export class FakeHelper {
       case 'system.file_place':
         if (!str(p['path']).startsWith('/')) throw new Refusal('invalid_argument', 'no whole path');
         return { shared: false, othersRead: false };
+      case 'system.file_find': {
+        // A Mac whose index is off. A test that needs more says so in its fixtures.
+        const path = str(p['path']);
+        const said = Array.isArray(p['words']) ? p['words'].length : 0;
+        if (!path.startsWith('/') || (said === 0 && p['who'] === undefined))
+          throw new Refusal('invalid_argument', 'nothing to look for');
+        if (!existsSync(path)) throw new Refusal('not_found', 'there is no such folder');
+        return { hits: [], covered: false, truncated: false };
+      }
       case 'system.file_publish':
         try {
           swapFiles({

@@ -27,6 +27,7 @@ public final class HelperService: Sendable {
     /// Nil in a build that cannot be updated from elsewhere.
     public var updates: UpdateDesk?
     public var files: OwnerFiles
+    public var search: FileSearch
     /// The link of this Mac: who may call, and what a code says of the way here.
     public var admit: @Sendable (LinkAdmitParams) async -> Void
     public var place: @Sendable () throws -> LinkPlace?
@@ -40,6 +41,7 @@ public final class HelperService: Sendable {
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
       handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
+      search: FileSearch = FileSearch(),
       updates: UpdateDesk? = nil,
       admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
@@ -61,6 +63,7 @@ public final class HelperService: Sendable {
       self.handlers = handlers
       self.updates = updates
       self.files = files
+      self.search = search
       self.admit = admit
       self.place = place
       self.dial = dial
@@ -250,6 +253,8 @@ final class HelperSession: Sendable {
     case .systemFilePlace:
       let p = try fromJSON(FilePlaceParams.self, params)
       return try jsonValue(try await parts.files.answer { try $0.place(p.path) })
+    case .systemFileFind:
+      return try jsonValue(try await parts.search.answer(fromJSON(FileFindParams.self, params)))
     case .systemFilePublish:
       let p = try fromJSON(FilePublishParams.self, params)
       try await parts.files.answer { try $0.publish(p) }

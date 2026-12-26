@@ -152,9 +152,13 @@ export function findFileTool(p: FindToolParts): Tool {
     } catch (e) {
       if (!(e instanceof NotHad)) throw e;
       const isOver = ['too_large', 'only_there', 'draft_changed'].includes(e.why);
-      const said = { handedOver: false, why: e.message };
+      const at = s.goal.kind === 'work' && e.liesAt !== undefined ? { path: e.liesAt } : {};
+      const said = { handedOver: false, why: e.message, ...at };
       if (isOver || !askedAnew(s, e, ctx))
-        return { ...plainly({ ...said, next: NEXT[e.why] ?? NEXT_OTHER }), labels: ownLabels(ctx) };
+        return {
+          ...plainly({ ...said, next: 'path' in at ? NEXT_THERE : (NEXT[e.why] ?? NEXT_OTHER) }),
+          labels: 'path' in at ? s.labels : ownLabels(ctx),
+        };
       return { ...plainly({ ...said, status: 'waiting' }), labels: ownLabels(ctx), wait: waitFrom(ctx) };
     }
   }
@@ -232,6 +236,7 @@ const NEXT_CHOSEN = 'Call hand_over with this pickId now. It holds for ten minut
 const NEXT_NONE =
   'It is none of these. Ask for a name, a date, a sender or another place before you search again.';
 const NEXT_OTHER = 'Say so to the owner, and search again if there may be another one.';
+const NEXT_THERE = 'It is not copied. Your file tools can read it where it lies, at this path.';
 const NEXT: Partial<Record<NotHad['why'], string>> = {
   too_large: 'Say so to the owner, with the place where it lies.',
   only_there: 'Say so to the owner, with the place where it lies.',
@@ -249,7 +254,11 @@ function resultOf(h: Handed, s: Search): ToolResult {
   const where: JsonObject =
     s.goal.kind === 'draft'
       ? { attachedTo: s.goal.draftId, rev: h.draftRev ?? s.goal.rev }
-      : { path: `in/${placedName(h)}` };
+      : {
+          path: `in/${placedName(h)}`,
+          // The copy is for reading. Whoever is to change the file of the owner changes it there.
+          ...(h.liesAt === undefined ? {} : { original: h.liesAt }),
+        };
   const text = { handedOver: true, name: h.name, size: h.size, sha256: h.blob, ...where, cardId: h.cardId };
   return {
     ...plainly(text),

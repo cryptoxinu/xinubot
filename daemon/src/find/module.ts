@@ -9,7 +9,8 @@ import { validateFilesCard } from '@xinu/proto/validators';
 import { cloudSources } from './cloud-source.ts';
 import { Finder } from './finder.ts';
 import { Hands } from './hand.ts';
-import { indexSource } from './index-source.ts';
+import { folderSources } from './folder-source.ts';
+import { documentsSaying, indexSource } from './index-source.ts';
 import { mailSources } from './mail-source.ts';
 import { Picks } from './picks.ts';
 import { registerFileSource } from './sources.ts';
@@ -27,10 +28,16 @@ export function findModule(): DaemonModule {
       const contextOf = (runId: string) => h.port('spaceContext').of(runId);
       const nameOf = (bot: string): string =>
         store().readTx((r) => h.port('roster').find(r, bot)?.file?.name) ?? bot;
-      registerFileSource('index', (a) => [
-        indexSource({ clock, store, retriever: () => h.port('retriever'), contextOf, nameOf }, a),
-      ]);
+      const known = { clock, store, retriever: () => h.port('retriever'), contextOf, nameOf };
+      registerFileSource('index', (a) => [indexSource(known, a)]);
       const blobs = () => h.port('blobs');
+      registerFileSource('host', (a) => {
+        // The core tools bring them, and without those there is no folder to look in.
+        const files = h.optional('fileParts');
+        if (files === null) return [];
+        const parts = { clock, blobs, files: () => files, helper: () => h.optional('helper') };
+        return folderSources({ ...parts, saying: (q) => documentsSaying(known, a, q) }, a);
+      });
       const room = (): void => h.optional('quotas')?.assertRoom('files');
       const isOn = (port: 'mail' | 'cloudFiles', module: string) => async (): Promise<boolean> =>
         h.optional(port) !== null && (await h.need(module)) === 'ready';

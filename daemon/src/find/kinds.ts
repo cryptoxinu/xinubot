@@ -16,6 +16,31 @@ export const kindOf = (mediaType: string): FileKind => {
   return BY_TYPE.find(([is]) => is.test(type))?.[1] ?? 'other';
 };
 
+const TYPES: Readonly<Record<string, string>> = {
+  ...{ pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', html: 'text/html' },
+  ...{ htm: 'text/html', tsv: 'text/tab-separated-values', rtf: 'application/rtf' },
+  ...{ doc: 'application/msword', xls: 'application/vnd.ms-excel', ppt: 'application/vnd.ms-powerpoint' },
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+  pages: 'application/x-iwork-pages-sffpages',
+  numbers: 'application/x-iwork-numbers-sffnumbers',
+  key: 'application/x-iwork-keynote-sffkey',
+  ...{ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' },
+  ...{ heic: 'image/heic', heif: 'image/heif', tif: 'image/tiff', tiff: 'image/tiff' },
+  ...{ zip: 'application/zip', '7z': 'application/x-7z-compressed', gz: 'application/gzip' },
+  ...{ tar: 'application/x-tar', rar: 'application/vnd.rar' },
+};
+/** Where nobody has said the type: a file of the disk that was not opened. */
+export const typeByEnding = (name: string): string => {
+  const ending = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
+  return Object.hasOwn(TYPES, ending) ? (TYPES[ending] ?? UNKNOWN) : UNKNOWN;
+};
+const UNKNOWN = 'application/octet-stream';
+
 /** A PDF is a document to whoever asks for one, and a scan is a PDF or a picture. */
 const ALSO: Partial<Record<FileKind, readonly FileKind[]>> = {
   document: ['pdf', 'scan'],

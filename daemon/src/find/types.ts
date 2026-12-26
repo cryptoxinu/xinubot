@@ -107,6 +107,8 @@ export interface FileSource {
   search(q: Asked, o: { limit: number; signal: AbortSignal }): Promise<SourceAnswer>;
   /** Again at the pick: whether this file is still there and may still be had. */
   check(ref: string, signal: AbortSignal): Promise<Checked | 'gone' | 'not_allowed'>;
+  /** Of a place on this Mac: where the file lies, for the tools that read it there. */
+  pathOf?(ref: string): string;
   /** The bytes, as a stored file. Only after a pick of the owner. */
   fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
 }

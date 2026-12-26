@@ -1,0 +1,321 @@
+import { type Stats, constants } from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import type { HelperResults, Labels } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { Clock } from '../ports.ts';
+import type { BlobStore } from '../store/blobs.ts';
+import { type FileParts, labelsOutside, ownIn } from '../tools/files/parts.ts';
+import { walk } from '../tools/files/search.ts';
+import { digestOf } from '../tools/files/tree.ts';
+import type { Folder } from '../tools/paths/folders.ts';
+import { isIn } from '../tools/paths/guard.ts';
+import { openReal } from '../tools/paths/open.ts';
+import { folded, isHome, isSensitive } from '../tools/paths/sensitive.ts';
+import { type Question, asking } from './account-source.ts';
+import type { Saying } from './index-source.ts';
+import { kindOf, typeByEnding } from './kinds.ts';
+import { better, rankOf } from './rank.ts';
+import type { Asked, Asker, Checked, FileKind, FileSource, SourceAnswer, SourceHit } from './types.ts';
+import { wordsIn } from './words.ts';
+
+/** What the index of this Mac gives for one question, of which the best are kept. */
+const MOST_GIVEN = 200;
+/** Its longest answer, and what all questions of one search take together: less than a place has (`MOST_MS`). */
+const ASK_MS = 3000;
+const ALL_MS = 3500;
+/** A folder that the index does not know is looked through once, by its names alone (rule 18). */
+const WALK_MS = 2000;
+const WALK_ENTRIES = 20_000;
+/** What programs keep for themselves. */
+const QUIET: ReadonlySet<string> = new Set(['node_modules', '__pycache__']);
+/** One thing to the owner, with files in it that nobody but its program knows. */
+const PACKAGE =
+  /\.(?:app|appex|bundle|framework|plugin|kext|pkg|xcodeproj|xcworkspace|xcassets|photoslibrary|photolibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|logicx|sparsebundle|backupbundle|vmwarevm|pvm|utm)$/i;
+/** Keys, and what a password program writes. They are never offered, also when the owner opened the folder around them. */
+const SECRET =
+  /\.(?:pem|p12|pfx|ppk|gpg|kdbx?|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|ovpn|mobileprovision)$|^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$/i;
+
+export interface FolderSourceParts {
+  clock: Clock;
+  files: () => FileParts;
+  /** Null while Xinu Host is not there. */
+  helper: () => Pick<Helper, 'call'> | null;
+  blobs: () => Pick<BlobStore, 'put'>;
+  /** What bots have read in documents of this space, and in which of them it stands. */
+  saying: (q: Asked) => Promise<Saying[]>;
+}
+/** One file that may be the one, before its folder is asked whether this run may see it. */
+interface Candidate {
+  real: string;
+  kind: FileKind;
+  who?: string;
+  inText: boolean;
+  /** Its place says that name and text together hold all. */
+  isWhole: boolean;
+  /** Its name holds it in a way that we do not count as a word. */
+  isPart: boolean;
+}
+
+/** The folders that the owner opened to the space of this run, one place for each (rules 2 and 18). */
+export function folderSources(p: FolderSourceParts, a: Asker): FileSource[] {
+  const { folders } = p.files();
+  // One search asks the memory once, however many folders there are.
+  let said: Promise<Saying[]> | null = null;
+  const saying = (q: Asked): Promise<Saying[]> => (said ??= p.saying(q));
+  return [
+    ...folders.list(a.space).map((f) => folderSource({ ...p, saying }, a, f)),
+    // A disk that is not connected, or a folder that was moved: it is named, and not passed over.
+    ...folders.away(a.space).map((f) => awaySource(a, f)),
+  ];
+}
+const about = (a: Asker, f: Folder) => ({
+  ...{ id: `host:${f.id}`, label: `Your folder ${f.label}`, space: a.space },
+  labels: { ...labelsOutside({ folderId: f.id }), spaces: [a.space] } satisfies Labels,
+});
+const awaySource = (a: Asker, f: Folder): FileSource => ({
+  ...about(a, f),
+  search: () => Promise.resolve({ hits: [], truncated: false, coverage: 'none', error: 'offline' }),
+  check: () => Promise.resolve('gone'),
+  fetch: () => Promise.reject(new XinuError('not_found', 'the folder is not there')),
+});
+
+function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSource {
+  const { clock } = p;
+  const mine = about(a, folder);
+
+  /** Folders in this one that say something else: of another space, closed again, or a place of their own. */
+  const innerOnes = (): string[] =>
+    p
+      .files()
+      .folders.layers(a.space)
+      .map((l) => l.path)
+      .filter((path) => path !== folder.path && isIn(path, folder.path));
+  /** What a path says by itself. That it lies in this folder and is open to the run is asked for the few that are left. */
+  const isShown = (real: string, inner: readonly string[]): boolean => {
+    const parts = relative(folder.path, real).split('/');
+    const name = parts.at(-1) ?? '';
+    return (
+      !parts.some((x) => x.startsWith('.') || QUIET.has(x)) &&
+      !parts.slice(0, -1).some((x) => PACKAGE.test(x)) &&
+      !SECRET.test(name) &&
+      !inner.some((path) => isIn(real, path)) &&
+      !isSensitive(real)
+    );
+  };
+  /** The path guard has the last word on each file that is told of. */
+  const isOpen = (real: string): boolean => {
+    try {
+      const at = p.files().guard.resolve(real, a.runId);
+      return at.real === real && at.folderId === folder.id;
+    } catch {
+      return false;
+    }
+  };
+
+  /** By name and text, through the index of the system. Null: it does not know this folder, or nobody can ask it. */
+  async function indexed(
+    { words, isWhole, isNarrow }: Question,
+    q: Asked,
+    until: number,
+  ): Promise<{ hits: Candidate[]; truncated: boolean } | null> {
+    const helper = p.helper();
+    if (helper === null) return null;
+    const timeoutMs = Math.min(ASK_MS, until - clock.now());
+    if (timeoutMs <= 0) return { hits: [], truncated: true };
+    let got: HelperResults['system.file_find'];
+    try {
+      got = await helper.call('system.file_find', {
+        ...{ path: folder.path, words: words.map(singular), limit: MOST_GIVEN, timeoutMs },
+        ...(isNarrow && q.from !== undefined ? { from: q.from } : {}),
+        ...(isNarrow && q.until !== undefined ? { until: q.until } : {}),
+        ...((isNarrow || words.length === 0) && q.who !== undefined ? { who: q.who } : {}),
+      });
+    } catch (e) {
+      // An older Xinu Host cannot do it, and one that has stopped answers nobody. The names are still there to be read.
+      if (e instanceof XinuError && e.code !== 'timeout') return null;
+      throw e;
+    }
+    if (!got.covered) return null;
+    const hits = got.hits.map((f): Candidate => {
+      const name = basename(f.path);
+      const { all } = wordsIn(words, name);
+      const isPart = !all && words.every((w) => folded(name).includes(folded(singular(w))));
+      return {
+        ...{ real: f.path, kind: f.textless === true ? 'scan' : kindOf(f.type), isPart, isWhole },
+        inText: words.length > 0 && !all && !isPart,
+        ...(f.from === undefined ? {} : { who: f.from }),
+      };
+    });
+    return { hits, truncated: got.truncated };
+  }
+
+  /** The names alone, read once from the disk. No file is opened for it. */
+  async function named(
+    q: Asked,
+    inner: readonly string[],
+    signal: AbortSignal,
+  ): Promise<{ hits: Candidate[]; truncated: boolean }> {
+    const until = clock.now() + WALK_MS;
+    const hits: Candidate[] = [];
+    let truncated = false;
+    const mayEnter = (real: string): boolean =>
+      isShown(real, inner) && !(isHome(folder.path) && real === join(folder.path, 'Library'));
+    const o = {
+      ...{ depth: Infinity, most: WALK_ENTRIES, mayEnter, signal },
+      leftOut: (what: string): void => {
+        truncated ||= what === 'rest';
+      },
+    };
+    for await (const e of walk(folder.path, o)) {
+      if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
+        hits.push({
+          ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
+          ...{ inText: false, isWhole: false, isPart: false },
+        });
+      if (clock.now() > until) return { hits, truncated: true };
+    }
+    return { hits, truncated };
+  }
+
+  async function search(
+    q: Asked,
+    { limit, signal }: { limit: number; signal: AbortSignal },
+  ): Promise<SourceAnswer> {
+    const until = clock.now() + ALL_MS;
+    const inner = innerOnes();
+    const known = (await p.saying(q)).flatMap((d): Candidate[] => {
+      const at = d.place.startsWith(`folder:${folder.id}/`) ? d.place.slice(folder.id.length + 8) : null;
+      if (at === null) return [];
+      return [
+        {
+          ...{ real: join(folder.path, at), kind: kindOf(typeByEnding(d.name)) },
+          ...{ inText: true, isWhole: false, isPart: false },
+        },
+      ];
+    });
+    const found: Candidate[] = [];
+    let isCovered = true;
+    const got = await asking(q, async (one) => {
+      if (!isCovered) return { hits: [], truncated: false };
+      const answer = await indexed(one, q, until);
+      signal.throwIfAborted();
+      if (answer === null) {
+        isCovered = false;
+        return { hits: [], truncated: false };
+      }
+      found.push(...answer.hits);
+      // `asking` only counts them: what is known of each stays here.
+      return { hits: answer.hits.map((c) => bare(c.real)), truncated: answer.truncated };
+    });
+    let { truncated } = got;
+    if (!isCovered) {
+      const names = await named(q, inner, signal);
+      truncated = names.truncated;
+      found.push(...names.hits);
+    }
+    const seen = new Map<string, SourceHit>();
+    const all = [...found, ...known].filter((c) => isIn(c.real, folder.path) && isShown(c.real, inner));
+    for (const h of await Promise.all(all.map(hitOf))) {
+      if (h === null) continue;
+      const there = seen.get(h.ref);
+      seen.set(h.ref, there === undefined ? h : joined(there, h));
+    }
+    const now = clock.now();
+    const best = [...seen.values()]
+      .map((h) => rankOf({ ...h, source }, q, { now, picks: [] }))
+      .filter((r) => r.why.some((w) => w === 'name' || w === 'content' || w === 'who'))
+      .sort(better);
+    const hits: SourceHit[] = [];
+    let isMore = false;
+    for (const { hit } of best) {
+      const { source: _, ...h } = hit;
+      if (!isOpen(join(folder.path, h.ref))) continue;
+      isMore = hits.length === limit;
+      if (isMore) break;
+      hits.push(h);
+    }
+    return { hits, truncated: truncated || isMore, coverage: isCovered ? 'content' : 'names_only' };
+
+    async function hitOf(c: Candidate): Promise<SourceHit | null> {
+      const s = await lstat(c.real).catch(() => null);
+      if (s === null || !s.isFile()) return null;
+      // An index may write an accent in another way than the disk does. What leads elsewhere is a link, and no hit.
+      const real = await realpath(c.real).catch(() => null);
+      if (real === null || folded(real) !== folded(c.real)) return null;
+      const [ref, name] = [relative(folder.path, real), basename(real)];
+      const { some: isNamed } = wordsIn(q.words, name);
+      const where = dirname(ref);
+      return {
+        ...{ ref, name, kind: c.kind, size: s.size, version: versionOf(s) },
+        dates: { made: Math.round(s.birthtimeMs), changed: Math.round(s.mtimeMs) },
+        matched: [
+          ...(isNamed || c.isPart ? (['name'] as const) : []),
+          ...(c.inText ? (['content'] as const) : []),
+        ],
+        ...(c.inText && c.isWhole ? { holdsAll: true } : {}),
+        ...(where === '.' ? {} : { folder: where }),
+        ...(c.who === undefined ? {} : { who: c.who }),
+        // A cloud folder shows a file with its size and keeps nothing of it on the disk.
+        ...(s.size > 0 && s.blocks === 0 ? { notDownloaded: true } : {}),
+        place: `folder:${folder.id}/${ref}`,
+      };
+    }
+  }
+
+  /** The file as it is now, under the path of the hit and nothing else: no link, and still open to this run. */
+  async function look(ref: string): Promise<{ real: string; s: Stats } | 'gone' | 'not_allowed'> {
+    const real = join(folder.path, ref);
+    if (isAbsolute(ref) || !isIn(real, folder.path) || !isShown(real, innerOnes())) return 'not_allowed';
+    const s = await lstat(real).catch(() => null);
+    if (s === null || !s.isFile()) return 'gone';
+    return isOpen(real) ? { real, s } : 'not_allowed';
+  }
+
+  const source: FileSource = {
+    ...mine,
+    search,
+    async check(ref): Promise<Checked | 'gone' | 'not_allowed'> {
+      const at = await look(ref);
+      return typeof at === 'string' ? at : { version: versionOf(at.s), size: at.s.size };
+    },
+    pathOf: (ref) => join(folder.path, ref),
+    async fetch(ref, { maxBytes, signal }) {
+      p.files().room();
+      const at = await look(ref);
+      if (at === 'gone') throw new XinuError('not_found', 'this file is not there any more');
+      if (at === 'not_allowed') throw new XinuError('policy_blocked', 'this file is not open to this space');
+      if (at.s.size > maxBytes) throw new XinuError('invalid_argument', 'the file is too large');
+      const { real } = at;
+      const digest = await digestOf(real, () => signal.throwIfAborted());
+      const labels = await ownIn(p.files(), { folderId: folder.id }, mine.labels, {
+        ...{ paths: [real], digests: [digest] },
+      });
+      const file = await openReal(real, constants.O_RDONLY);
+      try {
+        const { sha256: blob } = await p.blobs().put(file.createReadStream({ autoClose: false, signal }), {
+          ...{ mediaType: typeByEnding(basename(real)), origin: 'untrusted', labels, maxBytes },
+        });
+        if (blob !== digest) throw new XinuError('conflict', 'the file has changed while it was read');
+        return { blob, labels };
+      } finally {
+        await file.close();
+      }
+    },
+  };
+  return source;
+}
+
+const bare = (ref: string): SourceHit => ({
+  ...{ ref, name: '', kind: 'other', size: 0, dates: {}, matched: [] },
+});
+/** One file, of which the index of this Mac and the memory of the bots each know something. */
+const joined = (a: SourceHit, b: SourceHit): SourceHit => ({
+  ...{ ...b, ...a, matched: [...new Set([...a.matched, ...b.matched])] },
+  ...(a.holdsAll === true || b.holdsAll === true ? { holdsAll: true } : {}),
+});
+/** Another file at the same path has another number, and one that was written to has another time. */
+const versionOf = (s: Stats): string => `${s.ino}-${Math.round(s.mtimeMs)}-${s.size}`;
+/** The index knows no plural. Of "leases" it is asked for what begins with "lease". */
+const singular = (word: string): string => (/^\p{L}{4,}[^s]s$/iu.test(word) ? word.slice(0, -1) : word);

@@ -183,6 +183,55 @@ public struct FilePlace: Codable, Sendable, Equatable {
   }
 }
 
+/// Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it.
+public struct FileFindParams: Codable, Sendable, Equatable {
+  public var path: String
+  public var words: [String]
+  public var from: Millis?
+  public var until: Millis?
+  public var who: String?
+  public var limit: Int
+  public var timeoutMs: Int
+
+  public init(path: String, words: [String], from: Millis? = nil, until: Millis? = nil, who: String? = nil, limit: Int, timeoutMs: Int) {
+    self.path = path
+    self.words = words
+    self.from = from
+    self.until = until
+    self.who = who
+    self.limit = limit
+    self.timeoutMs = timeoutMs
+  }
+}
+
+/// type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from.
+public struct FileFound: Codable, Sendable, Equatable {
+  public var path: String
+  public var type: String
+  public var textless: Bool?
+  public var from: String?
+
+  public init(path: String, type: String, textless: Bool? = nil, from: String? = nil) {
+    self.path = path
+    self.type = type
+    self.textless = textless
+    self.from = from
+  }
+}
+
+/// The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone.
+public struct FileFindResult: Codable, Sendable, Equatable {
+  public var hits: [FileFound]
+  public var covered: Bool
+  public var truncated: Bool
+
+  public init(hits: [FileFound], covered: Bool, truncated: Bool) {
+    self.hits = hits
+    self.covered = covered
+    self.truncated = truncated
+  }
+}
+
 /// Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.
 public struct FilePublishParams: Codable, Sendable, Equatable {
   public var path: String
@@ -3111,6 +3160,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
   case systemSessionState = "system.session_state"
   case systemFilePlace = "system.file_place"
+  case systemFileFind = "system.file_find"
   case systemFilePublish = "system.file_publish"
   case systemKeepAwake = "system.keep_awake"
   case systemNotify = "system.notify"

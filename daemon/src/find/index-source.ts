@@ -81,36 +81,24 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
     ...(r.usedAt === null ? {} : { usedAt: r.usedAt }),
   });
 
-  /** Documents of which a piece holds what was asked for, by their ids, with when a bot read them first. */
+  /** Of files that came into a chat, with when a bot read them first. */
   async function byContent(q: Asked): Promise<SourceHit[]> {
-    if (q.words.length === 0) return [];
-    const found = await p.retriever().search({
-      ...{ ctx: p.contextOf(a.runId), text: q.words.join(' '), limit: MOST_PIECES },
-      ...{ maxTokens: MOST_PIECES * 1000, kinds: ['document'], purpose: 'tool' },
-      ...(a.askedBy === null ? {} : { onBehalfOf: a.askedBy }),
-    });
-    const labels = new Map(found.map((i) => [i.sourceId, i.labels]));
-    if (labels.size === 0) return [];
-    return store().readTx((r) =>
-      r
-        .prepare(
-          `SELECT d.id, d.place, d.name, d.created_at, b.media_type, b.size, b.sha256 FROM doc_files d
-           JOIN blobs b ON b.sha256 = substr(d.place, 6)
-           WHERE d.place GLOB 'blob:*' AND d.space = $space AND ifnull(d.thread_id, $thread) = $thread
-             AND d.id IN (SELECT value FROM json_each($ids))`,
-        )
-        .all({ space: a.space, thread: a.threadId, ids: JSON.stringify([...labels.keys()]) })
-        .map((d): SourceHit => {
-          const [digest, at] = [String(d['sha256']), Number(d['created_at'])];
-          const known = labels.get(String(d['id']));
-          return {
-            ...{ ref: BLOB + digest, digest, version: digest, name: String(d['name']) },
-            ...{ size: Number(d['size']), kind: kindOf(String(d['media_type'])), matched: ['content'] },
+    const said = await documentsSaying(p, a, q);
+    return store().readTx((r) => {
+      const row = r.prepare('SELECT media_type, size FROM blobs WHERE sha256 = ?');
+      return said.flatMap(({ place, name, at, labels }): SourceHit[] => {
+        const digest = digestIn(place);
+        const b = digest === '' ? undefined : row.get([digest]);
+        if (b === undefined) return [];
+        return [
+          {
+            ...{ ref: BLOB + digest, digest, version: digest, name, labels },
+            ...{ size: Number(b['size']), kind: kindOf(String(b['media_type'])), matched: ['content'] },
             ...{ dates: { received: at }, usedAt: at },
-            ...(known === undefined ? {} : { labels: known }),
-          };
-        }),
-    );
+          },
+        ];
+      });
+    });
   }
 
   /** What this conversation knows of the bytes. Null when it knows nothing of them: then they are not there for it. */
@@ -174,5 +162,44 @@ export function indexSource(p: IndexParts, a: Asker): FileSource {
     },
   };
   return source;
+}
+
+/** A document that a bot of this space has read, and in which what was asked for stands. */
+export interface Saying {
+  /** `blob:<digest>` or `folder:<id>/<path>`. */
+  place: string;
+  name: string;
+  at: number;
+  labels: Labels;
+}
+/** What the memory knows of documents, by the rules of its own search: this space, and what is private in its chat alone. */
+export async function documentsSaying(p: IndexParts, a: Asker, q: Asked): Promise<Saying[]> {
+  if (q.words.length === 0) return [];
+  const found = await p.retriever().search({
+    ...{ ctx: p.contextOf(a.runId), text: q.words.join(' '), limit: MOST_PIECES },
+    ...{ maxTokens: MOST_PIECES * 1000, kinds: ['document'], purpose: 'tool' },
+    ...(a.askedBy === null ? {} : { onBehalfOf: a.askedBy }),
+  });
+  const labels = new Map(found.map((i) => [i.sourceId, i.labels]));
+  if (labels.size === 0) return [];
+  return p.store().readTx((r) =>
+    r
+      .prepare(
+        `SELECT id, place, name, created_at FROM doc_files
+         WHERE space = $space AND ifnull(thread_id, $thread) = $thread
+           AND id IN (SELECT value FROM json_each($ids))`,
+      )
+      .all({ space: a.space, thread: a.threadId, ids: JSON.stringify([...labels.keys()]) })
+      .flatMap((d) => {
+        const known = labels.get(String(d['id']));
+        if (known === undefined) return [];
+        return [
+          {
+            ...{ place: String(d['place']), name: String(d['name']), at: Number(d['created_at']) },
+            labels: known,
+          },
+        ];
+      }),
+  );
 }
 const digestIn = (ref: string): string => (ref.startsWith(BLOB) ? ref.slice(BLOB.length) : '');

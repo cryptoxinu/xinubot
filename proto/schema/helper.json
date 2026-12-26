@@ -107,6 +107,44 @@
         "othersRead": { "type": "boolean" }
       }
     },
+    "FileFindParams": {
+      "description": "Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "words", "limit", "timeoutMs"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "words": { "type": "array", "maxItems": 12, "items": { "type": "string", "maxLength": 200 } },
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "who": { "type": "string", "maxLength": 200 },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 3000 }
+      }
+    },
+    "FileFound": {
+      "description": "type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "type"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "type": { "type": "string", "maxLength": 255 },
+        "textless": { "type": "boolean" },
+        "from": { "type": "string", "maxLength": 255 }
+      }
+    },
+    "FileFindResult": {
+      "description": "The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hits", "covered", "truncated"],
+      "properties": {
+        "hits": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/FileFound" } },
+        "covered": { "type": "boolean" },
+        "truncated": { "type": "boolean" }
+      }
+    },
     "FilePublishParams": {
       "description": "Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.",
       "type": "object",
@@ -1811,6 +1849,12 @@
       "changes": false,
       "params": { "$ref": "#/$defs/FilePlaceParams" },
       "result": { "$ref": "#/$defs/FilePlace" }
+    },
+    "system.file_find": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/FileFindParams" },
+      "result": { "$ref": "#/$defs/FileFindResult" }
     },
     "system.file_publish": {
       "from": "daemon",

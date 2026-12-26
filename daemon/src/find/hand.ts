@@ -43,11 +43,14 @@ const WORDS: Readonly<Record<Why, string>> = {
 export class NotHad extends Error {
   readonly why: Why;
   readonly now: Partial<FileKey>;
+  /** Of a file that is too large for a copy: where the tools can read it. */
+  readonly liesAt: string | undefined;
 
-  constructor(why: Why, now: Partial<FileKey> = {}) {
+  constructor(why: Why, now: Partial<FileKey> = {}, liesAt?: string) {
     super(WORDS[why]);
     this.why = why;
     this.now = now;
+    this.liesAt = liesAt;
   }
 }
 
@@ -72,6 +75,8 @@ export interface Handed {
   labels: Labels;
   cardId: string;
   draftRev?: number;
+  /** Where the file itself lies, when that is in a folder on this Mac. */
+  liesAt?: string;
 }
 
 /** Takes a file that the owner has tapped, and nothing else: no function here is given a name, a place or a goal. */
@@ -103,7 +108,8 @@ export class Hands {
       (key.version !== undefined && now.version !== key.version) ||
       (key.digest !== undefined && now.digest !== undefined && now.digest !== key.digest);
     if (isOther) throw new NotHad('changed', now);
-    if (now.size > MOST_BYTES) throw new NotHad('too_large');
+    const liesAt = source.pathOf?.(key.ref);
+    if (now.size > MOST_BYTES) throw new NotHad('too_large', {}, liesAt);
     const {
       blob,
       labels,
@@ -131,6 +137,7 @@ export class Hands {
       return {
         ...{ blob, name, size, labels, cardId },
         ...(draftRev === undefined ? {} : { draftRev }),
+        ...(liesAt === undefined ? {} : { liesAt }),
       };
     });
   }

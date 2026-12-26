@@ -4132,6 +4132,32 @@ export interface FilePlace {
   othersRead: boolean;
 }
 
+/** Of one folder and all that lies below it. A file holds every one of words, in its name or its text. Days and whoever it came from only narrow it. */
+export interface FileFindParams {
+  path: string;
+  words: string[];
+  from?: Millis;
+  until?: Millis;
+  who?: string;
+  limit: number;
+  timeoutMs: number;
+}
+
+/** type: a media type, or the system's own name of the type when there is none. textless: a PDF or a picture of which the index knows no text. from: an author, a sender, or the site it came from. */
+export interface FileFound {
+  path: string;
+  type: string;
+  textless?: boolean;
+  from?: string;
+}
+
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+export interface FileFindResult {
+  hits: FileFound[];
+  covered: boolean;
+  truncated: boolean;
+}
+
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
 export interface FilePublishParams {
   path: string;
@@ -5961,6 +5987,9 @@ export interface ReceivedTypes {
   "SessionState": SessionState;
   "FilePlaceParams": FilePlaceParams;
   "FilePlace": FilePlace;
+  "FileFindParams": FileFindParams;
+  "FileFound": FileFound;
+  "FileFindResult": FileFindResult;
   "FilePublishParams": FilePublishParams;
   "KeepAwakeParams": KeepAwakeParams;
   "KeepAwakeResult": KeepAwakeResult;
