@@ -80,7 +80,7 @@ struct LinkBanner: View {
 
   private var look: LinkWords? {
     if workspace.link == .connecting, !isSlow { return nil }
-    return LinkWords.banner(workspace.link)
+    return LinkWords.banner(workspace.link, only: workspace.connection.view?.only)
   }
 
   private var short: String {

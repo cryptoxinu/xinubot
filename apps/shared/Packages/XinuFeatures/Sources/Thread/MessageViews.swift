@@ -90,6 +90,10 @@ struct MessageView: View {
   let bot: BotFace
   let stage: Stage
   let quote: (String) -> Void
+  /// Opens a new thread that goes on from here. Nil while the Mac cannot make one.
+  var goOn: (() -> Void)?
+  /// It was said in the thread that this one goes on from. What changes it is done there, where its undo stands.
+  var isEarlier = false
 
   var body: some View {
     Group {
@@ -105,7 +109,16 @@ struct MessageView: View {
       if message.role == .bot {
         Button("Quote", systemImage: "text.quote") { quote(words) }
       }
-      if message.role == .owner, tap == nil, !words.isEmpty, !holdsSaved {
+      if [.owner, .bot].contains(message.role) {
+        Button {
+          goOn?()
+        } label: {
+          Label("New thread from here", systemImage: "arrow.triangle.branch")
+          Text("Begins with what was said up to this message.")
+        }
+        .disabled(goOn == nil)
+      }
+      if message.role == .owner, !isEarlier, tap == nil, !words.isEmpty, !holdsSaved {
         Button {
           Task { await stage.perform(VaultAct.save(message.id), card: nil) }
         } label: {
@@ -113,7 +126,7 @@ struct MessageView: View {
           Text("Moves this message to the vault.")
         }
       }
-      if [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
+      if !isEarlier, [.owner, .bot].contains(message.role), tap == nil, !words.isEmpty { forget }
     }
     .accessibilityIdentifier("message.\(message.role.rawValue)")
   }

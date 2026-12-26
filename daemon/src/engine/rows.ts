@@ -12,6 +12,10 @@ export const ACTIVE: readonly RunState[] = ['queued', 'running', 'needs_owner'];
 export const OF_ACTIVE = "state IN ('queued', 'running', 'needs_owner') AND";
 export const isActive = (s: RunState): boolean => ACTIVE.includes(s);
 
+/** A turn of the owner's own talk, begun by a message of theirs: nothing that another run or a timer began. */
+export const isOwnersTurn = (r: Run): boolean =>
+  r.source === 'owner' && r.attended && r.parentId === undefined && r.automation === undefined;
+
 /** Only the columns that hold something, under the names of the type. */
 const some = (r: Row, names: Readonly<Record<string, string>>): Record<string, unknown> =>
   Object.fromEntries(
@@ -24,8 +28,8 @@ export function runOf(r: Row): Run {
     ...(some(r, {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
-      ...{ deadlineAt: 'deadline_at', leg: 'leg', mandate: 'mandate' },
-      ...{ link: 'link', linkStep: 'link_step', tier: 'tier', requestRef: 'request_ref', answers: 'answers' },
+      ...{ deadlineAt: 'deadline_at', leg: 'leg', mandate: 'mandate', link: 'link', linkStep: 'link_step' },
+      ...{ tier: 'tier', strength: 'strength', requestRef: 'request_ref', answers: 'answers' },
     }) as Partial<Run>),
     ...(r['link_tools'] === null ? {} : { linkTools: parsed<string[]>(r, 'link_tools') }),
     ...(r['needs'] === null ? {} : { needs: r['needs'] as Needs }),

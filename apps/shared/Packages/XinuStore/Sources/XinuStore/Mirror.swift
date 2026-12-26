@@ -22,20 +22,23 @@ extension Store {
   }
 
   /// Older events of one thread. They fill gaps in the mirror and never overwrite something newer. What the log did
-  /// not bring yet is left to it: each event comes in once.
-  public func backfill(_ events: [EventFrame], of thread: ThreadId) async throws {
+  /// not bring yet is left to it: each event comes in once. `isWhole`: nothing in the thread is older.
+  public func backfill(
+    _ events: [EventFrame], of thread: ThreadId, isWhole: Bool = false
+  ) async throws {
     try await db.write { db in
       // Newest first, so that a card comes in with the state it ended in.
       let last = try XinuStore.link(db).lastSeq
       for event in events.sorted(by: { $0.seq > $1.seq }) where event.seq <= last {
         try backfill(event, db)
       }
-      guard let first = events.map(\.seq).min() else { return }
+      guard let first = events.map(\.seq).min() ?? (isWhole ? last + 1 : nil) else { return }
       try db.execute(
         sql: """
-          INSERT INTO history (thread_id, first_seq) VALUES (?, ?)
-          ON CONFLICT (thread_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq)
-          """, arguments: [thread, first])
+          INSERT INTO history (thread_id, first_seq, is_whole) VALUES (?, ?, ?)
+          ON CONFLICT (thread_id) DO UPDATE SET first_seq = min(first_seq, excluded.first_seq),
+            is_whole = is_whole OR excluded.is_whole
+          """, arguments: [thread, first, isWhole])
     }
   }
 
@@ -118,7 +121,13 @@ extension Store {
       sql: "INSERT INTO events (seq, thread_id, type, json) VALUES (?, ?, ?, ?)",
       arguments: [event.seq, event.threadId, event.type, try encoded(event)])
     switch event.payload {
-    case .threadCreated(let change), .threadUpdated(let change): try put(change.thread, db)
+    case .threadCreated(let change):
+      try put(change.thread, db)
+      // From here on this device hears all of it.
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO history (thread_id, first_seq, is_whole) VALUES (?, ?, 1)",
+        arguments: [change.thread.id, event.seq])
+    case .threadUpdated(let change): try put(change.thread, db)
     case .messageCreated(let change): try put(change.message, seq: event.seq, db)
     case .messageBlock(let change): try put(change, event, db)
     case .vaultSaved(let saved):

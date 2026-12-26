@@ -6,6 +6,7 @@ import { fromOwner } from '../../runtime/history.ts';
 import type { Opening } from '../../runtime/session.ts';
 import type { StoredCall } from '../../tools/stored.ts';
 import { holds, placesOf, plain, wordsOnly } from '../../memory/tombstones.ts';
+import { TALK } from '../../store/forks.ts';
 import type { Row } from '../../store/index.ts';
 import { wordsOfOwner } from './ordered.ts';
 import { MAX_SOURCES, type PeerAnswer } from './peer-block.ts';
@@ -146,7 +147,7 @@ function standing(
   );
   const notes = ` ${wordsOnly(plain(noted.join('\n')))} `;
   const isNoted = (text: string): boolean => placesOf(notes, wordsOnly(plain(text))).length > 0;
-  const find = r.prepare('SELECT run_id, created_at, blocks FROM messages WHERE id = ? AND thread_id = ?');
+  const find = r.prepare('SELECT thread_id, run_id, created_at, blocks FROM messages WHERE id = ?');
   // Nothing else of the daemon runs meanwhile, and a chat may be years old. What stands is among its last ones, so this goes
   // from the newest back.
   const isSinceReset = r.prepare(
@@ -154,14 +155,22 @@ function standing(
        AND json_extract(payload, '$.message.id') = ?
      ORDER BY seq DESC LIMIT 1`,
   );
+  // Of the talk that this one goes on from: until a reset, and as far as its session still has it.
+  const isBefore = r.prepare(
+    `${TALK} SELECT 1 FROM talk JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
+     WHERE m.id = ?2 AND talk.thread <> ?1`,
+  );
   const isKept = (m: Row): boolean => {
     if (shortened === null || Number(m['created_at']) >= Number(session?.['started_at'])) return true;
     return runs.has(String(m['run_id'])) || isNoted(wordsOfOwner(m['blocks']));
   };
   // Of most messages their own row says that they do not stand. Only for the others the events are looked through.
   const stands = (messageId: string): boolean => {
-    const m = find.get([messageId, threadId]);
-    return m !== undefined && isKept(m) && isSinceReset.get([threadId, fromSeq, messageId]) !== undefined;
+    const m = find.get([messageId]);
+    if (m === undefined || !isKept(m)) return false;
+    return m['thread_id'] === threadId
+      ? isSinceReset.get([threadId, fromSeq, messageId]) !== undefined
+      : fromSeq === 0 && shortened !== null && isBefore.get([threadId, messageId]) !== undefined;
   };
   return { stands, isNoted };
 }

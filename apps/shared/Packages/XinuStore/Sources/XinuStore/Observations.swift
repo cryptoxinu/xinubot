@@ -54,6 +54,9 @@ public struct RosterContent: Sendable, Equatable {
 public struct ThreadContent: Sendable, Equatable {
   public var thread: ThreadRecord?
   public var messages: [MessageRecord] = []
+  /// Of a thread that goes on from another one: what was said there up to that point, oldest first. It is there when
+  /// all of the thread's own messages are, and it holds what was said in the threads before that one too.
+  public var earlier: [MessageRecord] = []
   public var cards: [CardRecord] = []
   public var drafts: [DraftChanged] = []
   public var actions: [ActionId: ActionState] = [:]
@@ -65,8 +68,13 @@ public struct ThreadContent: Sendable, Equatable {
   public var lastSeq: Int?
   /// There is more in the mirror than was asked for.
   public var more = false
+  /// The thread whose older events only the daemon has: this one, or one that it goes on from. Nil when all is here.
+  public var older: ThreadId?
 
   public init() {}
+
+  /// All that is shown, oldest first.
+  public var all: [MessageRecord] { earlier + messages }
 }
 
 extension Store {
@@ -356,7 +364,45 @@ private func content(
       """, [id, encoded(notes.sorted()), encoded(content.messages.map(\.id))])
   }
   content.lastSeq = try lastSeq(id, db)
+  try goOn(&content, id, room: limit - content.messages.count, db, cache)
   return content
+}
+
+/// Puts before a thread what was said in those that it goes on from, as far as there is room and as this device has it.
+/// One before another is looked at only when nothing between the two is missing.
+private func goOn(
+  _ content: inout ThreadContent, _ id: ThreadId, room: Int, _ db: Database, _ cache: ThreadCache
+) throws {
+  var room = room
+  var seen: Set<ThreadId> = [id]
+  var (last, fork) = (id, content.thread?.forkedFrom)
+  while !content.more {
+    guard try isWhole(last, db) else {
+      content.older = last
+      return
+    }
+    guard let from = fork, seen.insert(from.threadId).inserted else { return }
+    let page: [MessageRecord] = try Row.fetchAll(
+      db,
+      sql: """
+        SELECT id, json FROM messages WHERE thread_id = ? AND position <= ? ORDER BY position DESC LIMIT ?
+        """, arguments: [from.threadId, position(from.messageId), room + 1]
+    ).map { try cache.record($0["id"], $0["json"]) }
+    content.more = page.count > room
+    content.earlier = Array(page.prefix(room).reversed()) + content.earlier
+    room -= min(room, page.count)
+    last = from.threadId
+    let before: [ThreadRecord] = try rows(db, "SELECT json FROM threads WHERE id = ?", [last])
+    fork = before.first?.forkedFrom
+  }
+}
+
+/// Whether this device has a thread from its first event on: it saw it begin, or it has read back to the start.
+private func isWhole(_ thread: ThreadId, _ db: Database) throws -> Bool {
+  try Bool.fetchOne(
+    db,
+    sql: "SELECT EXISTS (SELECT 1 FROM history WHERE thread_id = ? AND is_whole)",
+    arguments: [thread]) ?? false
 }
 
 /// What the owner is asked. A list of what was asked before has these.

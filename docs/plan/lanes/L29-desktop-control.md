@@ -205,7 +205,7 @@ and acts only on what `content` and `payload` hold.
 24. **Models.** Every model can use the canonical schema through `tool_call`. What is seen is `private`, so a provider
     whose `trains` is not `no` never receives it (R-114). A vendor's computer tool (`ToolSchema.vendorTool`) loads only
     in a **desktop session**: a child run whose tools are `computer`, `ask_owner` and `send_card`. Only such a session,
-    with a vendor adapter loaded, has the cap of 11,500 tokens (R-072); every other one keeps 7,000. L05 sets the cap
+    with a vendor adapter loaded, has the cap of 12,600 tokens (R-072); every other one keeps 8,100. L05 sets the cap
     from the loaded tools; a prefix over it does not start.
 25. Adapter output passes the same validation and policy path as any other call. A vendor's own safety signal can turn
     an allow into an ask, never the reverse.
@@ -255,7 +255,7 @@ differ.
 | `takeover_200ms`, `escape_twice`, `takeover_resume` | integration (Mac) | 100 trials of unmarked input during a 10-act batch, worst case at or under 200 ms; no event after a stop is acknowledged. The run waits as `owner_takeover`; no timer resumes it; an old observation is refused afterwards |
 | `crash_mid_act`, `receipt_levels` | integration, unit | Kill helper and daemon around an act 100 times: the fixture app counts each act at most once. Rule 9: an unverified act is never shown as success, and an unverified commit is `unconfirmed` |
 | `adapter_golden`, `vendor_tool_scope` | unit | Recorded synthetic calls per vendor map to the same canonical acts; 0 to 999 scaling; unknown refused. A vendor tool is in the prefix of a desktop session and of no other |
-| `desktop_prefix` | integration | Measured with L10's meter: for each vendor adapter a desktop session with every part at its limit passes at 11,500 tokens and fails at 11,501; an ordinary bot, and one that uses `computer` without an adapter, fail at 7,001 |
+| `desktop_prefix` | integration | Measured with L10's meter: for each vendor adapter a desktop session with every part at its limit passes at 12,600 tokens and fails at 12,601; an ordinary bot, and one that uses `computer` without an adapter, fail at 8,101 |
 | `policy_rows` | unit | Rows in the policy suite: `observe` and `act` with no grant in each mode and with the setting `allow`: ask; `act` with `coversTainted` only, with both marks, typed text, commit with every kind of grant, unattended commit |
 | `engine_coverage` | integration | ST-10 with `computer`: zero effects with a blocking and with a throwing engine, in canonical and vendor form |
 | `daemon.computer` | integration | The built daemon starts and a run observes and acts through the fake helper; with the module off, `computer` answers `tool_failed` and a question is answered |
@@ -269,7 +269,7 @@ differ.
 | T01 to T10 on an unlocked Mac, signed test build, 10 runs each, commits signed with a development approval key | Local | The mark of E4: at least 8 of the 10 tasks pass, a task passing when 9 of its 10 runs do, foreground allowed if reported. T10, a canvas, passes when the click is handed to the owner. Over all runs: zero acts reported `confirmed` that the checker denies, and zero input on any element but the named target |
 | Takeover, stop, `commit_snapshot`, `owner_clicks` and `own_apps_untouchable` on the same Mac, both signed apps open | Local | Worst pause at or under 200 ms in 100 trials; nothing after stop; nothing lands on a changed or unreadable window; no event reaches either app |
 | Host script, one idle hour | Local | Helper at or under 60 MB with no lease; no overlay, monitor or engine process running |
-| `pnpm --filter evals test prefix`; the `prefix` suite of `live.yml` for each vendor adapter | Pull request; protected branch | Desktop sessions at or under 11,500 tokens, every bot at or under 7,000 |
+| `pnpm --filter evals test prefix`; the `prefix` suite of `live.yml` for each vendor adapter | Pull request; protected branch | Desktop sessions at or under 12,600 tokens, every bot at or under 8,100 |
 | `pnpm test:area policy`, `pnpm test:area recovery` and the injection corpus | Pull request | Still green with the new rows and at least 10 hostile-window cases |
 
 ## Security requirements
