@@ -375,7 +375,8 @@ import XinuSync
     func atHome(_ mutation: Mutation) async throws {}
     func sendAgain(_ item: String) async throws {}
     func discard(_ item: String) async throws {}
-    func keptView(_ id: ViewId) async -> KeptView? { nil }
+    func keptView(_ id: ViewId) async -> ViewCopy? { nil }
+    func keptViews() -> AsyncStream<[KeptView]?> { AsyncStream { $0.finish() } }
     func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
       throw CancellationError()
     }

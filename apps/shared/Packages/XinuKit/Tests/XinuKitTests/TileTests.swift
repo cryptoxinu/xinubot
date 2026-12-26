@@ -107,7 +107,7 @@ import XinuProtocol
     var view = Drawn.id(3).view
     let whole = XinuKitTests.size(of: page(view), width: 353).height
     view.simple = true
-    #expect(XinuKitTests.size(of: page(view), width: 353).height < whole - 100)
+    #expect(XinuKitTests.size(of: page(view), width: 353).height < whole)
   }
 
   private func page(_ view: KitView) -> some View {

@@ -77,7 +77,7 @@ extension KitSize {
   public static var map: CGFloat { Compat.grown(Compat.isPhone ? 176 : 190) }
   /// The room that the names need around the outermost stops.
   public static var mapEdge: CGSize {
-    CGSize(width: Compat.grown(44), height: Compat.grown(34))
+    CGSize(width: Compat.grown(44), height: Compat.grown(24))
   }
   public static let mapGrid: CGFloat = 1
   public static let route: CGFloat = 4

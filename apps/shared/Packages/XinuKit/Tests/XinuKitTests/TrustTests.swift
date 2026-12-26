@@ -415,7 +415,7 @@ import XinuProtocol
       try view(
         """
         {"type":"stat","id":"sum","label":"Together","value":{"rule":"sum","of":{"block":"offers"},"result":10,"unit":"EUR"}},
-        {"type":"choice","id":"region","options":[{"title":"Europe"},{"title":"US"}],"value":["Europe"]},
+        {"type":"choice","id":"region","kind":"chips","options":[{"title":"Europe"},{"title":"US"}],"value":["Europe"]},
         {"type":"list","id":"offers","where":{"field":"region","control":"region"},
          "rows":[{"title":"a","end":"10 EUR","cells":{"region":"Europe"}},
           {"title":"b","end":"25 USD","cells":{"region":"US"}}]}
