@@ -1,9 +1,10 @@
-import type { JsonObject, Origin, SendTarget } from '@xinu/proto';
+import type { JsonObject, SendTarget } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
+import type { CallContext } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { CallContext } from '../ports.ts';
 import type { Drafts } from './drafts.ts';
 import type { Editor } from './editing.ts';
 import type { StyleEvents } from './style-events.ts';
@@ -74,21 +75,12 @@ const answers = new Registry<string, DraftAnswer>('answer of a draft');
 export const registerDraftAnswer = (action: string, fn: DraftAnswer): void => answers.add(action, fn);
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 
-/** L21. Without it a person is joined here, by the one address that the owner said yes to. */
-export interface PeopleJoin {
-  merge(t: Tx, into: string, from: string, by: 'owner' | 'code'): unknown;
-  ensure(
-    t: Tx,
-    ctx: { space: string },
-    handle: string,
-    name: string | null,
-    origin: Origin,
-  ): { entityId: string };
-}
-
 export interface VoicesPort {
   /** For the samplers of the connectors: offers the owner's own messages as exemplars. */
   importSamples(i: SampleBatch): ImportReport;
+  /** Who the owner may take somebody for in a space. */
+  audiences(r: Reader, space: string): string[];
+  has(r: Reader, space: string, voice: string): boolean;
   edit: Editor;
   /** Reads the thread and the target of a draft again, and puts on its card what has changed. */
   look(draftId: string): Promise<void>;
@@ -98,8 +90,6 @@ declare module '../host.ts' {
     drafts: Drafts;
     styleEvents: StyleEvents;
     voices: VoicesPort;
-    /** L21. */
-    people: PeopleJoin;
   }
 }
 export type { Task };

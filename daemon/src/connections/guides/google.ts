@@ -5,8 +5,8 @@ import { tryRegistration } from './registration.ts';
 
 /** The programs of Google that the parts of the suite read. Each has to be switched on once for the project. */
 const APIS = [
-  ...['gmail.googleapis.com', 'calendar-json.googleapis.com', 'drive.googleapis.com'],
-  SHEETS_API,
+  ...['gmail.googleapis.com', 'calendar-json.googleapis.com', 'people.googleapis.com'],
+  ...['drive.googleapis.com', SHEETS_API],
 ];
 const CONSOLE = 'https://console.cloud.google.com';
 
@@ -33,7 +33,7 @@ export const googleGuide: SetupGuide = {
       url: `${CONSOLE}/flows/enableapi?apiid=${APIS.join(',')}`,
       say: 'You see the question which project this is for. Choose Xinu Bot and press “Next”.',
     },
-    { kind: 'open', say: 'You see the names of Gmail, Calendar, Drive and Sheets. Press “Enable”.' },
+    { kind: 'open', say: 'You see the names of Gmail, Calendar, People, Drive and Sheets. Press “Enable”.' },
     {
       kind: 'open',
       url: `${CONSOLE}/auth/overview`,

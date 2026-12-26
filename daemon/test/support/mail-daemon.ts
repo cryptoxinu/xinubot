@@ -41,13 +41,18 @@ export interface MailWorld {
   mails: FakeMail;
 }
 export function mailWorld(web: FixtureWeb): MailWorld {
+  const auth = signInsOf(web);
+  return { auth, mails: new FakeMail(web, systemClock, auth) };
+}
+/** Where people sign in at Google and at Microsoft, with the owner's own program at each. */
+export function signInsOf(web: FixtureWeb): Record<MailProvider, FakeAuth> {
   const auth = {
     google: startAuth(web, systemClock, PROFILES.google),
     microsoft: startAuth(web, systemClock, PROFILES.microsoft),
   };
   auth.google.clients.set(GOOGLE_CLIENT, GOOGLE_SECRET);
   auth.microsoft.clients.set(MICROSOFT_CLIENT, null);
-  return { auth, mails: new FakeMail(web, systemClock, auth) };
+  return auth;
 }
 /** For the `rules` of a daemon: that a backup was proven is a matter of other tests. */
 export const mayConnect = (): void => registerConnectGuard('test', () => null);
@@ -68,7 +73,7 @@ export async function connectMail(
 /** The same at a daemon that is a program of its own, of which only the phone and the rows are seen. */
 export async function connectOn(
   d: Pick<WholeDaemon, 'phone' | 'rows'>,
-  { auth }: MailWorld,
+  { auth }: Pick<MailWorld, 'auth'>,
   provider: MailProvider,
   person: Person,
   space = 'personal',
@@ -76,9 +81,13 @@ export async function connectOn(
   more: string[] = [],
 ): Promise<{ suite: string; mail: string }> {
   const { suite, part: mail } = await connectPart(d, auth[provider], `${provider}_mail`, person, space, more);
-  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
-  await until('it knows whose mail it is', () => d.rows(address, mail).length > 0);
+  await knowsWhose(d, mail);
   return { suite, mail };
+}
+/** Until this part of a suite has asked its service whose it is. */
+export function knowsWhose(d: Pick<WholeDaemon, 'rows'>, part: string): Promise<void> {
+  const address = "SELECT 1 FROM accounts WHERE id = ? AND json_extract(config, '$.address') IS NOT NULL";
+  return until('it knows whose it is', () => d.rows(address, part).length > 0);
 }
 /**
  * One part of a suite, from the guide to "Connected". Its other parts are left out unless `more` names them: nothing stands
@@ -87,7 +96,7 @@ export async function connectOn(
 export async function connectPart(
   { phone }: Pick<WholeDaemon, 'phone'>,
   auth: FakeAuth,
-  service: `${MailProvider}_${'mail' | 'files'}`,
+  service: `${MailProvider}_${'mail' | 'files' | 'calendar' | 'contacts'}`,
   person: Person,
   space: string,
   more: string[] = [],

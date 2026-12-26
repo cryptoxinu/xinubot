@@ -73,6 +73,7 @@ export const contextOf = (
   const { bot = 'one', space = 'work', threadId = 'thr_1', askedBy = null, peers = [] } = o;
   return {
     ...{ bot, space, threadId, askedBy },
+    withheld: () => [],
     scopes: () => [
       ...['owner', `space:${space}`, `bot:${bot}@${space}`, `thread:${threadId}`].map((scope) => ({
         ...{ scope, reads: ['fact' as const, 'note' as const, 'journal' as const] },
