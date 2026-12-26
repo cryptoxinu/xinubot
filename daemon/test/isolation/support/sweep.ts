@@ -156,6 +156,7 @@ const SIGNED: Record<Own, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
+  rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },

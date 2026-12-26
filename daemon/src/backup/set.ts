@@ -77,6 +77,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
   'previous/': { out: 'the release before this one' },
+  'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
   'backup-index.json': { out: 'made again from the manifests' },

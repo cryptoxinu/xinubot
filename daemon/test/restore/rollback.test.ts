@@ -9,6 +9,7 @@ import { snapshotOf } from '../../src/restore/fetch.ts';
 import { openOf } from '../../src/store/index.ts';
 import type { NewMac } from '../support/new-mac.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
+import { until } from '../support/scripted-client.ts';
 import { postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -121,6 +122,11 @@ test('rollback.connections: the phone stays paired, what was revoked stays so, a
   await phone.snapshot();
   assert.deepEqual(await resume(phone), { paused: false });
   assert.equal(d.rows('SELECT state FROM devices WHERE id = ?', used.stolen.id)[0]?.['state'], 'revoked');
+  // The way back itself is over, and the first set of what it brought comes apart from it.
+  assert.equal(mac.files.journal(), null);
+  const isSet = (): boolean =>
+    mac.files.report<RestoreReport>()?.checks.some((c) => c.name === 'first_set' && c.ok) === true;
+  await until(() => isSet() && !mac.files.owesSet(), 'the first set');
 });
 
 test('rollback.connections: without a word of the database that is left behind, each asks for a sign-in and no slot is guessed', async (t) => {

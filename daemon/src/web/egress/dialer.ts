@@ -9,6 +9,8 @@ export interface DialOpts extends Asker {
   signal?: AbortSignal;
   /** The one address of this Mac that may be reached: a model server that the owner confirmed (rule 33). */
   localEndpoint?: { host: string; port: number };
+  /** For what the owner has just signed: it goes out also while Xinu Bot is paused. A pause after it still cuts it. */
+  whilePaused?: true;
 }
 /** The only way out for the proxy and for fetch: it looks a name up once, checks all answers, and uses those. */
 export interface GuardedDialer {
@@ -69,7 +71,8 @@ export class Dialer implements GuardedDialer {
       this.#log.refuse(attempt, reason);
       throw e;
     };
-    if (this.#isPaused()) return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
+    if (this.#isPaused() && o.whilePaused !== true)
+      return refuse('paused', new XinuError('paused', 'Xinu Bot is paused'));
     if (host === null) return refuse('no_host');
     if (!Number.isInteger(port) || port < 1 || port > 65_535) return refuse('port');
 
