@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { dropLink } from '../../src/sheet-links/link.ts';
+import { tell } from '../../src/sheet-links/notices.ts';
 import { DEVICE } from '../support/temp-store.ts';
-import { type Cell, HEAD, PLACE, type SheetLab, sheetLab } from './support.ts';
+import { type Cell, HEAD, PLACE, type SheetLab, sheetLab, told as hears } from './support.ts';
 
 const list = (stage: string, firms = ['Alder', 'Birch', 'Cedar', 'Dogwood', 'Elm', 'Fir']): Cell[][] => [
   HEAD,
@@ -64,6 +66,76 @@ test('step.ended: what is deleted for good does not come back with the sheet', a
   await x.steps(list('meeting'));
   assert.deepEqual([x.now()['Cedar'], x.now()['Alder']?.['stage']], [undefined, 'lead']);
 });
+
+/** Every kind of notice of a link, each settled by what came after it. */
+async function toldOfAll(x: SheetLab): Promise<void> {
+  await x.followed(list('lead'));
+  await x.taps(x.notices('sheet_follows')[0]?.id ?? '', 'undo');
+  await x.tell(x.talk, 'Follow it again.');
+  await x.use(x.talk, 'link', { collection: 'pipeline' });
+  await x.look();
+  await x.hand('Alder', { next_step: 'Write' });
+  await x.steps([HEAD, ['Alder', 'Someone at Alder', 'lead', 'Visit'], ...list('lead').slice(2)]);
+  await x.taps(x.notices('sheet_step')[0]?.id ?? '', 'undo');
+  await x.steps(list('meeting'));
+  x.sheet.gone = 'gone';
+  for (let i = 0; i < 3; i++) await x.look();
+  assert.equal(x.link()?.why, 'gone');
+  x.sheet.gone = null;
+  await x.steps(list('contacted'));
+  const [slug = ''] = x.own.made.keys();
+  x.own.stopped.set(slug, 'You have paused it.');
+  await hears(x);
+  x.own.stopped.clear();
+  await hears(x);
+}
+const KINDS = ['sheet_follows', 'sheet_held', 'sheet_stands', 'sheet_step'];
+/** The kinds of the settled notices that name the file, and how many events do. */
+const named = (x: SheetLab): [string[], number] =>
+  x.store.readTx((r) => [
+    r
+      .prepare(
+        `SELECT DISTINCT body ->> 'code' AS code FROM cards
+         WHERE kind = 'notice' AND state <> 'open' AND body LIKE '%pipeline.csv%' ORDER BY 1`,
+      )
+      .all()
+      .map((c) => String(c['code'])),
+    r.prepare("SELECT 1 FROM events WHERE payload LIKE '%pipeline.csv%'").all().length,
+  ]);
+async function purges(x: SheetLab, ref: string): Promise<void> {
+  const p = x.port('purger');
+  const g = await p.gather([ref]);
+  await p.written(x.tx((tx) => p.begin(tx, g, false)));
+  await p.idle();
+  await x.wait(1);
+}
+
+for (const how of ['with a row', 'with the tracker, long after the link', 'from an older build'] as const)
+  test(`step.ended: no settled notice names the file after a purge ${how}`, async (t) => {
+    const x = await sheetLab(t);
+    await toldOfAll(x);
+    const [kinds, events] = named(x);
+    assert.deepEqual(kinds, KINDS);
+    assert.ok(events > 0);
+    if (how === 'from an older build')
+      x.tx((tx) =>
+        tx.prepare("UPDATE cards SET labels = json_set(labels, '$.privateSources', json('[]'))").run([]),
+      );
+    // The other tracker of the space keeps what was said of it.
+    const other = x.tx((tx) =>
+      tell(
+        tx,
+        { space: 'work', collection: 'pipeline-old', threadId: x.talk },
+        { code: 'sheet_held', text: 'Pipeline old does not follow old.csv for now.', actions: ['ack'] },
+      ),
+    );
+    if (how === 'with the tracker, long after the link') {
+      x.tx((tx) => dropLink(tx, { space: 'work', collection: 'pipeline' }));
+      await purges(x, 'col:work/pipeline');
+    } else await purges(x, x.records().find((r) => r.data['firm'] === 'Cedar')?.id ?? assert.fail());
+    assert.deepEqual(named(x), [[], 0]);
+    assert.ok(x.notices('sheet_held').some((c) => c.id === other));
+  });
 
 test('step.ended: a list that nobody follows is forgotten with its row, and nothing is said of it', async (t) => {
   const x = await sheetLab(t);
