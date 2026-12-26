@@ -63,7 +63,8 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   const dana = knows('Dana Reed', 'dana');
   reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
   // The owner knew both of these, so neither goes. The note of their join holds an address of the card all the same.
-  x.tx((tx) => people.merge(tx, dana, knows('Dana R.', 'dana.r'), 'owner'));
+  const same = knows('Dana R.', 'dana.r');
+  x.tx((tx) => people.merge(tx, dana, same, 'owner'));
   // The names and addresses of both stand in the note of each join.
   const [one, two] = [
     reads(ACCOUNT, card('c2', 'Dana Quokkatown', 'd.quokkatown')),
