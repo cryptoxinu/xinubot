@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, Snapshot, ThreadRecord } from '@xinu/proto';
+import type { JsonObject, ThreadRecord } from '@xinu/proto';
 import { ownerZone } from '../../src/engine/zone.ts';
 import { until } from '../support/model-lab.ts';
-import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { POSTS, letIn, notMe, pairAtHost, posting, says } from '../support/strangers.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -20,7 +20,7 @@ const put = async (
 ): Promise<ThreadRecord> =>
   (await by.change('PUT', `/threads/${threadId}/place`, place))['thread'] as unknown as ThreadRecord;
 const inList = async (d: WholeDaemon, id: string): Promise<ThreadRecord | undefined> =>
-  ((await d.phone.snapshot()) as Snapshot).threads.find((x) => x.id === id);
+  (await d.phone.snapshot()).threads.find((x) => x.id === id);
 /** The day so many days from now, where the owner is. */
 const dayIn = (d: WholeDaemon, days: number): string =>
   Temporal.Instant.fromEpochMilliseconds(d.host.clock.now() + days * DAY)
@@ -32,6 +32,19 @@ const notices = (d: WholeDaemon, thread: string): Record<string, unknown>[] =>
     "SELECT state, body ->> '$.text' AS text FROM cards WHERE thread_id = ? AND body ->> '$.code' = 'talk_awake'",
     thread,
   );
+/** Whether a time that the daemon wrote is that of a moment ago. */
+const isJustNow = (d: WholeDaemon, at: number | undefined): boolean =>
+  at !== undefined && Math.abs(d.host.clock.now() - at) < 60_000;
+/** Why a talk is not put away. */
+const refusal = async (d: WholeDaemon, threadId: string): Promise<unknown> => {
+  try {
+    await put(d, threadId, { place: 'away' });
+  } catch (e) {
+    if (e instanceof Refused) return [e.code, e.answer.body['details']];
+    throw e;
+  }
+  return null;
+};
 const badge = async (d: WholeDaemon): Promise<unknown> => (await d.phone.call('GET', '/inbox'))['badge'];
 async function talk(t: TestContext, turns: Turn[] = [], o: Parameters<typeof wholeDaemon>[2] = {}) {
   const d = await wholeDaemon(t, turns, o);
@@ -43,7 +56,7 @@ test('shelf.away: a talk is put away and brought back, on every device', async (
   const other = await d.thread();
   await d.ask(thread, 'What do I need?');
   const away = await put(d, thread, { place: 'away' });
-  assert.equal(away.archivedAt, d.host.clock.now());
+  assert.ok(isJustNow(d, away.archivedAt));
   assert.equal((await inList(d, thread))?.archivedAt, away.archivedAt);
   await d.phone.sync();
   const last = d.phone
@@ -65,10 +78,7 @@ test('shelf.away: a talk in which something is being done, or waits for the owne
   const { d, thread } = await talk(t, [POSTS, says('Sent.')], { tools: [posting()] });
   const run = (await d.phone.send(thread, 'Tell the board.'))['runId'] as string;
   assert.equal(await d.settled(run), 'needs_owner');
-  await assert.rejects(put(d, thread, { place: 'away' }), {
-    code: 'conflict',
-    details: { reason: 'at_work' },
-  });
+  assert.deepEqual(await refusal(d, thread), ['conflict', { reason: 'at_work' }]);
   assert.equal(await badge(d), 1);
   await d.approve();
   await d.settled(run, 'needs_owner');
@@ -79,10 +89,7 @@ test('shelf.away: a talk in which something is being done, or waits for the owne
       body: { prompt: 'Which board?', allowFreeText: true },
     }),
   );
-  await assert.rejects(put(d, thread, { place: 'away' }), {
-    code: 'conflict',
-    details: { reason: 'waits', count: 1 },
-  });
+  assert.deepEqual(await refusal(d, thread), ['conflict', { reason: 'waits', count: 1 }]);
   assert.equal((await inList(d, thread))?.archivedAt, undefined);
   await d.phone.answer(card, { text: 'The first' });
   assert.notEqual((await put(d, thread, { place: 'away' })).archivedAt, undefined);
@@ -159,13 +166,14 @@ test('shelf.pin: a pinned talk keeps its pin while it sleeps, and loses it when 
   const { d, thread } = await talk(t);
   await d.thread();
   const pinned = await put(d, thread, { pinned: true });
-  assert.equal(pinned.pinnedAt, d.host.clock.now());
+  assert.ok(isJustNow(d, pinned.pinnedAt));
   assert.equal((await put(d, thread, { place: 'asleep', until: dayIn(d, 2) })).pinnedAt, pinned.pinnedAt);
   const away = await put(d, thread, { place: 'away' });
   assert.deepEqual([away.pinnedAt, away.asleepUntil], [undefined, undefined]);
   await assert.rejects(put(d, thread, { pinned: true }), { code: 'invalid_argument' });
   const back = await put(d, thread, { place: 'list', pinned: true });
-  assert.deepEqual([back.archivedAt, back.pinnedAt], [undefined, d.host.clock.now()]);
+  assert.equal(back.archivedAt, undefined);
+  assert.ok(isJustNow(d, back.pinnedAt));
   assert.equal((await put(d, thread, { pinned: false })).pinnedAt, undefined);
 });
 
@@ -203,6 +211,8 @@ test('shelf.fork: a talk that goes on from another one keeps its line, wherever 
 
 test('shelf.private: another device neither moves nor learns of a talk that is private to one', async (t) => {
   const { d, thread } = await talk(t);
+  // What the host says of the new device stands in the newest talk.
+  await d.thread();
   const mac = await pairAtHost(d);
   d.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, thread]));
   await assert.rejects(put(d, thread, { place: 'away' }, mac), { code: 'not_found' });

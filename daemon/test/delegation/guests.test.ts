@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, Labels, MessageRecord, Snapshot } from '@xinu/proto';
+import type { JsonObject, Labels, MessageRecord, ThreadFilePart } from '@xinu/proto';
 import { signed } from '../support/engine-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -50,9 +50,7 @@ async function kitchen(
       await d.phone.sync();
       return d.phone
         .applied()
-        .flatMap((e) =>
-          e.type === 'message.created' ? [(e.payload as unknown as { message: MessageRecord }).message] : [],
-        )
+        .flatMap((e) => (e.type === 'message.created' ? [e.payload.message] : []))
         .filter((m) => m.threadId === thread && m.guest !== undefined);
     },
     /** Calls somebody, and waits until nothing works any more. */
@@ -86,7 +84,7 @@ test('guest.called: a bot called by its name answers in the talk as itself, know
   assert.deepEqual([answer?.role, answer?.guest, words(answer)], ['peer', 'chef', 'Make a risotto.']);
   assert.equal(called?.runId, answer?.runId);
   // Whoever opens the app later gets the same.
-  const shown = ((await d.phone.snapshot()) as Snapshot).messages.find((m) => m.id === answer?.id);
+  const shown = (await d.phone.snapshot()).messages.find((m) => m.id === answer?.id);
   assert.equal(shown?.guest, 'chef');
 
   // Nobody but the one that was called has been asked, and it has the talk and the words of the owner.
@@ -223,6 +221,6 @@ test('guest.late: an answer that comes while the bot of the talk works is told t
 test('guest.file: the saved talk has the words of a guest under its name', async (t) => {
   const x = await kitchen(t, { chef: [says('Make a risotto.')] });
   await x.calls('@Chef, what do I cook?');
-  const { text } = await x.d.phone.call('GET', `/threads/${x.thread}/file`);
-  assert.match(String(text), /## Chef · [^\n]+\n\n> Make a risotto\.\n/);
+  const { text } = (await x.d.phone.call('GET', `/threads/${x.thread}/file`)) as unknown as ThreadFilePart;
+  assert.match(text, /## Chef · [^\n]+\n\n> Make a risotto\.\n/);
 });

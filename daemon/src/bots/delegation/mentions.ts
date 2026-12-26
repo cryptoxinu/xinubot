@@ -14,7 +14,9 @@ const goesOn = (rest: string): boolean =>
 /** Those that a message calls with @name or @slug, each once and in their order. The longest name counts. */
 export function calledIn<T extends Callable>(words: string, bots: readonly T[]): T[][] {
   const names = bots
-    .flatMap((bot) => [...new Set([bot.name, bot.slug])].map((name) => ({ bot, name })))
+    .flatMap((bot) =>
+      [...new Set([bot.name, bot.slug].map((n) => n.toLowerCase()))].map((name) => ({ bot, name })),
+    )
     .filter(({ name }) => name !== '')
     .toSorted((a, b) => b.name.length - a.name.length);
   const found = new Map<string, T[]>();
@@ -22,13 +24,11 @@ export function calledIn<T extends Callable>(words: string, bots: readonly T[]):
     if (NO_CALL_AFTER.test(words.slice(0, index))) continue;
     const rest = words.slice(index + 1);
     const first = names.find(
-      ({ name }) =>
-        rest.slice(0, name.length).toLowerCase() === name.toLowerCase() && !goesOn(rest.slice(name.length)),
+      ({ name }) => rest.slice(0, name.length).toLowerCase() === name && !goesOn(rest.slice(name.length)),
     );
     if (first === undefined) continue;
-    const name = first.name.toLowerCase();
     // Two may have the same name. Who is meant is not guessed here.
-    const same = names.filter((n) => n.name.toLowerCase() === name).map((n) => n.bot);
+    const same = names.filter((n) => n.name === first.name).map((n) => n.bot);
     found.set(same.map((b) => b.slug).join(' '), same);
   }
   return [...found.values()];

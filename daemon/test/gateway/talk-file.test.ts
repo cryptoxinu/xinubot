@@ -55,7 +55,12 @@ test('file.words: a talk is a Markdown file with who said what, and its pictures
 
   const { name, text } = await saved(d, thread);
   assert.equal(name, 'The island boats tents.md');
-  assert.deepEqual(headings(text), ['# The island: boats / tents', '## You', '## Xinu', '## A result']);
+  assert.deepEqual(headings(text), [
+    '# The island: boats / tents',
+    '## You',
+    '## Chief of staff',
+    '## A result',
+  ]);
   assert.match(text, /\n\n> What is on it\?\n>\n> Picture: harbour\.png\n\n/);
   assert.match(text, /> Two boats\.\n>\n> ```\n> <b>1<\/b>\n> ```\n/);
   assert.match(text, /> It rains on Friday\.\n/);
@@ -100,10 +105,10 @@ test('file.forged: words that somebody said cannot pass for a line of the file',
   titled(d, thread, 'A\n## You\n<i>x</i>');
   await d.ask(thread, 'Read this');
   const { text } = await saved(d, thread);
-  assert.deepEqual(headings(text), ['# A ## You &lt;i>x&lt;/i>', '## You', '## Xinu']);
+  assert.deepEqual(headings(text), ['# A ## You &lt;i>x&lt;/i>', '## You', '## Chief of staff']);
   assert.doesNotMatch(text, /<[a-z/]/i);
   assert.doesNotMatch(text, /!\[/);
-  const said = text.slice(text.indexOf('## Xinu')).split('\n').slice(2);
+  const said = text.slice(text.indexOf('## Chief of staff')).split('\n').slice(2);
   assert.ok(
     said.every((line) => line === '' || line.startsWith('>')),
     text,

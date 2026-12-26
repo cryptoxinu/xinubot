@@ -1,4 +1,4 @@
-import type { Json, Labels, ThreadRecord } from '@xinu/proto';
+import type { Labels, ThreadRecord } from '@xinu/proto';
 import type { Row } from './driver.ts';
 import { append } from './events.ts';
 import { type Open, fail } from './tx.ts';
@@ -8,7 +8,7 @@ export const threadRecord = (r: Row): ThreadRecord => ({
   ...{ id: String(r['id']), bot: String(r['bot']), space: String(r['space']), title: String(r['title']) },
   ...{
     sessionNo: Number(r['session_no']),
-    labels: JSON.parse(String(r['labels'])) as Json as unknown as Labels,
+    labels: JSON.parse(String(r['labels'])) as Labels,
   },
   createdAt: Number(r['created_at']),
   ...(r['model_choice'] === 'writing' ? { modelChoice: 'writing' } : {}),
