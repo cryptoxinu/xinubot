@@ -48,8 +48,11 @@ interface News {
   /** The oldest first, as they came. */
   ids: string[];
   position: string;
-  /** The position was lost, and with it the ids of what was handed on may be others now. */
-  isAnew: boolean;
+  /**
+   * The position was lost, and the mailbox was read again from this moment on. A provider can round it to the whole second or
+   * day, so what is older is dropped here as well.
+   */
+  since: number | null;
   /** What lies too far back to be read. */
   gap: { from: number; to: number } | null;
 }
@@ -107,6 +110,13 @@ export class MailSource implements TriggerSource<ByMessage> {
       );
   }
 
+  waits(r: Reader, w: Watch<ByMessage>): string | null {
+    // Of an account that is gone the owner hears by its hold.
+    return mailBehind(r, w.trigger.account) === null || startsWork(r, w)
+      ? null
+      : 'Waits: new mail may not start work in this account';
+  }
+
   async poll(w: Watch<ByMessage>, given: Json | null): Promise<Look> {
     // While it is off nothing is asked, and the place is forgotten: what comes meanwhile is no news once it is on again.
     if (!this.#p.store().readTx((r) => startsWork(r, w))) return { firings: [], state: null };
@@ -149,7 +159,7 @@ export class MailSource implements TriggerSource<ByMessage> {
         // Moved here by the owner, or put back by an Undo: a server may give it a new id, and it is no new mail. Its line,
         // its time and its size have to be the same together, as a sender chooses the first of them (rule 10).
         .filter((m) => m.sameAs === undefined || !seen.has(short(m.sameAs)))
-        .filter((m) => m.date >= known.at - SEEN_MS)
+        .filter((m) => m.date >= Math.max(known.at - SEEN_MS, news.since ?? 0))
         .map((m) => ({ item: this.#itemOf(r, a, m), isOwn: isFromSelf(a, m) }))
         .filter(({ item, isOwn }) => matches(filter, item.facts, isOwn))
         .map(({ item }) => firingOf(a, item)),
@@ -172,7 +182,7 @@ export class MailSource implements TriggerSource<ByMessage> {
     const changes = await this.#shared(this.#changes, of, () =>
       this.#p.mail.at(a, (b, c) => b.changes(c, position), { binding }),
     );
-    if (!changes.lost) return { ids: changes.ids, position: changes.position, isAnew: false, gap: null };
+    if (!changes.lost) return { ids: changes.ids, position: changes.position, since: null, gap: null };
     // How far back it goes hangs on when this very watch has looked last, and on when it began.
     return this.#shared(this.#news, [...of, at, began], () =>
       this.#p.mail.at(a, (b, c) => anew(b, c, known, now), { binding }),
@@ -245,7 +255,7 @@ async function anew(b: MailBackend, c: Credentials, known: State, now: number): 
   const since = Math.max(wanted, now - MOST_BACK_MS);
   const { ids, all } = await b.inboxSince(c, since, MOST_FOUND);
   const gap = wanted < since ? { from: known.at, to: since } : all ? null : { from: known.at, to: now };
-  return { ids: ids.toReversed(), position, isAnew: true, gap };
+  return { ids: ids.toReversed(), position, since, gap };
 }
 async function orGone(work: Promise<Whole>): Promise<Whole | null> {
   try {

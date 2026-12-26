@@ -116,6 +116,33 @@ async function goesNow(w: World, waits: string): Promise<void> {
   );
 }
 
+/**
+ * A draft of an older release, whose target names no sender. The first tap brings the card up to date, and the
+ * second sends what then stands on it.
+ */
+export async function sendsOldDraft(
+  w: World,
+  { account, card }: Pick<Found, 'account' | 'card'>,
+): Promise<void> {
+  const { d } = w;
+  const now = () => cardOf(w, card).body;
+  const from = (): unknown => (now().target as unknown as JsonObject)['from'];
+  assert.equal(from(), undefined, 'this draft is not an old one');
+  const smtp = await startSmtp(w.t, w.web);
+  smtp.users.set(ADDRESS, WORD);
+  assert.equal(await d.host.need('outbound'), 'ready');
+  await w.sign({ kind: 'thing_setting', key: `mail:${account}:sends`, value: true });
+  await assert.rejects(tapSend(d, now()), /conflict/);
+  assert.deepEqual([from(), smtp.taken], [{ address: ADDRESS }, []]);
+  await tapSend(d, now());
+  await d.waited(UNDONE_MS);
+  await until('the old draft has gone', () => now().state === 'sent');
+  assert.deepEqual(
+    smtp.taken.map((m) => m.to),
+    [[DANA]],
+  );
+}
+
 /** The draft is as the owner left it, Dana is still a friend, and the next one is written as they corrected the last. */
 async function holds(w: World, card: string): Promise<void> {
   const { d } = w;

@@ -5,6 +5,7 @@ import {
   decodedAs,
   isAutomatic,
   isNobody,
+  linkedBy,
   nameOf,
   peopleIn,
   provedBy,
@@ -12,7 +13,7 @@ import {
   saidByMicrosoft,
   subjectOf,
 } from '../../src/connectors/mail/headers.ts';
-import { linksIn } from '../../src/connectors/mail/links.ts';
+import { answersIn, linksIn } from '../../src/connectors/mail/links.ts';
 import type { Named } from '../../src/connectors/mail/types.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 
@@ -173,6 +174,36 @@ test('headers.automatic: what a program or a list has sent is known for it', () 
     assert.equal(isNobody(from(address)), true, address);
   for (const address of ['nora@firm.example', 'replyall@firm.example', 'bouncer@club.example'])
     assert.equal(isNobody(from(address)), false, address);
+});
+
+test('mail.answer_ids: an id in other letters than plain ones is none, wherever a mail has it', () => {
+  // The low byte of each of these is a sign that ends a line.
+  const sly = 'a\u010d\u010aBcc:spy@evil.example';
+  const of = (id: string, references: string, inReplyTo = '') =>
+    linkedBy(lines({ 'message-id': id, references, 'in-reply-to': inReplyTo }));
+  assert.deepEqual(of('<a.1+b@x.example>', '<1@x.example> <2@x.example>'), {
+    ...{ id: 'a.1+b@x.example', references: ['1@x.example', '2@x.example'] },
+  });
+  assert.deepEqual(of(`<${sly}>`, `<1@x.example> <${sly}> <gr\u00fcn@x.example>`), {
+    ...{ id: null, references: ['1@x.example'] },
+  });
+  assert.deepEqual(of('<a b@x.example>', '', `<${sly}>`), { id: null, references: [] });
+});
+
+test('mail.answers: where a mail wants its answers is found whatever its sender has written around it', () => {
+  const of = (facts: unknown, more = ''): string[] =>
+    answersIn({
+      ...{ tool: 'mail', operation: 'thread', args: {} },
+      result: { content: [{ type: 'text', text: JSON.stringify(facts) + more }], origin: 'untrusted' },
+    } as unknown as Parameters<typeof answersIn>[0]);
+  const [one, two] = ['one@post.example', 'two@xn--bcher-kva.example'];
+  assert.deepEqual(of({ mails: [{ replyTo: 'whatever', answersTo: [one, two] }, {}] }), [one, two]);
+  // The whole of a long result, in which the texts follow on lines of their own.
+  assert.deepEqual(of({ mail: { answersTo: [one] } }, `\n{"mail":{"answersTo":["${two}"]}}`), [one]);
+  // A result of before that list: a name that opens a bracket or a quote and never ends it hides nothing.
+  for (const name of ['', 'Dana ( ', '"Dana ', 'Dana (x) , '])
+    assert.deepEqual(of({ mail: { replyTo: `${name}<${one}>, ${two} (bücher.example)` } }), [one, two], name);
+  assert.deepEqual([of({ mail: {} }), of([1]), of('no facts')], [[], [], []]);
 });
 
 test('mail.links: an address in a mail counts as told by that mail, and by nobody else', () => {

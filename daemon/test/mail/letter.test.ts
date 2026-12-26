@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodedWords, peopleIn } from '../../src/connectors/mail/headers.ts';
 import { linesOf, unpacked } from '../../src/connectors/mail/imap/parts.ts';
-import { type Letter, codedLine, messageIdOf, writtenOut } from '../../src/connectors/mail/letter.ts';
+import {
+  type Letter,
+  codedLine,
+  messageIdOf,
+  onTheLine,
+  writtenOut,
+} from '../../src/connectors/mail/letter.ts';
 import { arrived, asSent } from '../support/fake-mail/arrived.ts';
 
 const TEXT = 'Grüße aus Köln.\n\nZwei Zeilen — und ein Ende ohne Umbruch';
@@ -92,6 +98,9 @@ test('mail.reply_headers: an answer names the mail that it answers, and the thre
   // An id that a stranger made up cannot begin a line of its own.
   const evil = parted(letter({ answers: { id: 'a@x>\r\nBcc: spy@evil.example', references: [] } }));
   assert.deepEqual([evil.head.has('in-reply-to'), evil.head.has('bcc')], [false, false]);
+  // And should a letter of two bytes ever get as far as the finished mail, nothing is made of it.
+  for (const text of ['\u010d', 'ü', 'a\rb', 'a\nb', '\0']) assert.throws(() => onTheLine(text), text);
+  assert.equal(onTheLine('a: b\r\n').toString(), 'a: b\r\n');
 });
 
 test('mail.letter: no name, subject or address can add a line or a reader', () => {

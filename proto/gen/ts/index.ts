@@ -2259,7 +2259,7 @@ export interface Settles {
 }
 
 /** Why nothing but the owner's own Send may send it (R-119). */
-export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere";
+export type NoGrant = "lint" | "exemplars" | "language" | "claim" | "same_person" | "other_draft" | "answers_elsewhere" | "from_outside" | "may_have_gone";
 
 /** How the owner can send it themself: `messages` opens it in the Messages of their own device as a hand-off (R-108), `copy` takes its words along and nothing more. The daemon sets it, for a text looks the same on every service. */
 export type ByHand = "messages" | "copy";
@@ -2310,6 +2310,7 @@ export interface DraftCard {
   settles?: Settles;
   canSend?: CanSend;
   notSent?: string;
+  mayHaveGone?: string;
   warnings?: string[];
   accountName?: string;
   byHand?: ByHand;
@@ -3244,6 +3245,7 @@ export interface PrepareRequest {
 export interface PrepareAnswer {
   actionId: ActionId;
   content: ActionContent;
+  text: string;
   digest: string;
   expiresAt: Millis;
   epoch: number;
@@ -3254,6 +3256,7 @@ export interface PrepareAnswer {
   covers: GrantSwitch[];
   earlier: EarlierCopy[];
   flags: DraftFlag[];
+  mayHaveGone?: string;
   warnings?: string[];
   grant?: GrantBody;
 }
@@ -3990,6 +3993,7 @@ export interface AutomationView {
   unread: number;
   why?: string;
   waitsFor?: string;
+  waits?: string;
   threadId?: ThreadId;
   last?: AutomationLast;
   waiting?: AutomationSheet;
